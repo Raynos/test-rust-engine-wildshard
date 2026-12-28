@@ -1,4 +1,4 @@
-// Nalati: a river meadow under snow ranges, late on a clear afternoon.
+// Nalati: a river meadow under snow ranges, on a clear day at the hour that shaders/common.ts names.
 import { BufferAttribute, BufferGeometry, Color, Group, Mesh } from 'three';
 import { defineZone, solid, surface, type Space, type Zone } from '@engine2/sdk';
 import source from './source.json' with { type: 'json' };
@@ -14,22 +14,23 @@ const light = (c: readonly number[]): Color => new Color(c[0], c[1], c[2]).multi
 const plain = (c: readonly number[]): Color => new Color(c[0], c[1], c[2]);
 
 export default defineZone({ slug: 'nalati', name: 'Nalati', seed: 2026, source: source.commit, ground: 0 }, async (zone) => {
-  const [{ buildRoom }, { convert }, { meadow, ranges }, { WATER_Y }] = await Promise.all([import('./src/build-room.ts'), import('./src/convert.ts'), import('./src/maps.ts'), import('./src/room/world/layout.ts')]);
+  const [{ buildRoom }, { sameHour, clock }, { convert }, { meadow, country }, { WATER_Y }] = await Promise.all([import('./src/build-room.ts'), import('./src/hour.ts'), import('./src/convert.ts'), import('./src/maps.ts'), import('./src/room/world/layout.ts')]);
   const room = await buildRoom(), maps = meadow(), T = maps.textures, world = new Group();
   world.name = 'world';
+  sameHour();
   zone.sun({ towards: DAY.towards, colour: light(DAY.sun) });
   zone.ambient(light(DAY.up), light(DAY.down));
-  zone.sky({ zenith: plain(DAY.zenith), horizon: plain(DAY.horizon), ground: plain(DAY.fog), shader: surface(sky, { clouds: T.clouds, ranges: ranges() }) });
+  zone.sky({ zenith: plain(DAY.zenith), horizon: plain(DAY.horizon), ground: plain(DAY.fog), shader: surface(sky, { clouds: T.clouds, ...country() }) });
   // The room's air gathers slowly near the eye and thins with height: this is the same amount, split the engine's way.
   zone.fog({ colour: plain(AIR), density: .00078, low: { density: .00051, height: 80 }, most: .96 });
   zone.exposure(DAY.exposure);
   zone.halo(plain(DAY.fogSun));
   zone.grade((c) => roomGrade(c));
-  // As the room has it: a plain light of sky and ground that nothing dims, and the dark corners of its last step, fitted to its own
-  // formula. Not decided yet: only with ?looks=1.
+  // As the room has it: a plain light of sky and ground that nothing dims, shadows that the sun throws live, and the dark corners of its
+  // last step, fitted to its own formula.
   zone.view([30, 24, 120], 0.359, -0.039); zone.music(120);
   zone.underfoot('ground');
-  zone.hero('rider'); zone.tryLook({ shade: 'undimmed', frame: { dark: .354, from: .2 } });
+  zone.hero('rider'); zone.look({ shade: 'undimmed', sunShadows: true, frame: { dark: .354, from: .2 } });
   const height = (x: number, z: number): number => room.world.zone.heightAt(x, z);
   const land = zone.ground(height, { step: 2, surface: 'grass', name: 'valley', material: surface(ground, { level: WATER_Y, meadow: T.meadow, cover: T.cover, lines: T.lines, soil: T.soil, relief: T.relief, stones: T.stones, noise: T.noise, clouds: T.clouds }) });
   // The way into the barrow goes through the land behind its door: four squares are left out there, under the porch.
@@ -41,11 +42,12 @@ export default defineZone({ slug: 'nalati', name: 'Nalati', seed: 2026, source: 
   solids(zone, room.physics.solids.filter((s) => !cave(s))); solids(barrow, room.physics.solids.filter(cave));
   zone.mount('horse', { where: ['land'] });
   zone.loss('people, horse herds, beasts, archery targets, the grates in the barrow and other things the game puts in the valley');
-  zone.loss('night and weather: it is always five on a clear afternoon, so torches, lanterns and hearths outside are unlit');
-  zone.loss('glow round bright things, light shafts, contact shadows, the dark frame and grain');
+  zone.loss(`night and weather: it is always ${clock()} on a clear ${DAY.words}, so torches, lanterns and hearths outside are unlit`);
+  zone.loss('glow round bright things, light shafts, contact shadows and grain');
   zone.loss('far woods and hills beyond the square as solid land: they are painted in the sky');
-  zone.loss('the land mirrored in the river and lake, grass pressed down by feet, drops thrown by the waterfall, sparks');
-  zone.loss('on rocks the finest joints, grain and lichen, and the wet wall behind the waterfall');
+  zone.loss('the land mirrored in the river (the lake has its bank as a picture), grass pressed down by feet, drops thrown by the waterfall, sparks');
+  zone.loss('on granite the finest relief of its grain');
+  zone.mustHave('hides');   // far cards and walls stand inside the full ones: see the cook sheet, `cook shown`
   zone.spawn([1.5, height(1.5, 238) + .1, 238], 0);
   // Second place to start: the foot of the barrow's stair. In the room too, opening its door puts you here.
   zone.spawn([112, -5.9, 49], 0);

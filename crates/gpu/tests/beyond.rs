@@ -178,7 +178,9 @@ fn words(a: &Ask, zone: &ZoneRow, sky: [f32; 3], share: f32) -> [f32; 4] {
     let most = |c: [f32; 3]| c[0].max(c[1]).max(c[2]);
     let t = ((left - 0.002) / 0.013).clamp(0.0, 1.0);
     let clear = 1.0 - t * t * (3.0 - 2.0 * t);
-    let held = (most(haze) * (0.002 / left.max(1e-6)).max(2.0) / most(sky)).min(1.0);
+    // Bent and not cut off: below half of the most it may be it stays as it is within 2 in 100.
+    let over = most(sky) / (most(haze) * (0.002 / left.max(1e-6)).max(2.0));
+    let held = (1.0 + over.powi(4)).powf(-0.25);
     let part = share * (1.0 - left);
     let [r, g, b] = std::array::from_fn(|k| LIGHT[k] * EXPOSURE * (1.0 - part) + part * (haze[k] * (1.0 - clear) + sky[k] * held * clear));
     [r, g, b, part]

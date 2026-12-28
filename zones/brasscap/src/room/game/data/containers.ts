@@ -46,8 +46,14 @@ export interface ContainerDef {
   table?: string;
   /** Seconds of play before it fills again (none refill today). */
   refill?: number;
-  /** Not placed until game[pending] exists. */
-  pending?: 'mines';
+  /** Under ground: on a mine's floor, not on the open land. */
+  under?: 'mines';
+  /** Only there once this flag is in the save. */
+  ifFlag?: string;
+  /** Shut fast until this flag is in the save. */
+  key?: string;
+  /** Under a roof of rock: its floor is the density field's, not the open ground. */
+  inside?: true;
 }
 
 const BANDS: LevelBand[] = ['1-3', '4-6', '7-9', '10-12', '13-15', '16-18', '20'];
@@ -88,13 +94,17 @@ export const CONTAINERS: ContainerDef[] = (
     ['lazy_k_rim', 'saddlebag', '4-6', 'lazy_k', 415, 280, undefined, N],
     ['boot_hill_shed', 'chest', '4-6', 'boot_hill', 160, 217, undefined, W],
     ['boot_hill_cairn', 'cache', '4-6', 'boot_hill', 30, 230, undefined, E],
+    // what the peddler's map was of (roadside.ts): there once somebody has the map
+    ['tapley_cache', 'cache', '4-6', 'needles', 303, 92, undefined, S, { ifFlag: 'road:map', table: 'chest_7-9' }],
+    // the Mission's alms box, by the padres' water: one of the flock has the key
+    ['mission_alms', 'chest', '4-6', 'boot_hill', 91.6, 240.4, 325.5, S, { key: 'road:alms_key', table: 'chest_7-9', inside: true }],
     // ---- Stagecoach Draw, the Gulch, Perdition, the High Rim (7-9)
     ['draw_wreck', 'saddlebag', '7-9', 'draw', 110, 148, 190.3, S],
     ['draw_ledge', 'chest', '7-9', 'draw', 60, 105, 219.8, E],
     ['gulch_payroll', 'strongbox', '7-9', 'gulch', 400, 385, 153.7, W],
     ['perdition_bank', 'chest', '7-9', 'perdition', 192, 268, 124.2, N],
     ['perdition_gallows', 'strongbox', '7-9', 'perdition', 180, 275, 123.4, E],
-    ['high_rim_survey', 'strongbox', '7-9', 'high_rim', 310, 478, undefined, S, { table: 'chest_rich' }],
+    ['high_rim_survey', 'strongbox', '7-9', 'high_rim', 329, 435, undefined, S, { table: 'chest_rich' }],
     ['hollis_cache', 'cache', '7-9', 'high_rim', 225, 456, undefined, N],
     // ---- the Sorrow (10-12)
     ['narrows_camp', 'saddlebag', '10-12', 'sorrow', 400, 190, 18.1, W],
@@ -104,10 +114,12 @@ export const CONTAINERS: ContainerDef[] = (
     ['west_flats', 'cache', '10-12', 'sorrow', 60, 420, 18.1, E],
     ['east_flats', 'chest', '10-12', 'sorrow', 470, 175, 18.1, W],
     // ---- the mines (placed when they are dug)
-    ['candlewick_store', 'chest', '13-15', 'hollow', 140, 58, 120, S, { pending: 'mines' }],
-    ['pump_house_payroll', 'strongbox', '13-15', 'consolidated', 300, 62, 60, E, { pending: 'mines' }],
-    ['underhalt_mailbag', 'saddlebag', '16-18', 'underhalt', 330, 470, 20.36, W, { pending: 'mines' }],
-    ['mother_lode_hoard', 'chest', '16-18', 'mother_lode', 386, 427, 6, N, { pending: 'mines', table: 'chest_rich' }],
+    ['candlewick_store', 'chest', '13-15', 'hollow', 140, 58, 120, S, { under: 'mines' }],
+    ['pump_house_payroll', 'strongbox', '13-15', 'consolidated', 300, 62, 60, E, { under: 'mines' }],
+    // left dry by the pumps, on the way up from the Sump
+    ['mine_drained', 'chest', '13-15', 'hollow', 142.4, 98.4, 31, W, { ifFlag: 'script:pumps:running', under: 'mines' }],
+    ['underhalt_mailbag', 'saddlebag', '16-18', 'underhalt', 330, 470, 20.36, W, { under: 'mines' }],
+    ['mother_lode_hoard', 'chest', '16-18', 'mother_lode', 386, 427, 6, N, { under: 'mines', table: 'chest_rich' }],
   ] as Row[]
 ).map(row);
 

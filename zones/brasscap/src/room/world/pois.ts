@@ -53,7 +53,7 @@ export const POIS: Poi[] = [
   { id: 'pruitt_homestead', name: 'Pruitt Homestead', kind: 'landmark', region: 'telegraph_hill', x: 142, z: 72 },
   { id: 'telegraph_hill', name: 'Telegraph Hill', kind: 'vista', region: 'telegraph_hill', x: 78, z: 32 },
   { id: 'needles', name: 'The Needles', kind: 'landmark', region: 'needles', x: 440, z: 44, travel: true },
-  { id: 'longrope_north', name: 'The Longrope', kind: 'landmark', region: 'needles', x: 382, z: 86 },
+  { id: 'longrope_north', name: 'The Longrope', kind: 'landmark', region: 'needles', x: 374, z: 75 },
   { id: 'draw_bridge', name: 'Coach Bridge', kind: 'landmark', region: 'draw', x: 138, z: 132 },
   { id: 'draw_head', name: "Devil's Staircase", kind: 'landmark', region: 'draw', x: 20, z: 52 },
   // ---- East Mesa
@@ -61,7 +61,7 @@ export const POIS: Poi[] = [
   { id: 'lazy_k', name: 'The Lazy K', kind: 'landmark', region: 'lazy_k', x: 430, z: 250, travel: true },
   { id: 'race_start', name: 'Rim Race', kind: 'activity', region: 'lazy_k', x: 412, z: 262 },
   { id: 'anvil_butte', name: 'Anvil Butte', kind: 'vista', region: 'lazy_k', x: 466, z: 296 },
-  { id: 'sisters', name: 'The Sisters', kind: 'landmark', region: 'lazy_k', x: 426, z: 358 },
+  { id: 'sisters', name: 'The Sisters', kind: 'landmark', region: 'lazy_k', x: 438, z: 352 },
   // ---- West Mesa
   { id: 'west_trailhead', name: 'West Trailhead', kind: 'trailhead', region: 'boot_hill', x: 8, z: 250, known: true },
   { id: 'boot_hill', name: 'Boot Hill', kind: 'landmark', region: 'boot_hill', x: 146, z: 232, travel: true },
@@ -83,7 +83,8 @@ export const POIS: Poi[] = [
   { id: 'tin_camp_east', name: 'Tin Camp: The Narrows', kind: 'camp', region: 'sorrow', x: 392, z: 186, y: 19 },
   { id: 'tin_camp_basin', name: 'Tin Camp: Widow\'s Bend', kind: 'camp', region: 'sorrow', x: 262, z: 262, y: 19 },
   { id: 'tin_camp_west', name: 'Tin Camp: Gate Rock', kind: 'camp', region: 'sorrow', x: 148, z: 364, y: 19 },
-  { id: 'widow', name: "The Widow's Needle", kind: 'landmark', region: 'sorrow', x: 292, z: 244, y: 19 },
+  // (on the flat between the Needle and the line, where the train is still slow from the Halt: quest 8 boards it here)
+  { id: 'widow', name: "The Widow's Needle", kind: 'landmark', region: 'sorrow', x: 256, z: 247, y: 17.2 },
   { id: 'east_portal', name: 'East Portal', kind: 'landmark', region: 'sorrow', x: 447, z: 191, y: 20 },
   { id: 'west_portal', name: 'West Portal', kind: 'landmark', region: 'sorrow', x: 97, z: 396, y: 20 },
   { id: 'houses_river', name: 'Hanging Houses Landing', kind: 'dungeon', region: 'hanging_houses', x: 84, z: 338, y: 18.2 },
@@ -105,3 +106,16 @@ export function poi(id: string): Poi {
   if (!p) throw new Error(`unknown poi ${id}`);
   return p;
 }
+
+/**
+ * Places that are a summit nobody can climb, and the shelf under each from which it is seen: the map's path ends here,
+ * and whoever stands here has found it. (The High Rim and the Sentinels could not be found at all.)
+ */
+export const LOOKOUTS: Record<string, { x: number; y: number; z: number }> = {
+  needles: { x: 436, y: 251.94, z: 49 },
+  anvil_butte: { x: 458, y: 258.56, z: 308 },
+  sisters: { x: 421, y: 254.81, z: 370 },
+  preacher: { x: 31, y: 267.13, z: 309 },
+  high_rim: { x: 393, y: 252.19, z: 432 },
+  sentinels: { x: 489, y: 260.31, z: 440 },
+};

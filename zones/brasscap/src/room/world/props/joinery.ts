@@ -2,9 +2,11 @@
 // carry their own tone (so a board, a strap or a course of stone costs two
 // triangles, not a box), sawn timber, plank decks, ironwork. Everything here
 // goes into whatever MeshBuilder it is handed: no meshes, no materials.
+import * as THREE from 'three';
 import { mixCol, shade } from '../../chars/build.ts';
 import type { MeshBuilder, Col } from '../../chars/build.ts';
 import { hash1 } from '../../core/noise.ts';
+import type { Rng } from '../../core/noise.ts';
 
 export type V3 = [number, number, number];
 
@@ -504,6 +506,136 @@ export function beam(m: MeshBuilder, a: V3, b: V3, w: number, h: number, col: Co
   m.pop();
 }
 
+// ------------------------------------------------------------------ roofs
+
+export const TIN_ROOF = 0x7f8388;
+export const SHINGLE = 0x775a41; // weathered cedar: darker and a roof in shade went black from above
+
+const _e = new THREE.Vector3();
+const _s = new THREE.Vector3();
+const _n = new THREE.Vector3();
+const _a0 = new THREE.Vector3();
+const _a1 = new THREE.Vector3();
+const _p = new THREE.Vector3();
+
+/**
+ * One plane of a roof, in the builder's local frame. `o` is a lower corner,
+ * `e` runs the length of the eave and `s` up the slope to the ridge (both
+ * full-length); the outside is the side e x s points to. Wooden roofs are laid
+ * in courses of split shingles, each a little proud of the one above it; tin
+ * is in long sheets with a standing seam between them.
+ */
+export function roofPlane(
+  m: MeshBuilder,
+  o: [number, number, number],
+  e: [number, number, number],
+  s: [number, number, number],
+  col: Col,
+  rng: Rng,
+  tin = false,
+  underside = false,
+): void {
+  _e.set(e[0], e[1], e[2]);
+  _s.set(s[0], s[1], s[2]);
+  _n.crossVectors(_e, _s).normalize();
+  const len = _e.length();
+  const run = _s.length();
+  const gloss = tin ? 0.5 : 0;
+  // A shingle is split timber and its grain runs down the slope: the material draws that on each
+  // one, which is what breaks a course of yard-wide shakes into the narrow shingles of a real roof.
+  // And a third darker: in the sun the roofs stood at 175,110,72 where their painting has 91,55,56.
+  if (!tin) {
+    col = shade(col, 0.66);
+    m.grainPush(1, s[0], s[1], s[2]);
+  }
+  const v = (base: THREE.Vector3, t: number, lift: number, c: Col) => {
+    _p.copy(base).addScaledVector(_e, t).addScaledVector(_n, lift);
+    return m.vert(_p.x, _p.y, _p.z, c, gloss);
+  };
+  const nc = tin ? Math.max(1, Math.round(run / 2.4)) : Math.max(2, Math.round(run / 0.5));
+  for (let c = 0; c < nc; c++) {
+    _a0.set(o[0], o[1], o[2]).addScaledVector(_s, c / nc);
+    // (a shake runs on up under the next course, which may have been laid a little high)
+    _a1.set(o[0], o[1], o[2]).addScaledVector(_s, Math.min(nc, c + (tin ? 1 : 1.14)) / nc);
+    const sw = tin ? 0.66 : 1.3;
+    if (tin) {
+      // the butts of the course: one dark line along its lower edge
+      const dk = shade(col, 0.42);
+      const r0 = v(_a0, 0, 0, dk);
+      const r1 = v(_a0, 1, 0, dk);
+      const r2 = v(_a0, 1, tin ? 0.012 : 0.045, dk);
+      const r3 = v(_a0, 0, tin ? 0.012 : 0.045, dk);
+      m.tri(r0, r1, r2);
+      m.tri(r0, r2, r3);
+    }
+    let t = tin ? 0 : -rng.next() * sw;
+    while (t < len - 0.01) {
+      const ta = Math.max(0, t);
+      let tb = t + (tin ? sw : sw * (0.7 + rng.next() * 0.6));
+      if (tb > len - 0.12) tb = len;
+      t = tb;
+      const a = ta / len;
+      const b = tb / len;
+      const odd = rng.next();
+      const cc = tin
+        ? odd < 0.12
+          ? mixCol(col, 0x8a4a2a, 0.45) // a sheet gone to rust
+          : shade(col, 0.86 + rng.next() * 0.26)
+        : odd > 0.93
+          ? mixCol(col, 0xa89880, 0.2) // split fresh, not yet weathered (pale enough to see close, not a white square from the rim)
+          : odd < 0.07
+            ? shade(col, 0.62)
+            : shade(col, 0.8 + rng.next() * 0.34);
+      const th = tin ? 0.012 : 0.045;
+      if (!tin) {
+        // no two shakes were laid to the same line, and their butts are what the eye follows along a roof
+        const slip = c === 0 ? -rng.next() * 0.04 : (rng.next() - 0.5) * 0.24 - (rng.next() > 0.93 ? 0.14 : 0);
+        _a0.set(o[0], o[1], o[2]).addScaledVector(_s, (c + slip) / nc);
+        const dk = shade(cc, 0.5);
+        const r0 = v(_a0, a, -0.012, dk);
+        const r1 = v(_a0, b, -0.012, dk);
+        const r2 = v(_a0, b, 0.045, dk);
+        const r3 = v(_a0, a, 0.045, dk);
+        m.tri(r0, r1, r2);
+        m.tri(r0, r2, r3);
+      }
+      const lo = v(_a0, a, th, cc);
+      const lo1 = v(_a0, b, th, cc);
+      const hi1 = v(_a1, b, 0, shade(cc, tin ? 0.94 : 0.78));
+      const hi = v(_a1, a, 0, shade(cc, tin ? 0.94 : 0.78));
+      m.tri(lo, lo1, hi1);
+      m.tri(lo, hi1, hi);
+      if (tin && tb < len) {
+        // a standing seam: a small ridge where two sheets meet
+        const sc = shade(col, 0.9);
+        const k = 0.035 / len;
+        const b0 = v(_a0, b - k, 0.012, sc);
+        const t0 = v(_a0, b, 0.05, shade(sc, 1.12));
+        const c0 = v(_a0, b + k, 0.012, shade(sc, 0.7));
+        const b1 = v(_a1, b - k, 0, sc);
+        const t1 = v(_a1, b, 0.038, shade(sc, 1.12));
+        const c1 = v(_a1, b + k, 0, shade(sc, 0.7));
+        m.tri(b0, t0, t1);
+        m.tri(b0, t1, b1);
+        m.tri(t0, c0, c1);
+        m.tri(t0, c1, t1);
+      }
+    }
+  }
+  if (underside) {
+    _a0.set(o[0], o[1], o[2]);
+    _a1.copy(_a0).add(_s);
+    const dk = shade(col, 0.5);
+    const u0 = v(_a0, 0, -0.01, dk);
+    const u1 = v(_a0, 1, -0.01, dk);
+    const u2 = v(_a1, 1, -0.01, shade(dk, 0.8));
+    const u3 = v(_a1, 0, -0.01, shade(dk, 0.8));
+    m.tri(u0, u2, u1);
+    m.tri(u0, u3, u2);
+  }
+  if (!tin) m.grainPop();
+}
+
 // ------------------------------------------------------------------ masonry
 
 /**
@@ -700,4 +832,35 @@ export function plasterFace(m: MeshBuilder, x0: number, x1: number, y0: number, 
   m.grainPush(2);
   plasterFace_(m, x0, x1, y0, y1, z, s, o);
   m.grainPop();
+}
+
+// ------------------------------------------------------------------ the lathe
+
+/** A flat many-sided face, counter-clockwise seen from its front, a colour to each corner. */
+export function face(m: MeshBuilder, pts: V3[], cols: Col[] | Col): void {
+  const one = !Array.isArray(cols) || typeof cols[0] === 'number';
+  const ids = pts.map((p, i) => m.vert(p[0], p[1], p[2], one ? (cols as Col) : (cols as Col[])[i]!, 0));
+  for (let i = 1; i < ids.length - 1; i++) m.tri(ids[0]!, ids[i]!, ids[i + 1]!);
+}
+
+/** One ring of a turned piece: radius, height, and its colour where it is not the piece's. */
+export type Turn = readonly [r: number, y: number, col?: Col];
+
+/** A piece off the lathe: rings from the foot up, `n` sides, closed at the top and (for its shadow) the bottom. `inward`: seen from inside, a shade. */
+export function turned(m: MeshBuilder, rings: readonly Turn[], n: number, col: Col, gloss = 0, inward = false, lids = 3): void {
+  const P = (k: number, i: number): V3 => {
+    const a = (k / n) * Math.PI * 2;
+    return [Math.sin(a) * rings[i]![0], rings[i]![1], Math.cos(a) * rings[i]![0]];
+  };
+  const c = (i: number, k: number): Col => shade(rings[i]![2] ?? col, k);
+  for (let i = 0; i < rings.length - 1; i++)
+    for (let k = 0; k < n; k++) {
+      if (inward) quad(m, P(k + 1, i), P(k, i), P(k, i + 1), P(k + 1, i + 1), c(i, 1), c(i, 1), c(i + 1, 1), c(i + 1, 1), gloss);
+      else quad(m, P(k, i), P(k + 1, i), P(k + 1, i + 1), P(k, i + 1), c(i, 1), c(i, 1), c(i + 1, 1), c(i + 1, 1), gloss);
+    }
+  if (inward) return;
+  const last = rings.length - 1;
+  const idx = Array.from({ length: n }, (_, k) => k);
+  if (lids & 1 && rings[last]![0] > 0.004) face(m, idx.map((k) => P(k, last)), c(last, 1.04));
+  if (lids & 2 && rings[0]![0] > 0.004) face(m, idx.map((k) => P(-k, 0)), c(0, 0.6));
 }

@@ -91,8 +91,11 @@ export class Atmos {
         varying float vA;
         void main() {
           vec3 box = vec3( 26.0, 14.0, 26.0 );
-          vec3 drift = vec3( sin( uTime * 0.21 + aSeed * 40.0 ), - 0.25, cos( uTime * 0.17 + aSeed * 31.0 ) ) * 0.35;
-          vec3 p = position * box + drift * uTime * 0.35 + vec3( sin( uTime * 0.6 + aSeed * 90.0 ), cos( uTime * 0.5 + aSeed * 70.0 ), 0.0 ) * 0.25;
+          // Integrate the oscillation. Multiplying a changing velocity by
+          // elapsed time made pollen streak past after a long play session.
+          vec3 drift = vec3( -0.58*cos( uTime * 0.21 + aSeed * 40.0 ),
+            -0.031*uTime, 0.72*sin( uTime * 0.17 + aSeed * 31.0 ) );
+          vec3 p = position * box + drift + vec3( sin( uTime * 0.6 + aSeed * 90.0 ), cos( uTime * 0.5 + aSeed * 70.0 ), 0.0 ) * 0.25;
           p = mod( p - cameraPosition, box ) - box * 0.5 + cameraPosition;
           vec4 mv = viewMatrix * vec4( p, 1.0 );
           float d = - mv.z;
@@ -100,6 +103,8 @@ export class Atmos {
           float fwd = max( dot( vd, uSun ), 0.0 );
           float tw = 0.5 + 0.5 * sin( uTime * ( 1.0 + aSeed * 2.0 ) + aSeed * 50.0 );
           vA = ( 0.12 + 0.9 * fwd * fwd * fwd ) * tw * ( 1.0 - smoothstep( 6.0, 13.0, d ) ) * smoothstep( 0.4, 1.6, d );
+          vec3 edge = abs(p-cameraPosition)/(box*.5);
+          vA *= 1.0-smoothstep(.8,1.,max(edge.x,max(edge.y,edge.z)));
           gl_PointSize = uPx * ( 0.9 + aSeed * 1.6 ) / max( d, 0.5 );
           gl_Position = projectionMatrix * mv;
         }`,
@@ -128,10 +133,11 @@ export class Atmos {
           p = mod( p - cameraPosition, box ) - box * 0.5;
           float near = length( p.xz );
           p += cameraPosition;
-          p += aEnd * vec3( - 0.05, - 0.5 - seed * 0.25, - 0.02 );
+          p += aEnd * vec3( 0.043, - 0.38 - seed * 0.16, 0.018 );
           vec4 mv = viewMatrix * vec4( p, 1.0 );
           float d = - mv.z;
-          vA = step( seed, uAmt ) * smoothstep( 0.5, 2.5, d ) * ( 1.0 - smoothstep( 8.0, 12.0, near ) ) * ( 1.0 - aEnd * 0.7 );
+          vA = smoothstep(seed-.06,seed+.06,uAmt)*smoothstep(.5,2.5,d)*(1.-smoothstep(8.,12.,near))*(1.-aEnd*.7);
+          vA *= 1.-smoothstep(6.8,7.95,abs(p.y-cameraPosition.y));
           gl_Position = projectionMatrix * mv;
         }`,
       fragmentShader: /* glsl */ `

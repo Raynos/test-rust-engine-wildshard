@@ -1,6 +1,6 @@
 {
   "light": {
-    "outside": [7.42, 1.68, 1.91]
+    "outside": [7.26, 1.63, 1.92]
   },
   "lamps": {},
   "ways": {
@@ -12,7 +12,9 @@
     "spawns": [1]
   },
   "solids": {
+    "footing (solid), grass": [1, 53.8],
     "land, grass": [1, 382304],
+    "root lift/root lift rail (solid), wood": [1, 19.4],
     "solid things (solid), stone": [1, 91936],
     "world/cave, stone": [120, 176564],
     "world/shaft, stone": [1, 7146]
@@ -42,14 +44,18 @@
   },
   "water": {},
   "textures": {
-    "heavens": [4194304, 0.585, 1],
+    "heavens": [4194304, 0.617, 1],
     "leaf strokes 0": [16384, 0.35, 1],
     "leaf strokes 1": [16384, 0.108, 1],
     "leaf strokes 2": [16384, 0.082, 1],
-    "leaves and flower heads": [262144, 0.19, 1],
+    "leaves and flower heads": [262144, 0.233, 1],
     "noise": [65536, 0.486, 0.498],
-    "road earth": [1048576, 0.557, 0.113],
+    "road earth": [1048576, 0.56, 0.113],
+    "the bank of the millpond": [65536, 0.445, 0.234],
+    "the bank of the pond": [262144, 0.373, 0.465],
+    "the bank of the tarn": [65536, 0.671, 0.579],
     "the lie of the land": [262144, 0.211, 0.418],
+    "the ranges": [1310720, 0.728, 0.491],
     "turf far off": [262144, 0.583, 1],
     "turf near": [1048576, 0.454, 1],
     "what lies where": [1048576, 0.0816, 0.0659]
@@ -65,11 +71,11 @@
     "ember": [352],
     "glow": [134905],
     "ground": [213136],
-    "plant": [4153077],
+    "plant": [4169433],
     "pool": [5362],
     "rock": [79084],
     "stone": [535862],
-    "tree": [834026],
+    "tree": [1012070],
     "vapour": [1120],
     "water": [10711],
     "wood": [657632]
@@ -87,11 +93,11 @@
     "walking hill near left shin": [1484, 4],
     "walking hill near left thigh": [2080, 4],
     "world/apple": [14031, 14],
-    "world/apple from afar": [756, 7],
+    "world/apple from afar": [4704, 7],
     "world/bank roots/Mesh#": [3010, 7],
     "world/berry": [32415, 15],
     "world/birch": [83154, 140],
-    "world/birch from afar": [7560, 70],
+    "world/birch from afar": [47040, 70],
     "world/boulder": [27575, 139],
     "world/built/dressing": [115866, 7],
     "world/built/dressing small": [132111, 406],
@@ -118,12 +124,12 @@
     "world/granite": [8630, 1],
     "world/grove-scrub": [272517, 399],
     "world/hawthorn": [28245, 28],
-    "world/hawthorn from afar": [1512, 14],
+    "world/hawthorn from afar": [9408, 14],
     "world/hazel": [72036, 58],
-    "world/hazel from afar": [3132, 29],
+    "world/hazel from afar": [19488, 29],
     "world/heather": [77418, 138],
     "world/oak": [318690, 204],
-    "world/oak from afar": [11016, 102],
+    "world/oak from afar": [68544, 102],
     "world/orchard-grass": [731304, 8706],
     "world/oxeye": [503360, 1936],
     "world/pine": [12040, 80],
@@ -145,11 +151,12 @@
     "world/underfires": [12476, 79],
     "world/vetch": [929040, 1470],
     "world/villagePollard": [15196, 8],
-    "world/villagePollard from afar": [432, 4],
-    "world/water": [10711, 1],
+    "world/villagePollard from afar": [2688, 4],
+    "world/water": [10711, 4],
     "world/west-verge-bush": [7252, 4],
     "world/willow": [64082, 44],
+    "world/willow from afar": [9408, 14],
     "world/woodlandOak": [263286, 204],
-    "world/woodlandOak from afar": [11016, 102]
+    "world/woodlandOak from afar": [68544, 102]
   }
 }

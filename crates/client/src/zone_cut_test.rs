@@ -185,7 +185,7 @@ fn every_model_of_a_zone_is_cut_by_its_own_groups() {
     let mut rows = vec![PartRow::default(); FIRST_PART as usize];
     rows.extend(parts);
 
-    let Some(cut) = on_the_card(&pages, &spots, &words, &rows) else {
+    let Some(cut) = on_the_card(&pages, &spots, &words, &rows, |_| ()) else {
         eprintln!("no graphics card, so nothing was compared");
         return;
     };
@@ -202,11 +202,71 @@ fn every_model_of_a_zone_is_cut_by_its_own_groups() {
     assert!(expected.len() > copies.len());
 }
 
+/// `format::batch::SHOWN`: a crown inside another isn't drawn while its shader hides it, but it may be the one that throws the shadow.
+#[test]
+fn a_copy_that_its_shader_hides_is_left_out_for_the_eye_and_not_for_the_sun() {
+    let group = Group { model: 1, sphere: [0.0, 0.0, 0.0, 2.0], error: f32::MAX, page_count: 1, ..Group::zeroed() };
+    let groups = [Group { page_count: 1, ..Group::zeroed() }, group];
+    let ball = [Model { sphere: [0.0, 0.0, 0.0, 2.0], ..Model::zeroed() }; 2];
+    let tables = Tables {
+        models: &ball,
+        groups: Split { far: &groups, near: &[] },
+        edges: Split { far: &[], near: &[] },
+        pages: Split { far: &[], near: &[] },
+        segments: Split { far: &[], near: &[] },
+    };
+    let (models, shapes, first_part, _) = models(&tables, &[0.0, 1.0]);
+    let mut page = page_with(&[Cluster { group: 1, source: NONE, triangle_count: 5, ..Default::default() }]);
+    let part = first_part[1];
+    patch(&mut page, &Around { group: 1, ..Default::default() }, part, &mut Default::default()).unwrap();
+    let mut rows = vec![PartRow::default(); FIRST_PART as usize + shapes.len()];
+    let row = &mut rows[(FIRST_PART + part) as usize];
+    (row.slot_morph, row.frame) = (1 | 0xffff << 16, FRAME);
+
+    // Two runs of the same model, the first with a mark at 104 m. With its ball and the 2 m that a shader may move it, a copy
+    // is wholly nearer than that up to 100 m.
+    let mut pages = vec![0u32; 3 * PAGE];
+    pages[PAGE..2 * PAGE].copy_from_slice(&page);
+    let (at, away) = (2 * PAGE, [10.0f32, 35.0, 60.0, 99.0, 101.0, 150.0]);
+    let mut spots = Vec::new();
+    for (run, mark) in [(at + 16, (104.0 / format::batch::SHOWN) as u32), (at + 20, 0)] {
+        (pages[run], pages[run + 1]) = (1, mark << 24);
+        for x in away {
+            let record = at + 64 + spots.len() * 8;
+            pages[record] = (x + if mark == 0 { 0.25 } else { 0.0 }).to_bits();
+            (pages[record + 5], pages[record + 6]) = (0x3c00_3c00, 0x3c00);
+            spots.push([record as u32, run as u32, CARRIER, 0xffff << 16]);
+        }
+    }
+    let mut words = vec![0u32; TABLE_SHAPES as usize + (FIRST_SHAPE as usize + 8) * 5];
+    let cell = CellRow { models: FIRST_MODEL, parts: FIRST_PART, shapes: FIRST_SHAPE, part_count: shapes.len() as u32, ..Default::default() };
+    words[TABLE_CELLS as usize..][..16].copy_from_slice(cast_slice(&[cell]));
+    words[(TABLE_MODELS + FIRST_MODEL * 8) as usize..][..models.len() * 8].copy_from_slice(cast_slice(&models));
+    words[TABLE_SHAPES as usize + FIRST_SHAPE as usize * 5..][..shapes.len() * 5].copy_from_slice(cast_slice(&shapes));
+
+    // Zones' own shaders end at `live` metres. `soft`: 0 for the eye, with nothing left out as hidden, and -1 for the sun.
+    let taken = |live: f32, soft: f32| -> Option<[Vec<f32>; 2]> {
+        let cut = on_the_card(&pages, &spots, &words, &rows, |f| (f.blend[1], f.soft[3]) = (live, soft))?;
+        let there = |copy: usize| cut.keys().any(|k| k.1 as usize == copy);
+        Some([0, 1].map(|run| (0..away.len()).filter(|i| there(run * away.len() + i)).map(|i| away[i]).collect()))
+    };
+    let Some(eye) = taken(240.0, 0.0) else {
+        eprintln!("no graphics card, so nothing was compared");
+        return;
+    };
+    assert_eq!(eye, [vec![101.0, 150.0], away.to_vec()], "for the eye, with the mark and without");
+    assert_eq!(taken(40.0, 0.0).unwrap(), [vec![60.0, 99.0, 101.0, 150.0], away.to_vec()], "painted steps begin at 40 m");
+    for live in [240.0, 40.0] {
+        assert_eq!(taken(live, -1.0).unwrap(), [away.to_vec(), away.to_vec()], "for the sun, shaders up to {live} m");
+    }
+}
+
 fn on_the_card(
     pages: &[u32],
     spots: &[[u32; 4]],
     tables: &[u32],
     parts: &[PartRow],
+    look: impl Fn(&mut FrameRow),
 ) -> Option<Cut> {
     const MOST: usize = 8192;
     let instance = wgpu::Instance::default();
@@ -235,13 +295,14 @@ fn on_the_card(
         tint: [1.0; 4],
         ..Zeroable::zeroed()
     };
-    let frame = FrameRow {
+    let mut frame = FrameRow {
         planes: [[0.0, 0.0, 0.0, 1.0]; 5], // everything is in view
         cut: [REACH, 0.0, 0.0, 0.0],
         soft: [1.0, 0.0, 1.0, 0.0],
         counts: [FRAME, 0, FIRST_COPY, 0],
         ..Zeroable::zeroed()
     };
+    look(&mut frame);
     let buffer = |contents: &[u8], usage| {
         device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: None,

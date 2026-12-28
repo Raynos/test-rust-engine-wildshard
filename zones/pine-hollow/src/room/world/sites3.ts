@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import type { Physics } from '../../cuts/types.ts';
 import { wrapAngle } from '../core/noise.ts';
+import { setLoc } from './locs.ts';
 import { Kit } from './kit.ts';
 import { groundHeight, poi, CRAG, WATERFALL } from './layout.ts';
 import type { Lamps } from './lamps.ts';
@@ -122,6 +123,9 @@ function rootDoor(physics: Physics, lamps: Lamps, roots: number[]): THREE.Group 
   for (let i = 0; i < 4; i++) k.log('bark', -3.2, -0.14 + i * 0.02, 2 + i * 1.3, 3.2, -0.1, 2.2 + i * 1.3, 0.3 - i * 0.03, { seg: 7 });
   k.anchor('rootdoor_seal#1', 2.5, 1.9);
   const o = k.world(0, 0, 3.4);
+  // Resolve the marker in the actual gap chosen by the root generator.
+  const approach = k.world(0,0,9.8);
+  setLoc('rootdoor',approach.x,groundHeight(approach.x,approach.z),approach.z,a+Math.PI);
   addDoor({ id: 'root_outside', x: o.x, y: groundHeight(o.x, o.z), z: o.z, yaw: a + Math.PI, r: 3.2, label: 'Enter the Heartwood', to: 'root_inside', lock: 'rootdoor_seal', lockedLabel: 'The root door is sealed' });
   lamps.add(k.lamps, k.fires, k.smokes);
   return k.finish(physics, 'rootdoor');

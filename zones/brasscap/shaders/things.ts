@@ -1,5 +1,5 @@
 // What people built, what grows, the painted signs and the river (the room: base/mat.ts `litNode`, base/ports.ts `river`).
-import { LAMP_STEPS, SHADE_STEPS, SKY_STEPS, TURNED, UPRIGHT, WAY } from '../src/grain.ts';
+import { LAMP_STEPS, SHADE_STEPS, SKY_STEPS, STONE_STEP, TURNED, UPRIGHT, WAY } from '../src/grain.ts';
 import { HUES } from '../src/hues.ts';
 import { rgb, shader, SKY, v3, type Piece } from './common.ts';
 
@@ -11,8 +11,8 @@ const fill0 = SKY.sky.map((v, i) => v * .55 + SKY.ground[i] * .6), grey = fill0[
 const PAINT = /* wgsl */ `
 fn @c(m: MaterialRow, q: vec2f, g: f32) -> vec4f { return ws_tex(m, $cloud, q, vec2f(g, 0.0), vec2f(0.0, g)); }
 fn @pale(c: vec3f) -> vec3f { let a = clamp(c, vec3f(0.0), vec3f(1.0)); return a / (max(dot(a, vec3f(.2126, .7152, .0722)) - .3, 0.0) * 2.0 + 1.0); }
-fn @mottle(m: MaterialRow, p: vec3f, g: f32) -> f32 {
-  return 1.0 + (@c(m, vec2f(p.x + p.z * .37, p.y + p.z * .61) / 2.3, g * .5).r - .55) * .165 + (@c(m, vec2f(p.z + p.x * .43, p.y - p.x * .29) / .47, g * 2.3).b - .5) * .11;
+fn @mottle(m: MaterialRow, p: vec3f, g: f32, much: f32) -> f32 {
+  return 1.0 + ((@c(m, vec2f(p.x + p.z * .37, p.y + p.z * .61) / 2.3, g * .5).r - .55) * .3 + (@c(m, vec2f(p.z + p.x * .43, p.y - p.x * .29) / .47, g * 2.3).b - .5) * .2) * much;
 }
 fn @rim(p: PixelIn, sky: f32, much: f32) -> vec3f {
   let e = 1.0 - max(dot(p.nrm, p.view), 0.0);
@@ -21,13 +21,27 @@ fn @rim(p: PixelIn, sky: f32, much: f32) -> vec3f {
 }`;
 /** Timber grain and masonry cracks. \`uv\` is metres on the face: along and across the piece for timber, plainly laid for the rest. */
 const BUILT = /* wgsl */ `
-fn @built(m: MaterialRow, uv: vec2f, dx: vec2f, dy: vec2f, kind: f32, dull: f32, upright: f32, g: f32) -> f32 {
+fn @plank(m: MaterialRow, uv: vec2f, dx: vec2f, dy: vec2f, thin: f32) -> f32 {
+  let streak = ws_tex(m, $cloud, uv * vec2f(.23, 6.1), dx * vec2f(.23, 6.1), dy * vec2f(.23, 6.1)).r - .5;
+  let f = fract(ws_tex(m, $cloud, uv * vec2f(.1, 3.3) + vec2f(.37, .21), dx * vec2f(.1, 3.3), dy * vec2f(.1, 3.3)).b * 6.0);
+  // (a line is 3 mm wide: the room blends many frames, and here a line much thinner than a pixel becomes its average)
+  let line = mix(1.0 - smoothstep(.04, .13, min(f, 1.0 - f)), .17, smoothstep(.0012, .006, thin));
+  return (1.0 + streak * .62) * (1.0 - line * .32);
+}
+fn @built(m: MaterialRow, uv: vec2f, dx: vec2f, dy: vec2f, kind: f32, dull: f32, upright: f32, g: f32, n: vec3f) -> f32 {
   if (kind > .01) {
-    let streak = ws_tex(m, $cloud, uv * vec2f(.23, 6.1), dx * vec2f(.23, 6.1), dy * vec2f(.23, 6.1)).r - .5;
-    let f = fract(ws_tex(m, $cloud, uv * vec2f(.1, 3.3) + vec2f(.37, .21), dx * vec2f(.1, 3.3), dy * vec2f(.1, 3.3)).b * 6.0);
-    // (a line is 3 mm wide: the room blends many frames, and here a line thinner than a pixel becomes its average)
-    let line = mix(1.0 - smoothstep(.04, .13, min(f, 1.0 - f)), .17, smoothstep(.0012, .006, length(vec2f(dx.y, dy.y))));
-    return mix(1.0, (1.0 + streak * .62) * (1.0 - line * .32), min(kind, 1.0) * dull);
+    // Only boards that lie square to the map's axes show their grain in the room. It asks each pixel anew which way a face looks, a quarter of a kilometre from where it
+    // counts from, and on the least slope its sums throw the grain up to half a metre aside, another way in each pixel: lapped boards, troughs, barrels and
+    // turned posts are plain there, and what its frames blend them to is this.
+    let a = abs(n);
+    if (a.x + a.y + a.z - max(a.x, max(a.y, a.z)) > .002) { return mix(1.0, .971, min(kind, 1.0) * dull); }
+    // The grain runs 30 to one, and the room looks 8 times across it in each pixel. One look as broad as the pixel takes in a yard of the plank's length:
+    // from three metres off that left broad, blurred bands. Two looks, each a quarter as broad, are a third to a half as far off the room's grain, and flicker no more than it.
+    let foot = length(vec2f(dx.y, dy.y));
+    let across = vec2f(1.0, .25);
+    let aside = vec2f(0.0, foot * .25);
+    let grain = (@plank(m, uv - aside, dx * across, dy * across, foot * .25) + @plank(m, uv + aside, dx * across, dy * across, foot * .25)) * .5;
+    return mix(1.0, grain, min(kind, 1.0) * dull);
   }
   let runs = (@c(m, uv * vec2f(.8, .06), g * .4).b - .5) * upright;
   if (kind > -.01) { return 1.0 + runs * dull; }
@@ -63,10 +77,11 @@ ${air}
   let gloss = clamp(p.col.a, 0.0, 1.0);
   let dull = 1.0 - smoothstep(.12, .4, gloss);
 ${laid}
-  let alb = ${drawn ? 'select(@pale(p.col.rgb * end), max(p.col.rgb, vec3f(0.0)), $drawn > .5)' : '@pale(p.col.rgb * end)'} * (@mottle(m, at, g) * @built(m, uv, dx, dy, kind, dull, select(.2, 0.0, abs(p.nrm.y) > .7), g));
+  let alb = ${drawn ? 'select(@pale(p.col.rgb * end), max(p.col.rgb, vec3f(0.0)), $drawn > .5)' : '@pale(p.col.rgb * end)'} * (@mottle(m, at, g, 1.4) * @built(m, uv, dx, dy, kind, dull, select(.2, 0.0, abs(p.nrm.y) > .7), g, p.nrm));
   let n = p.nrm;
-  let light = @ambient(n, n, sky, 0.0) + @sun(n, p.sun, shade, sky, @clouds(p, m)) + lamp;
-  return @end(alb * light + max(p.col.rgb - 1.0, vec3f(0.0)) * ${drawn ? 'select(5.0, 0.0, $drawn > .5)' : '5.0'} + @rim(p, sky, .25), 1.0, n, p, z);
+  let light = @ambient(n, sky, 1.0) + @sun(n, p.sun, shade, sky, @clouds(p, m)) + lamp${air.includes('@air(') ? ' + @thrown(p, m, p.pos, n) * mix(.55, 1.0, smoothstep(.3, .9, n.y))' : ''};
+  // (and a painted board gives a little of the sky back whatever its paint)
+  return @end(alb * light + vec3f(.0048, .0136, .0168) * (sky * (1.0 - smoothstep(.3, .9, n.y))) + max(p.col.rgb - 1.0, vec3f(0.0)) * ${drawn ? 'select(5.0, 0.0, $drawn > .5)' : '5.0'} + @rim(p, sky, .25), 1.0, n, p, z);
 }`,
 });
 /** Everything that stands once. Extra, in whole steps (src/grain.ts `whole`): what it is made of and how its other numbers are kept, sky seen, shade of a far cliff, how strong the lamps' light is. */
@@ -75,7 +90,8 @@ export const built = thing('built', [], ['aKind', 'aSky', 'aShade', 'aLamp'], `
   let told = u32(p.extra.x + .5);
   let made = told / ${HUES.length}u;
   let sky = p.extra.y / ${n(SKY_STEPS)};
-  let shade = p.extra.z / ${n(SHADE_STEPS)};
+  let stone = floor((p.extra.z + 2.0) / ${n(STONE_STEP)});
+  let shade = (p.extra.z - stone * ${n(STONE_STEP)}) / ${n(SHADE_STEPS)};
   let lamp = @hue(told % ${HUES.length}u) * (p.extra.w / select(${n(LAMP_STEPS[0])}, select(${n(LAMP_STEPS[1])}, ${n(LAMP_STEPS[2])}, made % 9u > 5u), made % 9u > 2u));`, `
   var uv = p.uv;
   var dx = p.ddx_uv;
@@ -134,12 +150,12 @@ fn surface_plant(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let g = max(length(p.ddx_pos), length(p.ddy_pos));
   // (at a small triangle's edge a dark colour can come out a hair under 0, and its root would be no number at all)
   let base = clamp(p.col.rgb, vec3f(0.0), vec3f(1.0));
-  let alb = @pale(p.col.rgb) * @mottle(m, p.pos - p.origin, g);
+  let alb = @pale(p.col.rgb) * @mottle(m, p.pos - p.origin, g, .55);
   let n = p.nrm;
   let ndl = dot(n, ${SUN});
   let round = clamp((ndl + $wrap) / ($wrap + 1.0), 0.0, 1.0) - max(ndl, 0.0);
   let lamp = ${LAMP} * (a.b * a.b * 6.0) + vec3f(.2, .55, 1.0) * (a.a * a.a * 6.0);
-  let light = @ambient(n, n, sky, 0.0) + @sun(n, p.sun, a.g, sky, @clouds(p, m)) + lamp;
+  let light = @ambient(n, sky, 0.0) + @sun(n, p.sun, a.g, sky, @clouds(p, m)) + lamp + @thrown(p, m, p.pos, n);
   let through = base * ${RAW} * (round * .35 * smoothstep(.5, .9, sky)) + mix(base, sqrt(base), .5) * ${FILL} * ($wrap * max(sky, .15));
   return @end(alb * light + max(p.col.rgb - 1.0, vec3f(0.0)) * 5.0 + through + @rim(p, sky, .3), 1.0, n, p, z);
 }`,
@@ -152,7 +168,7 @@ export const sign = shader({
 fn surface_sign(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let c = p.col.rgb * ws_tex(m, $map, p.uv, p.ddx_uv, p.ddy_uv).rgb;
   let alb = min(c, vec3f(1.0)) / (max(dot(min(c, vec3f(1.0)), vec3f(.2126, .7152, .0722)) - .3, 0.0) * 2.0 + 1.0);
-  let light = @ambient(p.nrm, p.nrm, p.extra.x, 0.0) + @sun(p.nrm, p.sun, p.extra.y, p.extra.x, .89) + @hue(u32(p.extra.w + .5)) * p.extra.z;
+  let light = @ambient(p.nrm, p.extra.x, 1.0) + @sun(p.nrm, p.sun, p.extra.y, p.extra.x, .89) + @hue(u32(p.extra.w + .5)) * p.extra.z;
   return @end(alb * light + max(c - 1.0, vec3f(0.0)) * 5.0, 1.0, p.nrm, p, z);
 }`,
 });
@@ -219,7 +235,7 @@ fn surface_mover(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let a = @air(p, m, p.pos);
   let g = max(length(p.ddx_pos), length(p.ddy_pos));
   let lamp = ${LAMP} * (a.b * a.b * 6.0) + vec3f(.2, .55, 1.0) * (a.a * a.a * 6.0);
-  let light = @ambient(p.nrm, p.nrm, a.r, 0.0) + @sun(p.nrm, p.sun, a.g, a.r, @clouds(p, m)) + lamp;
+  let light = @ambient(p.nrm, a.r, 0.0) + @sun(p.nrm, p.sun, a.g, a.r, @clouds(p, m)) + lamp + @thrown(p, m, p.pos, p.nrm);
   return @end(@pale(p.col.rgb) * light + max(p.col.rgb - 1.0, vec3f(0.0)) * 5.0 + @rim(p, a.r, .3), 1.0, p.nrm, p, z);
 }`,
 });

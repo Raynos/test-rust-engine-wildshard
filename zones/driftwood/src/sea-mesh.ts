@@ -2,6 +2,7 @@
 import { BufferAttribute, BufferGeometry } from 'three';
 import type { WaterOptions } from '@engine2/sdk';
 import { CEIL, SEA, TRENCH, sagAt } from '../shaders/common.ts';
+import { beachOf, past, SEA_PAST } from './beach.ts';
 import type { Shore } from './pictures.ts';
 import type { GameWorld } from './room/world/world.ts';
 import { MAELSTROM } from './room/world/layout.ts';
@@ -15,13 +16,13 @@ type Point = (x: number, z: number) => { y: number; more?: number[]; col?: numbe
 /** How far the bowl of the Maelstrom lies under the still sea (the room: Sea.funnel). */
 export const bowl = (r: number): number => MAELSTROM.dishDepth * Math.min(Math.max(0, (MAELSTROM.rOuter - r) / (MAELSTROM.rOuter - MAELSTROM.rWall)), 1) ** 2.2;
 /** A level sheet of squares over the zone, without the cells `keep` turns down. Diagonals take turns, so no grain shows in it.
- * With `hole`, nothing lies over the Maelstrom's throat: the squares on its rim end in a circle of that radius. */
-function sheet(size: number, up: boolean, keep: (x: number, z: number, corners: [number, number][]) => boolean, point: Point, hole = 0): BufferGeometry {
-  const n = Math.round(2 * HALF / size), known = new Map<number, number>(), pos: number[] = [], nrm: number[] = [], col: number[] = [], more: number[] = [], index: number[] = [];
+ * With `hole`, nothing lies over the Maelstrom's throat: the squares on its rim end in a circle of that radius. It goes on `on` metres past the zone's edge. */
+function sheet(size: number, up: boolean, keep: (x: number, z: number, corners: [number, number][]) => boolean, point: Point, hole = 0, on = 0): BufferGeometry {
+  const half = HALF + on, n = Math.round(2 * half / size), known = new Map<number, number>(), pos: number[] = [], nrm: number[] = [], col: number[] = [], more: number[] = [], index: number[] = [];
   const far = (x: number, z: number): number => Math.hypot(x - MAELSTROM.x, z - MAELSTROM.z), rim = (x: number, z: number): [number, number] => { const r = far(x, z); return r >= hole ? [x, z] : [MAELSTROM.x + (x - MAELSTROM.x) / r * hole, MAELSTROM.z + (z - MAELSTROM.z) / r * hole]; };
-  const at = (i: number, j: number): number => { const key = j * (n + 1) + i; let k = known.get(key); if (k === undefined) { const at = rim(i * size - HALF, j * size - HALF), x = at[0], z = at[1], p = point(x, z); known.set(key, (k = pos.length / 3)); pos.push(x, p.y, z); nrm.push(0, up ? 1 : -1, 0); col.push(...(p.col ?? [1, 1, 1])); more.push(...(p.more ?? [])); } return k; };
+  const at = (i: number, j: number): number => { const key = j * (n + 1) + i; let k = known.get(key); if (k === undefined) { const at = rim(i * size - half, j * size - half), x = at[0], z = at[1], p = point(x, z); known.set(key, (k = pos.length / 3)); pos.push(x, p.y, z); nrm.push(0, up ? 1 : -1, 0); col.push(...(p.col ?? [1, 1, 1])); more.push(...(p.more ?? [])); } return k; };
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-    const x = i * size - HALF, z = j * size - HALF; if ([0, 1, 2, 3].every((k) => far(x + (k & 1) * size, z + (k >> 1) * size) <= hole) || !keep(x + size / 2, z + size / 2, [[x, z], [x + size, z], [x, z + size], [x + size, z + size]])) continue;
+    const x = i * size - half, z = j * size - half; if ([0, 1, 2, 3].every((k) => far(x + (k & 1) * size, z + (k >> 1) * size) <= hole) || !keep(x + size / 2, z + size / 2, [[x, z], [x + size, z], [x, z + size], [x + size, z + size]])) continue;
     const a = at(i, j), b = at(i + 1, j), c = at(i, j + 1), d = at(i + 1, j + 1), tris = (i + j) % 2 ? [a, c, b, b, c, d] : [a, c, d, a, d, b];
     for (let t = 0; t < 6; t += 3) index.push(tris[t], tris[t + (up ? 1 : 2)], tris[t + (up ? 2 : 1)]);
   }
@@ -52,27 +53,28 @@ const throatIn = (bed: Bed): number => (Array.from({ length: 24 }, (_, i) => i /
 /** Where the sea is meant to end in the open: the Maelstrom's throat, as wide as its drawn wall is at the lip. */
 export const OPENING = { x: MAELSTROM.x, z: MAELSTROM.z, r: MAELSTROM.rWall };
 
-/** The sea as water to swim in (the room: Sea.surfaceAt and floorAt, without the swell). It ends at the Dry Deep's ceiling, but over the Trench it goes on. */
+/** The sea as water to swim in (the room: Sea.surfaceAt and floorAt, without the swell). It ends at the Dry Deep's ceiling, but over the Trench it goes on.
+ * Past the zone's edge it lies on the sand of the beach. */
 export function swimming(world: GameWorld): WaterOptions {
-  const land = world.terrain, bed: Bed = (x, z) => Math.max(land.upperRawAt(x, z), CEIL), throat = throatIn(bed);
+  const bed: Bed = beachOf(world.terrain).bed, throat = throatIn(bed);
   return {
     high: (x, z) => { const r = Math.hypot(x - MAELSTROM.x, z - MAELSTROM.z); return throat && r < MAELSTROM.rWall ? undefined : SEA - (throat ? bowl(r) : 0); },
-    bed, low: (x, z) => (inTrench(x, z) ? -249 : CEIL),
+    bed, low: (x, z) => (past(x, z) > 0 ? bed(x, z) - .5 : inTrench(x, z) ? -249 : CEIL), past: SEA_PAST, // (half a metre into the sand, so that nobody at the bed is out of the water)
   };
 }
 
 export function water(world: GameWorld, shore: Shore) {
-  const land = world.terrain, bed = (x: number, z: number): number => Math.max(land.upperRawAt(x, z), CEIL);
+  const land = world.terrain, beach = beachOf(land), bed = beach.bed;
   const hole = throatIn(bed);
   /** What of each of the sea's trains reaches a place (the room: Sea.surfaceAt, and the vertex shader of its cel sea). The swell round the Maelstrom is laid down with it. */
   const swell: Point = (x, z) => {
-    const still = SEA - bed(x, z), open = world.sea.exposureAt(x, z), r = Math.hypot(x - MAELSTROM.x, z - MAELSTROM.z), out = .3 + .7 * step(MAELSTROM.rWall, MAELSTROM.rOuter, r);
+    const still = beach.looks(x, z, past(x, z) > 0 ? 24 : Infinity), open = world.sea.exposureAt(x, z), r = Math.hypot(x - MAELSTROM.x, z - MAELSTROM.z), out = .3 + .7 * step(MAELSTROM.rWall, MAELSTROM.rOuter, r);
     return { y: SEA - (hole ? bowl(r) : 0), col: [shore.fall(x, z), 1, 1], more: [(.08 + .92 * step(.2, 14, still)) * (.3 + .7 * open) * out, open * step(1, 11, still) * (SWELL_CALM + SWELL_STORM) * out, step(.4, 6, still) * out, .12 * (1 - step(.5, 2, still))] };
   };
   // (an island may stand on the Maelstrom's place: then there is none)
   const wet = (_x: number, _z: number, c: [number, number][]): boolean => c.some(([x, z]) => bed(x, z) < SEA + 1);
   return {
-    above: sheet(2, true, wet, swell, hole && MAELSTROM.rWall), below: sheet(2, false, wet, swell, hole && MAELSTROM.rWall), throat: hole ? throat() : null,
+    above: sheet(2, true, wet, swell, hole && MAELSTROM.rWall, SEA_PAST), below: sheet(2, false, wet, swell, hole && MAELSTROM.rWall, SEA_PAST), throat: hole ? throat() : null,
     floor: sheet(10, true, (x, z, c) => !inTrench(x, z) && c.some(([a, b]) => bed(a, b) < CEIL + 1), () => ({ y: CEIL }), hole),
     ceiling: sheet(5, false, (x, z, c) => c.some(([a, b]) => !inTrench(a, b)) && c.some(([a, b]) => land.upperRawAt(a, b) < CEIL + 1.5), (x, z) => ({ y: CEIL - sagAt(x, z) }), hole),
   };

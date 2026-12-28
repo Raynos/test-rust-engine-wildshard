@@ -449,7 +449,7 @@ export const BOSSES: Record<string, BossDef> = {
       { at: 1, attacks: ['king_antlers', 'king_charge', 'king_stomp', 'king_roots'], say: 'The crown is mine to keep. Go down, little hunter.' },
       { at: 0.75, attacks: ['king_antlers', 'king_charge', 'king_stomp', 'king_roots', 'king_light'], summon: { enemy: 'hu_heartwisp', count: 3 }, say: 'Lights of the tree, come to me.' },
       { at: 0.5, attacks: ['king_antlers', 'king_charge', 'king_stomp', 'king_roots', 'king_light', 'king_bloom'], speedMult: 1.15, summon: { enemy: 'hu_rootcrawler', count: 4 }, say: 'It hurts. The whole tree hurts.' },
-      { at: 0.25, attacks: ['king_antlers', 'king_charge', 'king_stomp', 'king_roots', 'king_light', 'king_bloom'], speedMult: 1.3, say: 'Finish it, then. Let the light out.' },
+      { at: 0.25, attacks: ['king_antlers', 'king_charge', 'king_stomp', 'king_roots', 'king_light', 'king_bloom'], speedMult: 1.3, say: 'Break the amber knots on my antlers. Set me free.' },
     ],
     lore: 'Not a monster but a guardian made sick. The heart-seed\'s light and a steady hand can draw the amber out.',
   },
@@ -458,7 +458,7 @@ export const BOSSES: Record<string, BossDef> = {
     id: 'bs_ashmantle', base: 'b_ashmantle', name: 'Ashmantle', title: 'The Mountain That Walks', level: 15, hp: 21500,
     arena: 'stones', arenaRadius: 24, loot: 'lt_b_ashmantle', music: 'boss',
     phases: [
-      { at: 1, attacks: ['swipe', 'maul', 'rush'] },
+      { at: 1, attacks: ['rush', 'swipe', 'maul'] },
       { at: 0.6, attacks: ['swipe', 'maul', 'rush', 'stones'], summon: { enemy: 'ar_bear', count: 2 } },
       { at: 0.3, attacks: ['swipe', 'maul', 'rush', 'stones', 'roar'], speedMult: 1.25 },
     ],
@@ -563,6 +563,7 @@ export const CAMPS: CampDef[] = [
   camp('c_sb_highbough', 'highbough', 'silverbough', 22, [12, 12], [['sb_sentinel', 2], ['sb_gloom', 2]], 160),
   camp('c_sb_zip_top', 'zip_top', 'silverbough', 7, [12, 12], [['sb_gloom', 3]], 150),
   camp('c_sb_wardpost', 'ward_bridge', 'silverbough', 14, [12, 12], [['sb_sentinel', 3], ['sb_wisp', 2]], 160, 0.1),
+  camp('c_sb_watch', 'ward_east', 'silverbough', 8, [11, 11], [['sb_sentinel', 1], ['sb_wisp', 2]], 160, 0, 'mq7_silverbough:wardpost'),
   camp('c_sb_crowngate', 'fernbough', 'silverbough', 14, [12, 12], [['sb_wisp', 3], ['sb_sentinel', 2]], 170),
   // The Hush 13-15
   camp('c_hu_track_n', 'hush_track', 'hush', 18, [13, 13], [['hu_stalker', 3]], 140),

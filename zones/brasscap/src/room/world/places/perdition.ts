@@ -4,14 +4,21 @@
 // metres deep: the north row of buildings backs onto the cliff, the south row
 // stands half out over the drop on stilts. The sun sets down the street, so the
 // gallows pier is on the south rim where the arriving rider sees it in the sun.
-import { mbox, tbox, trod } from '../props/joinery.ts';
+import { fieldStone } from '../props/nature.ts';
+import { baulk, mbox, plate, quad, slab, tbox, trod } from '../props/joinery.ts';
+import { levelOf } from '../props/packs.ts';
+import { GHOST, lapped, mound, oldDeck, oldLeaf, oldPorch, oldRoof, oldWindow } from './derelict.ts';
+import type { Hole } from './derelict.ts';
+import { casing, drift as banked } from './facade.ts';
+import type { Near } from './facade.ts';
 import type { MeshBuilder } from '../../chars/build.ts';
 import { mixCol, shade } from '../../chars/build.ts';
 import type { Col } from '../../chars/build.ts';
-import { Rng, hash1, noise2 } from '../../core/noise.ts';
+import { Rng, hash1 } from '../../core/noise.ts';
 import type { Dresser } from '../dress.ts';
 import type { KeepOut } from '../scatter.ts';
-import { campfire, lanternBody, wagon } from '../props/town.ts';
+import { campfire, lanternBody, made, wagon } from '../props/town.ts';
+import { ashlar, bedding, boot, chain, chalkTally, tautChain } from './used.ts';
 import { stairs } from './canyon.ts';
 import { gangway, stairTower } from './crossings.ts';
 
@@ -34,8 +41,6 @@ const SAND: Col = 0xe29562;
 const STONE: Col = 0x988268;
 const SHINGLE: Col = 0x62564c;
 const GLASS: Col = 0x26303a;
-/** The corpse-light that burns in Perdition's windows. */
-const GHOST: Col = [0.55, 1.7, 1.05];
 const GHOST_LIGHT = 0x9fe0b0;
 
 type P3 = [number, number, number];
@@ -88,21 +93,11 @@ function quad2(m: MeshBuilder, a: P3, b: P3, c: P3, e: P3, col: Col, col2: Col =
   m.tri(i0, i1, i2).tri(i0, i2, i3).tri(i0, i2, i1).tri(i0, i3, i2);
 }
 
-/** A low faceted mound of blown sand. */
-function drift(m: MeshBuilder, x: number, y: number, z: number, rx: number, rz: number, h: number, yaw = 0): void {
-  m.push().translate(x, y, z).rotate(0, yaw, 0);
-  m.blob(0, -h * 0.25, 0, rx, h * 1.25, rz, 7, 2, SAND, 0);
-  m.pop();
-}
+/** A low mound of blown sand, the red of the street (the pale SAND stood out on it as if painted). */
+const drift = (m: MeshBuilder, x: number, y: number, z: number, rx: number, rz: number, h: number, yaw = 0): void => mound(m, x, y, z, rx, rz, h, yaw, 0x9a5634);
 
 // ====================================================================== carpentry
 
-interface Hole {
-  a: number;
-  b: number;
-  y0: number;
-  y1: number;
-}
 interface PlankOpt {
   bw?: number;
   /** Chance a board is gone (or snapped off short). */
@@ -117,6 +112,7 @@ interface PlankOpt {
 
 /** Upright boards along local x at z = 0, seen from both sides, cut round `holes`. */
 function planks(m: MeshBuilder, rng: Rng, u0: number, u1: number, y0: number, y1: number, col: Col, o: PlankOpt = {}): void {
+  m.grainPush(1, 0, 1, 0);
   const bw = o.bw ?? 0.3;
   const holes = o.holes ?? [];
   const gaps = o.gaps ?? [];
@@ -152,7 +148,7 @@ function planks(m: MeshBuilder, rng: Rng, u0: number, u1: number, y0: number, y1
       // every board weathers its own way: some stained dark, some bleached, most gone grey
       const kk = rng.next();
       const col1 = shade(mixCol(col, ASH, rng.next() * 0.55), kk < 0.1 ? 0.55 : kk > 0.9 ? 1.24 : 0.74 + rng.next() * 0.4);
-      const col0 = shade(col1, 0.72);
+      const col0 = shade(col1, 0.49);
       const b2 = b - (rng.chance(0.4) ? 0.03 : 0.006);
       let cur = y0;
       const seg = (ya: number, ua: number, ub: number) => {
@@ -166,6 +162,7 @@ function planks(m: MeshBuilder, rng: Rng, u0: number, u1: number, y0: number, y1
       seg(cur, ta, tb);
     }
   }
+  m.grainPop();
 }
 
 interface Win {
@@ -191,52 +188,6 @@ interface WallSpec {
   col?: Col;
 }
 
-function windowDress(m: MeshBuilder, rng: Rng, wn: Win, fl: number, trim: Col): void {
-  const w = wn.w ?? 1.0;
-  const h = wn.h ?? 1.3;
-  const y = wn.y ?? fl + 1.55;
-  const kind = wn.kind ?? 'open';
-  for (const sx of [-1, 1]) m.box(wn.u + sx * (w / 2 + 0.04), y, 0, 0.1, h + 0.18, 0.16, trim, 0);
-  m.box(wn.u, y + h / 2 + 0.05, 0, w + 0.2, 0.1, 0.16, trim, 0);
-  m.box(wn.u, y - h / 2 - 0.06, 0.05, w + 0.34, 0.08, 0.26, trim, 0);
-  if (kind === 'glow') m.box(wn.u, y, -0.12, w, h, 0.03, GHOST, 0); // the light behind the boards
-  if (kind === 'glass') {
-    m.box(wn.u, y, 0, w, h, 0.04, GLASS, 0.8);
-    m.box(wn.u, y, 0, 0.05, h, 0.07, trim, 0);
-    m.box(wn.u, y, 0, w, 0.05, 0.07, trim, 0);
-  } else if (kind === 'boards' || kind === 'glow') {
-    const n = h > 1.6 ? 4 : 3;
-    for (let i = 0; i < n; i++) {
-      m.push().translate(wn.u + rng.range(-0.06, 0.06), y - h / 2 + (h * (i + 0.5)) / n, 0.1).rotate(0, 0, rng.range(-0.16, 0.16));
-      m.box(0, 0, 0, w + 0.36, (h / n) * (kind === 'glow' ? 0.74 : 0.62), 0.035, shade(ASH, 0.7 + rng.next() * 0.4), 0);
-      m.pop();
-    }
-  } else if (kind === 'shutter') {
-    const sx = rng.chance(0.5) ? -1 : 1;
-    m.push().translate(wn.u + sx * (w / 2 + 0.06), y + h / 2, 0.11).rotate(0, 0, sx * rng.range(0.12, 0.3));
-    m.box((sx * w) / 4, -h / 2, 0, w / 2, h, 0.035, shade(trim, 0.9), 0);
-    for (let i = 0; i < 4; i++) m.box((sx * w) / 4, -h * (0.14 + i * 0.24), 0.02, w / 2 - 0.1, 0.05, 0.02, shade(trim, 0.6), 0);
-    m.pop();
-  } else {
-    // a splinter of sash, a shard of glass in the corner
-    if (rng.chance(0.6)) m.box(wn.u + rng.range(-0.1, 0.1), y + h * 0.22, 0, 0.045, h * 0.5, 0.045, trim, 0);
-    if (rng.chance(0.7)) {
-      const sx = rng.chance(0.5) ? -1 : 1;
-      m.poly(
-        [
-          [wn.u + (sx * w) / 2, y - h / 2, 0.01],
-          [wn.u + sx * (w / 2 - 0.34), y - h / 2, 0.01],
-          [wn.u + (sx * w) / 2, y - h / 2 + 0.42, 0.01],
-        ],
-        GLASS,
-        0.85,
-        0,
-        true,
-      );
-    }
-  }
-}
-
 function doorSize(dr: Door): [number, number] {
   const kind = dr.kind ?? 'open';
   return [dr.w ?? (kind === 'barn' ? 3.0 : kind === 'batwing' ? 1.5 : 1.05), dr.h ?? (kind === 'barn' ? 3.1 : 2.2)];
@@ -245,43 +196,38 @@ function doorSize(dr: Door): [number, number] {
 function doorDress(m: MeshBuilder, rng: Rng, dr: Door, fl: number, wall: Col, trim: Col): void {
   const kind = dr.kind ?? 'open';
   const [w, h] = doorSize(dr);
-  for (const sx of [-1, 1]) m.box(dr.u + sx * (w / 2 + 0.05), fl + h / 2, 0, 0.12, h + 0.1, 0.18, trim, 0);
-  m.box(dr.u, fl + h + 0.06, 0, w + 0.24, 0.12, 0.18, trim, 0);
-  const leaf = (lw: number, lh: number) => {
-    m.box(lw / 2, lh / 2, 0, lw, lh, 0.05, shade(wall, 0.62), 0);
-    m.box(lw / 2, lh * 0.72, 0.03, lw * 0.7, lh * 0.3, 0.02, shade(wall, 0.48), 0);
-    m.box(lw / 2, lh * 0.28, 0.03, lw * 0.7, lh * 0.36, 0.02, shade(wall, 0.48), 0);
+  casing(m, { x0: dr.u - w / 2, x1: dr.u + w / 2, y0: fl, y1: fl + h }, shade(mixCol(trim, ASH, 0.35), 0.9), -0.12, shade(trim, 0.26), 'sawn', false);
+  tbox(m, dr.u, fl + 0.02, -0.02, w, 0.05, 0.24, shade(ASH, 0.7));
+  const plank = (x: number, y: number, z: number, len: number, wide: number, tilt: number, c: Col): void => {
+    m.push().translate(x, y, z).rotate(0, 0, tilt);
+    tbox(m, 0, 0, 0, len, wide, 0.035, c);
+    m.pop();
   };
   if (kind === 'shut' || kind === 'boarded') {
-    m.push().translate(dr.u - w / 2, fl, 0.03);
-    leaf(w, h - 0.04);
+    m.push().translate(dr.u - w / 2, fl + 0.03, -0.05);
+    oldLeaf(m, w, h - 0.03, shade(wall, 0.62));
     m.pop();
-    if (kind === 'boarded') {
-      for (const a of [0.5, -0.42, 0.08]) {
-        m.push().translate(dr.u, fl + h * (0.5 + a * 0.5), 0.1).rotate(0, 0, a);
-        m.box(0, 0, 0, w + 0.5, 0.17, 0.035, shade(ASH, 0.75 + rng.next() * 0.35), 0);
-        m.pop();
-      }
-    }
+    if (kind === 'boarded') for (const a of [0.5, -0.42, 0.08]) plank(dr.u, fl + h * (0.5 + a * 0.5), 0.085 + 0.012 * a, w + 0.5, 0.17, a, shade(ASH, 0.66 + rng.next() * 0.35));
   } else if (kind === 'hang') {
     // off its top hinge, swung out and sagging
-    m.push().translate(dr.u - w / 2, fl - 0.06, 0.08).rotate(0, -1.15, 0).rotate(0, 0, -0.09);
-    leaf(w - 0.06, h - 0.06);
+    m.push().translate(dr.u - w / 2, fl - 0.03, 0.08).rotate(0, -1.15, 0).rotate(0, 0, -0.09);
+    oldLeaf(m, w - 0.06, h - 0.06, shade(wall, 0.7));
     m.pop();
   } else if (kind === 'batwing') {
-    m.push().translate(dr.u - w / 2, fl + 0.62, 0.06).rotate(0, -0.7, 0).rotate(0, 0, -0.2);
-    m.box(w * 0.23, 0.42, 0, w * 0.46, 0.85, 0.04, shade(wall, 0.7), 0);
-    for (let i = 0; i < 3; i++) m.box(w * 0.23, 0.18 + i * 0.24, 0.025, w * 0.38, 0.05, 0.02, shade(wall, 0.5), 0);
+    m.push().translate(dr.u - w / 2, fl + 0.62, 0.0).rotate(0, -0.7, 0).rotate(0, 0, -0.2);
+    const c = shade(wall, 0.72);
+    for (const bx of [0.04, w * 0.46 - 0.04]) tbox(m, bx, 0.42, 0, 0.08, 0.88, 0.045, c);
+    for (const by of [0.04, 0.42, 0.8]) tbox(m, w * 0.23, by, 0, w * 0.46 - 0.16, 0.08, 0.04, c);
+    for (let i = 0; i < 7; i++) if (i !== 4) plank(w * 0.23, 0.13 + i * 0.1 - (i > 2 ? 0.02 : 0), 0, w * 0.46 - 0.16, 0.05, 0.02 * (i % 3), shade(c, 0.7));
     m.pop();
   } else if (kind === 'barn') {
     // one leaf hangs wide, the other lies where it fell
     const bleaf = () => {
-      m.box(w / 4, h / 2, 0, w / 2, h * 0.96, 0.05, shade(wall, 0.8), 0);
-      m.push().translate(w / 4, h / 2, 0.03).rotate(0, 0, 0.84);
-      m.box(0, 0, 0, 0.12, h * 1.02, 0.03, trim, 0);
-      m.pop();
-      m.box(w / 4, h * 0.94, 0.03, w / 2, 0.12, 0.03, trim, 0);
-      m.box(w / 4, h * 0.06, 0.03, w / 2, 0.12, 0.03, trim, 0);
+      const c = shade(wall, 0.8);
+      const n = 6;
+      for (let i = 0; i < n; i++) tbox(m, ((i + 0.5) * w) / 2 / n, h / 2, 0, w / 2 / n - 0.012, h * (0.93 + 0.04 * hash1(i * 7)), 0.03, shade(c, 0.82 + 0.3 * hash1(i * 3 + 1)));
+      for (const by of [h * 0.08, h * 0.5, h * 0.92]) tbox(m, w / 4, by, 0.035, w / 2, 0.14, 0.035, trim);
+      for (const [a, b] of [[0.08, 0.5], [0.5, 0.92]] as const) baulk(m, [0.08, h * a, 0.04], [w / 2 - 0.08, h * b, 0.04], 0.12, 0.03, shade(trim, 0.94), { caps: 0, seed: a, up: [0, 0, 1] });
     };
     m.push().translate(dr.u - w / 2, fl - 0.04, 0.08).rotate(0, -1.9, 0).rotate(0, 0, -0.05);
     bleaf();
@@ -292,31 +238,42 @@ function doorDress(m: MeshBuilder, rng: Rng, dr: Door, fl: number, wall: Col, tr
   }
 }
 
+interface FaceOpt {
+  upright?: boolean;
+  top?: (u: number) => number;
+  breaks?: number[];
+}
+
 /** One wall, in its own frame (along x, outside toward +z). Returns the spans a body can pass through. */
-function wallFace(m: MeshBuilder, rng: Rng, len: number, y0: number, h: number, fl: number, wall: Col, trim: Col, ws: WallSpec, top?: (u: number) => number): [number, number][] {
+function wallFace(m: MeshBuilder, rng: Rng, len: number, y0: number, h: number, fl: number, wall: Col, trim: Col, ws: WallSpec, near: Near, o: FaceOpt): [number, number][] {
   const holes: Hole[] = [];
   const pass: [number, number][] = [];
-  for (const wn of ws.wins ?? []) {
-    const w = wn.w ?? 1.0;
-    const wh = wn.h ?? 1.3;
-    const y = wn.y ?? fl + 1.55;
-    holes.push({ a: wn.u - w / 2, b: wn.u + w / 2, y0: y - wh / 2, y1: y + wh / 2 });
-  }
+  const wins = (ws.wins ?? []).map((wn) => ({ u: wn.u, y: wn.y ?? fl + 1.55, w: wn.w ?? 1.0, h: wn.h ?? 1.3, kind: wn.kind ?? 'open' }));
+  for (const q of wins) holes.push({ a: q.u - q.w / 2, b: q.u + q.w / 2, y0: q.y - q.h / 2, y1: q.y + q.h / 2 });
   for (const dr of ws.doors ?? []) {
     const kind = dr.kind ?? 'open';
-    if (kind === 'shut' || kind === 'boarded') continue;
     const [w, dh] = doorSize(dr);
     holes.push({ a: dr.u - w / 2, b: dr.u + w / 2, y0: y0 - 0.01, y1: fl + dh });
-    pass.push([dr.u - w / 2, dr.u + w / 2]);
+    if (kind !== 'shut' && kind !== 'boarded') pass.push([dr.u - w / 2, dr.u + w / 2]);
   }
   for (const g of ws.gaps ?? []) pass.push(g);
-  planks(m, rng, -len / 2, len / 2, y0, h, ws.col ?? wall, { miss: ws.miss, ragged: ws.ragged, holes, gaps: ws.gaps, top });
-  for (const wn of ws.wins ?? []) windowDress(m, rng, wn, fl, trim);
-  for (const dr of ws.doors ?? []) doorDress(m, rng, dr, fl, ws.col ?? wall, trim);
+  const col = ws.col ?? wall;
+  if (o.upright) planks(m, rng, -len / 2, len / 2, y0, h, col, { miss: ws.miss, ragged: ws.ragged, holes, gaps: ws.gaps, top: o.top });
+  else lapped(m, rng, -len / 2, len / 2, y0, h, col, { miss: ws.miss, ragged: ws.ragged, holes, gaps: ws.gaps, top: o.top, breaks: o.breaks }, near);
+  for (const q of wins) {
+    if (q.kind === 'boards' && levelOf('dead_sash', 0) && made(m, 'dead_sash', q.u, q.y - q.h / 2, 0, 0, [q.w, q.h / 1.3, 1])) continue;
+    oldWindow(m, rng, q.u, q.y, q.w, q.h, q.kind, trim, near);
+  }
+  for (const dr of ws.doors ?? []) doorDress(m, rng, dr, fl, col, trim);
   return pass;
 }
 
+/** How high a porch's beam stands over its deck. */
+const porchY = (s: { h: number; porch?: { h?: number } }): number => s.porch?.h ?? (s.h > 5 ? 3.25 : Math.min(3.0, s.h - 0.5));
+
 interface RuinSpec {
+  /** Boards set upright, a shack's or a barn's, not lapped. */
+  upright?: boolean;
   w: number;
   d: number;
   /** Wall height to the eave. */
@@ -388,12 +345,14 @@ function ruin(d: Dresser, x: number, z: number, yaw: number, s: RuinSpec, y?: nu
     z,
     yaw,
     (m) => {
+      const near: Near = (dist, fn) => d.far(dist, fn);
       // ---- foundation and floor
       if (!dirt) {
         const sk = s.skirt ?? 1.3;
-        m.box(0, fl - 0.08 - sk / 2, -dep / 2, w + 0.1, sk, dep + 0.1, s.skirtCol ?? shade(DARK, 0.85), 0);
-        if (s.footing) m.box(0, fl - 1.6, -s.footing / 2, w + 0.06, 3.0, s.footing, shade(DARK, 0.75), 0);
+        tbox(m, 0, fl - 0.08 - sk / 2, -dep / 2, w + 0.1, sk, dep + 0.1, s.skirtCol ?? shade(DARK, 0.85));
+        if (s.footing) tbox(m, 0, fl - 1.6, -s.footing / 2, w + 0.06, 3.0, s.footing, shade(DARK, 0.75));
         const nb = Math.round(dep / 0.5);
+        m.grainPush(1, 1, 0, 0);
         for (let i = 0; i < nb; i++) {
           if (rng.chance(s.floorMiss ?? 0.05)) continue;
           const za = (-dep * i) / nb - 0.02;
@@ -405,163 +364,74 @@ function ruin(d: Dresser, x: number, z: number, yaw: number, s: RuinSpec, y?: nu
           const i3 = m.vert(-w / 2 + 0.04, fl, zb, c, 0);
           m.tri(i0, i1, i2).tri(i0, i2, i3);
         }
+        m.grainPop();
       }
-      // ---- boardwalk: sprung and missing boards over a dark frame
-      if (deck > 0) {
-        const n = Math.round((w + 1) / 0.55);
-        const bw = (w + 1) / n;
-        for (let i = 0; i < n; i++) {
-          if (rng.chance(s.deckMiss ?? 0.12)) continue;
-          m.push().translate(-w / 2 - 0.5 + bw * (i + 0.5), fl - 0.06, deck / 2);
-          if (rng.chance(0.14)) m.rotate(rng.range(-0.09, 0.03), rng.range(-0.05, 0.05), 0);
-          m.box(0, 0, rng.range(-0.08, 0.08), bw - 0.04, 0.1, deck + rng.range(-0.25, 0.08), shade(ASH, 0.7 + rng.next() * 0.4), 0);
-          m.pop();
-        }
-        m.box(0, fl / 2 - 0.55, deck / 2 - 0.06, w + 0.86, fl + 0.8, deck - 0.2, shade(DARK, 0.7), 0);
-      }
+      if (deck > 0) oldDeck(m, rng, w, deck, fl, s.deckMiss ?? 0.09);
       // ---- walls
-      pass.f = wallFace(m, rng, w, y0, top, fl, s.wall, s.trim, s.f ?? {}, frontTop);
+      const face = (len: number, head: number, wall: Col, ws: WallSpec, topOf?: (u: number) => number, breaks?: number[]) =>
+        wallFace(m, rng, len, y0, head, fl, wall, s.trim, ws, near, { upright: s.upright, top: topOf, breaks });
+      pass.f = face(w, top, s.wall, s.f ?? {}, frontTop, s.frontStyle === 'stepped' && s.front ? [-w * 0.24, w * 0.24] : [0]);
       m.push().translate(0, 0, -dep).rotate(0, Math.PI, 0);
-      pass.b = wallFace(m, rng, w, y0, h, fl, shade(s.wall, 0.9), s.trim, s.b ?? {}, hasRoof ? gable : undefined);
+      pass.b = face(w, h, shade(s.wall, 0.9), s.b ?? {}, hasRoof ? gable : undefined, [0]);
       m.pop();
       m.push().translate(w / 2, 0, -dep / 2).rotate(0, Math.PI / 2, 0);
-      pass.r = wallFace(m, rng, dep, y0, h, fl, shade(s.wall, 0.94), s.trim, s.r ?? {});
+      pass.r = face(dep, h, shade(s.wall, 0.94), s.r ?? {});
       m.pop();
       m.push().translate(-w / 2, 0, -dep / 2).rotate(0, -Math.PI / 2, 0);
-      pass.l = wallFace(m, rng, dep, y0, h, fl, shade(s.wall, 0.94), s.trim, s.l ?? {});
+      pass.l = face(dep, h, shade(s.wall, 0.94), s.l ?? {});
       m.pop();
-      // corner posts and wall plates (where the wall under them still stands)
+      // corner boards and wall plates (where the wall under them still stands)
       const gone = (ws: WallSpec | undefined, u: number) => (ws?.gaps ?? []).some((g) => u > g[0] - 0.3 && u < g[1] + 0.3);
-      if (!gone(s.f, -w / 2) && !gone(s.l, dep / 2)) m.box(-w / 2, (y0 + h) / 2, 0, 0.2, h - y0, 0.2, s.trim, 0);
-      if (!gone(s.f, w / 2) && !gone(s.r, -dep / 2)) m.box(w / 2, (y0 + h) / 2, 0, 0.2, h - y0, 0.2, s.trim, 0);
-      if (!gone(s.b, w / 2) && !gone(s.l, -dep / 2)) m.box(-w / 2, (y0 + h) / 2, -dep, 0.2, h - y0, 0.2, s.trim, 0);
-      if (!gone(s.b, -w / 2) && !gone(s.r, dep / 2)) m.box(w / 2, (y0 + h) / 2, -dep, 0.2, h - y0, 0.2, s.trim, 0);
-      if (!s.l?.gaps && !s.l?.ragged) m.box(-w / 2, h, -dep / 2, 0.16, 0.14, dep, shade(s.trim, 0.85), 0);
-      if (!s.r?.gaps && !s.r?.ragged) m.box(w / 2, h, -dep / 2, 0.16, 0.14, dep, shade(s.trim, 0.85), 0);
+      const stile = shade(mixCol(s.trim, ASH, 0.35), 0.92);
+      const corner = (sx: number, z0: number, sz: number, to: number): void =>
+        baulk(m, [sx * (w / 2), y0, z0], [sx * (w / 2), to, z0], 0.17, 0.17, stile, { seed: sx + z0 + sz, caps: 2, arris: true, k0: 0.62, k1: 1 });
+      if (!gone(s.f, -w / 2) && !gone(s.l, dep / 2)) corner(-1, 0, 1, top);
+      if (!gone(s.f, w / 2) && !gone(s.r, -dep / 2)) corner(1, 0, 1, top);
+      if (!gone(s.b, w / 2) && !gone(s.l, -dep / 2)) corner(-1, -dep, -1, h);
+      if (!gone(s.b, -w / 2) && !gone(s.r, dep / 2)) corner(1, -dep, -1, h);
+      if (!s.l?.gaps && !s.l?.ragged) tbox(m, -w / 2, h, -dep / 2, 0.16, 0.14, dep, shade(s.trim, 0.8));
+      if (!s.r?.gaps && !s.r?.ragged) tbox(m, w / 2, h, -dep / 2, 0.16, 0.14, dep, shade(s.trim, 0.8));
       if (s.front) {
         const [ca, cb] = s.cornice ?? [-1, 1];
+        // a length of cornice from xa to xb: the crown board, the bed moulding under it, blocks to carry them
+        const crown = (xa: number, xb: number, y1: number): void => {
+          tbox(m, (xa + xb) / 2, y1 + 0.1, 0.09, xb - xa, 0.07, 0.4, stile);
+          tbox(m, (xa + xb) / 2, y1 + 0.02, 0.07, xb - xa - 0.06, 0.1, 0.28, shade(stile, 0.86));
+          tbox(m, (xa + xb) / 2, y1 - 0.26, 0.05, xb - xa - 0.12, 0.05, 0.08, shade(stile, 0.9));
+          const n = Math.max(2, Math.round((xb - xa) / 0.62));
+          near(60, () => {
+            for (let i = 0; i <= n; i++) if (hash1((s.seed ?? 1) * 3 + i * 7) > 0.16) tbox(m, xa + 0.12 + ((xb - xa - 0.24) * i) / n, y1 - 0.12, 0.11, 0.08, 0.2, 0.14, shade(stile, 0.95));
+          });
+        };
         if (cb > ca && s.frontStyle !== 'peak') {
-          const xa = (ca * (w + 0.36)) / 2;
-          const xb = (cb * (w + 0.36)) / 2;
-          m.box((xa + xb) / 2, top + 0.09, 0.06, xb - xa, 0.18, 0.42, s.trim, 0);
-          m.box((xa + xb) / 2, top - 0.14, 0.1, xb - xa - 0.16, 0.1, 0.3, shade(s.trim, 0.8), 0);
-          if (s.frontStyle === 'stepped') m.box(0, top + 0.79, 0.06, w * 0.48 + 0.3, 0.18, 0.42, s.trim, 0);
+          const W = w + 0.36;
+          const step = w * 0.24;
+          if (s.frontStyle === 'stepped') {
+            // (it breaks round the step, and goes over it)
+            if (ca * W < -2 * step) crown((ca * W) / 2, Math.min((cb * W) / 2, -step), top);
+            if (cb * W > 2 * step) crown(Math.max((ca * W) / 2, step), (cb * W) / 2, top);
+            crown(-step - 0.15, step + 0.15, top + 0.7);
+            for (const sx of [-1, 1]) tbox(m, sx * step, top + 0.35, 0.02, 0.14, 0.72, 0.12, stile);
+          } else crown((ca * W) / 2, (cb * W) / 2, top);
         }
-        // props behind the false front
-        for (const sx of [-0.3, 0.3]) m.rod([sx * w, top - 0.3, -0.05], [sx * w, h + (ridge - h) * 0.4, -1.6], 0.05, 0.05, 4, shade(s.trim, 0.8), 0);
+        // what holds the false front up from behind
+        for (const sx of [-0.32, 0, 0.32]) baulk(m, [sx * w, top - 0.3, -0.1], [sx * w, h + (ridge - h) * 0.4, -1.7], 0.07, 0.12, shade(TIMBER, 0.8), { seed: sx });
       }
-
-      // ---- roof: rafters, a ridge, and what shingle the wind has left
       if (s.roof) {
         const rf = s.roof;
-        const rc = rf.col ?? SHINGLE;
-        const keepR = rf.rafters ?? 0.85;
-        const nr = Math.max(2, Math.round((dep - 0.5) / 1.15));
-        const zk = (k: number) => -0.25 - ((dep - 0.5) * k) / nr;
-        const ex = w / 2 + 0.3;
-        const ey = h - 0.1 - (0.3 * (ridge - h)) / (w / 2);
-        const up: boolean[][] = [];
-        for (let k = 0; k <= nr; k++) {
-          up[k] = [];
-          for (const sx of [-1, 1]) {
-            const cov = sx < 0 ? rf.l : rf.r;
-            const stands = k === 0 || k === nr || cov > 0.75 || rng.chance(keepR);
-            up[k]!.push(stands);
-            const c = shade(TIMBER, 0.8 + rng.next() * 0.4);
-            if (stands) m.rod([sx * ex, ey, zk(k)], [0, ridge, zk(k)], 0.065, 0.065, 4, c, 0);
-            else if (rng.chance(0.6)) {
-              // snapped: a stub at the plate, the rest fallen inside
-              m.rod([sx * ex, ey, zk(k)], [sx * ex * 0.62, ey + (ridge - ey) * 0.38, zk(k)], 0.065, 0.065, 4, c, 0);
-              if (s.solid === 'walls') m.rod([sx * w * 0.12, fl + 0.06, zk(k) + rng.range(-0.5, 0.5)], [sx * (w / 2 - 0.12), h * rng.range(0.35, 0.8), zk(k) + rng.range(-0.3, 0.3)], 0.06, 0.06, 4, c, 0);
-            }
-          }
-          if (up[k]![0] && up[k]![1] && k % 2 === 1) tbox(m, 0, h + (ridge - h) * 0.55, zk(k), w * 0.45 + 0.1, 0.1, 0.07, shade(TIMBER, 0.9));
-        }
-        tbox(m, 0, ridge + 0.02, -dep / 2, 0.14, 0.18, dep - 0.3, shade(TIMBER, 0.8));
-        const C = 4;
-        const seed = (s.seed ?? 1) * 3.7;
-        for (let si = 0; si < 2; si++) {
-          const sx = si ? 1 : -1;
-          const cov = si ? rf.r : rf.l;
-          if (cov <= 0) continue;
-          for (let k = 0; k < nr; k++) {
-            for (let c = 0; c < C; c++) {
-              const n = 0.5 + 0.55 * noise2(k * 0.62 + seed + si * 17.3, c * 0.8 + seed * 1.3) + (hash1(k * 31 + c * 7 + si * 131 + (s.seed ?? 1) * 977) - 0.5) * 0.3;
-              if (cov < 1 && n > cov) continue;
-              const u0 = c / C;
-              const u1 = (c + 1) / C + 0.03;
-              const col = shade(rc, 0.76 + 0.4 * hash1(k * 13 + c * 5 + si * 71));
-              const za = k === 0 ? (s.front ? -0.14 : 0.3) : zk(k) + 0.02;
-              const zb = k === nr - 1 ? -dep - 0.3 : zk(k + 1) - 0.02;
-              const xa = sx * ex * (1 - u0);
-              const xb = sx * ex * (1 - u1);
-              const ya = ey + (ridge - ey) * u0 + 0.07 - (c === 0 ? 0.08 : 0);
-              const yb = ey + (ridge - ey) * u1 + 0.1;
-              quad2(m, [xa, ya, za], [xb, yb, za], [xb, yb, zb], [xa, ya, zb], col, shade(col, 0.9), rf.gloss ?? 0);
-            }
-          }
-        }
+        oldRoof(m, rng, { w, d: dep, h, ridge, front: !!s.front, l: rf.l, r: rf.r, rafters: rf.rafters ?? 0.85, col: rf.col ?? SHINGLE, gloss: rf.gloss ?? 0, seed: s.seed ?? 1, ...(s.solid === 'walls' ? { floor: fl } : {}) }, near);
       }
-
-      // ---- porch: leaning posts, a sagging beam, a roof in tatters
       if (s.porch) {
         const p = s.porch;
-        const pd = p.depth;
-        const py = (p.h ?? (h > 5 ? 3.25 : Math.min(3.0, h - 0.5))) + fl;
-        const n = Math.max(2, Math.round(w / 2.6));
-        const lean = p.lean ?? 0.08;
-        const tops: P3[] = [];
-        const feet: number[] = [];
-        for (let i = 0; i <= n; i++) {
-          const px = -w / 2 + 0.12 + ((w - 0.24) * i) / n;
-          const dropped = (p.drop === -1 && i === 0) || (p.drop === 1 && i === n);
-          const t: P3 = dropped ? [px, fl + 0.22, pd + 0.25] : [px + rng.range(-1, 1) * lean * 3, py - rng.next() * lean, pd - 0.16 + rng.range(-0.4, 1) * lean * 3];
-          if (dropped) m.rod([px + (i === 0 ? 0.3 : -0.3), fl + 0.08, pd - 0.5], [px + (i === 0 ? 2.7 : -2.7), fl + 0.1, pd - 0.1], 0.075, 0.075, 4, s.trim, 0);
-          else m.rod([px, fl - 0.05, pd - 0.16], t, 0.075, 0.075, 4, shade(s.trim, 0.85 + rng.next() * 0.3), 0);
-          tops.push(t);
-          feet.push(px);
-        }
-        for (let i = 0; i < n; i++) m.rod(tops[i]!, tops[i + 1]!, 0.075, 0.075, 4, shade(s.trim, 0.9), 0);
-        const yb = py + 0.72;
-        for (let i = 0; i < n; i++) {
-          const a = tops[i]!;
-          const b = tops[i + 1]!;
-          // joists back to the wall
-          for (const [t, px] of [
-            [a, feet[i]!],
-            [b, feet[i + 1]!],
-          ] as [P3, number][])
-            m.rod([t[0], t[1] + 0.05, t[2]], [px, yb, 0.04], 0.045, 0.045, 4, shade(s.trim, 0.8), 0);
-          if (p.balcony) continue;
-          for (let c = 0; c < 3; c++) {
-            const nz = 0.5 + 0.55 * noise2(i * 0.9 + (s.seed ?? 1) * 5.1, c * 0.7 + 3.3) + (rng.next() - 0.5) * 0.3;
-            if (nz > p.cover) continue;
-            const t0 = c / 3;
-            const t1 = (c + 1) / 3 + 0.04;
-            const col = shade(SHINGLE, 0.8 + rng.next() * 0.4);
-            const f = (q: P3, px: number, t: number): P3 => [q[0] + (px - q[0]) * t, q[1] + 0.12 + (yb - q[1]) * t, (q[2] + 0.3) * (1 - t) + 0.04 * t];
-            quad2(m, f(a, feet[i]!, t0), f(b, feet[i + 1]!, t0), f(b, feet[i + 1]!, t1), f(a, feet[i]!, t1), col, shade(col, 0.9));
-          }
-        }
-        if (p.balcony) {
-          // the gallery floor and what is left of its rail
-          const nb = Math.round(w / 0.55);
-          for (let i = 0; i < nb; i++) {
-            if (rng.chance(1 - p.cover)) continue;
-            const bx = -w / 2 + (w * (i + 0.5)) / nb;
-            m.box(bx, py + 0.12, pd / 2, w / nb - 0.04, 0.09, pd + rng.range(-0.3, 0.1), shade(ASH, 0.7 + rng.next() * 0.4), 0);
-          }
-          for (let i = 0; i < n; i++) {
-            if (rng.chance(0.4)) continue;
-            const xa = feet[i]!;
-            const xb = feet[i + 1]!;
-            const sag = rng.range(0, 0.25);
-            m.rod([xa, py + 1.1, pd - 0.12], [xb, py + 1.1 - sag, pd - 0.12], 0.04, 0.04, 4, s.trim, 0);
-            const nbal = Math.round((xb - xa) / 0.4);
-            for (let k = 1; k < nbal; k++) if (rng.chance(0.75)) m.box(xa + ((xb - xa) * k) / nbal, py + 0.62, pd - 0.12, 0.045, 0.9, 0.045, shade(s.trim, 0.9), 0);
-          }
-          for (let i = 0; i <= n; i++) if (tops[i]![1] > py - 0.5) m.box(feet[i]!, py + 0.6, pd - 0.14, 0.1, 1.1, 0.1, s.trim, 0);
-        }
+        oldPorch(m, rng, { w, depth: p.depth, fl, y: porchY(s) + fl, cover: p.cover, lean: p.lean ?? 0.08, drop: p.drop ?? 0, balcony: !!p.balcony, upper: h - 0.05, trim: s.trim, seed: s.seed ?? 1 }, near);
+      }
+      // what the wind has banked against the foot of it
+      if (!s.footing || deck > 0) {
+        const lie = (lx: number, lz: number): number => {
+          const [wx, wz] = loc({ x, z, yaw }, lx, lz);
+          return d.ground.heightAt(wx, wz) - gy;
+        };
+        banked(m, -w / 2 - 0.6, deck, w / 2 + 0.6, deck, lie, s.seed ?? 1, 0.17);
       }
 
       // ---- the sign: faded on the front, swinging by one chain, or face up in the dust
@@ -571,7 +441,7 @@ function ruin(d: Dresser, x: number, z: number, yaw: number, s: RuinSpec, y?: nu
         const sh = sw / 4;
         const st = { bg: sg.bg ?? SIGN_BG, ink: sg.ink ?? SIGN_INK, border: sg.ink ?? SIGN_INK, sub: sg.sub };
         const board = () => {
-          m.box(0, 0, -0.04, sw + 0.14, sh + 0.14, 0.06, shade(WEATHER, 0.8), 0);
+          tbox(m, 0, 0, -0.04, sw + 0.14, sh + 0.14, 0.06, shade(WEATHER, 0.8));
           d.sign(m, sg.text, 0, 0, 0.005, sw, sh, st);
         };
         if (sg.mode === 'front') {
@@ -586,13 +456,28 @@ function ruin(d: Dresser, x: number, z: number, yaw: number, s: RuinSpec, y?: nu
             // a bracket arm off the wall
             m.rod([hx - 0.2, hy + 0.08, hz], [hx - 0.2, hy + 0.08, 0], 0.05, 0.05, 4, s.trim, 0);
             m.rod([hx + sw + 0.2, hy + 0.08, hz], [hx + sw + 0.2, hy + 0.08, 0], 0.05, 0.05, 4, s.trim, 0);
-            m.box(hx + sw / 2, hy + 0.08, hz, sw + 0.5, 0.12, 0.12, s.trim, 0);
+            tbox(m, hx + sw / 2, hy + 0.08, hz, sw + 0.5, 0.12, 0.12, s.trim);
           }
-          m.rod([hx, hy, hz], [hx, hy - 0.3, hz], 0.015, 0.015, 3, IRON, 0.4);
-          m.rod([hx + sw, hy, hz], [hx + sw, hy - 0.55, hz], 0.015, 0.015, 3, IRON, 0.4);
+          // One sound chain, one broken off short. A few links still
+          // hang from the far corner of the weathered board.
+          const links = (x: number, y: number, z: number, n: number) => {
+            for (let i = 0; i < n; i++) {
+              m.push().translate(x, y - i * 0.097, z).rotate(0, i % 2 ? 1.16 : 0, 0);
+              for (const side of [-1, 1]) {
+                m.rod([0, 0, 0], [side * 0.042, -0.06, 0], 0.014, 0.014, 3, IRON, 0.42);
+                m.rod([side * 0.042, -0.06, 0], [0, -0.12, 0], 0.014, 0.014, 3, IRON, 0.42);
+              }
+              m.pop();
+            }
+          };
+          links(hx, hy, hz, 3);
+          links(hx + sw, hy, hz, 2);
           m.push().translate(hx, hy - 0.3, hz).rotate(0, 0.14, -(sg.tilt ?? 0.5));
           m.translate(sw / 2, -sh / 2, 0);
           board();
+          for (const s of [-1, 1]) tbox(m, 0, s * (sh / 2 + 0.037), 0.014, sw + 0.19, 0.069, 0.059, TIMBER);
+          m.translate(sw / 2, -sh / 2, 0).rotate(0, 0, sg.tilt ?? 0.5);
+          links(0, 0, 0, 3);
           m.pop();
         } else {
           const [wx, wz] = loc({ x, z, yaw }, sg.u ?? 0, deck + 1.0);
@@ -725,7 +610,16 @@ function stoneWall(m: MeshBuilder, rng: Rng, len: number, y0: number, h: number,
         if (b - a < 0.06) continue;
         if (blown && blown((a + b) / 2, yc)) continue;
         // each stone lit along its top and dark in its bed joint; the low courses carry the red of the ground
-        mbox(m, (a + b) / 2, yc, 0, b - a, yb - ya, t * rng.range(0.9, 1.08), mixCol(shade(col, 0.84 + rng.next() * 0.22), 0x8a4a30, 0.42 * Math.max(0, 1 - (ya - y0) / 1.4)));
+        const depth = t * rng.range(0.9, 1.08);
+        const rock = mixCol(shade(col, 0.66 + rng.next() * 0.52), 0x8a4a30, 0.42 * Math.max(0, 1 - (ya - y0) / 1.4));
+        mbox(m, (a + b) / 2, yc, 0, b - a, yb - ya, depth, rock);
+        // (up to a hand over the eye each face is dressed: a drawn edge, a rough middle, the break across it)
+        if (ya > -0.6 && ya < 2.4 && b - a > 0.2) ashlar(m, (a + b) / 2, yc, 0, b - a - 0.012, yb - ya - 0.012, depth + 0.012, rock, r * 7.3 + a * 3.1 + len, 'Zz', false);
+        else if (ya > -0.6 && b - a > 0.12) {
+          const f = depth / 2 + 0.003;
+          quad(m, [a, ya, f], [b, ya, f], [b - 0.02, ya + 0.028, f], [a + 0.04, ya + 0.052, f], shade(rock, 0.32));
+          quad(m, [a, ya, f], [a + 0.028, ya + 0.04, f], [a + 0.017, yb - 0.038, f], [a, yb, f], shade(rock, 0.49));
+        }
       }
     }
   }
@@ -738,7 +632,7 @@ function chapel(d: Dresser, keep: KeepOut[]): void {
   const X = 160.8;
   const Z = 276.3;
   const Wd = 6.2;
-  const D = 7;
+  const D = 6.96; // (at 7 its back wall stood 3 cm into the space round the spawn at 152.2, 275.2)
   const FLOOR = 124.95;
   const y = FLOOR - 0.34;
   const H = 4.1;
@@ -785,6 +679,26 @@ function chapel(d: Dresser, keep: KeepOut[]): void {
       for (let i = 0; i < 3; i++) mbox(m, 0, 0.34 - 0.11 - i * 0.22, 0.25 + i * 0.3, 2.3, 0.22, 0.34 + i * 0.6, shade(STONE, 0.86 + 0.1 * i));
 
       // ---- the belfry on the front gable: boarded base, open stage, a spire of bare hips, a leaning cross
+      // The stoop keeps its open doorway. A second, smaller gable
+      // shelters it, with a pointed light over the lintel.
+      for (const s of [-1, 1]) {
+        baulk(m, [s * 3.27,H-0.16,0.13],[0,ridge+0.03,0.13],0.19,0.18,TIMBER,{up:[0,0,1]});
+        baulk(m, [s * 1.19,2.72,0.32],[0,3.58,0.32],0.14,0.72,WEATHER,{up:[0,0,1]});
+        baulk(m, [s * 1.22,2.72,0.704],[0,3.6,0.704],0.15,0.09,BONE,{up:[0,0,1]});
+        tbox(m,s*0.89,1.54,0.32,0.167,2.4,0.17,TIMBER);
+        tbox(m,s*0.89,2.71,0.32,0.24,0.14,0.62,SILVER);
+        tbox(m,s*0.89,0.54,0.32,0.245,0.4,0.245,WEATHER);
+        baulk(m,[s*0.45,4.83,0.1],[0,5.35,0.1],0.103,0.107,TIMBER,{up:[0,0,1]});
+        tbox(m,s*0.445,4.42,0.095,0.089,0.88,0.095,TIMBER);
+        tbox(m,s*2.11,2.06,0.066,0.72,1.72,0.044,0x272129);
+        for(const edge of [-1,1]) {
+          tbox(m,s*2.11+edge*0.41,2.06,0.1,0.103,1.8,0.086,TIMBER);
+          baulk(m,[s*2.11+edge*0.41,2.93,0.10],[s*2.11,3.43,0.10],0.103,0.087,TIMBER,{up:[0,0,1]});
+        }
+        m.poly([[s*2.11-0.36,2.9,0.08],[s*2.11+0.36,2.9,0.08],[s*2.11,3.375,0.08]],0x272129);
+        tbox(m,s*2.11,1.17,0.105,1.04,0.098,0.226,WEATHER);
+        tbox(m,s*2.11,2.2,0.107,0.051,2.04,0.06,WEATHER);
+      }
       const B = 0.72;
       const by = ridge - 0.9;
       const bz = -1.05;
@@ -800,11 +714,11 @@ function chapel(d: Dresser, keep: KeepOut[]): void {
         [1, 1],
         [-1, 1],
       ] as const) {
-        m.box(sx * B, 2.1, sz * B, 0.14, 4.2, 0.14, SILVER, 0);
+        tbox(m, sx * B, 2.1, sz * B, 0.14, 4.2, 0.14, SILVER);
         trod(m, [sx * (B + 0.12), 4.2, sz * (B + 0.12)], [0.08, 6.5, 0.05], 0.05, 0.05, shade(TIMBER, 1.1));
       }
-      m.box(0, 2.34, 0, 2 * B + 0.3, 0.1, 2 * B + 0.3, SILVER, 0);
-      m.box(0, 4.2, 0, 2 * B + 0.36, 0.14, 2 * B + 0.36, SILVER, 0);
+      tbox(m, 0, 2.34, 0, 2 * B + 0.3, 0.1, 2 * B + 0.3, SILVER);
+      tbox(m, 0, 4.2, 0, 2 * B + 0.36, 0.14, 2 * B + 0.36, SILVER);
       // two faces of the spire still shingled
       quad2(m, [-B - 0.12, 4.22, B + 0.12], [B + 0.12, 4.22, B + 0.12], [0.3, 5.6, 0.3], [-0.2, 5.6, 0.3], shade(SHINGLE, 0.95));
       quad2(m, [B + 0.12, 4.22, -B - 0.12], [B + 0.12, 4.22, B + 0.12], [0.3, 5.4, 0.25], [0.3, 5.4, -0.2], shade(SHINGLE, 0.8));
@@ -821,9 +735,9 @@ function chapel(d: Dresser, keep: KeepOut[]): void {
       const fl = 0.34;
       const pew = (px: number, pz: number, fallen: number) => {
         m.push().translate(px, fl, pz).rotate(fallen * 1.3, fallen * 0.4, 0);
-        m.box(0, 0.42, 0, 2.0, 0.06, 0.4, shade(WEATHER, 1.05), 0);
-        m.box(0, 0.72, -0.2, 2.0, 0.6, 0.05, WEATHER, 0);
-        for (const sx of [-0.95, 0.95]) m.box(sx, 0.4, -0.02, 0.06, 0.9, 0.46, shade(WEATHER, 0.8), 0);
+        tbox(m, 0, 0.42, 0, 2.0, 0.06, 0.4, shade(WEATHER, 1.05));
+        tbox(m, 0, 0.72, -0.2, 2.0, 0.6, 0.05, WEATHER);
+        for (const sx of [-0.95, 0.95]) tbox(m, sx, 0.4, -0.02, 0.06, 0.9, 0.46, shade(WEATHER, 0.8));
         m.pop();
       };
       // (pews face the altar at the back: local -z)
@@ -835,8 +749,8 @@ function chapel(d: Dresser, keep: KeepOut[]): void {
           m.pop();
         }
       }
-      m.box(0, fl + 0.5, -D + 1.0, 1.7, 1.0, 0.7, shade(FADED.white, 0.9), 0);
-      m.box(0, fl + 1.03, -D + 1.0, 1.9, 0.07, 0.84, SILVER, 0);
+      tbox(m, 0, fl + 0.5, -D + 1.0, 1.7, 1.0, 0.7, shade(FADED.white, 0.9));
+      tbox(m, 0, fl + 1.03, -D + 1.0, 1.9, 0.07, 0.84, SILVER);
       for (const sx of [-0.6, -0.2, 0.25, 0.62]) {
         const ch = 0.16 + 0.2 * hash1(sx * 77);
         m.box(sx, fl + 1.07 + ch / 2, -D + 1.0, 0.06, ch, 0.06, 0xd8d0b8, 0);
@@ -881,21 +795,29 @@ function jail(d: Dresser, keep: KeepOut[]): void {
     S,
     (m) => {
       m.push().translate(0, 0, -T / 2);
-      stoneWall(m, rng, Wd, -1.5, H, T, STONE, [
+      stoneWall(m, rng, Wd, -1.5, H, T, 0x88604c, [
         { a: DOOR - 0.55, b: DOOR + 0.55, y0: -1.6, y1: 2.2 },
         { a: 0.9, b: 1.8, y0: 1.25, y1: 2.2 },
       ]);
       m.pop();
       m.push().translate(0, 0, -D + T / 2).rotate(0, Math.PI, 0);
-      stoneWall(m, rng, Wd, -1.5, H, T, shade(STONE, 0.92), [{ a: -1.7, b: -1.0, y0: 2.0, y1: 2.7 }]);
+      stoneWall(m, rng, Wd, -1.5, H, T, 0x765444, [{ a: -1.7, b: -1.0, y0: 2.0, y1: 2.7 }]);
       m.pop();
       m.push().translate(Wd / 2 - T / 2, 0, -D / 2).rotate(0, Math.PI / 2, 0);
-      stoneWall(m, rng, D - 2 * T, -1.5, H, T, shade(STONE, 0.95));
+      stoneWall(m, rng, D - 2 * T, -1.5, H, T, 0x715145);
       m.pop();
       m.push().translate(-Wd / 2 + T / 2, 0, -D / 2).rotate(0, -Math.PI / 2, 0);
-      stoneWall(m, rng, D - 2 * T, -1.5, H, T, shade(STONE, 0.95), [], blown);
+      stoneWall(m, rng, D - 2 * T, -1.5, H, T, 0x7a5948, [], blown);
       m.pop();
       // lintels, the barred windows, the iron door hanging off one strap
+      for (const i of [-3, -2, -1, 0, 2, 3]) {
+        const height = 0.19 + 0.18 * hash1(16 + i);
+        mbox(m, i*0.74,H+height/2,-T/2,0.716,height,0.414,shade(0x895e49, 0.68+0.48*hash1(11+i)));
+        if(i === -2 || i === 3) mbox(m,i*0.74+0.06,H+height+0.09,-T/2,0.51,0.18,0.376,0x694737);
+      }
+      mbox(m,1.35,1.23,-0.176,1.29,0.135,0.544,0xa87957);
+      tbox(m,1.35,1.75,-0.174,0.94,0.073,0.074,IRON);
+      for(const x of [0.955,1.745]) plate(m,[x,1.75,-0.136],[0,0,1],[1,0,0],0.134,0.126,1);
       tbox(m, DOOR, 2.3, -T / 2, 1.5, 0.22, T + 0.06, TIMBER);
       tbox(m, 1.35, 2.3, -T / 2, 1.3, 0.2, T + 0.06, TIMBER);
       for (let i = 0; i < 5; i++) m.cyl(0.98 + i * 0.185, 1.2, 2.25, -T / 2, 0.022, 0.022, 4, IRON, 0.4);
@@ -942,11 +864,20 @@ function jail(d: Dresser, keep: KeepOut[]): void {
       m.pop();
       // a bunk on chains, a bucket, shackles on the back wall
       const bunkY = d.ground.heightAt(X + 1.4, Z - 3.9) - gy + 0.55;
-      m.box(1.35, bunkY, -D + T + 0.45, 1.9, 0.07, 0.75, WEATHER, 0);
-      for (const sx of [0.45, 2.25]) m.rod([sx, bunkY, -D + T + 0.8], [sx, bunkY + 0.9, -D + T + 0.05], 0.015, 0.015, 3, IRON, 0.4);
-      for (const sx of [-0.9, -0.3]) m.rod([sx, 2.3, -D + T + 0.03], [sx + 0.05, 1.5, -D + T + 0.07], 0.018, 0.018, 3, IRON, 0.4);
+      tbox(m, 1.35, bunkY, -D + T + 0.45, 1.9, 0.07, 0.75, WEATHER);
+      for (const sx of [0.45, 2.25]) tautChain(m, [sx, bunkY + 0.03, -D + T + 0.8], [sx, bunkY + 0.9, -D + T + 0.05]);
+      // (somebody counted the days over it, and the last to sleep there left the blanket and one boot)
+      m.push().translate(1.35, bunkY + 0.035, -D + T + 0.45);
+      bedding(m, 1.8, 0.7, 41, 0x5a5648);
+      m.pop();
+      boot(m, 1.9, bunkY - 0.55, -D + T + 1.05, 2.2, 0x33231b, true);
+      chalkTally(m, 0.62, bunkY + 0.62, -D + T + 0.062, 47, 1.0, 5, 0xc8c0ae);
+      for (const sx of [-0.9, -0.3]) {
+        plate(m, [sx, 1.62, -D + T + 0.03], [0, 0, 1], [1, 0, 0], 0.13, 0.13, 1);
+        chain(m, [sx, 1.6, -D + T + 0.06], 12, sx < -0.5 ? 0.35 : -0.2);
+      }
       // ---- the board over the door
-      m.box(DOOR, 2.82, 0.04, 2.3, 0.62, 0.06, shade(WEATHER, 0.8), 0);
+      tbox(m, DOOR, 2.82, 0.04, 2.3, 0.62, 0.06, shade(WEATHER, 0.8));
       d.sign(m, 'Jail', DOOR, 2.82, 0.075, 2.2, 0.55, { bg: SIGN_BG, ink: SIGN_INK, border: SIGN_INK, sub: 'Hon. A. Whitcomb · Presiding' });
       // ---- rubble thrown west out of the breach
       for (let i = 0; i < 16; i++) {
@@ -1032,8 +963,8 @@ function bank(d: Dresser, keep: KeepOut[]): void {
       // ---- the teller's counter and its cage, west half of the room
       const cz = -3.0;
       const cy = hAt(-1.3, cz);
-      m.box(-1.35, cy + 0.5, cz, 2.6, 1.1, 0.6, shade(WEATHER, 0.9), 0);
-      m.box(-1.35, cy + 1.08, cz, 2.8, 0.07, 0.76, SILVER, 0);
+      tbox(m, -1.35, cy + 0.5, cz, 2.6, 1.1, 0.6, shade(WEATHER, 0.9));
+      tbox(m, -1.35, cy + 1.08, cz, 2.8, 0.07, 0.76, SILVER);
       for (let i = 0; i < 12; i++) {
         if (i === 4 || i === 5) continue; // the wicket
         m.cyl(-2.55 + i * 0.22, cy + 1.1, cy + 2.2 - 0.3 * hash1(i * 5), cz + 0.25, 0.016, 0.016, 3, 0xb89b68, 0.6);
@@ -1075,7 +1006,7 @@ function bank(d: Dresser, keep: KeepOut[]): void {
         const lx = Wd / 2 + 0.5 + rng.next() * 2.0;
         const lz = -0.9 - rng.next() * 2.6;
         m.push().translate(lx, hAt(lx, lz) + 0.05, lz).rotate(rng.range(-0.08, 0.08), rng.range(1.2, 1.9), 0);
-        m.box(0, 0, 0, 0.36, 0.04, rng.range(1.6, 3.2), shade(FADED.blue, 0.7 + rng.next() * 0.4), 0);
+        tbox(m, 0, 0, 0, 0.36, 0.04, rng.range(1.6, 3.2), shade(FADED.blue, 0.7 + rng.next() * 0.4));
         m.pop();
       }
       trod(m, [Wd / 2, hAt(Wd / 2, -2.6), -2.6], [Wd / 2 + 0.9, 2.9, -2.9], 0.07, 0.07, TIMBER);
@@ -1126,7 +1057,7 @@ function fallenTower(d: Dresser, keep: KeepOut[]): void {
       // sprung staves on the ground
       for (let i = 0; i < 5; i++) {
         m.push().translate(rng.range(-1.6, 1.2), 0.05, 2.1 + rng.next() * 1.3).rotate(0, rng.range(-0.5, 0.5), rng.range(-0.1, 0.1));
-        m.box(0, 0, 0, 3.2, 0.05, 0.3, shade(WEATHER, 0.8 + rng.next() * 0.4), 0);
+        tbox(m, 0, 0, 0, 3.2, 0.05, 0.3, shade(WEATHER, 0.8 + rng.next() * 0.4));
         m.pop();
       }
       // the legs: two stumps still standing, the rest thrown down with their bracing
@@ -1214,14 +1145,23 @@ function gallows(d: Dresser, keep: KeepOut[]): void {
     (m) => {
       // ---- the deck: planks across two great stringers, cut round the traps
       const np = Math.round(L / 0.31);
+      m.grainPush(1, 1, 0, 0);
       for (let k = 0; k < np; k++) {
         const z = (k + 0.5) * (L / np);
-        const c = shade(mixCol(ASH, TIMBER, hash1(k * 3.3) * 0.6), 0.72 + 0.42 * hash1(k * 7.1 + 2));
+        const c = shade(mixCol(0x86624a, TIMBER, hash1(k * 3.3) * 0.75), 0.68 + 0.52 * hash1(k * 7.1 + 2));
         const over = 0.12 * hash1(k * 5.7);
         const trap = TRAPS.find((t) => Math.abs(z - t) < TH + 0.04);
-        if (trap === undefined) m.box(0, -0.05, z, 2 * HW + over, 0.1, L / np - 0.025, c, 0);
-        else for (const sx of [-1, 1]) m.box(sx * (HW + TH + 0.04) * 0.5, -0.05, z, HW - TH - 0.04 + over, 0.1, L / np - 0.025, c, 0);
+        if (trap === undefined) slab(m, 0, -0.05, z, 2 * HW + over, 0.1, L / np - 0.025, c);
+        else for (const sx of [-1, 1]) slab(m, sx * (HW + TH + 0.04) * 0.5, -0.05, z, HW - TH - 0.04 + over, 0.1, L / np - 0.025, c);
+        for (const sx of [-1, 1]) {
+          slab(m, sx * 1.55, 0.002, z, 0.037, 0.003, 0.037, IRON, 'Y');
+          if (k % 3 === 1) {
+            const x = sx * (HW + over * 0.45);
+            m.poly([[x, 0.004, z], [x, 0.004, z + 0.026], [x - sx * (0.18 + over * 3), 0.004, z + 0.012]], DARK, 0, 0, true);
+          }
+        }
       }
+      m.grainPop();
       for (const sx of [-1, 1]) tbox(m, sx * 1.55, -0.32, L / 2, 0.3, 0.44, L + 0.2, shade(TIMBER, 0.9));
       for (let z = 0.4; z < L; z += 1.6) tbox(m, 0, -0.2, z, 2 * HW - 0.2, 0.18, 0.16, shade(TIMBER, 0.75));
       // ---- the traps: two closed, the far one sprung and planked over
@@ -1230,18 +1170,21 @@ function gallows(d: Dresser, keep: KeepOut[]): void {
         tbox(m, 0, -0.13, t + TH + 0.06, 2 * TH + 0.3, 0.16, 0.14, TIMBER);
         if (i < 2) {
           for (const sx of [-1, 1]) {
-            m.box(sx * (TH / 2 + 0.01), -0.06 - (i === 1 && sx > 0 ? 0.03 : 0), t, TH - 0.03, 0.08, 2 * TH - 0.03, shade(WEATHER, 0.62 + 0.1 * i), 0);
+            const y = -0.06 - (i === 1 && sx > 0 ? 0.03 : 0);
+            m.grainPush(1, 0, 0, 1);
+            for (const edge of [-1, 1]) slab(m, sx * (TH / 2 + 0.01) + edge * 0.15, y, t, 0.29, 0.08, 2 * TH - 0.03, shade(0x55443d, 0.8 + edge * 0.13 + i * 0.1));
+            m.grainPop();
             for (const dz of [-0.4, 0.4]) m.box(sx * (TH - 0.12), -0.012, t + dz, 0.42, 0.02, 0.07, IRON, 0.4);
           }
           m.box(0, -0.005, t, 0.5, 0.03, 0.06, IRON, 0.5);
         } else {
           for (const sx of [-1, 1]) {
             m.push().translate(sx * TH, -0.1, t).rotate(0, 0, sx * 0.12);
-            m.box(0, -TH / 2 - 0.03, 0, 0.07, TH, 2 * TH - 0.03, shade(WEATHER, 0.7), 0);
+            tbox(m, 0, -TH / 2 - 0.03, 0, 0.07, TH, 2 * TH - 0.03, shade(WEATHER, 0.7));
             m.pop();
           }
           for (const a of [0.5, -0.62]) {
-            m.push().translate(0.05 * a, 0.03, t + a * 0.3).rotate(0, a, 0);
+            m.push().translate(0.05 * a, a > 0 ? 0.069 : 0.023, t + a * 0.3).rotate(0, a, 0);
             m.box(0, 0, 0, 2.0, 0.045, 0.26, shade(BONE, 0.9), 0);
             m.pop();
           }
@@ -1263,57 +1206,61 @@ function gallows(d: Dresser, keep: KeepOut[]): void {
           trod(m, [sx * (HW - 0.08 + lean * 0.5), 0.55, z], [sx * (HW - 0.08 + lean2 * 0.5), 0.55, z2], 0.035, 0.035, shade(TIMBER, 0.9));
         }
       }
+      // (and from the head of the steps to the corners)
+      for (const sx of [-1, 1]) for (const [y, r] of [[1.0, 0.045], [0.5, 0.035]] as const) trod(m, [sx * 0.9, y, 0.02], [sx * (HW - 0.08), y + 0.06, 0.15], r, r, shade(TIMBER, 1.05));
       trod(m, [-HW + 0.08, 1.06, L - 0.15], [HW - 0.08, 1.06, L - 0.15], 0.045, 0.045, shade(TIMBER, 1.15));
       trod(m, [-HW + 0.08, 0.55, L - 0.15], [HW - 0.08, 0.55, L - 0.15], 0.035, 0.035, shade(TIMBER, 0.9));
 
-      // ---- the frame: two posts, the beam, knee braces; the north post carried up for the bell
-      const POSTC = shade(TIMBER, 0.7);
-      m.box(0, (BEAM + 2.6) / 2 - 0.3, P0, 0.26, BEAM + 2.6 + 0.6, 0.26, POSTC, 0);
-      m.box(0, BEAM / 2 - 0.3, P1, 0.26, BEAM + 0.6, 0.26, POSTC, 0);
-      tbox(m, 0, BEAM + 0.16, (P0 + P1) / 2 + 0.1, 0.28, 0.32, P1 - P0 + 1.8, shade(TIMBER, 0.62));
-      trod(m, [0, BEAM - 1.5, P0], [0, BEAM, P0 + 1.5], 0.09, 0.09, POSTC);
-      trod(m, [0, BEAM - 1.5, P1], [0, BEAM, P1 - 1.5], 0.09, 0.09, POSTC);
-      for (const sx of [-1, 1]) {
-        trod(m, [sx * 1.3, 0, P0], [0, 1.9, P0], 0.07, 0.07, POSTC);
-        trod(m, [sx * 1.3, 0, P1], [0, 1.9, P1], 0.07, 0.07, POSTC);
-      }
-      // iron straps where beam meets post
-      for (const z of [P0, P1]) m.box(0, BEAM + 0.1, z, 0.32, 0.5, 0.08, IRON, 0.4);
-      // ---- three nooses, the wind in the middle one
-      const NOOSE: [number, number, number, number][] = [
-        [1.75, 0.5, 0, 0.03],
-        [1.95, -0.35, 0.1, -0.12],
-        [1.6, 0.7, -0.03, 0.05],
-      ];
-      TRAPS.forEach((t, i) => {
-        const [len, turn, rx, rz] = NOOSE[i]!;
-        m.push().translate(0, BEAM, t).rotate(rx, 0, rz);
-        noose(m, len, turn);
-        m.pop();
-        m.cyl(0, BEAM - 0.03, BEAM + 0.35, t, 0.05, 0.05, 6, shade(ROPE, 0.8), 0); // the hitch round the beam
-      });
-      // ---- the bell: the chapel's, slung off the north post over the head of the steps
       const BY = BEAM + 2.2;
-      m.box(0, BY, P0 - 0.75, 0.2, 0.2, 1.9, POSTC, 0);
-      trod(m, [0, BY - 1.3, P0], [0, BY - 0.05, P0 - 1.3], 0.07, 0.07, POSTC);
-      m.box(0, BY + 0.5, P0, 0.5, 0.08, 0.5, shade(SHINGLE, 0.8), 0);
-      const bz = P0 - 1.25;
-      m.box(0, BY - 0.2, bz, 0.5, 0.12, 0.12, IRON, 0.4);
-      const BR: Col = 0x9a7a3a;
-      m.loft(
-        [
-          { p: [0, BY - 0.26, bz], rx: 0.1, rz: 0.1, col: shade(BR, 0.8), gloss: 0.5 },
-          { p: [0, BY - 0.36, bz], rx: 0.2, rz: 0.2, col: BR, gloss: 0.6 },
-          { p: [0, BY - 0.62, bz], rx: 0.25, rz: 0.25, col: shade(BR, 1.15), gloss: 0.6 },
-          { p: [0, BY - 0.86, bz], rx: 0.36, rz: 0.36, col: BR, gloss: 0.6 },
-          { p: [0, BY - 0.92, bz], rx: 0.39, rz: 0.39, col: shade(BR, 0.7), gloss: 0.5 },
-        ],
-        8,
-        true,
-        false,
-      );
-      m.rod([0, BY - 0.5, bz], [0.05, BY - 1.02, bz + 0.04], 0.03, 0.045, 4, IRON, 0.4);
-      m.rod([0.05, BY - 1.02, bz + 0.04], [0.35, 1.5, bz + 0.5], 0.018, 0.018, 3, ROPE, 0);
+      if (!levelOf('gallows_frame', 0) || !made(m, 'gallows_frame', 0, 0, (P0 + P1) / 2, -Math.PI / 2)) {
+        // ---- the frame: two posts, the beam, knee braces; the north post carried up for the bell
+        const POSTC = shade(TIMBER, 0.7);
+        m.box(0, (BEAM + 2.6) / 2 - 0.3, P0, 0.26, BEAM + 2.6 + 0.6, 0.26, POSTC, 0);
+        m.box(0, BEAM / 2 - 0.3, P1, 0.26, BEAM + 0.6, 0.26, POSTC, 0);
+        tbox(m, 0, BEAM + 0.16, (P0 + P1) / 2 + 0.1, 0.28, 0.32, P1 - P0 + 1.8, shade(TIMBER, 0.62));
+        trod(m, [0, BEAM - 1.5, P0], [0, BEAM, P0 + 1.5], 0.09, 0.09, POSTC);
+        trod(m, [0, BEAM - 1.5, P1], [0, BEAM, P1 - 1.5], 0.09, 0.09, POSTC);
+        for (const sx of [-1, 1]) {
+          trod(m, [sx * 1.3, 0, P0], [0, 1.9, P0], 0.07, 0.07, POSTC);
+          trod(m, [sx * 1.3, 0, P1], [0, 1.9, P1], 0.07, 0.07, POSTC);
+        }
+        // iron straps where beam meets post
+        for (const z of [P0, P1]) m.box(0, BEAM + 0.1, z, 0.32, 0.5, 0.08, IRON, 0.4);
+        // ---- three nooses, the wind in the middle one
+        const NOOSE: [number, number, number, number][] = [
+          [1.75, 0.5, 0, 0.03],
+          [1.95, -0.35, 0.1, -0.12],
+          [1.6, 0.7, -0.03, 0.05],
+        ];
+        TRAPS.forEach((t, i) => {
+          const [len, turn, rx, rz] = NOOSE[i]!;
+          m.push().translate(0, BEAM, t).rotate(rx, 0, rz);
+          noose(m, len, turn);
+          m.pop();
+          m.cyl(0, BEAM - 0.03, BEAM + 0.35, t, 0.05, 0.05, 6, shade(ROPE, 0.8), 0); // the hitch round the beam
+        });
+        // ---- the bell: the chapel's, slung off the north post over the head of the steps
+        m.box(0, BY, P0 - 0.75, 0.2, 0.2, 1.9, POSTC, 0);
+        trod(m, [0, BY - 1.3, P0], [0, BY - 0.05, P0 - 1.3], 0.07, 0.07, POSTC);
+        m.box(0, BY + 0.5, P0, 0.5, 0.08, 0.5, shade(SHINGLE, 0.8), 0);
+        const bz = P0 - 1.25;
+        m.box(0, BY - 0.2, bz, 0.5, 0.12, 0.12, IRON, 0.4);
+        const BR: Col = 0x9a7a3a;
+        m.loft(
+          [
+            { p: [0, BY - 0.26, bz], rx: 0.1, rz: 0.1, col: shade(BR, 0.8), gloss: 0.5 },
+            { p: [0, BY - 0.36, bz], rx: 0.2, rz: 0.2, col: BR, gloss: 0.6 },
+            { p: [0, BY - 0.62, bz], rx: 0.25, rz: 0.25, col: shade(BR, 1.15), gloss: 0.6 },
+            { p: [0, BY - 0.86, bz], rx: 0.36, rz: 0.36, col: BR, gloss: 0.6 },
+            { p: [0, BY - 0.92, bz], rx: 0.39, rz: 0.39, col: shade(BR, 0.7), gloss: 0.5 },
+          ],
+          8,
+          true,
+          false,
+        );
+        m.rod([0, BY - 0.5, bz], [0.05, BY - 1.02, bz + 0.04], 0.03, 0.045, 4, IRON, 0.4);
+        m.rod([0.05, BY - 1.02, bz + 0.04], [0.35, 1.5, bz + 0.5], 0.018, 0.018, 3, ROPE, 0);
+      }
       // ---- a corpse-light on the beam's north end
       const lz = P0 - 0.75;
       m.rod([0, BEAM, lz], [0, BEAM - 0.45, lz], 0.012, 0.012, 3, IRON, 0.4);
@@ -1400,8 +1347,20 @@ function gallows(d: Dresser, keep: KeepOut[]): void {
   );
   // the deck, its rails, the two posts
   d.solid(X, Z0, 0, DECK, 0, -0.15, L / 2, HW, 0.15, L / 2);
-  for (const sx of [-1, 1]) d.solid(X, Z0, 0, DECK, sx * (HW - 0.06), 0.55, L / 2, 0.07, 0.6, L / 2);
-  d.solid(X, Z0, 0, DECK, 0, 0.55, L - 0.1, HW, 0.6, 0.07);
+  // (in three runs: the middle one of the west side has lost its top rail, and a bullet goes through there)
+  for (const sx of [-1, 1])
+    for (const [z0, z1] of [[0, L / 2], [L / 2, (L * 2) / 3], [(L * 2) / 3, L]] as const)
+      d.rails(X, Z0, 0, DECK, sx * (HW - 0.06), 0.55, (z0 + z1) / 2, 0.07, 0.6, (z1 - z0) / 2, sx < 0 && z0 === L / 2 ? [0.6] : [0.6, 1.11], 0.042);
+  d.rails(X, Z0, 0, DECK, 0, 0.55, L - 0.1, HW, 0.6, 0.07, [0.6, 1.11], 0.042);
+  // (whoever runs on with the stick held goes over none of them, nor off the side of the steps: from up there he
+  // cleared the guards along the rim)
+  for (const sx of [-1, 1]) {
+    const at = (lx: number, y: number, lz: number): [number, number, number] => [X + sx * lx, DECK + y, Z0 + lz];
+    d.guard(at(0.9, -(STEPS - 1) * 0.24, -(STEPS - 1) * 0.34), at(0.9, 0, 0));
+    d.guard(at(0.9, 0, 0), at(HW - 0.06, 0, 0.1));
+    d.guard(at(HW - 0.06, 0, 0.1), at(HW - 0.06, 0, L - 0.1));
+  }
+  d.guard([X - HW, DECK, Z0 + L - 0.1], [X + HW, DECK, Z0 + L - 0.1]);
   d.solid(X, Z0, 0, DECK, 0, 2.4, P0, 0.15, 2.4, 0.15);
   d.solid(X, Z0, 0, DECK, 0, 2.4, P1, 0.15, 2.4, 0.15);
   // the rim posts under the deck's root
@@ -1429,14 +1388,14 @@ function gallows(d: Dresser, keep: KeepOut[]): void {
       m.rod([-0.9, 0.62, 0], [0.9, 0.62, 0], 0.05, 0.05, 5, IRON, 0.4);
       // the bed tips back onto its tail, the shafts in the air
       m.push().translate(0, 0.74, 0).rotate(0.2, 0, 0);
-      for (let i = 0; i < 5; i++) m.box(-0.56 + i * 0.28, 0, 0, 0.26, 0.07, 2.3, shade(ASH, 0.7 + 0.4 * hash1(i * 3)), 0);
+      for (let i = 0; i < 5; i++) tbox(m, -0.56 + i * 0.28, 0, 0, 0.26, 0.07, 2.3, shade(ASH, 0.7 + 0.4 * hash1(i * 3)));
       for (const sx of [-1, 1]) {
-        for (const z of [-1.05, -0.35, 0.35, 1.05]) m.box(sx * 0.7, 0.5, z, 0.07, 1.0, 0.07, WEATHER, 0);
-        m.box(sx * 0.7, 0.95, 0, 0.06, 0.09, 2.3, shade(WEATHER, 1.1), 0);
-        m.box(sx * 0.7, 0.5, 0, 0.05, 0.08, 2.3, shade(WEATHER, 0.9), 0);
+        for (const z of [-1.05, -0.35, 0.35, 1.05]) tbox(m, sx * 0.7, 0.5, z, 0.07, 1.0, 0.07, WEATHER);
+        tbox(m, sx * 0.7, 0.95, 0, 0.06, 0.09, 2.3, shade(WEATHER, 1.1));
+        tbox(m, sx * 0.7, 0.5, 0, 0.05, 0.08, 2.3, shade(WEATHER, 0.9));
         m.rod([sx * 0.62, 0, 1.1], [sx * 0.5, 0.05, 3.3], 0.045, 0.04, 4, WEATHER, 0);
       }
-      m.box(0, 0.5, 1.12, 1.4, 1.0, 0.06, shade(WEATHER, 0.85), 0);
+      tbox(m, 0, 0.5, 1.12, 1.4, 1.0, 0.06, shade(WEATHER, 0.85));
       // leg irons and their ball, left on the boards
       m.blob(0.25, 0.2, -0.5, 0.15, 0.15, 0.15, 6, 3, IRON, 0.5);
       m.rod([0.25, 0.1, -0.4], [-0.2, 0.06, 0.2], 0.02, 0.02, 3, IRON, 0.4);
@@ -1490,7 +1449,7 @@ function benchTrail(d: Dresser, keep: KeepOut[]): void {
       m.push()
         .translate(WX - UX - 1.2, gy + 1.75, -1.4)
         .rotate(0, E, 0.05);
-      m.box(0, 0, -0.03, 1.5, 0.46, 0.04, shade(ASH, 0.9), 0);
+      tbox(m, 0, 0, -0.03, 1.5, 0.46, 0.04, shade(ASH, 0.9));
       d.sign(m, 'River Stair', 0, 0, 0.002, 1.44, 0.4, { bg: SIGN_BG, ink: SIGN_INK, border: SIGN_INK, sub: 'Mind the ninth flight' });
       m.pop();
       // a davit over the shelf gangway with a crate on its fall (how the squatters get their whiskey up)
@@ -1499,7 +1458,7 @@ function benchTrail(d: Dresser, keep: KeepOut[]): void {
       trod(m, [dv[0], YM + 3.1, dv[2]], [dv[0] + 1.9, YM + 3.5, dv[2] - 0.6], 0.07, 0.05, TIMBER);
       trod(m, [dv[0], YM + 1.6, dv[2]], [dv[0] + 1.2, YM + 3.36, dv[2] - 0.38], 0.04, 0.04, TIMBER);
       m.rod([dv[0] + 1.9, YM + 3.5, dv[2] - 0.6], [dv[0] + 1.9, YM - 9, dv[2] - 0.6], 0.014, 0.014, 3, ROPE, 0);
-      m.box(dv[0] + 1.9, YM - 9.3, dv[2] - 0.6, 0.6, 0.6, 0.6, shade(WEATHER, 1.1), 0);
+      tbox(m, dv[0] + 1.9, YM - 9.3, dv[2] - 0.6, 0.6, 0.6, 0.6, shade(WEATHER, 1.1));
       for (const s of [-0.3, 0.3]) m.rod([dv[0] + 1.9, YM - 8.6, dv[2] - 0.6], [dv[0] + 1.9 + s, YM - 9.0, dv[2] - 0.6 + s], 0.01, 0.01, 3, ROPE, 0);
     },
     0,
@@ -1510,9 +1469,9 @@ function benchTrail(d: Dresser, keep: KeepOut[]): void {
   const FZ = 280.6;
   d.place(FX, FZ, 2.36, (m) => {
     m.rod([0, -0.5, 0], [0.08, 3.0, 0], 0.1, 0.08, 5, WEATHER, 0);
-    for (let k = 0; k < 5; k++) m.blob(Math.cos(k * 1.3) * 0.3, 0.07, Math.sin(k * 1.3) * 0.3, 0.2, 0.15, 0.18, 5, 2, shade(STONE, 0.8 + 0.2 * hash1(k)), 0);
+    for (let k = 0; k < 5; k++) fieldStone(m, Math.cos(k * 1.3) * 0.3, 0.07, Math.sin(k * 1.3) * 0.3, 0.2, 0.15, 0.18, shade(STONE, 0.8 + 0.2 * hash1(k)));
     m.push().translate(0.05, 2.2, 0.08).rotate(0, 0, -0.06);
-    m.box(0, 0, -0.03, 1.9, 0.6, 0.04, shade(ASH, 0.9), 0);
+    tbox(m, 0, 0, -0.03, 1.9, 0.6, 0.04, shade(ASH, 0.9));
     m.poly(
       [
         [0.95, 0.3, -0.03],
@@ -1538,7 +1497,7 @@ function benchTrail(d: Dresser, keep: KeepOut[]): void {
   solid(d, FX, FZ, 0, g.heightAt(FX, FZ), 0, 1.4, 0, 0.14, 1.4, 0.14);
   d.place(234.2, 277.2, 0.4, (m) => {
     // planks and a keg left at the foot, a broken ladder against the leg
-    for (let k = 0; k < 7; k++) m.box((hash1(k * 3.3) - 0.5) * 0.1, 0.04 + Math.floor(k / 3) * 0.06, (k % 3) * 0.27 - 0.27, 2.2 + (hash1(k) - 0.5) * 0.3, 0.05, 0.24, shade(WEATHER, 0.9 + 0.3 * hash1(k * 2.1)), 0);
+    for (let k = 0; k < 7; k++) tbox(m, (hash1(k * 3.3) - 0.5) * 0.1, 0.04 + Math.floor(k / 3) * 0.06, (k % 3) * 0.27 - 0.27, 2.2 + (hash1(k) - 0.5) * 0.3, 0.05, 0.24, shade(WEATHER, 0.9 + 0.3 * hash1(k * 2.1)));
     m.cyl(1.7, 0, 0.7, 0.6, 0.26, 0.26, 8, shade(TIMBER, 1.1), 0);
     m.cyl(1.7, 0.2, 0.26, 0.6, 0.275, 0.275, 8, IRON, 0.3);
     m.cyl(1.7, 0.5, 0.56, 0.6, 0.275, 0.275, 8, IRON, 0.3);
@@ -1548,6 +1507,8 @@ function benchTrail(d: Dresser, keep: KeepOut[]): void {
   keep.push({ x: UX, z: ZF - 1.4, r: 0, hx: 3.2, hz: 5.2, yaw: 0 });
   keep.push({ x: 226.6, z: ZG, r: 2.4 });
   keep.push({ x: 214, z: ZG, r: 0, hx: 6, hz: 1.4, yaw: 0 });
+  // (the walk along the terrace's edge is five metres wide: no boulder in it)
+  keep.push({ x: 209.6, z: 270.5, r: 0, hx: 2.6, hz: 5, yaw: 0 });
   keep.push({ x: FX, z: FZ, r: 1.5 });
 }
 
@@ -1579,33 +1540,51 @@ function coffin(m: MeshBuilder, col: Col, open = false): void {
     m.taper(0, 0.72, 0.13, 0.24, 1.3, 0.03, 1.95, 1, 0x1c1714, 0);
     m.taper(0, 1.6, 0.13, 0.47, 0.36, 0.03, 0.62, 1, 0x1c1714, 0);
   } else {
-    m.box(0, 1.0, 0.145, 0.035, 0.9, 0.012, shade(col, 0.6), 0);
-    m.box(0, 1.25, 0.145, 0.3, 0.035, 0.012, shade(col, 0.6), 0);
+    tbox(m, 0, 1.0, 0.145, 0.035, 0.9, 0.012, shade(col, 0.6));
+    tbox(m, 0, 1.25, 0.145, 0.3, 0.035, 0.012, shade(col, 0.6));
   }
 }
 
 /** The coach road down the wall from the Draw's mouth: a rail on the drop side, lamps, and the coach that missed the bend. */
 function coachRoad(d: Dresser, keep: KeepOut[]): void {
   const g = d.ground;
-  const EDGE: [number, number][] = [
-    [219.3, 227],
-    [217.4, 231],
-    [217.4, 235],
-    [217.4, 237.4],
-    [215.4, 239.4],
-    [215.4, 243],
-    [215.4, 247.4],
-    [213.4, 250.6],
-    [213.4, 253],
-    [211.4, 255.4],
-    [211.4, 259],
-    [211.4, 263],
+  // Along the crest of the bank, and not at its foot two metres down: whoever ran at it came off the brow into the air,
+  // down on top of the rail, and 30 m on. Nor just past the crest: where the ground rose inside it, whoever ran along
+  // it was lifted over. (x, z, and the height where the rock hangs over the road: `heightAt` is the top of that, ten
+  // metres up.)
+  const EDGE: [number, number, number?][] = [
+    [217.4, 224.4],
+    [216.3, 227.2],
+    [215.1, 230.4],
+    [214.5, 233.6],
+    [213.9, 235.2],
+    [213.4, 236.6, 126.2],
+    [212.5, 238.6, 126.3],
+    [212.2, 240.2, 126.25],
+    [212.0, 241.8, 126.1],
+    [212.1, 243.0, 124.95],
+    [211.8, 245.0, 124.4],
+    [210.7, 247.8, 124.1],
+    [210.2, 250.0, 123.95],
+    [209.6, 251.6, 123.3],
+    [209.3, 254.2, 123.0],
+    [209.1, 256.0, 123.05],
+    [208.6, 258.0, 123.75],
+    [208.5, 259.8, 123.7],
+    [208.9, 261.8],
+    [209.1, 264.0],
+    [209.9, 266.0],
+    [210.6, 267.2],
+    [211.3, 268.2],
   ];
-  const BROKEN = new Set([1, 6, 9]);
+  // (where the coach went through)
+  const BROKEN = new Set([2]);
+  const foot = ([x, z, y]: [number, number, number?]): number => y ?? g.heightAt(x, z);
   for (let i = 0; i < EDGE.length; i++) {
     const [x, z] = EDGE[i]!;
-    const y = g.heightAt(x, z);
+    const y = foot(EDGE[i]!);
     const nx = EDGE[i + 1];
+    const y1 = nx ? foot(nx) : y;
     d.place(
       x,
       z,
@@ -1617,7 +1596,7 @@ function coachRoad(d: Dresser, keep: KeepOut[]): void {
         if (!nx) return;
         const dx = nx[0] - x;
         const dz = nx[1] - z;
-        const dy = g.heightAt(nx[0], nx[1]) - y;
+        const dy = y1 - y;
         if (BROKEN.has(i)) {
           // the rails gone through: one hangs from its nail, one lies below
           m.rod([lean, 1.0, 0], [dx * 0.55, dy * 0.55 + 0.1, dz * 0.55], 0.04, 0.035, 4, shade(WEATHER, 0.9), 0);
@@ -1632,18 +1611,17 @@ function coachRoad(d: Dresser, keep: KeepOut[]): void {
       y,
     );
     d.post(x, y - 0.2, z, 0.1, 1.4);
-    if (nx && !BROKEN.has(i)) {
-      const len = Math.hypot(nx[0] - x, nx[1] - z);
-      const y1 = g.heightAt(nx[0], nx[1]);
-      solid(d, (x + nx[0]) / 2, (z + nx[1]) / 2, Math.atan2(nx[0] - x, nx[1] - z), Math.min(y, y1), 0, 0.7 + Math.abs(y1 - y) / 2, 0, 0.05, 0.7 + Math.abs(y1 - y) / 2, len / 2);
-    }
+    // (a guard's solid, which nobody vaults with the stick held; where the rail is gone the coach fills the gap but for
+    // its corners, and he went over those)
+    if (nx) d.guard([x, y, z], [nx[0], y1, nx[1]]);
   }
   // lamp posts on the wall side: two still tended, one dead
-  for (const [x, z, lit, yaw] of [
+  // (the last with its height, under the overhang: it stood on the rock five metres over the road)
+  for (const [x, z, lit, yaw, y = g.heightAt(x, z)] of [
     [213.8, 234.8, true, E],
     [207.0, 261.4, true, 2.2],
-    [213.4, 245.8, false, E],
-  ] as [number, number, boolean, number][]) {
+    [211.6, 245.8, false, E, 124.2],
+  ] as [number, number, boolean, number, number?][]) {
     d.place(x, z, yaw, (m) => {
       m.rod([0, -0.6, 0], [lit ? 0.04 : 0.3, 2.9, 0], 0.09, 0.07, 5, WEATHER, 0);
       m.push().translate(lit ? 0.04 : 0.3, 2.8, 0).rotate(0, 0, lit ? 0 : -0.12);
@@ -1651,13 +1629,13 @@ function coachRoad(d: Dresser, keep: KeepOut[]): void {
       m.rod([0, -0.5, 0.02], [0, -0.03, 0.4], 0.018, 0.018, 3, IRON, 0.4);
       hangLamp(d, m, 0, -0.4, 0.6, lit);
       m.pop();
-      for (let k = 0; k < 4; k++) m.blob(Math.cos(k * 1.6) * 0.28, 0.07, Math.sin(k * 1.6) * 0.28, 0.2, 0.15, 0.18, 5, 2, shade(STONE, 0.8 + 0.2 * hash1(k + x)), 0);
-    });
-    d.post(x, g.heightAt(x, z) - 0.2, z, 0.11, 2.8);
+      for (let k = 0; k < 4; k++) fieldStone(m, Math.cos(k * 1.6) * 0.28, 0.07, Math.sin(k * 1.6) * 0.28, 0.2, 0.15, 0.18, shade(STONE, 0.8 + 0.2 * hash1(k + x)));
+    }, y);
+    d.post(x, y - 0.2, z, 0.11, 2.8);
   }
-  // ---- the Brasscap coach, through the rail and hung up on the lip
-  const CX = 216.7;
-  const CZ = 233.1;
+  // ---- the Brasscap coach, through the rail and hung up on the lip (it fills the gap it made)
+  const CX = 215.2;
+  const CZ = 232.5;
   const cy = g.heightAt(CX, CZ);
   d.place(
     CX,
@@ -1666,23 +1644,23 @@ function coachRoad(d: Dresser, keep: KeepOut[]): void {
     (m) => {
       m.push().translate(0, 0.62, 0).rotate(0.07, 0, -0.4);
       const RED = FADED.red;
-      m.box(0, 0.55, 0, 1.3, 0.7, 2.3, shade(RED, 0.9), 0);
+      tbox(m, 0, 0.55, 0, 1.3, 0.7, 2.3, shade(RED, 0.9));
       m.taper(0, 0.14, 0, 1.0, 0.14, 1.9, 1.3, 1.2, shade(RED, 0.7), 0);
-      m.box(0, 1.2, -0.05, 1.36, 0.62, 2.0, shade(FADED.ochre, 0.9), 0);
-      m.box(0, 1.56, 0, 1.5, 0.08, 2.5, DARK, 0);
+      tbox(m, 0, 1.2, -0.05, 1.36, 0.62, 2.0, shade(FADED.ochre, 0.9));
+      tbox(m, 0, 1.56, 0, 1.5, 0.08, 2.5, DARK);
       for (const sx of [-1, 1]) {
         for (const wz of [-0.6, 0.05, 0.62]) m.box(sx * 0.685, 1.24, wz, 0.02, 0.4, wz === 0.05 ? 0.5 : 0.36, GLASS, 0.3);
         m.rod([sx * 0.7, 1.64, -1.15], [sx * 0.7, 1.74, 1.15], 0.015, 0.015, 3, IRON, 0.4);
-        m.box(sx * 0.69, 0.75, 0.05, 0.02, 0.62, 0.56, shade(RED, 0.7), 0);
+        tbox(m, sx * 0.69, 0.75, 0.05, 0.02, 0.62, 0.56, shade(RED, 0.7));
       }
       // the door on the road side swung open and hanging
       m.push().translate(-0.68, 0.9, 0.33).rotate(0, -1.1, 0);
-      m.box(0, 0, -0.28, 0.03, 1.1, 0.56, shade(RED, 0.8), 0);
+      tbox(m, 0, 0, -0.28, 0.03, 1.1, 0.56, shade(RED, 0.8));
       m.pop();
       // the box seat and the boot
-      m.box(0, 1.18, 1.3, 1.2, 0.08, 0.5, DARK, 0);
-      m.box(0, 0.9, 1.5, 1.1, 0.5, 0.1, shade(RED, 0.75), 0);
-      m.box(0, 0.6, -1.4, 1.2, 0.6, 0.5, shade(0x4a3a2e, 0.9), 0);
+      tbox(m, 0, 1.18, 1.3, 1.2, 0.08, 0.5, DARK);
+      tbox(m, 0, 0.9, 1.5, 1.1, 0.5, 0.1, shade(RED, 0.75));
+      tbox(m, 0, 0.6, -1.4, 1.2, 0.6, 0.5, shade(0x4a3a2e, 0.9));
       // axles, three wheels, the pole
       for (const az of [-0.85, 0.95]) m.rod([-0.92, 0.0, az], [0.92, 0.0, az], 0.05, 0.05, 4, IRON, 0.3);
       for (const [sx, az, r] of [
@@ -1701,16 +1679,17 @@ function coachRoad(d: Dresser, keep: KeepOut[]): void {
       spokeWheel(m, 0.5, 0x5a3a2a);
       m.pop();
       m.push().translate(-1.9, 0, -1.3).rotate(0, 0.7, 0);
-      m.box(0, 0.2, 0, 0.8, 0.4, 0.5, 0x4a3a2e, 0);
-      m.box(0, 0.5, -0.3, 0.8, 0.5, 0.05, shade(0x4a3a2e, 0.8), 0);
-      m.box(0.1, 0.42, 0.02, 0.5, 0.06, 0.3, FADED.white, 0);
+      tbox(m, 0, 0.2, 0, 0.8, 0.4, 0.5, 0x4a3a2e);
+      tbox(m, 0, 0.5, -0.3, 0.8, 0.5, 0.05, shade(0x4a3a2e, 0.8));
+      tbox(m, 0.1, 0.42, 0.02, 0.5, 0.06, 0.3, FADED.white);
       m.pop();
-      for (let k = 0; k < 9; k++) m.box(-1.4 - hash1(k * 3.1) * 2.2, 0.02, -0.6 + (hash1(k * 5.7) - 0.5) * 3.4, 0.18, 0.005, 0.12, shade(FADED.white, 0.85 + 0.2 * hash1(k)), 0);
+      for (let k = 0; k < 9; k++) tbox(m, -1.4 - hash1(k * 3.1) * 2.2, 0.02, -0.6 + (hash1(k * 5.7) - 0.5) * 3.4, 0.18, 0.005, 0.12, shade(FADED.white, 0.85 + 0.2 * hash1(k)));
       crow(m, 0.1, 2.05, -0.6, 2.4, 0.5);
     },
     cy,
   );
-  solid(d, CX, CZ, 0.5, cy, 0.1, 1.0, 0, 1.0, 1.0, 1.5);
+  // (as high as its roof stands, tilted: from the crest of the bank a lower one was a thing to hop over)
+  solid(d, CX, CZ, 0.5, cy, 0.1, 1.2, 0, 1.0, 1.2, 1.5);
   keep.push({ x: CX - 0.8, z: CZ, r: 3 });
   // ---- a rockfall off the wall where the road widens, a way trodden round it
   const RX = 203.6;
@@ -1721,7 +1700,7 @@ function coachRoad(d: Dresser, keep: KeepOut[]): void {
       const r = 0.35 + rng.next() * (k < 4 ? 0.9 : 0.4);
       const a = rng.next() * Math.PI * 2;
       const q = k < 4 ? rng.next() * 0.8 : 0.8 + rng.next() * 1.9;
-      m.blob(Math.cos(a) * q, r * 0.45, Math.sin(a) * q * 0.8, r, r * 0.75, r * 0.9, 5, 3, shade(k % 3 ? STONE : SAND, 0.7 + 0.3 * rng.next()), 0);
+      fieldStone(m, Math.cos(a) * q, r * 0.45, Math.sin(a) * q * 0.8, r, r * 0.75, r * 0.9, shade(k % 3 ? STONE : SAND, 0.7 + 0.3 * rng.next()));
     }
     m.rod([-0.8, 0.3, 0.9], [1.5, 0.9, 1.5], 0.045, 0.04, 4, WEATHER, 0); // a rail post it took with it
   });
@@ -1737,16 +1716,20 @@ function coachRoad(d: Dresser, keep: KeepOut[]): void {
  */
 function rimRail(d: Dresser): void {
   const g = d.ground;
-  const RUNS: { pts: [number, number][]; sag: number[] }[] = [
+  const RUNS: { pts: [number, number][]; sag: number[]; deck?: number; tall?: number }[] = [
     // west of the Last Drop, behind the chapel's side of the street
     { pts: [[147.0, 279.0], [149.6, 281.0], [152.6, 281.1], [155.4, 283.0], [158.6, 283.1]], sag: [1] },
     // between the gallows pier and the Grand Hotel
     { pts: [[175.3, 287.3], [178.4, 289.0], [181.6, 289.2], [184.8, 289.2], [187.8, 289.0], [189.3, 287.5]], sag: [2] },
+    // between the Grand Hotel and the livery: the ground ends under both, and the way between them went 73 m down
+    { pts: [[198.05, 282.6], [198.25, 280.35], [199.0, 279.9], [199.75, 279.8]], sag: [], tall: 1.2 },
+    // and the open corner of the hotel's porch beside it
+    { pts: [[198.05, 282.72], [199.15, 282.72], [199.15, 283.4]], sag: [], deck: 121.6, tall: 1.2 },
   ];
   RUNS.forEach((run, r) => {
     for (let i = 0; i < run.pts.length; i++) {
       const [x, z] = run.pts[i]!;
-      const y = g.heightAt(x, z);
+      const y = run.deck ?? g.heightAt(x, z);
       const nx = run.pts[i + 1];
       const k = r * 17 + i;
       d.place(
@@ -1755,30 +1738,48 @@ function rimRail(d: Dresser): void {
         0,
         (m) => {
           const lean = (hash1(k * 3.7 + 0.4) - 0.5) * 0.16;
-          m.rod([0, -0.6, 0], [lean, 1.15, lean * 0.6], 0.08, 0.065, 5, shade(WEATHER, 0.78 + 0.3 * hash1(k * 1.9)), 0);
-          m.blob(0.18, 0.06, -0.14, 0.2, 0.14, 0.18, 5, 2, shade(BONE, 0.88), 0);
+          const grey = (n: number): Col => shade(mixCol(WEATHER, SILVER, 0.35), 0.8 + 0.32 * hash1(n));
+          /** A kerb stone, whitewashed once, half sunk in what has blown against it. */
+          const kerb = (cx: number, cy: number, cz: number, q: number): void => {
+            m.push().translate(cx, cy + 0.05, cz).rotate(0.2 * (hash1(q) - 0.5), hash1(q * 1.7) * 2, 0.24 * (hash1(q * 2.3) - 0.5));
+            mbox(m, 0, 0, 0, 0.36 + 0.12 * hash1(q * 3.1), 0.22, 0.27, shade(BONE, 0.82 + 0.26 * hash1(q * 4.3)));
+            m.pop();
+          };
+          // a squared post gone round at the head, a cap of tin nailed on one in three
+          const head: P3 = [lean, 1.17 + 0.07 * hash1(k * 5.1), lean * 0.6];
+          baulk(m, [0, -0.6, 0], head, 0.155, 0.155, grey(k * 1.9), { caps: 2, arris: true, seed: k + 3, k0: 0.62, k1: 1.12 });
+          if (hash1(k * 2.9) < 0.34) tbox(m, head[0], head[1] + 0.012, head[2], 0.2, 0.024, 0.2, RUST, 0.25);
+          kerb(0.24, 0, -0.2, k + 0.5);
           if (!nx) return;
           const dx = nx[0] - x;
           const dz = nx[1] - z;
-          const dy = g.heightAt(nx[0], nx[1]) - y;
-          m.rod([0, 0.55, 0], [dx, dy + 0.55, dz], 0.04, 0.035, 4, shade(WEATHER, 0.8 + 0.25 * hash1(k + 0.55)), 0);
+          const dy = (run.deck ?? g.heightAt(nx[0], nx[1])) - y;
+          const len = Math.hypot(dx, dz);
+          const [ux, uz] = [dx / len, dz / len];
+          // two split rails let through the posts, each a little past the far side, bowed under their own years
+          const rail = (h: number, q: number): void => {
+            const at = (u: number, d: number): P3 => [dx * u + ux * d, dy * u + h - 0.05 * Math.sin(u * Math.PI) * (0.5 + hash1(q)), dz * u + uz * d];
+            baulk(m, at(0, -0.16), at(0.5, 0), 0.055, 0.125, grey(q), { caps: 1, arris: true, seed: q });
+            baulk(m, at(0.5, 0), at(1, 0.16), 0.055, 0.125, grey(q + 0.1), { caps: 2, arris: true, seed: q });
+          };
+          rail(0.55, k + 0.55);
           if (run.sag.includes(i)) {
             // the top rail let go at the far post: it hangs from this one, its end in the dust
-            m.rod([lean, 1.0, 0], [dx * 0.62, dy * 0.62 + 0.12, dz * 0.62 - 0.25], 0.04, 0.035, 4, shade(WEATHER, 0.9), 0);
-          } else {
-            m.rod([0, 1.0, 0], [dx, dy + 1.0, dz], 0.04, 0.035, 4, shade(WEATHER, 0.8 + 0.25 * hash1(k + 1)), 0);
-          }
+            baulk(m, [lean - ux * 0.16, 1.02, -uz * 0.16], [dx * 0.62, dy * 0.62 + 0.12, dz * 0.62 - 0.25], 0.055, 0.125, grey(k + 0.9), { caps: 3, arris: true, seed: k + 40 });
+          } else rail(1.0, k + 1);
           // whitewashed kerb stones on the street side
-          const n = Math.max(1, Math.round(Math.hypot(dx, dz) / 1.4));
-          for (let j = 1; j < n; j++) m.blob((dx * j) / n, (dy * j) / n + 0.07, (dz * j) / n - 0.26, 0.2, 0.14, 0.17, 5, 2, shade(BONE, 0.8 + 0.25 * hash1(j * 3.1 + k)), 0);
+          const n = Math.max(1, Math.round(len / 1.4));
+          for (let j = 1; j < n; j++) kerb((dx * j) / n, (dy * j) / n, (dz * j) / n - 0.26, j * 3.1 + k);
         },
         y,
       );
       d.post(x, y - 0.2, z, 0.1, 1.4);
       if (nx) {
         const len = Math.hypot(nx[0] - x, nx[1] - z);
-        const y1 = g.heightAt(nx[0], nx[1]);
-        solid(d, (x + nx[0]) / 2, (z + nx[1]) / 2, Math.atan2(nx[0] - x, nx[1] - z), Math.min(y, y1), 0, 0.7 + Math.abs(y1 - y) / 2, 0, 0.05, 0.7 + Math.abs(y1 - y) / 2, len / 2);
+        // (half its height; `tall` where the ground slopes to it and he would vault it, into the air)
+        const hold = run.tall ?? 0.7;
+        const y1 = run.deck ?? g.heightAt(nx[0], nx[1]);
+        solid(d, (x + nx[0]) / 2, (z + nx[1]) / 2, Math.atan2(nx[0] - x, nx[1] - z), Math.min(y, y1), 0, hold + Math.abs(y1 - y) / 2, 0, 0.05, hold + Math.abs(y1 - y) / 2, len / 2);
       }
     }
   });
@@ -1790,24 +1791,29 @@ function leavings(d: Dresser, keep: KeepOut[]): void {
   d.place(166, 278, 0, (m) => {
     campfire(d, m, 0, 0);
     // a coffee pot on a flat stone, a skillet, a spit
-    m.cyl(0.62, 0.06, 0.3, 0.2, 0.1, 0.075, 6, 0x3a3e44, 0.6);
-    m.cyl(-0.5, 0.05, 0.08, -0.5, 0.17, 0.17, 7, IRON, 0.5);
+    if (!made(m, 'coffee_pot', 0.62, 0.02, 0.2, 0.5)) m.cyl(0.62, 0.06, 0.3, 0.2, 0.1, 0.075, 6, 0x3a3e44, 0.6);
+    // (the ground rises on that side)
+    const up = d.ground.heightAt(165.5, 277.5) - d.ground.heightAt(166, 278) + 0.04;
+    if (!made(m, 'skillet', -0.5, up, -0.5, 2.2)) m.cyl(-0.5, up, up + 0.03, -0.5, 0.17, 0.17, 7, IRON, 0.5);
     for (const sx of [-0.75, 0.75]) m.rod([sx, 0, -0.1], [sx * 0.93, 0.75, -0.05], 0.025, 0.02, 4, WEATHER, 0);
     m.rod([-0.74, 0.72, -0.05], [0.74, 0.72, -0.05], 0.014, 0.014, 3, IRON, 0.4);
     // bedrolls, saddlebags, rifles stacked
+    const lie = d.lie(166, 278, 0, d.ground.heightAt(166, 278));
+    const stack = lie(-1.4, 0.9, 0.2);
+    const box = lie(1.4, -1.0, 0.3, 0.2);
     for (const [bx, bz, yaw, col] of [
       [-1.9, -1.1, 0.4, 0x7a3a2c],
       [1.8, 1.5, -0.7, 0x4f6478],
       [-1.2, 1.9, 1.3, 0x6a6a4c],
     ] as [number, number, number, number][]) {
-      m.push().translate(bx, 0, bz).rotate(0, yaw, 0);
-      m.box(0, 0.035, 0, 0.75, 0.07, 1.8, shade(col, 0.8), 0);
+      m.push().translate(bx, lie(bx, bz, 0.4), bz).rotate(0, yaw, 0);
+      tbox(m, 0, 0.035, 0, 0.75, 0.07, 1.8, shade(col, 0.8));
       m.rod([-0.36, 0.15, -0.8], [0.36, 0.15, -0.8], 0.14, 0.14, 6, col, 0);
       m.pop();
     }
-    for (let k = 0; k < 3; k++) m.rod([-1.4 + Math.cos(k * 2.1) * 0.3, 0, 0.9 + Math.sin(k * 2.1) * 0.3], [-1.4, 1.2, 0.9], 0.02, 0.016, 4, k ? 0x3a2c22 : IRON, 0.3);
-    m.box(1.4, 0.2, -1.0, 0.6, 0.4, 0.45, shade(WEATHER, 1.15), 0);
-    for (let k = 0; k < 4; k++) m.cyl(1.2 + (k % 2) * 0.3, 0.4, 0.66, -1.1 + Math.floor(k / 2) * 0.2, 0.04, 0.03, 5, k % 2 ? 0x4a5a3a : 0x6a4a2a, 0.7);
+    for (let k = 0; k < 3; k++) m.rod([-1.4 + Math.cos(k * 2.1) * 0.3, stack, 0.9 + Math.sin(k * 2.1) * 0.3], [-1.4, stack + 1.2, 0.9], 0.02, 0.016, 4, k ? 0x3a2c22 : IRON, 0.3);
+    tbox(m, 1.4, box + 0.2, -1.0, 0.6, 0.4, 0.45, shade(WEATHER, 1.15));
+    for (let k = 0; k < 4; k++) m.cyl(1.2 + (k % 2) * 0.3, box + 0.4, box + 0.66, -1.1 + Math.floor(k / 2) * 0.2, 0.04, 0.03, 5, k % 2 ? 0x4a5a3a : 0x6a4a2a, 0.7);
     // a tarp off the assay office's deck
     m.poly(
       [
@@ -1849,7 +1855,7 @@ function leavings(d: Dresser, keep: KeepOut[]): void {
   );
   d.place(175.2, 279.8, 0.35, (m) => {
     for (const sz of [-0.55, 0.55]) {
-      m.box(0, 0.5, sz, 0.8, 0.06, 0.08, WEATHER, 0);
+      tbox(m, 0, 0.5, sz, 0.8, 0.06, 0.08, WEATHER);
       for (const sx of [-0.34, 0.34]) m.rod([sx, 0.5, sz], [sx * 1.25, 0, sz], 0.03, 0.03, 4, WEATHER, 0);
     }
     m.push().translate(0, 0.68, -0.95).rotate(Math.PI / 2, 0, 0);
@@ -1867,7 +1873,7 @@ function leavings(d: Dresser, keep: KeepOut[]): void {
   const WZ = 284.9;
   d.place(WX, WZ, N, (m) => {
     for (const sx of [-1.5, 0, 1.5]) m.rod([sx, -0.5, -0.06], [sx + (sx ? 0 : 0.03), 2.5, -0.06], 0.07, 0.06, 5, WEATHER, 0);
-    for (let k = 0; k < 9; k++) m.box(-1.36 + k * 0.34, 1.4 + (hash1(k * 3.1) - 0.5) * 0.08, 0, 0.32, 1.7 + (hash1(k * 5.3) - 0.5) * 0.2, 0.035, shade(k % 3 ? ASH : SILVER, 0.75 + 0.3 * hash1(k * 1.7)), 0);
+    for (let k = 0; k < 9; k++) tbox(m, -1.36 + k * 0.34, 1.4 + (hash1(k * 3.1) - 0.5) * 0.08, 0, 0.32, 1.7 + (hash1(k * 5.3) - 0.5) * 0.2, 0.035, shade(k % 3 ? ASH : SILVER, 0.75 + 0.3 * hash1(k * 1.7)));
     m.taper(0, 2.36, 0, 3.3, 0.08, 0.3, 0.9, 1, DARK, 0);
     d.sign(m, 'Wanted', 0, 2.02, 0.022, 1.7, 0.42, { bg: '#cbbf9f', ink: '#5a1c16', border: '#463a30', sub: 'Dead · Or dead' });
     // the bills: paper, a dark head on each, most of them torn
@@ -1893,16 +1899,18 @@ function leavings(d: Dresser, keep: KeepOut[]): void {
   const DX = 188.6;
   const DZ = 279.5;
   d.place(DX, DZ, 0.3, (m) => {
-    for (let c = 0; c < 2; c++) {
-      for (let k = 0; k < 9; k++) {
-        if (c === 1 && (k === 3 || k === 4)) continue; // the coping knocked off
-        const a = (k / 9) * Math.PI * 2 + c * 0.35;
-        m.taper(Math.cos(a) * 0.82, 0.2 + c * 0.38, Math.sin(a) * 0.82, 0.5, 0.36, 0.36, 0.92, 0.92, shade(STONE, 0.7 + 0.3 * hash1(k * 3.3 + c)), 0);
+    if (!levelOf('dry_well', 0) || !made(m, 'dry_well', 0, 0, 0, 0)) {
+      for (let c = 0; c < 2; c++) {
+        for (let k = 0; k < 9; k++) {
+          if (c === 1 && (k === 3 || k === 4)) continue; // the coping knocked off
+          const a = (k / 9) * Math.PI * 2 + c * 0.35;
+          m.taper(Math.cos(a) * 0.82, 0.2 + c * 0.38, Math.sin(a) * 0.82, 0.5, 0.36, 0.36, 0.92, 0.92, shade(STONE, 0.7 + 0.3 * hash1(k * 3.3 + c)), 0);
+        }
       }
+      m.cyl(0, 0.02, 0.06, 0, 0.66, 0.66, 9, 0x14110f, 0);
+      m.box(0.1, 0.8, -0.15, 0.3, 0.05, 2.0, shade(WEATHER, 1.1), 0);
+      for (const sx of [-1, 1]) m.rod([sx * 0.95, -0.3, 0], [sx * 0.95 + (sx > 0 ? 0.5 : 0), sx > 0 ? 1.5 : 2.3, sx > 0 ? 0.4 : 0], 0.07, 0.06, 5, WEATHER, 0);
     }
-    m.cyl(0, 0.02, 0.06, 0, 0.66, 0.66, 9, 0x14110f, 0);
-    m.box(0.1, 0.8, -0.15, 0.3, 0.05, 2.0, shade(WEATHER, 1.1), 0);
-    for (const sx of [-1, 1]) m.rod([sx * 0.95, -0.3, 0], [sx * 0.95 + (sx > 0 ? 0.5 : 0), sx > 0 ? 1.5 : 2.3, sx > 0 ? 0.4 : 0], 0.07, 0.06, 5, WEATHER, 0);
     // the roller and its crank lying where they fell, the bucket staved in
     m.rod([-0.9, 0.12, 1.3], [0.9, 0.2, 1.7], 0.09, 0.09, 6, shade(WEATHER, 0.9), 0);
     m.rod([0.9, 0.2, 1.7], [1.15, 0.45, 1.75], 0.02, 0.02, 4, IRON, 0.4);
@@ -1924,7 +1932,7 @@ function leavings(d: Dresser, keep: KeepOut[]): void {
     m.push().translate(1.7, 0.08, 0.9).rotate(0, 0.5, Math.PI / 2 - 0.1);
     spokeWheel(m, 0.55, 0x5a3a2a);
     m.pop();
-    for (let k = 0; k < 3; k++) m.box(-1.5 - k * 0.5, 0.2, -1.0 + (hash1(k) - 0.5) * 0.8, 0.5, 0.4, 0.45, shade(WEATHER, 0.9 + 0.3 * hash1(k * 3)), 0);
+    for (let k = 0; k < 3; k++) tbox(m, -1.5 - k * 0.5, 0.2, -1.0 + (hash1(k) - 0.5) * 0.8, 0.5, 0.4, 0.45, shade(WEATHER, 0.9 + 0.3 * hash1(k * 3)));
   });
   solid(d, BX, BZ, 1.25, g.heightAt(BX, BZ), 0, 0.6, 0, 0.9, 0.6, 1.8);
   keep.push({ x: BX, z: BZ, r: 2.8 });
@@ -1934,21 +1942,14 @@ function leavings(d: Dresser, keep: KeepOut[]): void {
     [171.2, 281.6, 0.42],
     [181.3, 278.2, 0.5],
     [190.4, 283.3, 0.36],
-    [198.4, 280.6, 0.46],
+    // (off the very lip, where the ground's height is read half a metre low and it lay sunk)
+    [196.7, 279.3, 0.46],
     [177.4, 273.2, 0.38],
     [205.6, 269.4, 0.5],
     [158.6, 281.8, 0.4],
   ] as [number, number, number][]) {
-    d.place(x, z, hash1(x) * 6, (m) => {
-      const rng = new Rng(Math.round(x * 17 + z));
-      m.blob(0, r * 0.85, 0, r, r * 0.82, r * 0.92, 6, 3, shade(0x8a7350, 0.8 + 0.3 * rng.next()), 0);
-      for (let k = 0; k < 14; k++) {
-        const a = rng.next() * Math.PI * 2;
-        const e = (rng.next() - 0.3) * 1.4;
-        const q: P3 = [Math.cos(a) * Math.cos(e) * r * 1.2, r * 0.85 + Math.sin(e) * r * 1.15, Math.sin(a) * Math.cos(e) * r * 1.2];
-        m.rod([q[0] * 0.3, r * 0.85 + (q[1] - r * 0.85) * 0.3, q[2] * 0.3], q, 0.012, 0.006, 3, shade(0x6f5a3c, 0.8 + 0.4 * rng.next()), 0);
-      }
-    });
+    // (the pack's: made here of one six-sided lump with spines on it, it was a mine by Jubal's feet)
+    d.packs.place('tumbleweed', x, z, hash1(x) * 6, undefined, r / 0.34, { solid: false });
   }
 
   // ---- the old river stair off the east end: five steps and then air
@@ -1964,11 +1965,11 @@ function leavings(d: Dresser, keep: KeepOut[]): void {
         m.push()
           .translate((hash1(k * 3.1) - 0.5) * 0.08, -0.1 - k * 0.24, 0.35 + k * 0.36)
           .rotate((hash1(k * 5.3) - 0.5) * 0.08 + k * 0.03, 0, (hash1(k * 7.7) - 0.5) * 0.08);
-        m.box(0, 0, 0, 1.6 - (k === 4 ? 0.7 : 0), 0.07, 0.34, shade(WEATHER, 0.75 + 0.35 * hash1(k * 2.3)), 0);
+        tbox(m, 0, 0, 0, 1.6 - (k === 4 ? 0.7 : 0), 0.07, 0.34, shade(WEATHER, 0.75 + 0.35 * hash1(k * 2.3)));
         m.pop();
       }
       for (const sx of [-1, 1]) {
-        trod(m, [sx * 0.78, -0.05, 0.1], [sx * 0.78, -1.9 - sx * 0.5, 2.6 + sx * 0.6], 0.07, 0.05, TIMBER);
+        trod(m, [sx * 0.78, 0.02, -0.55], [sx * 0.78, -1.9 - sx * 0.5, 2.6 + sx * 0.6], 0.07, 0.05, TIMBER);
         m.rod([sx * 0.85, -0.5, -0.05], [sx * 0.85, 1.15, -0.05], 0.07, 0.06, 5, WEATHER, 0);
       }
       // barred with two boards and a rag
@@ -1986,14 +1987,19 @@ function leavings(d: Dresser, keep: KeepOut[]): void {
         true,
       );
       // what is left of the rest, on the ledge below
-      const by = g.heightAt(SX + 0.4, SZ + 3.4) - sy;
+      // (each timber on the ground under its own two ends: at one height for all they hung in front of the cliff)
+      const by = (x: number, z: number): number => g.heightAt(SX + x, SZ + z) - sy;
       const rng = new Rng(31337);
       for (let k = 0; k < 9; k++) {
         const x0 = (rng.next() - 0.5) * 2.6;
         const z0 = 2.6 + rng.next() * 2.2;
         const a = rng.next() * Math.PI;
         const l = 0.6 + rng.next() * 1.0;
-        trod(m, [x0 - Math.cos(a) * l, by + 0.06 + rng.next() * 0.3, z0 - Math.sin(a) * l * 0.5], [x0 + Math.cos(a) * l, by + 0.06 + rng.next() * 0.5, z0 + Math.sin(a) * l * 0.5], 0.05, 0.05, shade(k % 2 ? WEATHER : TIMBER, 0.7 + 0.4 * rng.next()));
+        const [xa, za, xb, zb] = [x0 - Math.cos(a) * l, z0 - Math.sin(a) * l * 0.5, x0 + Math.cos(a) * l, z0 + Math.sin(a) * l * 0.5];
+        const [ya, yb] = [by(xa, za) + 0.02 + rng.next() * 0.05, by(xb, zb) + 0.02 + rng.next() * 0.05];
+        const col = shade(k % 2 ? WEATHER : TIMBER, 0.7 + 0.4 * rng.next());
+        // (one that would stand on end is one that slid off)
+        if (Math.abs(ya - yb) < 1.6 * l) trod(m, [xa, ya, za], [xb, yb, zb], 0.05, 0.05, col);
       }
     },
     sy,
@@ -2014,8 +2020,8 @@ function leavings(d: Dresser, keep: KeepOut[]): void {
       tbox(m, 3.1, FL + 0.52, -3.6, 0.6, 1.04, 4.4, shade(TIMBER, 0.9));
       m.box(3.05, FL + 1.07, -3.6, 0.8, 0.06, 4.6, shade(FADED.ochre, 0.7), 0.3);
       m.rod([2.72, FL + 0.2, -5.7], [2.72, FL + 0.2, -1.5], 0.022, 0.022, 4, 0x8a6a2a, 0.7);
-      m.box(4.18, FL + 1.6, -3.6, 0.22, 0.05, 4.0, WEATHER, 0);
-      m.box(4.18, FL + 2.05, -3.6, 0.22, 0.05, 4.0, WEATHER, 0);
+      tbox(m, 4.18, FL + 1.6, -3.6, 0.22, 0.05, 4.0, WEATHER);
+      tbox(m, 4.18, FL + 2.05, -3.6, 0.22, 0.05, 4.0, WEATHER);
       const rng = new Rng(8086);
       for (let k = 0; k < 13; k++) {
         const z = -5.4 + rng.next() * 3.6;
@@ -2024,24 +2030,26 @@ function leavings(d: Dresser, keep: KeepOut[]): void {
       }
       m.box(4.3, FL + 2.75, -3.6, 0.04, 0.9, 1.6, GLASS, 0.6); // the mirror, cracked black
       // the upright against the back wall, lid up, the stool on its side
-      m.push().translate(-2.3, FL, -6.45).rotate(0, 0.06, 0);
-      m.box(0, 0.62, 0, 1.5, 1.24, 0.5, shade(0x3a2a22, 1.0), 0.25);
-      m.box(0, 0.72, 0.36, 1.4, 0.07, 0.26, shade(0x3a2a22, 0.9), 0.25);
-      m.box(0, 0.765, 0.38, 1.26, 0.02, 0.2, FADED.white, 0.4);
-      for (let k = 0; k < 11; k++) if (k % 7 !== 2 && k % 7 !== 6) m.box(-0.58 + k * 0.116, 0.78, 0.33, 0.05, 0.02, 0.11, 0x1c1714, 0.4);
-      for (const sx of [-0.68, 0.68]) m.box(sx, 0.36, 0.34, 0.07, 0.7, 0.07, 0x3a2a22, 0.2);
-      m.push().translate(0, 1.24, -0.2).rotate(-0.5, 0, 0);
-      m.box(0, 0, 0.25, 1.5, 0.04, 0.5, 0x3a2a22, 0.25);
-      m.pop();
-      m.box(0.2, 1.04, 0.24, 0.5, 0.36, 0.02, FADED.white, 0); // the sheet music still up
-      m.pop();
+      if (!levelOf('broken_upright', 0) || !made(m, 'broken_upright', -2.3, FL, -6.45, 0.06)) {
+        m.push().translate(-2.3, FL, -6.45).rotate(0, 0.06, 0);
+        m.box(0, 0.62, 0, 1.5, 1.24, 0.5, shade(0x3a2a22, 1.0), 0.25);
+        m.box(0, 0.72, 0.36, 1.4, 0.07, 0.26, shade(0x3a2a22, 0.9), 0.25);
+        m.box(0, 0.765, 0.38, 1.26, 0.02, 0.2, FADED.white, 0.4);
+        for (let k = 0; k < 11; k++) if (k % 7 !== 2 && k % 7 !== 6) m.box(-0.58 + k * 0.116, 0.78, 0.33, 0.05, 0.02, 0.11, 0x1c1714, 0.4);
+        for (const sx of [-0.68, 0.68]) m.box(sx, 0.36, 0.34, 0.07, 0.7, 0.07, 0x3a2a22, 0.2);
+        m.push().translate(0, 1.24, -0.2).rotate(-0.5, 0, 0);
+        m.box(0, 0, 0.25, 1.5, 0.04, 0.5, 0x3a2a22, 0.25);
+        m.pop();
+        m.box(0.2, 1.04, 0.24, 0.5, 0.36, 0.02, FADED.white, 0); // the sheet music still up
+        m.pop();
+      }
       m.push().translate(-1.3, FL + 0.2, -5.5).rotate(0, 0.5, Math.PI / 2);
       m.cyl(0, -0.25, 0.25, 0, 0.17, 0.17, 7, 0x3a2a22, 0.2);
       m.pop();
       // one table standing with the hand still on it, one thrown over
       m.cyl(-1.4, FL + 0.7, FL + 0.75, -2.7, 0.55, 0.55, 9, shade(WEATHER, 1.1), 0);
       m.cyl(-1.4, FL, FL + 0.7, -2.7, 0.07, 0.1, 5, TIMBER, 0);
-      for (let k = 0; k < 6; k++) m.box(-1.4 + Math.cos(k * 1.1) * 0.3, FL + 0.756, -2.7 + Math.sin(k * 1.1) * 0.3, 0.06, 0.004, 0.09, FADED.white, 0);
+      for (let k = 0; k < 6; k++) tbox(m, -1.4 + Math.cos(k * 1.1) * 0.3, FL + 0.756, -2.7 + Math.sin(k * 1.1) * 0.3, 0.06, 0.004, 0.09, FADED.white);
       m.cyl(-1.15, FL + 0.75, FL + 0.99, -2.5, 0.04, 0.035, 5, 0x6a4a2a, 0.7);
       m.push().translate(0.7, FL + 0.5, -4.9).rotate(0, 0.3, 1.45);
       m.cyl(0, 0.2, 0.25, 0, 0.55, 0.55, 9, shade(WEATHER, 1.0), 0);
@@ -2053,9 +2061,9 @@ function leavings(d: Dresser, keep: KeepOut[]): void {
         [1.3, -3.9, 0.4, true],
       ] as [number, number, number, boolean][]) {
         m.push().translate(cx, FL, cz).rotate(down ? 1.5 : 0, yaw, 0);
-        m.box(0, 0.44, 0, 0.4, 0.04, 0.4, WEATHER, 0);
+        tbox(m, 0, 0.44, 0, 0.4, 0.04, 0.4, WEATHER);
         for (const sx of [-0.17, 0.17]) for (const sz of [-0.17, 0.17]) tbox(m, sx, sz < 0 ? 0.5 : 0.22, sz, 0.04, sz < 0 ? 1.0 : 0.44, 0.04, TIMBER);
-        m.box(0, 0.86, -0.17, 0.38, 0.2, 0.03, WEATHER, 0);
+        tbox(m, 0, 0.86, -0.17, 0.38, 0.2, 0.03, WEATHER);
         m.pop();
       }
       // the wheel of lamps hanging by one chain
@@ -2095,7 +2103,7 @@ export function buildPerdition(d: Dresser, keep: KeepOut[]): void {
       w: 4.6,
       d: 4.0,
       h: 3.0,
-      wall: BONE,
+      upright: true, wall: BONE,
       trim: WEATHER,
       front: 1.25,
       frontStyle: 'square',
@@ -2239,7 +2247,7 @@ export function buildPerdition(d: Dresser, keep: KeepOut[]): void {
         w: 6.5,
         d: 6,
         h: 4.4,
-        wall: ASH,
+        upright: true, wall: ASH,
         trim: WEATHER,
         pitch: 0.3,
         roof: { l: 0.75, r: 0.4, rafters: 0.85, col: 0x8a7468, gloss: 0.3 },

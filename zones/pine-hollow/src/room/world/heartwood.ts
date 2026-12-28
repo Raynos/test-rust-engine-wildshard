@@ -330,7 +330,7 @@ export function heartwoodMaterial(): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0 });
   const p = P();
   MAT = patchMaterial(m, {
-    key: 'heartwood7',
+    key: 'heartwood8',
     uniforms: {
       uWoodA: { value: wood.map }, uWoodN: { value: wood.nra }, uBarkA: { value: bark.map }, uBarkN: { value: bark.nra },
       uAxis: { value: new THREE.Vector2(MANA.x, MANA.z) }, uArenaY: { value: p.Fa }, uArena: { value: new THREE.Vector2(p.arena.c[0], p.arena.c[1]) },
@@ -368,14 +368,29 @@ export function heartwoodMaterial(): THREE.MeshStandardMaterial {
         // cut floors: growth rings round the trunk's heart, latewood lines darker, radial checks
         float up = smoothstep( 0.62, 0.9, n.y );
         float rr = length( p.xz - uAxis );
-        float ringF = rr * 2.4 + hwN( p * 0.35 ) * 2.2 + hwN( p * 1.7 ) * 0.3;
+        // Six feeder roots leave compressions in the cut face. Their
+        // angles follow the actual roots built around the cradle below.
+        vec2 root = p.xz-uSeed.xz;
+        float rSeed = length(root);
+        float spoke = atan(root.y, root.x) - .5 - .031*(rSeed-2.);
+        float foot = abs(sin(spoke*3.)) * rSeed / 3.;
+        float chamber = up * (1. - smoothstep(1.,3.,abs(p.y-uSeed.y + 1.85)));
+        float pad = chamber * smoothstep(1.6,2.4,rSeed) * (1.-smoothstep(6.5,9.,rSeed));
+        float veinBed = pad * (1. - smoothstep(.05,.72,foot));
+        float grad = hwN(p*.39 + vec3(2.6,7.1,4.));
+        float ringF = rr * 2.27 + hwN(p*.34)*3.8 + hwN(p*1.7)*.36 + veinBed*1.38 + grad*.64;
+        float grainMask = (.36+.54*smoothstep(.32,.67,grad)) * (1. - .7*veinBed);
+        float visibility = 1. - smoothstep(.26,.93,fwidth(ringF));
         float late = 0.85 * smoothstep( 0.7, 0.97, fract( ringF ) ) + 0.5 * smoothstep( 0.93, 1.0, fract( ringF * 0.2 ) );
         // one ring in five runs with sap: a thin lit line in its groove
         float sapRing = smoothstep( 0.955, 0.975, fract( ringF * 0.2 ) ) * ( 1.0 - smoothstep( 0.985, 1.0, fract( ringF * 0.2 ) ) );
+        late = mix(.148,late,visibility) * grainMask;
+        sapRing *= smoothstep(.33,.62,grad) * (1. - veinBed) * visibility;
         float check = ( 1.0 - smoothstep( 0.0, 0.035, abs( hwN( vec3( atan( p.z - uAxis.y, p.x - uAxis.x ) * 9.0, rr * 0.08, 0.0 ) ) - 0.5 ) ) ) * smoothstep( 0.55, 0.75, hwN( p * 0.21 ) );
         vec3 floorC = mix( vec3( 0.2, 0.135, 0.09 ), vec3( 0.045, 0.028, 0.02 ), clamp( late, 0.0, 1.0 ) ) * ( 0.45 + 1.1 * lum );
         floorC *= 1.0 - 0.6 * check;
-        floorC *= 1.0 - 0.3 * smoothstep( 0.6, 0.95, fract( ringF * 3.0 ) );
+        floorC *= 1.0 - 0.21 * smoothstep( 0.6, 0.95, fract( ringF * 3.0 ) ) * (1.-smoothstep(.07,.32,fwidth(ringF)));
+        floorC *= vec3(.67,.84,.96) * (.57 + grad*.75);
         heart = mix( heart, floorC, up * ( 0.55 + 0.45 * vFloorM ) ); hwUp = up;
         // walls: long furrows up the grain, as bark has, so the hollow is not a smooth drum
         float fur = hwN( vec3( atan( p.z - uAxis.y, p.x - uAxis.x ) * max( rr, 3.0 ) * 0.85, p.y * 0.05, rr * 0.2 ) ) * 0.7 + hwN( vec3( atan( p.z - uAxis.y, p.x - uAxis.x ) * max( rr, 3.0 ) * 2.6, p.y * 0.11, 4.0 ) ) * 0.3;
@@ -397,6 +412,8 @@ export function heartwoodMaterial(): THREE.MeshStandardMaterial {
         // under open sky the crown's wood is older and darker
         float arenaK = smoothstep( uArenaY - 4.0, uArenaY - 1.0, p.y );
         col *= mix( vec3( 1.0 ), vec3( 0.5, 0.36, 0.3 ), arenaK );
+        col *= 1. - .78 * veinBed;
+        col *= mix(vec3(1.),vec3(.77,.85,.96),up);
         diffuseColor.rgb = col;
         hwRough = mix( 0.86, 0.32, wSap ) * mix( 1.0, 0.7, wFun );
         // amber veins: thin branching cracks, pulsing down the trunk, stuttering where the wood is drained
@@ -409,11 +426,15 @@ export function heartwoodMaterial(): THREE.MeshStandardMaterial {
         float amount = 0.55 * wWood + 1.4 * wSap + 0.25 * wBark + 0.35 * up;
         amount *= 1.0 + 1.2 * smoothstep( uArenaY - 3.0, uArenaY, p.y );
         float pulse = 0.55 + 0.45 * sin( uTime * 1.3 + p.y * 0.35 + hwN( p * 0.1 ) * 4.0 );
-        float stutter = step( 0.18, fract( sin( floor( uTime * 2.7 + p.y * 0.04 ) * 12.9898 ) * 43758.5453 ) );
+        float stutter = .35+.65*smoothstep(-.77,-.31,sin(uTime*3.7+p.y*.19+grad*4.) + .24*sin(uTime*6.3));
         float vGate = smoothstep( 0.32, 0.58, hwN( p * 0.07 + 7.0 ) ) * amount * pulse * mix( 0.35, 1.0, stutter ) * ( 1.0 - 0.8 * drained );
         hwGlow = mix( vec3( 1.0, 0.36, 0.05 ), vec3( 1.0, 0.2, 0.02 ), up ) * veins * amount * pulse * mix( 0.35, 1.0, stutter ) * ( 1.0 - 0.8 * drained ) * mix( 1.2, 0.5, up );   // (on a floor, seen dark-adapted, the full strength washed to cream)
         hwGlow += col * vec3( 1.0, 0.5, 0.16 ) * ( 1.0 - smoothstep( 0.0, 0.09, vn ) ) * vGate * 0.9;
-        hwGlow += mix( vec3( 1.0, 0.4, 0.06 ), vec3( 1.0, 0.24, 0.03 ), 1.0 - arenaK ) * ( late * 0.04 + sapRing * mix( 0.5, 1.5, arenaK ) ) * up * amount * ( 1.0 - 0.85 * arenaK );   // (in daylight on the crown the rings are wood, not light)
+        hwGlow += mix( vec3( 1.0, 0.4, 0.06 ), vec3( 1.0, 0.24, 0.03 ), 1.0 - arenaK ) * ( late * 0.04 + sapRing * mix( 0.28, 1.5, arenaK ) ) * up * amount * ( 1.0 - 0.85 * arenaK );   // (in daylight on the crown the rings are wood, not light)
+        // A short pulse travels up the margin of each recessed feeder.
+        float lifeline = 1. - smoothstep(.013,.051+min(.06,fwidth(foot)),abs(foot-.265-grain*.12));
+        float throb = pow(.5+.5*cos(rSeed*1.38+uTime*1.15),7.);
+        hwGlow += vec3(.66,.26,.058)*pad*lifeline*(.11+throb*.64)*smoothstep(.16,.54,grad);
         // the crown floor: wavy channels of sap all running to the centre, where the king drinks
         if ( arenaK > 0.0 ) {
           vec2 d = p.xz - uArena; float rA = length( d );
@@ -430,14 +451,14 @@ export function heartwoodMaterial(): THREE.MeshStandardMaterial {
           vec2 rd = ( p.xz - uAxis ) / max( rr, 0.001 );
           float l0 = smoothstep( 0.7, 0.97, fract( ringF ) ), l1 = smoothstep( 0.7, 0.97, fract( ringF + 0.07 ) );
           float m0 = smoothstep( 0.5, 0.95, fract( ringF * 3.0 ) ), m1 = smoothstep( 0.5, 0.95, fract( ringF * 3.0 + 0.16 ) );   // the finer years between
-          float sl = clamp( ( l1 - l0 ) * 4.0 + ( m1 - m0 ) * 1.1, -1.4, 1.4 ) * up * ( 1.0 - arenaK ) * ( 0.55 + 0.45 * vFloorM );
+          float sl = clamp( ( l1 - l0 ) * 2.2 + ( m1 - m0 ) * .65, -.85, .85 ) * grainMask * visibility * up * ( 1.0 - arenaK ) * ( 0.55 + 0.45 * vFloorM );
           hwNw = normalize( hwNw + vec3( rd.x, 0.0, rd.y ) * sl );
         }
         // the Heart-Seed's own light: it pools on the dais and rakes out across the rings and up the near walls
         {
           vec3 sd = uSeed - p; float sdl = length( sd );
           float sk = max( dot( hwNw, sd / max( sdl, 0.01 ) ) + 0.12, 0.0 ) / ( 1.0 + sdl * sdl * 0.07 ) * ( 1.0 - smoothstep( 16.0, 28.0, sdl ) );
-          hwGlow += diffuseColor.rgb * vec3( 1.0, 0.5, 0.15 ) * sk * 1.6;
+          hwGlow += diffuseColor.rgb * vec3( 1.0, 0.5, 0.15 ) * sk * 1.13;
         }
       }`,
     fragmentNormal: /* glsl */ `
@@ -469,7 +490,7 @@ function heartSeed(x: number, y: number, z: number, rx: number, ry: number): THR
   }
   g.computeVertexNormals();
   const m = patchMaterial(new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false }), {
-    key: 'heartseed8',
+    key: 'heartseed9',
     vertexPars: 'varying vec3 vSdN; varying vec3 vSdV; varying vec3 vSdP;', vertexMain: 'vSdN = normalMatrix * normal; vSdV = - ( modelViewMatrix * vec4( position, 1.0 ) ).xyz; vSdP = position;', fragmentPars: 'varying vec3 vSdN; varying vec3 vSdV; varying vec3 vSdP;',
     fragmentEnd: /* glsl */ `
       { vec3 q = vSdP; float t = uTime;
@@ -485,7 +506,12 @@ function heartSeed(x: number, y: number, z: number, rx: number, ry: number): THR
         vec3 c = mix( vec3( 0.13, 0.018, 0.003 ), vec3( 0.85, 0.15, 0.01 ), smoothstep( 0.1, 0.95, fc ) );
         c = mix( c, vec3( 1.5, 0.42, 0.045 ), pow( fc, 7.0 ) * 0.6 * pulse );         // the light inside
         c += vec3( 1.3, 0.36, 0.035 ) * fil * ( 0.15 + 0.85 * fc ) * pulse;
-        c *= mix( 0.34, 1.0, seam );
+        // A branching seam is darker at the shell, with fine resin
+        // lining the pockets. Motion comes from the sap behind the shell.
+        float cambium = sin(14.*ang + 2.2*sin(3.*h+5.*ang) + h*8.);
+        float fissure = pow(max(0.,cambium),14.) * smoothstep(-.45,.87,cos(7.*ang + h*4.));
+        c *= mix(.14,1.,seam) * (.77 - .46*fissure);
+        c += vec3(1.46,.8,.29) * smoothstep(.96,1.,sin(ang*7. + h*.9 + .86)) * fil * pulse;
         c *= 0.5 + 0.5 * smoothstep( -1.15, -0.15, h );                              // its foot sits in the cradle's shade
         c += vec3( 0.8, 0.16, 0.012 ) * pow( 1.0 - fc, 3.0 ) * 0.4;                  // the shell is thin at its edge
         outgoingLight = c * 0.4; }   // (the hollow is seen dark-adapted: anything brighter washes out to cream)`,
@@ -835,7 +861,7 @@ function buildProps(pr: Props, p: Plan, pc: Props): void {
       const a = (i / 7) * TAU + 0.2;
       pr.claw(x, z, top, 2.05, a, 2.9, 0.34);
     }
-    pr.lamp(x, top + 1.3, z, 38, 28, 0.1, 0xff9a48, true);   // no halo: the seed is the light, and a halo hid it
+    pr.lamp(x, top + 1.3, z, 28, 26, 0.1, 0xff9a48, true);   // no halo: the seed is the light, and a halo hid it
     // root tendrils from the dais out across the floor
     for (let i = 0; i < 6; i++) { const a = (i / 6) * TAU + 0.5, L = 4 + R() * 4; pr.root([[x + Math.cos(a) * 2.0, Fc + 0.2, z + Math.sin(a) * 2.0], [x + Math.cos(a + 0.1) * (2 + L * 0.5), Fc + 0.12, z + Math.sin(a + 0.1) * (2 + L * 0.5)], [x + Math.cos(a + 0.2) * (2 + L), Fc + 0.02, z + Math.sin(a + 0.2) * (2 + L)]], [0.22, 0.16, 0.06], 0.05); }
   }

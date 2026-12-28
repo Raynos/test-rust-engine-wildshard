@@ -40,6 +40,8 @@ export const PATHS: PathDef[] = [
   // Spiral ramp up the crag to the lookout.
   { id: 'crag', kind: 'trail', w: 1.5, pts: cragSpiral() },
   { id: 'maw', kind: 'trail', w: 1.0, pts: [[-3, -150], [-22, -164], [-42.6, -175.2]] }, // (ended on the pit's rim)
+  // The old survey trail takes the high side of the Maw. The direct line ran into the lip of the pit.
+  { id: 'hush', kind: 'trail', w: 1.35, pts: [[-4, -234], [-17, -241], [-36, -239], [-55, -230]] },
   { id: 'greywood', kind: 'trail', w: 1.0, pts: [[5, -190], [40, -200], [78, -206], [104, -196]] },
   { id: 'gate', kind: 'trail', w: 1.4, pts: [[98, -2], [104, -38], [112, -76], [118, -104]] },
 ];
@@ -353,6 +355,14 @@ function bake(): Heightfield {
     // at the water a path only cuts the bank down to its line, never fills: bridges span the bed;
     // a path that ends at a landing stage is built up to meet it
     h[idx] = riverDist[idx] < BRIDGE_DIST && !landing[idx] ? Math.min(h[idx], v) : v;
+  }
+  // A narrow shelf of washed gravel around the torch. Grade the actual
+  // heightfield so collision, the bank and the foot solver agree.
+  for (let x=-112; x<=-94; x++) for(let z=129;z<=145;z++) {
+    const i=(z+half)*n+x+half;
+    const d=z-136.43+(x+103)*0.53;
+    const w=smoothstep(2.58,0.72,Math.abs(d))*smoothstep(8.3,4.7,Math.abs(x+103));
+    h[i]=lerp(h[i],0.44-0.08*d+0.014*Math.sin(x*2.3-z),w);
   }
   return { n, half, h, pathDist, riverDist, waterY, clear };
 }

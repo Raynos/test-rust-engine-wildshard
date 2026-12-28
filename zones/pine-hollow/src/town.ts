@@ -7,6 +7,7 @@ import { askedOf, pending } from './cuts/gfx.ts';
 import { Physics } from './cuts/solids.ts';
 import { SLIM, split } from './split.ts';
 import { buildCanopy, LIFT_PATH } from './room/world/canopy.ts';
+import { lampsOf } from './lamps.ts';
 import { Kit, type Lamp } from './room/world/kit.ts';
 
 /** Rails, ropes and beads are gone first, then posts, planks and beams. Decks, roofs and the dark undersides of the bridges stay.
@@ -16,10 +17,6 @@ const FINE = [{ wide: 0.13, gone: 120 }, { wide: 0.5, gone: 215 }, ...SLIM];
 const WAIT = 7, SPEED = 7;
 
 export const meshesIn = (g: Group): Mesh[] => { const out: Mesh[] = []; g.traverse((o) => { if ((o as Mesh).isMesh) out.push(o as Mesh); }); return out; };
-export function lampsOf(zone: Pick<Zone, 'light'>, lamps: readonly Lamp[]): void {
-  for (const l of lamps) zone.light({ at: [l.x, l.y, l.z], colour: l.color, intensity: l.intensity, range: l.dist });
-}
-
 const ropeLike = (m: Material): boolean => askedOf(m)?.key === 'kitrope';
 
 export async function town(zone: Zone): Promise<{ triangles: number; lamps: number; solids: number; pieces: number }> {
@@ -31,7 +28,8 @@ export async function town(zone: Zone): Promise<{ triangles: number; lamps: numb
   const ropes = new Set(meshes.map((m) => m.material as Material).filter((m) => ropeLike(m)));
   const group = new Group(); group.name = 'silverbough'; zone.add(group);
   group.add(...split(meshes, { cell: 60, fine: FINE, name: 'town', sort: (low, high, m) => (ropes.has(m) && high.y - low.y > 4 ? hangs(m) : m) }));
-  lampsOf(zone, lamps);
+  // No lamp light is baked in the town, so every lamp counts.
+  lampsOf(zone, lamps, { join: 6 });
   await lift(zone);
   return { triangles, lamps: lamps.length, solids: physics.solids.length, pieces: group.children.length };
 }

@@ -2,17 +2,20 @@
 // world/mission.ts (the Penitents' Stair, the Ossuary, the Cistern, the
 // cloister well); this file builds what the padres built in it, what a
 // century did to that, and what the Deacon's flock has hung on the ruin.
-import { mbox } from '../props/joinery.ts';
 import { soft } from '../../../cuts/soft.ts';
+import { mbox } from '../props/joinery.ts';
 import * as THREE from 'three';
 import type { MeshBuilder } from '../../chars/build.ts';
 import { shade } from '../../chars/build.ts';
 import type { Col } from '../../chars/build.ts';
 import { hash1 } from '../../core/noise.ts';
+import { made, modelled } from '../props/town.ts';
 import type { Dresser } from '../dress.ts';
-import { MISSION, OCULUS, WINDOWS, room, stairPath } from '../mission.ts';
+import { MISSION, WINDOWS, room, stairPath } from '../mission.ts';
 import type { KeepOut } from '../scatter.ts';
+import { buildCistern } from './cistern.ts';
 import { buildMissionTop } from './mission-top.ts';
+import { missionWon } from './won.ts';
 
 export const STONE: Col = 0xac7149;
 export const STONE_D: Col = 0x875536;
@@ -32,6 +35,7 @@ export const CLOTH: Col = 0x6e1f1c;
 
 /** A skull, facing local +z, sitting on y = 0. */
 export function skull(m: MeshBuilder, x: number, y: number, z: number, s = 1, col: Col = BONE): void {
+  if (made(m, 'skull', x, y, z, 0, [s, s, s])) return; // (art/mission)
   m.blob(x, y + 0.11 * s, z, 0.085 * s, 0.1 * s, 0.1 * s, 5, 3, col, 0);
   m.box(x, y + 0.035 * s, z + 0.04 * s, 0.1 * s, 0.07 * s, 0.09 * s, shade(col, 0.9), 0);
   m.box(x - 0.035 * s, y + 0.115 * s, z + 0.088 * s, 0.035 * s, 0.035 * s, 0.02, 0x1c1614, 0);
@@ -46,8 +50,26 @@ export function candle(m: MeshBuilder, x: number, y: number, z: number, h = 0.16
 
 /** The flock's banner: ox-blood cloth on a cross-pole, a brass bell painted on it. Hangs from (x, y, z), facing local +z. */
 export function banner(m: MeshBuilder, x: number, y: number, z: number, w = 1.0, h = 2.2): void {
+  HELD.push({ at: m.matrix(), x, y, z, make: (n) => soft(n, () => bannerCloth(n, x, y, z, w, h)) });   // (ours: cloth, which nobody bumps into)
+}
+/** A strip of the same red, tied on: `w` wide, `h` long, `t` through. */
+export function strip(m: MeshBuilder, x: number, y: number, z: number, w: number, h: number, t: number, col: Col = CLOTH): void {
+  HELD.push({ at: m.matrix(), x, y, z, make: (n) => soft(n, () => n.box(x, y, z, w, h, t, col, 0)) });
+}
+/** Where they hang: they go with the Deacon (won.ts), and so are built together, apart from what they hang on. */
+const HELD: { at: THREE.Matrix4; x: number; y: number; z: number; make: (m: MeshBuilder) => unknown }[] = [];
+function banners(d: Dresser): void {
+  const o = new THREE.Vector3();
+  for (const { at, x, y, z, make } of HELD.splice(0)) {
+    o.set(x, y, z).applyMatrix4(at);
+    d.place(o.x, o.z, 0, (m) => {
+      make(m.push().setMatrix(at));
+      m.pop();
+    }, o.y);
+  }
+}
+function bannerCloth(m: MeshBuilder, x: number, y: number, z: number, w: number, h: number): MeshBuilder {
   m.box(x, y, z, w + 0.3, 0.06, 0.06, TIMBER, 0);
-  soft(m, () => {
   m.box(x, y - h / 2 - 0.03, z, w, h, 0.03, CLOTH, 0);
   // a ragged hem
   for (let i = 0; i < 4; i++) m.box(x - w / 2 + (i + 0.5) * (w / 4), y - h - 0.03 - 0.1 * (i % 2), z, w / 4 - 0.03, 0.22, 0.03, shade(CLOTH, 0.85), 0);
@@ -55,7 +77,7 @@ export function banner(m: MeshBuilder, x: number, y: number, z: number, w = 1.0,
   m.taper(x, y - h * 0.62, z + 0.025, 0.42 * w, 0.4 * w, 0.02, 0.45, 1, BRASS, 0.3);
   m.box(x, y - h * 0.63, z + 0.025, 0.5 * w, 0.05, 0.02, BRASS, 0.3);
   m.blob(x, y - h * 0.7, z + 0.03, 0.05 * w, 0.05 * w, 0.01, 5, 2, shade(BRASS, 0.7), 0.3);
-  });
+  return m;
 }
 
 function kinds(d: Dresser): void {
@@ -105,7 +127,7 @@ function kinds(d: Dresser): void {
     false,
     90,
   );
-  d.kind('mission_skull', (m) => skull(m, 0, 0, 0), 'none', false, 45);
+  d.kind('mission_skull', (m) => void (modelled(m, 'skull', 1) || skull(m, 0, 0, 0)), 'none', false, 45);
   // a course of thigh-bone ends, a metre of it
   d.kind(
     'mission_bones',
@@ -430,71 +452,13 @@ function dressOssuary(d: Dresser): void {
   for (let i = 0; i < 4; i++) for (let k = 0; k < 4; k++) d.put('mission_candle', AX + 0.75 + 0.2 * hash1(i * 5 + k), y, cz + (i - 1.5) * SPAN + (k - 1.5) * 0.22, 0, 0.8 + 0.8 * hash1(i * 7.7 + k));
 }
 
-// ====================================================================== the Cistern
-
-function dressCistern(d: Dresser): void {
-  const r = room('cistern');
-  const y = r.floorY;
-  const px = OCULUS.x;
-  const pz = OCULUS.z;
-  d.place(
-    px,
-    pz,
-    0,
-    (m) => {
-      // the basin: a ring of dressed stone, green water, something pale under it
-      const N = 14;
-      const R = 2.5;
-      for (let i = 0; i < N; i++) {
-        const a = ((i + 0.5) / N) * Math.PI * 2;
-        m.push().translate(Math.cos(a) * R, 0, Math.sin(a) * R).rotate(0, -a, 0);
-        mbox(m, 0, 0.28, 0, 0.5, 0.56, (2 * Math.PI * R) / N + 0.04, shade(STONE, 0.88 + 0.22 * hash1(i * 3.9)));
-        mbox(m, 0, 0.6, 0, 0.6, 0.1, (2 * Math.PI * R) / N + 0.06, STONE_L);
-        m.pop();
-      }
-      m.cyl(0, 0.3, 0.4, 0, R - 0.2, R - 0.2, 14, [0.05, 0.22, 0.17], 0.9);
-      // where the daylight from the well lands on it
-      m.cyl(0, 0.4, 0.41, 0, 0.9, 0.9, 10, [0.5, 1.5, 1.1], 0);
-      m.cyl(0.2, 0.41, 0.415, -0.1, 0.4, 0.4, 8, [1.4, 2.6, 2.0], 0);
-      // the well rope and its bucket, hanging from the light
-      m.rod([0.3, 0.8, 0.2], [0.3, 6.2, 0.2], 0.014, 0.014, 3, 0x9a8a70, 0);
-      m.taper(0.3, 0.55, 0.2, 0.24, 0.26, 0.24, 1.2, 1.2, TIMBER, 0);
-      // two columns the padres left to hold the roof
-      for (const sx of [-1, 1]) {
-        m.cyl(sx * 4.5, 0, 0.4, -1.9, 0.5, 0.46, 8, STONE_D, 0);
-        m.cyl(sx * 4.5, 0.4, 5.2, -1.9, 0.34, 0.3, 8, shade(STONE, 0.9), 0);
-        m.cyl(sx * 4.5, 5.2, 5.6, -1.9, 0.4, 0.56, 8, STONE_L, 0);
-      }
-      // the flock sleeps here: bedrolls, a cook pot, their sacks
-      for (let i = 0; i < 4; i++) {
-        m.push().translate(-4.6 + i * 1.05, 0, -4.0 - 0.3 * (i % 2)).rotate(0, 0.2 * (i % 2 ? 1 : -1), 0);
-        m.box(0, 0.05, 0, 0.7, 0.1, 1.8, shade(i % 2 ? 0x6a5a48 : CLOTH, 0.9), 0);
-        m.blob(0, 0.14, -0.72, 0.24, 0.1, 0.14, 5, 2, 0x8a7a64, 0);
-        m.pop();
-      }
-      for (let i = 0; i < 3; i++) m.blob(4.2 + 0.5 * i, 0.26, -4.3 + 0.3 * (i % 2), 0.3, 0.28, 0.28, 5, 3, shade(0x8a7458, 0.85 + 0.2 * i), 0);
-      banner(m, 0, 4.6, -4.9, 1.2, 2.6);
-      for (let i = 0; i < 12; i++) {
-        const a = (i / 12) * Math.PI * 2;
-        candle(m, Math.cos(a) * (R + 0.02), 0.65, Math.sin(a) * (R + 0.02), 0.06 + 0.13 * hash1(i * 6.1), i % 5 !== 2);
-      }
-    },
-    y,
-  );
-  d.post(px, y, pz, 2.75, 0.62);
-  for (const sx of [-1, 1]) d.post(px + sx * 4.5, y, pz - 1.9, 0.45, 5);
-  // daylight down the well, and its green bounce off the water
-  d.lamps.push({ pos: new THREE.Vector3(px, y + 3.2, pz), color: 0xcfe8d8, radius: 15, flicker: 0 });
-  d.lamps.push({ pos: new THREE.Vector3(px, y + 0.9, pz), color: 0x6fe0b8, radius: 9, flicker: 0.05 });
-  d.lamps.push({ pos: new THREE.Vector3(px + 4.4, y + 1.6, pz + 5.4), color: TORCH, radius: 10, flicker: 0.25 });
-  d.put('mission_torch', px + 4.6, y + 1.9, pz + 6.4, Math.PI);
-}
-
 export function buildMission(d: Dresser, keep: KeepOut[]): void {
   kinds(d);
   dressStair(d);
   dressGateHall(d);
   dressOssuary(d);
-  dressCistern(d);
+  buildCistern(d);
   buildMissionTop(d, keep);
+  d.staged('mission-held', () => banners(d));
+  missionWon(d);
 }

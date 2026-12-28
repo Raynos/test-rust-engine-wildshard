@@ -43,6 +43,7 @@ fn main() {
     };
     let (mut rides, mut beached, mut ashore, mut outside, mut held) = (0, 0, 0, 0, 0);
     let mut deepest = 0f32;
+    let (mut asks_off, mut gets_off) = (0, 0);
     let line = || (0..).map(|i| i as f32 * step - 200.0).take_while(|v| *v <= 200.0);
     for (x, z) in line().flat_map(|x| line().map(move |z| (x, z))) {
         let from = Vec3::new(x, -4.0, z);
@@ -61,8 +62,16 @@ fn main() {
             let wish = Wish { way, look: way, run: true, ..Default::default() };
             let (mut r, mut waits) = (first, 0.0);
             rides += 1;
-            for _ in 0..60 * 30 {
+            for i in 0..60 * 30 {
                 fetch(&mut touch, r.feet(), r.velocity());
+                // Twice a second they would like to get off.
+                if i % 30 == 0 {
+                    asks_off += 1;
+                    match r.gets_off(&touch, &near) {
+                        Some(_) => gets_off += 1,
+                        None => println!("no way off at {:.1}", r.feet()),
+                    }
+                }
                 r.go(&touch, &near, wish, None, DT);
                 waits = if r.is_beached(&touch, &near, &wish) { waits + DT } else { 0.0 };
                 if waits > 0.5 || r.feet().abs().max_element() > SIDE {
@@ -87,6 +96,7 @@ fn main() {
                     continue;
                 };
                 let mut w = Walker::new(eyes, velocity);
+                let was = ashore;
                 for _ in 0..60 * 40 {
                     fetch(&mut touch, w.feet(), w.velocity());
                     w.go(&touch, &near, Wish { up: 0.5, ..wish }, DT);
@@ -95,8 +105,13 @@ fn main() {
                         break;
                     }
                 }
+                if ashore == was {
+                    let deep = touch.under_water(&near, w.feet());
+                    println!("not ashore: from {:.1} looking {way:.1} to {:.1}, {deep:.1?} m under, swims {:?}", r.feet(), w.feet(), w.swims());
+                }
             }
         }
     }
+    println!("getting off: {gets_off} of {asks_off} times");
     println!("{rides} rides: {beached} let go in the shallows, in water at most {deepest:.1} m deep, {ashore} of them walk ashore; {outside} go out of the zone; {held} stand still somewhere else; the rest still swims");
 }

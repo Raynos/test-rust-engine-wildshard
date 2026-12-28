@@ -361,15 +361,21 @@ function lampPost(k: Kit, x: number, y: number, z: number, a: number, cool = tru
 /** A leaf of silk: from `base` along yaw/pitch, pointed, edges folded down; with a silver midrib. */
 function leaf(k: Kit, base: V3, yaw: number, pitch: number, len: number, width: number, droop = 0.12, fold = 0.25, rib = true): void {
   const dx = S(yaw) * C(pitch), dy = -S(pitch), dz = C(yaw) * C(pitch); const sx = C(yaw), sz = -S(yaw);
-  const N = 7; const M: V3[] = [], L: V3[] = [], R: V3[] = [];
+  const N = 8, M: V3[] = [];
+  let prev: V3[] = [];
   for (let i = 0; i <= N; i++) {
-    const t = i / N; const w = (width / 2) * Math.pow(S(Math.PI * Math.pow(t, 0.75)), 0.9);
+    const t = i/N, w = width * .5 * Math.pow(Math.max(0,S(Math.PI * Math.pow(t,.75))),.9);
     const m: V3 = [base[0] + dx * len * t, base[1] + dy * len * t - droop * len * t * t, base[2] + dz * len * t];
-    M.push(m); L.push([m[0] + sx * w, m[1] - fold * w, m[2] + sz * w]); R.push([m[0] - sx * w, m[1] - fold * w, m[2] - sz * w]);
-  }
-  for (let i = 0; i < N; i++) {
-    k.tri('silk', [M[i], M[i + 1], L[i + 1]], false); k.tri('silk', [M[i], L[i + 1], L[i]], false);
-    k.tri('silk', [M[i], R[i], R[i + 1]], false); k.tri('silk', [M[i], R[i + 1], M[i + 1]], false);
+    M.push(m);
+    const row = [-1,-.56,0,.56,1].map((u):V3 => {
+      const belly = fold*w*(u*u*.65 + .35*Math.abs(u)) + .042*w*S(Math.abs(u)*Math.PI);
+      return [m[0] + sx*w*u, m[1] - belly, m[2] + sz*w*u];
+    });
+    if (i) for (let j=0; j<4; j++) {
+      const a = j/4, b = (j+1)/4;
+      k.quad('sail',[prev[j],row[j],row[j+1],prev[j+1]],false,[[a,t-1/N],[a,t],[b,t],[b,t-1/N]]);
+    }
+    prev = row;
   }
   if (rib) for (let i = 0; i < N; i += 2) { const a = M[i], b = M[Math.min(N, i + 2)]; k.beam('silver', a[0], a[1] + 0.03, a[2], b[0], b[1] + 0.03, b[2], 0.05, 0.05); }
 }
@@ -611,9 +617,9 @@ function bridge(k: Kit, b: BridgeDef): void {
     for (const t of [0, 1]) {
       const inward = t === 0 ? 1 : -1;
       const f = at(t, s * (w / 2 + 0.16), 0), top = at(t + inward * 0.012, s * (w / 2 + 0.08), 4.5);
-      k.log('silver', f[0], f[1] - 0.3, f[2], top[0], top[1], top[2], 0.11, { seg: 6, r2: 0.07 });
+      k.log('spar', f[0], f[1] - 0.3, f[2], top[0], top[1], top[2], 0.11, { seg: 6, r2: 0.07 });
       const apex = at(t, 0, 5.5); const mid = at(t, s * (w / 2) * 0.55, 5.25);
-      k.beam('silver', top[0], top[1], top[2], mid[0], mid[1], mid[2], 0.1, 0.13); k.beam('silver', mid[0], mid[1], mid[2], apex[0], apex[1], apex[2], 0.09, 0.12);
+      k.beam('spar', top[0], top[1], top[2], mid[0], mid[1], mid[2], 0.1, 0.13); k.beam('spar', mid[0], mid[1], mid[2], apex[0], apex[1], apex[2], 0.09, 0.12);
       if (s > 0) { k.log('bronze', apex[0], apex[1] - 0.05, apex[2], apex[0], apex[1] + 0.7, apex[2], 0.06, { seg: 5, r2: 0.01 }); hang(k, apex[0], apex[1] - 0.05, apex[2], 0.5, cool); bead(k, apex[0], apex[1] + 0.25, apex[2], cool, 0.12); }
       k.collider(f[0], f[1] + 2, f[2], 0.24, 4.2, 0.24);
     }
@@ -747,10 +753,10 @@ function plazaAndClimb(k: Kit, P: Plan): void {
   }
   for (const g of P.plazaGaps) for (const s of [-1, 1]) {
     const a = g.a + s * (g.hw + 0.35) / PLAZA.R(g.a); const p = polar(0, 0, a, PLAZA.R(a) - 0.5, y);
-    k.log('silver', p[0], y - 0.05, p[2], p[0], y + 5.2, p[2], 0.07, { seg: 6, r2: 0.04 }); bead(k, p[0], y + 5.25, p[2], true, 0.1);
+    k.log('spar', p[0], y - 0.05, p[2], p[0], y + 5.2, p[2], 0.07, { seg: 6, r2: 0.04 }); bead(k, p[0], y + 5.25, p[2], true, 0.1);
     // a swallow-tailed pennant from a short bronze arm
     const t0 = polar(0, 0, a, PLAZA.R(a) - 0.55, y + 4.95), t1 = polar(0, 0, a, PLAZA.R(a) - 1.35, y + 4.95);
-    k.beam('bronze', t0[0], t0[1] + 0.04, t0[2], t1[0], t1[1] + 0.04, t1[2], 0.05, 0.05);
+    k.beam('spar', t0[0], t0[1] + 0.04, t0[2], t1[0], t1[1] + 0.04, t1[2], 0.05, 0.05);
     const m0 = polar(0, 0, a, PLAZA.R(a) - 0.6, y + 2.0), m1 = polar(0, 0, a, PLAZA.R(a) - 1.3, y + 2.0), tip = polar(0, 0, a, PLAZA.R(a) - 0.95, y + 2.55);
     k.quad('silk', [t0, t1, m1, m0], true); k.tri('silk', [m0, tip, polar(0, 0, a, PLAZA.R(a) - 0.6, y + 1.35)]); k.tri('silk', [tip, m1, polar(0, 0, a, PLAZA.R(a) - 1.3, y + 1.35)]);
     bead(k, tip[0], y + 4.7, tip[2], true, 0.09);

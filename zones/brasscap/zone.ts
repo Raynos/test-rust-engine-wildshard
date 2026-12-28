@@ -2,12 +2,13 @@
 import { BufferAttribute, BufferGeometry, Color, Group, Mesh } from 'three';
 import { defineZone, solid, surface, type Zone } from '@engine2/sdk';
 import source from './source.json' with { type: 'json' };
-import { arch, bridges } from './src/bridges.ts';
+import { buildRoom } from './src/build-room.ts';
+import { beyond } from './src/beyond.ts';
+import { convert, pictures } from './src/convert.ts';
 import { fires } from './src/fires.ts';
 import { LADDERS } from './src/room/world/houses.ts';
 import { roomGrade } from './src/grade.ts';
-import { steed } from './src/steed.ts';
-import { HALF_WAY, HUB, ROAD_Y, WAYS, travel } from './src/travel.ts';
+import { movers } from './src/movers.ts';
 import { HAZE, MIDDLE, SKY } from './shaders/common.ts';
 import { sky } from './shaders/sky.ts';
 import { mover } from './shaders/things.ts';
@@ -16,16 +17,15 @@ const plain = (c: readonly number[]): Color => new Color(c[0], c[1], c[2]);
 /** The room's light has no 1/pi in it, so the same light in the pack is pi times larger. */
 const light = (c: readonly number[]): Color => plain(c).multiplyScalar(Math.PI);
 
-export default defineZone({ slug: 'brasscap', name: 'Brasscap', seed: 1881, source: source.commit, ground: 0 }, async (zone) => {
-  // The room lays its roads out while its modules load, so they load after the switch is set.
-  travel.on = zone.travel;
-  const [{ buildRoom }, { convert, pictures }, { movers }] = await Promise.all([import('./src/build-room.ts'), import('./src/convert.ts'), import('./src/movers.ts')]);
+export default defineZone({ slug: 'brasscap', name: 'Brasscap', seed: 1881, source: source.commit, ground: 0, budget: { groups: 10, steps: 1560, why: "its rock and ground wear the room's own shader code, one group for each of eight kinds" } }, async (zone) => {
   const room = await buildRoom(), T = pictures(), world = new Group();
   world.name = 'world';
   zone.sun({ towards: SKY.towards, colour: light(SKY.sun) });
   zone.ambient(light([.62, .41, .54]), light(SKY.ground));
-  zone.sky({ zenith: plain(SKY.zenith), horizon: plain(SKY.horizon), ground: plain(SKY.fog), shader: surface(sky, { cloud: T.cloud }) });
-  zone.fog({ colour: plain(SKY.fog), density: HAZE.density, low: { density: HAZE.low, height: HAZE.height }, most: HAZE.most });
+  const { picture, wall, tall } = beyond(zone, T);
+  zone.sky({ zenith: plain(SKY.zenith), horizon: plain(SKY.horizon), ground: plain(SKY.fog), shader: surface(sky, { cloud: T.cloud, beyond: picture, wall, tall }) });
+  // Dusty mauve away from the sun and warm towards it: fitted to the room's own haze within the country, to 0.03.
+  zone.fog({ colour: plain([.48, .29, .31]), sun: { colour: plain([.66, .38, .29]), power: 2 }, density: HAZE.density, low: { density: HAZE.low, height: HAZE.height }, most: HAZE.most, beyond: 1 });
   zone.exposure(SKY.exposure);
   zone.glow(.22);
   zone.loose(/^world\/ms_tincrate$/, { shape: 'box', kg: 30 });
@@ -39,7 +39,7 @@ export default defineZone({ slug: 'brasscap', name: 'Brasscap', seed: 1881, sour
   const { report, rock } = convert(room, world, T);
   for (const m of rock) solid(m, { surface: 'stone' });
   solids(zone, room.physics.solids);
-  const moving = surface(mover, { cloud: T.cloud, air: T.air } as any);
+  const moving = surface(mover, { cloud: T.cloud, air: T.air, thrown: T.thrown } as any);
   movers(zone, moving, (x, z) => room.terrain.heightAt(x, z));
   fires(zone, room.world.dresser.fires);
   for (const l of LADDERS) {
@@ -51,21 +51,6 @@ export default defineZone({ slug: 'brasscap', name: 'Brasscap', seed: 1881, sour
   zone.loss('the eye that adapts, sun shafts, vignette, grain and screen shading in creases');
   zone.loss('dust in the air and the steam at the cylinders; lamps that flicker, and the light the train and the lifts carry with them');
   zone.spawn([-22, room.terrain.heightAt(228, 36) - MIDDLE + .1, -214], Math.PI);
-  if (zone.travel) {
-    const list = bridges((x, z) => room.terrain.heightAt(x, z)), hide = surface(mover, { cloud: T.cloud, air: T.air } as any);
-    const horse = (name: string, coat: string, x: number, y: number, z: number, facing: number): void => { const craft = new Group(), body = new Mesh(steed(coat), moving); body.name = 'horse'; craft.add(body); zone.ride(`horse ${name}`, { kind: 'animal', at: [x - MIDDLE, y - MIDDLE, z - MIDDLE], facing, cruise: 25, boost: 40, craft }); };
-    const coats = { north: 'horse_palomino', east: 'horse_wild', south: 'horse_grey', west: 'horse_black' };
-    for (const b of list) {
-      const { way, from: [x, z], along: [ax, az], long } = b, n = Math.ceil(long / 8), points = way.land.map(([px, pz]): [number, number, number] => [px, ROAD_Y, pz]);
-      for (let k = 0; k <= n; k++) { const s = long * k / n; points.push([x + ax * s, ROAD_Y + arch(b, s), z + az * s]); }
-      points.push([HUB[0], ROAD_Y + .09, HUB[1]]);
-      zone.route(way.name, { from: way.gate, to: 'middle', width: HALF_WAY * 2 - 1, points: points.map(([px, py, pz]) => [px - MIDDLE, py - MIDDLE, pz - MIDDLE] as const) });
-      // One 27 m in from each gate, 3 m to the right of the road's middle and looking along it.
-      let left = 27, k = 1; const L = way.land, gap = (i: number): number => Math.hypot(L[i][0] - L[i - 1][0], L[i][1] - L[i - 1][1]); while (left > gap(k)) left -= gap(k++);
-      const dx = (L[k][0] - L[k - 1][0]) / gap(k), dz = (L[k][1] - L[k - 1][1]) / gap(k); horse(way.gate, coats[way.gate], L[k - 1][0] + dx * left - dz * 3, ROAD_Y, L[k - 1][1] + dz * left + dx * 3, Math.atan2(-dx, -dz));
-    }
-    horse('middle', 'horse_bay', HUB[0] + 4.6, ROAD_Y + .09, HUB[1] - 4.6, 2.36);
-  }
   if (process.env.BRASSCAP_TELL) { console.table(report); const sum = Object.values(report).reduce((s, r) => [s[0] + r.stored, s[1] + r.placed], [0, 0]); console.log('stored', sum[0], 'placed', sum[1]); }
 });
 

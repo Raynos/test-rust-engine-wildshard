@@ -35,8 +35,14 @@ export function trophySpots(): HomeSpot[] {
   return out;
 }
 
+/** The career emblems use spare cells in the top row. */
+export function fieldSpots(): HomeSpot[] {
+  const taken = spread(TROPHIES.filter(t => t.kind === 'boss').length);
+  return COLS.filter((_,i) => !taken.includes(i)).slice(0,3).map((u,i) => ({id: 'home:field:' + i, u, v:WALL_V, up:ROWS[0]}));
+}
+
 /** Name the spots in the lodge's kit. `fy`: the hall floor's height in the site frame. */
 export function anchorHome(k: Kit, fy: number): void {
   const b = building('lodge');
-  for (const s of [HOME_STASH, HOME_BED, ...trophySpots()]) k.anchor(s.id, b.lx + s.u, b.lz + s.v, fy + s.up);
+  for (const s of [HOME_STASH, HOME_BED, ...trophySpots(), ...fieldSpots()]) k.anchor(s.id, b.lx + s.u, b.lz + s.v, fy + s.up);
 }

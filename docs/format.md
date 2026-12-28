@@ -348,6 +348,7 @@ It belongs to a group with the `BATCH` flag.
   that they aren't drawn, as long as the thing itself is wholly there. An older page draws them at every distance.
 - `InstanceRun::flags`, times 2 m (`batch::SHOWN`): nearer than that the model's own shader hides all of it (a tree's coarser crown
   inside its full one), so a copy that lies wholly nearer isn't drawn at all. 0, as in every older file: always drawn.
+  The sun's shadow picture draws it all the same: it may be the one that throws the shadow.
   A model whose painted steps can show nearer than zones' own shaders end must have 0, since no shader hides those.
   `cook shown OLD NEW SHADER=NUMBER` writes it into a finished file and changes nothing else.
 - A shape that throws no shade and stands exactly where others leave, which together have much the same size, has

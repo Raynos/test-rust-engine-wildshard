@@ -12,6 +12,10 @@ const unit = (a: V): V => { const m = Math.hypot(a[0], a[1], a[2]); return [a[0]
 export const WAY = 64, TURNED = 256;
 /** From here on the first number tells how an upright piece is turned: its way is known. */
 export const UPRIGHT = 512;
+/** Added to the kind of a face that keeps its grain by the corner; and, once for each, to a face of the special kinds of masonry (src/convert.ts `stoneOf`). */
+export const STONE = 16;
+/** What a special kind adds to the shade's steps. */
+export const STONE_STEP = 40;
 /** Added to the kind of a face that keeps its grain by the corner. */
 export const KEPT = 4;
 const SAME = .01, STEPS = 65536;
@@ -70,8 +74,8 @@ export function whole(g: BufferGeometry): BufferGeometry {
     g.setAttribute(name, new BufferAttribute(d, a.itemSize));
   }
   from.forEach((i, to) => {
-    const k = kind.getX(i), kept = k > KEPT / 2;
-    of('aKind').setX(to, (Math.round((kept ? k - KEPT : k) + 1) + step[to] * 3 + (kept ? 9 : 0)) * HUES.length + hue.getX(i)); of('aSky').setX(to, Math.round(sky.getX(i) * SKY_STEPS)); of('aShade').setX(to, Math.round(shade.getX(i) * SHADE_STEPS)); of('aLamp').setX(to, Math.min(1023, Math.round(lamp.getX(i) * LAMP_STEPS[step[to]])));
+    const stone = Math.floor((kind.getX(i) + 1) / STONE), k = kind.getX(i) - stone * STONE, kept = k > KEPT / 2;
+    of('aKind').setX(to, (Math.round((kept ? k - KEPT : k) + 1) + step[to] * 3 + (kept ? 9 : 0)) * HUES.length + hue.getX(i)); of('aSky').setX(to, Math.round(sky.getX(i) * SKY_STEPS)); of('aShade').setX(to, Math.round(shade.getX(i) * SHADE_STEPS) + stone * STONE_STEP); of('aLamp').setX(to, Math.min(1023, Math.round(lamp.getX(i) * LAMP_STEPS[step[to]])));
   });
   g.deleteAttribute('aHue'); g.setIndex(new BufferAttribute(index, 1)); return g;
 }

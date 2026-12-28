@@ -1,5 +1,6 @@
 // Is everything where the clean room has it? Reads the placement lists of the running room and of this zone's build, and compares them.
 //   node tools/same-places.ts <built room folder>
+import { HOUR } from '../shaders/common.ts';
 import { Chrome } from '../../../tools/flight/src/chrome.ts';
 import { serveRoom } from './serve-room.ts';
 
@@ -23,7 +24,7 @@ const ours: Record<string, string[]> = (0, eval)(LISTS)(room.world, room.barrow)
 const { port, close } = await serveRoom(process.argv[2]), chrome = await Chrome.start({ headed: false, width: 640, height: 360, flags: ['--use-angle=metal'] });
 let wrong = 0;
 try {
-  await chrome.goto(`http://127.0.0.1:${port}/?q=high&shots&nohud&nosave&hour=17&freeze`);
+  await chrome.goto(`http://127.0.0.1:${port}/?q=high&shots&nohud&nosave&hour=${HOUR}&freeze`);
   if (!await chrome.waitFor('!!(window.__game && __game.world.cliffs && __game.barrow && __game.world.bushes)', 180_000)) throw new Error('the room did not start');
   const theirs = JSON.parse(await chrome.evaluate(`JSON.stringify(${LISTS}(__game.world, __game.barrow))`)) as Record<string, string[]>;
   for (const k of new Set([...Object.keys(theirs), ...Object.keys(ours)])) {

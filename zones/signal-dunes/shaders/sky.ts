@@ -1,11 +1,13 @@
-// The room's sky (src/render/air.ts, clouds.ts) in its golden afternoon, and its last colour step (src/render/post.ts).
-import { wgsl, type Shader } from '@engine2/sdk';
-import { AMB_SKY, FOG, FOG_SUN, HORIZON, MOOD, SUN, WIND, ZENITH, f, v3 } from './common.ts';
+// The room's sky (src/render/air.ts, clouds.ts) at the zone's one hour, and its last colour step (src/render/post.ts).
+import { aroundWgsl, wgsl, type Shader } from '@engine2/sdk';
+import { AMB_SKY, FOG, FOG_SUN, HORIZON, MOOD, STARS, SUN, WIND, ZENITH, f, v3 } from './common.ts';
 
+/** What the coming night takes from a thing in the sky. */
+const less = (k: number): string => (STARS ? ` * ${f(1 - k * STARS)}` : '');
 const wind = `vec2f(${f(WIND.x)}, ${f(WIND.z)})`;
 export const sky: Shader = wgsl({
-  name: 'dunes_sky', textures: ['cloud'],
-  code: /* wgsl */ `
+  name: 'dunes_sky', params: { wall: [0, 0, 1, 1], tall: [0, 1, 0.01, 0], wall2: [0, 0, 1, 1], tall2: [0, 1, 0.01, 0] }, textures: ['cloud', 'country', 'behind'],
+  code: /* wgsl */ `${aroundWgsl('dunes_sky', 'country')}${aroundWgsl('dunes_sky_behind', 'behind')}
 fn dunes_sky_rand(p: vec2f) -> f32 { var q = fract(p.xyx * vec3f(0.1031, 0.1030, 0.0973)); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 fn dunes_sky_at(m: MaterialRow, uv: vec2f, dx: vec2f, dy: vec2f, s: vec2f) -> vec4f { return ws_tex(m, $cloud, uv, dx * s, dy * s); }
 fn dunes_sky_vapour(m: MaterialRow, uv: vec2f, dx: vec2f, dy: vec2f) -> f32 {
@@ -16,7 +18,7 @@ fn dunes_sky_moon(under: vec3f, d: vec3f, axis: vec3f, size: f32, tint: vec3f, p
   let right = normalize(cross(axis, vec3f(0.0, 1.0, 0.0))); let up = cross(right, axis); let q = vec2f(dot(right, d), dot(up, d)) / size;
   let n = normalize(right * q.x + up * q.y - axis * sqrt(max(0.0, 1.0 - dot(q, q))));
   let k = max(0.0, dot(n, sun) + phase); let half = smoothstep(-0.13, 0.1, dot(n, sun) + phase);
-  return mix(under, tint * 0.45 * (0.004 + (pow(k, 0.56) * 1.08 + 0.085) * half) * 0.62 + under, (1.0 - smoothstep(0.96, 1.0, r)) * smoothstep(0.01, 0.18, d.y));
+  return mix(under, tint * 0.45 * (0.004 + (pow(k, 0.56) * 1.08 + 0.085) * half) * ${f(0.62 + 1.47 * STARS)} + under${less(0.94)}, (1.0 - smoothstep(0.96, 1.0, r)) * smoothstep(0.01, 0.18, d.y));
 }
 // A rank of round heads along the skyline.
 fn dunes_sky_heads(bearing: f32, y: f32, n: f32, base: f32, seed: f32) -> f32 {
@@ -48,11 +50,11 @@ fn surface_dunes_sky(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
     let t = (a + warp * 0.042 + (group.ga - 0.5) * 0.087) * vec2f(1.41, 8.76);
     let fibres = 0.65 * dunes_sky_at(m, t, dx, dy, vec2f(1.41, 8.76)).g + 0.35 * dunes_sky_at(m, t * vec2f(3.7, 2.2), dx, dy, vec2f(5.2, 19.3)).b; let fine = dunes_sky_at(m, t * vec2f(6.8, 3.2) + 0.18, dx, dy, vec2f(9.6, 28.0)).r;
     let strength = smoothstep(0.425, 0.702, fibres + 0.35 * (fine - 0.5)) * smoothstep(0.43, 0.69, group.g * 0.58 + group.b * 0.42) * (0.32 + 0.85 * smoothstep(0.36, 0.62, group.r));
-    c = mix(c, mix(HOR, SUNC * 0.7, 0.57) * (1.0 + s * 0.37), strength * (0.15 + 0.09 * s) * smoothstep(0.03, 0.22, d.y) * (1.0 - 0.63 * smoothstep(0.25, 0.69, d.y)) * (1.0 - low * 0.57));
+    c = mix(c, mix(HOR, SUNC * 0.7, 0.57) * (1.0 + s * 0.37), strength * (0.15 + 0.09 * s) * smoothstep(0.03, 0.22, d.y) * (1.0 - 0.63 * smoothstep(0.25, 0.69, d.y)) * (1.0 - low * 0.57)${less(0.91)});
     // One thin deck, lit from the sun's side.
     let g = vec2f(0.32, 0.73); var uv = q * g; uv.x -= p.time * 0.0022; let drift = normalize(vec2f(dot(sun.xz, w), dot(sun.xz, right))) * vec2f(0.78, 1.3);
     let mm = dunes_sky_at(m, uv * 0.4 + 0.34, dx, dy, g * 0.4); uv += (mm.gb - 0.5) * 0.27; let th = 0.562 + (1.0 - mm.g) * 0.052 - low * 0.057;
-    let body = smoothstep(th, th + 0.109, dunes_sky_vapour(m, uv, dx * g, dy * g)); let alpha = body * smoothstep(0.012, 0.095, d.y) * 0.75 * (1.0 - 0.64 * smoothstep(0.12, 0.55, d.y));
+    let body = smoothstep(th, th + 0.109, dunes_sky_vapour(m, uv, dx * g, dy * g)); let alpha = body * smoothstep(0.012, 0.095, d.y) * ${f(0.75 - 0.33 * STARS)} * (1.0 - 0.64 * smoothstep(0.12, 0.55, d.y));
     let thick = max(0.0, dunes_sky_vapour(m, uv + drift * 0.021, dx * g, dy * g) - th) + max(0.0, dunes_sky_vapour(m, uv + drift * 0.067, dx * g, dy * g) - th); let light = exp(-thick * 16.0) * (1.0 - body * 0.29);
     let under = mix(${v3(AMB_SKY.map((v, i) => v * 0.45 + FOG[i] * 0.29))}, c, 0.36);
     c = mix(c, mix(under, mix(HOR, SUNC * 0.5, 0.54) * (1.16 + s * 0.41), light) + FOGS * pow(s, 10.0) * pow(1.0 - body, 2.0) * 0.94, alpha);
@@ -64,14 +66,14 @@ fn surface_dunes_sky(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
       let shape = max(dunes_sky_heads(u, d.y, 74.0, base, 0.7), dunes_sky_heads(u + 0.126, d.y, 51.0, base + 0.014, 11.0) - 0.19) + billow * 0.81 + (on - 1.0) * 0.98; let rise = (d.y - base) * 8.75;
       let edges = smoothstep(-0.14, 0.086, shape) * smoothstep(-0.32, 0.035, rise + billow * 0.3); let kk = clamp(0.27 + rise * 0.6 + billow * 0.72 + rolls.b * 0.14, 0.0, 1.0);
       let bodyC = mix(mix(c * 0.71, ${v3(FOG)}, 0.33), (HOR * 0.54 + SUNC * 0.47) * (0.94 + s * 0.32), kk * kk);
-      c = mix(c, bodyC, edges * on * (0.49 + low * 0.18) * (1.0 - smoothstep(0.077, 0.24, d.y) * 0.72));
+      c = mix(c, bodyC, edges * on * (0.49 + low * 0.18) * (1.0 - smoothstep(0.077, 0.24, d.y) * 0.72)${less(0.72)});
     }
   }
-  // Far country past the square: a rank of mesas in the haze and one of dunes before it. The room has them as land.
-  if (d.y < 0.085 && d.y > -0.03) {
-    let u = atan2(d.z, d.x) / 6.2831853; let none = vec2f(0.0); let far = ws_tex(m, $cloud, vec2f(u * 5.0, 0.13), none, none); let mid = ws_tex(m, $cloud, vec2f(u * 3.0, 0.61), none, none); let aa = max(0.0008, length(vec2f(p.ddx_pos.y, p.ddy_pos.y)));
-    let mesa = 0.012 + 0.034 * smoothstep(0.49, 0.6, far.g) + 0.01 * smoothstep(0.5, 0.62, far.r) + 0.004 * far.a; let dune = 0.004 + 0.034 * smoothstep(0.3, 0.75, mid.r * 0.7 + far.b * 0.3);
-    let haze = mix(HOR, FOGS, s * 0.8); c = mix(c, haze * vec3f(0.74, 0.71, 0.76), (1.0 - smoothstep(mesa - aa, mesa + aa, d.y)) * 0.5); c = mix(c, haze * vec3f(0.72, 0.62, 0.55), (1.0 - smoothstep(dune - aa, dune + aa, d.y)) * 0.85);
+  // The country past the square: the room has it as land, here it is two pictures of that land, one behind the other (src/beyond.ts).
+  if (d.y < 0.75) {
+    let wide = max(length(p.ddx_pos), length(p.ddy_pos)); let near = dunes_sky_around(m, p.pos, d, $wall, $tall, wide);
+    if (near.a < 1.0) { let behind = dunes_sky_behind_around(m, p.pos, d, $wall2, $tall2, wide); c = mix(c, behind.rgb, behind.a); }
+    c = mix(c, near.rgb, near.a);
   }
   var o: Surface; o.color = c; o.alpha = 1.0; o.nrm = p.nrm; o.rough = 1.0; o.glow = vec3f(0.0); o.metal = 0.0; o.lit = 1.0; return o;
 }`,
@@ -84,10 +86,10 @@ const LUMA = (c: readonly number[]): number => 0.2126 * c[0] + 0.7152 * c[1] + 0
 export const grade = (light: readonly number[]): readonly number[] => {
   const x = light.map((v) => Math.max(v, 0)), m = Math.max(...x, 1e-4), k = aces(m) / m, white = smooth(3, 14, m) * 0.6;
   let c = x.map((v) => mix(mix(v * k, aces(v), 0.3), 1, white));
-  const l0 = Math.min(0.99999, Math.max(0.00001, LUMA(c))), mid = smooth(0.008, 0.17, l0), odds = Math.pow((l0 * 2.55) / (1 - l0), MOOD.contrast + 0.064), lift = odds / (2.55 + odds) / l0, warm = smooth(0.02, 0.59, l0);
-  const cool = [0.88, 0.99, 1.09], sunny = [1.015, 1.008, 0.996].map((v, i) => v * MOOD.tint[i]);
+  const l0 = Math.min(0.99999, Math.max(0.00001, LUMA(c))), mid = smooth(0.008, 0.17, l0), odds = Math.pow((l0 * 2.55) / (1 - l0), MOOD.contrast + 0.064 - 0.039 * STARS), lift = odds / (2.55 + odds) / l0, warm = smooth(0.02, 0.59, l0);
+  const cool = [0.88, 0.99, 1.09].map((v, i) => mix(v, [0.8, 0.98, 1.14][i], STARS)), sunny = [1.015, 1.008, 0.996].map((v, i) => v * MOOD.tint[i]);
   c = c.map((v, i) => v * lift * mix(cool[i], sunny[i], warm));
   const l = LUMA(c), top = Math.max(...c), range = (top - Math.min(...c)) / Math.max(1e-4, top), sat = mix(0.89, MOOD.saturation * 1.03, mid) + 0.12 * mid * (1 - range);
   const s = c.map((v) => { const k = Math.min(1, Math.max(0, mix(l, v, sat))); return k < 0.0031308 ? k * 12.92 : 1.055 * Math.pow(k, 1 / 2.4) - 0.055; }), dark = Math.pow(1 - Math.min(1, Math.max(0, LUMA(s))), 4);
-  return s.map((v, i) => v + [0.022, 0.026, 0.034][i] * dark);
+  return s.map((v, i) => v + mix([0.022, 0.026, 0.034][i], [0.025, 0.043, 0.084][i], STARS) * dark);
 };

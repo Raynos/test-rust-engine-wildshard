@@ -23,10 +23,18 @@ fn surface_pine_heartwood(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   var heart = mix(vec3f(0.2, 0.1, 0.06), vec3f(0.46, 0.3, 0.18), smoothstep(0.15, 0.75, lum)) * (0.75 + 0.5 * pine_heartwood_n(q * vec3f(0.6, 0.08, 0.6)));
   // Cut floors: growth rings round the trunk's heart, latewood darker, cracks running out. One ring in five runs with sap.
   let up = smoothstep(0.62, 0.9, n.y); let out = q.xz - $axis; let rr = length(out); let turn = atan2(out.y, out.x);
-  let ring = rr * 2.4 + pine_heartwood_n(q * 0.35) * 2.2 + pine_heartwood_n(q * 1.7) * 0.3; let fifth = fract(ring * 0.2);
-  let late = 0.85 * smoothstep(0.7, 0.97, fract(ring)) + 0.5 * smoothstep(0.93, 1.0, fifth); let sapRing = smoothstep(0.955, 0.975, fifth) * (1.0 - smoothstep(0.985, 1.0, fifth));
+  // Six roots feed the seed's cradle and press the rings of its floor together where they lie.
+  let root = q.xz - vec2f($seedX, $seedZ); let rs = length(root); let grad = pine_heartwood_n(q * 0.39 + vec3f(2.6, 7.1, 4.0));
+  let foot = abs(sin((atan2(root.y, root.x) - 0.5 - 0.031 * (rs - 2.0)) * 3.0)) * rs / 3.0;
+  let pad = up * (1.0 - smoothstep(1.0, 3.0, abs(q.y - $seedY + 1.85))) * smoothstep(1.6, 2.4, rs) * (1.0 - smoothstep(6.5, 9.0, rs)); let bed = pad * (1.0 - smoothstep(0.05, 0.72, foot));
+  let ring = rr * 2.27 + pine_heartwood_n(q * 0.34) * 3.8 + pine_heartwood_n(q * 1.7) * 0.36 + bed * 1.38 + grad * 0.64;
+  // How many rings a pixel spans; the shader can't ask for it.
+  let ray = out / max(rr, 0.001); let span = 2.27 * (abs(dot(p.ddx_pos.xz, ray)) + abs(dot(p.ddy_pos.xz, ray))) + pixel * 0.7;
+  let mask = (0.36 + 0.54 * smoothstep(0.32, 0.67, grad)) * (1.0 - 0.7 * bed); let seen = 1.0 - smoothstep(0.26, 0.93, span); let fifth = fract(ring * 0.2);
+  let late = mix(0.148, 0.85 * smoothstep(0.7, 0.97, fract(ring)) + 0.5 * smoothstep(0.93, 1.0, fifth), seen) * mask;
+  let sapRing = smoothstep(0.955, 0.975, fifth) * (1.0 - smoothstep(0.985, 1.0, fifth)) * smoothstep(0.33, 0.62, grad) * (1.0 - bed) * seen;
   let split = (1.0 - smoothstep(0.0, 0.035, abs(pine_heartwood_n(vec3f(turn * 9.0, rr * 0.08, 0.0)) - 0.5))) * smoothstep(0.55, 0.75, pine_heartwood_n(q * 0.21));
-  let cut = mix(vec3f(0.2, 0.135, 0.09), vec3f(0.045, 0.028, 0.02), clamp(late, 0.0, 1.0)) * (0.45 + 1.1 * lum) * (1.0 - 0.6 * split) * (1.0 - 0.3 * smoothstep(0.6, 0.95, fract(ring * 3.0)));
+  let cut = mix(vec3f(0.2, 0.135, 0.09), vec3f(0.045, 0.028, 0.02), clamp(late, 0.0, 1.0)) * (0.45 + 1.1 * lum) * (1.0 - 0.6 * split) * (1.0 - 0.21 * smoothstep(0.6, 0.95, fract(ring * 3.0)) * (1.0 - smoothstep(0.07, 0.32, span))) * vec3f(0.67, 0.84, 0.96) * (0.57 + grad * 0.75);
   heart = mix(heart, cut, up * (0.55 + 0.45 * floor_));
   // Walls: long furrows up the grain, and close grain over them.
   if (up < 0.999) {
@@ -45,15 +53,17 @@ fn surface_pine_heartwood(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   col += mix(vec3f(0.86, 0.8, 0.66), vec3f(0.62, 0.55, 0.45) * gill, 1.0 - smoothstep(-0.5, 0.0, n.y)) * (0.85 + 0.3 * pine_heartwood_n(q * 2.0)) * fungus;
   // Drained wood has gone grey and dry. Under open sky the crown's wood is older and darker.
   let drained = smoothstep(0.6, 0.78, pine_heartwood_n(q * 0.045 + 3.0)) * (1.0 - fungus); let crown = smoothstep($arenaY - 4.0, $arenaY - 1.0, q.y);
-  col = mix(col, dot(col, vec3f(0.3, 0.5, 0.2)) * vec3f(0.95, 0.92, 0.88), drained * 0.75) * mix(0.22, 1.0, p.extra.x) * mix(vec3f(1.0), vec3f(0.5, 0.36, 0.3), crown);
+  col = mix(col, dot(col, vec3f(0.3, 0.5, 0.2)) * vec3f(0.95, 0.92, 0.88), drained * 0.75) * mix(0.22, 1.0, p.extra.x) * mix(vec3f(1.0), vec3f(0.5, 0.36, 0.3), crown) * (1.0 - 0.78 * bed) * mix(vec3f(1.0), vec3f(0.77, 0.85, 0.96), up);
   // Amber veins: long cracks that follow the grain, with finer branches, pulsing down the trunk and stuttering where the wood is drained.
   let bend = pine_heartwood_n(q * 0.27); let vp = q * vec3f(0.5, 0.11, 0.5) + vec3f(bend, 0.0, pine_heartwood_n(q * 0.27 + 9.0)) * 1.4;
   let vn = abs(pine_heartwood_n(vp + 3.1) - 0.5); let vb = abs(pine_heartwood_n(vp * vec3f(2.6, 1.6, 2.6) + 5.0) - 0.5); let where_ = smoothstep(0.32, 0.58, pine_heartwood_n(q * 0.07 + 7.0));
   let veins = ((1.0 - smoothstep(0.0, 0.0055 + min(pixel * 0.45, 0.009), vn)) + 0.5 * (1.0 - smoothstep(0.0, 0.004 + min(pixel * 1.1, 0.008), vb)) * (1.0 - smoothstep(0.0, 0.06, vn))) * where_;
   let amount = (0.55 * plain + 1.4 * sap + 0.25 * bark + 0.35 * up) * (1.0 + 1.2 * smoothstep($arenaY - 3.0, $arenaY, q.y));
-  let beat = (0.55 + 0.45 * sin(p.time * 1.3 + q.y * 0.35 + pine_heartwood_n(q * 0.1) * 4.0)) * mix(0.35, 1.0, step(0.18, fract(sin(floor(p.time * 2.7 + q.y * 0.04) * 12.9898) * 43758.5453))) * (1.0 - 0.8 * drained) * amount;
+  let beat = (0.55 + 0.45 * sin(p.time * 1.3 + q.y * 0.35 + pine_heartwood_n(q * 0.1) * 4.0)) * mix(0.35, 1.0, 0.35 + 0.65 * smoothstep(-0.77, -0.31, sin(p.time * 3.7 + q.y * 0.19 + grad * 4.0) + 0.24 * sin(p.time * 6.3))) * (1.0 - 0.8 * drained) * amount;
   var glow = mix(vec3f(1.0, 0.36, 0.05), vec3f(1.0, 0.2, 0.02), up) * veins * beat * mix(1.2, 0.5, up) + col * vec3f(1.0, 0.5, 0.16) * (1.0 - smoothstep(0.0, 0.09, vn)) * where_ * beat * 0.9;
-  glow += mix(vec3f(1.0, 0.24, 0.03), vec3f(1.0, 0.4, 0.06), crown) * (late * 0.04 + sapRing * mix(0.5, 1.5, crown)) * up * amount * (1.0 - 0.85 * crown);
+  glow += mix(vec3f(1.0, 0.24, 0.03), vec3f(1.0, 0.4, 0.06), crown) * (late * 0.04 + sapRing * mix(0.28, 1.5, crown)) * up * amount * (1.0 - 0.85 * crown);
+  // A short pulse travels up the margin of each feeder root.
+  if (pad > 0.0) { glow += vec3f(0.66, 0.26, 0.058) * pad * (1.0 - smoothstep(0.013, 0.051 + min(0.06, pixel), abs(foot - 0.265 - lum * 0.12))) * (0.11 + pow(0.5 + 0.5 * cos(rs * 1.38 + p.time * 1.15), 7.0) * 0.64) * smoothstep(0.16, 0.54, grad); }
   // The crown floor: wavy channels of sap, all running to the middle.
   if (crown > 0.0) {
     let d = q.xz - $arena; let ra = length(d); let ch = abs(fract(atan2(d.y, d.x) * 1.4324 + pine_heartwood_n(q * 0.18) * 0.5 + ra * 0.02) - 0.5);
@@ -66,12 +76,12 @@ fn surface_pine_heartwood(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   var bumped = normalize(vec3f(n.x, a.y + n.y, a.x + n.z) * w.x + vec3f(b.x + n.x, n.y, b.y + n.z) * w.y + vec3f(c.x + n.x, c.y + n.y, n.z) * w.z);
   // Below the crown the rings stand in relief, and a low light rakes them.
   if (up > 0.01 && crown < 1.0) {
-    let slope = clamp((smoothstep(0.7, 0.97, fract(ring + 0.07)) - smoothstep(0.7, 0.97, fract(ring))) * 4.0 + (smoothstep(0.5, 0.95, fract(ring * 3.0 + 0.16)) - smoothstep(0.5, 0.95, fract(ring * 3.0))) * 1.1, -1.4, 1.4) * up * (1.0 - crown) * (0.55 + 0.45 * floor_);
-    let r = out / max(rr, 0.001); bumped = normalize(bumped + vec3f(r.x, 0.0, r.y) * slope);
+    let slope = clamp((smoothstep(0.7, 0.97, fract(ring + 0.07)) - smoothstep(0.7, 0.97, fract(ring))) * 2.2 + (smoothstep(0.5, 0.95, fract(ring * 3.0 + 0.16)) - smoothstep(0.5, 0.95, fract(ring * 3.0))) * 0.65, -0.85, 0.85) * mask * seen * up * (1.0 - crown) * (0.55 + 0.45 * floor_);
+    bumped = normalize(bumped + vec3f(ray.x, 0.0, ray.y) * slope);
   }
   // The seed in the hollow lights the wood round it.
   let to = vec3f($seedX, $seedY, $seedZ) - q; let far = length(to);
-  if (far < 28.0) { glow += col * vec3f(1.0, 0.5, 0.15) * max(dot(bumped, to / max(far, 0.01)) + 0.12, 0.0) / (1.0 + far * far * 0.07) * (1.0 - smoothstep(16.0, 28.0, far)) * 1.6; }
+  if (far < 28.0) { glow += col * vec3f(1.0, 0.5, 0.15) * max(dot(bumped, to / max(far, 0.01)) + 0.12, 0.0) / (1.0 + far * far * 0.07) * (1.0 - smoothstep(16.0, 28.0, far)) * 1.13; }
   // The lamps' light, baked on the points: every lamp here has the same gold.
   let lamp = p.extra.y; let deep = clamp(1.0 - 3.2 * (1.0 - dot(bumped, n)), 0.25, 1.0);
   glow += col * mix(vec3f(1.08, 0.94, 0.76), vec3f(1.722, 0.907, 0.371), 0.45) * lamp * (lamp / (lamp + 0.6)) / (1.0 + lamp * 0.7) * 0.36 * deep * mix(1.0, 0.6, up);
@@ -113,7 +123,10 @@ fn surface_pine_seed(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let bands = pow(0.5 + 0.5 * b1, 6.0) * 0.85 + pow(0.5 + 0.5 * b2, 10.0) * 0.5; let pulse = 0.86 + 0.14 * sin(t * 1.15);
   var c = mix(vec3f(0.13, 0.018, 0.003), vec3f(0.85, 0.15, 0.01), smoothstep(0.1, 0.95, fc));
   c = mix(c, vec3f(1.5, 0.42, 0.045), pow(fc, 7.0) * 0.6 * pulse) + vec3f(1.3, 0.36, 0.035) * bands * (0.15 + 0.85 * fc) * pulse;
-  c *= mix(0.34, 1.0, seam) * (0.5 + 0.5 * smoothstep(-1.15, -0.15, h)); c += vec3f(0.8, 0.16, 0.012) * pow(1.0 - fc, 3.0) * 0.4;
+  // The shell is split by fine dark cracks, with resin shining along a few of them.
+  let crack = pow(max(0.0, sin(14.0 * ang + 2.2 * sin(3.0 * h + 5.0 * ang) + h * 8.0)), 14.0) * smoothstep(-0.45, 0.87, cos(7.0 * ang + h * 4.0));
+  c = c * mix(0.14, 1.0, seam) * (0.77 - 0.46 * crack) + vec3f(1.46, 0.8, 0.29) * smoothstep(0.96, 1.0, sin(ang * 7.0 + h * 0.9 + 0.86)) * bands * pulse;
+  c *= (0.5 + 0.5 * smoothstep(-1.15, -0.15, h)); c += vec3f(0.8, 0.16, 0.012) * pow(1.0 - fc, 3.0) * 0.4;
   var s: Surface;
   s.color = c * 0.4; s.nrm = p.nrm; s.alpha = 1.0; s.rough = 1.0; s.metal = 0.0; s.lit = 1.0; s.glow = vec3f(0.0);
   return s;

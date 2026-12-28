@@ -24,13 +24,13 @@ const elf = (id: string, name: string, title: string, line: string, look: string
 export const TOWNSFOLK: TownsfolkDef[] = [
   // ---- Hollow Lodge (homes in the lodge's own frame: +x toward the trail, the yard fire at 11.5, 0)
   { site: 'lodge', at: [9.4, -1.4], def: human('cook', 'Nell Bracken', 'Lodge Cook', 'Stew again. If you want it different, bring me something that isn\'t wolf.', 'trader') },
-  { site: 'lodge', at: [16.0, 3.6], def: human('skinner', 'Tobin Hale', 'Skinner', 'Bring them whole if you can. Holes let the cold in and the price out.', 'hunter') },
+  { site: 'lodge', at: [14.9, 3.6], def: human('skinner', 'Tobin Hale', 'Skinner', 'Bring them whole if you can. Holes let the cold in and the price out.', 'hunter') },
   { site: 'lodge', at: [13.4, 9.2], def: human('woodcutter', 'Abel Thorn', 'Woodcutter', 'Split, stack, burn. The woods give it back by spring.', 'sawyer') },
   { site: 'lodge', at: [15.4, -6.2], def: human('stablehand', 'Mira Quell', 'Stable Hand', 'The horses smell wolves before we hear them. Listen to the horses.', 'hunter') },
   { site: 'lodge', at: [6.8, -4.4], def: human('fletcher', 'Pip Arden', 'Fletcher\'s Boy', 'Goose for the lodge, turkey for the sawmill. Don\'t ask me why. Aldo knows.', 'hunter') },
   // ---- the Market Hall (world x, z on the hall's floor)
   { at: [70.5, -13.5], y: MARKET_Y, def: dwarf('carter', 'Hobb Ironwheel', 'Cart-Hand', 'Ore in at the east door, bread out at the west. The hall eats more than the forge.', 'dwarf_miner') },
-  { at: [62.0, -25.0], y: MARKET_Y, def: dwarf('sweeper', 'Ketta Ashbroom', 'Hall Sweeper', 'Soot falls from the vault all day. I go round all day. We are even.', 'dwarf_keeper') },
+  { at: [62.0, -23.5], y: MARKET_Y, def: dwarf('sweeper', 'Ketta Ashbroom', 'Hall Sweeper', 'Soot falls from the vault all day. I go round all day. We are even.', 'dwarf_keeper') },
   { at: [73.5, -19.5], y: MARKET_Y, def: dwarf('tinker', 'Bolli Tinpot', 'Tinker', 'Kettles, lamps, locks. If it bent, I can unbend it. If it broke, see Dorrik.', 'dwarf_smith') },
   { at: [50.5, -21.0], y: MARKET_Y, def: dwarf('runner', 'Pella Quickstep', 'Message-Runner', 'The thane\'s word to the forge, the forge\'s word to the carts. My boots never cool.', 'dwarf_trader') },
   // ---- Silverbough's plaza (world x, z on the deck)

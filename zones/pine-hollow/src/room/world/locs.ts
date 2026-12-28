@@ -72,6 +72,10 @@ function build(): void {
   // camps on the decks and bridges, clear of the elves' halls and the lift (points on canopyRoutes())
   add('mossbough', 'canopy', -99.3, 129, 41.6); add('lift_bridge', 'canopy', 102.9, 127.3, -31.7);
   add('ward_bridge', 'canopy', -9.5, 135.9, -97.7); add('fernbough', 'canopy', -57.2, 131, 85.5);
+  // Along the centre of the sagging span, from the east arch to Sorrel.
+  add('ward_east', 'canopy', 10.12, 137.39, -100.80);
+  add('ward_west', 'canopy', -19.33, 135.66, -96.19);
+  add('ward_end', 'canopy', -34.05, 136.03, -93.89);
   // ---- Heartwood (inside the Heartpine)
   add('roothall', 'heartwood', 0, 2, 0); add('sapway', 'heartwood', 0, 58, 0); add('heartchamber', 'heartwood', 0, 104, 0);
   add('upper_rings', 'heartwood', 0, 176, 0); add('crown', 'heartwood', 0, 222, 0);
