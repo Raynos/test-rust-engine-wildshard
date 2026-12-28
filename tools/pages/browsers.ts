@@ -16,7 +16,7 @@
 // Playwright's WebKit has Safari's engine, but isn't Safari on an iPhone: no notch, no bars that come and
 // go, another graphics card, more memory.
 import { spawn } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { createServer, type AddressInfo } from 'node:net';
 import { dirname, join } from 'node:path';
@@ -97,7 +97,10 @@ if (!card) {
   writeFileSync(join(page, 'worker.js'), 'postMessage({ here: true });\n');
   writeFileSync(join(data, 'village.wshard'), Buffer.alloc(5_000_000));   // only its size is asked for
   writeFileSync(join(data, 'world.traits'), 'world 1\nhome village\nhero spirit\nhero rook\n');
-  writeFileSync(join(data, 'world.wsworld'), world(['village', 'sky-reach', 'glowfen', 'nalati', 'brasscap', 'pine-hollow', 'mossgate', 'signal-dunes', 'cratefall', 'driftwood'], 9));
+  const zones = ['village', 'sky-reach', 'glowfen', 'nalati', 'brasscap', 'pine-hollow', 'mossgate', 'signal-dunes', 'cratefall', 'driftwood'];
+  writeFileSync(join(data, 'world.wsworld'), world(zones, 9));
+  // The colours, roads and heights on the menu's map, as the program tables puts them together.
+  writeFileSync(join(data, 'world.map'), zones.map((z) => `zone ${z}\n${readFileSync(join(root, 'zones', z, 'map.txt'), 'utf8')}`).join(''));
   cpSync(join(root, 'tools/world/world.head'), join(data, 'world.traits'));   // whom one can be there: the menu reads it
 }
 /** A port that nobody uses just now. */
