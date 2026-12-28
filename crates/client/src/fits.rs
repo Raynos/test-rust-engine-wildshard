@@ -28,7 +28,7 @@ pub fn rows(layout: &Layout, kinds: &[&Brief], sizes: &PoolSizes) -> Result<Vec<
     let mut nearly = Vec::new();
     for (what, have, most) in [
         ("parts of models", most(|b| b.parts), sizes.parts),
-        ("movers", stills + most(|b| b.movers), sizes.instances / 2),
+        ("movers", stills + most(|b| b.movers), sizes.poses()),
     ] {
         if have > most {
             return Err(format!("{have} {what}, and there is room for {most}"));
