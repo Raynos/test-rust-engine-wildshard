@@ -93,7 +93,7 @@ export interface Life {
   corners: Corners; forms: Form[]; looks: Look[]; moves: Move[]; actors: Actor[];
   /** The zone's own shading of its bodies, in WGSL: `fn body_look(b: BodyIn) -> BodyOut`. */
   shading: string;
-  /** One WebP for all of them. */
+  /** One WebP for all of them. Without one, a small white one is written: a page always reads a picture. */
   picture?: Uint8Array;
   /** The look of talking there, in the words of `web/talk.js`. */
   box?: Record<string, string>;
@@ -149,6 +149,8 @@ const joined = (all: readonly Uint8Array[]): Uint8Array => { const b = new Uint8
 export const named = (s: string): number => [...new TextEncoder().encode(s)].reduce((h, b) => Math.imul(h ^ b, 0x01000193) >>> 0, 0x811c9dc5);
 const IS = ['=', '!=', '<', '>'];
 
+/** A WebP of 4 x 4 white pixels. */
+const WHITE = 'UklGRh4AAABXRUJQVlA4TBEAAAAvA8AAAAfQ//73v/+BiOh/AAA=';
 /** What `cook life` makes the file from: its chunks, one after another. */
 export function writeLife(l: Life, say = (_: string): void => {}): Uint8Array {
   const jumps = [...l.moves.flatMap((m) => jumpOf(m) ?? []), ...l.actors.flatMap((a) => jumpsOf(a, l.moves))];
@@ -200,9 +202,10 @@ export function writeLife(l: Life, say = (_: string): void => {}): Uint8Array {
   }
 
   const utf = (s: string): Uint8Array => new TextEncoder().encode(s), box = Object.entries(l.box ?? {}).map(([k, v]) => `${k}\t${v}\n`).join('');
+  const picture = l.picture ?? Buffer.from(WHITE, 'base64');
   const parts: [string, number, Uint8Array, boolean][] = [
     ...Object.entries(t).map(([tag, { count, bytes }]): [string, number, Uint8Array, boolean] => [tag, count, zip(bytes), true]),
-    ['WORD', long, zip(joined(strings)), true], ['THEM', utf(box).length, zip(utf(box)), true], ['WGSL', utf(l.shading).length, utf(l.shading), false], ['BODY', body.long, body.bytes, true], ['PICT', l.picture?.length ?? 0, l.picture ?? new Uint8Array(), false],
+    ['WORD', long, zip(joined(strings)), true], ['THEM', utf(box).length, zip(utf(box)), true], ['WGSL', utf(l.shading).length, utf(l.shading), false], ['BODY', body.long, body.bytes, true], ['PICT', picture.length, picture, false],
   ];
   const kept = parts.filter(([, count]) => count > 0);
   say(kept.map(([tag, count, b]) => `${tag} ${count} in ${(b.length / 1000).toFixed(1)} kB`).join(', '));

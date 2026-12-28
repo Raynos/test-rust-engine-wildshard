@@ -12,6 +12,8 @@ const JOURNEY = 0.21;
 
 var<private> ddx_rest: vec3f;
 var<private> ddy_rest: vec3f;
+// How far a rug's own place goes from one pixel to the next. A browser lets nobody ask for that behind an `if`.
+var<private> weft_wide: vec2f;
 // One look into the picture, at a place that is a sum of the resting body's x, y and z.
 fn grain(b: BodyIn, tile: vec4f, u: vec3f, v: vec3f, off: f32) -> vec4f {
   let p = vec3f(-b.rest.x, b.rest.y, -b.rest.z);
@@ -26,6 +28,7 @@ fn body_look(b: BodyIn) -> BodyOut {
   // That game looks to -z, and the engine to +z.
   ddx_rest = dpdx(b.rest) * vec3f(-1.0, 1.0, -1.0);
   ddy_rest = dpdy(b.rest) * vec3f(-1.0, 1.0, -1.0);
+  weft_wide = abs(dpdx(b.stuff.yz)) + abs(dpdy(b.stuff.yz));
   let c = pow(clamp(b.colour.rgb, vec3f(0.0), vec3f(1.0)), vec3f(2.2));
   var o: BodyOut;
   if (b.kind == 0u) { o = worn(b, c); } else if (b.kind == 4u) { o = beast(b, c); } else { o = thing(b, c); }
@@ -170,7 +173,6 @@ fn beast(b: BodyIn, own: vec3f) -> BodyOut {
   let loom_u = vec3f(0.57, 0.0, 1.0) * 262.0;
   let loom_v = vec3f(0.45, 1.0, 0.0) * 152.0;
   let weft = b.stuff.yz;
-  let weft_wide = abs(dpdx(weft)) + abs(dpdy(weft));
   let loom = mix(vec2f(dot(p, loom_u), dot(p, loom_v)), weft * vec2f(220.0, 147.0), rug);
   let loom_wide = mix(max(wide(loom_u), wide(loom_v)), max(weft_wide.x * 220.0, weft_wide.y * 147.0), rug);
   let weave = 0.5 * sin(6.28318 * loom.x) * cos(6.28318 * loom.y) * (1.0 - smoothstep(0.07, 0.47, loom_wide));
