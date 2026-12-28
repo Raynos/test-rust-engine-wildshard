@@ -33,6 +33,9 @@ export interface LookOptions {
   /** How far the eye is open for who looks in from another zone: this share of the zone's light, up to 1. For a zone whose room
    *  closes its lens when one looks at it from outside. It goes over on the road, as the sky does. Left out, all of it. */
   outside?: number;
+  /** How strong the shafts are that the sun throws between trees and over edges: what is far brighter than white is drawn out over the picture,
+   *  away from the sun. 1 is plain. Needs the sun of `zone.sun`; there are none in the zone's halls, and none on phones in Low. */
+  shafts?: number;
 }
 
 /** How the menu shows a zone. */
@@ -144,6 +147,7 @@ export class Traits {
     if (o.lens) put('lens', within('lens.exposure', o.lens.exposure, .001, 100), within('lens.key', o.lens.key, .001, 10), within('lens.share', o.lens.share, .001, 1), within('lens.most', o.lens.most, .001, 10));
     if (o.wideGlow !== undefined) put('wide', within('wideGlow', o.wideGlow, 0, 10));
     if (o.outside !== undefined) put('outside', within('outside', o.outside, .01, 1));
+    if (o.shafts !== undefined) put('shafts', within('shafts', o.shafts, 0, 4));
     this.looks.set(before, lines);
   }
   /** What each field says of itself, in the order of the zone's file: a field is known there by its seed, which is the zone's and its place. */

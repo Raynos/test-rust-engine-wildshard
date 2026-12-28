@@ -44,6 +44,8 @@ pub struct Look {
     /// How far the eye is open for who looks in from another zone, up to 1. 0: the zone says nothing, and it is as far open
     /// as inside. See `Looks::seen`.
     pub outside: f32,
+    /// How strong the shafts of sun are, `rays` in shafts.wgsl; 0 is none.
+    pub shafts: f32,
 }
 
 impl Look {
@@ -62,6 +64,7 @@ impl Look {
                 self.lens = Some(Lens { exposure, key, share, most });
             }
             "outside" => [self.outside] = numbers(rest).filter(|[n]| *n > 0.0 && *n <= 1.0)?,
+            "shafts" => [self.shafts] = numbers(rest).filter(|[n]| (0.0..=4.0).contains(n))?,
             "frame" => self.frame = numbers(rest)?,
             "shadows" => self.shadows = numbers(rest)? != [0.0],
             "even" => self.even = numbers(rest)? != [0.0],
@@ -121,6 +124,7 @@ impl Looks {
             glow_from: or(trial.glow_from, own.glow_from),
             lens: trial.lens.or(own.lens),
             outside: or(trial.outside, own.outside),
+            shafts: or(trial.shafts, own.shafts),
         }
     }
 
@@ -171,6 +175,17 @@ impl Looks {
     pub fn wide(&self) -> f32 {
         self.now(ALL.load(Relaxed)).wide * f32::from_bits(WIDER.load(Relaxed))
     }
+
+    /// How strong the shafts of sun of a zone are, or 0.
+    pub fn shafts(&self) -> f32 {
+        self.now(ALL.load(Relaxed)).shafts
+    }
+}
+
+/// How strong shafts of sun are for whoever has so much of a zone's sky: whole in the zone, and none where a neighbour has as
+/// much of it. There the sun to go by changes, and it would jump.
+pub fn shafts_at(strength: f32, share: f32) -> f32 {
+    strength * (2.0 * share - 1.0).clamp(0.0, 1.0)
 }
 
 /// `ZoneRow::light` for a shape that belongs to many zones at once: only what all of them have.
@@ -275,6 +290,12 @@ mod tests {
         assert!(read("crowns", &["1"]).is_none(), "it would be one of the bits");
         assert!(read("shade", &["3"]).is_none());
         assert!(read("frame", &["0.2"]).is_none());
+        assert!(read("shafts", &["-1"]).is_none() && read("shafts", &["1.3"]).is_some());
+    }
+
+    #[test]
+    fn no_shaft_is_left_where_the_next_zones_sun_takes_over() {
+        assert_eq!([0.2, 0.5, 0.75, 1.0].map(|share| shafts_at(1.2, share)), [0.0, 0.0, 0.6, 1.2]);
     }
 
     #[test]

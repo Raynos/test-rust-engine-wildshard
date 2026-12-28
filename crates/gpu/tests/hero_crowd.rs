@@ -76,6 +76,7 @@ fn view(rotation: Quat) -> View {
         sun: None,
         sun_always: false,
         sun_edge: 4096,
+        shafts: None,
         high: 0.0,
         settle: false,
         blades: 0.0,

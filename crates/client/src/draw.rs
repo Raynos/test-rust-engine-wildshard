@@ -1656,6 +1656,7 @@ impl App {
             settle: self.still || world.as_deref().is_some_and(World::arrives),
             // 32 MB, or 8 for a card that has less room.
             sun_edge: self.sun_edge.unwrap_or(if small { 2048 } else { 4096 }),
+            shafts: world.as_deref().and_then(World::shafts),
             high: (world.as_deref())
                 .filter(|w| !self.walking && !w.stands_high())
                 .map_or(0.0, |w| w.surface(self.camera.at)),

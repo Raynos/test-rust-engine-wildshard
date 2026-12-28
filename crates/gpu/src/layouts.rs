@@ -150,6 +150,8 @@ pub enum Painter {
     Trunks,
     Pyramid,
     Glow,
+    /// `wgsl/shafts.wgsl`. Only its last step reads the world's depth.
+    Shafts,
     Tone,
     /// It measures the light for a lens that opens and closes.
     Lens,
@@ -231,6 +233,11 @@ impl Painter {
                 vec![row(&[(COMPUTE, Kind::DepthSamples), level, level, level, level])]
             }
             Painter::Glow => vec![row(&[looks[0], looks[1], (FRAGMENT, Uniform)])],
+            Painter::Shafts => {
+                let mut all = vec![looks[0], looks[1], (FRAGMENT, Uniform)];
+                all.extend((entry == "lay").then_some((FRAGMENT, Kind::DepthSamples)));
+                vec![row(&all)]
+            }
             Painter::Tone => vec![row(&[
                 looks[0],
                 looks[0],

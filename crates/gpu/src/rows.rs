@@ -942,6 +942,8 @@ pub struct View {
     pub sun_always: bool,
     /// Pixels each way of the shadow picture.
     pub sun_edge: u32,
+    /// Where the camera is has shafts of sun: the way to that sun, and how strong they are. Needs bloom.
+    pub shafts: Option<(Vec3, f32)>,
     /// Metres from the camera down to the ground, more or less, and 0 for whoever is on foot: from high up that
     /// picture is of less use.
     pub high: f32,
@@ -1083,6 +1085,26 @@ impl View {
         row
     }
 
+    /// `ws_sun` of shafts.wgsl for a picture of this size, or none where there are no shafts to be seen: with the sun behind one, or
+    /// where the zone has none. They come and go softly as one turns, and are weaker for whoever looks right into the sun.
+    pub fn shafts_row(&self, [width, height]: [u32; 2]) -> Option<[[f32; 4]; 2]> {
+        let (to_sun, strength) = self.shafts?;
+        let step = |from: f32, to: f32, x: f32| {
+            let t = ((x - from) / (to - from)).clamp(0.0, 1.0);
+            t * t * (3.0 - 2.0 * t)
+        };
+        let ahead = to_sun.dot(self.rotation * Vec3::NEG_Z);
+        let strength = 1.6 * strength * step(0.05, 0.5, ahead) * (1.0 - 0.5 * step(0.55, 0.92, ahead));
+        if strength.is_nan() || strength <= 0.0 {
+            return None;
+        }
+        let row = self.row(width, height);
+        let at = Mat4::from_cols_array_2d(&row.view_proj) * to_sun.extend(0.0);
+        let [x, y] = [0.5 + 0.5 * at.x / at.w, 0.5 - 0.5 * at.y / at.w];
+        let [width, height] = [width, height].map(|n| n as f32);
+        Some([[x, y, strength, width / height], [width, height, self.near, 0.0]])
+    }
+
     /// Can the haze of a zone in view hide what stands past its border so well that the sky shows there? `ws_beyond` lets it in
     /// where less than 0.015 is left. A zone whose haze always leaves more never reads the sky's picture.
     pub fn may_show_sky(&self) -> bool {
@@ -1150,8 +1172,30 @@ pub(crate) mod tests {
             sun: None,
             sun_always: false,
             sun_edge: 4096,
+            shafts: None,
             high: 0.0,
             settle: false,
+        }
+    }
+
+    #[test]
+    fn shafts_come_from_where_the_sun_stands_and_never_from_behind() {
+        let look = |rotation: Quat, to_sun: Vec3| {
+            View { rotation, shafts: Some((to_sun.normalize(), 1.0)), ..view() }.shafts_row([800, 400])
+        };
+        let ahead = look(Quat::IDENTITY, Vec3::NEG_Z).unwrap();
+        assert!((ahead[0][0] - 0.5).abs() < 1e-5 && (ahead[0][1] - 0.5).abs() < 1e-5, "{ahead:?}");
+        assert!((ahead[0][2] - 0.8).abs() < 1e-5 && ahead[0][3] == 2.0 && ahead[1] == [800.0, 400.0, 0.1, 0.0]);
+        let [aside, ..] = look(Quat::IDENTITY, Vec3::new(0.3, 0.2, -1.0)).unwrap();
+        assert!(aside[0] > 0.5 && aside[1] < 0.5, "to the right and up: {aside:?}");
+        assert!(look(Quat::IDENTITY, Vec3::Z).is_none() && view().shafts_row([800, 400]).is_none());
+        // Turning away from it, nothing is ever suddenly there.
+        let mut last = 0.0;
+        for i in 0..=1800 {
+            let turn = Quat::from_rotation_y((180.0 - i as f32 * 0.1).to_radians());
+            let now = look(turn, Vec3::NEG_Z).map_or(0.0, |r| r[0][2]);
+            assert!((now - last).abs() < 0.01, "{i}: {last} {now}");
+            last = now;
         }
     }
 

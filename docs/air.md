@@ -42,5 +42,6 @@ the deck; Signal Dunes the same to the bit as before, picture and clocks; a walk
 the shafts in view.
 
 **Open.** The room moves the mist with the wind, by two sines; that is cheap and can come along. Its
-second pass, rays drawn from the bright spots towards the sun, is not part of this: the haze's warm
-side does much of the same.
+second pass, rays drawn from the bright spots towards the sun, is not part of this. It is there by
+itself: `zone.look({ shafts: 1.3 })`, crates/gpu/src/wgsl/shafts.wgsl. The haze's warm side alone
+left the cliffs and the falls green where the room has them golden.

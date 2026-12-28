@@ -44,7 +44,7 @@ use crate::grade::Grades;
 use crate::layout::{Layout, Place};
 use crate::loader::{MAP, SOLID, near_out};
 use crate::loaders::{LOADERS, Loaders};
-use crate::looks::{light_of_all, takes_shadows};
+use crate::looks::{light_of_all, shafts_at, takes_shadows};
 use crate::traits::{Told, Traits};
 use crate::who::Who;
 use crate::maps;
@@ -403,6 +403,10 @@ pub struct World {
     to_sun: Option<glam::Vec3>,
     stands_high: bool,
     sun_share: f32,
+    /// `View::shafts`.
+    shafts: Option<(glam::Vec3, f32)>,
+    /// 1 under the open sky, 0 in a hall under the ground, where the sun throws no shafts. It takes a second.
+    open: f32,
     sky_look: f32,
     looks: Looks,
     /// The picture gets darker towards its corners, where the zone's original does.
@@ -672,6 +676,8 @@ impl World {
             to_sun: None,
             stands_high: false,
             sun_share: 0.0,
+            shafts: None,
+            open: 1.0,
             sky_look: 0.0,
             looks: Looks::default(),
             frames: true,
@@ -1350,10 +1356,13 @@ impl World {
         {
             self.busy_at = self.last_time;
         }
+        let in_hall = kind_of(here).is_some_and(|n| crate::looks::space_round(&self.kinds[n as usize].facts.spaces, at.pos) > 0);
+        let step = dt.filter(|_| !self.jumped).map_or(1.0, |dt| dt.min(1.0));
+        self.open = (self.open + if in_hall { -step } else { step }).clamp(0.0, 1.0);
         let first_shared = self.shared_space();
         let (mut shaders, mut looks) = ([None; SKIES], [(0.0, 0.0); SKIES]);
         self.sky_views = Default::default();
-        (self.to_sun, self.sun_share, self.stands_high) = (None, 0.0, false);
+        (self.to_sun, self.sun_share, self.stands_high, self.shafts) = (None, 0.0, false, None);
         let mut light = [0.0; SKIES];
         let mut frames = [([0.0; 2], 0.0); SKIES];
         let mut wide = 0.0;
@@ -1389,6 +1398,11 @@ impl World {
                 let [x, y, z, _] = row.sun_dir;
                 (self.to_sun, self.sun_share) = (Some([x, y, z].into()), s.share);
                 self.stands_high = k.traits.looks.stands_high();
+            }
+            let strength = shafts_at(k.traits.looks.shafts(), s.share) * self.open;
+            if strength > 0.0 {
+                let [x, y, z, _] = row.sun_dir;
+                self.shafts = Some(([x, y, z].into(), strength));
             }
             looks[i] = (look, s.share);
             let frame = if self.frames { k.traits.looks.frame() } else { [0.0; 2] };
@@ -1428,6 +1442,11 @@ impl World {
     /// To the sun of the zone in view that takes its shadows from the shadow picture: `View::sun`.
     pub fn sun(&self) -> Option<glam::Vec3> {
         self.to_sun
+    }
+
+    /// Shafts of sun where the camera is: `View::shafts`.
+    pub fn shafts(&self) -> Option<(glam::Vec3, f32)> {
+        self.shafts
     }
 
     /// The mist in the next picture: see `View::mist`.

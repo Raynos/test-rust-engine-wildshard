@@ -124,6 +124,10 @@ struct Targets {
     /// Empty when bloom is off.
     glow: Vec<GlowPass>,
     glow_textures: Vec<GpuTexture>,
+    /// Between the glow's way down and its way up, only while the camera is where there are any. Empty when bloom is off.
+    shafts: Vec<GlowPass>,
+    /// The world's passes keep their depth for those.
+    keeps: Cell<bool>,
     cover: cover::Screen,
     /// While there is mist: a picture of nothing but the sky.
     sky: Option<SkyPicture>,
@@ -206,6 +210,11 @@ struct Engine {
     /// First step, further steps down, steps back up, then first and last step of the wide glow. Empty when bloom is off.
     glow: Vec<Later>,
     glow_layout: GpuBindGroupLayout,
+    /// The three steps of shafts.wgsl, the layout of the first two and that of the last. No steps when bloom is off.
+    shafts: Vec<Later>,
+    shafts_layouts: [GpuBindGroupLayout; 2],
+    /// `View::shafts_row`.
+    shafts_row: GpuBuffer,
     smooth: GpuSampler,
     test: GpuBuffer,
     looks: GpuBuffer,
@@ -468,7 +477,7 @@ impl Renderer {
             .configure(d.unchecked_ref())
             .map_err(|e| message(&e))?;
         let has_trunks = Trunks::fit(&pools);
-        let own = engine.cut.len() + engine.baked.len() + engine.glow.len() + 2;
+        let own = engine.cut.len() + engine.baked.len() + engine.glow.len() + engine.shafts.len() + 2;
         let all = own + Cover::pipelines(&gpu) + if has_trunks { Trunks::PIPELINES } else { 0 };
         let cover = Cover::new(&gpu, &pools, &timers, &mut making, [own, all]).await?;
         let trunks = match has_trunks {
@@ -835,7 +844,7 @@ impl Renderer {
     fn write_test(&mut self, view: &View, number: u32) {
         let counting = self.counter > 0;
         let glow = match self.making.is_aside() {
-            true => came_in(&mut self.glows, self.engine.glow.iter().all(Later::is_there)),
+            true => came_in(&mut self.glows, self.engine.glows()),
             false => 1.0,
         };
         let row = [
@@ -1079,6 +1088,11 @@ impl Renderer {
         }
         self.pools.write(&self.pools.frame, 0, &[row]);
         self.write_test(view, number);
+        let shafts = view.shafts_row(self.picture()).filter(|_| glow && self.stop == 0 && self.engine.glows() && !self.targets.shafts.is_empty());
+        if let Some(rows) = &shafts {
+            self.pools.write(&self.engine.shafts_row, 0, rows);
+        }
+        self.keep_depth(shafts.is_some());
 
         let encoder = self.gpu.device.create_command_encoder();
         if let Some(sun) = sun {
@@ -1104,7 +1118,7 @@ impl Renderer {
             let part = if two { Part::Second } else { Part::Whole };
             self.draw_world(&encoder, view, frame, apart, part, &mut report);
             if glow {
-                self.draw_glow(&encoder);
+                self.draw_glow(&encoder, shafts.is_some());
             }
             self.measure(&encoder, view.settle, false);
         }
@@ -1728,11 +1742,25 @@ impl Renderer {
         self.near_people().for_each(|n| n.draw_light(pass, &self.pools));
     }
 
-    fn draw_glow(&self, encoder: &web_sys::GpuCommandEncoder) {
-        if !self.engine.glow.iter().all(Later::is_there) {
+    /// Storing the depth of all samples costs time, so it is only done while `lay` of shafts.wgsl reads it.
+    fn keep_depth(&self, on: bool) {
+        let t = &self.targets;
+        if !self.gpu.setup.two_passes() || t.keeps.replace(on) == on {
             return;
         }
-        for g in self.targets.glow.iter().filter(|g| !g.wide || self.wide.get()) {
+        for pass in [Some(&t.main_pass), t.second.as_ref().map(|s| &s.pass)].into_iter().flatten() {
+            let depth: Object = get(pass, "depthStencilAttachment").unchecked_into();
+            set(&depth, "depthStoreOp", &if on { "store" } else { "discard" }.into());
+        }
+    }
+
+    fn draw_glow(&self, encoder: &web_sys::GpuCommandEncoder, shafts: bool) {
+        if !self.engine.glows() {
+            return;
+        }
+        let (down, up) = self.targets.glow.split_at((GLOW_SIZES + WIDE_SIZES).min(self.targets.glow.len()));
+        let shafts = if shafts { &self.targets.shafts[..] } else { &[] };
+        for g in down.iter().chain(shafts).chain(up).filter(|g| !g.wide || self.wide.get()) {
             let Ok(pass) = encoder.begin_render_pass(g.pass.unchecked_ref()) else {
                 return;
             };
@@ -2069,6 +2097,36 @@ impl Targets {
                 });
             }
         }
+        let mut shafts = Vec::new();
+        if let [bright, rays, lay] = &engine.shafts[..] {
+            let row = || JsValue::from(obj(&[("buffer", (&engine.shafts_row).into())]));
+            let [plain, deep] = &engine.shafts_layouts;
+            let halved = |by: u32| [width, height].map(|n| (n >> by).max(1));
+            let small = |by: u32| {
+                let [w, h] = halved(by);
+                texture(gpu, "shafts", gpu.small_format, w, h, usage)
+            };
+            let made = [small(3)?, small(2)?];
+            let mut last = vec![view(&made[1])?, smooth.clone(), row()];
+            if gpu.setup.two_passes() {
+                last.push(view(passing.last().expect_throw("depth"))?);
+            }
+            let steps = [
+                (bright, 3, &made[0], bind(plain, &[view(&light)?, smooth.clone(), row()])),
+                (rays, 2, &made[1], bind(plain, &[view(&made[0])?, smooth.clone(), row()])),
+                (lay, 1, &glow_textures[0], bind(deep, &last)),
+            ];
+            for (pipeline, halved, to, bind) in steps {
+                let target = obj(&[
+                    ("view", view(to)?),
+                    ("loadOp", if halved == 1 { "load" } else { "clear" }.into()),
+                    ("storeOp", "store".into()),
+                ]);
+                let pass = obj(&[("colorAttachments", list(&[&target]))]);
+                shafts.push(GlowPass { halved, wide: false, fixed: None, pass, pipeline: pipeline.clone(), bind });
+            }
+            glow_textures.extend(made);
+        }
         let warp = match passing.last() {
             Some(depth) if gpu.setup.keeps_depth() => {
                 let moved = texture(gpu, "moved", gpu.light_format, width, height, usage)?;
@@ -2107,6 +2165,8 @@ impl Targets {
             tone_bind,
             glow,
             glow_textures,
+            shafts,
+            keeps: Cell::new(false),
             cover: cover.screen(gpu, &engine.asked, width, height)?,
             sky: None,
             warp,
@@ -2118,6 +2178,11 @@ impl Engine {
     /// Are all steps there that leave out what is hidden? Those of the first pictures draw it all.
     fn asks_what_hides(&self) -> bool {
         self.cut.iter().zip(&self.first_cut).all(|(whole, first)| whole.is_there() || !first.is_there())
+    }
+
+    /// Are all steps of the glow there, and those of the shafts, which lie in it?
+    fn glows(&self) -> bool {
+        self.glow.iter().chain(&self.shafts).all(Later::is_there)
     }
 
     async fn new(gpu: &Gpu, pools: &Pools, making: &mut Making, bloom: bool) -> Result<Engine, String> {
@@ -2153,6 +2218,8 @@ impl Engine {
             ])
         };
         let [glow_layout, tone_layout, warp_layout] = [Painter::Glow, Painter::Tone, Painter::Warp].map(|p| layout(gpu, &p.group("", false, 0)));
+        let last = if gpu.setup.two_passes() { "lay" } else { "lay_blind" };
+        let shafts_layouts = ["rays", last].map(|entry| layout(gpu, &Painter::Shafts.group(entry, false, 0)));
         let (mut orders, aside) = (Vec::new(), making.is_aside());
         let step = |at: usize, name: String, code: String, when: When| {
             let (module, device) = (module.clone(), device.clone());
@@ -2232,17 +2299,20 @@ impl Engine {
         orders.push((When::First, Order::new("sky", sky(|| wgsl::sky(None)))));
 
         if bloom {
-            for entry in ["first", "down", "up", "shrink", "join"] {
+            let glow = ["first", "down", "up", "shrink", "join"].map(|e| (e, wgsl::BLOOM, &glow_layout));
+            let [plain, deep] = &shafts_layouts;
+            let shafts = [("bright", wgsl::SHAFTS, plain), ("rays", wgsl::SHAFTS, plain), (last, wgsl::SHAFTS, deep)];
+            for (entry, code, layout) in glow.into_iter().chain(shafts) {
                 let target = obj(&[("format", gpu.small_format.into())]);
-                if matches!(entry, "up" | "join") {
+                if matches!(entry, "up" | "join" | "lay" | "lay_blind") {
                     let add = blend_add("one", "one");
                     let add = obj(&[("color", (&add).into()), ("alpha", add.into())]);
                     set(&target, "blend", &add);
                 }
                 let vertex = if matches!(entry, "shrink" | "join") { "vs_wide" } else { "vs" };
-                let (module, start, layout) = (module.clone(), start.clone(), layout_of(&glow_layout));
+                let (module, start, layout) = (module.clone(), start.clone(), layout_of(layout));
                 orders.push((When::Rest, Order::new(format!("glow {entry}"), move || {
-                    let m = module(wgsl::BLOOM.into());
+                    let m = module(code.into());
                     let fragment = obj(&[
                         ("module", (&m).into()),
                         ("entryPoint", entry.into()),
@@ -2322,7 +2392,8 @@ impl Engine {
         let small_sky = done.pop_if(|_| is_small);
         let first_tone = done.pop_if(|_| making.is_aside());
         let tone = done.pop().expect_throw("tone");
-        let glow = done.split_off(single.clone().count() + 1);
+        let mut glow = done.split_off(single.clone().count() + 1);
+        let shafts = glow.split_off(glow.len().min(5));
         let sky = done.pop().expect_throw("sky");
         let mut baked = vec![Later::default(); 8];
         single.zip(done).for_each(|(v, p)| baked[v.bits() as usize] = p);
@@ -2359,6 +2430,9 @@ impl Engine {
             tone_layout,
             glow,
             glow_layout,
+            shafts,
+            shafts_layouts,
+            shafts_row: buffer(gpu, "shafts", 32, UNIFORM | COPY_DST)?,
             smooth,
             test: buffer(gpu, "test", 16, UNIFORM | COPY_DST)?,
             whole: GpuColorDict::new(1.0, 1.0, 1.0, 1.0),

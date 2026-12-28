@@ -71,6 +71,9 @@ pub const BLOOM: &str = concat!(
     include_str!("wgsl/bloom.wgsl")
 );
 
+/// The steps that draw out shafts of sun: `Painter::Shafts`.
+pub const SHAFTS: &str = include_str!("wgsl/shafts.wgsl");
+
 /// Shaders in one group.
 pub const GROUP_SIZE: usize = 8;
 
@@ -773,6 +776,7 @@ pub fn own() -> Vec<Own> {
     put("trunks that hide".into(), trunks(), Painter::Trunks);
     put("pyramid".into(), PYRAMID.into(), Painter::Pyramid);
     put("bloom".into(), BLOOM.into(), Painter::Glow);
+    put("shafts of sun".into(), SHAFTS.into(), Painter::Shafts);
     put("tone".into(), TONE.into(), Painter::Tone);
     put("lens".into(), LENS.into(), Painter::Lens);
     put("tone of the first pictures".into(), first_tone(4), Painter::Tone);
@@ -1301,6 +1305,7 @@ mod tests {
         }
         check(BLOOM);
         check(LENS);
+        check(SHAFTS);
     }
 
     #[test]
@@ -1469,7 +1474,7 @@ mod tests {
     fn every_shader_of_the_engine_becomes_a_pipeline() {
         let all = own();
         let one = all.iter().filter(|o| !o.name.ends_with("pages in two")).count();
-        assert_eq!(one, 121, "a text more or less than before: is every one that the engine makes a module of in `own`?");
+        assert_eq!(one, 122, "a text more or less than before: is every one that the engine makes a module of in `own`?");
         for Own { name, code, given, .. } in all {
             pipeline(&code, given).unwrap_or_else(|e| panic!("{name}: {e}"));
         }
