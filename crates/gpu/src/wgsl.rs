@@ -1228,7 +1228,11 @@ mod tests {
         let own = shader("dusk", false);
         for code in [sky(None), sky(Some(&own)), small_sky()] {
             let drawn = &code[code.find("@fragment fn fs(").unwrap()..];
-            assert!(["ws_fog(", "ws_beyond(", "ws_look_here("].iter().all(|f| !drawn.contains(f)), "{drawn}");
+            assert!(["ws_fog(", "ws_beyond("].iter().all(|f| !drawn.contains(f)), "{drawn}");
+            // What a zone has of its own there goes over into the world's sky, and says itself how much of it is gone.
+            let gone = drawn.find("ws_gone = ");
+            assert!(drawn.find("ws_look_here(").is_none_or(|look| gone.is_some_and(|gone| gone < look)), "{drawn}");
+            assert!(gone.is_none() || code.contains("surface_dusk("));
         }
         // The land asks once with the zone's fog and once without.
         let land = group(&[], Alpha::Solid);
