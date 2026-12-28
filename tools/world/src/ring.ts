@@ -2,7 +2,7 @@
 //
 // zones/roads/bend.ts makes a verge, a corner and a cliff from the edge of one square alone, and the middle of every road
 // is level at 0. So a zone's half never depends on its neighbour: any two halves meet, however the world is shuffled.
-import { aside, clad, clefts, wornBy } from './clad.ts';
+import { aside, clad, wornBy } from './clad.ts';
 import { Room } from './faults.ts';
 import { underpass, UNDER } from './underpass.ts';
 import { bare, drop, green, veil } from './drop.ts';
@@ -282,7 +282,7 @@ export function addRing(zone: OpenPack, pieces: Pieces, land: Land, colours: Col
       const m = add(`${name}, ${s}`, sheet.pos, sheet.uv, sheet.tris, name === 'lip' ? Float32Array.from(sheet.pos, (_, i) => (i % 3 === 1 ? 1 : 0)) : normals(Float32Array.from(sheet.pos), sheet.tris));
       const own = name === 'cliff' ? worn : null, i = pack.instances.push({ mesh: m, material: own ? own.rock : material, space: 0, xf: data.add(whole, 12), ...(own ? {} : { tint: data.add(Float32Array.of(...colours[s], 1), 4) }), kind: verge.kind }) - 1;
       if (own) {
-        if (own.colour) { const open = own.lay?.strata ? clefts(s, sheet.pos) : null; pack.meshes[m]!.col = data.add(Float32Array.from({ length: sheet.pos.length / 3 * 4 }, (_, k) => own.colour![k % 4]! * (open && k % 4 === 0 ? open[k / 4]! : 1)), 4); }
+        if (own.colour) pack.meshes[m]!.col = data.add(Float32Array.from({ length: sheet.pos.length / 3 * 4 }, (_, k) => own.colour![k % 4]!), 4);
         if (own.extra) pack.meshes[m]!.extra = Object.entries(own.extra).map(([name, v]) => ({ name, size: v.length as 1 | 2 | 3 | 4, data: data.add(Float32Array.from({ length: sheet.pos.length / 3 * v.length }, (_, k) => v[k % v.length]!), v.length) }));
         const n = clad(pack, (rows, per = 12) => data.add(Float32Array.from(rows), per), own, s, { ...sheet, tris: bank.road }, SIDES.indexOf(s) * 100, room); if (n.walls) stones.push(`${s} ${n.walls}${n.gone.length ? ` (${n.gone.length} found no place beside the zone's own: at ${n.gone.map((p) => p.map((v) => v.toFixed(0)).join(' ')).join(', ')})` : ''}`);
       }

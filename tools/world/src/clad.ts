@@ -102,12 +102,6 @@ export function faceOf(side: Side, { pos, tris }: Sheet): (along: number, y: num
   };
 }
 
-/** How open the sheet is at each of its points, of 1: behind walls that `strata` tints one sees of it only the clefts between them. A bank without walls is as open as ever. */
-export function clefts(side: Side, pos: readonly number[]): number[] {
-  const a = side === 'west' || side === 'east' ? 2 : 0, at = (i: number): number => Math.round(pos[i * 3 + a]! / 5), ends = new Map<number, [number, number]>(), n = pos.length / 3;
-  for (let i = 0; i < n; i++) { const e = ends.get(at(i)), y = pos[i * 3 + 1]!; if (e) { e[0] = Math.min(e[0], y); e[1] = Math.max(e[1], y); } else ends.set(at(i), [y, y]); }
-  return Array.from({ length: n }, (_, i) => { const [foot, top] = ends.get(at(i))!; return 1 - .65 * step(LOW, LOW * 2, top - foot); });
-}
 /** Under this a cliff is a bank, and stays bare. */
 export const LOW = 5;
 /** A wall of the zone's own whose middle is this near to the face counts as standing on it. */
