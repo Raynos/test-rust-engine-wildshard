@@ -1388,8 +1388,8 @@ impl World {
         {
             self.busy_at = self.last_time;
         }
-        let space = kind_of(here).map_or(0, |n| crate::looks::space_round(&self.kinds[n as usize].facts.spaces, at.pos));
-        let in_hall = space > 0;
+        let hall = kind_of(here).map_or(0, |n| crate::looks::space_round(&self.kinds[n as usize].facts.spaces, at.pos));
+        let in_hall = hall > 0;
         let step = dt.filter(|_| !self.jumped).map_or(1.0, |dt| dt.min(1.0));
         self.open = (self.open + if in_hall { -step } else { step }).clamp(0.0, 1.0);
         let first_shared = self.shared_space();
@@ -1426,7 +1426,7 @@ impl World {
                 beyond: beyond_of(&k.brief, s.share),
                 row: Default::default(),
             };
-            let from = k.sky_from(if s.cell == here { space } else { 0 });
+            let from = k.sky_from(if s.cell == here { hall } else { 0 });
             shaders[i] = own.filter(|_| from != 0.0).and_then(|_| k.sky_job());
             self.heaven_row[9][i] = if shaders[i].is_some() { from } else { 0.0 };
             let shut = shut.map(|_| space_row(&k.brief.space, &k.brief.head.bounds));

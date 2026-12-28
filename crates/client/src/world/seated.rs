@@ -1174,8 +1174,8 @@ impl Kind {
     }
 
     /// How much of its own sky one sees who is in this of its spaces: 1 what is below the horizon, -1 everything, 0 nothing.
-    pub(super) fn sky_from(&self, space: u32) -> f32 {
-        let same = space > 0 && self.facts.skies.get(space as usize).is_some_and(|&j| j != NONE && Some(&j) == self.facts.skies.first());
+    pub(super) fn sky_from(&self, space: usize) -> f32 {
+        let same = space > 0 && self.facts.skies.get(space).is_some_and(|&j| j != NONE && Some(&j) == self.facts.skies.first());
         if same { -1.0 } else { f32::from(self.traits.looks.shows_below()) }
     }
 
