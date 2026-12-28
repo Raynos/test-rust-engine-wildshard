@@ -136,37 +136,6 @@ browsers > "$work/browsers.sums" 2>/dev/null || : > "$work/browsers.sums"
 git ls-tree -r HEAD -- zones crates tools/whole tools/world/old-zones.json tools/world/src/old.ts Cargo.toml Cargo.lock rust-toolchain.toml > "$work/source.sums"
 all=("$work/page.sums" "$work/data.sums" "$work/tools.sums" "$work/browsers.sums")
 
-# The start keeps what it has reached: when the download begins, and that nothing comes twice.
-# A busy Mac only makes it later, never earlier, so one good run of three is enough, and each waits up to 10 minutes for a calmer Mac.
-# It comes before all other checks: it takes seconds, and what it finds makes a new page.
-quiet() {
-  local tries
-  for tries in $(seq 120); do
-    [ "$(sysctl -n vm.loadavg | awk '{ print int($2) }')" -ge 15 ] || return 0
-    [ "$tries" != 1 ] || echo "The start is measured when the load is under 15. Now: $(sysctl -n vm.loadavg)"
-    sleep 5
-  done
-  echo "The Mac didn't get calmer in 10 minutes, so the start is measured at load $(sysctl -n vm.loadavg)"
-}
-starts_well() {
-  local run
-  for run in 1 2 3; do
-    quiet
-    if node "$work/commit/tools/pages/waterfall.ts" "$work/site" "$work/data" --no-card --visits 1 --limit 8 --hold > "$work/start.txt"; then
-      grep "NOT JUDGED" "$work/start.txt" || true
-      return 0
-    fi
-    grep LOST "$work/start.txt" || true
-    sleep 10
-  done
-  cat "$work/start.txt"
-  echo "Not uploaded: the start got worse in three runs. The last waterfall stands above."
-  return 1
-}
-# So that a --try doesn't make the upload right after it wait for a calm Mac a second time.
-{ git rev-parse HEAD && shasum -a 256 < "$work/commit/tools/pages/waterfall.ts"; } > "$work/start.sums"
-lately=60 once start "${all[@]}" "$work/start.sums" -- starts_well
-
 # The page that is online now, for who comes back to it, and to weigh it beside the new one.
 mkdir "$work/was" "$work/was/site" "$work/was/data"
 ln -s "$work/data"/* "$work/was/data/"
@@ -186,6 +155,27 @@ elif gh release view $tag >/dev/null 2>&1; then
 fi
 # It belongs to the checks that compare with it: after the next upload that is another page.
 { if [ -n "$was" ]; then shasum -a 256 < "$work/was/site.tar.gz"; else echo "nobody was here"; fi; } > "$work/online.sums"
+
+# The start keeps what it has reached: when the download begins, and that nothing comes twice. The page online and the new one take turns,
+# three visits each in both engines: a busy Mac delays both alike, so nobody waits for a calm one. A second run only if the first says no.
+# It comes before the long checks: it takes two minutes, and what it finds makes a new page.
+starts_well() {
+  local run pages=("$work/site" "$work/data")
+  [ -z "$was" ] || pages=("$was" "$work/was/data" "${pages[@]}")
+  for run in 1 2; do
+    if node "$work/commit/tools/pages/waterfall.ts" "${pages[@]}" --no-card --visits 1 --each 3 --limit 8 --hold > "$work/start.txt"; then
+      grep "NOT JUDGED" "$work/start.txt" || true
+      return 0
+    fi
+    grep -E "LOST|WRONG" "$work/start.txt" || true
+  done
+  cat "$work/start.txt"
+  echo "Not uploaded: the start got worse in two runs. The last one stands above."
+  return 1
+}
+# So that a --try doesn't make the upload right after it measure a second time.
+{ git rev-parse HEAD && shasum -a 256 < "$work/commit/tools/pages/waterfall.ts"; } > "$work/start.sums"
+lately=60 once start "${all[@]}" "$work/start.sums" "$work/online.sums" -- starts_well
 
 # Does the server that runs now let this page in? release.ts ends with 0 if so, and with 3 if not.
 if [ -n "$people" ] && [ -n "$was" ]; then
