@@ -147,7 +147,8 @@ export interface ScatterOptions { kind?: Kind; far?: Far; solid?: SolidOptions }
 export interface SpaceOptions { /** Its bounds; worked out from its contents if left out. */ box?: Box; exposure?: number; halo?: ColorRepresentation; /** Bloom: how strongly light brighter than white glows, 0 to 1. */ glow?: number; /** The last colour step. */ grade?: Grade; /** See `Space.mist`. */ mist?: readonly [metres: number, share: number]; /** See `Space.faceLight`. */ faceLight?: boolean }
 export type OpeningOptions = { from: string; to: string } & ({ quad: readonly Point[] } | { at: Point; size: readonly [number, number]; /** Radians, as rotation.y. */ facing?: number });
 export interface RideOptions {
-  kind: Ride['kind']; at: Point; facing?: number; cruise?: number; boost?: number;
+  /** How it is ridden, which the engine knows. A `'board'` only lies there to look at: whoever has one brings it along. */
+  kind: Ride['kind']; at: Point; facing?: number;
   /** What it looks like, built round its own origin and looking to -z. */
   craft?: Object3D;
 }
@@ -432,11 +433,10 @@ export class Zone extends Space {
   /** Something to ride, waiting for anyone. */
   ride(name: string, options: RideOptions): void {
     const at = place(`the ride '${name}'`, options.at);
-    if (options.craft) {
-      options.craft.position.set(...at);
-      options.craft.rotation.set(0, options.facing ?? 0, 0);
-      this.mover(name, options.craft, { kind: 'craft' });
-    }
+    if (!options.craft) throw new ZoneError(`the ride '${name}'`, 'it has no craft, so nobody could see it or get on', 'give its shape: craft: new Group()');
+    options.craft.position.set(...at);
+    options.craft.rotation.set(0, options.facing ?? 0, 0);
+    this.mover(name, options.craft, { kind: 'craft' });
     this.rides.push({ name, options });
   }
   /** A mount of the zone's own, which H calls where it can come. The first that fits comes; without any, nothing does. `wshard winds` writes it, without a cook.

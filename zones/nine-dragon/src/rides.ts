@@ -226,5 +226,5 @@ function hoverboard(): THREE.Group {
 /** One at each gate, just off the road, and one under the Heart Pavilion's roof. */
 export function hoverboards(zone: Zone): void {
   const spots: [string, number, number, number][] = [['south', 8.6, 226, 0], ['north', -8.6, -226, Math.PI], ['east', 226, -8.6, Math.PI / 2], ['west', -226, 8.6, -Math.PI / 2], ['middle', 11.5, 4.5 + 7, Math.PI / 4]];
-  for (const [name, x, z, facing] of spots) zone.ride(`hoverboard ${name}`, { kind: 'board', at: [x, floorY(5) - LIFT, z], facing, cruise: 25, boost: 40, craft: hoverboard() });
+  for (const [name, x, z, facing] of spots) zone.ride(`hoverboard ${name}`, { kind: 'board', at: [x, floorY(5) - LIFT, z], facing, craft: hoverboard() });
 }

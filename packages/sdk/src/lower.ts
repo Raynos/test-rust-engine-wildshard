@@ -355,7 +355,7 @@ export function lower(identity: ZoneIdentity, zone: Zone, source: string, rough 
     meshes, materials: table.materials, textures: table.textures, shaders: table.shaders, instances, spaces, openings,
     movers: movers.map((m) => ({ ...m, keys: data.add(m.keys, 8) })),
     lights, live: zone.lives.map((l) => ({ name: l.name, value: l.value })), colliders, spawns: zone.spawns, fields,
-    rides: zone.rides.map(({ name, options: o }) => ({ name, kind: o.kind, pos: triple(o.at), facing: o.facing ?? 0, mover: o.craft ? moverOf.get(o.craft) ?? -1 : -1, cruise: o.cruise ?? 25, boost: o.boost ?? 40 })),
+    rides: zone.rides.map(({ name, options: o }) => ({ name, kind: o.kind, pos: triple(o.at), facing: o.facing ?? 0, mover: moverOf.get(o.craft) ?? -1, cruise: 25, boost: 40 })),    // nobody reads the last two: a mount has its own speeds
     routes: zone.routes.map(({ name, options: o }) => ({ name, pts: data.add(Float32Array.from(o.points.flatMap(triple)), 3), width: o.width, from: o.from, to: o.to })),
     losses,
   };

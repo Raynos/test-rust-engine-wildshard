@@ -51,7 +51,7 @@ export default defineZone({ slug: 'cratefall', name: 'Cratefall', seed: 5447, so
   doors(zone.winds, top);
   // Hoverboards: one beside the road 25 m in from each border, looking along it, and one by the fountain.
   for (const [name, x, z, facing] of [['west', -225, 5.6, -Math.PI / 2], ['east', 225, -5.6, Math.PI / 2], ['north', -4.6, -226, Math.PI], ['south', 1.8, 226, 0], ['Mainspring', -29.4, 3.2, -2.2]] as const)
-    zone.ride(`hoverboard ${name}`, { kind: 'board', at: [x, top(x, z) + .42, z], facing, cruise: 25, boost: 40, craft: board() });
+    zone.ride(`hoverboard ${name}`, { kind: 'board', at: [x, top(x, z) + .42, z], facing, craft: board() });
   // The room has the ladders at the halls on the wall behind them: their rungs stand 14 cm before it.
   for (const c of room.game.climbs as Climb[]) {
     const off = c.kind === 'ladder' && /^(hw|dl)_/.test(c.id) ? .14 : 0, x = c.x + c.nx * off, z = c.z + c.nz * off;

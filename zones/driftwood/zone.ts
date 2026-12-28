@@ -59,8 +59,8 @@ export default defineZone({ slug: 'driftwood', name: 'Driftwood', seed: 1717, so
   for (const [name, x, z, to] of BOATS) {
     const facing = Math.atan2(x - to[0], z - to[1]), way = Math.hypot(to[0] - x, to[1] - z), out = (m: number): [number, number] => [x + (to[0] - x) / way * m, z + (to[1] - z) / way * m], [mx, mz] = out(14);
     for (const [px, pz, least] of [[x, z, 1.8], [mx, mz, 3.5]]) if (SEA - room.world.terrain.upperAt(px, pz) < least) throw new Error(`driftwood: only ${(SEA - room.world.terrain.upperAt(px, pz)).toFixed(1)} m of water for the rides at ${name}`);
-    zone.ride(`sailboat ${name}`, { kind: 'boat', at: [x, SEA, z], facing, cruise: 13, boost: 31, craft: craft(room.ways.boat, make, kitHigh, 'sailboat') });
-    zone.ride(`manta ${name}`, { kind: 'swimmer', at: [mx, SEA - 2.2, mz], facing, cruise: 15, boost: 24, craft: craft(room.ways.manta, make, kitHigh, 'manta') });
+    zone.ride(`sailboat ${name}`, { kind: 'boat', at: [x, SEA, z], facing, craft: craft(room.ways.boat, make, kitHigh, 'sailboat') });
+    zone.ride(`manta ${name}`, { kind: 'swimmer', at: [mx, SEA - 2.2, mz], facing, craft: craft(room.ways.manta, make, kitHigh, 'manta') });
   }
   // The Dry Deep under the sea has air. Nothing stands in the Maelstrom's throat.
   zone.water.add(swimming(room.world));

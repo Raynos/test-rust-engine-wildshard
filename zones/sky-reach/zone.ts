@@ -76,7 +76,7 @@ const moves = <T extends Object3D>(o: T): T => { o.userData.moves = true; return
 /** The free boats: src/boats.ts says where they wait. */
 function rides(zone: Zone, built: RoomZone): void {
   const craft = new Group(); craft.name = 'boats'; zone.add(craft);
-  for (const { berth: b, craft: boat } of boats(built)) { craft.add(boat); zone.ride(b.name, { kind: 'flyer', at: [b.x, b.y - ROAD, b.z], facing: b.facing, cruise: 25, boost: 40, craft: boat }); }
+  for (const { berth: b, craft: boat } of boats(built)) { craft.add(boat); zone.ride(b.name, { kind: 'flyer', at: [b.x, b.y - ROAD, b.z], facing: b.facing, craft: boat }); }
 }
 
 /**
