@@ -921,6 +921,12 @@ impl World {
         let k = &self.kinds[kind as usize];
         let (tables, room) = (k.at.tables, self.rooms.of(place));
         let [models, shapes, parts, part_count] = model_rows(k.at.models, room);
+        // Low graphics make no look from afar. What is never painted wears its near shader there too, which has the same drawing.
+        let far = match self.own_shaders {
+            Shaders::All => k.far_list() << 8,
+            Shaders::None => 0,
+            _ => k.facts.never_far().filter(|_| tables.is_some()).map_or(0, |m| (m + 1) << 8 | CellRow::BY_NEAR),
+        };
         let throws = if takes_shadows(k.traits.looks.light_of(0)) { CellRow::THROWS } else { 0 };
         CellRow {
             instance: place as u32,
@@ -930,7 +936,7 @@ impl World {
             shapes,
             parts,
             part_count,
-            open: (self.opened[place] > 0) as u32 | throws | (k.facts.hazes() as u32) << 2 | k.far_list() << 8,
+            open: (self.opened[place] > 0) as u32 | throws | (k.facts.hazes() as u32) << 2 | far,
             movers: room.map_or(NONE, |r| r.poses.first),
             lamps: tables.map_or(0, |t| t.lamps),
             lamp_count: tables.map_or(0, |_| k.facts.lamps.len() as u32),

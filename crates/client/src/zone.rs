@@ -1165,6 +1165,13 @@ impl Facts {
         self.jobs.iter().any(|j| j.kind == FAR_HAZED)
     }
 
+    /// The material that keeps its picture far away and is never painted. With two such looks a far shape doesn't say which of
+    /// them it is, and then it is none.
+    pub fn never_far(&self) -> Option<u32> {
+        let [one] = self.keeps[..] else { return None };
+        self.never_painted.contains(&one).then_some(one)
+    }
+
     /// Does this tile hold numbers and not colours?
     pub fn holds_numbers(&self, tile: u32) -> bool {
         let of = self.textures.iter().filter(|t| t[2] & 4 != 0);
@@ -1496,6 +1503,12 @@ mod tests {
         let mut out = Vec::new();
         facts.pack(&mut |bytes| out.extend(bytes));
         out
+    }
+
+    #[test]
+    fn only_one_look_that_is_never_painted_stays_far_away() {
+        let of = |keeps: &[u32], never: &[u32]| Facts { keeps: keeps.to_vec(), never_painted: never.to_vec(), ..Default::default() }.never_far();
+        assert_eq!([of(&[4], &[2, 4]), of(&[4], &[2]), of(&[], &[4]), of(&[4, 6], &[4])], [Some(4), None, None, None]);
     }
 
     #[test]

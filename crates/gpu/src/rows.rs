@@ -433,8 +433,8 @@ pub struct CellRow {
     pub cell: [i32; 2],
     /// How many parts it has room for: those of the models that can be seen from here.
     pub part_count: u32,
-    /// Bit 0: it shows more than its far shape. `THROWS`. From bit 8: the draw list of its looks that keep their
-    /// picture far away, or 0.
+    /// Bit 0: it shows more than its far shape. `THROWS`. Bit 2: its zone has a haze of its own. `BY_NEAR`.
+    /// From bit 8: the draw list of its looks that keep their picture far away, or 0.
     pub open: u32,
     /// Models with parts from this one on, counted from 1, only got their room at `came`, in the
     /// world's seconds, and grow in from then on. 0: there are none.
@@ -447,6 +447,9 @@ pub struct CellRow {
 impl CellRow {
     /// In `open`: what stands in it throws shadows into the shadow picture.
     pub const THROWS: u32 = 2;
+    /// In `open`: from bit 8 on stands no draw list but 1 more than a material of the zone. What keeps that one's picture
+    /// wears its near shader at any distance.
+    pub const BY_NEAR: u32 = 8;
 }
 
 /// A model: which of its zone's parts it is made of, coarsest first, and a ball round it.
