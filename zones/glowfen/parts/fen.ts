@@ -2,21 +2,21 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { castsShadow, far, kind, solid, surface, type Zone } from '@engine2/sdk';
-import { cage, globe, mote, shine, water as waterShader } from '../shaders/index.ts';
+import { cage, FROM_OUTSIDE, globe, mote, shine, water as waterShader } from '../shaders/index.ts';
 import { channelX, fenHeight, LANTERNS, lerp, mangroveSpots, SHRINE, SPAWN, stream, WATER_LEVEL, WATER_RADIUS, type Land } from './land.ts';
 
 export function materials() {
   return {
     bark: new THREE.MeshStandardMaterial({ name: 'bark', color: '#2b2219', roughness: 0.9 }),
     leaf: new THREE.MeshStandardMaterial({ name: 'leaf', color: '#1f3d2a', roughness: 0.85, flatShading: true }),
-    capCyan: surface(shine, { light: '#3ff2e0', power: 2.2, paint: '#3ff2e0' }, { name: 'cap-cyan' }),
-    capPink: surface(shine, { light: '#ff4fd8', power: 2.2, paint: '#ff4fd8' }, { name: 'cap-pink' }),
+    capCyan: surface(shine, { light: '#3ff2e0', power: 2.2, paint: '#3ff2e0' }, { name: 'cap-cyan', far: FROM_OUTSIDE.lights }),
+    capPink: surface(shine, { light: '#ff4fd8', power: 2.2, paint: '#ff4fd8' }, { name: 'cap-pink', far: FROM_OUTSIDE.lights }),
     pad: new THREE.MeshStandardMaterial({ name: 'pad', color: '#2f6b3a', roughness: 0.6, side: THREE.DoubleSide }),
-    lotus: surface(shine, { light: '#ff9ad8', power: 1.4, paint: '#ffe9f6' }, { name: 'lotus' }),
+    lotus: surface(shine, { light: '#ff9ad8', power: 1.4, paint: '#ffe9f6' }, { name: 'lotus', far: FROM_OUTSIDE.lights }),
     plank: new THREE.MeshStandardMaterial({ name: 'plank', color: '#4a3826', roughness: 0.85 }),
     stone: new THREE.MeshStandardMaterial({ name: 'stone', color: '#4d5a63', roughness: 0.9, flatShading: true }),
-    rune: surface(shine, { light: '#5fd8ff', power: 1.6, paint: '#7fe8ff' }, { name: 'rune' }),
-    lantern: surface(globe, { light: '#ffb347', power: 4, paint: '#ffcf7a' }, { name: 'lantern' }),
+    rune: surface(shine, { light: '#5fd8ff', power: 1.6, paint: '#7fe8ff' }, { name: 'rune', far: FROM_OUTSIDE.lights }),
+    lantern: surface(globe, { light: '#ffb347', power: 4, paint: '#ffcf7a' }, { name: 'lantern', far: FROM_OUTSIDE.lights }),
     reed: new THREE.MeshStandardMaterial({ name: 'reed', color: '#2c4a2a', roughness: 0.8, side: THREE.DoubleSide }),
     cage: surface(cage, {}, { name: 'cage' }),
     board: new THREE.MeshStandardMaterial({ name: 'board-glow', color: '#3ff2e0', emissive: '#3ff2e0', emissiveIntensity: 2.2, roughness: 0.5 }),
@@ -220,7 +220,7 @@ export function motes(zone: Zone): void {
 
 /** One round sheet of water over the fen. */
 export function water(part: THREE.Group): void {
-  const sheet = new THREE.Mesh(new THREE.CircleGeometry(WATER_RADIUS, 96).rotateX(-Math.PI / 2), surface(waterShader, {}, { name: 'water', fog: false }));
+  const sheet = new THREE.Mesh(new THREE.CircleGeometry(WATER_RADIUS, 96).rotateX(-Math.PI / 2), surface(waterShader, {}, { name: 'water', far: FROM_OUTSIDE.fen }));
   sheet.name = 'water';
   sheet.position.y = WATER_LEVEL;
   part.add(sheet);
