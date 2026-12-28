@@ -179,7 +179,7 @@ async function bodyOf(glb: any, mask: Pixels, skeleton: number, to: { sheet: She
   }
   const levels: Uint32Array[] = []; let coat = Uint32Array.from(parts.coat), hair = Uint32Array.from(parts.hair);
   for (const [i, m] of MANY.entries()) { coat = await fewer(sheet, coat, m.coat, [2, 1.8, 1.5, 1][i]!, i === 3); hair = await fewer(sheet, hair, m.hair, 1, i === 3); const both = new Uint32Array(coat.length + hair.length); both.set(coat); both.set(hair, coat.length); levels.push(both); }
-  return to.forms.push({ levels, until: [6, 14, 34], tall: 2.2, round: 1.7, shade: [70, 110], skeleton }) - 1;
+  return to.forms.push({ levels, until: [6, 14, 34], tall: 2.2, round: 1.7, shade: [70, 110], shadow: 1.5, skeleton }) - 1;
 }
 /** Fewer triangles over the same corners. `stare`: how much more the head counts. Markings, dark skin and folds stay where they are. */
 async function fewer(sheet: Sheet, index: Uint32Array, many: number, stare: number, far: boolean): Promise<Uint32Array<ArrayBuffer>> {
