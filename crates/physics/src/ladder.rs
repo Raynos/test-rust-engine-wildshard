@@ -50,6 +50,8 @@ const FALLS: f32 = 9.0;
 /// Metres a second: up, down, and along a wall.
 const LADDER: [f32; 3] = [3.2, 4.4, 0.0];
 const WALL: [f32; 3] = [2.5, 3.2, 2.2];
+/// Metres before the head of a wall at which they stop, if they came over the top of another one just now.
+const STOPS: f32 = 0.6;
 /// Metres a second at which it comes to its place, on top of its climb.
 const COMES: f32 = 3.0;
 /// Metres a second by which it gets faster and slower in each second.
@@ -184,12 +186,32 @@ pub(crate) enum Goes {
 }
 
 impl Held {
-    /// What somebody takes hold of. `wants` counts the seconds for which they have walked against it.
+    /// Whether they are about to walk over the head of a wall, out to where it goes down.
+    pub fn leads_down(touch: Here, near: &[Near], who: &Comes) -> bool {
+        let way = who.way.normalize_or_zero();
+        near.iter().any(|n| {
+            let p = who.feet - n.at;
+            touch.air.faces(n.zone).iter().any(|f| {
+                let [out, _] = f.off(p);
+                let [ahead, aside] = f.off(p + way * STOPS);
+                f.wall
+                    && (p.y - f.head.y).abs() < 1.0
+                    && way.dot(f.out) > PUSHES
+                    && (-2.0..STOPS).contains(&out)
+                    && ahead > -0.3
+                    && aside.abs() < f.half + BESIDE + 0.3
+            })
+        })
+    }
+
+    /// What somebody takes hold of, and down a wall only if `walls`. `wants` counts the seconds for which they have walked
+    /// against it.
     pub fn take(
         touch: Here,
         near: &[Near],
         body: &Body,
         who: &Comes,
+        walls: bool,
         wants: &mut f32,
         dt: f32,
     ) -> Option<Held> {
@@ -223,7 +245,9 @@ impl Held {
                 let front =
                     into > means && (-0.2..REACH).contains(&out) && p.y < face.head.y - near_top;
                 // Over the edge at its head or off a ledge in it, to climb down.
-                let behind = who.steps_off
+                let down = walls || !face.wall;
+                let behind = down
+                    && who.steps_off
                     && !who.ground
                     && into < -PUSHES
                     && p.y > face.foot.y + 1.0
@@ -232,7 +256,7 @@ impl Held {
                     (close, best) = (Some((*face, n.at, out, aside, behind, false)), fits);
                 }
                 // Or on the floor there, on their way to it.
-                let on_top = who.ground && into < -TOWARDS && (p.y - face.head.y).abs() < 0.4;
+                let on_top = down && who.ground && into < -TOWARDS && (p.y - face.head.y).abs() < 0.4;
                 let on_top = on_top
                     && (out > -FROM_TOP || {
                         let edge = face.at(face.head.y) - face.out * FROM_TOP + n.at;
