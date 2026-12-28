@@ -63,8 +63,10 @@
     "flowers 4": [45544],
     "flowers 5": [42986],
     "grass": [3092613],
+    "grass for phones": [2966450],
     "seed stalks": [133821],
-    "tall grass": [693223]
+    "tall grass": [693223],
+    "tall grass for phones": [664575]
   },
   "materials": {
     "bark": [739052],
