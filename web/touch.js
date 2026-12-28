@@ -323,11 +323,11 @@
   }
   for (const name of ["resize", "scroll"]) window.visualViewport?.addEventListener(name, seesZoom);
   // Safari shows its magnifying glass and zooms at two taps unless the touch itself is refused; the pointer events above come all the
-  // same. A refused touch gives no click, so the small map and the line under it hear of it here.
+  // same. A refused touch gives no click, so the small map, the line under it and what somebody says hear of it here.
   const tapped = (e) => {
     refuse(e);
     if (two) return;
-    const its = e.target.closest?.("#minimap, #fps"), [touch] = e.changedTouches;
+    const its = e.target.closest?.("#minimap, #fps, #talk button, #talk .talk"), [touch] = e.changedTouches;
     if (its?.contains(document.elementFromPoint(touch.clientX, touch.clientY))) its.click();
   };
   const GUARDS = [["touchstart", refuse], ["touchmove", refuse], ["touchend", tapped], ["dblclick", refuse], ["contextmenu", refuse], ["selectstart", refuse], ["dragstart", refuse]];
