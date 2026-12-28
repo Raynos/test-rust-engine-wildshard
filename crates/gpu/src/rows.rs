@@ -14,6 +14,8 @@ pub const PAGE_BYTES: u32 = 16_384;
 pub const PAGES_A_PIECE: u32 = 8_192;
 /// So many pages of a computer's are there from the start, 746 MB. It gets the rest when somebody needs it: `late.rs`.
 pub const PAGES_AT_FIRST: u32 = 45_504;
+/// And so many tiles of pictures, 168 MB.
+pub const TILES_AT_FIRST: u32 = 10_240;
 /// Tiles are 128 x 128 ASTC 4x4, eight to a layer of the pool texture.
 pub const TILE_BYTES: u32 = 16_384;
 pub const TILES_PER_LAYER: u32 = 8;
@@ -618,6 +620,8 @@ pub struct PoolSizes {
     /// So many of them are there from the start, if there are more.
     pub first: u32,
     pub tiles: u32,
+    /// So many of them are there from the start, if there are more. Eight lie in a layer.
+    pub tiles_first: u32,
     /// Tiles of pictures that hold numbers at most: a byte a texel, as many bytes as the others. Not in `bytes`, since there
     /// is only room for as many as came, in steps of `NUMBERS_STEP`: see `Pools::make_numbers`.
     pub numbers: u32,
@@ -733,6 +737,7 @@ impl PoolSizes {
         // 2,048 layers of eight, the most that a picture may have. 92 % may be needed at once, 15,073: a city beside other zones
         // takes more than the 11,315 of the pool before.
         tiles: 16_384,
+        tiles_first: TILES_AT_FIRST,
         // 32 MiB if all were there, and as many as a texture has layers for. The roads of one zone have 121, for 4 MiB, and a
         // quarter of a city's lamps 694.
         numbers: 2_048,
@@ -772,6 +777,7 @@ impl PoolSizes {
     pub const MIDDLE: PoolSizes = PoolSizes {
         pages: 32_000,
         tiles: 12_288,
+        tiles_first: 12_288,
         indices: 24 * 1024 * 1024,
         aims: 0,
         ..Self::LAPTOP
@@ -842,6 +848,11 @@ impl PoolSizes {
             return (self.pages - self.first, true);
         }
         (if self.pages > PAGES_A_PIECE && !fits(self.pages) { PAGES_A_PIECE } else { 0 }, false)
+    }
+
+    /// Tiles that aren't there at first, and come once somebody needs them: `Pools::grow_tiles`.
+    pub fn late_tiles(&self) -> u32 {
+        self.tiles.saturating_sub(self.tiles_first)
     }
 
     /// Blocks of the plants' maps that there is room for.

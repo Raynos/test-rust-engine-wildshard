@@ -149,6 +149,8 @@ repeats what they say.
 | `first`         | 45504    | so many of a computer's pages are there from   |
 |                 |          | the start, and the others with `late`          |
 | `tiles`         |          | the same for tiles of pictures                 |
+| `firsttiles`    | 10240    | so many of a computer's tiles are there from   |
+|                 |          | the start. The others come when they fill up   |
 | `late`          | 1        | a computer's last 16,496 pages come when a     |
 |                 |          | zone near needs them; 0 at the start, in one   |
 |                 |          | buffer; 2 in any case; 3 the card has no room  |

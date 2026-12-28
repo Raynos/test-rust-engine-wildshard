@@ -25,6 +25,23 @@ pub fn page_limit(sizes: &PoolSizes, shapes: u32, closed: u32) -> u32 {
     (sizes.pages.saturating_sub(shapes + closed) as f32 * share) as u32
 }
 
+/// The same for tiles of pictures. `closed`: so many aren't there yet, `Pools::tiles_room`.
+pub fn tile_limit(sizes: &PoolSizes, closed: u32) -> u32 {
+    // In more tiles than a computer usually has, 8 % are as many on their way as 15 % are there. Phones have too few to leave so many idle.
+    let share = match sizes.pages {
+        _ if sizes.tiles > USUAL_TILES => 0.92,
+        n if n <= PoolSizes::SMALL.pages => 0.95,
+        _ => 0.85,
+    };
+    ((sizes.tiles - closed) as f32 * share) as u32
+}
+
+/// Whether the tiles that aren't there at first should come: so full are the others. They take a third of a second, and from 1 on
+/// textures would get less sharp.
+pub fn wants_all_tiles(full: f32) -> bool {
+    full > 0.88
+}
+
 /// `Config::far_first`. In a city everything is finer than the half metre from which far detail gives way first, so houses 100 m away kept
 /// 84 % of their distance while the land lost 94 %, and it never came to rest. Once so large a kind was near, `wants_all_pages`, all give way
 /// alike, on every card.
@@ -45,13 +62,6 @@ pub fn wants_all_pages(needs: &Needs) -> bool {
 /// `Config::back_px_per_s` and `Config::view_first`.
 pub fn config(sizes: &PoolSizes, shapes: u32, detail: f32, (back, view): (f32, bool)) -> Config {
     let page_slots = sizes.pages.saturating_sub(shapes);
-    let share = if sizes.pages <= PoolSizes::SMALL.pages {
-        0.95
-    } else {
-        0.85
-    };
-    // In more tiles than a computer usually has, 8 % are as many on their way as 15 % are there.
-    let tiles = if sizes.tiles > USUAL_TILES { 0.92 } else { share };
     let usual = Config::laptop();
     // The streamer's own lists shrink with the pages, as what fills them does, down to a quarter for phones.
     let list = |n: u32| (n as u64 * sizes.pages.clamp(USUAL_PAGES / 4, USUAL_PAGES) as u64 / USUAL_PAGES as u64) as u32;
@@ -59,7 +69,7 @@ pub fn config(sizes: &PoolSizes, shapes: u32, detail: f32, (back, view): (f32, b
         page_slots,
         page_limit: page_limit(sizes, shapes, 0),
         tile_slots: sizes.tiles,
-        tile_limit: (sizes.tiles as f32 * tiles) as u32,
+        tile_limit: tile_limit(sizes, 0),
         limit_px: usual.limit_px / detail,
         back_px_per_s: back,
         view_first: view,
@@ -164,6 +174,14 @@ mod tests {
             [PoolSizes::LAPTOP, PoolSizes::SMALL].map(|s| is_too_large(&needs, config(&s, 0, 1.0, (0.0, true)).page_limit))
         };
         assert_eq!([0, 14_148, 30_000, 83_698].map(is), [[false, false], [false, false], [false, true], [true, true]]);
+    }
+
+    #[test]
+    fn a_computer_gets_a_third_of_its_tiles_later() {
+        let sizes = PoolSizes::LAPTOP;
+        assert_eq!((sizes.late_tiles(), tile_limit(&sizes, sizes.late_tiles())), (6_144, 9_420));
+        assert_eq!([PoolSizes::MIDDLE, PoolSizes::SMALL, PoolSizes::PHONE, PoolSizes::IPHONE, PoolSizes::TINY].map(|s| s.late_tiles()), [0; 5]);
+        assert_eq!([0.87, 0.9].map(wants_all_tiles), [false, true]);
     }
 
     #[test]

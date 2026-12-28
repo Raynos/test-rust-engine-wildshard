@@ -75,6 +75,8 @@ pub struct Config {
     /// Above this many needed pages, quality drops and the run has failed.
     pub page_limit: u32,
     pub tile_slots: u32,
+    /// The last so many of them aren't there yet: [`Brain::open_tiles`].
+    pub tiles_closed: u32,
     pub tile_limit: u32,
     /// Groups wanted at once, counting each copy of a zone separately.
     pub nodes: u32,
@@ -194,6 +196,7 @@ impl Config {
             pages_closed: 0,
             page_limit: 41_779,
             tile_slots: 13_312,
+            tiles_closed: 0,
             tile_limit: 11_315,
             nodes: 73_728,
             entries: 114_688,
@@ -1076,6 +1079,8 @@ impl Brain {
         // Better far shapes take their slots now and keep them.
         let mut pages = Pool::new(cfg.page_slots);
         pages.slots.close(cfg.pages_closed);
+        let mut tiles = Pool::new(cfg.tile_slots);
+        tiles.slots.close_last(cfg.tiles_closed);
         let mut far_slot = vec![0u16; zones.len()];
         for (z, at) in zones.iter().zip(&mut far_slot) {
             for k in 0..z.far_pages {
@@ -1105,7 +1110,7 @@ impl Brain {
             by_key: Table::new(cfg.nodes as usize),
             fixed_pages: pages.needed,
             pages,
-            tiles: Pool::new(cfg.tile_slots),
+            tiles,
             kid_lists: Chunks::new(cfg.kid_chunks as usize),
             tex_lists: Chunks::new(cfg.tex_chunks as usize),
             runs: Vec::with_capacity(MAX_TEX),
@@ -1250,6 +1255,13 @@ impl Brain {
             self.cfg.far_first = far_first;
             self.share_anew();
         }
+    }
+
+    /// The tiles that were closed are there, and from now on so many may be needed at once: [`Config::tile_limit`]. Whatever got
+    /// less sharp for want of room gets its sharpness back as always.
+    pub fn open_tiles(&mut self, tile_limit: u32) {
+        self.tiles.slots.open();
+        (self.cfg.tiles_closed, self.cfg.tile_limit) = (0, tile_limit);
     }
 
     /// Consume before uploading any copies of the current frame.

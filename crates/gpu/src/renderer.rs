@@ -1063,6 +1063,7 @@ impl Renderer {
             return report;
         }
         self.pools.grow_on(&self.gpu);
+        self.pools.grow_tiles_on(&self.gpu);
         let skip = self.skip;
         let with = |part: u32| skip & part == 0;
         let [people, glow] = [with(part::PEOPLE), with(part::GLOW)];

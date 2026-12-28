@@ -236,6 +236,28 @@ pub(crate) async fn first_use(gpu: &Gpu, buffers: &[(&str, &GpuBuffer)]) -> Resu
 }
 
 /// The same for the texture of all tiles, a lot of its layers at a time.
+pub(crate) fn empty_tiles(gpu: &Gpu, bytes: u64) -> Result<GpuBuffer, String> {
+    buffer(gpu, "empty tiles", bytes, COPY_SRC | COPY_DST)
+}
+
+/// Writes `nothing` into so many layers from the first on.
+pub(crate) fn empty_layers(gpu: &Gpu, tiles: &GpuTexture, nothing: &GpuBuffer, layer_bytes: u32, [first, count]: [u32; 2]) -> Result<(), String> {
+    let origin = obj(&[("z", first.into())]);
+    let from = obj(&[
+        ("buffer", nothing.into()),
+        ("bytesPerRow", (layer_bytes / (tiles.height() / 4)).into()),
+        ("rowsPerImage", (tiles.height() / 4).into()),
+    ]);
+    let to = obj(&[("texture", tiles.into()), ("origin", origin.into())]);
+    let size = Array::of3(&tiles.width().into(), &tiles.height().into(), &count.into());
+    let encoder = gpu.device.create_command_encoder();
+    encoder
+        .copy_buffer_to_texture_with_gpu_extent_3d_dict(from.unchecked_ref(), to.unchecked_ref(), size.unchecked_ref())
+        .map_err(|e| message(&e))?;
+    gpu.queue.submit(&[encoder.finish()]);
+    Ok(())
+}
+
 pub(crate) async fn first_use_of_tiles(
     gpu: &Gpu,
     tiles: &GpuTexture,
@@ -244,28 +266,12 @@ pub(crate) async fn first_use_of_tiles(
     let layers = tiles.depth_or_array_layers();
     let at_once = (LOT as u32 / layer_bytes).min(layers);
     let bytes = at_once as u64 * layer_bytes as u64;
-    let nothing = buffer(gpu, "empty tiles", bytes, COPY_SRC | COPY_DST)?;
+    let nothing = empty_tiles(gpu, bytes)?;
     let of = layers.div_ceil(at_once) as usize;
     for (i, first) in (0..layers).step_by(at_once as usize).enumerate() {
         let count = at_once.min(layers - first);
-        let origin = obj(&[("z", first.into())]);
-        let from = obj(&[
-            ("buffer", (&nothing).into()),
-            ("bytesPerRow", (layer_bytes / (tiles.height() / 4)).into()),
-            ("rowsPerImage", (tiles.height() / 4).into()),
-        ]);
-        let to = obj(&[("texture", tiles.into()), ("origin", origin.into())]);
-        let size = Array::of3(&tiles.width().into(), &tiles.height().into(), &count.into());
         crate::device::free().await;
-        let encoder = gpu.device.create_command_encoder();
-        encoder
-            .copy_buffer_to_texture_with_gpu_extent_3d_dict(
-                from.unchecked_ref(),
-                to.unchecked_ref(),
-                size.unchecked_ref(),
-            )
-            .map_err(|e| message(&e))?;
-        gpu.queue.submit(&[encoder.finish()]);
+        empty_layers(gpu, tiles, &nothing, layer_bytes, [first, count])?;
         let ms = gpu.rest().await?;
         let name = format!("{} tiles", count * TILES_PER_LAYER);
         let bytes = count as f64 * layer_bytes as f64;

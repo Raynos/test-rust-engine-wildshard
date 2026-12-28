@@ -12,28 +12,35 @@ pub struct Slots {
     waiting: Vec<(u16, u32)>,
     first: usize,
     len: usize,
-    /// The slots before this one aren't there yet: `open`.
-    closed: u16,
+    /// These slots aren't there yet: `open`.
+    closed: std::ops::Range<u16>,
 }
 
 impl Slots {
     pub fn new(n: u32) -> Self {
         assert!(n <= 65_535, "slot numbers are 16 bits");
-        Self { blocks: None, free: (0..n as u16).rev().collect(), waiting: vec![(0, 0); n as usize], first: 0, len: 0, closed: 0 }
+        Self { blocks: None, free: (0..n as u16).rev().collect(), waiting: vec![(0, 0); n as usize], first: 0, len: 0, closed: 0..0 }
     }
     /// Keeps the first `n` back until `open`. Before anything has taken one.
     pub fn close(&mut self, n: u32) {
         assert_eq!(self.free.len(), self.all(), "slots are closed before any is taken");
         assert!((n as usize) < self.all(), "some have to be there");
-        self.closed = n as u16;
+        self.closed = 0..n as u16;
         self.free.truncate(self.all() - n as usize);
+    }
+    /// The same with the last `n`.
+    pub fn close_last(&mut self, n: u32) {
+        assert_eq!(self.free.len(), self.all(), "slots are closed before any is taken");
+        assert!((n as usize) < self.all(), "some have to be there");
+        self.closed = (self.all() - n as usize) as u16..self.all() as u16;
+        self.free.drain(..n as usize);
     }
     /// All of them are there from now on.
     pub fn open(&mut self) {
-        self.free.extend((0..std::mem::take(&mut self.closed)).rev());
+        self.free.extend(std::mem::take(&mut self.closed).rev());
     }
     pub fn closed(&self) -> usize {
-        self.closed.into()
+        self.closed.len()
     }
     /// How many somebody has, needed or not.
     pub fn taken(&self) -> usize {

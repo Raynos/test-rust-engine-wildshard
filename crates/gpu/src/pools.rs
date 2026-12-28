@@ -14,7 +14,7 @@ use web_sys::{
 
 use crate::device::Gpu;
 use crate::floors::Floors;
-use crate::gently::{LOT, first_use, first_use_of_tiles};
+use crate::gently::{LOT, empty_layers, empty_tiles, first_use, first_use_of_tiles};
 use crate::late::{Held, Holders, Late};
 use crate::js::{message, obj, set};
 use crate::layouts::{Layout, PAGES, Painter, with_these_pages};
@@ -78,6 +78,13 @@ pub struct Pools {
     pub(crate) indices: GpuBuffer,
     pub(crate) args: GpuBuffer,
     tiles: GpuTexture,
+    /// So many tiles have room there. The others of `sizes` come later: `grow_tiles`.
+    tiles_room: u32,
+    tiles_late: Late,
+    /// The larger picture until it is bound, and what its new layers are emptied with.
+    tiles_come: Option<(GpuTexture, GpuBuffer)>,
+    /// What the card says to it.
+    tiles_say: Rc<Cell<Option<bool>>>,
     tile_to: GpuTexelCopyTextureInfo,
     tile_origin: js_sys::Object,
     tile_layout: GpuTexelCopyBufferLayout,
@@ -191,6 +198,8 @@ impl Ground {
 const SKY_PICTURE: u32 = 12;
 /// That of the shadow picture.
 const SUN_PICTURE: u32 = 15;
+/// The tiles of pictures, as they are and as colours.
+const TILES: [u32; 2] = [9, 11];
 /// `ws_numbers` in `wgsl/shade.wgsl`.
 const NUMBERS: u32 = 17;
 /// `ws_whole_picture` there.
@@ -217,6 +226,33 @@ fn crowd_with(ground: &Ground, layout: &GpuBindGroupLayout, parts: &[(u32, JsVal
     let all = parts.iter().cloned().chain([(SKY_PICTURE, sky.clone())]);
     let parts: Vec<_> = all.filter(|p| of_world.has(p.0)).collect();
     ground.bind(layout, parts)
+}
+/// Room for so many tiles of pictures.
+fn tiles_of(gpu: &Gpu, room: u32) -> Result<GpuTexture, String> {
+    let [plain, srgb] = tile_formats(gpu);
+    let size = Array::of3(&512.into(), &256.into(), &room.div_ceil(TILES_PER_LAYER).into());
+    let d = obj(&[
+        ("label", "tiles".into()),
+        ("size", size.into()),
+        ("format", plain.into()),
+        ("viewFormats", Array::of1(&srgb.into()).into()),
+        ("usage", (0x1 | 0x2 | 0x4).into()), // COPY_SRC | COPY_DST | TEXTURE_BINDING
+    ]);
+    gpu.device.create_texture(d.unchecked_ref()).map_err(|e| message(&e))
+}
+fn tile_formats(gpu: &Gpu) -> [&'static str; 2] {
+    match gpu.blocks {
+        Blocks::Astc => ["astc-4x4-unorm", "astc-4x4-unorm-srgb"],
+        Blocks::Bc7 => ["bc7-rgba-unorm", "bc7-rgba-unorm-srgb"],
+    }
+}
+/// How shaders see it: `TILES`.
+fn views_of(gpu: &Gpu, tiles: &GpuTexture) -> Result<[JsValue; 2], String> {
+    let [plain, srgb] = tile_formats(gpu).map(|format| {
+        let d = obj(&[("dimension", "2d-array".into()), ("format", format.into())]);
+        tiles.create_view_with_descriptor(d.unchecked_ref()).map(JsValue::from).map_err(|e| message(&e))
+    });
+    Ok([plain?, srgb?])
 }
 const NUMBERS_NAME: &str = "tiles of numbers";
 const WHOLE_NAME: &str = "a whole picture of numbers";
@@ -331,33 +367,12 @@ impl Pools {
             first_use(gpu, &[("more pages", b)]).await?;
         }
 
-        let layers = sizes.tiles.div_ceil(TILES_PER_LAYER);
-        let (plain, srgb) = match gpu.blocks {
-            Blocks::Astc => ("astc-4x4-unorm", "astc-4x4-unorm-srgb"),
-            Blocks::Bc7 => ("bc7-rgba-unorm", "bc7-rgba-unorm-srgb"),
-        };
-        let size = js_sys::Array::of3(&512.into(), &256.into(), &layers.into());
-        let d = obj(&[
-            ("label", "tiles".into()),
-            ("size", size.into()),
-            ("format", plain.into()),
-            ("viewFormats", Array::of1(&srgb.into()).into()),
-            ("usage", (0x2 | 0x4).into()), // COPY_DST | TEXTURE_BINDING
-        ]);
+        let tiles_room = sizes.tiles - sizes.late_tiles();
         gpu.watch_room();
-        let tiles = gpu
-            .device
-            .create_texture(d.unchecked_ref())
-            .map_err(|e| message(&e))?;
+        let tiles = tiles_of(gpu, tiles_room)?;
         gpu.had_room(sizes.bytes() as f64).await?;
         first_use_of_tiles(gpu, &tiles, TILE_BYTES * TILES_PER_LAYER).await?;
-        let view = |format: &str| {
-            let d = obj(&[("dimension", "2d-array".into()), ("format", format.into())]);
-            tiles
-                .create_view_with_descriptor(d.unchecked_ref())
-                .map_err(|e| message(&e))
-        };
-        let (tiles_plain, tiles_srgb) = (view(plain)?, view(srgb)?);
+        let [tiles_plain, tiles_srgb] = views_of(gpu, &tiles)?;
         let d = obj(&[
             ("magFilter", "linear".into()),
             ("minFilter", "linear".into()),
@@ -405,9 +420,9 @@ impl Pools {
                 (6, whole(&materials)),
                 (7, whole(&live)),
                 (8, whole(&tex_table)),
-                (9, tiles_plain.into()),
+                (TILES[0], tiles_plain),
                 (10, sampler.into()),
-                (11, tiles_srgb.into()),
+                (TILES[1], tiles_srgb),
                 (13, empty_picture.clone()),
                 (14, whole(&lamps)),
                 (16, nearer.into()),
@@ -493,6 +508,10 @@ impl Pools {
             indices,
             args,
             tiles,
+            tiles_room,
+            tiles_late: if tiles_room < sizes.tiles { Late::Waits } else { Late::Never },
+            tiles_come: None,
+            tiles_say: Rc::default(),
             tile_to: tile_to.unchecked_into(),
             tile_origin,
             tile_layout: tile_layout.unchecked_into(),
@@ -585,12 +604,19 @@ impl Pools {
     }
     /// Surfaces see another texture at this place from now on.
     fn rebind(&mut self, binding: u32, view: &JsValue) {
+        self.see_anew(binding, view);
+        self.bind_anew();
+        crate::js::step("memory", (self.bytes() as f64).into());
+    }
+    fn see_anew(&mut self, binding: u32, view: &JsValue) {
         for part in self.world_parts.iter_mut().filter(|p| p.0 == binding) {
             part.1 = view.clone();
         }
+    }
+    fn bind_anew(&mut self) {
         self.world_plain = with_pictures(&self.ground, &self.world_layout, &self.world_parts, &self.empty_views);
         self.world = with_pictures(&self.ground, &self.world_layout, &self.world_parts, &self.seen_now);
-        crate::js::step("memory", (self.bytes() as f64).into());
+        self.crowd_world = crowd_with(&self.ground, &self.crowd_layout, &self.world_parts, &self.seen_now[0]);
     }
 
     /// Room for a zone's picture that is always whole, `texture_form::WHOLE8`: so many tiles wide and high. Empty until
@@ -663,6 +689,7 @@ impl Pools {
         let floors = if self.floors.is_some() { Floors::bytes() } else { 0 };
         let whole = self.whole.as_ref().map_or(0, |(_, [w, h])| u64::from(w * h * 4));
         let late = if self.late.is_open() { 0 } else { u64::from(self.first_piece - 1) * u64::from(PAGE_BYTES) };
+        let late = late + u64::from(self.sizes.tiles - self.tiles_room) * u64::from(TILE_BYTES);
         self.sizes.bytes() - late + self.numbers_room as u64 * TILE_BYTES as u64 + floors + whole
     }
 
@@ -722,7 +749,7 @@ impl Pools {
 
     /// Copies one tile of 128 x 128 texels, in blocks as `Gpu::blocks` says, into a slot. Allowed during a frame.
     pub fn write_tile(&self, slot: u32, tile: &[u8]) {
-        assert!(slot < self.sizes.tiles && tile.len() == TILE_BYTES as usize);
+        assert!(slot < self.tiles_room && tile.len() == TILE_BYTES as usize);
         self.count(tile.len());
         self.aim_tile(slot, 0);
         let _ = self
@@ -737,7 +764,7 @@ impl Pools {
 
     /// The same, from byte `at` of what a loader has made.
     pub fn write_tile_from(&self, slot: u32, from: &crate::js::Made, at: u32) {
-        assert!(slot < self.sizes.tiles);
+        assert!(slot < self.tiles_room);
         self.count(TILE_BYTES as usize);
         self.aim_tile(slot, at);
         let queue = self.queue.unchecked_ref::<crate::js::FrameQueue>();
@@ -936,6 +963,90 @@ impl Pools {
             }
             Late::Never | Late::Waits | Late::There | Late::Refused => {}
         }
+    }
+
+    /// So many tiles have room now.
+    pub fn tiles_room(&self) -> u32 {
+        self.tiles_room
+    }
+
+    /// Somebody needs nearly all tiles that are there: the others are to come. As `grow`, it does something the first time only.
+    /// `tiles_room` says when they may be used.
+    pub fn grow_tiles(&mut self, gpu: &Gpu) {
+        if !self.tiles_late.ask() {
+            return;
+        }
+        gpu.watch_room();
+        self.tiles_come = tiles_of(gpu, self.sizes.tiles).and_then(|t| Ok((t, empty_tiles(gpu, LOT as u64)?))).ok();
+        let (made, answer, says) = (self.tiles_come.is_some() && !gpu.setup.refuses, gpu.room_said(), self.tiles_say.clone());
+        spawn_local(async move { says.set(Some(answer.await && made)) });
+    }
+
+    /// The next bit of that, before a picture. The new layers are emptied a lot at a time. Then the card copies the old ones into the
+    /// larger picture in one go, so nothing that is written before or after gets lost, and every group gets the larger one.
+    pub(crate) fn grow_tiles_on(&mut self, gpu: &Gpu) {
+        let layer = TILE_BYTES * TILES_PER_LAYER;
+        let [old, all] = [self.tiles_room, self.sizes.tiles].map(|n| n.div_ceil(TILES_PER_LAYER));
+        match self.tiles_late {
+            Late::Asked => {
+                let Some(room) = self.tiles_say.take() else { return };
+                self.tiles_late.answered(room);
+                if !room && let Some((t, b)) = self.tiles_come.take() {
+                    t.destroy();
+                    b.destroy();
+                }
+                self.tell_tiles(if room { "has room" } else { "has no room" });
+            }
+            Late::Clears(_) => {
+                let Some((tiles, nothing)) = &self.tiles_come else { return };
+                let at_once = LOT as u32 / layer;
+                let Some(lot) = self.tiles_late.next_lot((all - old).div_ceil(at_once)) else { return };
+                let first = old + lot * at_once;
+                let _ = empty_layers(gpu, tiles, nothing, layer, [first, at_once.min(all - first)]);
+                if self.tiles_late == Late::Settles {
+                    let (done, says) = (gpu.queue.on_submitted_work_done(), self.tiles_say.clone());
+                    spawn_local(async move { says.set(Some(JsFuture::from(done).await.is_ok())) });
+                }
+            }
+            Late::Settles => {
+                if self.tiles_say.take() != Some(true) {
+                    return;
+                }
+                let Some((tiles, nothing)) = self.tiles_come.take() else { return };
+                nothing.destroy();
+                let Ok(views) = views_of(gpu, &tiles) else { return };
+                let [from, to] = [&self.tiles, &tiles].map(|t| obj(&[("texture", t.into())]));
+                let size = Array::of3(&tiles.width().into(), &tiles.height().into(), &old.into());
+                let encoder = gpu.device.create_command_encoder();
+                let copied = encoder.copy_texture_to_texture_with_gpu_extent_3d_dict(from.unchecked_ref(), to.unchecked_ref(), size.unchecked_ref());
+                if copied.is_err() {
+                    return;
+                }
+                self.queue.submit(&[encoder.finish()]);
+                set(self.tile_to.unchecked_ref(), "texture", &(&tiles).into());
+                let was = std::mem::replace(&mut self.tiles, tiles);
+                self.tiles_room = self.sizes.tiles;
+                self.tiles_late.bound();
+                for (binding, view) in TILES.into_iter().zip(views) {
+                    self.see_anew(binding, &view);
+                }
+                self.bind_anew();
+                // Pictures on their way still read the old one.
+                let done = gpu.queue.on_submitted_work_done();
+                spawn_local(async move {
+                    let _ = JsFuture::from(done).await;
+                    was.destroy();
+                });
+                self.tell_tiles("copied the others, and all are there");
+            }
+            Late::Never | Late::Waits | Late::There | Late::Refused => {}
+        }
+    }
+
+    fn tell_tiles(&self, how: &str) {
+        let text = format!("room for {} more tiles: the card {how}", self.sizes.late_tiles());
+        crate::js::post(&obj(&[("helper", text.into())]));
+        crate::js::step("memory", (self.bytes() as f64).into());
     }
 
     fn tell_growth(&self, how: &str) {

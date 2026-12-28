@@ -89,6 +89,8 @@ pub struct Params {
     /// What a computer's pool has beyond its first pages (`gpu::late`) comes as soon as somebody near needs it (1), or in any case at
     /// the start (`LATE_AT_ONCE`). 0: all pages are there before anything else, in one buffer. 3: as 2, but the card says no.
     pub late: u32,
+    /// So many of the tiles at first, `PoolSizes::tiles_first`.
+    pub first_tiles: Option<u32>,
     /// So many tiles in place of what the pools' size has.
     pub tiles: Option<u32>,
     /// Workers that load, 1 to 4. Fewer only to measure what they are good for.
@@ -260,6 +262,7 @@ impl Default for Params {
             pools: None,
             pages: None,
             first: None,
+            first_tiles: None,
             tiles: None,
             late: 1,
             loaders: None,
@@ -366,7 +369,7 @@ impl Params {
             (true, _) => sizes.pages.min(LOW_PAGES),
             _ => sizes.pages,
         };
-        gpu::rows::PoolSizes { pages: self.pages.unwrap_or(pages), first: self.first.unwrap_or(sizes.first), tiles, ..sizes }
+        gpu::rows::PoolSizes { pages: self.pages.unwrap_or(pages), first: self.first.unwrap_or(sizes.first), tiles, tiles_first: self.first_tiles.map_or(sizes.tiles_first, |n| n.next_multiple_of(8)), ..sizes }
     }
 
     /// `swift` with these pools. In low graphics an iPhone's take half: hot and with `between=2`, one had 60 pictures a second in
@@ -528,6 +531,7 @@ impl Params {
             "pages" => self.pages = Some(between(value, 2_048, 65_536)?),
             "first" => self.first = Some(between(value, 2_048, 65_536)?),
             "late" => self.late = between(value, 0, 3)?,
+            "firsttiles" => self.first_tiles = Some(between(value, 512, 32_768)?),
             "tiles" => self.tiles = Some(between(value, 512, 32_768)?),
             "cap" => self.cap = between(value, 48, 192)?,
             "compiles" => self.compiles = between(value, 1, 48)?,

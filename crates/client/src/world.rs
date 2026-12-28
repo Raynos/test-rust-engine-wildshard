@@ -867,6 +867,13 @@ impl World {
             let shapes = shape_slots(&self.layout, self.kinds.len());
             self.brain.open_pages(steering::page_limit(&r.pools.sizes, shapes, 0));
         }
+        if self.brain.cfg.tiles_closed > 0 {
+            if r.pools.tiles_room() == r.pools.sizes.tiles {
+                self.brain.open_tiles(steering::tile_limit(&r.pools.sizes, 0));
+            } else if steering::wants_all_tiles(self.brain.stats.full[1]) {
+                r.pools.grow_tiles(&r.gpu);
+            }
+        }
     }
 
     /// A kind that comes into the 5 x 5 for the first time may bring its detail from now on.
@@ -2734,6 +2741,8 @@ fn new_brain(
     let mut config = steering::config(&sizes, shapes, detail, (back, view));
     let closed = r.pools.first_page();
     (config.pages_closed, config.page_limit) = (closed, steering::page_limit(&sizes, shapes, closed));
+    config.tiles_closed = sizes.tiles - r.pools.tiles_room();
+    config.tile_limit = steering::tile_limit(&sizes, config.tiles_closed);
     (config.lead_s, config.tile_lead_s) = (config.lead_s * lead, config.tile_lead_s * lead);
     config.behind_in_flight = behind;
     config.budgets = needs::budgets(own, &sizes);
