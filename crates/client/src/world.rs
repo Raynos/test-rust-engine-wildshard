@@ -2744,6 +2744,7 @@ impl Kind {
     fn open(&mut self, o: Opened) {
         let mut facts = o.facts;
         facts.stand_on(&self.traits.underfoot);
+        facts.afar_in_low = self.traits.afar_in_low;
         let bare = |n| facts.field_blocks.iter().all(|b| b[0] != n) as u32 as f32;
         self.spread = (0..facts.fields.len() as u32).map(bare).collect();
         self.clouds = facts.clouds();

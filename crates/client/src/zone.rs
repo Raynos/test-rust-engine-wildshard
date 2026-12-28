@@ -191,6 +191,9 @@ pub struct Facts {
     pub shaders: Vec<u32>,
     /// The materials that its ground wears: `stand_on`. The file doesn't say it, the zone's `.traits` do.
     pub grounds: Vec<u32>,
+    /// Its zone asks low graphics for the looks that keep their picture far away. They are the windows of a town's houses: painted,
+    /// a house is a plain box.
+    pub afar_in_low: bool,
     /// The materials that wear their own shader in Low graphics too: `material_flags::NEVER_PAINTED`.
     pub never_painted: Vec<u32>,
     pub materials: Vec<MaterialRow>,
@@ -342,6 +345,7 @@ impl Facts {
             shaders: take(b)?,
             never_painted: take(b)?,
             grounds: Vec::new(),
+            afar_in_low: false,
             materials: take(b)?,
             looks: take(b)?,
             jobs: take(b)?,
