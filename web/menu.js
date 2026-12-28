@@ -28,7 +28,7 @@
   // There is one world. An old link may name another one, which this page hasn't got: the address is put right without a load,
   // before the engine and the loading screen read it. Only taking away, so nobody can undo it for ever.
   const link = new URL(location.href), asked = link.searchParams.get("world");
-  if (!navigator.webdriver && asked && (asked === WORLD || (document.querySelector("meta[name=made]") && fileOf(asked, "wsworld") === `${asked}.wsworld`))) {
+  if (!navigator.webdriver && asked && (asked === WORLD || (document.querySelector("meta[name=made]") && fileOf(asked, "wsworld") === asked + ".wsworld"))) {
     link.searchParams.delete("world");
     history.replaceState(history.state, "", link);
   }
