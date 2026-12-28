@@ -15,6 +15,9 @@
 //! `--rests [--card PART] [--zones A,B]` does something else: at each kind's start it comes to rest in seven ways, and prints the
 //! detail and what is missing 10 s later. The card's count is then PART of what the streamer reckons with, 0.25 if not said.
 //!
+//! `--arrives [--zones A,B] [--more ...]`: jumps from far off to each kind's start and to the places of `--more`, as in `--rests`, and prints the detail
+//! 1 to 30 s after that, and how full the page store is. Then it jumps along the places of `--more`, 3 s at each.
+//!
 //! `--pace [--fps N] [--slice US] [--slow TIMES] [--rows R] [--zones A,B] [--trace]` flies: at each kind's start it settles, flies
 //! 20 s at 40 m/s and 60 m up, and then jumps to the next kind. It prints how long the choice of pages took for each picture, what
 //! part of the picture wasn't as fine as it should be, and how long after the jump that lasts. With `--slow` a picture takes as
@@ -1232,7 +1235,7 @@ mod native {
         println!(
             "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|"
         );
-        if args.iter().any(|a| a == "--rests") {
+        if args.iter().any(|a| a == "--rests" || a == "--arrives") {
             let (card, only) = (num("--card", 0.25)? as f32, text("--zones"));
             for kind in 0..world.names.len() {
                 let name = &world.names[kind];
@@ -1250,6 +1253,31 @@ mod native {
                     if zone == name {
                         places.push(("more".into(), WorldPos { cell: [cx as i32, cz as i32], m: [x as f32, y as f32, z as f32] }, yaw as f32));
                     }
+                }
+                if args.iter().any(|a| a == "--arrives") {
+                    let mut t = Try::new(&world, &sizes, [rows, aspect], mb_s, tries)?;
+                    let away = WorldPos { cell: [1, 1], m: [-62.0, 4.5, 122.0] };
+                    // Each place from far off, and then one after the other.
+                    for (along, stays) in [(false, vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 15.0, 20.0, 30.0]), (true, vec![1.0, 2.0, 3.0])] {
+                        for (place, at, yaw) in &places {
+                            if !along {
+                                t = Try::new(&world, &sizes, [rows, aspect], mb_s, tries)?;
+                                t.settle(away, dir(0.49, -0.015), 30.0, true);
+                            }
+                            t.frame(*at, dir(*yaw, 0.0), true);
+                            let from = t.now;
+                            let told = stays.iter().map(|&s| {
+                                while t.now - from < s {
+                                    t.frame(*at, dir(*yaw, 0.0), false);
+                                }
+                                let (off, px) = check::off(&t.brain, WRONG_PX);
+                                format!("{s} s {:.3} ({:.2}; {off} off, {px:.0} px)", t.brain.stats.quality, t.brain.stats.full[0])
+                            });
+                            let told = told.collect::<Vec<_>>().join(", ");
+                            println!("{} {name} {place} {:?} {:.0?}: {told}", if along { "ALONG" } else { "ARRIVES" }, at.cell, at.m);
+                        }
+                    }
+                    continue;
                 }
                 for (place, at, yaw) in places {
                     println!("PLACE {name} {place} {:?} {:?} {yaw}", at.cell, at.m);

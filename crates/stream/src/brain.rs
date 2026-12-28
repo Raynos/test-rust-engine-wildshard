@@ -1155,7 +1155,7 @@ impl Brain {
             whole_to: 0.0,
             places,
             closed: vec![0; zones.len()],
-            arrive: crate::arrive::Arrive::new(zones.len()),
+            arrive: crate::arrive::Arrive::new(zones.len(), cfg.page_slots),
             zones,
             warnings,
             cam: WorldPos::default(),
