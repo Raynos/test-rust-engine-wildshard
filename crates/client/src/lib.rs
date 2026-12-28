@@ -48,6 +48,7 @@ pub mod hiding;
 pub mod thin;
 pub mod layout;
 pub mod links;
+pub mod lifts;
 pub mod lists;
 pub mod lives;
 pub mod looks;

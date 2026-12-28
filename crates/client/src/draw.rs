@@ -1541,7 +1541,11 @@ impl App {
             metre: high * 0.5 / (fov_y * 0.5).tan(),
             point: self.shared.load(In::Ratio).max(100) as f32 / 100.0 * less,
         };
-        if let Some(why) = self.over_heads.go(r, others, self.reach.hint(), here, scale) {
+        // What E does goes first: there is room for one.
+        let on_foot = self.walking && self.feet.mounted().is_none() && !self.doors.is_dark();
+        let lift = || self.feet.lift().filter(|_| on_foot);
+        let hint = (self.reach.hint()).or_else(|| lift().and_then(|(at, s)| crate::lifts::sign(at, &s)));
+        if let Some(why) = self.over_heads.go(r, others, hint, here, scale) {
             tell(&self.scope, "warning", &why);
         }
         // The last picture once more, from here? Then the world stands still for it, and nothing is chosen or copied.

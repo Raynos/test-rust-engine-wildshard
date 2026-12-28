@@ -9,7 +9,7 @@ use glam::{Quat, Vec3};
 use touch::mover::Pose;
 use touch::{
     ADRIFT, Ask, AtHome, Body, Carries, Climbing, Door, EYES, GetsOff, Hit, Lie, Loose, Mount, Near, On,
-    OnWater, Pusher, Rider, Riding, Stats, TALL, Told, Touch, Tumble, Walker, Water, Winds, Wish,
+    OnWater, Pusher, Rider, Riding, Stats, Stop, TALL, Told, Touch, Tumble, Walker, Water, Winds, Wish,
 };
 
 use crate::camera::WorldPos;
@@ -341,6 +341,12 @@ impl Feet {
         let near = &self.near[..self.count];
         let (doors, middle) = self.touch.as_ref()?.doors(near, w.feet())?;
         Some((doors, WorldPos::new(cell, middle)))
+    }
+    /// The stop of a lift that they wait at, or on whose deck they stand while it rests.
+    pub fn lift(&self) -> Option<(WorldPos, Stop)> {
+        let (w, cell) = (self.walker.as_ref()?, self.cell?);
+        let stop = (self.touch.as_ref()?).stop_at(&self.near[..self.count], w.feet())?;
+        Some((WorldPos::new(cell, stop.at), stop))
     }
     /// Whoever walks stands with their eyes there from now on, and falls back to nowhere they were before. Not for
     /// somebody on a ride. False: nobody walks.
