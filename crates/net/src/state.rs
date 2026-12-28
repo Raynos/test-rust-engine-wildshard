@@ -6,7 +6,7 @@
 //! | ---: | --- |
 //! | 10 + 3 | number, and how often it was given out before |
 //! | 3 + 3 | cell, modulo 8 |
-//! | 3 x 16 | the soles of the feet in the cell: 9 mm level, 1 cm up |
+//! | 48 | the soles of the feet in the cell, to 1 cm, and from [`LOWEST`] to [`HIGHEST`] |
 //! | 3 x 11 | speed, in sixteenths of a metre a second |
 //! | 9 | where the body looks |
 //! | 1 | on the ground |
@@ -20,15 +20,20 @@
 //! | 3 x 13 | the feet from its middle, by its own axes: 2.5 cm |
 //! | 9 | how it is turned |
 //! | 1 of 8 | has a ship that waits, and then also: |
-//! | 3 + 3, 3 x 16 | where, like themselves |
+//! | 3 + 3, 48 | where, like themselves |
 //! | 12 | how it is turned |
 
 use crate::PITCH;
 use crate::fleet::Left;
 use std::f32::consts::TAU;
 
-/// Metres of the lowest place that can be told. The highest is 655 m above it.
-const LOW: f32 = -300.0;
+/// Metres of the lowest place that can be told, and of the highest.
+pub const LOWEST: f32 = -300.0;
+pub const HIGHEST: f32 = LOWEST + (UPS - 1) as f32 * 0.01;
+/// Steps of 1 cm across a cell, and as many upwards as 48 bits have room for beside two of those.
+const LEVELS: u64 = 56_250;
+const UPS: u64 = (1 << 48) / (LEVELS * LEVELS);
+const _: () = assert!(LEVELS as f32 * 0.01 == PITCH);
 const SPEEDS: f32 = 16.0;
 /// Steps in a metre on a deck, and the most of them to each side: 102 m. the longest, a whale, is 94 m to its tail.
 const ON_DECK: f32 = 40.0;
@@ -183,21 +188,27 @@ impl Bits {
     fn place(&mut self, cell: [i32; 2], feet: [f32; 3]) {
         self.put(cell[0] as u32, 3);
         self.put(cell[1] as u32, 3);
-        let level = |v: f32| whole((v / PITCH + 0.5) * 65536.0, 0.0, 65535.0) as u32;
-        self.put(level(feet[0]), 16);
-        self.put(whole((feet[1] - LOW) * 100.0, 0.0, 65535.0) as u32, 16);
-        self.put(level(feet[2]), 16);
+        let level = |v: f32| step((v / PITCH + 0.5) * LEVELS as f32, LEVELS);
+        let up = step((feet[1] - LOWEST) * 100.0, UPS);
+        let all = (up * LEVELS + level(feet[0])) * LEVELS + level(feet[2]);
+        self.put(all as u32 & 0xff_ffff, 24);
+        self.put((all >> 24) as u32, 24);
     }
     fn placed(&mut self, near: [i32; 2]) -> ([i32; 2], [f32; 3]) {
         let cell = near.map(|n| {
             let by = (self.take(3) as i32).wrapping_sub(n).wrapping_add(4);
             n.wrapping_add(by.rem_euclid(8) - 4)
         });
-        let level = |v: u32| (v as f32 / 65536.0 - 0.5) * PITCH;
-        let x = level(self.take(16));
-        let y = self.take(16) as f32 / 100.0 + LOW;
-        (cell, [x, y, level(self.take(16))])
+        let all = u64::from(self.take(24)) | u64::from(self.take(24)) << 24;
+        let level = |v: u64| ((v % LEVELS) as f32 / LEVELS as f32 - 0.5) * PITCH;
+        let up = all / (LEVELS * LEVELS);
+        (cell, [level(all / LEVELS), up as f32 / 100.0 + LOWEST, level(all)])
     }
+}
+
+/// The nearest of so many steps, and the first for what is no number.
+fn step(v: f32, steps: u64) -> u64 {
+    whole(v, 0.0, (steps - 1) as f32) as u64
 }
 
 /// Zero for what is no number.
@@ -419,7 +430,7 @@ mod tests {
             );
             let off = t.from(&s).map(f32::abs);
             assert!(
-                off[0] < 0.0045 && off[1] < 0.0051 && off[2] < 0.0045,
+                off.iter().all(|o| *o < 0.0051),
                 "{off:?}"
             );
             for k in 0..3 {
@@ -444,6 +455,23 @@ mod tests {
             let real = (i % 300).min(OLDEST);
             assert!(age.abs_diff(real) <= COARSE / 2 && (real > FINE || age == real));
         }
+    }
+
+    #[test]
+    fn every_height_that_a_zone_may_have_is_told_wherever_somebody_stands() {
+        assert!((589.0..590.0).contains(&HIGHEST), "{HIGHEST}");
+        let told = |feet: [f32; 3]| {
+            let s = State { feet, ..State::default() };
+            State::unpack(&s.pack(Id::new(1, 0), 0), [0, 0]).2.feet
+        };
+        for y in [LOWEST, -299.0, 0.0, 320.0, 355.4, 400.0, HIGHEST] {
+            for (x, z) in [(-281.25, 281.24), (281.24, -281.25), (0.0, 0.0), (17.123, -200.777)] {
+                let is = told([x, y, z]);
+                assert!((0..3).all(|k| (is[k] - [x, y, z][k]).abs() < 0.0051), "{x} {y} {z}: {is:?}");
+            }
+        }
+        // Past the ends one stands at the end.
+        assert_eq!([told([0.0, 900.0, 0.0])[1], told([0.0, -900.0, 0.0])[1]], [HIGHEST, LOWEST]);
     }
 
     #[test]

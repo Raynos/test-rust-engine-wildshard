@@ -1,5 +1,6 @@
 // What a world needs of a zone, whatever the zone is like: that it stays in its own cell, and that whoever arrives stands on something.
 // How a zone is made is its author's affair: nothing here asks for roads, gates or slopes.
+import type { Instances } from './pack.ts';
 import type { OpenPack } from './read.ts';
 
 /** Half of a zone's own square, and half of its cell, which no zone may leave. Between the two lie the roads of the world. */
@@ -7,6 +8,11 @@ export const SQUARE = 250, CELL = 281.25;
 /** Chosen, not given by the engine: how tall somebody is who arrives, how far a spawn may lie over the ground and how far in it, and from which height on something is a step
  *  and no longer part of the ground. Tried on nine real zones. */
 const TALL = 1.8, OVER = 1.5, UNDER = .5, STEP = .3;
+/** The lowest and the highest that anybody can be: what the players tell each other knows no place beyond. `SKY` in crates/physics/src/wind.rs. */
+export const HEIGHTS: readonly [number, number] = [-295, 580];
+
+/** Drawn whole, and nobody goes through it. */
+const isWhole = ({ pack: p }: OpenPack, g: Instances): boolean => { const m = p.materials[g.material]!; return g.kind !== 'plant' && g.solid !== false && m.alpha === 'opaque' && !m.screen; };
 
 /** Heights of all that is drawn whole or marked solid, on the vertical line through a place. Not of what moves, plants, nor what one goes or sees through. */
 function heightsAt(open: OpenPack, x: number, z: number): number[] {
@@ -22,23 +28,22 @@ function heightsAt(open: OpenPack, x: number, z: number): number[] {
     }
   };
   p.instances.forEach((g, i) => {
-    const m = p.materials[g.material]!;
-    if (g.mover === undefined && (solid.has(i) || (g.kind !== 'plant' && g.solid !== false && m.alpha === 'opaque' && !m.screen))) look(g.mesh, open.f32(g.xf, 12));
+    if (g.mover === undefined && (solid.has(i) || isWhole(open, g))) look(g.mesh, open.f32(g.xf, 12));
   });
   for (const c of p.colliders) if (c.mover === undefined && c.instances === undefined) look(c.mesh, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]);
   return out;
 }
 
 const SIDES = [['west', 0, -1], ['north', 2, -1], ['east', 0, 1], ['south', 2, 1]] as const;
-/** What reaches out farthest on one side, by name, the farthest first. */
-function reaching(open: OpenPack, axis: 0 | 2, sign: 1 | -1, past: number): string[] {
+/** What reaches out farthest on one side, by name, the farthest first. `holds`: only of what people can stand on. */
+function reaching(open: OpenPack, axis: 0 | 1 | 2, sign: 1 | -1, past: number, holds = false): string[] {
   const { pack: p } = open, far = new Map<string, number>(), boxes = p.meshes.map((m) => {
     const pos = open.f32(m.pos, 3), lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
     for (let i = 0; i < pos.length; i++) { lo[i % 3] = Math.min(lo[i % 3]!, pos[i]!); hi[i % 3] = Math.max(hi[i % 3]!, pos[i]!); }
     return [lo, hi] as const;
   });
   for (const g of p.instances) {
-    if (g.mover !== undefined) continue;
+    if (g.mover !== undefined || (holds && !isWhole(open, g))) continue;
     const xf = open.f32(g.xf, 12), [lo, hi] = boxes[g.mesh]!;
     for (let k = 0; k < xf.length; k += 12) {
       let at = sign * xf[k + axis * 4 + 3]!;
@@ -58,6 +63,10 @@ export function fitsWorld(open: OpenPack): { faults: string[]; notes: string[] }
     const isOver = at > CELL, all = reaching(open, axis, sign, isOver ? CELL : SQUARE + 1), who = all.length ? `${all.slice(0, 5).join(', ')}${all.length > 5 ? ` and ${all.length - 5} more` : ''}` : 'something that moves';
     if (isOver) faults.push(`in the ${side} it reaches ${at.toFixed(1)} m from its middle, ${(at - CELL).toFixed(1)} m too far: past ${CELL} m its neighbour begins. What reaches out there: ${who}. Keep it within ${CELL} m`);
     else notes.push(`in the ${side} it reaches ${at.toFixed(1)} m from its middle. Up to ${CELL} m that may be, but past its own ${SQUARE} m the world's roads run. What reaches out there: ${who}`);
+  }
+  for (const [way, sign, end] of [['up', 1, HEIGHTS[1]], ['down', -1, HEIGHTS[0]]] as const) {
+    const all = sign * b[sign > 0 ? 4 : 1]! > sign * end ? reaching(open, 1, sign, sign * end, true) : [];
+    if (all.length) faults.push(`people can stand on what reaches further ${way} than ${end} m: ${all.slice(0, 5).join(', ')}. Players hear of no place beyond that, so whoever is there would stand still for all others. Keep it within, or say solid(object, false) if nobody gets there`);
   }
   if (!p.spawns.length) faults.push("nobody can arrive: say zone.spawn([x, y, z]) where one begins");
   // The engine puts people at the first one. The others are there for somebody to use later, so they stop nobody.

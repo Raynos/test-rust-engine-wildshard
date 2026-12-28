@@ -13,7 +13,9 @@ use format::{
 use net::{Lies, MOST_THINGS, PITCH, Thing, Things};
 use std::collections::HashMap;
 use std::path::Path;
-use touch::{Ask, Carries, Lie, Loose, Near, Pages, Pusher, Strewn, Touch, Tumble, Water};
+use touch::{Ask, Carries, Lie, Loose, Near, Pages, Pusher, Strewn, Touch, Tumble, Water, Winds};
+
+use crate::check::Reach;
 
 /// Metres from a thing within which somebody may push it.
 const REACH: f32 = 2.5;
@@ -67,6 +69,8 @@ pub struct Yards {
     pub wants: Vec<Ask>,
     /// The zones whose things nobody can push, and why, in words.
     pub left_out: Vec<String>,
+    /// Where somebody can be in this world.
+    pub reach: Reach,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -147,8 +151,14 @@ impl Yards {
         let text = |ending: &str| {
             read(format!("{world}.{ending}")).map(|b| String::from_utf8_lossy(&b).into_owned())
         };
-        let (names, cells) = plan(&read(format!("{world}.wsworld"))?)
-            .map_err(|e| format!("{world}.wsworld: {e}"))?;
+        let file = read(format!("{world}.wsworld"))?;
+        let (names, cells) = plan(&file).map_err(|e| format!("{world}.wsworld: {e}"))?;
+        let winds = text("winds")?;
+        // An old world file doesn't say how high its zones are. In such a world the usual heights hold.
+        let reach = match front(&file) {
+            Ok(front) => reach(&front, &Winds::read_all(&winds)?),
+            Err(_) => Reach::default(),
+        };
         let named = |name: &str| {
             names
                 .iter()
@@ -165,7 +175,7 @@ impl Yards {
             Ok(t) => Carries::read_all(&t).map_err(|e| format!("{world}.carries: {e}"))?,
             Err(_) => Vec::new(),
         };
-        for (name, loose) in Loose::read_all(&text("winds")?)?
+        for (name, loose) in Loose::read_all(&winds)?
             .into_iter()
             .filter(|l| !l.1.is_empty())
         {
@@ -205,6 +215,7 @@ impl Yards {
         let mut all = Self::of(pages, kinds, cells);
         all.watch = seconds_here;
         all.left_out = left_out;
+        all.reach = reach;
         Ok(all)
     }
 
@@ -271,6 +282,7 @@ impl Yards {
             watch: || 0.0,
             wants: Vec::new(),
             left_out: Vec::new(),
+            reach: Reach::default(),
         }
     }
 
@@ -672,15 +684,27 @@ pub fn plan(file: &[u8]) -> Result<(Vec<String>, Vec<u32>), format::Error> {
     use format::world::{opened, plan_of};
     match plan_of(opened(file)?) {
         Err(format::Error::Version { major, .. }) if major == WORLD_MAJOR => {
-            let mut bytes = Vec::new();
-            let all = std::io::Read::read_to_end(&mut opened(file)?, &mut bytes);
-            all.map_err(|_| format::Error::Bad("packing"))?;
-            let words = aligned(&bytes);
-            let front = WorldFront::read(&bytemuck::cast_slice::<_, u8>(&words)[..bytes.len()])?;
+            let front = front(file)?;
             Ok((front.names, front.cells.iter().map(|c| c.shard).collect()))
         }
         plan => plan,
     }
+}
+
+/// A new world file without its pieces.
+fn front(file: &[u8]) -> Result<WorldFront, format::Error> {
+    let mut bytes = Vec::new();
+    let all = std::io::Read::read_to_end(&mut format::world::opened(file)?, &mut bytes);
+    all.map_err(|_| format::Error::Bad("packing"))?;
+    let words = aligned(&bytes);
+    WorldFront::read(&bytemuck::cast_slice::<_, u8>(&words)[..bytes.len()])
+}
+
+/// Where somebody can be: as wide as the world is, and as high as the highest of its zones is or lets ships fly.
+fn reach(world: &WorldFront, winds: &[(String, Winds)]) -> Reach {
+    let zones = world.kinds.iter().map(|k| k.bounds_max[1]);
+    let air = winds.iter().filter_map(|w| Some(w.1.air()?[1]));
+    Reach::of(world.head.side as i32 / 2, zones.chain(air).fold(0.0, f32::max))
 }
 
 fn aligned(bytes: &[u8]) -> Vec<u128> {
@@ -765,6 +789,21 @@ mod tests {
         let mut wants = Vec::new();
         kind.fetch(&mut pages, &near, [0.0; 3], &mut wants);
         assert!(pages.has_shapes(3).is_some() && wants.is_empty());
+    }
+
+    #[test]
+    fn a_world_is_as_high_as_its_highest_zone_or_its_highest_ship() {
+        let of = |top: f32, winds: &str| {
+            let kind = format::worldfile::Kind { bounds_max: [281.0, top, 281.0], ..bytemuck::Zeroable::zeroed() };
+            let mut world = WorldFront::default();
+            world.kinds = vec![bytemuck::Zeroable::zeroed(), kind];
+            world.head.side = 19;
+            reach(&world, &[(String::new(), Winds::read(winds).expect("winds"))])
+        };
+        let none = "winds 1\n";
+        assert_eq!(of(252.0, none), Reach::default());
+        assert_eq!(of(420.0, none), Reach::of(9, 420.0));
+        assert_eq!(of(252.0, "winds 1\nair here -224 500\n"), Reach::of(9, 500.0));
     }
 
     /// Six kinds in 3 x 3 cells, the same in two that lie side by side.

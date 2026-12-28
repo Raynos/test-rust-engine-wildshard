@@ -1,8 +1,9 @@
 // What a world needs of a zone: each fault by a small zone that has it, beside one that hasn't.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import * as THREE from 'three';
-import { CELL, fitsWorld } from '../src/fits-world.ts';
+import { CELL, fitsWorld, HEIGHTS } from '../src/fits-world.ts';
 import { solid, type Zone } from '../src/index.ts';
 import { build } from './helpers.ts';
 
@@ -24,6 +25,19 @@ test('a zone ends at its cell', async () => {
   assert.match(over!, /in the east it reaches 281\.8 m.* 0\.5 m too far.*long pier \(281\.8 m\)\. Keep it within 281\.25 m$/);
   // Between its square and the end of its cell the roads run: it is told, and no more.
   const near = fitsWorld(await zone(to(260))); assert.deepEqual(near.faults, []); assert.match(near.notes[0]!, /east.*long pier/);
+});
+
+test('nobody can stand higher or lower than the players can tell each other', async () => {
+  const at = (y: number, name: string, soft = false) => (z: Zone): void => { spawn(z); const m = box(4, 4, 4, 0, y, 60, name); z.scene.add(soft ? solid(m, false) : m); };
+  assert.deepEqual(await faults(at(570, 'tower')), []);
+  assert.match((await faults(at(600, 'tower')))[0]!, /further up than 580 m: tower \(602\.0 m\).*stand still for all others/);
+  assert.match((await faults(at(-310, 'pit')))[0]!, /further down than -295 m: pit/);
+  assert.deepEqual(await faults(at(900, 'moon', true)), []);
+  // The same numbers as in the engine, and a little within what a message holds.
+  const rust = (file: string): string => readFileSync(new URL(`../../../crates/${file}`, import.meta.url), 'utf8');
+  assert.deepEqual(/pub const SKY: \[f32; 2\] = \[([-\d.]+), ([-\d.]+)\]/.exec(rust('physics/src/wind.rs'))!.slice(1).map(Number), [...HEIGHTS]);
+  const low = Number(/pub const LOWEST: f32 = ([-\d.]+)/.exec(rust('net/src/state.rs'))![1]), most = Math.floor(2 ** 48 / 56250 ** 2);
+  assert.ok(HEIGHTS[0] > low && HEIGHTS[1] < low + most / 100);
 });
 
 test('each side is looked at by itself, turned things too', async () => {

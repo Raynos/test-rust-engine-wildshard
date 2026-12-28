@@ -24,6 +24,13 @@ const WALL: u32 = 2;
 
 type Tri = [Vec3; 3];
 
+/// `Winds::read` refuses a zone whose ships fly to where the others don't hear of them.
+#[test]
+fn wherever_somebody_can_be_the_others_hear_of() {
+    let [low, high] = touch::SKY;
+    assert!(net::state::LOWEST < low && high < net::state::HIGHEST);
+}
+
 fn ground(from: f32, to: f32) -> Vec<Tri> {
     let p = |x, z| Vec3::new(x, 0.0, z);
     let [a, b, c, d] = [p(from, -99.0), p(from, 99.0), p(to, 99.0), p(to, -99.0)];

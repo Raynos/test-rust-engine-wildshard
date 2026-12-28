@@ -4,7 +4,7 @@
 //! All its memory is taken at the start and is the same for one person and for 1,024. Whoever reads too
 //! slowly misses what was old by then, and nobody waits for them.
 
-use crate::check::{Check, Verdict};
+use crate::check::{Check, Reach, Verdict};
 use crate::live::RESTARTS;
 use crate::wire::{Gone, Wire};
 use crate::yards::{self, CELLS, Knows, Walks, Yards};
@@ -226,6 +226,7 @@ impl Slot {
         now: u32,
         bot_key: Option<[u8; 16]>,
         heroes: u32,
+        reach: Reach,
         stats: &mut Stats,
     ) -> bool {
         let quiet = now.wrapping_sub(self.spoke);
@@ -302,7 +303,7 @@ impl Slot {
             self.checked = now;
             let verdict = self
                 .check
-                .go(was.as_ref().map(|k| &k.state), &mine.state, dt);
+                .go(reach, was.as_ref().map(|k| &k.state), &mine.state, dt);
             match verdict {
                 Verdict::Right => {}
                 Verdict::Leap => stats.leaps += u64::from(was.is_some()),
@@ -446,6 +447,7 @@ impl Room {
 
     fn hear(&mut self, now: u32) {
         let mut said = [0; 128];
+        let reach = self.yards.as_ref().map(|y| y.reach).unwrap_or_default();
         self.going.retain_mut(|(wire, since)| {
             let more = (0..HEARS).try_for_each(|_| wire.hear(&mut said).map(drop));
             more.is_ok() && now.wrapping_sub(*since) < GOES_MS
@@ -466,6 +468,7 @@ impl Room {
                             now,
                             self.bot_key,
                             self.heroes,
+                            reach,
                             &mut self.stats,
                         )
                     }
