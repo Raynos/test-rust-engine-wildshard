@@ -233,6 +233,8 @@ pub struct Fetcher {
     view_until: Cell<Option<f64>>,
     /// Until when somebody waits for the first picture to get sharp.
     sharp_until: Cell<Option<f64>>,
+    /// So many zones were open in the last picture that stood still, see `look_from`.
+    still: Cell<u32>,
     /// Since when the first zone is open, while the other zones wait for the one at the start.
     alone_from: Cell<Option<f64>>,
     /// When it was last said, in seconds.
@@ -319,6 +321,7 @@ impl Fetcher {
             eye: Cell::new(([0.0; 3], 0.0)),
             view_until: Cell::new(None),
             sharp_until: Cell::new(None),
+            still: Cell::new(0),
             alone_from: Cell::new(None),
             looked: Cell::new(None),
             way: Cell::default(),
@@ -988,8 +991,9 @@ impl Fetcher {
     }
 
     /// The camera: metres from the middle of the world, and metres a second. `stage`: what has been reached there.
-    /// `shown`: see `Openings::begins`.
-    pub fn look_from(self: &Rc<Self>, eye: [f32; 3], speed: f32, stage: Stage, shown: &[u32]) {
+    /// `still`: with so many zones open nothing is on its way to the picture any more, or 0. `shown`: see `Openings::begins`.
+    pub fn look_from(self: &Rc<Self>, eye: [f32; 3], speed: f32, stage: Stage, still: u32, shown: &[u32]) {
+        let is_news = self.still.replace(still) != still;
         let flies = stage >= Stage::Flies;
         let (old, _) = self.eye.replace((eye, speed));
         let now = now_ms() / 1000.0;
@@ -1031,7 +1035,7 @@ impl Fetcher {
         self.line.borrow_mut().sharpens(now < until);
         self.pump();
         let beside = self.openings.borrow().coming_beside(eye);
-        if !self.heard.replace(true) || self.beside.get() != beside {
+        if !self.heard.replace(true) || self.beside.get() != beside || is_news {
             self.tell_rest(0.0);
         }
     }
@@ -1412,6 +1416,16 @@ impl Fetcher {
         self.line.borrow().rest().map(|z| z[1]).sum()
     }
 
+    /// Zones further out open once nothing is missing around, and only then the picture can ask for more of them. So whoever
+    /// lets somebody in when all around is here, lets them in before the first view is finished: 11 MB of a city came after that.
+    /// Whether no such zone is still to open, the picture knows all that are, and it stands still.
+    fn stands(&self) -> bool {
+        let most = FAR_MOST[!self.keeper.borrow().is_on_disk() as usize];
+        let (line, openings) = (self.line.borrow(), self.openings.borrow());
+        let far = openings.coming_far(self.eye.get().0, now_ms() / 1000.0, most, |k| line.opening(k));
+        far == 0 && self.still.get() as usize == openings.open()
+    }
+
     /// Tells the loading screen and `World` how much is still to come, and that the line lives.
     fn tell_rest(&self, rate: f64) {
         self.told.set(self.missing());
@@ -1428,6 +1442,8 @@ impl Fetcher {
             ("total", total.into()),
             ("rate", rate.into()),
             ("zones", Float64Array::from(&zones[..]).into()),
+            ("further", (self.line.borrow().wanted_far() as f64).into()),
+            ("stands", self.stands().into()),
         ];
         // Before all of the 5 x 5 are open nobody knows how much it is.
         if self.begun.get() {
@@ -1475,16 +1491,16 @@ pub enum Stage {
 
 /// The message that tells the first loading worker where the camera is, how far the picture has come there, and which
 /// kinds the first picture needs.
-pub fn eye_out(eye: [f32; 3], speed: f32, stage: Stage, shown: &[u32]) -> JsValue {
-    let mut numbers = vec![eye[0], eye[1], eye[2], speed, stage as u8 as f32];
+pub fn eye_out(eye: [f32; 3], speed: f32, stage: Stage, still: u32, shown: &[u32]) -> JsValue {
+    let mut numbers = vec![eye[0], eye[1], eye[2], speed, stage as u8 as f32, still as f32];
     numbers.extend(shown.iter().map(|&k| k as f32));
     Float32Array::from(&numbers[..]).into()
 }
 
 /// None if the message is something else.
-pub fn eye_in(data: &JsValue) -> Option<([f32; 3], f32, Stage, Vec<u32>)> {
+pub fn eye_in(data: &JsValue) -> Option<([f32; 3], f32, Stage, u32, Vec<u32>)> {
     let numbers = data.dyn_ref::<Float32Array>()?.to_vec();
-    let &[x, y, z, speed, stage, ref shown @ ..] = &numbers[..] else {
+    let &[x, y, z, speed, stage, still, ref shown @ ..] = &numbers[..] else {
         return None;
     };
     let shown = shown.iter().map(|&k| k as u32).collect();
@@ -1493,5 +1509,5 @@ pub fn eye_in(data: &JsValue) -> Option<([f32; 3], f32, Stage, Vec<u32>)> {
         1 => Stage::Flies,
         _ => Stage::Sharp,
     };
-    Some(([x, y, z], speed, stage, shown))
+    Some(([x, y, z], speed, stage, still as u32, shown))
 }

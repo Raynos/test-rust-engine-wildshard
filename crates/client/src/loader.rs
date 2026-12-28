@@ -2439,9 +2439,9 @@ pub async fn start(data: &JsValue) {
         }
         // Each message is known by its own form. Zones that are opened without a world have no fetcher, and
         // what is said to one means nothing there: it must never be taken for a question.
-        if let Some((eye, speed, stage, shown)) = eye_in(&e.data()) {
+        if let Some((eye, speed, stage, still, shown)) = eye_in(&e.data()) {
             if let Some(fetcher) = &fetcher {
-                fetcher.look_from(eye, speed, stage, &shown);
+                fetcher.look_from(eye, speed, stage, still, &shown);
             }
             return;
         }

@@ -680,6 +680,15 @@ impl Line {
         })
     }
 
+    /// Bytes that the picture wants of zones outside the 5 x 5 and that aren't here yet: `rest` says nothing of them.
+    pub fn wanted_far(&self) -> u64 {
+        let far = self.files.iter().filter(|f| !f.is_around);
+        let all = far.flat_map(|f| f.pieces.iter().zip(&f.states).zip(&f.wanted));
+        all.filter(|((_, s), w)| matches!(s, State::Missing | State::Asked) && **w < f32::INFINITY)
+            .map(|((p, _), _)| p.len as u64)
+            .sum()
+    }
+
     /// Every piece is here, also those that need more room than there may be.
     pub fn is_whole(&self) -> bool {
         let here = |s: &State| matches!(s, State::Here | State::Broken);
@@ -2409,6 +2418,25 @@ mod tests {
         let all: Vec<Fetch> = std::iter::from_fn(|| slow.next(0.0)).collect();
         assert!(all.iter().all(|f| f.wanted));
         assert_eq!(all.len(), REQUESTS[0]);
+    }
+
+    #[test]
+    fn what_the_picture_wants_of_a_zone_far_off_is_counted_apart_until_it_is_here() {
+        let mut l = Line::new(2);
+        l.set_room(u64::MAX);
+        l.add(0, file(4), &[true; 4], vec![[0.0; 3]]);
+        l.add(1, file(4), &[true, false, false, false], vec![[9.0 * CELL_METRES, 0.0, 0.0]]);
+        l.aim([0.0; 3], 0.0);
+        let len = |l: &Line, i: usize| l.pieces(1)[i].len as u64;
+        assert_eq!(l.wanted_far(), 0, "what nobody wants doesn't have to come");
+        (0..3).for_each(|i| l.want(1, i, 1.0));
+        assert_eq!(l.wanted_far(), len(&l, 1) + len(&l, 2), "the first one is here");
+        assert_eq!(l.rest().map(|r| r[1]).sum::<u64>(), 0, "round the player nothing is missing");
+        let fetch = l.next(0.0).expect("a request");
+        assert!(l.wanted_far() > 0, "it is only on its way: {:?}", fetch.pieces);
+        l.want(0, 1, 1.0);
+        l.aim([9.0 * CELL_METRES, 0.0, 0.0], 0.0);
+        assert_eq!(l.wanted_far(), 0, "now `rest` counts it");
     }
 
     #[test]
