@@ -69,7 +69,7 @@ pub fn config(sizes: &PoolSizes, shapes: u32, detail: f32, (back, view): (f32, b
         // Nine tenths of the card's own lists. When they are full all the same, they leave out the
         // farthest things by themselves.
         view_tris: 0.9 * 96.0 * sizes.placed as f32,
-        seen_tris: 0.9 * sizes.triangles() as f32,
+        seen_tris: 0.9 * sizes.aims() as f32,
         lists_drop: true,
         // A page can take as long as its download. The loaders answer every question in the end.
         timeout_s: f64::INFINITY,
@@ -102,9 +102,32 @@ pub fn rows(height: f32, most: f32) -> f32 {
 /// same share. It costs triangles, but such a canvas has a quarter of the pixels.
 const FULL_FROM: f32 = 1080.0;
 
+/// What the streamer hears of the triangles that the card counted. It aims for more than the list holds, see
+/// `PoolSizes::aims`, and while the camera moves it would give detail away only when the list is full. So from nine tenths
+/// of the list on it hears of more than there were. Below that it hears the truth, and nothing gets coarser.
+pub fn told(triangles: f32, sizes: &PoolSizes) -> f32 {
+    let (room, aims) = (sizes.triangles() as f32, sizes.aims() as f32);
+    let [from, to] = [0.9 * room, 0.97 * room];
+    let more = if aims > room { (aims - to) / (to - from) } else { 0.0 };
+    triangles + more * (triangles - from).max(0.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The list of triangles got shorter, and nothing may get coarser for it.
+    #[test]
+    fn a_shorter_list_of_triangles_takes_no_detail() {
+        let sizes = PoolSizes::LAPTOP;
+        assert_eq!(config(&sizes, 0, 1.0, (0.0, true)).seen_tris, 0.9 * 13_500_416.0);
+        // The most that was ever counted in one picture: on the way to Pine Hollow's wood, 3456 x 2234.
+        assert_eq!(told(10_836_500.0, &sizes), 10_836_500.0);
+        // It gives detail away before the list is full, in motion too.
+        assert!(told(0.94 * sizes.triangles() as f32, &sizes) > config(&sizes, 0, 1.0, (0.0, true)).seen_tris);
+        // Whoever aims for what there is room for hears the truth always.
+        assert_eq!(told(9e6, &PoolSizes::MIDDLE), 9e6);
+    }
 
     #[test]
     fn a_computer_sees_as_far_with_1080_rows_as_with_the_largest_canvas() {

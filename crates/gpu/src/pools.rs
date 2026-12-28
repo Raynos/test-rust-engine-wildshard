@@ -121,9 +121,13 @@ pub(crate) struct Steps {
     /// Work for the second round, for pages and for plants. None if the first was enough.
     pub again: GpuBuffer,
 }
-/// Eight numbers, and then what each rank wanted: see `Steps` in cut.wgsl.
-pub(crate) const STEP_BYTES: u32 = 32 + 128 * 4;
+impl Room {
+    pub(crate) fn make(&self, gpu: &Gpu, usage: u32) -> Result<GpuBuffer, String> {
+        buffer(gpu, self.name, self.bytes(), usage)
+    }
+}
 
+/// For what isn't in the table of `PoolSizes::buffers`: small things, or those that don't come with every page.
 pub(crate) fn buffer(gpu: &Gpu, label: &str, bytes: u64, usage: u32) -> Result<GpuBuffer, String> {
     let d = obj(&[
         ("label", label.into()),
@@ -256,24 +260,14 @@ impl Pools {
 
     pub async fn new(gpu: &Gpu, sizes: PoolSizes) -> Result<Pools, String> {
         gpu.watch_room();
-        let store = |label: &str, count: u32, size: usize, extra: u32| {
-            buffer(
-                gpu,
-                label,
-                count as u64 * size as u64,
-                STORAGE | COPY_DST | extra,
-            )
-        };
-        let frame = buffer(
-            gpu,
-            "frame",
-            size_of::<FrameRow>() as u64,
-            UNIFORM | COPY_DST,
-        )?;
+        // How many rows each has says the table: `PoolSizes::buffers`.
+        let store = |name: &str, extra: u32| sizes.room(name).make(gpu, STORAGE | COPY_DST | extra);
+        let frame = sizes.room("frame").make(gpu, UNIFORM | COPY_DST)?;
+        let all = sizes.room("pages");
         let (first_piece, is_late) = gpu.first_piece;
-        let first = if first_piece > 0 { first_piece } else { sizes.pages };
-        let pages = store("pages", if is_late { 1 } else { first }, PAGE_BYTES as usize, 0)?;
-        let more = || store("more pages", sizes.pages - first, PAGE_BYTES as usize, 0);
+        let first = if first_piece > 0 { first_piece } else { all.rows };
+        let pages = Room { rows: if is_late { 1 } else { first }, ..all }.make(gpu, STORAGE | COPY_DST)?;
+        let more = || Room { name: "more pages", rows: all.rows - first, ..all }.make(gpu, STORAGE | COPY_DST);
         let pages_on = (first_piece > 0).then(more).transpose()?;
         let whole = |b: &GpuBuffer| JsValue::from(obj(&[("buffer", b.into())]));
         let ground = Ground {
@@ -281,41 +275,36 @@ impl Pools {
             holders: Holders::new(whole(&pages)),
             mark: buffer(gpu, "where the pages go", 4, COPY_DST)?,
         };
-        let near_pages = store("near pages", sizes.pages, 4, 0)?;
-        let placed = store("placed", sizes.placed, size_of::<PlacedRow>(), 0)?;
-        let seen = store("seen", sizes.seen, size_of::<SeenRow>(), 0)?;
-        let entries = store("cut", sizes.entries, size_of::<EntryRow>(), 0)?;
-        let tables = store("cut tables", sizes.table_words(), 4, 0)?;
-        let parts = store("model parts", sizes.parts, size_of::<PartRow>(), 0)?;
-        let spots = store("copies", sizes.spots, 16, 0)?;
-        let chores = store("copies' parts", sizes.chores, 16, 0)?;
-        let jobs = store("field jobs", sizes.jobs, size_of::<FieldJob>(), 0)?;
-        let fields = store("fields", sizes.field_words, 4, 0)?;
-        let lamps = store("lamps", sizes.lamps, size_of::<LampRow>(), 0)?;
+        let near_pages = store("near pages", 0)?;
+        let placed = store("placed", 0)?;
+        let seen = store("seen", 0)?;
+        let entries = store("cut", 0)?;
+        let tables = store("cut tables", 0)?;
+        let parts = store("model parts", 0)?;
+        let spots = store("copies", 0)?;
+        let chores = store("copies' parts", 0)?;
+        let jobs = store("field jobs", 0)?;
+        let fields = store("fields", 0)?;
+        let lamps = store("lamps", 0)?;
         let names = if gpu.setup.two_passes() { 3 * NAME_WORDS + 2 } else { 0 };
-        let lists = store("lists", LIST_WORDS + names, 4, COPY_SRC)?;
-        let order = store("order in the lists", ORDER_CLEARED + sizes.seen, 4, 0)?;
-        let step = |label: &str| store(label, 1, STEP_BYTES as usize, INDIRECT);
+        let lists = sizes.room("lists");
+        let lists = Room { rows: lists.rows + names, ..lists }.make(gpu, STORAGE | COPY_DST | COPY_SRC)?;
+        let order = store("order in the lists", 0)?;
         let steps = Steps {
-            spots: step("copies step")?,
-            chores: step("parts step")?,
-            clusters: step("clusters step")?,
-            fill: step("fill step")?,
-            fresh: store("fresh steps", 3, STEP_BYTES as usize, COPY_SRC)?,
-            again: store("second round", 1, 32, INDIRECT)?,
+            spots: store("copies step", INDIRECT)?,
+            chores: store("parts step", INDIRECT)?,
+            clusters: store("clusters step", INDIRECT)?,
+            fill: store("fill step", INDIRECT)?,
+            fresh: store("fresh steps", COPY_SRC)?,
+            again: store("second round", INDIRECT)?,
         };
-        let instances = store("instances", sizes.instances, size_of::<InstanceRow>(), 0)?;
-        let zones = store("spaces", sizes.spaces, size_of::<ZoneRow>(), 0)?;
-        let materials = store("materials", sizes.materials, size_of::<MaterialRow>(), 0)?;
-        let live = store("live values", sizes.live, 4, 0)?;
-        let tex_table = store("texture table", sizes.tex_table, 4, 0)?;
-        let indices = store("indices", sizes.indices, 4, INDEX)?;
-        let args = store(
-            "draws",
-            sizes.draw_lists,
-            size_of::<DrawArgs>(),
-            INDIRECT | COPY_SRC,
-        )?;
+        let instances = store("instances", 0)?;
+        let zones = store("spaces", 0)?;
+        let materials = store("materials", 0)?;
+        let live = store("live values", 0)?;
+        let tex_table = store("texture table", 0)?;
+        let indices = store("indices", INDEX)?;
+        let args = store("draws", INDIRECT | COPY_SRC)?;
 
         gpu.had_room(sizes.bytes() as f64).await?;
         first_use(

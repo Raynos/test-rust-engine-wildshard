@@ -14,14 +14,9 @@ use crate::gently::{Later, Making, Order, When};
 use crate::js::{list, message, obj, set};
 use crate::layouts::{Layout, Painter};
 use crate::pools::{COPY_SRC, Grounded, INDIRECT, Pools, STORAGE, bind, buffer, in_order, layout};
-use crate::rows::{PlacedRow, PoolSizes};
 use crate::timers::{Pass, Timers};
 use crate::wgsl;
 
-/// Clusters that may hide others. The nearest ones come from the first pages of the cut.
-pub const HIDERS: u32 = 65_536;
-/// The same on phones, which have less memory.
-pub const FEW_HIDERS: u32 = 8_192;
 /// Points of a cluster with all its 96 triangles.
 const POINTS: u32 = 288;
 const LEVELS: u32 = 4;
@@ -94,9 +89,7 @@ impl Cover {
         making: &mut Making,
         [before, all]: [usize; 2],
     ) -> Result<Cover, String> {
-        let room = if pools.sizes.pages < PoolSizes::LAPTOP.pages { FEW_HIDERS } else { HIDERS };
-        let bytes = room as u64 * size_of::<PlacedRow>() as u64;
-        let hiders = buffer(gpu, "hiders", bytes, STORAGE)?;
+        let hiders = pools.sizes.room("hiders").make(gpu, STORAGE)?;
         let usage = STORAGE | INDIRECT | crate::pools::COPY_DST;
         let args = buffer(gpu, "hiders' draw", DRAW_BYTES as u64, usage | COPY_SRC)?;
         let usage = COPY_SRC | crate::pools::COPY_DST;

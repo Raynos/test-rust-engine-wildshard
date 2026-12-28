@@ -34,7 +34,7 @@ use client::steeds;
 use client::traits::{Told, Traits};
 use client::zone::{Body, Head, Zone, check_all};
 use format::Shard;
-use format::field::Fields;
+use format::field::{FieldRow, Fields};
 use format::solid::{SHAPES, Solid, SolidPage};
 use gpu::rows::PoolSizes;
 use ruzstd::encoding::CompressionLevel;
@@ -254,8 +254,8 @@ fn say_all(zones: &[[usize; 2]]) {
     );
 }
 
-/// And how many of its tiles hold numbers.
-fn brief_of(path: &Path, hash: [u8; 32]) -> Result<(Brief, u32), String> {
+/// And how many of its tiles hold numbers, and its fields of plants.
+fn brief_of(path: &Path, hash: [u8; 32]) -> Result<(Brief, u32, Vec<FieldRow>), String> {
     let file = File::open(path).map_err(|e| e.to_string())?;
     let size = file.metadata().map_err(|e| e.to_string())?.len();
     let tables = std::fs::read(path.with_extension("tables")).ok();
@@ -272,7 +272,22 @@ fn brief_of(path: &Path, hash: [u8; 32]) -> Result<(Brief, u32), String> {
         return Err(format!("the engine's own text in a shader is {each} bytes long: raise needs::ENGINE_TEXT"));
     }
     let numbers = (0..facts.head.tiles).filter(|&t| facts.holds_numbers(t)).count() as u32;
-    Ok((Brief::of(hash, &facts), numbers))
+    Ok((Brief::of(hash, &facts), numbers, facts.fields))
+}
+
+/// Says how many blocks of the plants' maps are held at once at the fullest place. A computer has to have room for them all.
+/// Phones take the nearest first, so far plants come late there.
+fn maps_fit(names: &[&str], layout: &layout::Layout, fields: &[Vec<FieldRow>]) -> Result<(), String> {
+    let most = fits::maps(layout, &fields.iter().map(Vec::as_slice).collect::<Vec<_>>());
+    let of = most.of.iter().map(|&(k, n)| format!("{} {n}", names[k as usize])).collect::<Vec<_>>().join(", ");
+    let place = format!("{} blocks of the plants' maps in zone {:?} at {:?} ({of})", most.blocks, most.cell, most.at);
+    let [large, small] = [PoolSizes::LAPTOP, PoolSizes::SMALL].map(|s| s.map_blocks());
+    if most.blocks > large {
+        return Err(format!("{place}, and {large} fit: raise PoolSizes::field_words"));
+    }
+    let alone = names.iter().zip(&most.alone).map(|(name, n)| format!("{name} {n}")).collect::<Vec<_>>().join(", ");
+    println!("at most {place}. {large} fit on computers, {small} on phones. Each zone alone: {alone}");
+    Ok(())
 }
 
 /// Writes or checks `name.kinds` for a world.
@@ -280,13 +295,14 @@ fn write_kinds(name: &str, only_check: bool) -> Result<(), String> {
     let path = Path::new(name);
     let file = std::fs::read(path).map_err(|e| e.to_string())?;
     let (files, layout) = layout::from_world(&file)?;
-    let (mut all, mut numbers) = (Vec::new(), Vec::new());
+    let (mut all, mut numbers, mut fields) = (Vec::new(), Vec::new(), Vec::new());
     for f in &files {
         let hash = f.hash.ok_or("a zone without a hash")?;
         let zone = path.with_file_name(format!("{}.wshard", f.name));
-        let (brief, tiles) = brief_of(&zone, hash).map_err(|e| format!("{}: {e}", zone.display()))?;
+        let (brief, tiles, own) = brief_of(&zone, hash).map_err(|e| format!("{}: {e}", zone.display()))?;
         all.push(brief);
         numbers.push(tiles);
+        fields.push(own);
     }
     let needs: Vec<_> = all.iter().map(|b| b.needs).collect();
     let names: Vec<&str> = files.iter().map(|f| f.name.as_str()).collect();
@@ -310,6 +326,7 @@ fn write_kinds(name: &str, only_check: bool) -> Result<(), String> {
             crowded.join("; ")
         ));
     }
+    maps_fit(&files.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), &layout, &fields)?;
     let briefs: Vec<&Brief> = all.iter().collect();
     fits::rows_of_all(&layout, &briefs)?.iter().for_each(|w| println!("WARNING: {w}"));
     let crowds = [fits::nearly_all_parts(&layout, &briefs), fits::numbers_at_corners(&layout, &numbers, &names, PoolSizes::LAPTOP.numbers)];

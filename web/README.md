@@ -208,12 +208,12 @@ twice, or when the last visit died while loading, and the next visit starts with
 
 | Size     | Card memory | Taken when                            |
 | -------- | ----------: | ------------------------------------- |
-| `large`  |    1,382 MB | nothing is known                      |
-| `middle` |      965 MB | the card isn't Apple's, 8 GB, or a loss |
-| `small`  |      723 MB | less than 8 GB                        |
+| `large`  |    1,355 MB | nothing is known; 1,565 near the city |
+| `middle` |      950 MB | the card isn't Apple's, 8 GB, or a loss |
+| `small`  |      692 MB | less than 8 GB                        |
 | `phone`  |      472 MB | a phone whose card isn't Apple's      |
 | `iphone` |      395 MB | an iPhone, or a phone nobody knows    |
-| `tiny`   |      176 MB | never by itself: the last way out     |
+| `tiny`   |      177 MB | never by itself: the last way out     |
 
 The report names the size (`pools`), and in how many buffers its pages lie. In the last three every list holds at
 least twice the most that the ten zones put into it. If one is full all the same, what is farthest is left out, the

@@ -26,7 +26,7 @@ use crate::js::{FrameQueue, callback, get, list, message, now_ms, obj, set, with
 use crate::lens::Meter;
 use crate::layouts::{self, Painter};
 use crate::pipelines::{PipelineManager, Work, WorldDescriptor, blend_add};
-use crate::pools::{COPY_DST, Pools, STEP_BYTES, UNIFORM, buffer, layout};
+use crate::pools::{COPY_DST, Pools, UNIFORM, buffer, layout};
 use crate::reports::{KEPT, Reports, Silence};
 use crate::rows::*;
 use crate::scheduler::{Blame, Handle, Limits, State};

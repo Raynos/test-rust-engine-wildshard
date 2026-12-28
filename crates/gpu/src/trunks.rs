@@ -16,7 +16,7 @@ use crate::gently::{Later, Making, Order, When};
 use crate::js::{list, obj};
 use crate::layouts::Painter;
 use crate::pools::{COPY_DST, COPY_SRC, Grounded, INDEX, INDIRECT, Pools, STORAGE, buffer};
-use crate::rows::{HIDE_ROOM, HIDE_SLOTS, PoolSizes, SeenRow, WARM_CLUSTERS};
+use crate::rows::{HIDE_INDICES, HIDE_ROOM, HIDE_SLOTS, PoolSizes};
 use crate::sun_picture::{SOLID, Shapes, code};
 use crate::wgsl;
 
@@ -24,7 +24,7 @@ use crate::wgsl;
 pub(crate) const SLOTS: usize = HIDE_SLOTS;
 /// Clusters in each. What finds no room hides nothing, and that is all.
 pub(crate) const ROOM: usize = HIDE_ROOM;
-const INDICES: usize = 288;
+const INDICES: usize = HIDE_INDICES;
 const ARGS: usize = 5;
 /// The words that are new in each frame: the draws, and how many each slot has taken.
 const DRAWS: usize = SLOTS * 2;
@@ -62,9 +62,8 @@ impl Trunks {
     }
 
     pub(crate) async fn new(gpu: &Gpu, pools: &Pools, making: &mut Making, [before, all]: [usize; 2]) -> Result<Trunks, String> {
-        let count = WARM_CLUSTERS as usize + DRAWS * ROOM;
-        let rows = buffer(gpu, "trunks", (count * size_of::<SeenRow>()) as u64, STORAGE)?;
-        let indices = buffer(gpu, "trunks' indices", (DRAWS * ROOM * INDICES * 4) as u64, STORAGE | INDEX)?;
+        let rows = pools.sizes.room("trunks").make(gpu, STORAGE)?;
+        let indices = pools.sizes.room("trunks' indices").make(gpu, STORAGE | INDEX)?;
         let bytes = ((LIMITS + 4 + LISTS) * 4) as u64;
         let args = buffer(gpu, "trunks' draws", bytes, STORAGE | INDIRECT | COPY_DST | COPY_SRC)?;
         let fresh = buffer(gpu, "fresh trunks' draws", (FRESH * 4) as u64, COPY_SRC | COPY_DST)?;

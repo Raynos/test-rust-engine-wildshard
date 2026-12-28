@@ -69,7 +69,7 @@ pub struct GpuSample {
     /// Clusters of all kinds that passed those tests and turned out hidden by their own ball, and their triangles.
     pub hidden_in_cull: u32,
     pub hidden_triangles: u32,
-    /// Clusters that may hide others: see `cover::HIDERS`.
+    /// Clusters that may hide others: see `rows::HIDERS`.
     pub hiders: u32,
     /// Clusters, copies or triangles left out because a list was full. Always 0 in a good run.
     pub lost: u32,
