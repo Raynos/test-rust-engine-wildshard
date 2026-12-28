@@ -199,11 +199,13 @@ const LIVE_RISES: f32 = 0.9;
 /// Near pages are loaded this much further off than that.
 pub(crate) const LIVE_MORE: f32 = 1.15;
 
-/// While detail is low, a sweep takes no longer than about so many seconds. Only its end can bring detail back, and on a busy
+/// While detail is low although there is room, a sweep takes no longer than about so many seconds. Only its end can bring detail back, and on a busy
 /// processor it got so little of each frame that a flight into a city stayed at 62 % of its detail for 18 s, with a third of the store free.
 const SWEEP_S: f32 = 1.5;
 /// A frame that took longer than this counts as so long.
 const LONG_FRAME_S: f32 = 0.1;
+/// There is room while no more than this part of the pages is needed.
+const HAS_ROOM: f32 = 0.8;
 
 /// Detail that must go again within this many seconds came back too soon.
 const TAKEN_BACK: f64 = 6.0;
@@ -1139,7 +1141,9 @@ impl Brain {
         }
         // Hurry while things are changing. That is when an old answer does harm.
         let hurry = self.snap || self.speed > 200.0 || self.down.max(self.aims) > 0.0 || self.queued.len() + self.held.len() > 64;
-        let is_low = self.down.max(self.aims) > 0.0 && !matches!(self.cfg.sabotage, Sabotage::SweepAsItComes | Sabotage::WaitForSweep);
+        // Without room it could bring nothing back, and detail would only rise and fall again.
+        let has_room = (self.stats.pages_needed as f32) < HAS_ROOM * self.cfg.page_limit as f32;
+        let is_low = has_room && self.down.max(self.aims) > 0.0 && !matches!(self.cfg.sabotage, Sabotage::SweepAsItComes | Sabotage::WaitForSweep);
         let [counted, last] = self.sizes.counted;
         let least = if is_low { (counted.max(last) as f32 * self.dt.min(LONG_FRAME_S) / SWEEP_S) as u32 } else { 0 };
         let budget = self.paced(if hurry { 12_288 } else { 3072 }).min(most.max(least));
