@@ -46,7 +46,7 @@ fn closed_pages_are_used_only_once_they_are_open() {
     let mut rig = Rig::new(cfg, net, &world, 1);
     rig.brain.line_brings(net.bytes_per_s as f32, 0.04);
     let before = fly(&mut rig, 20);
-    assert!(u32::from(before) >= CLOSED, "a page went to slot {before} before that was there");
+    assert!(before >= CLOSED, "a page went to slot {before} before that was there");
     let was = rig.brain.stats.quality;
     assert!(was < 0.5, "it has to be too small for all, but detail is {was}");
     assert_eq!(rig.brain.cfg.far_first, 0.75, "the far parts give way first as long as there is so little room");
@@ -55,7 +55,7 @@ fn closed_pages_are_used_only_once_they_are_open() {
     rig.brain.open_pages(SLOTS / 100 * 92);
     assert_eq!(rig.brain.cfg.far_first, 0.0);
     let after = fly(&mut rig, 60);
-    assert!(u32::from(after) < CLOSED, "nothing uses the new pages");
+    assert!(after < CLOSED, "nothing uses the new pages");
     let now = rig.brain.stats.quality;
     assert!(now > was * 2.0 && now > 0.5, "detail was {was} and is {now}");
 }
@@ -76,7 +76,7 @@ fn closed_tiles_are_used_only_once_they_are_open() {
             let (at, speed) = ((t * 0.8).sin() * 125.0, (t * 0.8).cos() * 100.0);
             rig.brain.look([1.0, 0.0, 0.0]);
             rig.frame(WorldPos::new(0, 0, [at, 30.0, 20.0]), [speed, 0.0, 0.0], false, &mut |work| work());
-            highest = rig.brain.copies().iter().filter(|c| c.tiles).map(|c| u32::from(c.slot)).fold(highest, u32::max);
+            highest = rig.brain.copies().iter().filter(|c| c.tiles).map(|c| c.slot).fold(highest, u32::max);
             fullest = fullest.max(rig.brain.stats.full[1]);
             rig.check().unwrap();
         }
