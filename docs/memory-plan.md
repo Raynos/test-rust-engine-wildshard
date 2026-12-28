@@ -83,7 +83,10 @@ all is loaded and then turning to the same view. If the second stays near 1,200 
 | Pictures, 16,384 tiles   | 268 | 268 | 50 more since 52, see below         |
 | Triangle list            | 164 | 146 | the wood needs the rest, see below  |
 | Maps of grass and plants |  50 |  19 | only round the camera, as on phones |
-| Parts, lists, tables     |  88 |  80 | the fullest place, plus a quarter   |
+| Parts, lists, tables     |  91 |  83 | the fullest place, plus a quarter   |
+
+Two things grew for the city, on computers only, and each mark went up by as much (decided on 27 December): 50 of the 268 are for its
+pictures, and three of the 91 for the parts of its models, about 86,000. The table for those of all kinds of zones is twice as large.
 
 The plants' maps and the triangle list come first: together about 49 MB, and no picture should change.
 
@@ -112,7 +115,7 @@ online its tiles are counted again, with its whole new cook, on the computer and
 
 **Since 52 the pool has 16,384 tiles again, 50 MB more.** With 13,312 four of release 52's zones lost sharpness on a screen of 3456 x 2234:
 standing still, Cratefall kept 0.27 of it at one of its starting places, Pine Hollow 0.48 and Signal Dunes 0.54, and Nalati 0.70 in flight at 100 m/s. With 16,384
-Cratefall and Pine Hollow keep all of it (`phone --tiles-fit`, 28 December). Of these 13,926 may be asked for, which is room for the
+Cratefall and Pine Hollow keep all of it (`phone --tiles-fit`, 28 December). Of these 13,926 may be asked for, and since 53, whose pool may be fuller, 15,073: room for the
 city's 12,700 too, so neither pool of the table above is needed.
 
 **Sharp again as soon as it fits.** Up to now textures got their sharpness back only when the tiles filled less than 80 %. Pine

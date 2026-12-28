@@ -29,6 +29,8 @@ export interface Form {
   tall: number; round: number;
   /** Metres at which the shade under it begins to go, and at which it is gone. */
   shade?: readonly [number, number];
+  /** The sun's shadow gets room as for a person so many times larger, 1.3 m to each side of a place 1 m over the feet. Only for a beast, which reaches farther. */
+  shadow?: number;
   skeleton?: number;
 }
 /** Up to twelve times four numbers for the zone's shading. */
@@ -158,7 +160,7 @@ export function writeLife(l: Life, say = (_: string): void => {}): Uint8Array {
   const strings: Uint8Array[] = [], had = new Map<string, [number, number]>(); let long = 0;
   const word = (s = ''): [number, number] => { let w = had.get(s); if (!w) { const b = new TextEncoder().encode(s); w = [long, b.length]; had.set(s, w); strings.push(b); long += b.length; } return w; };
   const t = {
-    SKEL: new Table('uuuu'), BONE: new Table('fffuuu'), FORM: new Table('uuuuufffffffuuuu'), LOOK: new Table('f'.repeat(LOOK * 4)), MOVE: new Table('uuuuuffuuu'), SPOT: new Table('ffffuuuu'), WAYS: new Table('uuuu'), WAYP: new Table('fffff'),
+    SKEL: new Table('uuuu'), BONE: new Table('fffuuu'), FORM: new Table('uuuuuffffffffuuu'), LOOK: new Table('f'.repeat(LOOK * 4)), MOVE: new Table('uuuuuffuuu'), SPOT: new Table('ffffuuuu'), WAYS: new Table('uuuu'), WAYP: new Table('fffff'),
     PLAN: new Table('uuufuu'), ACTR: new Table('uuuuuuuufuufuuuuuuuu'), MANN: new Table('uuffffffffuu'), TALK: new Table('uuuu'), PAGE: new Table('uuuuuuuuuuuu'), ANSW: new Table('uuuuuu'), COND: new Table('uufu'),
   };
   const at = (what: string, n: number | undefined, all: number): number => { if (n === undefined) return NONE; if (!Number.isInteger(n) || n < 0 || n >= all) throw new Error(`${what} is number ${n}, and there are ${all}`); return n; };
@@ -166,7 +168,7 @@ export function writeLife(l: Life, say = (_: string): void => {}): Uint8Array {
   let bones = 0;
   for (const s of l.skeletons) { t.SKEL.add(bones, s.length, 0, 0); s.forEach((b, i) => { if (b.parent !== undefined && !(b.parent < i)) throw new Error(`Bone ${i} comes before its parent`); t.BONE.add(b.joint[0]!, b.joint[1]!, b.joint[2]!, b.parent ?? NONE, b.name ? named(b.name) : 0, 0); }); bones += s.length; }
   const body = pack(l.corners, l.forms, LEVELS, l.moves.map((m) => ({ ...m, bones: l.skeletons[m.skeleton ?? 0]!.length }))); say(body.said);
-  for (const f of l.forms) t.FORM.add(at('A skeleton', f.skeleton ?? 0, l.skeletons.length), ...Array.from({ length: LEVELS }, (_, k) => body.lists.get(f.levels[Math.min(k, f.levels.length - 1)]!)!), ...f.until, f.tall, f.round, ...(f.shade ?? [0, 0]), 0, 0, 0, 0);
+  for (const f of l.forms) t.FORM.add(at('A skeleton', f.skeleton ?? 0, l.skeletons.length), ...Array.from({ length: LEVELS }, (_, k) => body.lists.get(f.levels[Math.min(k, f.levels.length - 1)]!)!), ...f.until, f.tall, f.round, ...(f.shade ?? [0, 0]), f.shadow ?? 0, 0, 0, 0);
   for (const k of l.looks) { if (k.length > LOOK || k.some((v) => v.length > 4)) throw new Error(`A look has ${LOOK} times four numbers at most`); t.LOOK.add(...Array.from({ length: LOOK * 4 }, (_, i) => k[i >> 2]?.[i & 3] ?? 0)); }
   for (const m of l.moves) t.MOVE.add(...word(m.name), m.skeleton ?? 0, m.moments.length, m.loops ? 1 : 0, m.seconds, m.speed, 0, 0, 0);
 

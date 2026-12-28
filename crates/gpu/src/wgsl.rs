@@ -4,12 +4,15 @@
 //! one pipeline, and a flat number picks the right one for each cluster.
 
 use std::fmt::Write;
+use std::ops::Range;
 
 use crate::layouts::Painter;
 
 const WORLD: &str = include_str!("wgsl/world.wgsl");
 const SHADE: &str = include_str!("wgsl/shade.wgsl");
 const SCREEN: &str = include_str!("wgsl/screen.wgsl");
+const WHOLE: &str = include_str!("wgsl/whole.wgsl");
+const ONCE: &str = include_str!("wgsl/once.wgsl");
 const ENTRY: &str = include_str!("wgsl/entry.wgsl");
 /// Noise and hashes. The shader tools run this same file, so their pictures match ours.
 const HELPERS: &str = include_str!("../../../packages/shader/prelude/helpers.wgsl");
@@ -45,6 +48,7 @@ pub const TONE: &str = concat!(
     include_str!("wgsl/looks.wgsl"),
     include_str!("wgsl/tone.wgsl")
 );
+pub const LENS: &str = include_str!("wgsl/lens.wgsl");
 /// Of `TONE` only what a picture needs that is as large as the screen and has no test tool in it: a phone makes it sooner.
 /// Until the whole one is there. In such a picture both give the same colours. `samples` of a pixel: with one there is no edge where
 /// two spaces are mixed, so each pixel says its own look, and nobody asks those beside it.
@@ -164,7 +168,16 @@ pub struct ZoneShader {
 /// The painted look of a zone that has looks which keep their picture far away. `looks`: the shader of each, whose text
 /// also has `far_<name>`; one that has come in another's text already brings none.
 pub fn far(looks: &[ZoneShader]) -> String {
+    far_under(None, looks)
+}
+
+/// The same for a zone whose sky has a haze of its own (`hazes`): then every far shape of the zone is drawn with this, and
+/// `looks` may be empty.
+pub fn far_under(sky: Option<&ZoneShader>, looks: &[ZoneShader]) -> String {
     assert!(looks.len() <= 2, "a zone has two such looks at most");
+    if looks.is_empty() {
+        return assemble(sky, &[], &[], Alpha::Solid, "");
+    }
     let mut wear = String::from(
         "  let kept = v.extra.yz * (1.0 - smoothstep(FAR_LOOK_ENDS.x, FAR_LOOK_ENDS.y, p.dist));\n",
     );
@@ -178,7 +191,7 @@ pub fn far(looks: &[ZoneShader]) -> String {
         )
         .unwrap();
     }
-    assemble(None, &[], looks, Alpha::Solid, &wear)
+    assemble(sky, &[], looks, Alpha::Solid, &wear)
 }
 
 /// How much a point is of each look. It slides as all else does, but each by itself.
@@ -220,6 +233,15 @@ pub fn group_under(sky: Option<&ZoneShader>, shaders: &[ZoneShader], alpha: Alph
     assemble(sky, shaders, &[], alpha, "")
 }
 
+/// A sky's shader may have `haze_<name>`: what the air of its zone does to finished light, instead of `ws_fog`. All that
+/// the zone draws with its own pipelines has it; what the engine draws there by itself, as people, keeps `ws_fog`.
+fn hazes(sky: Option<&ZoneShader>, shaders: &[ZoneShader]) -> bool {
+    sky.is_some_and(|s| {
+        let haze = format!("fn haze_{}(", s.name);
+        s.wgsl.contains(&haze) || shaders.iter().any(|t| t.wgsl.contains(&haze))
+    })
+}
+
 /// `text`: shaders whose text goes in, though the painted look draws. `wear`: what that look does before it draws.
 fn assemble(
     sky: Option<&ZoneShader>,
@@ -241,10 +263,11 @@ fn assemble(
         surfaces.push_str(VEIL);
     } else {
         // What keeps its picture far away has it in the blend as well, or it would lose it there and get it back.
+        // What has holes near by stays with its own shader past the blend too, so there it needs it most.
         let mut wear = String::new();
         for (i, s) in shaders.iter().enumerate() {
             let far = format!("far_{}(", s.name);
-            if alpha == Alpha::Solid && shaders.iter().any(|t| t.wgsl.contains(&format!("fn {far}"))) {
+            if matches!(alpha, Alpha::Solid | Alpha::Mask) && shaders.iter().any(|t| t.wgsl.contains(&format!("fn {far}"))) {
                 writeln!(wear, "      case {i}u: {{ ws_wear({far}p, ws_materials[v.ids.y], z), 1.0, p, z); }}").unwrap();
             }
         }
@@ -303,11 +326,22 @@ fn assemble(
         .replace("//@LOOK\n", look)
         .replace("//@MIST\n", mist);
     let mut entry = entry;
+    let texts = if text.is_empty() { shaders } else { text };
+    if let Some(s) = sky.filter(|_| hazes(sky, texts)) {
+        entry = entry.replacen("light = ws_fog(light, p, z);", "light = ws_zone_fog(light, p, z);", 1);
+        entry = format!(
+            "// Of a seat that is just given or taken there is no material yet, or no more.\n\
+             fn ws_zone_fog(light: vec3f, p: PixelIn, z: ZoneRow) -> vec3f {{\n  let sky = ws_own(z).y;\n  \
+             if (sky == 0u) {{ return ws_fog(light, p, z); }}\n  \
+             return haze_{}(light, p, ws_materials[sky - 1u], z);\n}}\n{entry}",
+            s.name
+        );
+    }
     if alpha == Alpha::Mask {
         // For the shadow picture: nothing but the holes, so that leaves throw the shadows of leaves.
         entry.push_str(&SUN_HOLES.replace("//@HOLE\n", &hole(shaders).replace("return vec4f(0.0);", "return;")));
     }
-    join(if text.is_empty() { shaders } else { text }, sky, &entry)
+    join(texts, sky, &entry)
 }
 
 /// What a pixel does with its opacity, before the haze and after it, and what mist does to it.
@@ -623,14 +657,32 @@ fn plain(value: &str) -> bool {
 
 fn join(shaders: &[ZoneShader], sky: Option<&ZoneShader>, entry: &str) -> String {
     let zone: usize = shaders.iter().map(|s| s.wgsl.len() + 1).sum();
-    let ours = WORLD.len() + HELPERS.len() + SHADE.len() + SCREEN.len() + entry.len();
+    let ours = WORLD.len() + HELPERS.len() + SHADE.len() + WHOLE.len() + ONCE.len() + SCREEN.len() + entry.len();
     let mut out = String::with_capacity(ours + zone);
     out.push_str(WORLD);
     out.push_str(HELPERS);
     out.push_str(SHADE);
-    if uses_screen(shaders) {
+    let screen = uses_screen(shaders);
+    // A sky's text comes in with the mirrors and with its haze, so it counts too.
+    for (name, text) in [("ws_whole", WHOLE), ("ws_once", ONCE)] {
+        let reads = |s: &ZoneShader| s.wgsl.contains(name);
+        if shaders.iter().any(reads) || (screen || hazes(sky, shaders)) && sky.is_some_and(reads) {
+            out.push_str(text);
+        }
+    }
+    if screen {
         out.push_str(SCREEN);
+    }
+    if let Some(s) = sky.filter(|_| hazes(sky, shaders)) {
+        // It comes with all of its group, and every pipeline of the zone takes it: so only what it needs. The marks of low
+        // graphics are comments, which `needed` leaves out, so a text that has any goes in whole.
+        let roots: Vec<_> = ["haze", "surface"][..1 + screen as usize].iter().map(|w| format!("{w}_{}", s.name)).collect();
+        let text = tables(&s.wgsl);
+        out.push_str(&if text.contains(MARKS[0]) { text } else { crate::parts::needed(&text, &roots).join("\n") });
+    } else if screen {
         out.push_str(&sky.map_or(String::new(), |s| tables(&s.wgsl)));
+    }
+    if screen {
         out.push('\n');
         out.push_str(&far_sky(sky));
     }
@@ -710,6 +762,8 @@ pub fn own() -> Vec<Own> {
     put("a hero's picture, halved".into(), crate::hero::HALVE.into(), Painter::Halve);
     put("crowd".into(), crate::crowd::code(), Painter::Crowd);
     put("bodies".into(), crate::bodies::code(crate::bodies::PLAIN), Painter::Bodies);
+    let whole = format!("const BODY_HOLES = 32u;\nconst BODY_LIT = true;\n{}", crate::bodies::PLAIN);
+    put("bodies without holes".into(), crate::bodies::code(&whole), Painter::Bodies);
     put("shadows of bodies".into(), crate::bodies::code(crate::bodies::PLAIN), Painter::BodiesShade);
     put("under the shadows of bodies".into(), crate::bodies::falls_code(), Painter::BodiesFalls);
     put("steps of the crowd".into(), crate::crowd::steps_code(), Painter::CrowdSteps);
@@ -720,6 +774,7 @@ pub fn own() -> Vec<Own> {
     put("pyramid".into(), PYRAMID.into(), Painter::Pyramid);
     put("bloom".into(), BLOOM.into(), Painter::Glow);
     put("tone".into(), TONE.into(), Painter::Tone);
+    put("lens".into(), LENS.into(), Painter::Lens);
     put("tone of the first pictures".into(), first_tone(4), Painter::Tone);
     put("tone of the first pictures, one sample a pixel".into(), first_tone(1), Painter::Tone);
     for (pools, sizes) in [
@@ -764,6 +819,64 @@ pub const SUN_READ: [(&str, &str); 3] = [
 /// The same text without a shadow picture. The page does it with its own strings.
 pub fn without_sun(code: &str) -> String {
     SUN_READ.iter().fold(code.to_string(), |code, (from, to)| code.replacen(from, to, 1))
+}
+
+/// The lines round `ws_beyond` in shade.wgsl, each with what stands there in low graphics: `Setup::low`. The cheap one of
+/// cheap_haze.wgsl comes in, and all between becomes a comment. Whoever asks for it asks for the cheap one then.
+pub const HAZE_READ: [(&str, &str); 2] = [
+    ("fn ws_beyond(color: vec3f, p: PixelIn, z: ZoneRow) -> vec3f {\n", concat!(include_str!("wgsl/cheap_haze.wgsl"), "/*\n")),
+    ("  return color * (1.0 - ws_gone) + (hazy + shown) / max(z.sun_col.w, 1e-6);\n}\n", "*/\n"),
+];
+
+/// The same text with the cheap haze. The page does it with its own strings.
+pub fn with_cheap_haze(code: &str) -> String {
+    HAZE_READ.iter().fold(code.to_string(), |code, (from, to)| code.replacen(from, to, 1))
+}
+
+/// The marks round what a zone's shader does in high graphics alone, and what it does in low ones instead. `high()` of
+/// packages/sdk/src/graphics.ts writes them: `/*ws_high*/ this /*ws_low or that*/`, with nothing between them and the text.
+/// To whoever doesn't know them, the cook's own reader and older pages, they are comments, and it is the high text.
+pub const MARKS: [&str; 3] = ["/*ws_high*/", "/*ws_low ", "*/"];
+
+/// What stays of a text in high or in low graphics, from where to where, one after another. None: all of it, for it has no
+/// mark. `find` says where a word next stands from there on, and `all` how long the text is, both in the same units.
+pub(crate) fn stays(low: bool, all: usize, find: impl Fn(&str, usize) -> Option<usize>) -> Option<Vec<Range<usize>>> {
+    let (mut parts, mut at) = (Vec::new(), 0);
+    let next = |mark: &str, from: usize| find(mark, from).map(|i| i..i + mark.len());
+    while let Some(high) = next(MARKS[0], at) {
+        let Some(other) = next(MARKS[1], high.end) else { break };
+        let Some(end) = next(MARKS[2], other.end) else { break };
+        parts.push(at..high.start);
+        parts.push(if low { other.end..end.start } else { high.end..other.start });
+        at = end.end;
+    }
+    if parts.is_empty() {
+        return None;
+    }
+    parts.push(at..all);
+    Some(parts)
+}
+
+/// A text as the card gets it in high or in low graphics. In high ones no byte of the marks is left, so a zone that begins to
+/// use them has the same shaders there as before, and nobody makes them anew. The page does it with its own strings.
+pub fn for_graphics(code: &str, low: bool) -> String {
+    match stays(low, code.len(), |word, from| code[from..].find(word).map(|i| from + i)) {
+        Some(parts) => parts.into_iter().map(|p| &code[p]).collect(),
+        None => code.to_string(),
+    }
+}
+
+/// What is wrong with the marks in a zone's shader, if anything is.
+pub fn wrong_marks(code: &str) -> Option<&'static str> {
+    let both = [false, true].map(|low| for_graphics(code, low));
+    if both.iter().any(|c| c.contains("/*ws_high") || c.contains("/*ws_low")) {
+        return Some("a mark of high() without its other half, or one inside another");
+    }
+    // `tables` comes first, so it has to see a table as it will be.
+    if [false, true].into_iter().zip(&both).any(|(low, c)| for_graphics(&tables(code), low) != tables(c)) {
+        return Some("a table of numbers that begins or ends inside high(). It has to stand in there whole, from its `let` to its `;`");
+    }
+    None
 }
 
 /// What stands in front of a module with half floats, and the line of entry.wgsl that they change.
@@ -830,6 +943,100 @@ mod tests {
         assert!(without_sun(&group(&[], Alpha::Solid)).split("/*").next().unwrap().contains("if (ws_in_crown) { baked = min("));
     }
 
+    /// In low graphics every text that asks for the haze of a zone past its border gets the cheap one, once. A text that
+    /// doesn't ask stays as it is.
+    #[test]
+    fn low_graphics_have_a_cheap_haze_past_a_border() {
+        let zone = [shader("sea", true), shader("wood", false)];
+        let alphas = [Alpha::Solid, Alpha::Mask, Alpha::Blend, Alpha::Add];
+        let zones = alphas.iter().map(|&a| (format!("a zone's group, {a:?}"), group(&zone, a)));
+        let more = [("a zone's sky".to_string(), sky(Some(&zone[1]))), ("a zone's look from afar".to_string(), super::far(&[]))];
+        let cheap = HAZE_READ[0].1;
+        // The page's own strings take a dollar for something else.
+        assert!(!cheap.contains('$') && cheap.matches("/*").count() == 1);
+        let said = |code: &str| code.lines().map(|l| l.split("//").next().unwrap()).collect::<Vec<_>>().join("\n");
+        assert!(!said(cheap).contains("pow("));
+        // The sky is asked for only where a number of the frame says so.
+        let (before, asks) = cheap.split_once("    if (here.w > 0.0 && left < 0.015) {\n").unwrap();
+        assert!(!said(before).contains("ws_sky_behind") && asks.split_once("\n    }\n").unwrap().0.contains("ws_sky_behind("));
+        let mut had = 0;
+        for (name, code) in own().into_iter().map(|o| (o.name, o.code)).chain(zones).chain(more) {
+            let less = with_cheap_haze(&code);
+            let has = code.contains("fn ws_beyond(") as usize;
+            // Each line stands in a text once, or the page would leave the second.
+            assert_eq!(HAZE_READ.map(|(from, _)| code.matches(from).count()), [has; 2], "{name}");
+            if has == 0 {
+                assert_eq!(less, code, "{name}");
+                assert!(!said(&code).contains("ws_beyond("), "{name} asks for what it hasn't");
+                continue;
+            }
+            had += 1;
+            check(&less);
+            let (before, rest) = less.split_once(cheap).unwrap();
+            let (gone, after) = rest.split_once("*/\n").unwrap();
+            assert!(gone.starts_with("  if (ws_frame.up.w == 0.0) { return color; }\n") && !gone.contains("\nfn "), "{name}");
+            // All else is as in high graphics, so whoever asked still does.
+            assert_eq!(format!("{before}{}{gone}{}{after}", HAZE_READ[0].0, HAZE_READ[1].0), code, "{name}");
+        }
+        assert!(had > 12, "{had}");
+    }
+
+    /// A zone's shader says what it does in high graphics alone. There its text is the one without any mark, to the byte, in
+    /// every way it is drawn, and in low ones it is what it would be if the zone had written only the cheap one.
+    #[test]
+    fn a_shader_may_do_less_in_low_graphics() {
+        const DEAR: &str = " * ws_fbm2(p.uv * 3.0, 4)";
+        const CHEAP: &str = " * 0.5";
+        // One in the middle of a line, and a helper with a table that only the first one needs.
+        let write = |helper: &str, factor: &str| {
+            let mut s = shader("leaf", true);
+            s.wgsl = format!("{helper}{}", s.wgsl.replacen("+ ws_live(0u)", &format!("{factor} + ws_live(0u)"), 1));
+            s
+        };
+        let table = "fn leaf_dear(i: u32) -> f32 {\n  let t = array<f32, 3>(0.1, 0.2, 0.3); return t[i % 3u]; }\n";
+        let dear = format!("{DEAR} * leaf_dear(u32(p.px.x))");
+        let mark = |high: &str, low: &str| format!("/*ws_high*/{high}/*ws_low {low}*/");
+        let (high, low) = (write(table, &dear), write("", CHEAP));
+        let marked = write(&mark(table, ""), &mark(&dear, CHEAP));
+        assert_eq!(wrong_marks(&marked.wgsl), None);
+        assert!(marked.wgsl.len() > high.wgsl.len() && low.wgsl.len() < high.wgsl.len());
+        let other = shader("sea", false);
+        let ways = |s: &ZoneShader| {
+            let two = [s.clone(), other.clone()];
+            let groups = [Alpha::Solid, Alpha::Mask, Alpha::Blend, Alpha::Add].map(|a| group(&two, a));
+            groups.into_iter().chain([sky(Some(s)), group_under(Some(s), std::slice::from_ref(&other), Alpha::Solid)]).collect::<Vec<_>>()
+        };
+        for ((marked, high), low) in ways(&marked).iter().zip(ways(&high)).zip(ways(&low)) {
+            check(marked);
+            assert!(for_graphics(marked, false) == high && for_graphics(marked, true) == low);
+            check(&high);
+            check(&low);
+            // Whoever has none keeps every byte, in both.
+            assert!([false, true].iter().all(|&l| for_graphics(&high, l) == high && for_graphics(&low, l) == low));
+        }
+        for own in own() {
+            assert_eq!(stays(true, own.code.len(), |word, from| own.code[from..].find(word).map(|i| from + i)), None, "{}", own.name);
+        }
+    }
+
+    #[test]
+    fn half_a_mark_is_told() {
+        for (code, right) in [
+            ("a", true),
+            ("/*ws_high*/a/*ws_low b*/ /*ws_high*/c/*ws_low */", true),
+            ("/* other */ /*ws_high*/a // so\n/*ws_low b*/", true),
+            ("/*ws_high*/a", false),
+            ("a/*ws_low b*/", false),
+            ("/*ws_high*/a/*ws_high*/b/*ws_low c*//*ws_low d*/", false),
+            ("/*ws_high*/let t = array<f32, 2>(1.0, 2.0);/*ws_low let t = array<f32, 2>(0.0, 1.0);*/", true),
+            ("let t = /*ws_high*/array<f32, 2>(1.0, 2.0)/*ws_low array<f32, 2>(0.0, 1.0)*/;", false),
+        ] {
+            assert_eq!(wrong_marks(code).is_none(), right, "{code}");
+        }
+        assert_eq!(for_graphics("x/*ws_high*/a/*ws_low b*/y/*ws_high*/c/*ws_low */z", false), "xaycz");
+        assert_eq!(for_graphics("x/*ws_high*/a/*ws_low b*/y/*ws_high*/c/*ws_low */z", true), "xbyz");
+    }
+
     /// A look that keeps its picture, and the painted look without one, which must not pay for it.
     #[test]
     fn far_looks_build_and_others_keep_their_code() {
@@ -852,12 +1059,18 @@ mod tests {
             check(&code);
             assert!(!code.contains("//@"));
             assert_eq!(code.matches("ws_wear(far_").count(), looks.len());
+            // What still has its own material says by its bits which look it is.
+            assert!(code.contains("(placed.bits >> 28u) & 1u"));
         }
         // The zone's own group has it as well, for the blend, and only for those that have a far function.
         let own = group(&[far("rock", true), shader("leaf", false)], Alpha::Solid);
         check(&own);
         assert_eq!(own.matches("ws_wear(far_").count(), 1);
         assert!(own.contains("case 0u: { ws_wear(far_rock(") && own.find("ws_wear(far_rock(") < own.find("let baked = ws_baked("));
+        // So has what is cut out near by: the culling never sends that to the list of the painted look.
+        let cut = group(&[far("rock", true), shader("leaf", false)], Alpha::Mask);
+        check(&cut);
+        assert!(cut.contains("case 0u: { ws_wear(far_rock(") && cut.find("ws_wear(far_rock(") < cut.find("let baked = ws_baked("));
         assert!(!group(&[shader("leaf", false)], Alpha::Solid).contains("ws_wear(far_"));
         let plain = group(&[], Alpha::Solid);
         assert!(!plain.contains("//@") && !plain.contains("ws_wear(far_") && !plain.contains("ws_kept(ws_pages"));
@@ -903,7 +1116,7 @@ mod tests {
         assert!(cull.contains("bits |= ((finish & 7u) << 24u) | ((finish >> 3u) << 30u);"));
         // After all that writes the row anew, as a far look does: what has both keeps its number.
         let marks = cull.find("bits |= ((finish").unwrap();
-        assert!(cull.contains("{ bits = (bits & KEEPS) | (far_list << 4u); }"));
+        assert!(cull.contains("bits = (bits & select(KEEPS, ~0x3ff0u, hazed)) | (far_list << 4u);"));
         assert!(cull.match_indices("bits = ").chain(cull.match_indices("bits |= ws_list_step")).all(|(at, _)| at < marks));
         assert!(marks < cull.find("ws_seen[mine] = SeenRow(").unwrap());
         let others = PlacedRow::bits(7, true, 255, 255) | 3 << 12 | PlacedRow::NO_FOG | PlacedRow::MIRROR | PlacedRow::STANDARD | PlacedRow::KEEPS[0] | PlacedRow::KEEPS[1];
@@ -1087,6 +1300,7 @@ mod tests {
             assert_eq!(first.contains("ws_nearest_look(here)"), samples > 1);
         }
         check(BLOOM);
+        check(LENS);
     }
 
     #[test]
@@ -1143,6 +1357,73 @@ mod tests {
         assert!(code.contains("ws_mirrors = ") && code.contains("ws_mirror_picture"));
     }
 
+    /// The other zones pay nothing for it: not a line of it is in their text.
+    #[test]
+    fn only_shaders_that_read_a_whole_picture_carry_its_code() {
+        let mut lamps = shader("lamps", false);
+        assert!(!group(&[lamps.clone()], Alpha::Solid).contains("ws_whole"));
+        lamps.wgsl = lamps.wgsl.replace(
+            "ws_live(0u)",
+            "select(0.0, (ws_whole_at(m, 0u, p.uv) + ws_whole_between(m, 0u, p.uv)).x, ws_whole(m, 0u))",
+        );
+        for alpha in [Alpha::Solid, Alpha::Mask, Alpha::Blend, Alpha::Add] {
+            let code = group(std::slice::from_ref(&lamps), alpha);
+            check(&code);
+            assert!(code.contains("var ws_whole_picture"));
+        }
+    }
+
+    /// As with the whole picture: who doesn't ask for it has none of it.
+    #[test]
+    fn only_shaders_that_read_the_table_once_carry_its_code() {
+        let mut wall = shader("wall", false);
+        assert!(!group(&[wall.clone()], Alpha::Solid).contains("ws_once"));
+        wall.wgsl = wall.wgsl.replace(
+            "ws_live(0u)",
+            "(ws_near(ws_spot(ws_once(m, 0u, 1u), p.uv), p.uv) + ws_near(ws_spot_sure(ws_other(ws_once(m, 1u, 0u), 2u), p.uv), p.uv * ws_size(ws_once(m, 1u, 0u)))).x",
+        );
+        for alpha in [Alpha::Solid, Alpha::Mask, Alpha::Blend, Alpha::Add] {
+            let code = group(std::slice::from_ref(&wall), alpha);
+            check(&code);
+            assert!(code.contains("struct WsSpot") && !code.contains("ws_whole"));
+        }
+    }
+
+    #[test]
+    fn a_zone_with_a_haze_of_its_own_has_it_wherever_it_draws() {
+        let plain = ZoneShader {
+            name: "dusk".into(),
+            wgsl: "fn dusk_thick(p: PixelIn) -> f32 { return p.dist * 0.001; }\nfn dusk_unused(a: f32) -> f32 { return a; }\n\
+                   fn surface_dusk(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface { return Surface(p.nrm * m.p[0].x, 1.0, p.nrm, 1.0, vec3f(0.0), 0.0, 1.0); }".into(),
+            moves: false,
+        };
+        let mut dusk = plain.clone();
+        dusk.wgsl += "\nfn haze_dusk(light: vec3f, p: PixelIn, m: MaterialRow, z: ZoneRow) -> vec3f { return mix(light, m.p[0].xyz, dusk_thick(p)); }";
+        let mut water = shader("water", false);
+        for (screen, alpha) in [(false, Alpha::Solid), (false, Alpha::Mask), (true, Alpha::Solid), (true, Alpha::Blend)] {
+            if screen {
+                water.wgsl = water.wgsl.replace("ws_live(0u)", "ws_screen(p, vec2f(0.1, 0.0)).x");
+            }
+            let own = std::slice::from_ref(&water);
+            let code = group_under(Some(&dusk), own, alpha);
+            check(&code);
+            assert!(code.contains("light = ws_zone_fog(light, p, z);") && !code.contains("light = ws_fog("));
+            assert!(code.contains("fn dusk_thick(") && !code.contains("fn dusk_unused("));
+            assert_eq!(code.contains("fn surface_dusk("), screen);
+            // Its text may have come with the group already.
+            let mut both = water.clone();
+            both.wgsl = format!("{}\n{}", dusk.wgsl, water.wgsl);
+            check(&group_under(Some(&ZoneShader { wgsl: String::new(), ..dusk.clone() }), &[both], alpha));
+            // Without one, all stays as it was.
+            let same = group_under(Some(&plain), own, alpha);
+            assert!(!same.contains("ws_zone_fog") && (screen || same == group(own, alpha)));
+        }
+        let far = far_under(Some(&dusk), &[]);
+        check(&far);
+        assert!(far.contains("light = ws_zone_fog(light, p, z);"));
+        assert_eq!(far_under(Some(&plain), &[]), group(&[], Alpha::Solid));
+    }
+
     #[test]
     fn every_module_of_a_zone_can_do_without_what_it_has_no_use_for() {
         let own = [shader("own", true)];
@@ -1188,7 +1469,7 @@ mod tests {
     fn every_shader_of_the_engine_becomes_a_pipeline() {
         let all = own();
         let one = all.iter().filter(|o| !o.name.ends_with("pages in two")).count();
-        assert_eq!(one, 119, "a text more or less than before: is every one that the engine makes a module of in `own`?");
+        assert_eq!(one, 121, "a text more or less than before: is every one that the engine makes a module of in `own`?");
         for Own { name, code, given, .. } in all {
             pipeline(&code, given).unwrap_or_else(|e| panic!("{name}: {e}"));
         }

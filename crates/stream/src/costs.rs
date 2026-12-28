@@ -93,7 +93,8 @@ pub struct GroupCost {
     pub clumps: u16,
     /// 1 for a part of a model that is drawn in copies.
     pub model: u8,
-    /// Triangles in a cluster, on average.
+    /// Triangles in a cluster, on average. For a batch whose copies all end with distance: by how many metres at most the foot
+    /// of a copy lies outside the ball of its clump. A copy ends by its foot. 255: farther than can be said.
     pub fill: u8,
 }
 
@@ -219,6 +220,8 @@ pub struct Making {
     out: Costs,
     /// The batch, and in it every clump begun.
     open: (u32, Vec<Gathered>),
+    /// How far a foot lies outside its copy's ball in that batch. MAX if one of its copies never ends, or rides.
+    foot: f32,
 }
 
 impl Making {
@@ -233,6 +236,7 @@ impl Making {
             on: stands(shard),
             out: Costs { groups: vec![GroupCost::default(); errors.len()], ..Costs::default() },
             open: (NONE, Vec::new()),
+            foot: 0.0,
             errors,
             balls,
         }
@@ -257,7 +261,7 @@ impl Making {
                 }
             } else if e.kind == page_kind::INSTANCES {
                 if self.open.0 != e.first_group {
-                    self.out.close(&mut self.open);
+                    self.close();
                     self.open.0 = e.first_group;
                 }
                 let mover = usize::try_from(Page::header(page).map_err(bad)?.mover).ok().filter(|&m| m < self.on.len());
@@ -275,6 +279,10 @@ impl Making {
                         let at = carry(&rows, [ball[0], ball[1], ball[2]]);
                         let like = Like { model: u32::from(r.model), patch: [0; 2], octave: (big.log2() * 2.0).round() as i32, thins: [r.thin_from.to_bits(), r.gone_at.to_bits()], rides };
                         gather(&mut self.open.1, like, at, ball[3] * big, big.log2());
+                        // A foot at the ball's edge or inside it is never farther off than that.
+                        let out = len(std::array::from_fn(|k| i.pos[k] - at[k])) - ball[3] * big;
+                        let ends = r.gone_at > 0.0 && rides == 0;
+                        self.foot = if ends { self.foot.max(out) } else { f32::MAX };
                     }
                 }
             }
@@ -282,8 +290,16 @@ impl Making {
         Ok(())
     }
 
-    pub fn end(mut self) -> Costs {
+    fn close(&mut self) {
+        if let Some(g) = self.out.groups.get_mut(self.open.0 as usize) {
+            g.fill = self.foot.ceil() as u8; // at most 255
+        }
+        self.foot = 0.0;
         self.out.close(&mut self.open);
+    }
+
+    pub fn end(mut self) -> Costs {
+        self.close();
         let (mut out, mut curves) = (self.out, self.curves);
         for c in &mut curves {
             for k in 1..STEPS {
@@ -293,7 +309,9 @@ impl Making {
         out.curves = Curves::of(&curves);
         for (g, (&[clusters, triangles], &model)) in out.groups.iter_mut().zip(self.found.iter().zip(&self.models)) {
             g.model = u8::from(model > 0);
-            g.fill = triangles.checked_div(clusters).unwrap_or(0) as u8;
+            if let Some(fill) = triangles.checked_div(clusters) {
+                g.fill = fill as u8;
+            }
         }
         out.mark();
         out

@@ -123,6 +123,14 @@ fn zone(tiles: usize) -> ZoneParts {
 fn zstd_off(raw: &[u8]) -> Vec<u8> {
     raw.to_vec()
 }
+/// A frame of zstd that holds the bytes as they are.
+fn zstd_raw(raw: &[u8]) -> Vec<u8> {
+    let mut out = vec![0x28, 0xb5, 0x2f, 0xfd, 0xa0];
+    out.extend((raw.len() as u32).to_le_bytes());
+    out.extend(&((raw.len() as u32) << 3 | 1).to_le_bytes()[..3]);
+    out.extend(raw);
+    out
+}
 fn aligned(b: &[u8]) -> Vec<u32> {
     let mut v = vec![0u32; b.len().div_ceil(4)];
     bytemuck::cast_slice_mut::<u32, u8>(&mut v)[..b.len()].copy_from_slice(b);
@@ -314,6 +322,51 @@ fn linked_groups_are_read_like_the_others() {
         let learnt = g.near.as_ref().map(|n| n.packing == packing::LEARNT);
         assert!(learnt.is_none_or(|l| near == if l { bare(g.record.step) } else { group(g.record.step, true) }), "group {i}");
         assert_eq!(z.group(i, false, &mut u).is_ok(), g.base.packing < packing::LEARNT);
+    }
+}
+
+/// `packing::LEAVES`: the numbers go in, the points of all leaves come out, and nothing takes one kind of pack for another.
+#[test]
+fn leaves_are_read_like_the_others() {
+    use format::leaves::{Corner, Leaf, Leaves, Next, Row};
+    let corner = |along, across, side, to| Corner { along, across, side, to, uv: [along, across] };
+    let some = |unit: i8, up: bool| Leaves {
+        material: 0,
+        unit,
+        uv_unit: -14,
+        slots: if up { vec![Slot { group: 0, bank: 0 }] } else { vec![] },
+        triangles: vec![[0, 1, 2], [0, 3, 1]],
+        corners: vec![corner(0, 0, 0, 0), corner(16_384, 0, 0, 1), corner(8_000, -3_000, -1, 2), corner(8_000, 3_000, 1, 3)],
+        kinds: 1,
+        rows: vec![Row { leaves: 2, source: NO_SOURCE, ball: [128, 128, 128, 90] }],
+        leaves: vec![Leaf { at: [100, 700, 90], parts: [9; 16] }, Leaf { at: [300, 720, -80], parts: [7; 16] }].into_iter().map(|mut l| { l.parts[7] = 0; l.parts[15] = 3; l }).collect(),
+        next: if up { vec![Next { aim: 0, ends: true }, Next { aim: 1, ends: true }] } else { vec![] },
+        ..Default::default()
+    };
+    let mut parts = zone(1);
+    let mut want = vec![None; parts.groups.len()];
+    for (i, g) in parts.groups.iter_mut().enumerate().filter(|g| g.1.record.flags & group_flags::BATCH == 0) {
+        if g.near.is_some() || i % 2 == 0 {
+            continue;
+        }
+        let l = some(-10, !g.parents.is_empty());
+        let mut out = Group::default();
+        l.unfold(&mut out).unwrap();
+        want[i] = Some(out);
+        g.base = Pack { packing: packing::LEAVES, stored: zstd_raw(&l.write().unwrap()) };
+        (g.record.triangles, g.record.clusters) = (4, 1);
+    }
+    assert!(want.iter().flatten().count() > 100);
+    let file = parts.write(&zstd_off).unwrap();
+    let room = aligned(&file);
+    let z = ZoneFile::read(&bytemuck::cast_slice::<u32, u8>(&room)[..file.len()]).unwrap();
+    let (mut u, mut got) = (Unpacker::default(), Group::default());
+    for (i, w) in (0..).zip(&want).filter_map(|(i, w)| Some((i, w.as_ref()?))) {
+        z.read_group(i, None, &mut u, &mut got).unwrap();
+        assert!(got == *w && got.points.len() == 8 && got.triangles() == 4, "group {i}");
+        // It has no line form, so whoever asks for that hears that this isn't one.
+        assert_eq!(z.group(i, false, &mut u).err(), Some(Error::Decode("a way of packing that this reader doesn't know")));
+        assert!(z.read_group(i, Some(&got.clone()), &mut u, &mut got).is_err());
     }
 }
 

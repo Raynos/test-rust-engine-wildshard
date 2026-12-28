@@ -115,10 +115,18 @@ pub struct Options {
     pub light: Option<std::sync::Arc<Vec<u8>>>,
     /// A quick look: only what lies round one place.
     pub near: Option<crate::near::Near>,
+    /// Only asks whether everything finds a place to hang from, and writes no file: see `cook::places`.
+    pub places: bool,
+    /// More than `MANY_SHAPES` shapes leave here, so pages are what is short. The cook sets it by itself.
+    pub crowded: bool,
+    /// How far a list of copies may reach from its middle, as a part of the distance at which they are gone, and how many
+    /// times further may lie what fills it up. The tighter, the fewer shapes are held for copies that nobody sees, and the
+    /// more lists there are, each with a group and a page. See `cook::fill_up`.
+    pub lists: [f64; 2],
 }
 impl Default for Options {
     fn default() -> Self {
-        Self { source_error: 0.002, color_tolerance: 0.12, progress: false, rounded: false, open: vec![], light: None, near: None }
+        Self { source_error: 0.002, color_tolerance: 0.12, progress: false, rounded: false, open: vec![], light: None, near: None, places: false, crowded: false, lists: [0.75, 1.3] }
     }
 }
 
@@ -146,6 +154,24 @@ impl GroupOut {
     pub fn pinned(&self) -> bool {
         // A hair more, since errors double with a little on top.
         self.error != NEVER && self.error > tier_error(LAST_TIER + 1) * 1.01
+    }
+}
+
+impl Dag {
+    /// Counts every error `times` as large as it is, a power of two, so each step is drawn from that much further off
+    /// and stays in the middle of a band.
+    pub fn later(&mut self, times: f32) {
+        if times == 1.0 {
+            return;
+        }
+        for g in self.groups.iter_mut().filter(|g| g.error != NEVER) {
+            g.error *= times;
+            g.own_error *= times;
+            for c in &mut g.clusters {
+                c.source_error *= times;
+                c.own_error *= times;
+            }
+        }
     }
 }
 
@@ -2359,7 +2385,9 @@ impl Builder<'_> {
             });
         // Some room for points that exist only as targets.
         let room = group_room(step.tier);
-        let room = if step.tier >= GATHER_STEP { room * 19 / 20 } else { room };
+        // (a group a hair too large takes two pages, and two more for its author's numbers. In a crowded zone every
+        // third group of the fine steps was at most a tenth too large)
+        let room = if step.tier >= GATHER_STEP { room * 19 / 20 } else if self.options.crowded { room * 9 / 10 } else { room };
         let mut sets = Vec::new();
         let kinds: Vec<[bool; 2]> = pending.iter().map(|c| [self.surfaces.is_bright(c), c.crown]).collect();
         for kind in [[false, false], [false, true], [true, false], [true, true]] {

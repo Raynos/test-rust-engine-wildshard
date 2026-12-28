@@ -59,6 +59,9 @@
 #menu .play small { font-size: 12px; line-height: 1.2; color: rgba(7, 20, 32, .82); }
 #menu .play:hover, #menu .play:focus-visible { filter: brightness(1.07); box-shadow: 0 0 0 2px var(--navy), 0 0 0 4px #eaf8ff, 0 0 46px rgba(143, 227, 255, .55); }
 #menu .play:active { filter: brightness(.92); }
+/* A zone that needs a computer: `zone.menu({ phones })`. */
+#menu .play[data-shut] { cursor: default; filter: saturate(.25) brightness(.8); box-shadow: none; }
+#menu .play[data-shut] b { opacity: .45; }
 #menu .come { height: 28px; padding: 4px 14px 0 26px; margin-bottom: 8px; box-sizing: border-box; background: rgba(4, 10, 18, .74); }
 #menu .come span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 8px rgba(3, 8, 15, .95); }
 /* The way in before that, over PLAY: it comes and goes, and PLAY stays where it is. */

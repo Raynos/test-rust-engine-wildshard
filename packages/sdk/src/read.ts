@@ -36,18 +36,19 @@ export const readPack = (path: string): OpenPack => openPack(readFileSync(path))
 type Shape = 'string' | 'number' | 'whole' | 'boolean' | 'ref' | 'vec3' | 'box' | readonly string[] | { list: Shape } | { either: null; or: Shape } | { [field: string]: Shape };
 const list = (of: Shape): { list: Shape } => ({ list: of });
 const GATES = ['north', 'south', 'east', 'west', 'middle'] as const;
+const FORM: Shape = { points: 'whole', corners: 'ref', triangles: list('whole') };
 const PACK: Shape = {
   zone: { slug: 'string', name: 'string', seed: 'number', source: 'string', bounds: 'box', ground: 'number', 'budget?': { groups: 'whole', steps: 'whole', why: 'string' }, 'open?': list({ side: ['west', 'east', 'north', 'south'], from: 'number', to: 'number', why: 'string' }) },
-  meshes: list({ name: 'string', pos: 'ref', idx: 'ref', 'nrm?': 'ref', 'uv?': 'ref', 'col?': 'ref', 'extra?': list({ name: 'string', size: 'whole', data: 'ref' }), 'leaves?': { each: 'whole', steps: list(list('number')) } }),
+  meshes: list({ name: 'string', pos: 'ref', idx: 'ref', 'nrm?': 'ref', 'uv?': 'ref', 'col?': 'ref', 'extra?': list({ name: 'string', size: 'whole', data: 'ref' }), 'leaves?': { each: 'whole', steps: list(list('number')) }, 'foliage?': { fine: FORM, plain: FORM, rows: 'ref', 'tubes?': 'boolean' }, 'panels?': { walls: 'ref', rows: 'ref', laws: list('whole') } }),
   materials: list({
-    name: 'string', side: ['front', 'double'], alpha: ['opaque', 'mask', 'blend', 'add'], 'cutoff?': 'number', 'screen?': ['refract', 'mirror'], 'fog?': 'boolean', 'painted?': 'boolean', 'takesShade?': 'boolean',
+    name: 'string', side: ['front', 'double'], alpha: ['opaque', 'mask', 'blend', 'add'], 'cutoff?': 'number', 'screen?': ['refract', 'mirror'], 'fog?': 'boolean', 'painted?': 'boolean', 'takesShade?': 'boolean', 'ownLight?': 'boolean',
     'standard?': { color: 'vec3', rough: 'number', metal: 'number', emissive: 'vec3', 'map?': 'whole', 'normal?': 'whole', vertexColor: 'boolean' },
     'surface?': { shader: 'whole', params: list('number'), textures: list('whole') },
     'far?': { look: 'string', turns: list('number') },
   }),
-  textures: list({ name: 'string', w: 'whole', h: 'whole', layers: 'whole', srgb: 'boolean', wrap: ['repeat', 'clamp'], rgba: 'ref', 'exact?': 'boolean' }),
+  textures: list({ name: 'string', w: 'whole', h: 'whole', layers: 'whole', srgb: 'boolean', wrap: ['repeat', 'clamp'], rgba: 'ref', 'exact?': 'boolean', 'whole?': 'boolean', 'placed?': { reach: 'number', squares: 'ref', 'missing?': list('whole') } }),
   shaders: list({ name: 'string', wgsl: 'string', hash: 'string', nodes: 'whole', textures: 'whole', maxOffset: 'number', usesExtra: list('string'), animated: 'boolean' }),
-  instances: list({ mesh: 'whole', material: 'whole', space: 'whole', xf: 'ref', 'tint?': 'ref', kind: ['static', 'plant', 'tree', 'rock'], 'strands?': 'boolean', 'undergrowth?': 'boolean', 'far?': ['auto', 'none', 'card', 'keep'], 'gone?': 'number', 'thin?': 'number', 'loads?': 'number', 'starts?': 'number', 'shade?': 'boolean', 'casts?': 'boolean', 'solid?': 'boolean', 'mover?': 'whole' }),
+  instances: list({ mesh: 'whole', material: 'whole', space: 'whole', xf: 'ref', 'tint?': 'ref', kind: ['static', 'plant', 'tree', 'rock'], 'strands?': 'boolean', 'undergrowth?': 'boolean', 'far?': ['auto', 'none', 'card', 'keep'], 'gone?': 'number', 'thin?': 'number', 'loads?': 'number', 'starts?': 'number', 'rounder?': 'whole', 'shade?': 'boolean', 'casts?': 'boolean', 'solid?': 'boolean', 'mover?': 'whole' }),
   spaces: list({
     name: 'string', sun: { either: null, or: { dir: 'vec3', color: 'vec3', 'offset?': { normal: 'number', along: 'number' } } }, sky: { zenith: 'vec3', horizon: 'vec3', ground: 'vec3', 'material?': 'whole' },
     ambient: { up: 'vec3', down: 'vec3' }, fog: { color: 'vec3', density: 'number', start: 'number', 'low?': { density: 'number', height: 'number' }, 'most?': 'number', 'sun?': { color: 'vec3', power: 'number' }, 'veil?': { color: 'vec3', density: 'number' }, 'height?': 'number', 'beyond?': 'number' }, halo: 'vec3', exposure: 'number', 'glow?': 'number', 'grade?': 'ref', 'mist?': list('number'), 'faceLight?': 'boolean', box: 'box',
@@ -128,15 +129,18 @@ export function checkPack(open: OpenPack): string[] {
         for (let l = 1; l <= count; l++) sums[l] += sums[l - 1];
         steps.forEach(([keep, scale], k) => { if (k > 0 && (!(keep >= 1) || keep >= steps[k - 1][0] || scale < steps[k - 1][1])) say(`${at} leaf step ${k} should keep fewer leaves and make them bigger`); else if (Math.abs((covers(keep) * scale * scale) / covers(count) - 1) > 0.15) say(`${at} leaf step ${k} changes the leaf area by more than 15%`); });
       }
+      if (m.foliage) { const { fine, plain, rows } = m.foliage; floats(`${at} leaves`, rows, 20); floats(`${at} fine leaf`, fine.corners, 6); floats(`${at} plain leaf`, plain.corners, 6, fine.corners.n / fine.points * plain.points); }
+      if (m.panels) { const { walls, rows, laws } = m.panels; floats(`${at} walls`, walls, 5); floats(`${at} panels`, rows, 13, n / 4); if (laws.length !== 3) say(`${at} has ${laws.length} laws for its panels, not 3`); }
       if (idx.some((v) => v >= n)) say(`${at} has an index past its ${n} points`);
     });
+    p.textures.forEach((t, i) => { if (t.placed && (t.srgb || t.layers !== 1 || t.wrap !== 'clamp' || open.f32(t.placed.squares, 10).length === 0)) say(`textures[${i}] ${t.name} is read by place, but is sRGB, has layers, repeats, or has no squares`); });
     p.textures.forEach((t, i) => { if (t.w < 1 || t.h < 1 || t.layers < 1 || t.rgba.n !== t.w * t.h * t.layers) say(`textures[${i}] ${t.name} has ${t.rgba.n} pixels for ${t.w} x ${t.h} x ${t.layers}`); const rgba = open.u8(t.rgba, 4); if (t.exact && (t.srgb || t.layers !== 1 || rgba.some((v, k) => v !== (k % 4 === 3 ? 255 : rgba[k - (k % 4)])))) say(`textures[${i}] ${t.name} is exact, but is sRGB, has layers or has more than one channel`); });
     p.materials.forEach((m, i) => {
       const at = `materials[${i}] ${m.name}`;
       if (Boolean(m.standard) === Boolean(m.surface)) say(`${at} should have one of standard and surface`);
       if ((m.alpha === 'mask') !== (m.cutoff !== undefined)) say(`${at} should have a cutoff only with alpha mask`);
       link(`${at} map`, m.standard?.map, p.textures); link(`${at} normal`, m.standard?.normal, p.textures);
-      if (m.far && (!m.surface || m.alpha !== 'opaque' || m.far.turns.length !== m.surface.textures.length)) say(`${at} keeps its picture far away, and should be an opaque surface with a number of turns for each texture`);
+      if (m.far && (!m.surface || !['opaque', 'mask'].includes(m.alpha) || m.far.turns.length !== m.surface.textures.length)) say(`${at} keeps its picture far away, and should be an opaque or a masked surface with a number of turns for each texture`);
       if (m.surface) {
         link(`${at} shader`, m.surface.shader, p.shaders);
         for (const t of m.surface.textures) link(`${at} texture`, t, p.textures);

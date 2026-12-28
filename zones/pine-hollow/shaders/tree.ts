@@ -1,7 +1,7 @@
 // Trees: bark and boughs, from the room's src/world/forest.ts, and the wind both share.
 import type { Texture } from 'three';
-import { surface, wgsl, type Shader, type SurfaceMaterial } from '@engine2/sdk';
-import { AIR, DIM, SKYLIGHT } from './light.ts';
+import { high, surface, wgsl, type Shader, type SurfaceMaterial } from '@engine2/sdk';
+import { DIM, LEAF_AIR, SKYLIGHT } from './light.ts';
 
 /** One front of wind after another crosses the whole wood at 3 m/s, from the room's src/world/breeze.ts: how strong it is at a place. */
 export const BREEZE = (name: string): string => /* wgsl */ `
@@ -40,9 +40,11 @@ fn ${name}_sheen(p: PixelIn, n: vec3f, rough: f32, z: ZoneRow) -> vec3f {
   return vec3f(0.62, 0.7, 0.84) * 0.975 * ${name}_gloss(p, n, rough, normalize(vec3f(-0.6 * z.sun_dir.x, 1.0, -0.6 * z.sun_dir.z)));
 }`;
 
+/** Both glosses of a needle on phones: their mean over all ways to look at it, as if it were matt. They are up to half of its light, so they can't just go. */
+const GLOSS = ' + vec3f(0.0076, 0.0085, 0.0102) * n.y + sunny * (0.0115 * max(dot(n, sun), 0.0))';
 const bough: Shader = wgsl({
   name: 'pine_bough', params: { tall: 30, size: 2048, through: 0.6, shown: 0, plain: 0, casts: 0 }, textures: ['map'], extra: ['aWind'], maxOffset: 2,
-  code: /* wgsl */ `${sway('pine_bough', true)}${SHEEN('pine_bough')}
+  code: /* wgsl */ `${sway('pine_bough', true)}${high(SHEEN('pine_bough'))}
 fn surface_pine_bough(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   // The distant forest (src/middle.ts) has no picture: its needles' mean colour is in its points.
   let t = mix(ws_tex(m, $map, p.uv, p.ddx_uv, p.ddy_uv), vec4f(1.0), $plain);
@@ -62,8 +64,8 @@ fn surface_pine_bough(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   s.color = vec3f(0.0); s.alpha = t.a * (1.0 + 0.16 * clamp(0.5 * log2(max(step, 1.0)), 0.0, 6.0)); s.nrm = n; s.rough = 1.0; s.metal = 0.0; s.lit = 1.0;
   // New growth at the sunny ends, older inside; and no two trees are the same green.
   col *= mix(vec3f(0.9, 0.96, 1.05), vec3f(1.19, 1.08, 0.88), pine_bough_habit(p.origin).x) * mix(vec3f(0.85, 0.92, 0.88), vec3f(1.1, 1.07, 1.0), clamp((p.pos.y - p.origin.y) * 0.028, 0.0, 1.0));
-  s.glow = col * light * 0.3183 + pine_bough_sheen(p, n, 0.82, z) + sunny * pine_bough_gloss(p, n, 0.82, sun) * mix(0.12, 1.0, smoothstep(-0.9, 0.2, dot(p.view, sun)));   // who looks towards the sun sees a crown's shaded side
-  ${AIR}
+  s.glow = col * light * 0.3183${high(' + pine_bough_sheen(p, n, 0.82, z) + sunny * pine_bough_gloss(p, n, 0.82, sun) * mix(0.12, 1.0, smoothstep(-0.9, 0.2, dot(p.view, sun)))', GLOSS)};   // who looks towards the sun sees a crown's shaded side
+  ${LEAF_AIR}
   // A bough right before the eye thins out and is gone at an arm's length and a half, as in the room.
   if (p.dist < 3.0 && fract(52.9829189 * fract(dot(p.px, vec2f(0.06711056, 0.00583715)))) > smoothstep(1.35, 3.0, p.dist)) { s.alpha = 0.0; }
   // A middle crown stands inside the full one, unseen until that starts to leave (src/forest.ts).

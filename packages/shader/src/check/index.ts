@@ -98,6 +98,24 @@ fn ws_tex(m: MaterialRow, slot: u32, uv: vec2f, ddx: vec2f, ddy: vec2f) -> vec4f
   let fade = 1.0 / (1.0 + 4.0 * (abs(ddx.x) + abs(ddx.y) + abs(ddy.x) + abs(ddy.y)));
   return vec4f(0.5) + (vec4f(bench_wave(uv.x + s * 0.37), bench_wave(uv.y - s * 0.21), bench_wave(uv.x + uv.y), bench_wave(uv.x - uv.y + 0.3)) - 0.5) * fade;
 }
+fn ws_sure(m: MaterialRow, slot: u32, uv: vec2f) -> vec4f { return ws_tex(m, slot, clamp(uv, vec2f(0.0), vec2f(1.0)), vec2f(0.0), vec2f(0.0)); }
+fn ws_whole(m: MaterialRow, slot: u32) -> bool { return true; }
+struct WsOnce { m: MaterialRow, slot: u32, mip: u32 }
+struct WsSpot { o: WsOnce }
+fn ws_once(m: MaterialRow, slot: u32, mip: u32) -> WsOnce { return WsOnce(m, slot, mip); }
+fn ws_other(o: WsOnce, mip: u32) -> WsOnce { return WsOnce(o.m, o.slot, mip); }
+fn ws_size(o: WsOnce) -> vec2f { return vec2f(512.0); }
+fn ws_spot(o: WsOnce, uv: vec2f) -> WsSpot { return WsSpot(o); }
+fn ws_spot_sure(o: WsOnce, uv: vec2f) -> WsSpot { return WsSpot(o); }
+fn ws_near(s: WsSpot, uv: vec2f) -> vec4f { return ws_tex(s.o.m, s.o.slot, uv, vec2f(exp2(f32(s.o.mip)) / 512.0, 0.0), vec2f(0.0)); }
+fn ws_wide(o: WsOnce, uv: vec2f, size: f32) -> vec4f { return ws_tex(o.m, o.slot, uv, vec2f(size, 0.0), vec2f(0.0, size)); }
+fn ws_long(o: WsOnce, uv: vec2f, way: vec2f, lod: f32, reads: f32) -> vec4f {
+  var sum = vec4f(0.0);
+  for (var i = 0.5 / reads; i < 1.0; i += 1.0 / reads) { sum += ws_near(ws_spot(ws_other(o, u32(lod + i)), uv), uv + way * (i - 0.5)) / reads; }
+  return sum;
+}
+fn ws_whole_between(m: MaterialRow, slot: u32, at: vec2f) -> vec4f { return ws_sure(m, slot, fract(at * 0.0123)); }
+fn ws_whole_at(m: MaterialRow, slot: u32, at: vec2f) -> vec4f { return ws_whole_between(m, slot, floor(at)); }
 var<private> bench_z: ZoneRow;
 fn ws_screen(p: PixelIn, bend: vec2f) -> vec3f { return bench_sky(p, bend, BENCH_MIRROR); }
 fn bench_sky(p: PixelIn, bend: vec2f, mirror: bool) -> vec3f {

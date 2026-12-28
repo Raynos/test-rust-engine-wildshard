@@ -44,6 +44,9 @@
       position: fixed; inset: 0; z-index: 10; touch-action: none; color: #f2fbff; font: 700 15px/1 Rajdhani, Bahnschrift, "DIN Alternate", "Avenir Next Condensed", sans-serif; letter-spacing: .06em;
     }
     #touch[hidden], #touch button[hidden] { display: none; }
+    /* Each has a small layer of its own, and #touch none: a phone would paint the whole screen anew, two or three times over, whenever one
+       of them changes. So nothing may be painted by #touch itself. */
+    #touch .stick, #touch button { will-change: transform; }
     #touch .stick { position: absolute; left: calc(var(--left) + 6px); bottom: calc(var(--low) + 6px); box-sizing: border-box; width: ${REACH * 2 + 8}px; height: ${REACH * 2 + 8}px; border-radius: 50%; border: 2px solid rgba(232, 244, 250, .5); background: rgba(6, 14, 22, .22); pointer-events: none; }
     #touch .stick i { position: absolute; left: 50%; top: 50%; width: 48px; height: 48px; margin: -24px 0 0 -24px; border-radius: 50%; background: rgba(232, 244, 250, .6); }
     #touch .stick.fast { border-color: #8fe3ff; }
@@ -299,10 +302,14 @@
   /** Since the first finger came down: whether there were ever two, and whether they may zoom. That they may only where the picture is
    *  zoomed already, and then until all are up: Safari goes back to exactly 1 by the fingers and by nothing else, no viewport line does it. */
   let two = false, out = false;
+  /** Whether two meant one thing together. Not so where one is on #touch: whoever walks or looks around with one thumb goes through a talk
+   *  with the other, or presses a button of the connection's line. */
+  let pair = false;
   addEventListener("touchstart", (e) => {
-    if (e.touches?.length === e.changedTouches?.length) two = out = false;
+    if (e.touches?.length === e.changedTouches?.length) two = out = pair = false;
     two ||= e.touches?.length > 1;
     out ||= zoomed();
+    pair ||= two && (out || [...e.touches].filter((t) => !t.target.closest?.("#touch")).length > 1);
   }, { capture: true, passive: true });
   for (const name of ["touchend", "touchcancel"]) addEventListener(name, (e) => { if (!e.touches?.length) out = false; }, { passive: true });
   const refuse = (e) => {
@@ -327,8 +334,8 @@
   // and the buttons in the connection's line hear of it here.
   const tapped = (e) => {
     refuse(e);
-    if (two) return;
     const its = e.target.closest?.("#minimap, #fps, #talk button, #talk .talk, #states button"), [touch] = e.changedTouches;
+    if (its?.closest("#talk, #states") ? pair : two) return;
     if (its?.contains(document.elementFromPoint(touch.clientX, touch.clientY))) its.click();
   };
   const GUARDS = [["touchstart", refuse], ["touchmove", refuse], ["touchend", tapped], ["dblclick", refuse], ["contextmenu", refuse], ["selectstart", refuse], ["dragstart", refuse]];

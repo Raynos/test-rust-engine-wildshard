@@ -60,6 +60,8 @@ A reader refuses another `major` version, and a chunk it doesn't know that is ma
 | `COLI` | u32 | 4 | colliders' triangles |
 | `FELD` | bytes | 1 | fields of plants; not `REQUIRED` |
 | `GRND` | `Ground` | 64 | picture of the ground; not `REQUIRED` |
+| `PLAC` | `Placed` | 16 | pictures read by place; not `REQUIRED` |
+| `TBOX` | `TileBox` | 12 | where their tiles are read; not `REQUIRED` |
 | `SOLI` | bytes | 1 | what is solid: tables; not `REQUIRED` |
 | `GEOM` | bytes | 1 | page segments, coarse first |
 | `TEXD` | bytes | 1 | tile segments, coarse first |
@@ -410,6 +412,19 @@ ASTC 4 x 4. A tile is 128 x 128 texels, exactly 16,384 bytes, with no header.
   open a zone, and can be loaded alone from the front of a file.
 - Tile segments hold up to 16 tiles. Tails come first, then small mips to large.
 
+**Pictures that are read by place.** The light in a room is a picture whose texels belong to places in the zone, not to a
+surface. A zone says so with `placed(texture, { reach, squares, missing })` in the SDK: for each square of texels the box in
+whose places a shader reads them, and how many metres from a surface it asks at most. Such a picture has its full size
+alone, since a smaller one would mix places that lie side by side on the picture and nowhere else. The file has two more
+tables for it, neither of them `REQUIRED`: `PLAC` (`Placed`, 16 bytes: texture, reach, the first of its boxes, and what a
+lookup gives until its tile is there, four numbers of 7 bits) and `TBOX` (`TileBox`, 12 bytes: the box of each tile, in
+whole metres, rounded outwards; a tile that nothing reads has its lowest corner above its highest). A group then lists the
+tiles whose box, grown by the reach, touches the ball round one of its clusters, for as far as the group itself is seen.
+It lists them 16 in a row, counted from the picture's first tile, so a zone should lay its texels so that what lies in one
+such row lies together in the zone too: one by one, a group that sees far would need more places than its list has. What a model wears its batches list, each for the place where it stands. Clusters with the baked look read
+none. A reader that doesn't know the tables loads the whole picture for every group. `crates/cook/tests/placed.rs` asks at
+random points whether the tile they read is listed.
+
 **Pictures of numbers.** A picture may hold heights or distances and not colours. Blocks of ASTC mix up
 what lies side by side: on Brasscap's roads 5 % of the heights were 8 m or more off before any packing, and
 the shader paints no road from 8 m on. So a zone can mark such a picture as **exact** (`exact(texture)`
@@ -419,7 +434,7 @@ and blue, 255 in the fourth, no sRGB and one layer; the cook refuses any other.
 - `Texture::form` is 1. Its tiles have the same size, gutter, mips and tails, but a byte a texel: 16,384 bytes
   as well. Mips are rounded to whole steps of 255.
 - `ws_tex` gives the number as red, green and blue alike, and 1 as the fourth, so a shader reads it as before.
-- On the card these tiles have a pool of their own (r8unorm, 256 tiles, 4 MiB), since one texture can't hold both
+- On the card these tiles have a pool of their own (r8unorm, 256 tiles, 4 MiB, and 256 more whenever it is full, up to 1,024), since one texture can't hold both
   forms. It is made when the first such tile comes; a world without one takes nothing for it. The streamer knows nothing of it: a tile gets its slot as always, and the page keeps a list of
   which slot has which place in that pool. If all places are taken, a smaller mip stands in, and the report counts it
   (`numbers_lost`).
@@ -721,6 +736,29 @@ of 20 bits), and where every 256th pack starts
   other group may lead into such a group, so a reader opens at most those first, and every page needs them
   anyway. `cook renew --linked` writes them, where a group gets at least 2 % smaller by it. With more than 1,024 of the
   coarser points in one place none is looked at.
+- **9** is a group of leaves as numbers ([leaves.rs](../crates/format/src/leaves.rs)): where each starts, which way it
+  points, how it bends and folds, how long and how broad it is and what it is dyed, 19 bytes a leaf and about 9 once
+  zstd is over them. The few shapes that all of them share stand in front. A reader unfolds them into the same points
+  and triangles that the other packings open to, to the last bit on every machine, and from there on nothing knows
+  the difference. At most 1,024 leaves a group, so that a phone's loader has one in about 5 ms, and never a near part.
+  The zone says so with `foliage()`, the cook makes the steps itself
+  ([foliage.rs](../crates/cook/src/foliage.rs)): fewer corners from 20 m on, half as many and larger leaves from 80 m, a
+  quarter from 160 m. `cook renew` writes them if it gets the zone's pack. A reader from before refuses the number.
+  Stems are told the same way, in groups with a bit of their own (4, beside that of their next forms and that of their
+  dyes): a tube of 3 to 5 sides round three points, with its foot in 1/512 m, the other two from there in 1/1024 m, how
+  thick it is and how its first ring is turned. The zone says so with `stems()`. From 60 m on they are straight, and
+  from 120 m on there are half as many, each as thick as two.
+- **8** is a group of nothing but rectangles on walls ([panels.rs](../crates/format/src/coder/panels.rs)): panes, sills and
+  the sides of boxes. Each has four corners on whole steps of 1/256 m in the frame of its wall, one paint, and the
+  shader's numbers, which it only stores where they don't follow from the length of a side. The guesses and the table are
+  its own. A reader unfolds them into points and triangles by whole numbers alone, sixteen rectangles a cluster. It is
+  never a near part, and nothing coarser takes its place. The zone says so with `panels()`, and has to say when they are
+  gone. `cook renew` writes them if it gets the zone's pack. A reader from before refuses the number.
+- **10** is a list of copies whose places are whole steps of 1/1024 m ([places.rs](../crates/format/src/places.rs)), so
+  each stands at most half a millimetre from where its maker put it. The copies of a run are sorted so that neighbours
+  follow each other, and a place is stored as its way from the one before, three bytes for each axis. Turns, sizes,
+  ranks, light and tint stay to the bit. It opens to the same list as the older form. Only a zone whose cook is told so
+  has it: `cook renew --places`. A list with a copy more than 4 km out stays in the older form.
 - **Tiles of packing 4** are pictures with loss. A tile's channels are turned onto axes of their own, cut
   into squares of 4, 8 or 16 texels and those into cosines, rounded to whole steps and packed by the coder.
   The reader makes the ASTC blocks from that ([astc.rs](../crates/format/src/coder/astc.rs)), 16,384 bytes as for

@@ -2,7 +2,8 @@
 //
 // Comes with the first press, and fetches nothing before everything needed to play is here and sharp. The files lie with the
 // world's data and are written by `tools/music/render.ts`: AAC, and each a loop without a seam. One is fetched when
-// its zone is near, and at most two are unpacked at once: the one that plays and the one that comes. Whatever goes
+// its zone is near, and at most two are unpacked at once: the one that plays and the one that comes, 24 to 31 MB each. On phones
+// neither ever is as a whole: they are unpacked while they play, two seconds at a time, and give the same samples. Whatever goes
 // wrong here ends in silence, never in an error. `window.music.now()` tells what goes on, `window.music.volume(0 to 1)` sets it.
 (() => {
   const EDGE = 0.25;
@@ -18,6 +19,15 @@
   /** After a file that didn't come. */
   const AGAIN_MS = 60_000;
   const CELL = 562.5;
+  /** Samples in a second, in every file. */
+  const RATE = 32_000;
+  /** On phones: samples in a part, and how many of these it shares with the next one, where they pass over into each other. Both are
+   *  whole numbers of samples at 44100 and at 48000 too, or the browser would read each part between other samples than the last. */
+  const PART = 2 * RATE, SEAM = 640;
+  /** Seconds that are unpacked before they are heard. The page draws in another thread, so its own hardly ever stops. */
+  const AHEAD = 4;
+  /** As in `phone.js`: an iPad calls itself a Mac. Only these unpack in parts: there a page is thrown out for its memory. */
+  const phone = /iPhone|iPad|Android/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && matchMedia("(pointer: coarse)").matches);
 
   // A tool that drives this page wants no sound, unless it says so and mutes its browser.
   if (navigator.webdriver && !window.wantsMusic) return;
@@ -76,11 +86,15 @@
     }
     return file;
   }
-  /** At the rate that the file has: a second takes a third less memory than at the speakers' 48000. */
+  /** A buffer with the whole piece, at the rate that the file has: a second takes a third less memory than at the speakers' 48000.
+   *  On phones an `inParts`, unless the browser can't. */
   async function unpacked(name) {
     const file = await fetched(name);
+    if (phone && window.AudioDecoder) {
+      try { return await inParts(file, loop(name)); } catch { /* then as a whole */ }
+    }
     try {
-      return await new OfflineAudioContext(2, 1, 32_000).decodeAudioData(file.slice(0));
+      return await new OfflineAudioContext(2, 1, RATE).decodeAudioData(file.slice(0));
     } catch (e) {
       packed.delete(name);
       failed.set(name, performance.now());
@@ -88,12 +102,160 @@
     }
   }
 
+  // ---- in parts --------------------------------------------------------------------------------
+
+  /** Samples in one packet of AAC. The first that a decoder gives after a jump is wrong: it lacks the one before. */
+  const PACKET = 1024;
+
+  /** Where the packets lie in an `.m4a`, what a decoder has to know, and how many samples stand before the first that counts. */
+  function opened(file) {
+    const v = new DataView(file), INSIDE = { stsd: 8, mp4a: 28 };
+    const box = (...path) => {
+      let at = 0, end = v.byteLength;
+      for (const tag of path) {
+        const word = [...tag].reduce((n, c) => n * 256 + c.charCodeAt(0), 0);
+        while (at + 8 <= end && v.getUint32(at + 4) !== word) at += Math.max(8, v.getUint32(at));
+        if (at + 8 > end) throw new Error(`no ${tag}`);
+        end = at + v.getUint32(at);
+        at += 8 + (INSIDE[tag] ?? 0);
+      }
+      return at;
+    };
+    const table = (...path) => box("moov", "trak", "mdia", "minf", "stbl", ...path);
+    if (v.getUint32(box("moov", "trak", "mdia", "mdhd") + 12) !== RATE) throw new Error("another rate");
+    const first = v.getInt32(box("moov", "trak", "edts", "elst") + 12);
+    // Three descriptions inside each other, each with its kind, its length in one to four bytes, and some fields.
+    let at = table("stsd", "mp4a", "esds") + 4, long = 0;
+    for (const [kind, fields] of [[3, 3], [4, 13], [5, 0]]) {
+      if (v.getUint8(at++) !== kind) throw new Error("another codec");
+      do long = v.getUint8(at++); while (long & 128);
+      at += fields;
+    }
+    const description = new Uint8Array(file, at, long);
+    const sizes = table("stsz"), runs = table("stsc"), chunks = table("stco"), packets = [];
+    for (let c = 0, run = -1; c < v.getUint32(chunks + 4); c++) {
+      while (run + 1 < v.getUint32(runs + 4) && v.getUint32(runs + 8 + 12 * (run + 1)) <= c + 1) run++;
+      let from = v.getUint32(chunks + 8 + 4 * c);
+      for (let n = v.getUint32(runs + 12 + 12 * run); n > 0; n--) {
+        const size = v.getUint32(sizes + 12 + 4 * packets.length);
+        packets.push(new Uint8Array(file, from, size));
+        from += size;
+      }
+    }
+    return { packets, first, config: { codec: "mp4a.40.2", sampleRate: RATE, numberOfChannels: 2, description } };
+  }
+
+  /** Buffers of parts that were heard, for the next ones. As garbage they would lie there until the browser counts them. */
+  let spare = [];
+
+  /** A piece that is unpacked while it plays. Comes with its first part unpacked, and fails if this browser can't do that. */
+  async function inParts(file, seconds) {
+    const { packets, first, config } = opened(file), long = Math.round(seconds * RATE), from = first + EDGE * RATE, sources = new Set();
+    let decoder = null, take = null, to = null, began = 0, coming = 1, busy = false, over = false;
+
+    /** Lets a decoder unpack the samples `at` to `at + n` of the file. `put` gets each with its place. */
+    async function samples(at, n, put) {
+      const last = Math.floor((at + n - 1) / PACKET);
+      let came = 0;
+      take = (data) => {
+        const begins = Math.round(data.timestamp / 1e6 * RATE), a = Math.max(at, begins), b = Math.min(at + n, begins + data.numberOfFrames);
+        if (data.sampleRate !== RATE || data.numberOfChannels !== 2) return;
+        if (b > a) {
+          for (let c = 0; c < 2; c++) {
+            const all = new Float32Array(data.numberOfFrames);
+            data.copyTo(all, { planeIndex: c, format: "f32-planar" });
+            put(c, all.subarray(a - begins, b - begins), a - at);
+          }
+          came += b - a;
+        }
+      };
+      // The browser may take a decoder away that did nothing for a while.
+      if (decoder?.state !== "configured") {
+        decoder = new AudioDecoder({ output: (data) => { try { take(data); } catch { /* then not all came */ } data.close(); }, error: () => {} });
+        decoder.configure(config);
+      }
+      for (let i = Math.max(0, Math.floor(at / PACKET) - 1); i <= last; i++) {
+        decoder.decode(new EncodedAudioChunk({ type: "key", timestamp: i * (PACKET * 1e6 / RATE), data: packets[i] }));
+      }
+      await decoder.flush();
+      if (came !== n) throw new Error("not all came");
+    }
+    /** The part `k`, from `k * PART` on as if the loop had no end, and `SEAM` more. */
+    async function part(k) {
+      const buffer = spare.pop() ?? new AudioBuffer({ numberOfChannels: 2, length: PART + SEAM, sampleRate: RATE });
+      const sides = [0, 1].map((c) => buffer.getChannelData(c));
+      for (let done = 0; done < buffer.length;) {
+        const at = (k * PART + done) % long, n = Math.min(buffer.length - done, long - at), already = done;
+        try { await samples(from + at, n, (c, data, place) => sides[c].set(data, already + place)); } catch (e) { spare.push(buffer); throw e; }
+        done += n;
+      }
+      for (const side of sides) for (let i = 0; i < SEAM; i++) side[PART + i] *= 1 - i / SEAM;
+      return buffer;
+    }
+    /** Puts a part on the clock. What is over already is left out: after a stop the music goes on where it would be by now. */
+    function put(k, buffer) {
+      const at = began + k * PART / RATE, now = to.context.currentTime + 0.05;
+      const late = k > 0 && now > at ? Math.ceil((now - at) * RATE / SEAM) * SEAM : 0;
+      if (late >= PART) return spare.push(buffer);
+      if (k > 0) for (let c = 0; c < 2; c++) for (let i = 0, side = buffer.getChannelData(c); i < SEAM; i++) side[late + i] *= i / SEAM;
+      const source = to.context.createBufferSource();
+      source.buffer = buffer;
+      source.connect(to);
+      source.start(at + late / RATE, late / RATE);
+      sources.add(source);
+      source.onended = () => { free(source); };
+    }
+    function free(source) {
+      if (!sources.delete(source)) return;
+      const { buffer } = source;
+      source.disconnect();
+      source.buffer = null;
+      spare.push(buffer);
+    }
+
+    let begin;
+    try { begin = await part(0); } catch (e) { if (decoder?.state !== "closed") decoder?.close(); throw e; }
+    return {
+      start(when, level) {
+        // On a sample of the speakers, as each part after it.
+        const { sampleRate } = level.context;
+        [began, to] = [Math.round(when * sampleRate) / sampleRate, level];
+        put(0, begin);
+        begin = null;
+        void this.feed();
+      },
+      /** Unpacks what will be heard soon, and nothing after `until`. */
+      async feed(until = Infinity) {
+        if (busy || over || !to) return;
+        busy = true;
+        try {
+          for (;;) {
+            const now = to.context.currentTime;
+            coming = Math.max(coming, Math.floor((now - began) * RATE / PART));
+            if (began + coming * PART / RATE >= Math.min(until, now + AHEAD)) break;
+            const buffer = await part(coming);
+            if (over) break;
+            put(coming++, buffer);
+          }
+        } catch { /* again at the next tick, with another decoder */ if (decoder?.state === "configured") decoder.close(); } finally { busy = false; }
+      },
+      stop() {
+        over = true;
+        for (const source of [...sources]) {
+          try { source.stop(); } catch { /* over by itself */ }
+          free(source);
+        }
+        if (decoder && decoder.state !== "closed") decoder.close();
+      },
+    };
+  }
+
   // ---- playing ---------------------------------------------------------------------------------
 
   let sound = null, all = null;
   /** The volume that `all` was told last: some browsers may keep every word that they were told. */
   let told = NaN;
-  /** What plays: `{ name, source, level }`. Two during a change, `[old, new]`. */
+  /** What plays: `{ name, source, level }`, on phones with `parts` for `source`. Two during a change, `[old, new]`. */
   let playing = [], busy = false, changed = 0;
   let stood = 0, stoodAt = 0;
   /** When one could play first, and whether the music's turn has come. */
@@ -124,23 +286,33 @@
   }
 
   function stop(track) {
-    try { track.source.stop(); } catch { /* never began */ }
-    track.source.disconnect();
-    track.source.buffer = null;
+    if (track.parts) track.parts.stop();
+    else {
+      try { track.source.stop(); } catch { /* never began */ }
+      track.source.disconnect();
+      track.source.buffer = null;
+    }
     track.level.disconnect();
   }
-  /** From what plays to another piece, or to silence. */
-  function change(name, buffer) {
+  /** From what plays to another piece, or to silence. `piece`: see `unpacked`. */
+  function change(name, piece) {
     const now = sound.currentTime + 0.02;
     for (const old of playing) old.level.gain.setValueCurveAtTime(wave(false), now, FADE);
-    if (buffer) {
-      const source = sound.createBufferSource(), level = sound.createGain();
-      Object.assign(source, { buffer, loop: true, loopStart: EDGE, loopEnd: EDGE + loop(name) });
+    if (piece) {
+      const level = sound.createGain();
       level.gain.value = 0;
       level.gain.setValueCurveAtTime(wave(true), now, FADE);
-      source.connect(level).connect(all);
-      source.start(now, EDGE);
-      playing.push({ name, source, level });
+      level.connect(all);
+      if (piece.feed) {
+        piece.start(now, level);
+        playing.push({ name, parts: piece, level });
+      } else {
+        const source = sound.createBufferSource();
+        Object.assign(source, { buffer: piece, loop: true, loopStart: EDGE, loopEnd: EDGE + loop(name) });
+        source.connect(level);
+        source.start(now, EDGE);
+        playing.push({ name, source, level });
+      }
     }
     changed = now + FADE + 0.05;
     setTimeout(settle, (FADE + 0.2) * 1000);
@@ -172,8 +344,9 @@
     busy = true;
     const name = next, mine = sound;
     try {
-      const buffer = await unpacked(name);
-      if (name === next && mine === sound && volume > 0) change(name, buffer);
+      const piece = await unpacked(name);
+      if (name === next && mine === sound && volume > 0) change(name, piece);
+      else piece.stop?.();
     } catch { /* tried again later */ } finally { busy = false; }
   }
 
@@ -190,7 +363,7 @@
         // Off: nothing stays in memory.
         if (!(volume > 0) && playing.length) {
           playing.forEach(stop);
-          [playing, changed] = [[], 0];
+          [playing, changed, spare] = [[], 0, []];
           packed.clear();
         }
         return;
@@ -212,6 +385,8 @@
         told = loud;
       }
       if (still) return;
+      // Of a piece that goes, only what is heard until it is gone.
+      playing.forEach((track, i) => track.parts?.feed(changed && (i < playing.length - 1 || track.ends) ? changed : undefined));
       look(now);
       const come = window.loadingScreen?.progress?.();
       if (come?.ready) ready ||= now;

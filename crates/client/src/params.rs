@@ -105,8 +105,9 @@ pub struct Params {
     pub tiles: Option<u32>,
     /// Workers that load, 1 to 4. Fewer only to measure what they are good for.
     pub loaders: Option<u32>,
-    /// After so many seconds in which nobody asked for anything all loaders but one end: see `rest`. 0: never.
-    pub rests: f64,
+    /// After so many seconds in which nobody asked for anything all loaders but one end: see `rest`. 0: never. `None`: by the
+    /// browser, `rests_of`.
+    pub rests: Option<f64>,
     /// Frames the graphics card may be behind.
     pub ahead: u64,
     /// So many pictures a second the picture's size has to hold: `fit::Pace::held`. 0: `ms` alone decides.
@@ -184,6 +185,9 @@ pub struct Params {
     pub between: u32,
     /// Where only few of the zones' own shaders are made: 1 loads no picture that nothing reads, 2 no near page either.
     pub worn: u32,
+    /// Where all of the zones' own shaders are made: what only those read comes no further off than they draw. `apart=0` loads it as
+    /// far off as it would show.
+    pub apart: bool,
     /// When the pages are full, what lies outside the view gives way first: `Config::view_first`.
     /// With `view=0` everything around gives way together.
     pub view: bool,
@@ -277,7 +281,7 @@ impl Default for Params {
             pages: None,
             tiles: None,
             loaders: None,
-            rests: 0.0,
+            rests: None,
             ahead: 4,
             fps: 0.0,
             hold: 0.0,
@@ -313,6 +317,7 @@ impl Default for Params {
             early: false,
             between: 0,
             worn: 0,
+            apart: true,
             view: true,
             low: false,
             phone: false,
@@ -349,6 +354,9 @@ impl Default for Params {
     }
 }
 
+/// Pages of a computer in low graphics at most.
+const LOW_PAGES: u32 = 49_152;
+
 /// What the page's settings have a switch for: `web/menu.js`.
 const SWITCHES: [&str; 4] = ["density", "sun", "bloom", "aa"];
 
@@ -357,15 +365,20 @@ impl Params {
         let sizes = share.sizes();
         // Eight tiles lie side by side in each layer of their picture.
         let tiles = self.tiles.map_or(sizes.tiles, |n| n.next_multiple_of(8));
-        // Half of them were read by nobody. A phone needs up to 5,153 without those, in 57 places of the ten zones on
-        // 27 December 2026, and it may need 95 % of its pool. So only what is larger than a phone's pool is halved.
+        // Half of them were read by nobody. A phone needs up to 3,986 without those, reckoned from a count of 57 places of the
+        // ten zones on 27 December 2026, and it may need 95 % of its pool: 4,134 of 4,352.
         let tiles = match self.worn > 0 && self.painted > 0 && self.tiles.is_none() {
-            true => (tiles / 2).max(tiles.min(6_144)),
+            true => (tiles / 2).max(tiles.min(4_352)),
             false => tiles,
         };
         // An iPhone 13 has 60 pictures a second with so many in low graphics, and its page stays under 900 MB. In high ones it was
         // ended for its memory with 12,288.
-        let pages = if (self.low || self.phone) && has_few(sizes) { sizes.pages.min(8_192) } else { sizes.pages };
+        // Low graphics on a computer keep the pool that they had.
+        let pages = match (self.low, self.phone) {
+            (true, _) | (_, true) if has_few(sizes) => sizes.pages.min(8_192),
+            (true, _) => sizes.pages.min(LOW_PAGES),
+            _ => sizes.pages,
+        };
         gpu::rows::PoolSizes { pages: self.pages.unwrap_or(pages), tiles, ..sizes }
     }
 
@@ -383,6 +396,7 @@ impl Params {
         let less = self.low || phone;
         self.makers.get_or_insert(makers_of(browser, phone));
         self.loaders.get_or_insert(loaders_of(browser, less));
+        self.rests.get_or_insert(rests_of(browser, less));
         self.gently.get_or_insert(loads_gently(browser, less));
         // The painted look has few shaders anyway.
         self.own = self.own.or_else(|| own_of(browser, phone).filter(|_| self.painted == 0));
@@ -547,8 +561,9 @@ impl Params {
                 }
             }
             "worn" => self.worn = between(value, 0, 2)?,
+            "apart" => self.apart = on()?,
             "loaders" => self.loaders = Some(between(value, 1, 4)?),
-            "rests" => self.rests = between(value, 0.0, 3_600.0)?,
+            "rests" => self.rests = Some(between(value, 0.0, 3_600.0)?),
             "ahead" => self.ahead = between(value, 1, 4)?,
             "hold" => self.hold = between(value, 0.0, 240.0)?,
             "fps" => self.fps = between(value, 0.0, 240.0)?,
@@ -664,6 +679,14 @@ pub fn loaders_of(name: &str, less: bool) -> u32 {
     if less && is_safaris(name) { 1 } else { 4 }
 }
 
+/// After how many quiet seconds all loaders but one end in the browser that calls itself `name`: see `rest`. Only where ten fresh
+/// jumps out of ten had all their groups after it, and that is Chrome's engine on a computer in high graphics. `less`: low
+/// graphics, or a phone with any. An iPhone has one loader, so nothing could end there. Safari on a Mac has four, but there it
+/// isn't proved.
+pub fn rests_of(name: &str, less: bool) -> f64 {
+    if !less && name.contains("Chrome/") { 10.0 } else { 0.0 }
+}
+
 /// Whether little is loaded ahead at once in the browser that calls itself `name`: on an iPhone, for the same
 /// reason. How much a full line takes from a hot one's pictures nobody has measured yet.
 pub fn loads_gently(name: &str, less: bool) -> bool {
@@ -705,16 +728,48 @@ fn is_safaris(name: &str) -> bool {
 /// Online each name says what is in the file, `world-520917355.kinds`: `tools/pages/names.ts`. Nothing is said for a page on this
 /// computer, and the names are plain.
 pub fn beside(made: &str, name: &str, ending: &str) -> String {
-    let own = |n: &&str| {
-        let end = n.strip_prefix(name).and_then(|n| n.strip_prefix('-'));
-        let end = end.and_then(|n| n.strip_suffix(ending)?.strip_suffix('.'));
-        end.is_some_and(|e| !e.contains('-'))
+    let own = |stem: &str| {
+        let is_own = |n: &&str| {
+            let end = n.strip_prefix(stem).and_then(|n| n.strip_prefix('-'));
+            let end = end.and_then(|n| n.strip_suffix(ending)?.strip_suffix('.'));
+            end.is_some_and(|e| !e.contains('-'))
+        };
+        made.split(' ').find(is_own)
     };
-    match made.split(' ').find(own) {
+    let name = name.strip_prefix(LEAN).unwrap_or(name);
+    let lean = made.starts_with(LEANER).then(|| own(&format!("{LEAN}{name}"))).flatten();
+    match lean.or_else(|| own(name)) {
         // Not as one text: `tools/pages/asked.ts` looks for whole names, and this can be any.
         Some(file) => [".", "data", file].join("/"),
         None => format!("./data/{name}.{ending}"),
     }
+}
+
+/// Before the name of a file that stands in for another one on phones, and in low graphics anywhere: a zone that is too much for a phone has a
+/// plainer file of its own, with tables of its own, and with it goes a world file that knows it. All else is the same for everybody.
+/// The zone keeps its name wherever one is said.
+const LEAN: &str = "lean_";
+/// Before a page's names where those are taken, if there are any among them.
+const LEANER: &str = "lean ";
+
+/// `made`, as phones and low graphics read it.
+pub fn leaner(made: String) -> String {
+    let has = made.split(' ').any(|n| n.starts_with(LEAN));
+    if has && !made.starts_with(LEANER) { [LEANER, &made].concat() } else { made }
+}
+
+/// The names that a page goes by. Low graphics take the plainer files, and a phone always does: it has no room for the others with
+/// high graphics either. This is the only place that decides it, so neither the menu nor the map nor the address can ask for another.
+pub fn files_for(made: String, low: bool, phone: bool) -> String {
+    if low || phone { leaner(made) } else { made }
+}
+
+/// The address of a zone's own file. It has no sum in its name. A plainer one is there if its tables are.
+pub fn zone(made: &str, name: &str) -> String {
+    let tables = beside(made, name, "tables");
+    let lean = tables.rsplit('/').next().is_some_and(|n| n.starts_with(LEAN));
+    let own = format!("./data/{name}.wshard");
+    if lean { own.replacen("/data/", &["/data/", LEAN].concat(), 1) } else { own }
 }
 
 /// The same for what goes with the world file at this address.
@@ -748,7 +803,52 @@ mod tests {
         assert_eq!(with("./data/world-614902218.wsworld", &p.made, "traits"), "./data/world.traits");
         assert_eq!(with("./data/81-four.wsworld", &p.made, "kinds"), "./data/81-four.kinds");
         assert_eq!(with("./data/world.wsworld", "", "kinds"), "./data/world.kinds");
+        assert_eq!(zone(&p.made, "sky-reach"), "./data/sky-reach.wshard");
+    }
+
+    /// A zone with a plainer file for low graphics: all that is its own comes from there, and all else from where it was.
+    #[test]
+    fn low_graphics_take_the_plainer_files() {
+        let names = "world-11.wsworld lean_world-22.wsworld world-33.kinds lean_world-44.kinds world-55.traits \
+                     city-66.tables lean_city-77.tables city-88.floor sky-99.tables";
+        let low = leaner(names.into());
+        for (made, world, kinds, tables, file) in [
+            (names, "world-11.wsworld", "world-33.kinds", "city-66.tables", "city.wshard"),
+            (&low, "lean_world-22.wsworld", "lean_world-44.kinds", "lean_city-77.tables", "lean_city.wshard"),
+        ] {
+            let at = beside(made, "world", "wsworld");
+            assert_eq!(at, format!("./data/{world}"));
+            assert_eq!(with(&at, made, "kinds"), format!("./data/{kinds}"));
+            assert_eq!(with(&at, made, "traits"), "./data/world-55.traits");
+            assert_eq!(beside(made, "city", "tables"), format!("./data/{tables}"));
+            assert_eq!(beside(made, "city", "floor"), "./data/city-88.floor");
+            assert_eq!(zone(made, "city"), format!("./data/{file}"));
+            assert_eq!((zone(made, "sky"), beside(made, "sky", "tables")), ("./data/sky.wshard".into(), "./data/sky-99.tables".into()));
+        }
+        assert_eq!(leaner(low.clone()), low);
+        assert_eq!(leaner("world-11.wsworld".into()), "world-11.wsworld", "nothing plainer is there");
         assert_eq!(Params::parse("?zone=a&made=-42").unwrap_err(), "can't use made=…");
+    }
+
+    /// The whole city takes 58 MB of a loader only to open, so a phone that got it once would be ended.
+    #[test]
+    fn a_phone_never_gets_the_file_that_has_a_plainer_one() {
+        let made = "world-11.wsworld lean_world-22.wsworld city-66.tables lean_city-77.tables sky-99.tables";
+        let file = |query: &str, low: bool, picked: &str, phone: bool| {
+            let p = Params::on_page(query, low, picked).unwrap();
+            let made = files_for(made.into(), p.low, phone);
+            let tables = beside(&made, "city", "tables");
+            assert_eq!(tables.contains("lean_"), zone(&made, "city").contains("lean_"), "never one with the other's tables");
+            zone(&made, "city")
+        };
+        let (plainer, whole) = ("./data/lean_city.wshard", "./data/city.wshard");
+        for query in ["", "?zone=city", "?world=world", "?low=0", "?zone=city&low=0", "?low=0&pools=large", "?pools=large&pages=62000", "?density=2&sun=1&aa=4"] {
+            for (low, picked) in [(true, ""), (false, ""), (false, "density=2")] {
+                assert_eq!(file(query, low, picked, true), plainer, "a phone with {query}, low graphics {low}");
+            }
+        }
+        assert_eq!([file("", true, "", false), file("?low=1", false, "", false)], [plainer; 2], "low graphics on a computer");
+        assert_eq!([file("", false, "", false), file("?zone=city&low=0", true, "", false)], [whole; 2]);
     }
 
     #[test]
@@ -781,8 +881,9 @@ mod tests {
         // Pictures that nothing reads need no room.
         let tiles = |query: &str, size| Params::on_page(query, false, "").unwrap().sizes(Share::named(size).unwrap()).tiles;
         assert_eq!([tiles("", "large"), tiles("?low=1", "large"), tiles("?low=1&worn=0", "large")], [16_384, 8_192, 16_384]);
-        // But a phone needs its whole pool.
-        assert_eq!([tiles("", "iphone"), tiles("?low=1", "iphone"), tiles("?low=1", "phone"), tiles("?low=1", "small")], [6_144; 4]);
+        // But a phone needs most of its pool, and High all of it.
+        assert_eq!([tiles("?low=1", "iphone"), tiles("?low=1", "phone"), tiles("?low=1", "small")], [4_352; 3]);
+        assert_eq!([tiles("", "iphone"), tiles("", "phone")], [6_144; 2]);
         assert_eq!([tiles("?low=1", "tiny"), tiles("?low=1&tiles=4000", "tiny")], [1_024, 4_000]);
         // Only the iPhone's share has fewer pages then, unless the address says how many.
         let pages = |query: &str, size| Params::on_page(query, false, "").unwrap().sizes(Share::named(size).unwrap()).pages;
@@ -826,6 +927,16 @@ mod tests {
         ];
         // An Android phone has the pools of a card that takes more, and as many loaders as a computer.
         assert!(others.iter().all(|name| makers_of(name, true) == 0 && loaders_of(name, true) == 4 && !loads_gently(name, true)));
+        // Loaders end only where that is proved: Chrome's engine, on a computer, in high graphics.
+        assert_eq!([rests_of(&others[0], false), rests_of(&others[0], true), rests_of(&others[1], true), rests_of(&others[2], false)], [10.0, 0.0, 0.0, 0.0]);
+        assert!(safari.iter().all(|name| [true, false].iter().all(|&less| rests_of(name, less) == 0.0)));
+        let rests = |query: &str, name: &str, phone| {
+            let mut p = Params::on_page(query, false, "").unwrap();
+            p.on_machine(name, phone);
+            p.rests
+        };
+        assert_eq!([rests("", &others[0], false), rests("?low=1", &others[0], false), rests("", &others[1], true)], [Some(10.0), Some(0.0), Some(0.0)]);
+        assert_eq!([rests("?rests=0", &others[0], false), rests("?rests=10", &safari[3], false)], [Some(0.0), Some(10.0)], "the address goes before it");
         // The address goes before it.
         assert_eq!([Params::parse("").unwrap().makers, Params::parse("?makers=0").unwrap().makers], [None, Some(0)]);
     }
@@ -853,20 +964,20 @@ mod tests {
         for (browser, touch_points) in [(&iphone, 5), (&mac, 5)] {
             assert_eq!(of(browser, touch_points, true, false, high), (("iphone", 8_192, 6_144, 1), gentle));
             assert_eq!(of(browser, touch_points, true, false, custom), (("iphone", 8_192, 6_144, 1), gentle));
-            assert_eq!(of(browser, touch_points, true, true, ""), (("iphone", 8_192, 6_144, 1), gentle));
-            assert_eq!(of(browser, touch_points, true, true, "density=2&sun=1&aa=4"), (("iphone", 8_192, 6_144, 1), gentle));
+            assert_eq!(of(browser, touch_points, true, true, ""), (("iphone", 8_192, 4_352, 1), gentle));
+            assert_eq!(of(browser, touch_points, true, true, "density=2&sun=1&aa=4"), (("iphone", 8_192, 4_352, 1), gentle));
         }
         // All others have what they had.
         let full = (Some(4), Some(false), Some(0));
-        assert_eq!(of(&mac, 0, true, false, ""), (("large", 49_152, 16_384, 4), full));
+        assert_eq!(of(&mac, 0, true, false, ""), (("large", 62_000, 16_384, 4), full));
         assert_eq!(of(&mac, 0, true, true, ""), (("large", 49_152, 8_192, 1), (Some(1), Some(true), Some(0))));
         assert_eq!(of(android, 5, false, false, high), (("phone", 16_384, 6_144, 1), full));
-        assert_eq!(of(android, 5, false, true, ""), (("phone", 16_384, 6_144, 1), full));
+        assert_eq!(of(android, 5, false, true, ""), (("phone", 16_384, 4_352, 1), full));
         // Nor do more of the zones' own shaders stay than a few: only there, and not in low graphics, which make hardly any.
         let own = |browser: &str, phone, query: &str| {
             let mut p = Params::parse(query).unwrap();
             p.on_machine(browser, phone);
-            let most = crate::needs::budgets(p.own)[stream::seats::SHADERS][0];
+            let most = crate::needs::budgets(p.own, &gpu::rows::PoolSizes::LAPTOP)[stream::seats::SHADERS][0];
             (p.own, stream::seats::most_of(most))
         };
         assert_eq!([own(&iphone, true, ""), own(&mac, true, "")], [(Some(40), 37); 2]);

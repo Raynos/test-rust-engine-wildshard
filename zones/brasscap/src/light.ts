@@ -25,11 +25,11 @@ export function thrownBack(y: number, n: readonly number[], shine: number, open:
   return BACK.map((b, k) => b * shine * shine * .6 * open * (1 + (LOW_LEE[k] - 1) * low));
 }
 
-/** The same onto things (the room: `bounceTo`, and what a built wall keeps of it): added to `out`. */
-export function thrownOnto(): (x: number, y: number, z: number, n: readonly number[], out: number[]) => number[] {
+/** The same onto things (the room: `bounceTo`, and what a built wall keeps of it): added to `out`. `bare`: it is no wall, and keeps all of it. */
+export function thrownOnto(): (x: number, y: number, z: number, n: readonly number[], out: number[], bare?: boolean) => number[] {
   const all = [1, 2, 3].map((c) => skyAt(c)), l = Math.hypot(SUN[0], SUN[2]);
-  return (x, y, z, n, out) => {
-    const away = Math.max(-(n[0] * SUN[0] + n[2] * SUN[2]) / l, 0) ** 2, down = Math.max(-n[1], 0) ** 2, k = (all[0](x, y, z) ** 2 * away + all[1](x, y, z) ** 2 * down + all[2](x, y, z) ** 2 * (1 - away - down)) * (.55 + .45 * smooth(.3, .9, n[1]));
+  return (x, y, z, n, out, bare = false) => {
+    const away = Math.max(-(n[0] * SUN[0] + n[2] * SUN[2]) / l, 0) ** 2, down = Math.max(-n[1], 0) ** 2, k = (all[0](x, y, z) ** 2 * away + all[1](x, y, z) ** 2 * down + all[2](x, y, z) ** 2 * (1 - away - down)) * (bare ? 1 : .55 + .45 * smooth(.3, .9, n[1]));
     for (let c = 0; c < 3; c++) out[c] += BACK[c] * k; return out;
   };
 }

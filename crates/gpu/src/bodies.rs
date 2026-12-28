@@ -15,12 +15,15 @@ use actors::Moment;
 use bytemuck::{Pod, Zeroable};
 use format::life::lite::{Head, Lite};
 use format::life::{BOX, Body, CORNER, Life, Shown};
+#[cfg(any(test, target_arch = "wasm32", feature = "native"))]
+use format::life::List;
 #[cfg(any(target_arch = "wasm32", feature = "native"))]
-use format::life::{LEVELS, List, Look};
+use format::life::{LEVELS, Look};
 use glam::Vec3;
 
-/// Bodies in the picture at the most.
-pub const ROWS: usize = 96;
+/// Bodies in the picture at the most, and as many of them on a phone.
+pub const ROWS: usize = 160;
+pub const ROWS_OF_A_PHONE: usize = 96;
 /// Bytes of a `.wslife` at the most, packed as it comes.
 pub const MOST: usize = 8 << 20;
 /// Everybody is in the list once, and twice while they go from one level into the next.
@@ -56,6 +59,8 @@ pub struct Stands<'a> {
     pub look: u32,
     /// So large against the form.
     pub size: f32,
+    /// The size of a person whose shadow needs as much room: `Form::shadow_of`.
+    pub shadow: f32,
     /// In metres of the zone's cell, and from the camera.
     pub feet: Vec3,
     pub from_camera: Vec3,
@@ -88,6 +93,8 @@ pub struct Scene {
     shapes: [Draw; SUNS],
     /// For phones: what the card calls each moment, `Lite::moments`. Empty: they go by their numbers.
     moments: Vec<u32>,
+    /// `ROWS`, or as many as a phone has.
+    most: usize,
 }
 impl Default for Scene {
     fn default() -> Self {
@@ -100,10 +107,15 @@ impl Default for Scene {
             casts: Casts::zeroed(),
             shapes: [Draw { form: 0, level: 0 }; SUNS],
             moments: Vec::new(),
+            most: ROWS,
         }
     }
 }
 impl Scene {
+    /// How many bodies there is room for.
+    pub fn most(&self) -> usize {
+        self.most
+    }
     pub fn clear(&mut self) {
         self.rows.clear();
         self.orders.clear();
@@ -120,7 +132,7 @@ impl Scene {
     }
     /// The number of the body's row. None: there is no room.
     pub fn add(&mut self, s: &Stands) -> Option<u32> {
-        if self.rows.len() == ROWS {
+        if self.rows.len() == self.most {
             return None;
         }
         let mut moments = [hero::Moment {
@@ -146,14 +158,14 @@ impl Scene {
     }
     /// Draws that body so fine. `light` is where the light of its ground is kept.
     pub fn draw(&mut self, row: u32, light: u32, draw: Draw, share: Share) {
-        if self.draws.len() < ROWS * 2 {
+        if self.draws.len() < self.most * 2 {
             self.orders.push(share.word(row, light));
             self.draws.push(draw);
         }
     }
     /// And the shade under it, so dark.
     pub fn spot(&mut self, row: u32, light: u32, dark: f32) {
-        if self.spots.len() < ROWS {
+        if self.spots.len() < self.most {
             self.spots.push(
                 Share {
                     from: 0.0,
@@ -171,7 +183,7 @@ impl Scene {
         }
         self.casts.who[k] = row | s.space << 16;
         self.casts.at[k] = s.from_camera.extend(share).into();
-        self.casts.to[k] = to_sun.extend(s.size).into();
+        self.casts.to[k] = to_sun.extend(s.shadow).into();
         self.shapes[k] = draw;
         self.casts.many[0] += 1;
         true
@@ -217,6 +229,14 @@ impl Read {
         let (life, shown, lite) = Lite::read(file).map_err(|e| e.to_string())?;
         Ok(Self { life, shown, lite: Some(lite) })
     }
+    /// How many of each list's indexes come before its first triangle that may have holes, for a zone that says which may:
+    /// those go to the end of their list. Phones draw everybody in one way, and so does any zone that says nothing.
+    #[cfg(any(target_arch = "wasm32", feature = "native"))]
+    fn sort(&mut self) -> Option<Vec<u32>> {
+        let holes = holes(&self.shown.code).filter(|_| self.lite.is_none())?;
+        let Body { corners, indexes, lists, .. } = &mut self.shown.body;
+        Some(lists.iter().map(|l| sorted(corners, indexes, *l, holes)).collect())
+    }
     /// The triangles of each form's levels. Those of a seat aren't there yet.
     #[cfg(any(target_arch = "wasm32", feature = "native"))]
     fn lists(&self) -> Vec<[List; LEVELS]> {
@@ -233,17 +253,17 @@ impl Read {
 const OWN: usize = 12;
 #[cfg(any(target_arch = "wasm32", feature = "native"))]
 const MOMENTS_AT: usize = 6;
-/// Bytes of each. `many`: corners and indexes, `moments`: bytes of those.
-fn rooms(life: &Life, bones: u32, many: [usize; 2], moments: usize) -> [usize; OWN] {
+/// Bytes of each. `rows`: bodies in the picture, `many`: corners and indexes, `moments`: bytes of those.
+fn rooms(life: &Life, rows: usize, bones: u32, many: [usize; 2], moments: usize) -> [usize; OWN] {
     [
         many[0] * CORNER,
         many[1] * 2,
         size_of::<CrowdKind>(),
-        ROWS * size_of::<CrowdRow>(),
-        (ORDERS + ROWS) * 4,
+        rows * size_of::<CrowdRow>(),
+        rows * 4 * 4,
         size_of::<crate::crowd::Asks>(),
         moments,
-        ROWS * (bones as usize * 3 + 2) * 16,
+        rows * (bones as usize * 3 + 2) * 16,
         crate::crowd::KEPT,
         crate::crowd::FOUND,
         size_of_val(&life.looks[..]),
@@ -268,7 +288,7 @@ fn seat_at(head: &Head, far: [usize; 2], kind: usize, seat: usize) -> [usize; 2]
 }
 /// Bytes that a phone's card holds, but for the movements and the picture. `far`: corners and indexes that are always there.
 pub fn few_on_card(life: &Life, head: &Head, bones: u32, far: (usize, usize)) -> usize {
-    rooms(life, bones, seated(head, [far.0, far.1]), 0).iter().sum()
+    rooms(life, ROWS_OF_A_PHONE, bones, seated(head, [far.0, far.1]), 0).iter().sum()
 }
 /// `crowd::steps_code` for a phone's movements.
 pub fn few_steps_code() -> String {
@@ -287,13 +307,38 @@ const FEW: [[&str; 2]; 3] = [
     m.z += few.z * weight;",
     ],
 ];
+/// What a zone's text says of its people, for all of them: `const BODY_HOLES = 32u;` are the bits of a corner's kind without
+/// which `there` is never false.
+fn holes(shading: &str) -> Option<u16> {
+    let rest = shading.split_once("const BODY_HOLES = ")?.1;
+    rest.split_once("u;")?.0.parse().ok()
+}
+/// `const BODY_LIT = true;`: whatever it gives is black metal without gloss, and all its light is `glow`.
+fn is_lit(shading: &str) -> bool {
+    shading.contains("const BODY_LIT = true;")
+}
+/// Triangles with such a corner go to the end of their list, and else the order stays. How many indexes are before them.
+#[cfg(any(test, target_arch = "wasm32", feature = "native"))]
+fn sorted(corners: &[u8], indexes: &mut [u16], list: List, holes: u16) -> u32 {
+    let own = &mut indexes[list.first as usize..][..list.many as usize];
+    let may = |v: &u16| {
+        let at = (list.base as usize + *v as usize) * CORNER + KIND_AT;
+        u16::from_le_bytes([corners[at], corners[at + 1]]) & holes != 0
+    };
+    let (some, whole): (Vec<[u16; 3]>, Vec<_>) = own.as_chunks::<3>().0.iter().copied().partition(|t| t.iter().any(may));
+    own.iter_mut().zip(whole.iter().chain(&some).flatten()).for_each(|(to, v)| *to = *v);
+    whole.len() as u32 * 3
+}
+/// Where a corner keeps its kind, in bytes: the last of the four numbers of its place.
+#[cfg(any(test, target_arch = "wasm32", feature = "native"))]
+const KIND_AT: usize = 6;
 /// What a zone's own text is compiled into: `Maker::one_by_one` keeps that by its name for whoever comes later, so the text
 /// is in there. The bodies, those in the sun, and their shadows: the depth and the dark.
 #[cfg(any(test, target_arch = "wasm32", feature = "native"))]
-fn names(shading: &str) -> [String; 4] {
+fn names(shading: &str) -> [String; 5] {
     let next = |h: u32, b: u8| (h ^ b as u32).wrapping_mul(0x0100_0193);
     let mark = shading.bytes().fold(0x811c_9dc5, next);
-    ["bodies", "bodies in the sun", "under bodies' shadows", "bodies' shadows"].map(|n| format!("{n} {mark:x}"))
+    ["bodies", "bodies in the sun", "under bodies' shadows", "bodies' shadows", "bodies without holes"].map(|n| format!("{n} {mark:x}"))
 }
 /// The plainest look there is: each corner's own colour.
 pub const PLAIN: &str = "fn body_look(b: BodyIn) -> BodyOut {
@@ -304,8 +349,39 @@ pub const PLAIN: &str = "fn body_look(b: BodyIn) -> BodyOut {
 pub fn code(shading: &str) -> String {
     // The world's own shaders keep their text: a browser would compile all of them anew.
     let light = crate::crowd::code().replacen(GLOSS[0], GLOSS[1], 1);
-    [light.as_str(), include_str!("wgsl/bodies.wgsl"), SUN, include_str!("wgsl/bodies_shade.wgsl"), shading].concat()
+    // Only a zone that asks for it gets it, so all others keep their text.
+    let place = if shading.contains("body_place(") { PLACE } else { "" };
+    let mut bodies = include_str!("wgsl/bodies.wgsl").to_string();
+    if is_lit(shading) {
+        bodies = LIT.iter().fold(bodies, |code, [from, to]| code.replacen(from, to, 1));
+    }
+    if holes(shading).is_some() {
+        bodies += &whole(&bodies);
+    }
+    [light.as_str(), &bodies, SUN, include_str!("wgsl/bodies_shade.wgsl"), place, shading].concat()
 }
+/// `fs_living` once more, for whoever is there with every pixel. What has a `discard` anywhere is shaded before the card knows
+/// whether something nearer covers it, and then it can't leave out what it covers itself either.
+fn whole(bodies: &str) -> String {
+    let from = bodies.find("@fragment fn fs_living(").unwrap_or(bodies.len());
+    WHOLE.iter().fold(bodies[from..].to_string(), |code, [from, to]| code.replacen(from, to, 1))
+}
+const WHOLE: [[&str; 2]; 2] = [
+    ["fn fs_living(", "fn fs_living_whole("],
+    ["  if (!c.there || crowd_leaves_out(v.clip.xy)) { discard; }\n", ""],
+];
+/// With `BODY_LIT` all of this comes to `glow`.
+const LIT: [[&str; 2]; 2] = [
+    [
+        "ws_shade(Surface(c.color, 1.0, nrm, clamp(c.rough, 0.2, 1.0), c.glow, c.metal, 0.0), p, z);",
+        "c.glow;",
+    ],
+    ["  light += c.color * c.metal * ws_space_sky(reflect(-p.view, nrm), z) * p.sky * (1.0 - 0.5 * c.rough);\n", ""],
+];
+/// For a zone that has light of its own by place: `hero_pixel`'s way to the eye, taken back.
+const PLACE: &str = "// The place of a pixel, in metres of the zone.
+fn body_place(b: BodyIn) -> vec3f { return hero.at.xyz - hero.rel.xyz - b.to_eye * b.dist; }
+";
 const SUN: &str = include_str!("wgsl/bodies_sun.wgsl");
 /// Looks for what the shadows fall on: `living_none`, then `living_falls`.
 pub fn falls_code() -> String {
@@ -322,7 +398,7 @@ mod card {
     use super::*;
     use crate::crowd::FOUND;
     use crate::device::Gpu;
-    use crate::gently::Order;
+    use crate::gently::{OTHERS, Order};
     use crate::hero::{
         FALLS, HALVE, Maker, PICTURE, all, filled, picture, whole,
     };
@@ -360,6 +436,8 @@ mod card {
     pub struct BodyPainter {
         pub life: Rc<Life>,
         lists: Vec<[List; LEVELS]>,
+        /// How many of each list's indexes may be drawn with `whole`.
+        full: Vec<[u32; LEVELS]>,
         pub scene: Scene,
         order: Vec<u32>,
         own: [GpuBuffer; OWN],
@@ -371,6 +449,8 @@ mod card {
         steps: [GpuBindGroup; 2],
         works: [GpuComputePipeline; 3],
         solid: GpuRenderPipeline,
+        /// `solid` without a `discard`, for a zone that says where its holes are.
+        whole: Option<GpuRenderPipeline>,
         spot: GpuRenderPipeline,
         sun: Option<Sun>,
         /// For phones: the file that the finer shapes come from, and how many corners and indexes there are without them.
@@ -415,6 +495,7 @@ mod card {
         queue: GpuQueue,
         life: Rc<Life>,
         lists: Vec<[List; LEVELS]>,
+        full: Option<Vec<[u32; LEVELS]>>,
         shown: Shown,
         world: [GpuBuffer; 5],
         zones: GpuBuffer,
@@ -433,14 +514,19 @@ mod card {
     const AT_ONCE: usize = 1 << 20;
     impl Parts {
         /// `shadows`: the nearest throw the sun's.
-        pub fn new(gpu: &Gpu, pools: &Pools, read: Read, shadows: bool) -> Result<Self, String> {
+        pub fn new(gpu: &Gpu, pools: &Pools, mut read: Read, shadows: bool) -> Result<Self, String> {
+            let before = read.sort().map(|full| {
+                let of = |f: &format::life::Form| f.levels.map(|shape| full[shape as usize]);
+                read.life.forms.iter().map(of).collect()
+            });
             let lists = read.lists();
             let Read { life, shown, lite } = read;
             let body = &shown.body;
             let far = [body.corners.len() / CORNER, body.indexes.len()];
             let many = lite.as_ref().map_or(far, |l| seated(&l.head, far));
             let moments = size_of_val(&body.moments[..]) + size_of_val(&body.turns[..]);
-            let rooms = rooms(&life, body.bones, many, moments);
+            let rows = if lite.is_some() { ROWS_OF_A_PHONE } else { ROWS };
+            let rooms = rooms(&life, rows, body.bones, many, moments);
             let empty = |name, n: usize, usage| buffer(gpu, name, rooms[n] as u64, usage | COPY_DST);
             let kind = kind(body).few(lite.as_ref().map_or(0, |l| l.head.coarse));
             let full = |name, b: &[u8], usage| filled(gpu, pools, name, b, usage);
@@ -470,6 +556,7 @@ mod card {
                 queue: gpu.queue.clone(),
                 life: Rc::new(life),
                 lists,
+                full: before,
                 world: pools.for_a_crowd(),
                 zones: pools.zones.clone(),
                 drawn_in: pools.crowd_layout.clone(),
@@ -561,6 +648,7 @@ mod card {
                 queue,
                 life,
                 lists,
+                full,
                 world,
                 zones,
                 drawn_in,
@@ -624,7 +712,7 @@ mod card {
                 ("arrayStride", (CORNER as u32).into()),
                 ("attributes", all(&parts)),
             ]);
-            let [name_solid, name_sun, name_under, name_shade] = names(&code);
+            let [name_solid, name_sun, name_under, name_shade, name_whole] = names(&code);
             let code = super::code(&code);
             let order =
                 |name: &str, groups: &[&web_sys::GpuBindGroupLayout], [vertex, entry]: [&str; 2], depth: Option<Object>, target: Object| {
@@ -745,7 +833,11 @@ mod card {
                     order(&name_shade, &ground, ["vs_living_shade", "fs_living_shade"], depth(false, "equal"), darkens),
                 ]);
             }
-            let mut done = t.one_by_one(jobs).await?.into_iter();
+            if full.is_some() {
+                let solid = obj(&[("format", t.light.into())]);
+                jobs.push(order(&name_whole, &of_all, ["vs_living", "fs_living_whole"], Some(depth_state(true, "greater")), solid));
+            }
+            let mut done = t.one_by_one(OTHERS, jobs).await?.into_iter();
             let mut any = || done.next().expect_throw("as many pipelines as orders");
             let works = [any(), any(), any()].map(JsCast::unchecked_into);
             let (solid, spot) = (any().unchecked_into(), any().unchecked_into());
@@ -762,6 +854,7 @@ mod card {
                 under: any().unchecked_into(),
                 shade: any().unchecked_into(),
             });
+            let whole = full.is_some().then(|| any().unchecked_into());
             let smooth = t.sampler(&[
                 ("mipmapFilter", "linear".into()),
                 ("maxAnisotropy", 4.into()),
@@ -775,9 +868,13 @@ mod card {
             };
             let view: JsValue = sheet.create_view().map_err(|e| message(&e))?.into();
             let seen = t.bind(&looks_layout, &[view, smooth]);
-            let scene_of = Scene { moments: lite.as_ref().map(|_| Lite::moments(&life)).unwrap_or_default(), ..Scene::default() };
+            let scene_of = match lite {
+                Some(_) => Scene { moments: Lite::moments(&life), most: ROWS_OF_A_PHONE, ..Scene::default() },
+                None => Scene::default(),
+            };
             Ok(Self {
                 life,
+                full: full.unwrap_or_else(|| vec![[0; LEVELS]; lists.len()]),
                 lists,
                 scene: scene_of,
                 order: Vec::with_capacity(ORDERS + ROWS),
@@ -787,6 +884,7 @@ mod card {
                 steps: [bones_group.1, light_group.1],
                 works,
                 solid,
+                whole,
                 spot,
                 sun,
                 own,
@@ -873,17 +971,31 @@ mod card {
             pass.end();
         }
         fn shapes(&self, pass: &GpuRenderPassEncoder, draws: &[Draw]) {
+            self.some(pass, draws, |_, l| [0, l.many]);
+        }
+        /// `of`: which of a list's indexes, from and to.
+        fn some(&self, pass: &GpuRenderPassEncoder, draws: &[Draw], of: impl Fn(usize, List) -> [u32; 2]) {
             pass.set_vertex_buffer(0, Some(&self.own[0]));
             pass.set_index_buffer(&self.own[1], GpuIndexFormat::Uint16);
-            for (i, d) in (0u32..).zip(draws) {
+            for (i, d) in draws.iter().enumerate() {
                 let l = self.lists[d.form as usize][d.level as usize];
-                pass.draw_indexed_with_instance_count_and_first_index_and_base_vertex_and_first_instance(
-                    l.many, 1, l.first, l.base as i32, i,
-                );
+                let [from, to] = of(i, l);
+                if from < to {
+                    pass.draw_indexed_with_instance_count_and_first_index_and_base_vertex_and_first_instance(
+                        to - from, 1, l.first + from, l.base as i32, i as u32,
+                    );
+                }
             }
         }
-        /// Their shadows and the spots under them, and then themselves.
-        pub fn draw(&self, main: &GpuRenderPassEncoder, pools: &Pools, shadows: bool) {
+        /// How many indexes of the scene's draw `i` can be drawn without a `discard`: none of whoever comes or goes.
+        fn full(&self, i: usize) -> u32 {
+            let (d, all) = (self.scene.draws[i], Share::ALL.word(0, 0));
+            let is_there = self.whole.is_some() && self.scene.orders[i] & all == all && self.scene.orders[i] >> 17 & 127 == 0;
+            if is_there { self.full[d.form as usize][d.level as usize] } else { 0 }
+        }
+        /// Their shadows and the spots under them, and then themselves: a spot would darken whoever is there before it.
+        /// `whole`: whoever is there with every pixel comes without a `discard`.
+        pub fn draw(&self, main: &GpuRenderPassEncoder, pools: &Pools, shadows: bool, whole: bool) {
             if self.scene.is_empty() {
                 return;
             }
@@ -910,8 +1022,13 @@ mod card {
                     6, many, 0, first,
                 );
             }
+            let whole = self.whole.as_ref().filter(|_| whole);
+            if let Some(whole) = whole {
+                main.set_pipeline(whole);
+                self.some(main, self.scene.draws(), |i, _| [0, self.full(i)]);
+            }
             main.set_pipeline(&self.solid);
-            self.shapes(main, self.scene.draws());
+            self.some(main, self.scene.draws(), |i, l| [if whole.is_some() { self.full(i) } else { 0 }, l.many]);
             main.set_bind_group(0, Some(&pools.world));
             main.set_index_buffer(&pools.indices, GpuIndexFormat::Uint32);
         }
@@ -935,6 +1052,45 @@ mod tests {
     fn a_body_says_how_much_gloss_it_has() {
         assert_eq!(crate::crowd::code().matches(GLOSS[0]).count(), 1);
         assert_eq!(code(PLAIN).matches(GLOSS[1]).count(), 1);
+        // A zone that wants to know where a pixel is gets that too, and no other.
+        assert!(!code(PLAIN).contains("body_place"));
+        assert_eq!(code(&PLAIN.replace("vec3f(0.0)", "body_place(b)")).matches("fn body_place(").count(), 1);
+    }
+    #[test]
+    fn a_zone_that_says_where_its_holes_are_gets_a_shader_without_a_discard() {
+        let bodies = include_str!("wgsl/bodies.wgsl");
+        assert!(LIT.iter().chain(&WHOLE).all(|[from, _]| bodies.matches(from).count() == 1));
+        assert_eq!(whole(bodies).matches("fn ").count(), 1);
+        let says = |what: &str| code(&format!("{what}\n{PLAIN}"));
+        // All others keep their text.
+        assert!(!code(PLAIN).contains("fs_living_whole") && code(PLAIN).contains(bodies));
+        let of = |code: &str, name: &str| {
+            let from = code.find(name).unwrap();
+            code[from..][..code[from..].find("\n}\n").unwrap()].to_string()
+        };
+        let both = says("const BODY_HOLES = 32u;");
+        let [with, without] = ["fn fs_living(", "fn fs_living_whole("].map(|name| of(&both, name));
+        assert!(with.contains("discard") && !without.contains("discard") && without.contains("ws_shade("));
+        let lit = says("const BODY_HOLES = 32u;\nconst BODY_LIT = true;");
+        assert!(["fn fs_living(", "fn fs_living_whole("].iter().all(|name| !of(&lit, name).contains("ws_shade(")));
+        naga::front::wgsl::parse_str(&lit).unwrap();
+        assert_eq!([PLAIN, "const BODY_HOLES = 96u;", "const BODY_HOLES = many;"].map(holes), [None, Some(96), None]);
+    }
+    #[test]
+    fn triangles_that_may_have_holes_come_last() {
+        let kinds = [0u16, 0, 0, 32, 1, 0, 0];
+        let mut corners = vec![0; kinds.len() * CORNER];
+        kinds.iter().enumerate().for_each(|(i, k)| corners[i * CORNER + KIND_AT..][..2].copy_from_slice(&k.to_le_bytes()));
+        // Counted from the list's own first corner, and what is before and after it stays.
+        let mut indexes = vec![9, 0, 2, 3, 0, 1, 3, 1, 2, 3, 4, 5, 9];
+        // The marked corner is its third, number 2.
+        let list = List { base: 1, first: 1, many: 9 };
+        assert_eq!(sorted(&corners, &mut indexes, list, 32), 3);
+        assert_eq!(indexes, [9, 0, 1, 3, 0, 2, 3, 1, 2, 3, 4, 5, 9]);
+        // Nobody has such a corner, or everybody.
+        assert_eq!(sorted(&corners, &mut indexes, list, 64), 9);
+        assert_eq!(sorted(&corners, &mut indexes, List { base: 3, first: 1, many: 3 }, 33), 0);
+        assert_eq!(indexes, [9, 0, 1, 3, 0, 2, 3, 1, 2, 3, 4, 5, 9]);
     }
     /// The shader for phones is the crowd's own but for where the bones come from.
     #[test]
@@ -961,6 +1117,7 @@ mod tests {
         let one = Stands {
             look: 3,
             size: 0.7,
+            shadow: 1.2,
             feet: Vec3::ZERO,
             from_camera: Vec3::X,
             yaw: 0.0,
@@ -996,6 +1153,7 @@ mod tests {
             assert_eq!(scene.shade(i as u32, &one, Vec3::Y, 1.0, shape), i < SUNS);
         }
         assert_eq!(scene.shapes(), [shape; SUNS]);
+        assert!(scene.casts.to.iter().all(|to| to[3] == one.shadow));
         scene.clear();
         assert!(scene.shapes().is_empty());
     }

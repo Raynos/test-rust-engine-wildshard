@@ -250,7 +250,7 @@ export function country(): { ranges: Texture; hills: Texture; knolls: Texture } 
       highest = Math.max(highest, to);
       for (let j = from; j < to; j++) out[(j * width + i) * 4 + 3] = Math.round(tops.reduce((s, t) => s + clamp(t - j), 0) / FINE * 255);
     }
-    if (highest > height * .97) throw new Error(`the painted ${name} reach row ${highest} of ${height}, where the sky fades them out`);
+    if (highest > height * (wall.top < .97 ? wall.top - .09 : .97)) throw new Error(`the painted ${name} reach row ${highest} of ${height}, where the sky fades them out`);
     return asIs(pixels(out, width, height, { srgb: true, wrap: 'repeat', name }));
   }
 }

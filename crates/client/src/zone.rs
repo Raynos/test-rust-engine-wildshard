@@ -42,6 +42,9 @@ use crate::ups::Ups;
 pub const SKY: u32 = 8;
 /// The kind of the job that draws a zone's looks which keep their picture far away. As a `Variant` it is solid.
 pub const FAR: u32 = 16;
+/// The same in a zone whose sky's shader has a haze for all that is in it (bit 4 of `ShaderFunction::flags`): there every
+/// solid far shape is drawn with it.
+pub const FAR_HAZED: u32 = FAR | 32;
 /// An answer starts with how many finer groups, texture blocks and coarser groups there are, and
 /// room for the most there can be; then come the pages.
 pub const MOST_KIDS: usize = 32;
@@ -983,6 +986,11 @@ fn looks(shard: &Shard) -> Result<(Facts, Vec<String>), String> {
             row.params[1] = [x, y, z, m.metal];
             bits |= PlacedRow::STANDARD;
         }
+        for (keeps, row) in material_flags::KEEPS.iter().zip(PlacedRow::KEEPS) {
+            if m.flags & keeps != 0 {
+                bits |= row;
+            }
+        }
         if m.alpha == format::alpha::MASK {
             bits |= ((m.cutoff.clamp(0.0, 1.0) * 255.0) as u32) << 16;
         }
@@ -1009,6 +1017,10 @@ fn looks(shard: &Shard) -> Result<(Facts, Vec<String>), String> {
         }
         facts.skies.push(job);
     }
+    // Mirrors show the sky of the zone's first space, and its haze lies on all.
+    let sky = facts.skies.first().and_then(|&j| plans.get(j as usize));
+    let sky = sky.map(|p| (p.group, p.functions[0]));
+    let hazes = sky.is_some_and(|(_, f)| shard.shader_functions[f as usize].flags & 16 != 0);
     let of_look = |bit: &u32| shard.materials.iter().position(|m| m.flags & bit != 0 && m.shader != NONE);
     let keeps: Vec<u32> = material_flags::KEEPS.iter().map_while(of_look).map(|i| i as u32).collect();
     if !keeps.is_empty() {
@@ -1020,7 +1032,9 @@ fn looks(shard: &Shard) -> Result<(Facts, Vec<String>), String> {
             }
         }
         let group = of(&functions[0])?.group;
-        plans.push(Plan { group, kind: FAR, functions });
+        plans.push(Plan { group, kind: if hazes { FAR_HAZED } else { FAR }, functions });
+    } else if let Some((group, _)) = sky.filter(|_| hazes) {
+        plans.push(Plan { group, kind: FAR_HAZED, functions: Vec::new() });
     }
     facts.keeps = keeps;
     let named = |m: &format::Material| {
@@ -1039,9 +1053,6 @@ fn looks(shard: &Shard) -> Result<(Facts, Vec<String>), String> {
             moves: f.flags & 1 != 0,
         }
     };
-    // Mirrors show the sky of the zone's first space.
-    let sky = facts.skies.first().and_then(|&j| plans.get(j as usize));
-    let sky = sky.map(|p| (p.group, p.functions[0]));
     let mut codes = Vec::new();
     let own = |s: &[ZoneShader]| s.iter().map(|s| s.wgsl.len() as u32).sum::<u32>();
     for p in &plans {
@@ -1060,18 +1071,25 @@ fn looks(shard: &Shard) -> Result<(Facts, Vec<String>), String> {
         facts.head.text += own(&shaders);
         let code = if p.kind == SKY {
             wgsl::sky(shaders.first())
-        } else if p.kind == FAR {
+        } else if p.kind & FAR != 0 {
             // The second look may be in another group of the file, or have the first one's function.
             let mut looks = shaders;
+            let mut there = (!looks.is_empty()).then_some(p.group).into_iter().collect::<Vec<_>>();
             if let Some((s, &f)) = looks.get_mut(1).zip(p.functions.get(1)) {
                 let group = shard.shader_functions[f as usize].group;
                 if group != p.group {
                     let g = shard.shader_groups.get(group as usize).ok_or("no such shader group")?;
                     s.wgsl = group_text(shard, g)?.into();
+                    there.push(group);
                     facts.head.text += s.wgsl.len() as u32;
                 }
             }
-            wgsl::far(&looks)
+            let sky = match sky.filter(|_| hazes) {
+                Some((g, f)) if there.contains(&g) => Some(part(f, "")),
+                Some((g, f)) => Some(part(f, group_text(shard, &shard.shader_groups[g as usize])?)),
+                None => None,
+            };
+            wgsl::far_under(sky.as_ref(), &looks)
         } else {
             let sky = match sky {
                 Some((group, f)) if group != p.group => {
@@ -1097,10 +1115,36 @@ fn looks(shard: &Shard) -> Result<(Facts, Vec<String>), String> {
 
 /// Texels on a side that a tile adds to its texture.
 const TILE_SIDE: u32 = 120;
+/// Beside how many mips a texture has, which is 1 then: it is of `texture_form::WHOLE8`. And: all of it is on the card.
+const WHOLE_FORM: u32 = 1 << 16;
+pub const WHOLE_HERE: u32 = 1 << 17;
+
+/// See [`Facts::whole`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Whole {
+    pub at: usize,
+    pub tiles: [u32; 2],
+    pub first: u32,
+}
+impl Whole {
+    /// Where one of the zone's tiles lies in it.
+    pub fn place(&self, tile: u32) -> Option<[u32; 2]> {
+        let i = tile.wrapping_sub(self.first);
+        (i < self.count()).then(|| [i % self.tiles[0], i / self.tiles[0]])
+    }
+    pub fn count(&self) -> u32 {
+        self.tiles[0] * self.tiles[1]
+    }
+}
 /// As in `stream::real`: up to so many texels on the longer side a sky's texture is there early.
 const COARSE_SKY: u32 = 256;
 
 impl Facts {
+    /// Whether it has a haze of its own.
+    pub fn hazes(&self) -> bool {
+        self.jobs.iter().any(|j| j.kind == FAR_HAZED)
+    }
+
     /// Does this tile hold numbers and not colours?
     pub fn holds_numbers(&self, tile: u32) -> bool {
         let of = self.textures.iter().filter(|t| t[2] & 4 != 0);
@@ -1108,6 +1152,13 @@ impl Facts {
         mips.any(|&[first, wide, _, size]| {
             tile.wrapping_sub(first) < wide * (size >> 16).div_ceil(TILE_SIDE)
         })
+    }
+
+    /// Its picture that is always whole on the card: its number, how many tiles it has across and down, and the first.
+    pub fn whole(&self) -> Option<Whole> {
+        let at = self.textures.iter().position(|t| t[1] & WHOLE_FORM != 0)?;
+        let &[first, wide, _, size] = self.mips.get(self.textures[at][0] as usize)?;
+        Some(Whole { at, tiles: [wide, (size >> 16).div_ceil(TILE_SIDE)], first })
     }
 
     /// The blocks of tiles without which the sky of its first space has no clouds.
@@ -1135,10 +1186,12 @@ impl Facts {
 /// The first layer of each texture. No material can ask for another yet.
 fn textures(shard: &Shard) -> (Vec<[u32; 4]>, Vec<[u32; 4]>) {
     let pair = |a: u16, b: u16| a as u32 | (b as u32) << 16;
-    let rows = shard.textures.iter().map(|t| {
+    let rows = shard.textures.iter().zip(0..).map(|(t, i)| {
         let size = pair(t.width, t.height);
         let numbers = (t.form == texture_form::EXACT8) as u32;
-        [t.first_mip, t.mips as u32, t.flags & 3 | numbers << 2, size]
+        let whole = (t.form == texture_form::WHOLE8) as u32;
+        let placed = shard.placed.iter().find(|p| p.texture == i).map_or(0, |p| 8 | (p.missing << 4));
+        [t.first_mip, t.mips as u32 | (whole * WHOLE_FORM), (t.flags & 3) | (numbers << 2) | placed, size]
     });
     let mips = shard.texture_mips.iter().map(|m| {
         let size = pair(m.width, m.height);

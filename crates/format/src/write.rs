@@ -40,6 +40,9 @@ pub struct ShardParts {
     pub wgsl: String,
     pub textures: Vec<Texture>,
     pub texture_mips: Vec<TextureMip>,
+    /// The pictures that are read by place, and where each of their tiles is.
+    pub placed: Vec<Placed>,
+    pub tile_boxes: Vec<TileBox>,
     /// The picture of its ground from above.
     pub ground: Option<Ground>,
     pub movers: Vec<Mover>,
@@ -104,6 +107,8 @@ pub(crate) struct Lists<'a> {
     pub wgsl: &'a str,
     pub textures: &'a [Texture],
     pub texture_mips: &'a [TextureMip],
+    pub placed: &'a [Placed],
+    pub tile_boxes: &'a [TileBox],
     pub ground: Option<&'a Ground>,
     pub movers: &'a [Mover],
     pub clip_keys: &'a [ClipKey],
@@ -202,6 +207,8 @@ impl ShardParts {
             wgsl: shard.wgsl.to_owned(),
             textures: shard.textures.to_vec(),
             texture_mips: shard.texture_mips.to_vec(),
+            placed: shard.placed.to_vec(),
+            tile_boxes: shard.tile_boxes.to_vec(),
             ground: shard.ground.copied(),
             movers: shard.movers.to_vec(),
             clip_keys: shard.clip_keys.to_vec(),
@@ -250,6 +257,8 @@ impl ShardParts {
             wgsl: &self.wgsl,
             textures: &self.textures,
             texture_mips: &self.texture_mips,
+            placed: &self.placed,
+            tile_boxes: &self.tile_boxes,
             ground: self.ground.as_ref(),
             movers: &self.movers,
             clip_keys: &self.clip_keys,
@@ -331,6 +340,9 @@ impl Lists<'_> {
             let fields = optional(table(tag::FELD, 0, l.fields));
             let solid = optional(table(tag::SOLI, 0, l.solid));
             let ground = optional(table(tag::GRND, 0, l.ground.map_or(&[], std::slice::from_ref)));
+            // One that doesn't know these loads all of such a picture.
+            let placed = optional(table(tag::PLAC, 0, l.placed));
+            let tile_boxes = optional(table(tag::TBOX, 0, l.tile_boxes));
             let mut v = vec![
                 table(tag::WRLD, 0, l.far.map_or(&[], std::slice::from_ref)),
                 table(tag::SPAC, 0, l.spaces),
@@ -357,6 +369,8 @@ impl Lists<'_> {
                 table(tag::TMIP, 0, l.texture_mips),
                 table(tag::TSEG, 0, tile_segs),
                 ground,
+                placed,
+                tile_boxes,
                 table(tag::SPWN, 0, l.spawns),
                 table(tag::RIDE, 0, l.rides),
                 table(tag::ROUT, 0, l.routes),

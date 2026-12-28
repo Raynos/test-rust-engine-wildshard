@@ -6,6 +6,7 @@
 //! shape. Each step of the work keeps that true by itself, so the work can stop at any
 //! point, at any frame, and the picture still covers everything exactly once.
 
+mod arrive;
 pub mod brain;
 mod blocks;
 pub mod check;
@@ -14,6 +15,7 @@ pub mod costs;
 pub mod follow;
 pub mod fulls;
 mod gaps;
+mod here;
 mod load;
 pub mod nearest;
 pub mod meta;

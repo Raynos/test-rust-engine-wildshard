@@ -3,6 +3,7 @@
 
 use super::MOST_BONES;
 use crate::read::{Error, Result};
+use std::ops::Range;
 
 /// Bytes of a corner.
 pub const CORNER: usize = 32;
@@ -45,6 +46,7 @@ pub struct Body {
 }
 
 /// Numbers of either sign, a plane for each of their bytes.
+#[derive(Clone)]
 struct Plane<'a> {
     bytes: &'a [u8],
     many: usize,
@@ -90,21 +92,27 @@ impl<'a> Plane<'a> {
     }
 }
 
-/// What a corner is like, but for its place.
+/// What the guesses need of a corner beside its own bytes. There are up to half a million of them, in a memory that never
+/// gets smaller again: each byte more here is half a megabyte of the page.
 #[derive(Clone, Copy, Default)]
 struct Like {
     place: u32,
+    /// Finer than the corner has it.
     uv: [i32; 2],
-    colour: [i32; 4],
-    stuff: [i32; 3],
-    kind: i32,
 }
-#[derive(Clone, Copy, Default)]
-struct Place {
-    at: [i32; 3],
-    bones: [i32; 4],
-    weights: [i32; 4],
+/// Where a corner is, in steps.
+fn place_of(corner: &[u8; CORNER]) -> [i32; 3] {
+    std::array::from_fn(|i| i32::from(u16::from_le_bytes([corner[i * 2], corner[i * 2 + 1]])))
 }
+/// Its bytes with a place, bones and weights, and with the rest.
+const AT: Range<usize> = 0..6;
+const KIND: Range<usize> = 6..8;
+const NORMAL: Range<usize> = 8..12;
+const UVS: Range<usize> = 12..16;
+const BONES: Range<usize> = 16..20;
+const WEIGHTS: Range<usize> = 20..24;
+const COLOUR: Range<usize> = 24..28;
+const STUFF: Range<usize> = 28..31;
 
 /// Normals on eight faces, in steps of 1/127.
 fn octa(n: [f64; 3]) -> [i32; 2] {
@@ -139,6 +147,9 @@ fn half(v: f32) -> u16 {
 
 fn byte(v: i32) -> Result<u8> {
     u8::try_from(v).map_err(|_| Error::Bad("a corner"))
+}
+fn put(to: &mut [u8], v: &[i32; 4]) -> Result<()> {
+    to.iter_mut().zip(v).try_for_each(|(to, &v)| byte(v).map(|v| *to = v))
 }
 
 /// A turn's part of 1, and how many steps of its size are 1: see [`few`].
@@ -187,8 +198,7 @@ fn unturned(n: &[i32]) -> [f32; 12] {
 /// Where a triangle's third corner should be: as far over its edge as that of a triangle shortly before, on the edge's
 /// other side. `last` has those, up to the `n`th.
 #[inline(never)]
-fn beyond(places: &[Place], last: &[[u32; 3]; BACK], n: usize, edge: [u32; 2]) -> Result<[i32; 3]> {
-    let at = |p: u32| places[p as usize].at;
+fn beyond(at: impl Fn(u32) -> [i32; 3], last: &[[u32; 3]; BACK], n: usize, edge: [u32; 2]) -> Result<[i32; 3]> {
     let [a, b] = edge;
     let (pa, pb) = (at(a), at(b));
     for i in 1..=BACK.min(n) {
@@ -244,10 +254,11 @@ fn unpack(mut raw: &[u8], bones: usize, moves: &[(u32, u32)], coarse: Option<u32
         return Err(Error::Bad("its moments"));
     }
 
-    // Triangles, and with each corner that is new what it is like.
+    // Triangles, and each corner that is new, but for its normal. Of each place the first corner that has it.
     let mut all: Vec<[u32; 3]> = Vec::with_capacity(triangles.min(MOST / 12));
-    let mut likes: Vec<Like> = Vec::with_capacity(corners.min(MOST / 32));
-    let mut places: Vec<Place> = Vec::with_capacity(seats.min(MOST / 44));
+    let mut out: Vec<[u8; CORNER]> = Vec::with_capacity(corners.min(MOST / CORNER));
+    let mut likes: Vec<Like> = Vec::with_capacity(corners.min(MOST / CORNER));
+    let mut places: Vec<u32> = Vec::with_capacity(seats.min(MOST / CORNER));
     let mut last = [[u32::MAX; 3]; BACK];
     for n in 0..triangles {
         let mut t = [0u32; 3];
@@ -260,70 +271,83 @@ fn unpack(mut raw: &[u8], bones: usize, moves: &[(u32, u32)], coarse: Option<u32
             }
             t[k] = likes.len() as u32;
             let near = match k {
-                0 => likes.last(),
-                _ => likes.get(t[k - 1] as usize),
+                0 => likes.len().checked_sub(1),
+                _ => Some(t[k - 1] as usize),
             };
-            let near = near.copied();
-            let mut new = near.unwrap_or_default();
+            let mut new = near.map(|c| likes[c]).unwrap_or_default();
+            let mut own = near.map_or([0; CORNER], |c| out[c]);
             let back = place.count()?;
             if back > 0 {
-                let own = places.len().checked_sub(back);
-                new.place = own.ok_or(Error::Bad("a corner's place"))? as u32;
+                let there = places.len().checked_sub(back).ok_or(Error::Bad("a corner's place"))?;
+                let first = &out[places[there] as usize];
+                for part in [AT, BONES, WEIGHTS] {
+                    own[part.clone()].copy_from_slice(&first[part]);
+                }
+                new.place = there as u32;
             } else {
                 new.place = places.len() as u32;
-                let mut own = near.map(|n| places[n.place as usize]).unwrap_or_default();
+                let mut at = place_of(&own);
                 if k == 2 {
                     let [a, b] = [t[0], t[1]].map(|c| likes[c as usize].place);
-                    own.at = beyond(&places, &last, n, [a, b])?;
+                    at = beyond(|p| place_of(&out[places[p as usize] as usize]), &last, n, [a, b])?;
                 }
-                for (v, off) in own.at.iter_mut().zip(&mut axes) {
+                for ((v, off), to) in at.iter_mut().zip(&mut axes).zip(own[AT].as_chunks_mut::<2>().0) {
                     *v += off.next()?;
-                    if !(0..=65535).contains(v) {
-                        return Err(Error::Bad("a place"));
-                    }
+                    *to = u16::try_from(*v).map_err(|_| Error::Bad("a place"))?.to_le_bytes();
                 }
-                own.bones[0] += bone.next()?;
+                let [mut of, mut weighs] = [BONES, WEIGHTS].map(|part| -> [i32; 4] { std::array::from_fn(|i| i32::from(own[part.start + i])) });
+                of[0] += bone.next()?;
                 for i in 1..4 {
-                    own.weights[i] += weight.next()?;
-                    own.bones[i] += bone.next()?;
+                    weighs[i] += weight.next()?;
+                    of[i] += bone.next()?;
                 }
-                own.weights[0] = 255 - own.weights[1..].iter().sum::<i32>();
-                if own.bones.iter().any(|b| !(0..bones as i32).contains(b)) {
+                weighs[0] = 255 - weighs[1..].iter().sum::<i32>();
+                if of.iter().any(|b| !(0..bones as i32).contains(b)) {
                     return Err(Error::Bad("a corner's bone"));
                 }
-                places.push(own);
+                put(&mut own[BONES], &of)?;
+                put(&mut own[WEIGHTS], &weighs)?;
+                places.push(out.len() as u32);
             }
             match kind.next()? {
                 0 if near.is_some() => {}
-                own => new.kind = own - 1,
+                is => {
+                    let is = u16::try_from(is - 1).map_err(|_| Error::Bad("a corner's kind"))?;
+                    own[KIND].copy_from_slice(&is.to_le_bytes());
+                }
             }
             // Whatever has a place in the picture.
-            if new.kind & 1 != 0 {
+            if own[KIND.start] & 1 != 0 {
                 for v in &mut new.uv {
                     *v = v.wrapping_add(uvs.next()?);
                 }
             } else {
                 new.uv = [0; 2];
             }
-            for (v, off) in new.colour.iter_mut().zip(&mut colours) {
-                *v = v.wrapping_add(off.next()?);
+            for (v, to) in new.uv.iter().zip(own[UVS].as_chunks_mut::<2>().0) {
+                *to = half(*v as f32 * UV).to_le_bytes();
             }
-            for v in &mut new.stuff {
-                *v = v.wrapping_add(stuff.next()?);
+            for (v, off) in own[COLOUR].iter_mut().zip(&mut colours) {
+                *v = byte(i32::from(*v).wrapping_add(off.next()?))?;
+            }
+            for v in &mut own[STUFF] {
+                *v = byte(i32::from(*v).wrapping_add(stuff.next()?))?;
             }
             likes.push(new);
+            out.push(own);
         }
         last[n % BACK] = t.map(|c| likes[c as usize].place);
         all.push(t);
     }
-    if likes.len() != corners || places.len() != seats {
+    if out.len() != corners || places.len() != seats {
         return Err(Error::Bad("its corners"));
     }
+    drop((likes, places));
 
     // Normals are guessed as the mean of the faces round a corner.
     let mut sums = vec![[0f64; 3]; corners];
     for t in &all {
-        let [a, b, d] = t.map(|c| places[likes[c as usize].place as usize].at);
+        let [a, b, d] = t.map(|c| place_of(&out[c as usize]));
         let u: [f64; 3] = std::array::from_fn(|i| f64::from(b[i] - a[i]));
         let w: [f64; 3] = std::array::from_fn(|i| f64::from(d[i] - a[i]));
         let n = [
@@ -335,31 +359,24 @@ fn unpack(mut raw: &[u8], bones: usize, moves: &[(u32, u32)], coarse: Option<u32
             (0..3).for_each(|i| sums[c as usize][i] += n[i]);
         }
     }
-    let mut body = Body {
-        corners: Vec::with_capacity(corners * CORNER),
-        ..Body::default()
-    };
-    for (like, sum) in likes.iter().zip(&sums) {
-        let own = &places[like.place as usize];
-        let out = &mut body.corners;
-        let mut short = |v: u16| out.extend(v.to_le_bytes());
-        own.at.iter().for_each(|&v| short(v as u16));
-        short(u16::try_from(like.kind).map_err(|_| Error::Bad("a corner's kind"))?);
-        for guess in octa(*sum) {
+    for (own, sum) in out.iter_mut().zip(&sums) {
+        for (guess, to) in octa(*sum).into_iter().zip(own[NORMAL].as_chunks_mut::<2>().0) {
             let v = (guess + normal.next()? + 128).rem_euclid(256) - 128;
-            short((v.clamp(-127, 127) * 258) as i16 as u16);
+            *to = ((v.clamp(-127, 127) * 258) as i16).to_le_bytes();
         }
-        like.uv.iter().for_each(|&v| short(half(v as f32 * UV)));
-        for v in own.bones.iter().chain(&own.weights).chain(&like.colour) {
-            out.push(byte(*v)?);
-        }
-        for v in like.stuff {
-            out.push(byte(v)?);
-        }
-        out.push(0);
     }
+    drop(sums);
+    let mut body = Body { corners: out.into_flattened(), ..Body::default() };
 
-    // Lists of triangles, from runs of them.
+    // Lists of triangles, from runs of them. Counted first: a list that grows is there twice while it does.
+    let (mut ahead, mut many) = (runs.clone(), 0);
+    for _ in 0..lists {
+        for _ in 0..ahead.count()? {
+            ahead.next()?;
+            many = (many + ahead.count()? * 3).min(MOST);
+        }
+    }
+    body.indexes.reserve_exact(many);
     for _ in 0..lists {
         let first = body.indexes.len();
         let mut own: Vec<u32> = Vec::new();
@@ -386,11 +403,16 @@ fn unpack(mut raw: &[u8], bones: usize, moves: &[(u32, u32)], coarse: Option<u32
             many: own.len() as u32,
         });
     }
+    drop(all);
 
     // Movements: each moment goes on as the two before it did.
     match coarse {
-        None => body.moments.reserve((moments * bones * 12).min(MOST)),
-        Some(_) => body.turns.reserve((moments * bones * 3).min(MOST)),
+        None => body.moments.reserve_exact((moments * bones * 12).min(MOST)),
+        // Here each movement has its own bones alone.
+        Some(_) => {
+            let own = moves.iter().fold(0usize, |n, &(many, own)| n.saturating_add((many as usize).saturating_mul(own as usize)));
+            body.turns.reserve_exact(own.saturating_mul(3).min(MOST));
+        }
     }
     for &(many, own) in moves {
         let own = own as usize;

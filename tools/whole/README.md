@@ -16,7 +16,8 @@ It ends with 0 if all is there, 1 if something is missing, 2 if a file can't be 
 over the ten files before it uploads anything.
 
 **It needs** `zones/<zone>/fingerprint.json`, which `wshard build <zone>` writes. The file has to be called `<zone>.wshard`, or
-`<something>-<zone>.wshard`.
+`<something>-<zone>.wshard`. `lean_<zone>.wshard`, the plainer file for phones (docs/low.md), is held to the same list: what is
+solid and what has a name is in it too.
 
 `--long` lists every fault and searches much longer for a way before it calls one blocked. `--held` says where something
 held the walker up although it got round it.

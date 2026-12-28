@@ -1116,11 +1116,14 @@ impl App {
     }
 
     fn progress(&mut self, now: f64, all_ready: bool) {
-        let fit = match (&mut self.world, &self.renderer) {
-            (Some(w), Some(r)) => w.fit_to_fly(r),
-            _ => all_ready,
+        let (fit, goes) = match (&mut self.world, &self.renderer) {
+            (Some(w), Some(r)) => {
+                let fit = w.fit_to_fly(r);
+                (fit, w.lets_go())
+            }
+            _ => (all_ready, all_ready),
         };
-        self.put(Now::CanFly, fit as u8 as f64);
+        self.put(Now::CanFly, goes as u8 as f64);
         if let Some(r) = &mut self.renderer {
             if r.can_draw() && (fit || self.world.is_none()) {
                 r.make_rest();
@@ -1650,9 +1653,12 @@ impl App {
             // Not on phones, until its price is known there.
             sun: world.as_deref().and_then(World::sun).filter(|_| self.sun > 0 && !self.phone),
             sun_always: self.sun == 2,
+            settle: self.still || world.as_deref().is_some_and(World::arrives),
             // 32 MB, or 8 for a card that has less room.
             sun_edge: self.sun_edge.unwrap_or(if small { 2048 } else { 4096 }),
-            high: world.as_deref().filter(|_| !self.walking).map_or(0.0, |w| w.surface(self.camera.at)),
+            high: (world.as_deref())
+                .filter(|w| !self.walking && !w.stands_high())
+                .map_or(0.0, |w| w.surface(self.camera.at)),
             plants: (
                 world.as_deref().map_or(1.0, World::reach) / PLANT_ERROR,
                 if self.bare { 0.0 } else { self.params.plants },
@@ -2168,7 +2174,7 @@ async fn restart(app: Rc<RefCell<App>>) {
         a.put(Now::Height, size.1 as f64);
         (sizes, size, a.taken)
     };
-    let (block, setup) = (old.counter_block(), Setup { slept, sky_smaller: params.skies, floors: params.floors, between: params.between > 1, passes: params.passes > 0 && taken.has_room_for_passes(), lacks: params.lacks, fresh: params.fresh, sunless: params.phone, makers: params.makers.unwrap_or(0), ..taken.setup(params.aa) });
+    let (block, setup) = (old.counter_block(), Setup { slept, sky_smaller: params.skies, floors: params.floors, between: params.between > 1, passes: params.passes > 0 && taken.has_room_for_passes(), lacks: params.lacks, fresh: params.fresh, sunless: params.phone, low: params.low, makers: params.makers.unwrap_or(0), ..taken.setup(params.aa) });
     let blame = if taken.own_shaders() {
         blame
     } else {
@@ -2257,6 +2263,7 @@ async fn run(
     let browser = get(&navigator, "userAgent").as_string().unwrap_or_default();
     let phone = get(data, "phone").is_truthy();
     params.on_machine(&browser, phone);
+    params.made = crate::params::files_for(params.made, params.low, phone);
     crate::looks::try_out(&params);
     if params.real() {
         params.pipelines = 0;
@@ -2305,7 +2312,7 @@ async fn run(
         size = wanted_size(shared, &params, taken.share.pixels());
         let (canvas, sizes) = (canvas.clone(), params.sizes(taken.share));
         let (bloom, grades) = (params.bloom, params.real());
-        let setup = Setup { sky_smaller: params.skies, floors: params.floors, between: params.between > 1, passes: params.passes > 0 && taken.has_room_for_passes(), lacks: params.lacks, fresh: params.fresh, sunless: params.phone, makers: params.makers.unwrap_or(0), ..taken.setup(params.aa) };
+        let setup = Setup { sky_smaller: params.skies, floors: params.floors, between: params.between > 1, passes: params.passes > 0 && taken.has_room_for_passes(), lacks: params.lacks, fresh: params.fresh, sunless: params.phone, low: params.low, makers: params.makers.unwrap_or(0), ..taken.setup(params.aa) };
         match Renderer::open(canvas, sizes, limits, size, bloom, grades, setup).await {
             Ok(r) => break r,
             Err(e) => match taken.smaller() {

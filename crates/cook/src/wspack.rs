@@ -101,6 +101,32 @@ json! {
         extra: Option<Vec<Extra>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         leaves: Option<Leaves>,
+        /// Leaves as numbers, see `crate::foliage`.
+        foliage: Option<Foliage>,
+        /// Rectangles on walls, see `crate::panels`.
+        panels: Option<PanelList>,
+    }
+    PanelList {
+        /// Five numbers each: `packages/sdk/src/panels.ts` says which.
+        walls: Ref,
+        /// Thirteen each.
+        rows: Ref,
+        laws: Vec<u32>,
+    }
+    Foliage {
+        fine: LeafForm,
+        plain: LeafForm,
+        /// Twenty numbers a leaf: `packages/sdk/src/foliage.ts` says which.
+        rows: Ref,
+        /// They are stems.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        tubes: bool,
+    }
+    LeafForm {
+        points: usize,
+        /// Six numbers a point, all kinds after one another.
+        corners: Ref,
+        triangles: Vec<u8>,
     }
     Leaves { each: u32, steps: Vec<(u32, f64)>, }
     LowFog { density: f32, height: f32, }
@@ -130,6 +156,9 @@ json! {
         /// Metres from which they thin out. Only with `gone`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         thin: Option<f32>,
+        /// Only with `gone`: its coarser shapes come so many times later, 2, 4 or 8. For what is round and bright before the dark.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rounder: Option<u32>,
         /// Metres up to which it is kept loaded at full detail, if that is further than `gone`. Lower detail loads less far, and what
         /// isn't loaded isn't drawn. Only with `gone`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -168,6 +197,10 @@ json! {
         /// False if it gets the whole sun, whatever stands before it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         takes_shade: Option<bool>,
+        /// True if its shader works its light out by itself, from pictures of its own: then none is stored for it, neither
+        /// sun nor sky. Its shader has to return finished light.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        own_light: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         standard: Option<Standard>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -212,6 +245,22 @@ json! {
         /// without loss. Left out where it is false.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         exact: bool,
+        /// An exact picture that is always whole on the card, four texels to one: `texture_form::WHOLE8`.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        whole: bool,
+        /// It is read by place, say light in a room. Left out for all others.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        placed: Option<PlacedBy>,
+    }
+    /// Where in the zone a picture's texels are read. `squares` has 10 numbers for each square of texels: x, y, width and
+    /// height in texels, then the lowest and highest corner of the box, in metres, for whose places a shader reads it.
+    /// `reach`: metres from a surface's point to the farthest place that it asks for. `missing`: what it gives until the
+    /// texels are there, or their average.
+    PlacedBy {
+        reach: f32,
+        squares: Ref,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        missing: Option<[u8; 4]>,
     }
     Space {
         name: String,
@@ -375,7 +424,8 @@ impl Pack {
             let bad = |what: &str| Err(format!("materials[{i}] ({}): keeps its picture far away, but {what}", m.name));
             let Some(s) = &m.surface else { return bad("has no shader of the zone's") };
             let Some(shader) = self.json.shaders.get(s.shader) else { return bad("its shader isn't there") };
-            if m.alpha != Alpha::Opaque {
+            // (A mask loses its holes with the baked look: its author has said that it has none there, `whole` in the SDK.)
+            if !matches!(m.alpha, Alpha::Opaque | Alpha::Mask) {
                 return bad("one can see through it");
             }
             if !shader.wgsl.contains(&format!("fn far_{}(", shader.name)) {
@@ -447,6 +497,9 @@ impl Pack {
     }
     pub fn vectors<const N: usize>(&self, r: Ref, what: &str) -> Result<Vec<[f32; N]>> {
         Ok(self.floats(r, N, what)?.as_chunks::<N>().0.to_vec())
+    }
+    pub fn squares(&self, p: &PlacedBy, what: &str) -> Result<Vec<[f32; 10]>> {
+        self.vectors(p.squares, &format!("{what}.placed.squares"))
     }
     pub fn indices(&self, r: Ref, what: &str) -> Result<Vec<u32>> {
         Ok(self.raw::<4>(r, 4, what)?.iter().map(|b| u32::from_le_bytes(*b)).collect())
@@ -537,6 +590,30 @@ impl Pack {
                 return Err(format!("{what}: {} texels, expected {n}", t.rgba.n));
             }
             let texels = self.texels(t.rgba, &what)?;
+            if t.whole && j.textures[..i].iter().any(|o| o.whole) {
+                return Err(format!("{what}: a zone has one whole picture at most, so put its numbers into the first"));
+            }
+            if t.whole && (!t.exact || !t.w.is_multiple_of(crate::texture::USEFUL as u32) || t.wrap == Wrap::Repeat) {
+                return Err(format!("{what}: a whole picture is an exact one that doesn't repeat, and its width a multiple of {}", crate::texture::USEFUL));
+            }
+            if let Some(p) = &t.placed {
+                if t.whole {
+                    return Err(format!("{what}: a whole picture is there for all places at once, so it isn't read by place"));
+                }
+                if t.srgb || t.layers != 1 || t.wrap != Wrap::Clamp {
+                    return Err(format!("{what}: a picture that is read by place has no sRGB, one layer, and ends at its edges"));
+                }
+                if !p.reach.is_finite() || p.reach < 0.0 {
+                    return Err(format!("{what}: it is read {} m away from a surface", p.reach));
+                }
+                let size = [t.w as f32, t.h as f32];
+                for (n, s) in self.squares(p, &what)?.iter().enumerate() {
+                    let on = (0..2).all(|k| s[k] >= 0.0 && s[k + 2] > 0.0 && s[k] + s[k + 2] <= size[k]);
+                    if !on || (0..3).any(|k| s[k + 4] > s[k + 7] || s[k + 4] < -32000.0 || s[k + 7] > 32000.0) {
+                        return Err(format!("{what}: square {n} is {s:?}, which isn't on the picture, or has no box in the zone"));
+                    }
+                }
+            }
             if t.exact {
                 if t.srgb || t.layers != 1 {
                     return Err(format!("{what}: an exact picture holds numbers, so it has no sRGB and one layer"));
@@ -589,6 +666,9 @@ impl Pack {
                 if s.loads.is_some_and(|l| !(l.is_finite() && l >= gone)) {
                     return bad("`loads` has to be `gone` or further");
                 }
+            }
+            if s.rounder.is_some_and(|r| ![2, 4, 8].contains(&r) || s.gone.is_none()) {
+                return Err(format!("{what} ({}): `rounder` has to be 2, 4 or 8, and needs `gone`", j.meshes[s.mesh].name));
             }
             for (k, x) in self.vectors::<12>(s.xf, &format!("{what}.xf"))?.iter().enumerate() {
                 if glam::Mat3::from_cols_array(&[
@@ -802,6 +882,7 @@ impl PackBuilder {
                 fog: None,
                 painted: None,
                 takes_shade: None,
+                own_light: None,
                 standard: Some(Standard {
                     color: [1.0; 3],
                     rough: 1.0,
@@ -878,6 +959,8 @@ impl PackBuilder {
             col,
             extra: None,
             leaves: None,
+            foliage: None,
+            panels: None,
         });
         self.json.meshes.len() - 1
     }
@@ -901,6 +984,7 @@ impl PackBuilder {
             far: None,
             gone: None,
             thin: None,
+            rounder: None,
             loads: None,
             starts: None,
             mover: None,
@@ -924,6 +1008,8 @@ impl PackBuilder {
             wrap: Wrap::Clamp,
             rgba: Ref { at, n: rgba.len() as u64 },
             exact: false,
+            whole: false,
+            placed: None,
         });
         self.json.textures.len() - 1
     }
@@ -932,6 +1018,18 @@ impl PackBuilder {
         let i = self.linear(name, w, h, &values.iter().map(|&v| [v, v, v, 255]).collect::<Vec<_>>());
         self.json.textures[i].exact = true;
         i
+    }
+    /// One that is always whole on the card: four numbers side by side are one of its texels there.
+    pub fn whole(&mut self, name: &str, w: u32, h: u32, values: &[u8]) -> usize {
+        let i = self.numbers(name, w, h, values);
+        self.json.textures[i].whole = true;
+        self.json.textures[i].wrap = Wrap::Clamp;
+        i
+    }
+    /// Says of a picture that it is read by place.
+    pub fn placed(&mut self, texture: usize, reach: f32, missing: Option<[u8; 4]>, squares: &[[f32; 10]]) {
+        let squares = self.floats(squares);
+        self.json.textures[texture].placed = Some(PlacedBy { reach, squares, missing });
     }
     /// As [`Self::texture`], but not sRGB.
     pub fn linear(&mut self, name: &str, w: u32, h: u32, rgba: &[[u8; 4]]) -> usize {

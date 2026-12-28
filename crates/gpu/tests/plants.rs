@@ -165,8 +165,8 @@ const CELLS_AT: usize = 12_296;
 /// One plant for each of the 64 threads that look at a tile of 8 m.
 const TILE_PLANTS: usize = 64;
 
-/// The step `grow` for one tile of a field that is full of plants and lies round the eye: the rows of all of them.
-fn grown(field: &FieldRow, first_space: u32) -> Option<Vec<InstanceRow>> {
+/// The step `grow` for one tile of a field that is full of plants and flat at height 0, seen from `eye`: the rows of all of them.
+fn grown(field: &FieldRow, first_space: u32, eye: [f32; 3]) -> Option<Vec<InstanceRow>> {
     let instance = wgpu::Instance::default();
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
     let (device, queue) = pollster::block_on(adapter.request_device(&Default::default())).ok()?;
@@ -201,6 +201,7 @@ fn grown(field: &FieldRow, first_space: u32) -> Option<Vec<InstanceRow>> {
     tables[CELLS_AT..].copy_from_slice(bytemuck::cast_slice(bytemuck::bytes_of(&cell)));
     let mut frame = FrameRow::zeroed();
     frame.cut = [1.0, 1.0, 1.0, 0.0];
+    frame.cam_pos[..3].copy_from_slice(&eye);
 
     let buffer = |contents: &[u8], usage| {
         device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -293,7 +294,7 @@ fn a_plant_names_its_zones_first_space_and_its_clusters_the_rest() {
         ..Default::default()
     };
     for space in [0, 1, 3] {
-        let Some(plants) = grown(&field(space), FIRST) else {
+        let Some(plants) = grown(&field(space), FIRST, [0.0, 1.7, 0.0]) else {
             return eprintln!("no graphics card, so nothing was tested");
         };
         for (i, p) in plants.iter().enumerate() {
@@ -301,4 +302,44 @@ fn a_plant_names_its_zones_first_space_and_its_clusters_the_rest() {
             assert_eq!(p.space, InstanceRow::space(FIRST, [255; 2]) | InstanceRow::GROWN, "plant {i} of a field in space {space}");
         }
     }
+}
+
+/// Somebody who walks through high grass had single blades across half the picture. So near the eye they end below it,
+/// whatever their size, and a few metres off they have their whole height again.
+#[test]
+fn no_plant_stands_in_the_eyes_way() {
+    let field = FieldRow {
+        shapes: 1,
+        steps: 1,
+        seed: 7,
+        step: 8.0,
+        reach: 200.0,
+        w: 3,
+        h: 3,
+        per_m2: 1.0,
+        size: [2.0; 2],
+        ..Default::default()
+    };
+    let eye = [4.0, 1.7, 4.0];
+    let Some(plants) = grown(&field, 0, eye) else {
+        return eprintln!("no graphics card, so nothing was tested");
+    };
+    let (mut lower, mut whole) = (0, 0);
+    for (i, p) in plants.iter().enumerate() {
+        // The rows hold the axes one below the other, and the place in the fourth column.
+        let (tall, x, z) = (p.transform[5], p.transform[3], p.transform[11]);
+        if tall == 0.0 {
+            continue;
+        }
+        let off = (x - eye[0]).hypot(z - eye[2]);
+        let most = eye[1] - 0.5 + (off - 0.5).max(0.0) * 1.5;
+        assert!(tall <= most + 1e-3, "plant {i}, {off} m from the eye, is {tall} m high, and {most} m are allowed");
+        if off > 2.0 {
+            assert!(tall > 1.99, "plant {i}, {off} m from the eye, has only {tall} m of its 2");
+            whole += 1;
+        } else if tall < 1.99 {
+            lower += 1;
+        }
+    }
+    assert!(lower > 0 && whole > 20, "{lower} lower and {whole} whole plants: the field doesn't lie round the eye");
 }

@@ -161,15 +161,30 @@ fn surface_plant(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 }`,
 });
 
-/** Lettering painted on boards. */
+/** Lettering painted on boards, bills and stencils. The room doesn't count them as built, so they have all of the sky's light even in a porch. Seen from the side, a
+ *  picture is read up to four times across the way it is squeezed, as the room's card does, or a bill eight metres off is a grey sheet. `size`: the picture's, in pixels. */
 export const sign = shader({
-  name: 'sign', uses: ['ambient', 'sun', 'end'], textures: ['map'], extra: ['aSky', 'aShade', 'aLamp', 'aHue'],
+  name: 'sign', uses: ['ambient', 'sun', 'end'], textures: ['map'], extra: ['aSky', 'aShade', 'aLamp', 'aHue'], params: { size: [1, 1] },
   code: HUE + /* wgsl */ `
+fn @inked(m: MaterialRow, uv: vec2f, ddx: vec2f, ddy: vec2f) -> vec4f {
+  let x = ddx * $size;
+  let y = ddy * $size;
+  let far = select(y, x, dot(x, x) > dot(y, y));
+  let long = max(length(far), 1e-6);
+  let short = max(abs(x.x * y.y - x.y * y.x) / long, 1e-6);
+  let reads = clamp(ceil(long / short - .3), 1.0, 4.0);
+  let step = far / reads;
+  let side = vec2f(-far.y, far.x) / long * short;
+  var sum = vec4f(0.0);
+  for (var i = .5; i < reads; i += 1.0) { sum += ws_tex(m, $map, uv + step * (i - reads * .5) / $size, step / $size, side / $size); }
+  return sum / reads;
+}
 fn surface_sign(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
-  let c = p.col.rgb * ws_tex(m, $map, p.uv, p.ddx_uv, p.ddy_uv).rgb;
+  let ink = @inked(m, p.uv, p.ddx_uv, p.ddy_uv);
+  let c = p.col.rgb * ink.rgb;
   let alb = min(c, vec3f(1.0)) / (max(dot(min(c, vec3f(1.0)), vec3f(.2126, .7152, .0722)) - .3, 0.0) * 2.0 + 1.0);
-  let light = @ambient(p.nrm, p.extra.x, 1.0) + @sun(p.nrm, p.sun, p.extra.y, p.extra.x, .89) + @hue(u32(p.extra.w + .5)) * p.extra.z;
-  return @end(alb * light + max(c - 1.0, vec3f(0.0)) * 5.0, 1.0, p.nrm, p, z);
+  let light = @ambient(p.nrm, p.extra.x, 0.0) + @sun(p.nrm, p.sun, p.extra.y, p.extra.x, .89) + @hue(u32(p.extra.w + .5)) * p.extra.z;
+  return @end(alb * light + max(c - 1.0, vec3f(0.0)) * 5.0, ink.a, p.nrm, p, z);
 }`,
 });
 

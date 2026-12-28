@@ -1,6 +1,6 @@
 //! For the cook: packs with tables. The tables themselves are made by `crates/cook/examples/tables.rs`.
 
-use super::{BITS, CONTEXTS, Coder, FAMILIES, Loss, OF_GROUPS, OF_LINKED, OF_PICTURES, OF_SOLIDS, SCALE, SETS, TOKENS, Tables, first, linked, model, picture, solid};
+use super::{BITS, CONTEXTS, Coder, FAMILIES, Loss, OF_GROUPS, OF_LINKED, OF_PANELS, OF_PICTURES, OF_SOLIDS, SCALE, SETS, TOKENS, Tables, first, linked, model, panels, picture, solid};
 use crate::group::Group;
 use crate::read::{Error, Result};
 use std::ops::Range;
@@ -65,6 +65,14 @@ impl Written {
             return Err(Error::Bad("group that packs with tables can't hold"));
         }
         Ok(self)
+    }
+    /// Rectangles on walls. An error if a reader wouldn't get the very same.
+    pub fn panels(p: &panels::Panels) -> Result<Self> {
+        let mut w = Self::default();
+        if panels::panels(&mut w, Some(p))? != *p {
+            return Err(Error::Bad("panels that a pack can't hold"));
+        }
+        Ok(w)
     }
     pub fn solid(page: &solid::Triangles) -> Result<Self> {
         let mut w = Self::default();
@@ -135,6 +143,11 @@ impl Written {
     pub fn pack_linked(self, t: &Tables) -> Result<Vec<u8>> {
         let mut out = vec![];
         self.pack(t, OF_LINKED, &mut out)?;
+        Ok(out)
+    }
+    pub fn pack_panels(self, t: &Tables) -> Result<Vec<u8>> {
+        let mut out = vec![];
+        self.pack(t, OF_PANELS, &mut out)?;
         Ok(out)
     }
     pub fn pack_picture(self, t: &Tables) -> Result<Vec<u8>> {

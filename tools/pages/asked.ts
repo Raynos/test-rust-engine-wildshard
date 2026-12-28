@@ -63,6 +63,9 @@ export function zonesIn(sent: Buffer): string[] {
   throw new Error('this world file has no zones');
 }
 
+/** The zones whose card says that they are early, `zone.menu({ early: true })`. Such a one may go online before anybody has taken its pictures: the menu then shows its name alone. */
+export const early = (traits: string): string[] => traits.split(/^zone /m).slice(1).filter((part) => /^menu early$/m.test(part)).map((part) => part.split('\n')[0]!.trim());
+
 export interface Known { world: string; home: string; zones: string[]; heroes: string[]; music: string[]; /** Those where somebody lives, those where they speak, and those where phones have them too. */ folk?: string[]; voices?: string[]; phones?: string[] }
 /** Which names there can be where one is put together. The second star of two is what `names.ts` puts there online. */
 const NAMES: Record<string, (k: Known) => string[]> = {
@@ -131,11 +134,14 @@ export function check(page: string, data: string, world: string, crates: string)
   const heroes = [...head.matchAll(/^hero ([\w-]+)$/gm)].map((m) => m[1]!);
   const script = existsSync(join(page, 'music.js')), home = /^home ([\w-]+)$/m.exec(head)?.[1] ?? '';
   // Each zone says how long its loop is, and the world of the roads.
-  const music = pieces(existsSync(told) ? readFileSync(told, 'utf8') : '').map(([name]) => name);
+  const says = existsSync(told) ? readFileSync(told, 'utf8') : '', music = pieces(says).map(([name]) => name), later = new Set(early(says).flatMap((z) => [`menu/${z}.webp`, `menu/${z}-wide.webp`]));
   const zones = zonesIn(readFileSync(lying(data, `${world}.wsworld`)));
   // Nothing is asked for where a list is empty, so an empty one would pass.
   for (const [what, list] of Object.entries({ heroes, zones, home: home ? [home] : [], ...(script ? { music } : {}) })) if (!list.length) wrong.push(`no ${what} found: this check no longer understands where they stand`);
 
+  // The map in the game has a part for each zone. One that is missing in there is a blank cell, and the page says nothing of it.
+  const drawn = lying(data, `${world}.map`), parts = existsSync(drawn) ? new Set([...readFileSync(drawn, 'utf8').matchAll(/^zone ([\w-]+)$/gm)].map((m) => m[1]!)) : null;
+  for (const z of parts ? zones.map((z) => z.replace(/\.wshard$/, '')) : []) if (!parts!.has(z)) wrong.push(`${z} isn't on the map: ${world}.map has no part for it. Its ${z}.map has to lie beside its file before \`tables\` puts them together`);
   // In a folder that goes online only today's own names count: one of the release before is another file.
   const online = existsSync(join(page, 'page.html')), where = (n: string): string => {
     // The page itself may say a file's whole name, as in its list of files. That has to be today's.
@@ -148,7 +154,7 @@ export function check(page: string, data: string, world: string, crates: string)
   const { files, unknown } = spelled(found.keys(), { world, home, zones, heroes, music, folk, voices, phones });
   for (const n of unknown) wrong.push(`${n} in ${found.get(n)}: nobody has told tools/pages/asked.ts which names that can be`);
   for (const n of [...files].sort()) {
-    if (MAY_LACK[n] || existsSync(n.startsWith('data/') ? where(n.slice(5)) : join(page, n))) continue;
+    if (MAY_LACK[n] || later.has(n) || existsSync(n.startsWith('data/') ? where(n.slice(5)) : join(page, n))) continue;
     wrong.push(`${n} is missing. ${found.has(n) ? `It stands in ${found.get(n)}` : 'Its name is put together'}`);
   }
   return { wrong, files: files.size };
@@ -162,14 +168,19 @@ export async function lives(page: string, data: string, world: string): Promise<
   try {
     const bind = new Function('self', `${readFileSync(join(page, 'folk.js'), 'utf8')}\n;return wasm_bindgen;`)({});
     await bind({ module_or_path: read(join(page, 'life_bg.wasm')) });
-    const sent = readFileSync(lying(data, `${world}.wsworld`)), zones = zonesIn(sent).map((z) => z.replace(/\.wshard$/, '')), ways = read(lying(data, `${world}.ways`));
     const [traits, ...texts] = ['traits', 'winds', 'water', 'carries'].map((e) => lying(data, `${world}.${e}`)).map((f) => existsSync(f) ? readFileSync(f, 'utf8') : '');
-    const folk = new bind.Folk(new Uint8Array(sent), traits, 0, 1);
-    for (const zone of zones) {
-      // Bytes 224 to 240 of a zone's file are the first half of its `root_hash`. Without its movers nobody rides here.
-      const none = new Uint8Array(), root = read(join(data, `${zone}.wshard`)).subarray(224, 240);
-      if (folk.open(zone, root, ...texts, none, none, ways) < 0) wrong.push(`nobody would live in ${zone}: ${folk.notes().join(', ') || `${world}.ways has none for it`}`);
-    }
+    /** Opens every zone of a world as the page does. `before`: what stands before the names of the files that low graphics take. */
+    const opened = (before: string, whose: string) => {
+      const own = readFileSync(lying(data, `${before}${world}.wsworld`)), ways = read(lying(data, `${before}${world}.ways`)), folk = new bind.Folk(new Uint8Array(own), traits, 0, 1);
+      for (const zone of zonesIn(own).map((z) => z.replace(/\.wshard$/, ''))) {
+        // Bytes 224 to 240 of a zone's file are the first half of its `root_hash`. Without its movers nobody rides here.
+        const plainer = join(data, `${before}${zone}.wshard`), none = new Uint8Array(), root = read(before && existsSync(plainer) ? plainer : join(data, `${zone}.wshard`)).subarray(224, 240);
+        if (folk.open(zone, root, ...texts, none, none, ways) < 0) wrong.push(`nobody would live in ${zone}${whose}: ${folk.notes().join(', ') || `${before}${world}.ways has none for it`}`);
+      }
+      return folk;
+    };
+    if (existsSync(lying(data, `lean_${world}.wsworld`))) opened('lean_', ' on phones');
+    const folk = opened('', '');
     folk.should_be(20);
     // Half a minute, in steps of 50 ms. What is solid can't be had here, so they only stand and walk on their ways.
     for (let n = 1; n <= 600; n++) {

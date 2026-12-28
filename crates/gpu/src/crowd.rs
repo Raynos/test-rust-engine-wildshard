@@ -364,7 +364,7 @@ pub use card::{CrowdPainter, Parts};
 mod card {
     use super::*;
     use crate::device::Gpu;
-    use crate::gently::Order;
+    use crate::gently::{OTHERS, Order};
     use crate::hero::{
         HeroPainter, Kind, Maker, all, corner, filled,
     };
@@ -597,7 +597,7 @@ mod card {
                     blended("one", "one-minus-src-alpha"),
                 ));
             }
-            let mut done = t.one_by_one(jobs).await?.into_iter();
+            let mut done = t.one_by_one(OTHERS, jobs).await?.into_iter();
             let mut any = || done.next().expect_throw("as many pipelines as orders");
             let works = [any(), any(), any()].map(JsCast::unchecked_into);
             let (solid, spot) = (any().unchecked_into(), any().unchecked_into());

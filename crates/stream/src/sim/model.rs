@@ -48,6 +48,8 @@ pub struct Kind {
     pub plants: bool,
     /// Its sky has clouds from a texture: see [`SKY`].
     pub sky: bool,
+    /// It has a picture that is always whole on the card: see [`WHOLE`].
+    pub whole: bool,
     /// Boxes that break promise 1 of [`ChildRef`]: each holds only a corner of its group.
     pub crooked: bool,
     /// See `seats.rs`.
@@ -61,6 +63,11 @@ pub const SKY: [TexRef; 2] = [
     TexRef { block: 1 << 23, reach: 1.5 * PITCH, tiles: 9 | crate::meta::SKY },
     TexRef { block: (1 << 23) + 16, reach: 0.5 * PITCH + 300.0, tiles: 16 | crate::meta::SKY },
 ];
+/// The made-up picture that is always whole on the card, beside the pool: see [`crate::meta::WHOLE`].
+pub const WHOLE: [TexRef; 3] = [lamps(0, 16), lamps(1, 16), lamps(2, 8)];
+const fn lamps(i: u32, tiles: u32) -> TexRef {
+    TexRef { block: (1 << 23) + 32 + 16 * i, reach: 1.5 * PITCH, tiles: tiles | crate::meta::SKY | crate::meta::WHOLE }
+}
 /// First tiles of the made-up ground pictures' mips.
 pub const PICTURE_MIPS: [u32; 3] = [1 << 21, (1 << 21) + 4, (1 << 21) + 5];
 
@@ -81,6 +88,7 @@ const PLAIN: Kind = Kind {
     picture: false,
     plants: false,
     sky: false,
+    whole: false,
     crooked: false,
     needs: [[0; 8]; RUNGS],
 };
@@ -124,6 +132,7 @@ pub const FLOOR_STACK: Kind = Kind {
     picture: false,
     plants: false,
     sky: false,
+    whole: false,
     crooked: false,
     needs: [[0; 8]; RUNGS],
 };
@@ -356,6 +365,9 @@ impl Zone {
         }
         if self.kind.sky && t == TIERS - 1 {
             SKY.into_iter().for_each(|t| out.tex_push(t));
+        }
+        if self.kind.whole && t == TIERS - 1 {
+            WHOLE.into_iter().for_each(|t| out.tex_push(t));
         }
         if self.kind.picture && t == TIERS - 1 {
             for ((block, tiles), reach) in PICTURE_MIPS.into_iter().zip([4, 1, 1]).zip([12_000.0, 23_000.0, f32::MAX]) {

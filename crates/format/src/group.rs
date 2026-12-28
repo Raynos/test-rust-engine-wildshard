@@ -73,8 +73,22 @@ pub fn half_order(v: f32) -> u16 {
     let size = (h & 0x7fff) as i32;
     (0x8000 + if h & 0x8000 != 0 { -size } else { size }) as u16
 }
+/// The number that stands for a value: the other way round is [`extra`].
+pub fn put_extra(v: f32, range: [f32; 2]) -> u16 {
+    match range {
+        [lo, hi] if lo <= hi => {
+            let share = if hi > lo { ((v - lo) / (hi - lo)).clamp(0.0, 1.0) } else { 0.0 };
+            (share * 1023.0).round() as u16
+        }
+        [shift, base] => {
+            let (shift, base) = (shift as u32 & 15, (-base) as u32 - 1);
+            let order = (half_order(v) as u32 + (1 << shift >> 1)).min(0xfbff) >> shift;
+            order.saturating_sub(base) as u16
+        }
+    }
+}
 /// The most that a value may be, or None for a range that means nothing.
-fn most_extra(range: [f32; 2]) -> Option<u16> {
+pub(crate) fn most_extra(range: [f32; 2]) -> Option<u16> {
     let [lo, hi] = range;
     if lo <= hi {
         return Some(1023);

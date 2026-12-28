@@ -70,13 +70,17 @@ fn cull(@builtin(global_invocation_id) id: vec3u) {
   var lamps = 0u;
   var baked = c.material == BAKED;
   var far_list = 0u;
+  var kept_list = 0u;   // the same for one that still has its own material
+  var hazed = false;    // its zone has a haze of its own, so all that is far there is on that list
   if (bits == FROM_TABLE) {
     let cell = ws_cell_row(material);
     lamps_at = cell.lamps;
     lamps = cell.lamp_count;
+    hazed = (cell.open & 4u) != 0u;
     // The zone's pipeline for this has one side, and no holes.
-    if (baked && (c.flags & (FAR_LOOK | LOOSE | DOUBLE_SIDED | SEE_THROUGH | CUT_OUT)) == FAR_LOOK) { far_list = cell.open >> 8u; }
+    if (baked && ((c.flags | select(0u, FAR_LOOK, hazed)) & (FAR_LOOK | LOOSE | DOUBLE_SIDED | SEE_THROUGH | CUT_OUT)) == FAR_LOOK) { far_list = cell.open >> 8u; }
     baked = baked || cell.materials == NONE;
+    if ((c.flags & (LOOSE | DOUBLE_SIDED | SEE_THROUGH | CUT_OUT)) == 0u) { kept_list = cell.open >> 8u; }
     if (baked) {
       bits = (ws_baked_list(c.flags) << 4u) | select(0u, 0x800000u, (c.flags & CUT_OUT) != 0u);
       material = 0u;
@@ -128,14 +132,20 @@ fn cull(@builtin(global_invocation_id) id: vec3u) {
   // and on another with the rest. So there the whole zone changes, once it is no neighbour any more.
   // What its shader cuts out by a picture stays there too: the baked one would draw whole squares.
   let beside = all(abs(ws_home(inst) - ws_frame.cam_cell.xy) <= vec2i(1));
+  // So does what has two sides in a zone with a haze of its own: the baked one for that knows only the common fog.
   if (placed.bits == FROM_TABLE && !baked && length(at) - radius > ws_frame.blend.y && (c.flags & CUT_OUT) == 0u
+      && !(hazed && (c.flags & DOUBLE_SIDED) != 0u)
       && !(beside && (c.flags & SEE_THROUGH) != 0u)) {
+    // A wall so large and flat that its coarser shape waits for long goes on with its picture meanwhile.
+    if ((bits & KEEPS) != 0u || hazed) { far_list = kept_list; }
     bits = (bits & ~0x3ff0u) | (ws_baked_list(c.flags) << 4u);
     baked = true;
   }
 
   // For the picture of what the sun sees the shape is enough.
-  if (baked && far_list != 0u && ws_frame.soft.w >= 0.0 && length(at) - radius < FAR_LOOK_END) { bits = (bits & KEEPS) | (far_list << 4u); }
+  if (baked && far_list != 0u && ws_frame.soft.w >= 0.0 && (hazed || length(at) - radius < FAR_LOOK_END)) {
+    bits = (bits & select(KEEPS, ~0x3ff0u, hazed)) | (far_list << 4u);
+  }
 
   var near = vec2u(0u);
   if ((c.flags & UNLIT) == 0u && ws_frame.soft.w >= 0.0) {   // the shadow picture has no use for lamps

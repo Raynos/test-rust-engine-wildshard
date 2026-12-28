@@ -1030,7 +1030,7 @@ fn compose<'a>(
             }
         }
     }
-    Picture { mips, repeat: false, srgb: true, layers: 1, exact: false }
+    Picture { mips, repeat: false, srgb: true, layers: 1, exact: false, whole: false, placed: None }
 }
 
 #[cfg(test)]

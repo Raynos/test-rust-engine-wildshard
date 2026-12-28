@@ -12,6 +12,8 @@ import { gradeTable } from './grade.ts';
 import { ZoneError } from './errors.ts';
 import { cutCards, type CutRow } from './cut.ts';
 import { extract, needKey, type Need, type RawMesh } from './geometry.ts';
+import { foliageOf, packFoliage, type Foliage } from './foliage.ts';
+import { packPanels, panelsOf, type Panels } from './panels.ts';
 import { leavesOf, type LeafSteps } from './leaves.ts';
 import { brightest, MaterialTable } from './materials.ts';
 import { compileMotion, moverMatrix, type RunningMover } from './movers.ts';
@@ -43,13 +45,13 @@ export function lower(identity: ZoneIdentity, zone: Zone, source: string, rough 
   const stands: Stand[] = [];
 
   // ---- shapes ----
-  const addRaw = (raw: RawMesh, name: string, leaves?: LeafSteps): number => {
+  const addRaw = (raw: RawMesh, name: string, leaves?: LeafSteps, numbers?: Foliage, walls?: Panels): number => {
     const hash = createHash('sha256');
     for (const list of [raw.pos, raw.idx, raw.nrm, raw.uv, raw.col, ...raw.extra.map((e) => e.data)]) {
       hash.update(list ? `|${list.length}|` : '-');
       if (list) hash.update(new Uint8Array(list.buffer, list.byteOffset, list.byteLength));
     }
-    const key = hash.update(raw.extra.map((e) => `${e.name}:${e.size}`).join() + JSON.stringify(leaves ?? '')).digest('hex');
+    const key = hash.update(raw.extra.map((e) => `${e.name}:${e.size}`).join() + JSON.stringify(leaves ?? '') + (numbers ? JSON.stringify(numbers.rows) : '') + (walls ? `|${JSON.stringify(walls)}` : '')).digest('hex');
     let at = meshByHash.get(key);
     if (at === undefined) {
       const min = new Vector3(Infinity, Infinity, Infinity), max = new Vector3(-Infinity, -Infinity, -Infinity), p = new Vector3();
@@ -57,7 +59,7 @@ export function lower(identity: ZoneIdentity, zone: Zone, source: string, rough 
       at = meshes.push({
         name, pos: data.add(raw.pos, 3), idx: data.add(raw.idx, 1), ...(raw.nrm.length ? { nrm: data.add(raw.nrm, 3) } : {}),
         ...(raw.uv ? { uv: data.add(raw.uv, 2) } : {}), ...(raw.col ? { col: data.add(raw.col, 4) } : {}),
-        ...(raw.extra.length ? { extra: raw.extra.map((e) => ({ name: e.name, size: e.size, data: data.add(e.data, e.size) })) } : {}), ...(leaves ? { leaves } : {}),
+        ...(raw.extra.length ? { extra: raw.extra.map((e) => ({ name: e.name, size: e.size, data: data.add(e.data, e.size) })) } : {}), ...(leaves ? { leaves } : {}), ...(numbers ? { foliage: packFoliage(numbers, data) } : {}), ...(walls ? { panels: packPanels(walls, data) } : {}),
       }) - 1;
       bounds.push({ min, max });
       meshByHash.set(key, at);
@@ -72,7 +74,7 @@ export function lower(identity: ZoneIdentity, zone: Zone, source: string, rough 
     let at = byNeed.get(key);
     if (at === undefined) {
       const raw = extract(geometry, need, who, material);
-      at = raw ? addRaw(raw, geometry.name || who, need.group === null ? leavesOf(geometry) : undefined) : -1;
+      at = raw ? addRaw(raw, geometry.name || who, need.group === null ? leavesOf(geometry) : undefined, need.group === null && !need.mirror ? foliageOf(geometry) : undefined, need.group === null && !need.mirror && !need.back && !need.flat ? panelsOf(geometry) : undefined) : -1;
       byNeed.set(key, at);
     }
     return at;
@@ -108,6 +110,7 @@ export function lower(identity: ZoneIdentity, zone: Zone, source: string, rough 
       const row = table.add(material, who, place.takes), said = place.solid || undefined, soft = place.solid === false, surface = said?.shape === 'mesh' ? said.surface : null, always = surface !== null && said!.always, onFoot = surface !== null && said!.onFoot;
       const tinted = tintOf || copies?.instanceColor || row.opacity !== 1;
       const own = place.leaving?.from ? ownMiddle(geometry) : null;
+      if (own && foliageOf(geometry)) throw new ZoneError(who, 'it is made of leaves as numbers, and an origin of its own would lose them', "leave out from: 'own middle' and move its geometry and its mesh instead");
       if (own && /\.origin\b/.test((material as Partial<SurfaceMaterial>).shader?.module.wgsl ?? '')) throw new ZoneError(who, `it is given an origin of its own, but its material '${material.name}' reads the origin`, "leave out from: 'own middle'");
       for (const i of list) {
         let matrix = at(i);
@@ -122,7 +125,7 @@ export function lower(identity: ZoneIdentity, zone: Zone, source: string, rough 
         if (mesh < 0) { notes.push(`${who} has no triangles`); break; }
         if (place.leaving && (place.mover >= 0 || place.kind === 'plant')) throw new ZoneError(who, `it is a ${place.mover >= 0 ? 'mover' : 'plant'} and is told where to leave`, "use far(object, 'none') without a distance");
         if (place.strands && place.kind !== 'plant') throw new ZoneError(who, `it is marked with strands() and is a ${place.kind}`, "mark it with kind(object, 'plant') too");
-        const key = [mesh, row.index, place.space, place.mover, place.kind, place.strands, place.undergrowth, place.far, place.leaving?.gone, place.leaving?.thin, place.leaving?.loads, place.leaving?.starts, place.leaving?.indoors, place.leaving?.shares, place.shade, place.casts, soft, surface, always, onFoot, Boolean(tinted)].join();
+        const key = [mesh, row.index, place.space, place.mover, place.kind, place.strands, place.undergrowth, place.far, place.leaving?.gone, place.leaving?.thin, place.leaving?.loads, place.leaving?.starts, place.leaving?.indoors, place.leaving?.shares, place.leaving?.rounder, place.shade, place.casts, soft, surface, always, onFoot, Boolean(tinted)].join();
         let group = groups.get(key);
         if (!group) groups.set(key, group = { mesh, material: row.index, space: place.space, mover: place.mover, kind: place.kind, strands: place.strands, undergrowth: place.undergrowth, far: place.far, leaving: place.leaving, shade: place.shade, casts: place.casts, soft, surface, always, onFoot, xf: [], tint: tinted ? [] : null });
         const e = matrix.elements;
@@ -228,7 +231,7 @@ export function lower(identity: ZoneIdentity, zone: Zone, source: string, rough 
     if (g.surface !== null) colliders.push({ mesh: g.mesh, instances: i, surface: g.surface, ...(g.always ? { always: true as const } : {}), ...(g.onFoot ? { onFoot: true as const } : {}) });
     return {
       mesh: g.mesh, material: g.material, space: g.space, xf: data.add(Float32Array.from(g.xf), 12), ...(g.tint ? { tint: data.add(Float32Array.from(g.tint), 4) } : {}),
-      kind: g.kind, ...(g.strands ? { strands: true as const } : {}), ...(g.undergrowth ? { undergrowth: true as const } : {}), ...(g.far ? { far: g.far } : {}), ...(g.leaving?.gone !== undefined ? { gone: g.leaving.gone, ...(g.leaving.thin !== undefined ? { thin: g.leaving.thin } : {}), ...(g.leaving.loads !== undefined ? { loads: g.leaving.loads } : {}) } : {}), ...(g.leaving?.starts !== undefined ? { starts: g.leaving.starts } : {}), ...(g.shade ? {} : { shade: false as const }), ...(g.casts ? {} : { casts: false as const }), ...(g.soft ? { solid: false as const } : {}), ...(g.mover >= 0 ? { mover: g.mover } : {}),
+      kind: g.kind, ...(g.strands ? { strands: true as const } : {}), ...(g.undergrowth ? { undergrowth: true as const } : {}), ...(g.far ? { far: g.far } : {}), ...(g.leaving?.gone !== undefined ? { gone: g.leaving.gone, ...(g.leaving.thin !== undefined ? { thin: g.leaving.thin } : {}), ...(g.leaving.loads !== undefined ? { loads: g.leaving.loads } : {}), ...(g.leaving.rounder ? { rounder: g.leaving.rounder } : {}) } : {}), ...(g.leaving?.starts !== undefined ? { starts: g.leaving.starts } : {}), ...(g.shade ? {} : { shade: false as const }), ...(g.casts ? {} : { casts: false as const }), ...(g.soft ? { solid: false as const } : {}), ...(g.mover >= 0 ? { mover: g.mover } : {}),
     };
   });
 

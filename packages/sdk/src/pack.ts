@@ -24,14 +24,19 @@ export interface Pack {
   rides: Ride[]; routes: Route[];
   losses: string[];
 }
+export interface PackedForm { points: number; corners: Ref; triangles: number[] }
 export interface Mesh {
   name: string; pos: Ref; idx: Ref; nrm?: Ref; uv?: Ref; col?: Ref;
   extra?: { name: string; size: 1 | 2 | 3 | 4; data: Ref }[];
   leaves?: { each: number; steps: [keep: number, scale: number][] };
+  /** Leaves as numbers, beside their triangles: see foliage.ts. `corners` are six numbers each, `rows` twenty a leaf. `tubes`: they are stems. */
+  foliage?: { fine: PackedForm; plain: PackedForm; rows: Ref; tubes?: boolean };
+  /** Rectangles on walls, beside their triangles: see panels.ts. `walls` are five numbers each, `rows` thirteen. */
+  panels?: { walls: Ref; rows: Ref; laws: number[] };
 }
 export type Kind = 'static' | 'plant' | 'tree' | 'rock';
 export type Far = 'auto' | 'none' | 'card' | 'keep';
-export interface Instances { mesh: number; material: number; space: number; xf: Ref; tint?: Ref; kind: Kind; /** Marked with `strands()`. */ strands?: true; /** Marked with `undergrowth()`. */ undergrowth?: true; far?: Far; /** Metres by which a `far: 'none'` is gone, and where it starts to thin out. */ gone?: number; thin?: number; /** Metres up to which it is loaded at full detail, if further than `gone`. */ loads?: number; /** Of what stands in for something that leaves: metres nearer than which it isn't drawn. */ starts?: number; /** Throws no shade; left out, it does. */ shade?: false; /** Throws no shadow in the sun, baked or moving; left out, it does. */ casts?: false; /** People go through it; left out, the cook decides. */ solid?: false; mover?: number }
+export interface Instances { mesh: number; material: number; space: number; xf: Ref; tint?: Ref; kind: Kind; /** Marked with `strands()`. */ strands?: true; /** Marked with `undergrowth()`. */ undergrowth?: true; far?: Far; /** Metres by which a `far: 'none'` is gone, and where it starts to thin out. */ gone?: number; thin?: number; /** Its coarser shapes come so many times later: see `Leaving`. */ rounder?: number; /** Metres up to which it is loaded at full detail, if further than `gone`. */ loads?: number; /** Of what stands in for something that leaves: metres nearer than which it isn't drawn. */ starts?: number; /** Throws no shade; left out, it does. */ shade?: false; /** Throws no shadow in the sun, baked or moving; left out, it does. */ casts?: false; /** People go through it; left out, the cook decides. */ solid?: false; mover?: number }
 export interface Standard { color: Vec3; rough: number; metal: number; emissive: Vec3; map?: number; normal?: number; vertexColor: boolean }
 export interface Material {
   name: string; side: 'front' | 'double'; alpha: 'opaque' | 'mask' | 'blend' | 'add'; cutoff?: number;
@@ -39,13 +44,14 @@ export interface Material {
   fog?: false;
   /** `surface` only: wears its shader in Low graphics too. */ painted?: false;
   /** Gets the whole sun, whatever stands before it. */ takesShade?: false;
+  /** `surface` only: its shader works out its own light. See `SurfaceOptions`. */ ownLight?: true;
   standard?: Standard; surface?: { shader: number; params: number[]; textures: number[] };
   /** `surface` only: it keeps its picture far away. See `SurfaceOptions`. */ far?: { look: string; turns: number[] };
 }
 export interface ShaderModule {
   name: string; wgsl: string; hash: string; nodes: number; textures: number; maxOffset: number; usesExtra: string[]; animated: boolean;
 }
-export interface Texture { name: string; w: number; h: number; layers: number; srgb: boolean; wrap: 'repeat' | 'clamp'; rgba: Ref; /** Numbers in one channel, kept without loss. */ exact?: true }
+export interface Texture { name: string; w: number; h: number; layers: number; srgb: boolean; wrap: 'repeat' | 'clamp'; rgba: Ref; /** Numbers in one channel, kept without loss. */ exact?: true; /** An exact one that lies whole on the card while the zone is near, four texels to one. */ whole?: true; /** Read by place, at full size alone: see `placed` in texture.ts. */ placed?: { reach: number; squares: Ref; missing?: [number, number, number, number] } }
 export interface SunOffset { normal: number; along: number }
 export interface Space {
   name: string; sun: { dir: Vec3; color: Vec3; /** Where the test for its shade starts, in metres: out along the surface's normal, and on towards the sun. */ offset?: SunOffset } | null;

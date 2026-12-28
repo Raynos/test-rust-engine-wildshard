@@ -24,9 +24,14 @@ export type Colours = Record<Side, Vec3>;
  * deep the verge lies at the gates of a zone whose own bridges hang out of them over the strip. */
 export function landOf(open: OpenPack, shore?: number, hollow?: number): Land {
   // A zone whose bridges hang out of its gates is a zone of islands. Nothing of the ring goes in under them or up to them: the bank stands on the border and falls from there into the air.
-  const border = new Border(open), air = hollow !== undefined, bare = air ? { ...open, pack: { ...open.pack, instances: [] } } : open, edges = Object.fromEntries(SIDES.map((s) => [s, air ? border.edge(s).map(() => VOID) : border.edge(s)])) as Record<Side, Edge>, verges = Object.fromEntries(SIDES.map((s) => [s, hollowed(ashore(edges[s], shore), hollow)])) as Record<Side, Edge>, { north, east, south, west } = verges;
+  const border = new Border(open), air = hollow !== undefined, bare = air ? { ...open, pack: { ...open.pack, instances: [] } } : open, edges = Object.fromEntries(SIDES.map((s) => [s, air ? border.edge(s).map(() => VOID) : border.edge(s)])) as Record<Side, Edge>, verges = Object.fromEntries(SIDES.map((s) => [s, hollowed(ashore(levelled(edges[s]), shore), hollow)])) as Record<Side, Edge>, { north, east, south, west } = verges;
   return { barred: air, edges, verges, ground: air ? () => null : border.ground, isle: border.ground, curtain: new Curtain(bare), rim: new Rim(bare), corners: { nw: cornerOf(west, -1, north, -1), ne: cornerOf(east, -1, north, 1), sw: cornerOf(west, 1, south, -1), se: cornerOf(east, 1, south, 1) } };
 }
+/** Beside a gate, only what is this much higher or lower is a wall: a verge climbs or falls to anything less, as ever. */
+const WALLED = 3;
+/** The verge's edge at an open gate: level as far as the road that turns in there is wide, 4.28 m to each side. The readings stand 2.5 m
+ *  apart, so where the zone's own way in is a cut only 8 m wide, the next ones lay on top of its walls and pulled the road up. */
+const levelled = (edge: Edge): Edge => { const { height, open } = gateHeight(edge), mid = (edge.length - 1) / 2; return open ? edge.map((y, i) => (Math.abs(i - mid) === 2 && Math.abs((y ?? VOID) - height!) > WALLED ? height : y)) : edge; };
 /** The gates, by side: how high the land is there, and whether a road can go in. */
 export const gatesOf = (land: Land): Record<Side, { height: number | null; open: boolean }> => Object.fromEntries(SIDES.map((s) => [s, gateHeight(land.edges[s])])) as Record<Side, { height: number | null; open: boolean }>;
 
@@ -123,6 +128,7 @@ export const DRESS = 'land-and-verges';
 /** The zone with its roads, as one pack. `colours` are the land's own, linear, for its verges and cliffs. */
 export function addRing(zone: OpenPack, pieces: Pieces, land: Land, colours: Colours): { pack: Pack; data: PackData; notes: string[]; first: number; verge: ReturnType<typeof vergeOf> } {
   const whole = Float32Array.of(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0), data = new PackData(), pack = structuredClone(zone.pack), first = pack.instances.length, notes: string[] = [];
+  const before = new Set([...refsOf(zone.pack), ...refsOf(pack)]);
   copyArrays(pack, zone, data);
   const stand = Object.fromEntries(SIDES.map((s) => [s, cliffsOf(land, s)])) as Record<Side, ReturnType<typeof cliffsOf>>, cliffs = SIDES.filter((s) => stand[s].some(Boolean)), walled = SIDES.filter((s) => !stand[s].some(Boolean) && needsCliff(land.edges[s], endsOf(land, s), land.verges[s]));
   let low = Infinity, high = -Infinity;
@@ -366,6 +372,8 @@ export function addRing(zone: OpenPack, pieces: Pieces, land: Land, colours: Col
   notes.push(cliffs.length ? `Cliffs on the ${cliffs.join(', ')}.` : 'No cliffs needed.');
   const gates = gatesOf(land), shut = SIDES.filter((s) => !gates[s].open);
   if (shut.length) notes.push(`No road can go in on the ${shut.map((s) => `${s} (${gates[s].height === null ? 'no ground there' : `the land is at ${gates[s].height!.toFixed(2)} m`})`).join(', ')}.`);
+  // What a pack has learned to hold since would point into the old data, and nobody would hear of it.
+  for (const [kind, list] of Object.entries(pack)) for (const r of refsOf(list)) if (before.has(r)) throw new Error(`The ring doesn't know how to copy an array of ${kind}, at ${r.at}`);
   const edges = rims; return { pack, data, notes, first, verge: (side, along) => { const l = edges[side], i = Math.max(1, l.findIndex((e) => e[0] >= along)), [a, b] = [l[i - 1], l[i]]; return a[1] + (b[1] - a[1]) * Math.max(0, Math.min(1, (along - a[0]) / (b[0] - a[0]))); } };
 }
 
@@ -428,12 +436,20 @@ function normals(p: Float32Array, tris: number[]): Float32Array {
 const copyRef = (r: Ref, per: number, kind: 'f' | 'u' | 'b', from: OpenPack, to: PackData): Ref => (kind === 'f' ? to.add(from.f32(r, per), per) : kind === 'u' ? to.add(from.u32(r), 1) : to.add(from.u8(r, per), per));
 function copyMesh(m: Pack['meshes'][number], from: OpenPack, to: PackData): Pack['meshes'][number] {
   const f = (r: Ref, per: number): Ref => copyRef(r, per, 'f', from, to);
-  return { ...m, pos: f(m.pos, 3), idx: copyRef(m.idx, 1, 'u', from, to), ...(m.nrm && { nrm: f(m.nrm, 3) }), ...(m.uv && { uv: f(m.uv, 2) }), ...(m.col && { col: f(m.col, 4) }), ...(m.extra && { extra: m.extra.map((e) => ({ ...e, data: f(e.data, e.size) })) }) };
+  return { ...m, pos: f(m.pos, 3), idx: copyRef(m.idx, 1, 'u', from, to), ...(m.nrm && { nrm: f(m.nrm, 3) }), ...(m.uv && { uv: f(m.uv, 2) }), ...(m.col && { col: f(m.col, 4) }), ...(m.extra && { extra: m.extra.map((e) => ({ ...e, data: f(e.data, e.size) })) }),
+    ...(m.foliage && { foliage: { ...m.foliage, fine: { ...m.foliage.fine, corners: f(m.foliage.fine.corners, 6) }, plain: { ...m.foliage.plain, corners: f(m.foliage.plain.corners, 6) }, rows: f(m.foliage.rows, 20) } }),
+    ...(m.panels && { panels: { ...m.panels, walls: f(m.panels.walls, 5), rows: f(m.panels.rows, 13) } }) };
+}
+/** Every place where a pack points into its data. */
+function* refsOf(of: unknown): Generator<Ref> {
+  if (!of || typeof of !== 'object') return;
+  const { at, n } = of as Partial<Ref>;
+  if (typeof at === 'number' && typeof n === 'number') yield of as Ref; else for (const v of Object.values(of)) yield* refsOf(v);
 }
 /** Moves every array a pack refers to into new data, but not its shapes: the ring may still cut them. */
 function copyArrays(p: Pack, from: OpenPack, to: PackData): void {
   const f = (r: Ref, per: number): Ref => copyRef(r, per, 'f', from, to), b = (r: Ref, per: number): Ref => copyRef(r, per, 'b', from, to);
-  for (const t of p.textures) t.rgba = b(t.rgba, 4);
+  for (const t of p.textures) { t.rgba = b(t.rgba, 4); if (t.placed) t.placed.squares = f(t.placed.squares, 10); }
   for (const g of p.instances) { g.xf = f(g.xf, 12); if (g.tint) g.tint = f(g.tint, 4); }
   for (const s of p.spaces) if (s.grade) s.grade = b(s.grade, 4);
   for (const m of p.movers) m.keys = f(m.keys, 8);

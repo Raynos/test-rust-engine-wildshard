@@ -35,3 +35,9 @@ test('the mist is the engine\'s, line by line', () => {
     assert.ok(groupWgsl([], alpha).includes(line), `engine.ts doesn't say '${line}'`);
   }
 });
+test('a shader that keeps its picture far away wears it as it goes, by the words of the engine, and no other does', () => {
+  const far = [{ module: { name: 'own', maxOffset: 0, wgsl: 'fn far_own() {}\nfn surface_own() {}' }, info: { state: { alpha: 'opaque' } } }] as unknown as typeof own, words = rust.slice(rust.indexOf('fn assemble('));
+  const code = groupWgsl(far), worn = code.slice(code.indexOf('  if (keep < 1.0) {'), code.indexOf('    let baked = '));
+  assert.match(worn, /case 0u: \{ ws_wear\(far_own\(p, ws_materials\[v\.ids\.y\], z\), 1\.0, p, z\); \}/); assert.ok(!groupWgsl(own).includes('ws_wear(far_'));
+  for (const line of worn.split('\n').slice(1).map((l) => l.trim()).filter((l) => l.length > 1 && !l.startsWith('case'))) assert.ok(words.replaceAll('{{', '{').replaceAll('}}', '}').includes(line), `wgsl.rs doesn't say '${line}'`);
+});

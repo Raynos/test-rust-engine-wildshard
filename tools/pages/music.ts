@@ -30,6 +30,11 @@ const PAGE = `<!doctype html><title>music</title><div id="menu" data-mode="title
   addEventListener("unhandledrejection", (e) => wrong.push(String(e.reason)));
 </script><script src="./music.js"></script>`;
 
+const PHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1';
+/** Seconds of unpacked music that a phone may hold: three parts of two seconds of the piece that plays, and as much of the one that comes.
+ *  The shortest piece has 91. */
+const MOST = 13;
+
 let asked: string[] = [], broken = '';
 const server = createServer((ask, answer: ServerResponse) => {
   const path = new URL(ask.url!, 'http://x').pathname, name = path.split('/').at(-1)!;
@@ -66,8 +71,35 @@ function deaf(wants: boolean) {
   const target = AudioParam.prototype.setTargetAtTime;
   w.told = 0;
   AudioParam.prototype.setTargetAtTime = function (...a: any) { w.told++; return (target as any).apply(this, a); };
+  // Seconds of music that lie there unpacked: whole pieces from when they are unpacked until no source has them any more, and every
+  // smaller buffer that was ever made, whether it is used again or not. `most` is the most there ever was.
+  const wholes = new Map<any, { waits: boolean; users: number }>();
+  let made = 0;
+  w.most = 0;
+  w.held = () => [...wholes].reduce((sum, [b, is]) => sum + (is.waits || is.users ? b.duration : 0), made);
+  const count = () => { w.most = Math.max(w.most, w.held()); };
   const decode = OfflineAudioContext.prototype.decodeAudioData;
-  OfflineAudioContext.prototype.decodeAudioData = function (...a: any) { w.unpacked++; return (decode as any).apply(this, a); };
+  OfflineAudioContext.prototype.decodeAudioData = function (...a: any) {
+    w.unpacked++;
+    return (decode as any).apply(this, a).then((b: AudioBuffer) => { wholes.set(b, { waits: true, users: 0 }); count(); return b; });
+  };
+  w.AudioBuffer = new Proxy(AudioBuffer, { construct(of, a) { const b: any = new of(...(a as [any])); made += b.duration; count(); return b; } });
+  const own = Object.getOwnPropertyDescriptor(AudioBufferSourceNode.prototype, 'buffer')!;
+  Object.defineProperty(AudioBufferSourceNode.prototype, 'buffer', {
+    ...own,
+    set(b: any) {
+      const old = wholes.get(own.get!.call(this)), is = wholes.get(b);
+      if (old) old.users--;
+      if (is) { is.users++; is.waits = false; }
+      own.set!.call(this, b);
+    },
+  });
+  // What each part that plays holds, and when it plays, for a page that asks for it.
+  const start = AudioBufferSourceNode.prototype.start;
+  AudioBufferSourceNode.prototype.start = function (this: AudioBufferSourceNode, when = 0, offset = 0, ...rest: any[]) {
+    w.heard?.push({ when, sides: [0, 1].map((c) => this.buffer!.getChannelData(c).slice(Math.round(offset * 32_000))) });
+    return (start as any).call(this, when, offset, ...rest);
+  };
   /** The level now, in dB. */
   w.level = () => {
     const d = new Float32Array(8192);
@@ -85,8 +117,8 @@ for (const engine of ENGINES.filter((e) => !only || e === only)) {
     if (!right) bad++;
     console.log(`${right ? 'ok   ' : 'WRONG'} ${engine}: ${what}${seen === '' ? '' : ` (${typeof seen === 'string' ? seen : JSON.stringify(seen)})`}`);
   };
-  const open = async (wants = true, settings = '') => {
-    const context = await browser.newContext(), page = await context.newPage();
+  const open = async (wants = true, settings = '', phone = false) => {
+    const context = await browser.newContext(phone ? { userAgent: PHONE } : {}), page = await context.newPage();
     if (settings) await page.addInitScript((s: string) => localStorage.setItem('engine2-settings', s), settings);
     await page.addInitScript(deaf, wants);
     asked = [];
@@ -206,6 +238,63 @@ for (const engine of ENGINES.filter((e) => !only || e === only)) {
     await v.page.mouse.click(50, 50);
     await v.page.waitForTimeout(1500);
     check('off is remembered, and then nothing is fetched', !asked.length && (await v.now()).volume === 0, asked);
+    await v.context.close();
+
+    // A phone never holds a whole piece, and two at a change least of all.
+    v = await open(true, '', true);
+    await v.page.evaluate(() => { (window as any).whole = (window as any).sharp = true; });
+    await v.page.mouse.click(50, 50);
+    await v.until('a phone: the village plays', plays('village'));
+    await v.go({ x: 262 });
+    await v.until('a phone: then the road', plays('roads'));
+    await v.go({ cell: [1, 0], x: 0, kind: 'cratefall' });
+    await v.until('a phone: then the next zone', plays('cratefall'));
+    const most: number = await v.page.evaluate(() => (window as any).most);
+    check(`a phone never holds more than ${MOST} s of unpacked music, at two changes`, most > 0 && most <= MOST, `${most.toFixed(1)} s, ${(most * 0.256).toFixed(1)} MB`);
+    await v.page.waitForTimeout(8000);
+    const on = await v.level(), later: number = await v.page.evaluate(() => (window as any).most);
+    check('a phone: it still sounds 8 s later, in the same memory', on > -50 && later === most, `${on} dB, ${later.toFixed(1)} s`);
+    await v.go({}, 'measuring');
+    await v.page.waitForTimeout(9000);
+    await v.go({}, 'flying');
+    await v.page.waitForTimeout(2500);
+    check('a phone: and again after a measurement', (await v.level()) > -50, `${await v.level()} dB`);
+    check('a phone: no error in the page', !(await v.wrong()).length, await v.wrong());
+    await v.context.close();
+
+    // The parts put together are the piece, sample for sample, over the end of the loop as well: so the loop is a short one here.
+    v = await open(true, '', true);
+    const LOOP = 9.4285625;
+    await v.page.evaluate((loop: number) => {
+      const w = window as any;
+      w.menuWorld.says = (_: string, what: string) => (what === 'music' ? [String(loop)] : undefined);
+      w.heard = [];
+      w.whole = w.sharp = true;
+    }, LOOP);
+    await v.page.mouse.click(50, 50);
+    await v.until('a phone: a piece with a short loop plays', plays('village'));
+    await v.page.waitForTimeout(18_000);
+    const same: { parts: number; seconds: number; off: number } = await v.page.evaluate(async ([loop, edge]: [number, number]) => {
+      const w = window as any, heard = w.heard.splice(0), at = (h: any) => Math.round((h.when - heard[0].when) * 32_000);
+      const whole = await new OfflineAudioContext(2, 1, 32_000).decodeAudioData(await (await fetch('./data/music-village.m4a')).arrayBuffer());
+      // The last part goes out where the next one would begin.
+      const n = at(heard.at(-1)) + 64_000, long = Math.round(loop * 32_000);
+      let off = 0;
+      for (const c of [0, 1]) {
+        const sum = new Float32Array(n + 1000), side = whole.getChannelData(c);
+        for (const h of heard) h.sides[c].forEach((v: number, i: number) => { sum[at(h) + i]! += v; });
+        for (let i = 0; i < n; i++) off = Math.max(off, Math.abs(sum[i]! - side[Math.round(edge * 32_000) + (i % long)]!));
+      }
+      return { parts: heard.length, seconds: n / 32_000, off };
+    }, [LOOP, EDGE]);
+    check('a phone: the parts are the piece, sample for sample, through two ends of the loop', same.seconds > 2 * LOOP && same.off < 1e-6, same);
+    await v.context.close();
+
+    // A phone whose browser has no such decoder.
+    v = await open(true, '', true);
+    await v.page.evaluate(() => { const w = window as any; delete w.AudioDecoder; w.whole = w.sharp = true; });
+    await v.page.mouse.click(50, 50);
+    await v.until('a phone that cannot unpack in parts plays all the same', plays('village'));
     await v.context.close();
 
     // Each file as this browser unpacks it: what follows the loop's end has to be what follows its beginning.

@@ -33,6 +33,8 @@ pub enum Sabotage {
     IgnoreGpu,
     /// Draw a group before its pages have been copied.
     DrawBeforeCopy,
+    /// Decide only when a sweep has ended, and in flight by its own sum, whatever the pools ask for.
+    WaitForSweep,
     /// Drop a ground picture's tiles while it still shows.
     CutPicturesShort,
     /// Let moving things take all of what may be sent in a frame.
@@ -59,6 +61,10 @@ pub enum Sabotage {
     MissingLooksCheap,
     /// Take it that everything that has a stand-in is there.
     TrustFulls,
+    /// After a jump detail begins as high as it was, also where it can't fit.
+    BeginAtFull,
+    /// After a jump the sky waits behind all large shapes.
+    SkyWaits,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -115,6 +121,10 @@ pub struct Config {
     pub cut_budget: u32,
     /// How much of a loss of quality far detail takes before near detail does, 0 to 1.
     pub far_first: f32,
+    /// How many halvings of its distances the land gives alone, once it and models have both given one, before models
+    /// give with it again. Infinite: models keep half of theirs whatever happens. It only counts in a pool that is so much
+    /// too small that the land would become shapeless.
+    pub land_alone: f32,
     pub want_budget: u32,
     /// A try with another ceiling than [`CEILING_NS`]: what a frame of 1/120 s may take of the processor, in
     /// nanoseconds of a laptop's fast core. A longer frame may take up to twice that. It is reckoned from how much
@@ -208,6 +218,7 @@ impl Config {
             morph_step: 1.0 / 32.0,
             cut_budget: 12_288,
             far_first: 0.75,
+            land_alone: f32::INFINITY,
             want_budget: 3072,
             slice_ns: 0,
             hold: false,
@@ -292,6 +303,10 @@ const _: () = assert!(size_of::<DrawEntry>() == 16);
 pub(crate) const NOTHING: DrawEntry =
     DrawEntry { slot: NO_SLOT, morph: 0, cell: 0, space: 0, shader: 255, hidden: 0, kind: PAGE, far_pages: 0, spare: 0 };
 
+/// [`Ask::px`] of the coarse sky that one stands under after a jump. The loaders take what is most pixels wrong first, whoever was asked
+/// first, so it has more than any shape, and less than the page gives to the ground at one's feet.
+pub const SKY_HERE_PX: f32 = 1.0e6;
+
 /// Please fetch and unpack this. Answer with [`Brain::arrived`].
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Ask {
@@ -325,6 +340,7 @@ pub struct CopyIn {
     pub ticket: u32,
     pub tiles: bool,
     pub part: u8,
+    /// `NO_SLOT` for a tile of a picture that is always whole.
     pub slot: u16,
     /// The last part: the ticket and its memory can be reused.
     pub last: bool,
@@ -449,10 +465,10 @@ pub(crate) struct Node {
     /// Places copies that leave one by one with distance. Nothing coarser stands for those, even if it hangs
     /// from a model: that is only so that it waits for the model's pages.
     pub thins: bool,
-    /// Something carries it, or what it places: `Stands::wakes`.
-    pub wakes: bool,
     /// Which blocks of its list it holds, near pages among them.
     pub tex_on: Marks,
+    /// Something carries it, or what it places: `Stands::wakes`.
+    pub wakes: bool,
     /// Finer groups that the card named, in the epoch `epoch` and in the one before.
     pub won: u32,
     pub was: u32,
@@ -518,8 +534,8 @@ impl Node {
         shader: 255,
         pages: 0,
         thins: false,
-        wakes: false,
         tex_on: Marks::NONE,
+        wakes: false,
         won: 0,
         was: 0,
         epoch: 0,
@@ -734,7 +750,7 @@ const WANTS_PART: u32 = 30;
 const SWEEP_PART: u32 = 15;
 /// Near pages are held so many metres further out also at rest, or a sudden start would find shapes that are here
 /// and near pages that aren't.
-const NEAR_SPARE: f32 = 12.0;
+pub(crate) const NEAR_SPARE: f32 = 12.0;
 /// Metres a second by which the lead of near pages shrinks when the camera slows down.
 const LEAD_GOES: f32 = 20.0;
 /// So many metres a second less in a second, at most, may `Config::least_pace` count with.
@@ -807,6 +823,12 @@ pub struct Brain {
     /// metres of flight on top of that.
     pub(crate) live: [f32; 2],
     pub(crate) live_lead: f32,
+    /// One flies so fast that textures come with their whole lead even where room is `tight`: `load::FAST`.
+    pub(crate) flies_fast: bool,
+    /// So much of their lead they have there at this speed: `load::TIGHT_LEAD`.
+    pub(crate) tight_lead: f32,
+    /// `live[1]` when sleepers last heard of it.
+    pub(crate) live_told: f32,
     /// Finer groups and textures that this frame looked at.
     pub(crate) kids_looked: u32,
     pub(crate) cut_wheel: Wheel,
@@ -835,7 +857,7 @@ pub struct Brain {
     warnings: Vec<String>,
     // This frame.
     pub(crate) cam: WorldPos,
-    last_cam: Option<WorldPos>,
+    pub(crate) last_cam: Option<WorldPos>,
     pub(crate) moved: f32,
     /// From the camera to where it will be in `ahead_s` and `page_ahead_s` seconds.
     pub(crate) far_path: V3,
@@ -870,6 +892,17 @@ pub struct Brain {
     pub(crate) stood_s: f32,
     /// Was the picture good enough to fly once since the last jump?
     pub(crate) landed: bool,
+    /// The cell that the camera was last put into.
+    pub(crate) put_in: [i32; 2],
+    /// The group that `Brain::stands_near` missed last, or `NONE`.
+    pub(crate) lacking: u32,
+    /// Since when `Brain::stands_near` has found a floor here.
+    pub(crate) floor_at: f64,
+    /// Has that been so for a while?
+    pub(crate) long_here: bool,
+    /// The detail that it asks for near by.
+    pub(crate) soft_near: Soft,
+    pub(crate) arrive: crate::arrive::Arrive,
     /// Seconds since the frame before, at most a tenth.
     pub(crate) dt: f32,
     /// Where `down` really is on its way. It is put to use in steps too small to see.
@@ -901,6 +934,12 @@ pub struct Brain {
     /// How many halvings of their distances textures have given up, and since when.
     pub(crate) blur: f32,
     pub(crate) blur_at: f64,
+    /// When it was last counted whether sharp textures fit, and what was needed then: see `Brain::least_blur`.
+    pub(crate) counted: (f64, [u32; 3]),
+    pub(crate) counting: crate::steer::Counting,
+    /// Not all tiles fit, so what is only spare goes first: the sharpest skies next door, which show in mirrors alone, and half
+    /// of what textures are held ahead of whoever moves.
+    pub(crate) tight: bool,
 }
 
 /// What a node adds to the triangles drawn all round, over what it takes the place of.
@@ -1086,6 +1125,9 @@ impl Brain {
             live: [0.0; 2],
             reads: Vec::new(),
             live_lead: 0.0,
+            flies_fast: false,
+            tight_lead: 1.0,
+            live_told: 0.0,
             kids_looked: 0,
             cut_wheel: Wheel::new(count),
             want_wheel: Wheel::new(count),
@@ -1109,6 +1151,7 @@ impl Brain {
             whole_to: 0.0,
             places,
             closed: vec![0; zones.len()],
+            arrive: crate::arrive::Arrive::new(zones.len()),
             zones,
             warnings,
             cam: WorldPos::default(),
@@ -1148,10 +1191,18 @@ impl Brain {
             loads: 0.0,
             blur: 0.0,
             blur_at: 0.0,
+            counted: (0.0, [0; 3]),
+            counting: crate::steer::Counting::with_room(cfg.tile_slots),
+            tight: false,
             rested_s: 0.0,
             stood_s: f32::MAX,
             settling: true,
             landed: false,
+            put_in: [0; 2],
+            lacking: NONE,
+            floor_at: f64::INFINITY,
+            long_here: false,
+            soft_near: Soft::NONE,
             dt: 0.0,
             glide: 0.0,
             rows: [cfg.rows; 2],
@@ -1270,7 +1321,8 @@ impl Brain {
         self.fixed_pages
     }
     /// Where few of a zone's own shaders are made, most of its pictures are read by nobody. `reads` has a byte for each of
-    /// its tiles: 0 and it isn't asked for. For groups that come from now on.
+    /// its tiles: 0 and it isn't asked for, 2 and only shaders of the zone's own read it, no further off than they draw. So it is
+    /// asked for no further off either. For groups that come from now on.
     pub fn read_only(&mut self, content: u32, reads: Vec<u8>) {
         let at = content as usize;
         if self.reads.len() <= at {
@@ -1404,6 +1456,7 @@ impl Brain {
             self.check_want(n, leads);
             wants += 1;
         }
+        self.sizes.to_hear = self.sizes.to_hear.saturating_sub(wants as usize);
         // Last, because changed entries share the budget. What comes in now is drawn next frame.
         let left = left.saturating_sub(self.changed.len() as u32 * 20);
         let left = if self.opening() { left.max(self.cfg.open_bytes) } else { left };
@@ -1451,6 +1504,11 @@ impl Brain {
         let times = ns / (self.reckoned_ns + OWN_NS);
         // Now and then the thread is put aside for a while, which says nothing.
         self.slowness += (times.clamp(self.slowness / 4.0, self.slowness * 4.0) - self.slowness) * 0.05;
+    }
+
+    /// How long the last [`Brain::update`] takes on a laptop's fast core, by what it did.
+    pub fn reckons_ns(&self) -> f32 {
+        self.reckoned_ns + OWN_NS
     }
 
     /// See [`Brain::took`].
@@ -1557,8 +1615,15 @@ impl Brain {
         self.jump = i.jump || first;
         self.landed = !self.jump && (self.landed || self.fit_to_fly());
         if self.jump {
+            self.put_in = i.cam.cell;
+            if let Some(last) = self.last_cam.filter(|_| self.rests()) {
+                self.remember_rest(last);
+            }
             self.snap_until = i.now + SNAP_S;
             self.settling = true;
+            // Nobody may ask in this very frame, and then a floor would seem to have been here for long.
+            (self.floor_at, self.lacking) = (f64::INFINITY, NONE);
+            self.begin_low(&i.cam);
             self.skyline.forget();
             // Or half a round would count as one.
             self.follow.judge_anew();
@@ -1601,7 +1666,16 @@ impl Brain {
         // It grows at once with the speed, and goes slowly.
         let old_lead = self.live_lead;
         self.live_lead = (self.speed * self.cfg.near_lead_s).clamp(NEAR_SPARE, LIVE_AT).max(old_lead - LEAD_GOES * self.dt);
-        let grew = ((self.pace - old_pace).abs() * self.cfg.lead_s.max(self.cfg.tile_lead_s)).max((self.live_lead - old_lead).abs());
+        // More for the textures of zones' own shaders: `Brain::tiles_wanted`.
+        let grew = ((self.pace - old_pace).abs() * self.cfg.lead_s.max(self.cfg.tile_lead_s)).max(crate::load::OWN_SOONER * (self.live_lead - old_lead).abs());
+        // Without that margin a sleeper has to hear at once that zones' own shaders draw further off.
+        let told = std::mem::replace(&mut self.live_told, self.live[1]);
+        let fast = self.speed > crate::load::FAST[usize::from(self.flies_fast)];
+        self.flies_fast = fast;
+        let [slow, half] = crate::load::TIGHT_LEAD;
+        let old_part = std::mem::replace(&mut self.tight_lead, if fast { 1.0 } else { (self.speed / 60.0).clamp(slow, half) });
+        let lead = (self.tight_lead - old_part).abs() * self.cfg.tile_lead_s * self.stats.margin * self.pace.max(old_pace);
+        let grew = grew + if self.tight { lead + (self.live[1] - told).abs().min(LIVE_AT) } else { 0.0 };
         self.cut_wheel.advance(f64::from(self.moved), &mut self.cut_due);
         self.want_wheel.advance(f64::from(self.moved.max(end) + grew), &mut self.want_due);
         self.turn_gaps();
@@ -1658,10 +1732,13 @@ impl Brain {
         let (free, held) = (self.far(&self.soft, [n.reach, n.cap], !n.is(UNSEEN)), self.held(n));
         let reach = free.min(held);
         let at = self.local(n.cell);
-        let d = box_dist(at, &n.bx).max(if n.is(FIXED) { 0.0 } else { self.nearest(at, n.cell, n.group, false) });
+        let eye = box_dist(at, &n.bx);
+        let least = if n.is(FIXED) { crate::nearest::Least::BOX } else { self.nearest(at, n.cell, n.group, false) };
+        let d = eye.max(least.near);
         let band = (reach * (1.0 - BAND)).max(1.0e-6);
-        // Where distance alone says the slide should be.
-        let t = ((reach - d) / band).clamp(0.0, 1.0);
+        // Where distance alone says the slide should be. Where none of its copies can be seen it is gone, without a slide: what
+        // hangs from it waits until it is whole.
+        let t = if least.until < 0.0 { ((reach - d) / band).clamp(0.0, 1.0) } else { 0.0 };
         // What nothing coarser stands for is there or not, and gets there slowly. How much of each copy
         // stands at which distance is the card's to say: this weight goes in steps, and each would show.
         let (t, whole) = if self.grows(n) { (f32::from(t > 0.0), reach) } else { (t, reach * BAND) };
@@ -1686,7 +1763,7 @@ impl Brain {
             return;
         }
         let edge = if t == 0.0 {
-            d - reach
+            (d - reach).max(least.until)
         } else if !n.is(ON) {
             reach - d // blocked; whatever blocks it wakes it
         } else if t == 1.0 {
@@ -1695,7 +1772,8 @@ impl Brain {
             (reach - d).min(d - reach * BAND).min(band * self.cfg.morph_step).max(0.0)
         };
         let nap = if n.is(FIXED) { f32::MAX } else { self.seats.nap(n.needing()) };
-        self.cut_wheel.sleep(id, edge.min(nap));
+        let end = if least.until < 0.0 { -least.until } else { f32::MAX };
+        self.cut_wheel.sleep(id, edge.min(end).min(nap));
     }
 
     fn count_late(&mut self, n: &Node, reach: f32, d: f32) {
@@ -1832,7 +1910,8 @@ impl Brain {
         }
         // The coarser one stays until its look is there too. In the first picture only if that has its own look:
         // there, a shape comes first.
-        if !n.is(FIXED) && d <= self.live[0] && !self.snap && self.waits_for_near(&n, d) && (self.landed || self.parents_live(&n)) {
+        let near = !n.is(FIXED) && !self.snap && self.near_ref(n.asset).is_some();
+        if near && Some(self.shown_at(&n)).is_some_and(|d| d <= self.live[0] && self.waits_for_near(&n, d)) && (self.landed || self.parents_live(&n)) {
             self.nodes[id as usize].flags |= WAITED;
             self.want_due.push(id);
             return; // copying them wakes this node, and asking for them does

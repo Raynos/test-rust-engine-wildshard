@@ -1,0 +1,28 @@
+// The 24 scanned surfaces, in the order of their picture (Poly Haven, CC0; the room's src/look/scans/sets.json).
+export interface Scan { id: string; metres: number; mean: readonly number[]; rough: number; grid?: boolean; blotches?: boolean; lift?: number; rusts?: boolean }
+export const SCANS: readonly Scan[] = [
+  {"id": "concrete-cast", "metres": 2.16, "mean": [0.2623, 0.2287, 0.1582], "rough": 0.774},
+  {"id": "concrete-boards", "metres": 2.1, "mean": [0.2074, 0.1884, 0.1622], "rough": 0.862, "grid": true},
+  {"id": "concrete-stained", "metres": 3.0, "mean": [0.2592, 0.2372, 0.1961], "rough": 0.863, "blotches": true},
+  {"id": "concrete-plain", "metres": 2.0, "mean": [0.2101, 0.1991, 0.179], "rough": 0.822},
+  {"id": "concrete-dark", "metres": 2.0, "mean": [0.1072, 0.0815, 0.0589], "rough": 0.771},
+  {"id": "tile-white", "metres": 1.27, "mean": [0.6294, 0.5877, 0.4952], "rough": 0.243, "grid": true},
+  {"id": "tile-mosaic", "metres": 2.0, "mean": [0.2493, 0.1937, 0.137], "rough": 0.573, "grid": true},
+  {"id": "tile-brown", "metres": 2.0, "mean": [0.1611, 0.1213, 0.0926], "rough": 0.378, "grid": true},
+  {"id": "tile-worn", "metres": 2.0, "mean": [0.0716, 0.0607, 0.0419], "rough": 0.58, "grid": true},
+  {"id": "plaster-mossy", "metres": 1.8, "mean": [0.2472, 0.2254, 0.186], "rough": 0.854},
+  {"id": "plaster-pink", "metres": 1.8, "mean": [0.3117, 0.1515, 0.1085], "rough": 0.838},
+  {"id": "plaster-teal", "metres": 2.0, "mean": [0.25, 0.3822, 0.3584], "rough": 0.879},
+  {"id": "metal-flaking", "metres": 2.0, "mean": [0.1052, 0.0723, 0.0549], "rough": 0.703},
+  {"id": "metal-green", "metres": 1.0, "mean": [0.0464, 0.0715, 0.0302], "rough": 0.504, "rusts": true},
+  {"id": "metal-shutter", "metres": 2.0, "mean": [0.2212, 0.2353, 0.2466], "rough": 0.633, "grid": true},
+  {"id": "metal-sheet", "metres": 1.8, "mean": [0.1964, 0.1906, 0.1839], "rough": 0.617, "grid": true},
+  {"id": "wood-planks", "metres": 1.8, "mean": [0.1208, 0.0724, 0.0413], "rough": 0.654, "grid": true},
+  {"id": "wood-dark", "metres": 2.0, "mean": [0.0865, 0.0667, 0.0465], "rough": 0.661, "grid": true},
+  {"id": "paving-slabs", "metres": 3.0, "mean": [0.2443, 0.223, 0.1828], "rough": 0.815, "grid": true},
+  {"id": "paving-granite", "metres": 2.3, "mean": [0.0742, 0.075, 0.0756], "rough": 0.544, "grid": true, "lift": 2.9},
+  {"id": "paving-blocks", "metres": 2.0, "mean": [0.1724, 0.1184, 0.0794], "rough": 0.874, "grid": true},
+  {"id": "roof-tiles", "metres": 3.0, "mean": [0.1266, 0.1131, 0.0777], "rough": 0.518, "grid": true},
+  {"id": "roof-tin", "metres": 3.4, "mean": [0.099, 0.0208, 0.0066], "rough": 0.936, "grid": true, "lift": 1.35, "rusts": true},
+  {"id": "rock-dark", "metres": 2.0, "mean": [0.0398, 0.0305, 0.0214], "rough": 0.824},
+];

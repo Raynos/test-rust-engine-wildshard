@@ -16,7 +16,7 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::RefCell;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::time::Instant;
 
@@ -41,6 +41,23 @@ use ruzstd::encoding::CompressionLevel;
 const MOST_OPENING: usize = 32_000_000;
 /// What stays there for as long as the zone is open.
 const MOST_KEPT: usize = 10_000_000;
+
+/// So much a zone may take, to open and for good, if a plainer file of it lies beside it, with the usual limits: phones and low graphics
+/// never get the other then, by `client::params::files_for`. One loader opens it, that of its kind, but what that took for a moment
+/// stays with it. The exception goes once a front is read in parts.
+const HEAVY: [usize; 2] = [64_000_000, 16_000_000];
+
+/// The plainer file of the zone in this file.
+fn plainer(path: &Path) -> PathBuf {
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+    path.with_file_name(format!("lean_{name}"))
+}
+
+/// The most that the zone in this file may take to open, and what may stay. An empty plainer file is none.
+fn limits(path: &Path) -> [usize; 2] {
+    let is_there = std::fs::metadata(plainer(path)).is_ok_and(|m| m.len() > 0);
+    if is_there { HEAVY } else { [MOST_OPENING, MOST_KEPT] }
+}
 
 /// Counts the bytes in use.
 #[cfg(not(target_arch = "wasm32"))]
@@ -142,12 +159,18 @@ fn check_memory(name: &str, taken: &mut Vec<[usize; 2]>) -> Result<u32, String> 
     if known > kept || known < kept / 10 * 9 {
         return Err(format!("`Zone::bytes` says {:.1} MB", mb(known)));
     }
-    if most > MOST_OPENING || kept > MOST_KEPT {
-        return Err(format!(
+    let [opening, keeps] = limits(path);
+    if most > opening || kept > keeps {
+        let mut why = format!(
             "too much of a loader's memory: {:.0} MB to open and {:.0} to keep are the most",
-            mb(MOST_OPENING),
-            mb(MOST_KEPT)
-        ));
+            mb(opening),
+            mb(keeps)
+        );
+        if opening < HEAVY[0] && most <= HEAVY[0] && kept <= HEAVY[1] {
+            let plainer = plainer(path);
+            why += &format!(". With a plainer file for phones beside it, {}, it may take that: docs/low.md", plainer.display());
+        }
+        return Err(why);
     }
     Ok(numbers)
 }
@@ -206,7 +229,10 @@ fn write_kinds(name: &str, only_check: bool) -> Result<(), String> {
         return Err(said);
     }
     // The page would say so only when somebody opens it, or leave out what has no room.
-    let crowded = fits::crowded(&layout, &needs);
+    // A phone leaves out the models of the farthest, which is no reason to refuse the world for all.
+    let [large, phone] = [PoolSizes::LAPTOP, PoolSizes::IPHONE].map(|s| fits::crowded(&layout, &needs, &client::needs::budgets(None, &s)));
+    phone.iter().filter(|w| !large.contains(w)).for_each(|w| println!("WARNING: on phones {w}"));
+    let crowded = large;
     if !crowded.is_empty() {
         return Err(format!(
             "neighbours need more than there is room for: {}",
@@ -526,4 +552,26 @@ fn main() {
         }
     }
     std::process::exit(failed as i32);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_zone_may_take_more_only_beside_its_plainer_file() {
+        let folder = std::env::temp_dir().join(format!("tables-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let of = |name: &str| limits(&folder.join(name));
+        let usual = [MOST_OPENING, MOST_KEPT];
+        assert_eq!([of("town.wshard"), of("lean_town.wshard"), of("town-quarter.wshard")], [usual; 3]);
+        let plainer = folder.join("lean_town.wshard");
+        std::fs::write(&plainer, "").unwrap();
+        assert_eq!(of("town.wshard"), usual, "an empty file is none");
+        std::fs::write(&plainer, "WSHARD").unwrap();
+        assert_eq!(of("town.wshard"), [64_000_000, 16_000_000]);
+        assert_eq!([of("lean_town.wshard"), of("town-quarter.wshard"), of("old-town.wshard")], [usual; 3]);
+        std::fs::remove_file(plainer).unwrap();
+        std::fs::remove_dir(folder).unwrap();
+    }
 }

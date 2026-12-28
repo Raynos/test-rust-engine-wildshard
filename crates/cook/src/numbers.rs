@@ -140,13 +140,20 @@ impl<'a> Reader<'a> {
         let module = self.module;
         let f = &module.functions[which];
         let name = f.name.as_deref().unwrap_or_default();
-        if name == "ws_tex" {
-            let slot = args.get(1).and_then(|s| s.first()?.is);
+        if matches!(name, "ws_tex" | "ws_near" | "ws_wide" | "ws_long") {
+            let slot = args.get((name == "ws_tex") as usize).and_then(|s| s.first()?.is);
             let part = |c: u8| Part {
                 is: None,
                 from: slot.map(|s| ((s as u32, c), 1.0)).into_iter().collect(),
             };
             return (0..4).map(part).collect();
+        }
+        // The same in parts: the first says which picture, the others hand it on. What a shader keeps in a variable in between is
+        // lost here, as all numbers in variables are. `ws_spot_sure` is for pictures of numbers, like `ws_sure`: nothing to say.
+        match name {
+            "ws_once" => return vec![args.get(1).and_then(|s| s.first().cloned()).unwrap_or_default()],
+            "ws_other" | "ws_spot" => return args.first().cloned().unwrap_or_default(),
+            _ => {}
         }
         // The engine's own functions: noise, light and fog.
         if name.starts_with("ws_") {

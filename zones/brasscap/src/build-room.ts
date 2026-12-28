@@ -5,7 +5,9 @@ import { Physics } from './cuts/solids.ts';
 import { rng } from './chance.ts';
 import type { StagePlace } from './room/game/data/town-stages.ts';
 import { litBase, lights, makeLit } from './room/render/lit.ts';
+import { loadCuts } from './room/world/props/jobs.ts';
 import { loadPacks } from './room/world/props/packs.ts';
+import { loadPortraits } from './room/world/props/portraits.ts';
 import { SUMP_DROP, SUMP_MOVERS } from './room/world/place-data.ts';
 import { smallBase } from './room/world/small.ts';
 import { Terrain, terrainBase } from './room/world/terrain.ts';
@@ -24,6 +26,8 @@ export async function buildRoom() {
   smallBase.per = 960;   // a desk's: signs at their full size
   try {
     await loadPacks();
+    // The room inks its bills once more when their woodcuts have come. Here they are there from the start.
+    if (!await loadPortraits() || !await loadCuts()) throw new Error('brasscap: the woodcuts of its bills are missing in assets/');
     const physics = new Physics(), terrain = new Terrain(); await terrain.load();
     const world = buildWorld(terrain, physics as any, () => {}), scene = new Group();
     for (const place of Object.keys(world.dresser.stages) as StagePlace[]) world.stage(place, LAST, physics as any);

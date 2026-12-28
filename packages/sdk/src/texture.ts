@@ -61,8 +61,32 @@ export function paint(width: number, height: number, at: (u: number, v: number, 
  * same value in red, green and blue. Any other picture is packed like a photograph, and single texels come out wrong.
  */
 export function exact<T extends Texture>(texture: T): T { texture.userData = { ...texture.userData, exact: true }; return texture; }
+/**
+ * The same for numbers that a shader reads many of for each pixel, say the lamps near it. While the zone is near, all of
+ * the picture lies on the card, and `ws_whole_at` reads four of its texels side by side as one, without looking anything
+ * up. A zone may have one, 120 x some number wide and at most 8,160; a megabyte in it is one on the card, always.
+ */
+export function whole<T extends Texture>(texture: T): T { texture.userData = { ...texture.userData, exact: true, whole: true }; return texture; }
 
-export interface RawTexture { w: number; h: number; layers: number; srgb: boolean; wrap: 'repeat' | 'clamp'; rgba: Uint8Array; exact?: true }
+export interface Placed {
+  /** Metres from a surface's point to the farthest place that any shader asks this picture for. */
+  reach: number;
+  /**
+   * Ten numbers for each square of texels: x, y, width and height as the shader reads them (x = u * the picture's width),
+   * then the lowest and the highest corner of the box in the zone, in metres, for whose places it reads them.
+   */
+  squares: Float32Array;
+  /** What a lookup gives until its texels are there: four numbers from 0 to 255. The picture's average if left out. */
+  missing?: readonly [number, number, number, number];
+}
+/**
+ * Says that shaders read a picture by the place they are at, say the light in a room, and where. Each part of the zone then
+ * loads only the texels of its own places, at full size, for as far as it is seen. Texels in no square are never loaded.
+ * The picture has no smaller sizes. Those would mix places that only lie side by side on the picture.
+ */
+export function placed<T extends Texture>(texture: T, by: Placed): T { texture.userData = { ...texture.userData, placed: by }; return texture; }
+
+export interface RawTexture { w: number; h: number; layers: number; srgb: boolean; wrap: 'repeat' | 'clamp'; rgba: Uint8Array; exact?: true; whole?: true; placed?: Placed }
 interface Context { getImageData(x: number, y: number, w: number, h: number): { data: Uint8ClampedArray } }
 interface Source { data?: ArrayLike<number>; width?: number; height?: number; depth?: number; getContext?: (kind: '2d') => Context }
 interface Flags { isCompressedTexture?: boolean; isData3DTexture?: boolean; isCubeTexture?: boolean; isRenderTargetTexture?: boolean }
@@ -106,7 +130,9 @@ export function readTexture(texture: Texture, owner: string, lose: (text: string
   const wrap = texture.wrapS === ClampToEdgeWrapping && texture.wrapT === ClampToEdgeWrapping ? 'clamp' : 'repeat';
   const wanted = wrap === 'clamp' ? ClampToEdgeWrapping : RepeatWrapping;
   if (texture.wrapS !== wanted || texture.wrapT !== wanted) lose(`${label}: mirrored or mixed wrapping became '${wrap}' both ways`);
-  const srgb = texture.colorSpace === SRGBColorSpace, row = { w, h, layers, srgb, wrap, rgba } as const;
+  const srgb = texture.colorSpace === SRGBColorSpace, by = (texture.userData as { placed?: Placed } | undefined)?.placed;
+  if (by) checkPlaced(by, label, { w, h, plain: !srgb && layers === 1 && wrap === 'clamp' });
+  const row = { w, h, layers, srgb, wrap, rgba, ...(by ? { placed: by } : {}) } as const;
   if ((texture.userData as { exact?: boolean } | undefined)?.exact !== true) return row;
   if (srgb || layers !== 1) throw new ZoneError(label, 'it is marked with exact, which is for numbers, and is sRGB or has layers', 'say srgb: false, and give each layer a picture of its own');
   for (let i = 0; i < rgba.length; i += 4) {
@@ -115,5 +141,18 @@ export function readTexture(texture: Texture, owner: string, lose: (text: string
       throw new ZoneError(label, `it is marked with exact, but pixel ${(i / 4) % w}, ${Math.floor(i / 4 / w)} is ${[...rgba.subarray(i, i + 4)]}: that is more than one channel`, 'give each number a picture of its own, the same in red, green and blue');
     }
   }
-  return { ...row, exact: true };
+  if ((texture.userData as { whole?: boolean }).whole !== true) return { ...row, exact: true };
+  if (wrap !== 'clamp' || w % 120 !== 0 || w > 8160) throw new ZoneError(label, `it is marked with whole, and is ${w} wide and ${wrap === 'clamp' ? 'clamped' : 'repeats'}`, "make it a multiple of 120 wide, at most 8,160, and say wrap: 'clamp'");
+  return { ...row, exact: true, whole: true };
+}
+
+function checkPlaced({ reach, squares, missing }: Placed, label: string, { w, h, plain }: { w: number; h: number; plain: boolean }): void {
+  if (!plain) throw new ZoneError(label, 'it is read by place, and is sRGB, has layers or repeats', "say srgb: false and wrap: 'clamp', and give each layer a picture of its own");
+  if (!(reach >= 0 && reach < 1000)) throw new ZoneError(label, `its reach is ${reach}`, 'give the metres from a surface to the farthest place its shader asks for');
+  if (missing && (missing.length !== 4 || missing.some((v) => !(Number.isInteger(v) && v >= 0 && v <= 255)))) throw new ZoneError(label, `missing is ${JSON.stringify(missing)}`, 'give four whole numbers from 0 to 255');
+  if (squares.length === 0 || squares.length % 10 !== 0) throw new ZoneError(label, `squares has ${squares.length} numbers`, 'give ten for each square, and at least one square');
+  for (let i = 0; i < squares.length; i += 10) {
+    const [x, y, wide, high, ...box] = squares.subarray(i, i + 10), on = x >= 0 && y >= 0 && wide > 0 && high > 0 && x + wide <= w && y + high <= h;
+    if (!on || [0, 1, 2].some((k) => !(box[k] >= -32000 && box[k + 3] <= 32000 && box[k] <= box[k + 3]))) throw new ZoneError(label, `square ${i / 10} is ${[...squares.subarray(i, i + 10)].join(', ')}, on a picture of ${w} x ${h}`, 'keep it on the picture, and give its box a lowest and a highest corner in metres');
+  }
 }

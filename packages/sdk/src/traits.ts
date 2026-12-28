@@ -19,9 +19,28 @@ export interface LookOptions {
   frame?: { dark: number; from: number };
   /** How bright a painted point glows goes across a triangle evenly. Left out, how many times its colour does. */
   evenGlow?: boolean;
+  /** With `sunShadows`: the zone's houses go up as far as one flies, so its live shadows stay however high the camera is. Left out, they reach
+   *  the less far the higher it flies, since elsewhere only roofs and ground are below. */
+  tall?: boolean;
+  /** How bright light has to be to the eye to glow, after the exposure, and then it glows whole. Left out, only what of it is over white glows. */
+  glowFrom?: number;
+  /** A lens that opens in the dark and closes in the light, all over the picture, while the camera is in the zone: for a room that has one.
+   *  `exposure` is what the room multiplies its light by before it measures, as far as `zone.exposure` hasn't got it; `key` the brightness it
+   *  would like to see; `share` how much of the way there it goes; `most` how many stops it opens or closes at most. */
+  lens?: { exposure: number; key: number; share: number; most: number };
   /** How strong a wide, soft glow round bright things is, on top of `zone.glow`. */
   wideGlow?: number;
+  /** How far the eye is open for who looks in from another zone: this share of the zone's light, up to 1. For a zone whose room
+   *  closes its lens when one looks at it from outside. It goes over on the road, as the sky does. Left out, all of it. */
+  outside?: number;
 }
+
+/** How the menu shows a zone. */
+export interface MenuOptions { /** Its card says that this is an early version. */ early?: boolean; /** `false`: no card. The zone stays in the world and on the map. */ card?: boolean;
+  /** For a zone that is too much for phones: `false` if none may choose it, or the sizes of memory that carry it, as the engine calls them. Its card stays and says that it needs a computer. */
+  phones?: false | readonly PhonePools[] }
+/** What the engine gives a phone by its memory: `iphone`, `phone` on Android, and after a page that didn't fit `tiny`. */
+export type PhonePools = 'iphone' | 'phone' | 'tiny';
 
 /** Who lives in a zone. */
 export interface HeroOptions { /** What the menu calls them. Left out, their name with a capital letter. */ called?: string }
@@ -61,6 +80,14 @@ export class Traits {
   music(seconds: number): void {
     if (!(seconds > 0 && seconds < 3600)) throw new ZoneError('zone.music()', `it lasts ${seconds} s`, 'give the seconds of its loop');
     this.once('zone.music()', 'music', String(seconds));
+  }
+  /** See `Zone.menu`. */
+  menu({ early = false, card = true, phones }: MenuOptions): void {
+    if (early && !card) throw new ZoneError('zone.menu()', 'it is early and has no card', 'only a card can say that a zone is early: leave one of the two out');
+    if (phones !== undefined && !card) throw new ZoneError('zone.menu()', 'it says which phones carry it and has no card', 'only a card can say that: leave one of the two out');
+    if (phones && !phones.length) throw new ZoneError('zone.menu()', 'phones is an empty list', 'write `phones: false` if no phone may choose the zone');
+    if (!card || early) this.once('zone.menu()', 'menu', card ? 'early' : 'none');
+    if (phones !== undefined) this.once('zone.menu()', 'phones', phones ? [...new Set(phones)].join(' ') : 'none');
   }
   /** See `Zone.inside`. */
   inside(words: string): void {
@@ -109,12 +136,19 @@ export class Traits {
     if (o.crowns !== undefined) put('crowns', within('crowns', o.crowns, .001, .999));
     if (o.frame) put('frame', within('frame.dark', o.frame.dark, 0, 1), within('frame.from', o.frame.from, 0, 1));
     if (o.evenGlow) put('even', 1);
+    if (o.tall) {
+      if (!o.sunShadows) throw new ZoneError(who, 'tall is said without sunShadows', 'it is about the live shadows: say both, or neither');
+      put('tall', 1);
+    }
+    if (o.glowFrom !== undefined) put('glow_from', within('glowFrom', o.glowFrom, .001, 100));
+    if (o.lens) put('lens', within('lens.exposure', o.lens.exposure, .001, 100), within('lens.key', o.lens.key, .001, 10), within('lens.share', o.lens.share, .001, 1), within('lens.most', o.lens.most, .001, 10));
     if (o.wideGlow !== undefined) put('wide', within('wideGlow', o.wideGlow, 0, 10));
+    if (o.outside !== undefined) put('outside', within('outside', o.outside, .01, 1));
     this.looks.set(before, lines);
   }
   /** What each field says of itself, in the order of the zone's file: a field is known there by its seed, which is the zone's and its place. */
   private fields(seed: number, all: readonly { name: string; options: FieldOptions }[]): string[] {
-    return all.flatMap(({ name, options: { whole, shapes, inShade, reach } }, i) => {
+    return all.flatMap(({ name, options: { whole, onPhones, shapes, inShade, reach } }, i) => {
       const who = `field '${name}'`, words: string[] = [];
       if (whole !== undefined) {
         if (!(whole > 0 && whole <= reach)) throw new ZoneError(who, `it stands whole up to ${whole} m`, `give metres above 0 and up to its reach, ${reach}`);
@@ -123,6 +157,13 @@ export class Traits {
       if (shapes !== undefined) {
         if (!(Number.isInteger(shapes) && shapes > 0)) throw new ZoneError(who, `shapes is ${shapes}`, 'give a whole number from 1 on');
         words.push(`shapes ${shapes}`);
+      }
+      if (onPhones) {
+        const { reach: far, whole: full } = onPhones, most = far ?? reach;
+        if (!(most >= 0 && most <= reach)) throw new ZoneError(who, `it reaches ${far} m on phones`, `give 0 for not at all, or metres up to its reach, ${reach}`);
+        if (full !== undefined && !(full > 0 && full <= most)) throw new ZoneError(who, `it stands whole up to ${full} m on phones`, most ? `give metres above 0 and up to its reach there, ${most}` : 'leave it out: with a reach of 0 nothing stands there');
+        if (far !== undefined) words.push(`phone_reach ${far}`);
+        if (full !== undefined) words.push(`phone_whole ${full}`);
       }
       if (inShade) {
         const [r, g, b, a] = [...inShade.sunny, inShade.turned].map((v) => { if (!(v >= 0 && v <= 1)) throw new ZoneError(who, `inShade has ${v}`, 'give shares from 0 to 1'); return Math.round(v * 255); }) as [number, number, number, number];

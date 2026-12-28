@@ -53,7 +53,7 @@ fn cross(e: V, f: V) -> V {
 }
 /// Octahedral, in 63rds, as `Point::normal`.
 #[inline(always)]
-fn octahedral(n: V) -> [i8; 2] {
+pub(super) fn octahedral(n: V) -> [i8; 2] {
     let s = n[0].abs() + n[1].abs() + n[2].abs();
     if s == 0.0 {
         return [0, 0];

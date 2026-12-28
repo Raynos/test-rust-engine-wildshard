@@ -246,11 +246,11 @@ fn same_things(s: &Shard<'_>, t: &Shard<'_>) -> Result<String, String> {
     // Taken apart, so that a new table can't be forgotten here.
     let each = |s: &Shard<'_>| {
         let format::read::Things {
-            spaces, grades, openings, materials, shader_groups, shader_functions, wgsl, textures, texture_mips, ground,
+            spaces, grades, openings, materials, shader_groups, shader_functions, wgsl, textures, texture_mips, placed, tile_boxes, ground,
             movers, clip_keys, lights, live, spawns, rides, routes, route_points, fields, solid,
         } = s.things;
         let ground = ground.map(bytemuck::bytes_of).unwrap_or_default();
-        let list: [(&str, Vec<u8>); 20] = [
+        let list: [(&str, Vec<u8>); 22] = [
             ("spaces", b(spaces).to_vec()),
             ("grades", b(grades).to_vec()),
             ("openings", b(openings).to_vec()),
@@ -260,6 +260,8 @@ fn same_things(s: &Shard<'_>, t: &Shard<'_>) -> Result<String, String> {
             ("shaders", wgsl.as_bytes().to_vec()),
             ("textures", b(textures).to_vec()),
             ("texture steps", b(texture_mips).to_vec()),
+            ("pictures read by place", b(placed).to_vec()),
+            ("places of tiles", b(tile_boxes).to_vec()),
             ("picture of the ground", ground.to_vec()),
             ("movers", b(movers).to_vec()),
             ("clips", b(clip_keys).to_vec()),

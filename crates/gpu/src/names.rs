@@ -63,7 +63,7 @@ pub use card::{NamesPainter, Tools};
 mod card {
     use super::*;
     use crate::device::Gpu;
-    use crate::gently::Order;
+    use crate::gently::{OTHERS, Order};
     use crate::hero::{Maker, whole};
     use crate::js::{FrameQueue, list, message, obj};
     use crate::layouts::Painter;
@@ -162,7 +162,7 @@ mod card {
                 ]);
                 t.start(&d, m)
             });
-            let mut done = t.one_by_one(vec![order]).await?;
+            let mut done = t.one_by_one(OTHERS, vec![order]).await?;
             Ok(Self {
                 pipeline: done.pop().expect_throw("a pipeline").unchecked_into(),
                 groups,

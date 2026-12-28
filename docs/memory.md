@@ -131,6 +131,22 @@ same in the wood. In 21 views of all ten zones two pages differ by no more than 
 Whoever compares two builds: `world.kinds` has to be made by the code of each. A page leaves another one aside without a
 word and opens some zones later. The first numbers for these tables were wrong for that.
 
+### A slot of a material that is worked out while drawing
+
+`m.tex[slot]` is such a table too, though nobody wrote one. Where the slot isn't fixed in the text, Apple's compiler keeps the
+material's row in every pixel's own memory. Driftwood's land and stone choose their picture so. Bytes of stack a pixel, read
+from the compiled programs (`tools/shaders/stack.ts` on the branch card-blocks), the texts of one visit to Driftwood:
+
+| Painter                              | `m.tex[slot]` | `ws_slot` |
+|--------------------------------------|--------------:|----------:|
+| land, road_tar                       |         1,072 |       112 |
+| cliff, built_deep, spray, road_cliff |        1,024 |        48 |
+
+`ws_slot` in `shade.wgsl` chooses with fifteen comparisons instead, and with a fixed slot nothing of them is left. A table of
+256 numbers as a `const`, which Driftwood's land has as well, costs nothing. The pipelines of that visit let in one after
+the other, one run of each text on 28 December: 82 blocks at the end before, 67 with `ws_slot`, so 126 MB less. The land
+brings 1 block and not 16. The stone still brings 4, though its stack is gone: those have another cause, not found yet.
+
 ### Middle against large buffers in motion
 
 `pools=middle` has 32,000 shape pages instead of 49,152, 12,288 tiles instead of 16,384 and 24 instead of 39 Mi
@@ -199,7 +215,7 @@ loader's memory never shrinks, so the most while a zone opens stays for the visi
 | All ten in one loader     |          65.9 | 36.6 |          44.0 | 24.9 |
 | Nine Dragon as a whole    |          54.2 | 27.4 |          16.0 |  8.3 |
 
-`tables` refuses a zone that takes more than 32 MB to open or keeps more than 10. What brought it: the front is written
+`tables` refuses a zone that takes more than 32 MB to open or keeps more than 10. Only the whole city may take 64 and keep 16. What brought it: the front is written
 straight to its place, the tables of an open zone go and leave 20 bytes a page, and what is said of a finer group stands
 once. Every answer to every question is the same, for all of these zones. Not in the numbers: a zone that opened without
 its plants opens once more while the first is still there.

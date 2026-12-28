@@ -1,0 +1,6 @@
+# The roads that the map draws, from the room's own table in src/room/world/zone.ts: tools/map/from-room.ts wrote them.
+# road <name> | <metres wide> | <x,z of each point>
+road The Salt Road | 6.4 | 0,250 4,222 14,190 22,150 12,108 -4,50
+road The Pilgrim Road | 6.4 | 0,-250 -10,-215 -28,-165 -30,-115 -18,-62 -10,-22
+road The Bone Road | 6.4 | -250,0 -212,6 -165,22 -118,20 -74,10 -46,12
+road The Red Road | 6.4 | 250,0 222,-3 190,-2 176,-4 162,-10 144,-10 126,3 104,16 62,14 30,16

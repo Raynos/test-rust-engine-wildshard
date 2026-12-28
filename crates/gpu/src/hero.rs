@@ -251,7 +251,7 @@ pub use card::{HeroPainter, Kind, Tools};
 mod card {
     use super::*;
     use crate::device::Gpu;
-    use crate::gently::Order;
+    use crate::gently::{HERO, Order, SOON};
     use crate::js::{Answer, FrameQueue, callback, get, list, message, obj, set};
     use crate::layouts::{Layout, Painter};
     use crate::pipelines::{blend_add, compile_messages, depth_state};
@@ -512,8 +512,8 @@ mod card {
                 made: gpu.made.clone(),
             }
         }
-        /// Without a word to the loading screen, which is long gone. What has been made once isn't made again.
-        pub async fn one_by_one(&self, orders: Vec<Order<'_>>) -> Result<Vec<JsValue>, String> {
+        /// Without a word to the loading screen, which is long gone. What has been made once isn't made again. `soon`: see `SOON`.
+        pub(crate) async fn one_by_one(&self, soon: u32, orders: Vec<Order<'_>>) -> Result<Vec<JsValue>, String> {
             let mut done = Vec::with_capacity(orders.len());
             for order in orders {
                 let known = self.made.borrow().get(&order.name).cloned();
@@ -521,7 +521,9 @@ mod card {
                     done.push(p);
                     continue;
                 }
+                set(&self.device, SOON, &soon.into());
                 let (promise, module) = (order.start)();
+                set(&self.device, SOON, &0.into());
                 match JsFuture::from(promise).await {
                     Ok(p) => {
                         self.made.borrow_mut().insert(order.name, p.clone());
@@ -705,7 +707,7 @@ mod card {
                 depth_state(false, "greater").into(),
                 Some((entry, shines)),
             ));
-            let mut done = t.one_by_one(orders).await?.into_iter();
+            let mut done = t.one_by_one(HERO, orders).await?.into_iter();
             let mut any = || done.next().expect_throw("as many pipelines as orders");
             let mut next = || any().unchecked_into::<GpuRenderPipeline>();
             let (sun, body, under, ground, halve) = (next(), next(), next(), next(), next());

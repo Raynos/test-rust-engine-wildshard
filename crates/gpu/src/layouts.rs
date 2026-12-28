@@ -92,6 +92,7 @@ fn world(in_two: bool, floors: bool) -> Layout {
         (15, FRAGMENT, Kind::DepthTiles),
         (16, FRAGMENT, Kind::Nearer),
         (17, FRAGMENT, Kind::Tiles),
+        (22, FRAGMENT, Kind::Picture),
     ];
     if floors {
         parts.extend([(19, FRAGMENT, Kind::Tiles), (20, FRAGMENT, Kind::Tiles), (21, FRAGMENT, Kind::Sampler)]);
@@ -150,6 +151,8 @@ pub enum Painter {
     Pyramid,
     Glow,
     Tone,
+    /// It measures the light for a lens that opens and closes.
+    Lens,
     Warp,
 }
 
@@ -237,6 +240,7 @@ impl Painter {
                 (FRAGMENT, Kind::Volume),
                 (FRAGMENT, Uniform),
             ])],
+            Painter::Lens => vec![row(&[(COMPUTE, Kind::Picture), (COMPUTE, Kind::Sampler), (COMPUTE, Uniform), (COMPUTE, Writes)])],
             Painter::Warp => vec![row(&[looks[0], (FRAGMENT, Kind::Depth), (FRAGMENT, Uniform)])],
         }
     }

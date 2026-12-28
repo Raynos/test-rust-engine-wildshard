@@ -4,7 +4,8 @@
 //! smoke and whatever its own shader bends. Its shapes are made simpler, to within
 //! [`ERROR`] metres, and cut into pages. The authors' own solid shapes are used for trunks of
 //! trees that are drawn in one piece with their leaves, and where the author says so (a bridge
-//! of light): elsewhere they are often plain boxes, and would close open doors.
+//! of light): elsewhere they are often plain boxes, and would close open doors. What a zone
+//! says is not solid is left out.
 
 use crate::evaluate::Evaluator;
 use crate::look::Spot;

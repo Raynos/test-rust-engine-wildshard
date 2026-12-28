@@ -11,7 +11,8 @@ use format::coder::write::Written;
 use format::zone::Blocks;
 use format::coder::picture::{self, Opener, Picture, SIDE};
 use format::coder::linked::Above;
-use format::coder::{LINKED_FILE, LINKED_HASH, LINKED_VERSION, Loss, TABLES_FILE, TABLES_HASH, Tables, VERSION, Ways, model, solid};
+use format::coder::panels::{Panel, Panels, Wall};
+use format::coder::{LINKED_FILE, LINKED_HASH, LINKED_VERSION, Loss, PANELS_FILE, PANELS_HASH, PANELS_VERSION, TABLES_FILE, TABLES_HASH, Tables, VERSION, Ways, model, solid};
 use format::group::{Cluster, Group, Kind, NO_CONE, NO_SOURCE, Point, Slot, parts};
 use format::solid::{LAND, LEAF};
 use groups::{Rng, any};
@@ -557,4 +558,92 @@ fn a_crowd_in_one_place_takes_no_time() {
     t.read_linked(&bytes, Some(&above), &mut back).unwrap();
     assert!(back == g);
     assert!(start.elapsed().as_secs_f32() < 0.5, "{:?}", start.elapsed());
+}
+
+/// Rectangles like those of a front: sides of boxes, panes, and a few that slant.
+fn some_panels(rng: &mut Rng, many: usize) -> Panels {
+    let mut p = Panels { material: 7, space: 1, flags: 3, unit: -10, uv_unit: -12, light: [20, 9], ranges: [[0.0, 1.0]; 8], laws: [40, 40, 100], ..Default::default() };
+    (4..8).for_each(|k| p.ranges[k] = format::group::halves(0, 0));
+    p.textures.push(format::group::Worn { texture: 3, mip: 2 });
+    let mut at = [0; 3];
+    for i in 0..many {
+        if i == 0 || rng.below(20) == 0 {
+            p.walls.push(Wall { at: std::array::from_fn(|_| rng.below(1 << 20) as i32 - (1 << 19)), turn: [[16_384, 0], [0, -16_384], [11_585, 11_585]][rng.below(3) as usize] });
+        }
+        at = at.map(|v| (v + rng.below(200) as i32 - 100).clamp(-9000, 9000));
+        let (a, b) = (1 + rng.below(400) as i32, 1 + rng.below(400) as i32);
+        let k = rng.below(3) as usize;
+        let mut q = Panel { wall: p.walls.len() as u16 - 1, ..Default::default() };
+        for (c, [u, v]) in [[0, 0], [a, 0], [a, b], [0, b]].into_iter().enumerate() {
+            q.at[c] = at;
+            q.at[c][(k + 1) % 3] += u;
+            q.at[c][(k + 2) % 3] += v;
+            if rng.0.is_multiple_of(7) {
+                q.at[c][k] += u / 3;
+            }
+        }
+        if rng.below(2) == 0 {
+            q.at = [q.at[0], q.at[3], q.at[2], q.at[1]];
+        }
+        q.paint = [[40, 50, 60], [200, 10, 0], [255; 3]][rng.below(3) as usize];
+        q.tones = std::array::from_fn(|_| [90, 255][rng.below(2) as usize]);
+        q.says = [rng.below(2048) as i32 - 1024, rng.below(4096) as i32 - 2048, rng.below(300) as i32];
+        q.outs = std::array::from_fn(|c| format::coder::panels::law(q.at[c][2], 100) - 2048);
+        q.baked = [q.paint[0] / 5, q.look() as u8 * 9, 7, 2];
+        p.list.push(q);
+    }
+    p
+}
+
+#[test]
+fn the_tables_of_panels_are_the_ones_of_their_packing() {
+    let hash: String = format::hash16(PANELS_FILE).iter().map(|b| format!("{b:02x}")).collect();
+    assert_eq!((PANELS_VERSION, hash.as_str()), (8, PANELS_HASH), "new tables need a new number in `packing`");
+}
+
+#[test]
+fn panels_come_back_as_they_were() {
+    let (mut rng, t) = (Rng(23), Tables::panels());
+    for many in [1, 2, 15, 16, 17, 150, 1280] {
+        let p = some_panels(&mut rng, many);
+        let pack = Written::panels(&p).unwrap().pack_panels(t).unwrap();
+        assert_eq!(t.panels_of(&pack).unwrap(), p, "{many}");
+        let mut g = Group::default();
+        t.read_panels(&pack, &mut g).unwrap();
+        g.check().unwrap();
+        assert_eq!(g.triangles(), many * 2);
+        // Each corner where the wall's own sum puts it, and the shader's numbers as they were.
+        for (q, points) in p.list.iter().zip(g.points.chunks(4)) {
+            for (c, v) in points.iter().enumerate() {
+                let w = p.walls[q.wall as usize];
+                let (x, y, z) = (q.at[c][0] as f64 / 256.0, q.at[c][1] as f64 / 256.0, q.at[c][2] as f64 / 256.0);
+                let [cos, sin] = w.turn.map(|v| v as f64 / 16_384.0);
+                let at = [w.at[0] as f64 / 4096.0 + x * cos + z * sin, w.at[1] as f64 / 4096.0 + y, w.at[2] as f64 / 4096.0 - x * sin + z * cos];
+                assert!((0..3).all(|k| (v.place[k] as f64 / 1024.0 - at[k]).abs() <= 0.00049));
+                let extra = [q.says[0], q.says[1], q.says[2], q.outs[c]];
+                assert!((0..4).all(|k| format::group::extra(v.extra[k], g.ranges[4 + k]) == extra[k] as f32));
+            }
+        }
+    }
+}
+
+#[test]
+fn broken_packs_of_panels_are_harmless() {
+    let (mut rng, t) = (Rng(5), Tables::panels());
+    let good = Written::panels(&some_panels(&mut rng, 200)).unwrap().pack_panels(t).unwrap();
+    let mut g = Group::default();
+    for n in 0..good.len() {
+        assert!(t.read_panels(&good[..n], &mut g).is_err(), "{n} bytes of {}", good.len());
+    }
+    for _ in 0..20_000 {
+        let mut bad = good.clone();
+        for _ in 0..1 + rng.below(3) {
+            let i = rng.below(bad.len() as u64) as usize;
+            bad[i] ^= 1 << rng.below(8);
+        }
+        // Whatever it opens to is a group that the page can take.
+        if t.read_panels(&bad, &mut g).is_ok() {
+            g.check().unwrap();
+        }
+    }
 }

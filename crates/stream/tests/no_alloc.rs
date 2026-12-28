@@ -53,6 +53,7 @@ fn nothing_is_allocated_after_the_start() {
     for (name, cfg) in [
         ("roomy", Config::laptop()),
         ("few seats", Config { seats: [12, 6, 3, 4, 2], ..Config::laptop() }),
+        ("few tiles, and whoever rests has them counted", Config { tile_slots: 800, tile_limit: 700, back_px_per_s: 0.8, ..Config::laptop() }),
         ("winners", Config { winners: true, ..Config::laptop() }),
         ("starved", Config { page_slots: 3000, page_limit: 2500, nodes: 3500, kid_chunks: 5000, tex_chunks: 2000, tile_slots: 800, tile_limit: 700, ..Config::laptop() }),
     ] {

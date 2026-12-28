@@ -87,12 +87,14 @@ export default defineZone({ slug: 'pine-watch', name: 'Pine Watch', seed: 7 }, (
 | `zone.route(name, { from, to, ... })` | A road's centre line |
 | `zone.hero(name, { called })` | Whom one is here on foot |
 | `zone.view([x, y, z], yaw, pitch)` | From where the menu shows it |
+| `zone.menu({ early, card })` | Its card says "Early version"; or no card |
 | `zone.music(seconds)` | How long the loop of its piece is |
 | `zone.inside(words)` | "in the mill", if "in Mill" is wrong |
 | `zone.underfoot(...shaders)` | What the ground wears: phones keep it |
 | `solid(object, { onFoot: true })` | Holds only people on foot: over a rail |
 | `far(object, 'none', { gone, loads? })` | Leaves with distance, may load on |
 | `wgsl({ matt: true, ... })` | Your own shader, with no highlight at all |
+| `high(code, low)` | In WGSL: not on phones, or `low` there |
 | `strands(object)` | Hanging plants: beads go before strands |
 | `undergrowth(object)` | Small plants in a crowd, not of `kind` 'plant' |
 | `zone.look({ shade, frame, ... })` | How its light and picture are finished |
@@ -112,6 +114,11 @@ export default defineZone({ slug: 'pine-watch', name: 'Pine Watch', seed: 7 }, (
 | `zone.random(name)`, `zone.noise(name)` | Seeded chance, see below |
 | `zone.swapMaterials((m, object) => ...)` | Replace materials in one place |
 | `zone.loss(text)` | Record something the port left out |
+
+`zone.look({ outside: .45 })` is for a zone whose room closes its lens when one looks at it from outside: whoever looks
+in from another zone sees that share of its light. Left out, all of it. The lens itself is `lens: { exposure, key, share,
+most }`, by the room's own numbers. `glowFrom` lets light glow whole from that brightness on, and `tall: true` beside
+`sunShadows` keeps live shadows for a flyer among houses that go up as far as one flies.
 
 A space has the same calls as the zone, from `part` to `mover`.
 
@@ -260,6 +267,10 @@ Beyond that one in four is left at a quarter of `reach`, one in sixteen at half 
 `reach: 140` that begins at 18 m, and one sees it from about 40 m on. So give the ground the field's colour.
 `inspect --png` draws every plant and doesn't thin them out.
 
+Phones search every field's land for plants, so many thin fields cost them much and show little. `onPhones: { reach, whole }`
+sets both distances there alone; with `reach: 0` the field isn't there. Like `whole` it goes into `name.traits`, not into
+the cooked file.
+
 Give a plant flat blades that are seen from both sides (`side: THREE.DoubleSide`), not a closed body such as a cone.
 The cook folds a small body up to almost nothing for further away, and the ground shows bare from a few metres on. A
 shape of up to four triangles stays as it is at every distance.
@@ -267,6 +278,24 @@ shape of up to four triangles stays as it is at every distance.
 ```ts
 zone.field('grass', [tuft, tuftB], { density: (x) => (Math.abs(x) < 8 ? 0 : 1), perM2: 40, size: [0.3, 0.9], tint: (x, z) => '#7f9a3a', reach: 160 });
 ```
+
+**Leaves drawn from numbers:** a zone that bends each leaf by itself can say so with
+`foliage(geometry, { fine, plain, rows })`: the forms of its kinds of leaf, and for each leaf where it
+starts, how it points, bends and folds, and its colour. The cook then stores those numbers, about a
+fifth of what the triangles take, and makes the coarser steps from them. The geometry still holds
+the triangles, for its size and its look from afar. At most 3,600 leaves in one, it stands once, it
+is told with `far(object, 'none', { thin, gone })` where to leave (not `from: 'own middle'`), and its material is a shader of the
+zone's own that reads the vertex colour. **Stems** go the same way with `stems(geometry, { sides, uv, rows })`:
+thin tubes of 3 to 5 sides round three points each, at most 1,400 in one.
+
+**Rectangles on walls:** a zone that draws panes, sills and the sides of boxes from numbers can say so
+with `panels(geometry, { walls, list, laws })`. `panelWall(x, y, z, turn)` is the frame of a wall, and each
+rectangle has four corners in it, in whole steps of 1/256 m; `panelPoint()` gives the points that the
+geometry must have. The cook then stores the steps, 3 to 4 bytes a triangle instead of about 15, so a
+corner may move by up to 2 mm. `laws` are what a metre adds to three of the shader's extra values, so
+that a width or a depth isn't stored again. At most 1,280 in one, those of a wall one after another; it
+stands once and has no coarser forms, so tell it with `far(object, 'none', { thin, gone })` where to
+leave.
 
 **Trees:** `leaves(geometry, { last: 120, ratio: 0.5 })` lets a crown of separate, equal leaves
 get fewer and bigger ones further away. It puts the leaves in a new order.
@@ -366,6 +395,9 @@ const material = surface(moss, { scale: 0.6, grain: image('grain.png') }, { side
 - `move_<name>` moves points; set `maxOffset`, at most 2 m.
 - `matt: true` takes away every highlight, near and far, as with a `MeshLambertMaterial`: even `rough: 1` has a dull sheen
   towards a low sun. If the shader has a shine of its own in `glow`, `matt: { far: 1.2 }` gives it one of that roughness far away.
+- `${high('+ moss_sheen(p, n)', '+ 0.1')}` in the code is left out in low graphics, or is the second text there. High
+  graphics stay the same to the byte. It may stand anywhere but in `move_`, holes must stay where they are, and
+  `node tools/shaders/high.ts <old pack> <new pack>` says what changed. The far paint comes from the high text.
 - Water and glass say `screen: 'mirror'` or `'refract'` in the last argument of `surface()`, and
   read that picture with `ws_screen(p, bend)`.
 - A sky is a surface too: `zone.sky({ zenith, horizon, ground, shader: surface(sky, settings) })`.

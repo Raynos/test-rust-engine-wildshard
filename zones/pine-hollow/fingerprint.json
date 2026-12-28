@@ -18,7 +18,7 @@
     "spawns": [1]
   },
   "solids": {
-    "cliff #, stone": [173, 29196],
+    "cliff #, stone": [172, 28925],
     "crown floor heartwood #, wood": [14, 7948],
     "dead_tree_trunk #, wood": [150, 2360],
     "dead_tree_trunk_# #, wood": [185, 2761],
@@ -222,8 +222,8 @@
     "fog behind the rock": [88],
     "forest floor": [125173],
     "giant tree bark": [22180],
-    "granite #": [11984],
-    "granite # both sides": [411442],
+    "granite #": [14621],
+    "granite # both sides": [408805],
     "heart seed": [3920],
     "heartwood": [129283],
     "kitclothcv c#b#": [2766],

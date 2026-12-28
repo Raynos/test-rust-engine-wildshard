@@ -24,6 +24,7 @@ import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { createServer as listen, type AddressInfo } from 'node:net';
 import { extname, join } from 'node:path';
+import { sums } from './fits.ts';
 import { ASKED, asked, madeOf } from './names.ts';
 import { renamed } from './online.ts';
 import { temporary } from '../flight/src/temp.ts';
@@ -33,6 +34,8 @@ if (!now) throw new Error('Usage: back.ts <site> [the site that is online now]')
 const pw = createRequire(import.meta.url)(process.env.PLAYWRIGHT ?? 'playwright-core');
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript', '.css': 'text/css', '.webp': 'image/webp', '.m4a': 'audio/mp4', '.mp3': 'audio/mpeg' };
+/** How many zones the world of a page has: so many cards its menu has to show. The page online may have fewer than the new one. */
+const zonesOf = (site: string): number => sums(readFileSync(join(site, '..', 'data', asked(madeOf(site), 'world.wsworld')))).size;
 /** Like the engine: takes the worker that the page has started, or starts it. `said` is what became of it. */
 const ENGINE = `export default async () => {};
 export const page_main = () => {
@@ -96,6 +99,7 @@ for (const [name, engine, how] of BROWSERS) for (const [what, sites] of [['loade
     p = await tab();
     for (const [i, one] of sites.entries()) {
       [site, release] = one === NEXT ? [now, 2] : [one, 1];
+      const zones = zonesOf(site);
       loads = 0;
       own.length = 0;
       const began = Date.now(), patience = what === BUSY && !i ? 40_000 : what === BUSY ? 5000 : 12_000;
@@ -106,14 +110,14 @@ for (const [name, engine, how] of BROWSERS) for (const [what, sites] of [['loade
       if (i && !((what === LEFT || what === SOON) && i === 1)) await p.reload().catch(() => {}); else await p.goto(`http://127.0.0.1:${port}/`).catch(() => {});
       if (what === LOST && !i) { await sleep(6000); lost = false; continue; }
       let there: any = null;
-      const fine = () => there?.isolated && there.said === 'runs' && there.zones === 10 && there.release === release && there.world === release;
+      const fine = () => there?.isolated && there.said === 'runs' && there.zones === zones && there.release === release && there.world === release;
       while (!fine() && Date.now() - began < patience) {
         await sleep(300);
         if (what === BUSY) words ||= /Rate limit[^<]*/.exec(await p.content().catch(() => ''))?.[0] ?? '';
         there = await p.evaluate(`({ isolated: crossOriginIsolated, said: window.said ?? 'no engine', release: window.release, world: window.world, zones: document.querySelectorAll('#menu .card').length })`).catch(() => null);
       }
       const visit = ['first visit', 'second visit', 'third visit'][i], most = i ? 1 : what === BUSY ? 9 : 2;
-      if (!fine()) wrong.push(`${visit}: ${there ? `shared memory ${there.isolated ? 'yes' : 'no'}, ${there.zones} of 10 zones in the menu, worker ${there.said}, code of release ${there.release} and world of release ${there.world} on the page of ${release}` : 'the page gives no answer'}`);
+      if (!fine()) wrong.push(`${visit}: ${there ? `shared memory ${there.isolated ? 'yes' : 'no'}, ${there.zones} of ${zones} zones in the menu, worker ${there.said}, code of release ${there.release} and world of release ${there.world} on the page of ${release}` : 'the page gives no answer'}`);
       await sleep(1500);                         // a page that loads itself once more, and the cache runs out
       if (words) wrong.push(`${visit}: the server's own words stand there: ${words}`);
       if (loads > most) wrong.push(`${visit}: ${loads} loads`);

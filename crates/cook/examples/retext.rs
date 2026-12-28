@@ -1,6 +1,6 @@
 //! Changes words in the shaders of a large file and nothing else, without the pack and without cooking:
 //!   cargo run --release -p cook --example retext -- <large.wshard> <out.wshard> [<old words> <new words>]...
-//! Each old text must stand in the file exactly once. Without any it gives the file again, byte for byte, and says so.
+//! Each old text must stand in the file exactly once, or with ALL=1 at least once. Without any it gives the file again, byte for byte, and says so.
 
 use format::write::ShardParts;
 use format::{Shard, hash16};
@@ -23,6 +23,7 @@ fn main() -> Result<(), String> {
     for [was, _] in pairs {
         match before.matches(was.as_str()).count() {
             1 => {}
+            n if n > 1 && std::env::var_os("ALL").is_some() => println!("{n} times: {was}"),
             n => return Err(format!("{n} times in the file, not once: {was}")),
         }
     }

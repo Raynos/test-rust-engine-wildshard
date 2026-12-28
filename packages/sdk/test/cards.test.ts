@@ -44,6 +44,15 @@ test('a card is cut along its picture, and nothing that shows is lost', async ()
   for (let i = 0; i < d.uv.length / 2; i++) { assert.ok(Math.abs(d.pos[i * 3] - (d.uv[i * 2] - 0.5) * 6) < 1e-4); assert.ok(Math.abs(d.pos[i * 3 + 1] - (d.uv[i * 2 + 1] - 0.5) * 6) < 1e-4); }
 });
 
+test('what is round and bright may keep its finer shapes for longer', async () => {
+  const ball = (leaving: Parameters<typeof far>[2]): THREE.Object3D => far(new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), new THREE.MeshStandardMaterial()), 'none', leaving);
+  const pack = await build((zone) => { const other = ball({ gone: 160, thin: 120 }); other.position.x = 5; zone.scene.add(ball({ gone: 160, thin: 120, rounder: 4 }), other); });
+  assert.deepEqual(pack.pack.instances.map((i) => i.rounder).sort(), [4, undefined], 'two sorts, so two groups');
+  // @ts-expect-error: only 2, 4 and 8, and it is told so while it runs as well
+  assert.throws(() => ball({ gone: 160, rounder: 3 }), /rounder is 3/);
+  assert.throws(() => ball({ rounder: 2 }), /rounder is 2 without gone/);
+});
+
 test('cards that would not stand there as boards stay whole', async () => {
   const count = async (make: () => THREE.Object3D) => drawn(await build((zone) => { zone.scene.add(make()); })).tris;
   assert.equal(await count(() => card(0.2)), 2, 'too small');

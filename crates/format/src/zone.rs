@@ -81,14 +81,34 @@ pub mod packing {
     /// A tile of `texture_form::EXACT8`: zstd of its 16,384 texels, each as it was. A number of its own, so that a
     /// reader from before refuses such a tile and doesn't show it as blocks.
     pub const EXACT: u8 = 7;
+    /// A group of nothing but rectangles on walls by [`crate::coder::panels`], with tables of its own. Whoever changes its
+    /// guesses or its tables takes the next free number.
+    pub const PANELS: u8 = 8;
+    /// A group of leaves as numbers by [`crate::leaves`], zstd over them: a reader unfolds the leaves.
+    pub const LEAVES: u8 = 9;
+    /// Placements whose places are whole steps of 1/1024 m, see [`crate::places`], zstd over them. The bytes say so too; the
+    /// number of its own is for readers from before, which then refuse it in clear words.
+    pub const PLACES: u8 = 10;
 }
 /// `Texture::form`.
+/// Tiles that hold numbers, in one zone at most: 16 MiB on the card. The cook refuses more, so that a zone by itself never
+/// lacks one: a coarser one in its place holds other numbers, not blurred ones.
+pub const MOST_NUMBERS: u32 = 1_024;
+
 pub mod texture_form {
     /// Tiles of 128 x 128 texels, ASTC 4 x 4.
     pub const ASTC4: u32 = 0;
     /// The same tiles with one byte a texel: a single channel of numbers, without loss. Shaders read it as red, green and
     /// blue alike, with 1 in the fourth. Never sRGB, and one layer.
     pub const EXACT8: u32 = 1;
+    /// The same tiles, and the picture is always whole: while its zone is near, all of it lies in one plain picture on the
+    /// card, and shaders read it without looking tiles up (`ws_whole` in whole.wgsl). There four of its texels side by side
+    /// are one, red, green, blue and the fourth. One size, and as wide as some number of whole tiles.
+    pub const WHOLE8: u32 = 2;
+    /// Does it hold numbers and not colours?
+    pub fn is_numbers(form: u32) -> bool {
+        form == EXACT8 || form == WHOLE8
+    }
 }
 /// What a card reads its tiles as. Files hold none but ASTC, and a reader makes the other from them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -279,7 +299,7 @@ impl Unpacker {
                 let n = self.zstd.decode_all(stored, to).map_err(|_| Error::Decode("zstd"))?;
                 if n == crate::PAGE_SIZE { Ok(&self.room[..n]) } else { Err(Error::Bad("length of a tile of numbers")) }
             }
-            packing::ZSTD => {
+            packing::ZSTD | packing::PLACES => {
                 if self.room.len() < most {
                     self.room.resize(most, 0);
                 }
@@ -330,6 +350,20 @@ impl Unpacker {
                 None => t.read_linked(stored, None, to).map(drop),
                 Some(b) => t.read_near_linked(stored, b, &Ways::of_linked(b)?, to),
             };
+        }
+        if e.packing == packing::PANELS {
+            e.check(number, stored)?;
+            if base.is_some() {
+                return Err(Error::Bad("a near part of panels"));
+            }
+            return Tables::panels().read_panels(stored, to);
+        }
+        if e.packing == packing::LEAVES {
+            e.check(number, stored)?;
+            if base.is_some() {
+                return Err(Error::Bad("a near part of leaves"));
+            }
+            return crate::leaves::Leaves::read(self.open(packing::ZSTD, stored, crate::leaves::MAX_RAW)?)?.unfold(to);
         }
         to.read_line(self.pack(number, e, stored)?)
     }
@@ -808,6 +842,11 @@ impl<'a> ZoneFile<'a> {
         }
         let above: Vec<Above> = above.iter().map(|(number, group)| Above { number: *number, group }).collect();
         u.base(number, &e, stored, &above, to).map(drop)
+    }
+    /// How a group's pack is packed: see [`packing`].
+    pub fn packing_of(&self, group: u32) -> Result<u8> {
+        let (step, i) = self.place(group, false)?;
+        self.entries(step).and_then(|l| l.get(i)).map(|e| e.packing).ok_or(Error::Bad("number of a pack"))
     }
     /// All of it as `ZoneParts::write` takes it, every pack as it is stored. For writing it again with some packed anew.
     pub fn parts(&self) -> Result<ZoneParts> {

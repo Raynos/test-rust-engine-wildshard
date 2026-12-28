@@ -5,10 +5,13 @@
 use crate::{half, picture};
 use format::batch::Batch;
 use format::coder::linked::Above;
+use format::coder::panels::Panels;
 use format::coder::write::Written;
 use format::coder::{self, Loss};
 use format::group::{self, Cluster, Group, Kind, NO_AIM, NO_SOURCE, OWN, Point, Worn, aim, aim_parts, parts};
 use format::zone::light::{SHOWN, falling, finish, lamps_near, lamps_shown};
+use crate::foliage::Table;
+use format::leaves::{self, Leaves, part};
 use format::point::{decode_channel, decode_normal, encode_normal};
 use format::read::write_bundle;
 use format::solid::{SLOT, Solid, SolidPage};
@@ -83,6 +86,8 @@ pub struct Form {
     pub frozen: bool,
     /// Groups by `packing::LEARNT` and `packing::LINKED`. Only for readers that know them: pages from release 37 on.
     pub linked: bool,
+    /// Places of copies as whole steps of 1/1024 m, `packing::PLACES`. Only for readers that know them.
+    pub places: bool,
     /// Every part but the packs without zstd, for tests that change something in it.
     pub plain: bool,
 }
@@ -429,7 +434,7 @@ fn ranges(points: impl Iterator<Item = (u8, [f32; 8])>) -> [[f32; 2]; 8] {
 }
 /// The range for the values of one kind that go from `even[0]` to `even[1]`: that, if it is fine enough for each.
 fn range(even: [f32; 2], whole: bool, values: impl Iterator<Item = f32> + Clone) -> [f32; 2] {
-    let off = |v: f32, r: [f32; 2]| (group::extra(put(v, r), r) - v).abs();
+    let off = |v: f32, r: [f32; 2]| (group::extra(group::put_extra(v, r), r) - v).abs();
     if values.clone().all(|v| off(v, even) <= if whole { 0.0 } else { told(v) }) {
         return even;
     }
@@ -441,17 +446,6 @@ fn range(even: [f32; 2], whole: bool, values: impl Iterator<Item = f32> + Clone)
         values.clone().all(|v| off(v, r) <= if whole { 0.0 } else { told(v).min(step) }).then_some(r)
     };
     (1..=group::MAX_SHIFT).rev().find_map(fine).unwrap_or(group::halves(0, least))
-}
-/// The number that stands for an extra value: the other way round is `group::extra`.
-fn put(v: f32, range: [f32; 2]) -> u16 {
-    match range {
-        [lo, hi] if lo <= hi => (share(v, range) * 1023.0).round() as u16,
-        [shift, base] => {
-            let (shift, base) = (shift as u32, (-base) as u32 - 1);
-            let order = (group::half_order(v) as u32 + (1 << shift >> 1)).min(0xfbff) >> shift;
-            order.saturating_sub(base) as u16
-        }
-    }
 }
 fn share(v: f32, [lo, hi]: [f32; 2]) -> f32 {
     if hi > lo { ((v - lo) / (hi - lo)).clamp(0.0, 1.0) } else { 0.0 }
@@ -708,7 +702,7 @@ fn look(src: &Source<'_>, o: &Old<'_>, p: usize, has: u8, uv: i8, r: &[[f32; 2];
             out.author = std::array::from_fn(|k| (share(v[k], r[k]).sqrt() * 255.0).round() as u8);
         }
         if on(parts::EXTRA) {
-            out.extra = std::array::from_fn(|k| put(v[4 + k], r[4 + k]));
+            out.extra = std::array::from_fn(|k| group::put_extra(v[4 + k], r[4 + k]));
         }
     }
     out
@@ -1018,6 +1012,322 @@ fn renew_group(src: &Source<'_>, plans: &[Vec<Plan>], g: u32) -> Result<(Group, 
     Ok((out, near, sums))
 }
 
+/// The groups of a file that are leaves from a pack's numbers.
+struct Tufts<'a> {
+    table: &'a Table,
+    /// By group.
+    of: Vec<Option<Tuft>>,
+    /// By plant and step's group there: its number in the file.
+    group: Vec<Vec<u32>>,
+    /// By plant: `Leaves::dyes`.
+    dyes: Vec<Vec<[u8; 3]>>,
+}
+struct Tuft {
+    plant: usize,
+    bunch: usize,
+    /// By cluster in the file: which of the bunch it is, and the other way round.
+    order: Vec<usize>,
+    at: Vec<usize>,
+}
+
+/// Shares out the bunches of all plants among the groups of these models, and gives what each group is. `plants` names
+/// those that a group may be of, and `fits` says which bunch of one it is, of those that it `may` be. `group` gets the
+/// numbers of the groups.
+///
+/// Two plants can have a bunch that is the same in both, or be the same altogether. So a model's groups are all of one
+/// plant: a group that was told by itself would lead into the other model's. And the steps of one plant can look the same:
+/// a single stem has nothing to become fewer. So a group is only what stands under the same bunch as in the file: `above`
+/// gives the coarser group of its own model there, `leads` the bunch above a bunch of a plant. In a file the coarser
+/// groups come first, so what is above one is told before it.
+fn by_models(
+    models: &[Vec<usize>],
+    group: &mut [Vec<u32>],
+    plants: impl Fn(usize) -> Vec<u32>,
+    above: impl Fn(usize) -> Option<usize>,
+    leads: impl Fn(usize, usize) -> Option<usize>,
+    fits: impl Fn(usize, u32, &dyn Fn(usize) -> bool) -> Option<Tuft>,
+) -> Vec<(usize, Tuft)> {
+    let mut out: Vec<(usize, Tuft)> = vec![];
+    let mut left = vec![];
+    for groups in models {
+        let whole = plants(groups[0]).into_iter().find_map(|n| {
+            let free = group[n as usize].len() == groups.len() && group[n as usize].iter().all(|&g| g == NONE);
+            let mut found: Vec<(usize, Tuft)> = Vec::with_capacity(groups.len());
+            for &g in groups.iter().filter(|_| free) {
+                let up = match above(g) {
+                    Some(a) => Some(found.iter().find(|f| f.0 == a)?.1.bunch),
+                    None => None,
+                };
+                let t = fits(g, n, &|k| leads(n as usize, k) == up && found.iter().all(|f| f.1.bunch != k))?;
+                found.push((g, t));
+            }
+            free.then_some(found)
+        });
+        let Some(whole) = whole else {
+            left.extend(groups);
+            continue;
+        };
+        for (g, t) in whole {
+            group[t.plant][t.bunch] = g as u32;
+            out.push((g, t));
+        }
+    }
+    // What is left stands with something else in its model, which can also be what is above it.
+    for g in left {
+        let up = above(g).map(|a| out.iter().find(|f| f.0 == a).map(|f| (f.1.plant, f.1.bunch)));
+        let t = plants(g).into_iter().find_map(|n| {
+            let under = |k: usize| match up {
+                Some(Some((plant, bunch))) => plant == n as usize && leads(plant, k) == Some(bunch),
+                // Nothing, or no leaves: only the last bunch of a plant leads nowhere.
+                _ => leads(n as usize, k).is_none(),
+            };
+            fits(g, n, &|k| group[n as usize][k] == NONE && under(k))
+        });
+        if let Some(t) = t {
+            group[t.plant][t.bunch] = g as u32;
+            out.push((g, t));
+        }
+    }
+    out
+}
+
+/// Finds the leaves of a pack in the file that was cooked from it. All of a plant have to be there.
+fn find_leaves<'a>(src: &Source<'_>, table: &'a Table) -> Result<Tufts<'a>, String> {
+    let mut out = Tufts {
+        table,
+        of: (0..src.groups.len()).map(|_| None).collect(),
+        group: table.plants.iter().map(|p| vec![NONE; p.1.len()]).collect(),
+        dyes: vec![],
+    };
+    // Which bunch of a plant a group is, of those that it `may` be.
+    let fits = |g: usize, n: u32, may: &dyn Fn(usize) -> bool| -> Option<Tuft> {
+        let list = &src.by_group[g];
+        let places = |o: &Old<'_>| -> Vec<[i32; 3]> {
+            let step = 2f64.powi(-(o.c.grid_log2 as i32));
+            o.own().iter().map(|q| std::array::from_fn(|k| ((o.c.origin[k] as f64 + q.pos()[k] as f64 * step) * 1024.0).round() as i32)).collect()
+        };
+        let all: Vec<Vec<[i32; 3]>> = list.iter().map(places).collect();
+        let &[a, b, c, ..] = &all[0][..] else { return None };
+        table.find([a, b, c], all[0].len()).iter().filter(|l| l[0] == n).find_map(|&[n, k, _]| {
+            let (plant, bunches) = &table.plants[n as usize];
+            let b = &bunches[k as usize];
+            if b.tufts.len() != list.len() || !may(k as usize) {
+                return None;
+            }
+            let (form, scale) = (b.form(plant), b.unit() + 10);
+            let same = |t: &crate::foliage::Tuft, all: &[[i32; 3]]| {
+                let points = t.leaves.iter().flat_map(|l| {
+                    let bent = l.bent(plant.tubes);
+                    form.of(l.parts[part::KIND]).iter().map(move |c| bent.point(c, b.unit()).0.map(|v| v << scale))
+                });
+                t.leaves.len() * form.points == all.len() && points.eq(all.iter().copied())
+            };
+            let mut at = vec![usize::MAX; list.len()];
+            let mut order = Vec::with_capacity(list.len());
+            for (ci, p) in all.iter().enumerate() {
+                // They mostly stand in the order that they were made in.
+                let near = (0..b.tufts.len()).map(|i| (ci + i) % b.tufts.len());
+                let i = near.into_iter().find(|&i| at[i] == usize::MAX && same(&b.tufts[i], p))?;
+                at[i] = ci;
+                order.push(i);
+            }
+            Some(Tuft { plant: n as usize, bunch: k as usize, order, at })
+        })
+    };
+    let plants = |g: usize| -> Vec<u32> {
+        let list = &src.by_group[g];
+        let step = 2f64.powi(-(list[0].c.grid_log2 as i32));
+        let first: Vec<[i32; 3]> = list[0].own().iter().take(3).map(|q| std::array::from_fn(|k| ((list[0].c.origin[k] as f64 + q.pos()[k] as f64 * step) * 1024.0).round() as i32)).collect();
+        let &[a, b, c] = &first[..] else { return vec![] };
+        let mut all: Vec<u32> = table.find([a, b, c], list[0].own().len()).iter().map(|l| l[0]).collect();
+        all.dedup();
+        all
+    };
+    let mut models = std::collections::BTreeMap::<u16, Vec<usize>>::new();
+    for (g, _) in src.by_group.iter().enumerate().filter(|l| !l.1.is_empty() && src.groups[l.0].model > 0) {
+        models.entry(src.groups[g].model).or_default().push(g);
+    }
+    let models: Vec<Vec<usize>> = models.into_values().collect();
+    let above = |g: usize| src.parents[g].iter().map(|&p| p as usize).find(|&p| src.groups[p].model == src.groups[g].model);
+    let leads = |n: usize, k: usize| table.plants[n].1[k].above;
+    for (g, t) in by_models(&models, &mut out.group, plants, above, leads, fits) {
+        out.of[g] = Some(t);
+    }
+    for (p, (plant, bunches)) in table.plants.iter().enumerate() {
+        if let Some(b) = out.group[p].iter().position(|&g| g == NONE) {
+            return Err(format!("group {b} of {} of leaves number {p}, step {}, isn't in this file: was it cooked from this pack?", bunches.len(), bunches[b].step));
+        }
+        // Any share that gives all the colours of the file will do, for a cook that knew one made them.
+        let mut range = vec![[[0u32, 255]; 3]; plant.plain.corners.len() / plant.plain.points];
+        for (b, &g) in bunches.iter().zip(&out.group[p]) {
+            let Some(t) = &out.of[g as usize] else { continue };
+            for (o, &i) in src.by_group[g as usize].iter().zip(&t.order) {
+                for (l, q) in b.tufts[i].leaves.iter().zip(o.own().chunks(b.form(plant).points)) {
+                    let (author, color) = (l.author(), q[0].color());
+                    for k in (0..3).filter(|&k| author[k] > 0) {
+                        let (a, c) = (author[k] as u32, color[k] as u32 * 255);
+                        let r = &mut range[l.parts[part::KIND] as usize][k];
+                        *r = [r[0].max(c.saturating_sub(127).div_ceil(a)), r[1].min((c + 127) / a)];
+                    }
+                }
+            }
+        }
+        if range.iter().flatten().any(|r| r[0] > r[1]) {
+            return Err(format!("the baked colours of leaves number {p} don't come from one share for each kind"));
+        }
+        out.dyes.push(range.iter().map(|k| k.map(|r| r[0] as u8)).collect());
+    }
+    Ok(out)
+}
+
+/// A group of leaves as numbers, and as they unfold.
+fn leaf_group(src: &Source<'_>, all: &Tufts<'_>, g: u32, t: &Tuft) -> Result<(Leaves, Group, Sums), String> {
+    let bad = |what: &str| format!("group {g}, leaves: {what}");
+    let list = &src.by_group[g as usize];
+    let (plant, bunches) = &all.table.plants[t.plant];
+    let b = &bunches[t.bunch];
+    let form = b.form(plant);
+    let (material, flags) = src.shown(g, &list[0]);
+    let space = list[0].c.space;
+    if list.iter().any(|o| src.shown(g, o) != (material, flags) || o.c.space != space) {
+        return Err(bad("they are of several materials"));
+    }
+    let mut l = Leaves {
+        material,
+        space,
+        flags,
+        unit: b.unit(),
+        uv_unit: -12,
+        textures: worn(src, g),
+        triangles: form.triangles.clone(),
+        corners: form.corners.clone(),
+        kinds: (form.corners.len() / form.points) as u8,
+        dyes: all.dyes[t.plant].clone(),
+        tubes: plant.tubes,
+        ..Default::default()
+    };
+    let above = b.above.map(|a| all.group[t.plant][a]);
+    // Whoever reads it looks for that one only among those that the file has above this group.
+    if let Some(a) = above.filter(|&a| !src.parents[g as usize].contains(&(a as u16))) {
+        return Err(bad(&format!("they become group {a}, which isn't above them in the file")));
+    }
+    for (o, &i) in list.iter().zip(&t.order) {
+        let tuft = &b.tufts[i];
+        let source = if o.c.source == NONE { NO_SOURCE } else { o.c.source as u16 };
+        l.rows.push(leaves::Row { leaves: tuft.leaves.len() as u8, source, ball: [0; 4] });
+        l.leaves.extend(&tuft.leaves);
+        for to in &tuft.goes {
+            let Some(g2) = above else { return Err(bad("they become something that isn't there")) };
+            let to_group = all.of[g2 as usize].as_ref().ok_or_else(|| bad("what they become are no leaves"))?;
+            let (slot, cluster) = slot_for(&mut l.slots, g as u16, g2 as u16, to_group.at[to.cluster as usize]).ok_or_else(|| bad("too many slots"))?;
+            let first = to.leaf as usize * plant.plain.points + to.point.map_or(0, usize::from);
+            l.next.push(leaves::Next { aim: aim(slot, cluster, first as u16), ends: to.point.is_some() });
+        }
+    }
+    let text = |e: format::Error| bad(&e.to_string());
+    let mut out = Group::default();
+    l.unfold(&mut out).map_err(text)?;
+    let mut sums = Sums { points: out.points.len(), triangles: out.triangles(), ..Default::default() };
+    let clusters = out.clusters.clone();
+    for ((o, c), row) in list.iter().zip(clusters).zip(&mut l.rows) {
+        let mut c = c;
+        let step = 2f64.powi(-(o.c.grid_log2 as i32));
+        let ends = (0..o.own().len()).map(|i| {
+            let q = o.points[o.target(i)].pos();
+            std::array::from_fn(|k| o.c.origin[k] as f64 + q[k] as f64 * step)
+        });
+        let points = out.points_of(&c);
+        c.enclose(points, ends.clone()).ok_or_else(|| bad("a ball is too large to write"))?;
+        let off = keep_lamps(src, o, &mut c, points, ends);
+        if off > LAMPS_OFF {
+            return Err(bad("no ball has the same lamps"));
+        }
+        sums.other_lamps += (off > 0.0) as usize;
+        sums.lamps_off = sums.lamps_off.max(off);
+        sums.aims += if l.next.is_empty() { 0 } else { points.len() };
+        row.ball = c.ball;
+    }
+    l.unfold(&mut out).map_err(text)?;
+    Ok((l, out, sums))
+}
+
+/// Which panels of the pack a group of the file is, and for each of their clusters its number in the file. None if it is none.
+fn find_panels<'t>(src: &Source<'_>, table: &'t crate::panels::Table, g: u32) -> Option<(&'t Panels, Vec<usize>)> {
+    let list = &src.by_group[g as usize];
+    if table.said.is_empty() || src.groups[g as usize].model == 0 {
+        return None;
+    }
+    let place = |o: &Old<'_>, q: &format::Point| -> [i32; 3] {
+        let step = 2f64.powi(-(o.c.grid_log2 as i32));
+        std::array::from_fn(|k| ((o.c.origin[k] as f64 + q.pos()[k] as f64 * step) * 1024.0).round() as i32)
+    };
+    let own = list.first()?;
+    let &[a, b, c, ..] = own.own() else { return None };
+    table.find([a, b, c].map(|q| place(own, &q)), own.own().len()).iter().find_map(|&n| {
+        let p = &table.said[n as usize];
+        let mut made = Group::default();
+        p.unfold(&mut made).ok().filter(|_| made.clusters.len() == list.len())?;
+        let mut at: FxHashMap<([[i32; 3]; 3], usize), Vec<usize>> = FxHashMap::default();
+        for (i, o) in list.iter().enumerate() {
+            let &[a, b, c, ..] = o.own() else { return None };
+            at.entry(([a, b, c].map(|q| place(o, &q)), o.own().len())).or_default().push(i);
+        }
+        let order = made.clusters.iter().map(|c| {
+            let points = made.points_of(c);
+            let l = at.get_mut(&([0, 1, 2].map(|k| points[k].place), points.len()))?;
+            let i = l.iter().position(|&i| list[i].own().iter().zip(points).all(|(q, p)| place(&list[i], q) == p.place))?;
+            Some(l.swap_remove(i))
+        });
+        Some((p, order.collect::<Option<Vec<_>>>()?))
+    })
+}
+
+/// A group of panels as numbers, and as they unfold.
+fn panel_group(src: &Source<'_>, g: u32, (said, order): (&Panels, Vec<usize>)) -> Result<(Panels, Group, Sums), String> {
+    let bad = |what: &str| format!("group {g}, panels: {what}");
+    let list = &src.by_group[g as usize];
+    let (material, flags) = src.shown(g, &list[0]);
+    let space = list[0].c.space;
+    if list.iter().any(|o| src.shown(g, o) != (material, flags) || o.c.space != space || o.c.source != NONE) {
+        return Err(bad("they are of several materials, or stand for something finer"));
+    }
+    let light = |q: &format::Point| q.light().map(|v| ((v as u32 * 31 + 127) / 255) as u8);
+    let mut p = Panels { material, space, flags, textures: worn(src, g), light: light(&list[0].own()[0]), ..said.clone() };
+    let mut looks: FxHashMap<([u8; 3], usize), [u8; 4]> = FxHashMap::default();
+    let mut corners = order.iter().flat_map(|&i| list[i].own());
+    for q in &mut p.list {
+        for _ in 0..4 {
+            let at = corners.next().ok_or_else(|| bad("a corner is missing"))?;
+            q.baked = color6(at.color());
+            if light(at) != p.light || *looks.entry((q.paint, q.look())).or_insert(q.baked) != q.baked {
+                return Err(bad("their baked look isn't one for each paint and way"));
+            }
+        }
+    }
+    let mut out = Group::default();
+    p.unfold(&mut out).map_err(|e| bad(&e.to_string()))?;
+    let mut sums = Sums { points: out.points.len(), triangles: out.triangles(), ..Default::default() };
+    for (c, &i) in out.clusters.iter().zip(&order) {
+        let off = src.lamps_off(&list[i], c.ball_with(out.points_of(c)));
+        if off > LAMPS_OFF {
+            return Err(bad("they get other lamps"));
+        }
+        sums.other_lamps += (off > 0.0) as usize;
+        sums.lamps_off = sums.lamps_off.max(off);
+    }
+    Ok((p, out, sums))
+}
+/// All panels of a file that was cooked from the table's pack, for learning their tables.
+pub fn panels_in(file: &[u8], table: &Table) -> Result<Vec<Panels>, String> {
+    let text = |e: format::Error| e.to_string();
+    let copy = aligned(file);
+    let file = &bytemuck::cast_slice::<u128, u8>(&copy)[..file.len()];
+    let pages = aligned(&Shard::parse(file).and_then(|s| s.decode_all_pages()).map_err(text)?);
+    let src = Source::new(file, bytemuck::cast_slice(&pages))?;
+    let of = |g| find_panels(&src, &table.walls, g).map(|f| panel_group(&src, g, f).map(|p| p.0));
+    (0..src.groups.len() as u32).into_par_iter().filter_map(of).collect()
+}
+
 /// How much brighter or darker other lamps may make a point, in 255ths of the picture.
 pub const LAMPS_OFF: f32 = 8.0;
 
@@ -1127,6 +1437,18 @@ fn pack(raw: &[u8]) -> Pack {
     } else {
         Pack { packing: packing::PLAIN, stored: raw.to_vec() }
     }
+}
+
+/// A list of copies, with their places as whole steps if they are.
+fn place_group(b: &Batch, whole: bool) -> Result<Pack, String> {
+    let text = |e: format::Error| e.to_string();
+    let mut line = Vec::new();
+    if whole {
+        b.write_whole(&mut line).map_err(text)?;
+        return Ok(Pack { packing: packing::PLACES, stored: zstd::bulk::compress(&line, 19).expect("zstd into memory") });
+    }
+    b.write_line(&mut line).map_err(text)?;
+    Ok(pack(&line))
 }
 
 /// A group, or a near part if `base` is there, by whichever packer makes it shorter. `line` is its line form.
@@ -1258,9 +1580,7 @@ pub fn shown_from(file: &[u8], hides: &[(String, usize)]) -> Result<(Vec<u8>, St
             }
         }
         if b != was {
-            let mut line = Vec::new();
-            b.write_line(&mut line).map_err(text)?;
-            p.base = pack(&line);
+            p.base = place_group(&b, p.base.packing == packing::PLACES)?;
         }
     }
     let new = parts.write(&zip).map_err(text)?;
@@ -1300,14 +1620,22 @@ pub fn shown_from(file: &[u8], hides: &[(String, usize)]) -> Result<(Vec<u8>, St
 
 /// A group in the new packing, and its near part if it has one.
 type Linked = (Pack, Option<Pack>);
+/// The coarser groups that a group can be packed by, if nothing finer leads into it. None for a group with so many
+/// clusters that its points aim at its own later ones, by a slot that names the group itself: whoever reads it
+/// doesn't have it yet.
+fn coarser<'a>(g: usize, base: &Group, shapes: &'a [Option<Shape>], led: &[bool]) -> Option<Vec<Above<'a>>> {
+    if led[g] || base.slots.is_empty() || base.slots.iter().any(|s| s.group as usize == g) {
+        return None;
+    }
+    base.slots.iter().map(|s| Some(Above { number: s.group, group: &shapes[s.group as usize].as_ref()?.0 })).collect()
+}
 /// Every group and its near part in the new packing. Those that nothing finer leads into have their coarser ones in view.
 fn link(shapes: &[Option<Shape>], led: &[bool]) -> Result<Vec<Option<Linked>>, String> {
     let one = |(g, shape): (usize, &Option<Shape>)| {
         let Some((base, near)) = shape else { return Ok(None) };
-        let above: Vec<Above> = base.slots.iter().filter_map(|s| Some(Above { number: s.group, group: &shapes[s.group as usize].as_ref()?.0 })).collect();
-        let above = (!led[g] && !above.is_empty()).then_some(&above[..]);
+        let above = coarser(g, base, shapes, led);
         let near = near.as_ref().map(|n| pack_linked(n, Some(base), None)).transpose()?;
-        Ok(Some((pack_linked(base, None, above)?, near)))
+        Ok(Some((pack_linked(base, None, above.as_deref())?, near)))
     };
     shapes.par_iter().enumerate().map(one).collect()
 }
@@ -1462,8 +1790,12 @@ pub fn renew_from(file: &[u8], sources: Option<&[picture::Texels]>) -> Result<(V
     renew_as(file, Form::default(), sources)
 }
 pub fn renew_as(file: &[u8], form: Form, sources: Option<&[picture::Texels]>) -> Result<(Vec<u8>, String), String> {
+    renew_leaves(file, form, sources, None)
+}
+/// The same. With `table`, made from the shard's pack, leaves that came as numbers are stored as such.
+pub fn renew_leaves(file: &[u8], form: Form, sources: Option<&[picture::Texels]>, table: Option<&Table>) -> Result<(Vec<u8>, String), String> {
     let tiles = tiles(file, sources)?;
-    renew_with(file, form, &tiles)
+    renew_with(file, form, &tiles, table)
 }
 
 /// The shard's texture tiles, each packed as small as it comes out.
@@ -1492,7 +1824,7 @@ fn tiles(file: &[u8], sources: Option<&[picture::Texels]>) -> Result<Vec<Pack>, 
 
 /// The tiles of all textures that hold numbers and not colours.
 fn numbers_in(s: &Shard) -> rustc_hash::FxHashSet<u32> {
-    let of = s.textures.iter().filter(|t| t.form == format::zone::texture_form::EXACT8);
+    let of = s.textures.iter().filter(|t| format::zone::texture_form::is_numbers(t.form));
     let mips = of.flat_map(|t| &s.texture_mips[t.first_mip as usize..][..t.mips as usize]);
     mips.flat_map(|m| m.first_tile..m.first_tile + m.tiles_x as u32 * m.tiles_y as u32).collect()
 }
@@ -1517,7 +1849,7 @@ fn top_words(k: &stream::ChildRef) -> [u32; 8] {
     ]
 }
 
-fn renew_with(file: &[u8], form: Form, tiles: &[Pack]) -> Result<(Vec<u8>, String), String> {
+fn renew_with(file: &[u8], form: Form, tiles: &[Pack], plants: Option<&Table>) -> Result<(Vec<u8>, String), String> {
     let text = |e: format::Error| e.to_string();
     let old = aligned(file);
     let file = &bytemuck::cast_slice::<u128, u8>(&old)[..file.len()];
@@ -1527,6 +1859,7 @@ fn renew_with(file: &[u8], form: Form, tiles: &[Pack]) -> Result<(Vec<u8>, Strin
     src.form = form;
     let s = &src.s;
     let n = src.groups.len();
+    let tufts = plants.map(|t| find_leaves(&src, t)).transpose()?;
     let plans: Vec<Vec<Plan>> = (0..n as u32).into_par_iter().map(|g| plan(&src, g)).collect();
     let mut reach = src.reach.clone();
     let boxes = boxes(&src, &mut reach);
@@ -1559,11 +1892,37 @@ fn renew_with(file: &[u8], form: Form, tiles: &[Pack]) -> Result<(Vec<u8>, Strin
                 let (runs, list) = Page::parse_instances(page).map_err(text)?;
                 let mover = Page::header(page).map_err(text)?.mover;
                 let b = Batch { mover, runs: runs.to_vec(), list: list.to_vec() };
-                b.write_line(&mut line).map_err(text)?;
+                let whole = form.places.then(|| b.whole()).flatten();
+                let b = whole.as_ref().unwrap_or(&b);
+                let base = place_group(b, whole.is_some())?;
                 record.kb = kb(b.write_card(g as u16, &mut card))?;
                 record.clusters = runs.len().min(255) as u8;
                 let sums = Sums { kb: record.kb as usize, ..Default::default() };
-                return Ok((GroupPacks { record, parents, base: pack(&line), near: None }, sums, None));
+                return Ok((GroupPacks { record, parents, base, near: None }, sums, None));
+            }
+            if let Some((all, t)) = tufts.as_ref().and_then(|a| Some((a, a.of[g as usize].as_ref()?))) {
+                let (leaves, base, mut sums) = leaf_group(&src, all, g, t)?;
+                if base.clusters.iter().any(|c| c.source == NO_SOURCE) {
+                    record.flags |= record_flags::FINEST;
+                }
+                record.triangles = base.triangles().min(u16::MAX as usize) as u16;
+                record.kb = kb(base.write_card(g as u16, &mut card).map_err(text)?)?;
+                sums.kb = record.kb as usize;
+                let bytes = leaves.write().map_err(text)?;
+                if format::leaves::Leaves::read(&bytes).map_err(text)? != leaves {
+                    return Err(format!("group {g}: its leaves don't come back as they were written"));
+                }
+                let stored = zstd::bulk::compress(&bytes, 19).expect("zstd into memory");
+                return Ok((GroupPacks { record, parents, base: Pack { packing: packing::LEAVES, stored }, near: None }, sums, None));
+            }
+            if let Some(found) = plants.and_then(|t| find_panels(&src, &t.walls, g)) {
+                let (panels, base, mut sums) = panel_group(&src, g, found)?;
+                record.flags |= record_flags::FINEST;
+                record.triangles = base.triangles().min(u16::MAX as usize) as u16;
+                record.kb = kb(base.write_card(g as u16, &mut card).map_err(text)?)?;
+                sums.kb = record.kb as usize;
+                let stored = Written::panels(&panels).and_then(|w| w.pack_panels(coder::Tables::panels())).map_err(text)?;
+                return Ok((GroupPacks { record, parents, base: Pack { packing: packing::PANELS, stored }, near: None }, sums, None));
             }
             let (base, near, mut sums) = renew_group(&src, &plans, g)?;
             if base.clusters.iter().any(|c| c.source == NO_SOURCE) {
@@ -1615,6 +1974,8 @@ fn renew_with(file: &[u8], form: Form, tiles: &[Pack]) -> Result<(Vec<u8>, Strin
         table(tag::SHFN, s.shader_functions),
         table(tag::TEXT, s.textures),
         table(tag::TMIP, s.texture_mips),
+        table(tag::PLAC, s.placed),
+        table(tag::TBOX, s.tile_boxes),
         table(tag::GRND, &one(s.ground)),
         table(tag::MOVR, s.movers),
         table(tag::CLIP, s.clip_keys),
@@ -1793,12 +2154,17 @@ pub fn same_from(old: &[u8], new: &[u8], form: Form, sources: Option<&[picture::
             let mut u = format::zone::Unpacker::default();
             let Some(group) = &groups[g as usize] else {
                 let mut b = Batch::default();
-                b.read_line(z.group(g, false, &mut u).map_err(text)?).map_err(text)?;
+                let line = z.group(g, false, &mut u).map_err(text)?;
+                b.read_line(line).map_err(text)?;
+                let is_whole = line[1] == format::places::WHOLE;
                 let (runs, list) = Page::parse_instances(src.batches[&g]).map_err(text)?;
+                let whole = is_whole.then(|| Batch { mover: b.mover, runs: runs.to_vec(), list: list.to_vec() }.whole()).flatten();
+                let (runs, list) = whole.as_ref().map_or((runs, list), |w| (&w.runs[..], &w.list[..]));
                 return if b.runs == runs && b.list == list { Ok([0, 0]) } else { bad("other placements") };
             };
             let near = if r.near != format::zone::NO_NEAR { Some(read(g, Some(group))?) } else { None };
-            compare(&src, &groups, g, group, near.as_ref(), &b).or_else(|e| bad(&e))
+            let any_order = z.packing_of(g).map_err(text)? == packing::PANELS;
+            compare(&src, &groups, g, group, near.as_ref(), &b, any_order).or_else(|e| bad(&e))
         })
         .collect::<Result<_, String>>()?;
     let mut u = format::zone::Unpacker::default();
@@ -1934,8 +2300,27 @@ fn compare(
     new: &Group,
     near: Option<&Group>,
     b: &Box3,
+    any_order: bool,
 ) -> Result<[usize; 2], String> {
-    let list = &src.by_group[g as usize];
+    let mut sorted: Vec<&Old<'_>> = src.by_group[g as usize].iter().collect();
+    if any_order && sorted.len() == new.clusters.len() {
+        // Each to the one that begins in the same place.
+        for (i, c) in new.clusters.iter().enumerate() {
+            let first = new.points_of(c)[0].at(c.unit);
+            let at = |o: &Old<'_>| -> Place {
+                let step = 2f64.powi(-(o.c.grid_log2 as i32));
+                std::array::from_fn(|k| o.c.origin[k] as f64 + o.own()[0].pos()[k] as f64 * step)
+            };
+            let same = |o: &Old<'_>| at(o) == first && o.own().len() == c.points as usize && {
+                let step = 2f64.powi(-(o.c.grid_log2 as i32));
+                o.own().iter().zip(new.points_of(c)).all(|(q, p)| p.at(c.unit) == std::array::from_fn(|k| o.c.origin[k] as f64 + q.pos()[k] as f64 * step))
+            };
+            if let Some(n) = (i..sorted.len()).find(|&n| same(sorted[n])) {
+                sorted.swap(i, n);
+            }
+        }
+    }
+    let list = &sorted;
     // Clusters without triangles may follow.
     if new.clusters.get(list.len()..).is_none_or(|l| l.iter().any(|c| c.triangles > 0))
         || near.is_some_and(|n| n.clusters.len() != new.clusters.len())
@@ -2081,10 +2466,59 @@ fn looks(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use format::group::Slot;
+
+    #[test]
+    fn leaves_that_two_plants_have_in_common_stay_with_their_model() {
+        // What each group looks like, and each bunch of the plants. The plants 0 and 1 are the same altogether, plant 2
+        // has only its coarse bunch from them. In the file the coarse groups come first, that of plant 2 before all.
+        let looks = ["coarse", "coarse", "coarse", "fine", "fine", "other"];
+        let plants = [["fine", "coarse"], ["fine", "coarse"], ["other", "coarse"]];
+        let models = [vec![0, 5], vec![1, 3], vec![2, 4]];
+        let mut group = vec![vec![NONE; 2]; 3];
+        let of = |g: usize| (0..3).filter(|&n| plants[n as usize].contains(&looks[g])).collect::<Vec<u32>>();
+        let fits = |g: usize, n: u32, may: &dyn Fn(usize) -> bool| {
+            let bunch = (0..2).find(|&k| plants[n as usize][k] == looks[g] && may(k))?;
+            Some(Tuft { plant: n as usize, bunch, order: vec![], at: vec![] })
+        };
+        let above = |g: usize| [None, None, None, Some(1), Some(2), Some(0)][g];
+        let found = by_models(&models, &mut group, of, above, |_, k| (k == 0).then_some(1), fits);
+        assert_eq!(found.len(), 6);
+        for m in &models {
+            let mut plants: Vec<usize> = found.iter().filter(|f| m.contains(&f.0)).map(|f| f.1.plant).collect();
+            plants.dedup();
+            assert_eq!(plants.len(), 1, "{m:?} are of several plants");
+        }
+        assert!(group.iter().flatten().all(|&g| g != NONE));
+    }
+
+    /// A single stem has nothing to become fewer, so it stays as it is from step to step.
+    #[test]
+    fn steps_that_look_the_same_stand_as_in_the_file() {
+        let plant = crate::foliage::tests::stems(1);
+        let all = plant.bunches();
+        let look = |k: usize| (all[k].tufts.iter().map(|t| &t.leaves).collect::<Vec<_>>(), all[k].form(&plant), all[k].unit());
+        assert_eq!(all.iter().map(|b| b.above).collect::<Vec<_>>(), [Some(1), Some(2), Some(3), None]);
+        assert!(look(0) != look(1) && look(1) == look(2) && look(2) == look(3));
+        // Four groups of the file, the coarsest first, and the bunch that each has to be. The second time the finest is of
+        // another model, so that they are told one by one.
+        let is = [3, 2, 1, 0];
+        for models in [vec![vec![0, 1, 2, 3]], vec![vec![0, 1, 2], vec![3]]] {
+            let mut group = vec![vec![NONE; 4]];
+            let fits = |g: usize, _: u32, may: &dyn Fn(usize) -> bool| {
+                let bunch = (0..4).find(|&k| look(k) == look(is[g]) && may(k))?;
+                Some(Tuft { plant: 0, bunch, order: vec![], at: vec![] })
+            };
+            let mut found = by_models(&models, &mut group, |_| vec![0], |g| g.checked_sub(1), |_, k| all[k].above, fits);
+            found.sort_by_key(|f| f.0);
+            assert_eq!(found.iter().map(|f| f.1.bunch).collect::<Vec<_>>(), is, "{models:?}");
+            assert_eq!(group, [[3, 2, 1, 0]]);
+        }
+    }
 
     fn through(list: &[f32]) -> ([f32; 2], Vec<f32>) {
         let r = ranges(list.iter().map(|&v| (parts::EXTRA, [0.0, 0.0, 0.0, 0.0, v, 0.0, 0.0, 0.0])))[4];
-        (r, list.iter().map(|&v| group::extra(put(v, r), r)).collect())
+        (r, list.iter().map(|&v| group::extra(group::put_extra(v, r), r)).collect())
     }
     fn halved(v: f32) -> f32 {
         half::decode(half::encode(v))
@@ -2104,12 +2538,25 @@ mod tests {
         c.enclose_round(&points, ends.iter().copied(), Some(want)).unwrap();
         assert!(off(&c, &points) < 0.1 && c.ball_with(&points)[3] < 1.1 * 21.0);
     }
+    /// The reader has the coarser groups, but never the one that it is just reading.
+    #[test]
+    fn a_group_that_aims_at_its_own_later_clusters_leans_on_nothing() {
+        let shape = |slots: &[(u16, u8)]| {
+            let slots = slots.iter().map(|&(group, bank)| Slot { group, bank }).collect();
+            Some((Group { slots, ..Default::default() }, None))
+        };
+        let shapes = [shape(&[(2, 0), (3, 0)]), shape(&[(2, 0), (1, 1), (3, 0)]), shape(&[(3, 0)]), shape(&[]), shape(&[(4, 0)]), None, shape(&[(5, 0)])];
+        let led = [false, false, true, true, false, true, false];
+        let leans = |g: usize| coarser(g, &shapes[g].as_ref().unwrap().0, &shapes, &led).map(|l| l.iter().map(|a| a.number).collect::<Vec<_>>());
+        assert_eq!(leans(0), Some(vec![2, 3]));
+        assert_eq!([leans(1), leans(2), leans(3), leans(4), leans(6)], [None, None, None, None, None]);
+    }
     #[test]
     fn small_values_beside_a_flame_stay() {
         let dim: Vec<f32> = (0..200).map(|i| halved(0.02 + 0.003 * i as f32)).chain([halved(1101.0), 0.0]).collect();
         // Even steps of 1.08 make 0 or 1.08 of all of them.
         let even = [0.0, 1101.0];
-        assert!(dim[..200].iter().all(|&v| (group::extra(put(v, even), even) - v).abs() > told(v)));
+        assert!(dim[..200].iter().all(|&v| (group::extra(group::put_extra(v, even), even) - v).abs() > told(v)));
         let (r, now) = through(&dim);
         assert!(r[0] > r[1], "{r:?}");
         for (v, w) in dim.iter().zip(&now) {

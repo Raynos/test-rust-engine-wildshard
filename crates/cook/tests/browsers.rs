@@ -57,6 +57,17 @@ fn what_every_browser_takes_is_cooked() {
     assert_eq!(said(b), Ok(()));
 }
 
+/// What only low graphics get is a comment to every reader, so a mistake in it would show first on a player's phone.
+#[test]
+fn what_low_graphics_get_is_read_too() {
+    let two = |high: &str, low: &str| format!("{HEAD}\n  let a = 1.0;\n  let c = p.col.rgb * /*ws_high*/{high}/*ws_low {low}*/;\n  {END}");
+    assert_eq!(said(zone(&[("leaf", Alpha::Mask, two("sin(a)", "a"))])), Ok(()));
+    let e = said(zone(&[("leaf", Alpha::Mask, two("sin(a)", "twist(a)"))])).unwrap_err();
+    assert!(e.contains("shader leaf, as it is in low graphics: ") && e.contains("line 3 of its WGSL: let c = p.col.rgb * twist(a);"), "{e}");
+    let e = said(zone(&[("leaf", Alpha::Mask, two("twist(a)", "a"))])).unwrap_err();
+    assert!(e.contains("shader leaf: ") && e.contains("line 3 of its WGSL: let c = p.col.rgb * twist(a);"), "{e}");
+}
+
 #[test]
 fn a_wrong_shader_is_named_with_the_line_of_its_own_text() {
     let e = said(zone(&[

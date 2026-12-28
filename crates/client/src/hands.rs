@@ -55,6 +55,19 @@ impl Hands {
     }
 }
 
+/// What a loader that starts says, before the page listens to it as to the others.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Word {
+    /// It has begun, or it lives.
+    Lives,
+    /// Its zones are open: from now on it hears what it is asked. Only the message that says so counts as that.
+    Opens,
+    /// Anything else, for whoever hears the others. It may be an answer: a loader helps the others with their work before its own
+    /// zones are open. Taken for the word above, that answer would be lost, and so would all questions that were then sent to
+    /// a loader that doesn't hear them yet.
+    Other,
+}
+
 /// A question by its turn and its ticket.
 pub type Question = (u32, u32);
 
@@ -65,6 +78,8 @@ pub struct Asked<A> {
     pub ask: A,
     /// On the loaders' `clock`.
     pub at: f64,
+    /// When it was asked, or its loader was last asked whether it still has it. On the same clock.
+    pub sought: f64,
     /// It is counted among the stuck ones.
     pub is_stuck: bool,
 }
@@ -117,6 +132,35 @@ impl<A: Clone> Book<A> {
         all
     }
 
+    /// Loader `i` has nothing of this question. If somebody still waits for it, it is asked once more: returns whom, and what.
+    /// Another loader may have made the answer, and that one is still on its way.
+    pub fn again(
+        &mut self,
+        question: Question,
+        i: usize,
+        hands: &Hands,
+        now: f64,
+    ) -> Option<(usize, A)> {
+        let a = self.open.get_mut(&question).filter(|a| a.of == i)?;
+        (a.of, a.at, a.sought, a.is_stuck) = (hands.of(a.kind), now, now, false);
+        self.twice.insert(question);
+        Some((a.of, a.ask.clone()))
+    }
+
+    /// Questions that nobody has sought for so many seconds, by the loader they went to.
+    pub fn to_seek(&mut self, now: f64, seconds: f64, loaders: usize) -> Vec<Vec<Question>> {
+        let mut all = vec![Vec::new(); loaders];
+        for (question, a) in self
+            .open
+            .iter_mut()
+            .filter(|(_, a)| now - a.sought >= seconds)
+        {
+            a.sought = now;
+            all[a.of].push(*question);
+        }
+        all
+    }
+
     /// The others have ended with nothing in their hands, and whatever the first one was asked beside them is long
     /// answered.
     pub fn others_ended(&mut self) {
@@ -154,6 +198,7 @@ mod tests {
             kind,
             ask: 7,
             at: 0.0,
+            sought: 0.0,
             is_stuck: false,
         }
     }
@@ -197,6 +242,23 @@ mod tests {
         Files,
         Ready,
         Answer(u32),
+        /// The page asks a loader whether it still has this question, and it says that it hasn't.
+        Seek(u32),
+        Lost(u32),
+    }
+
+    /// Ways in which it once was, or could be. Each shows that the test would see it.
+    #[derive(Clone, Copy, PartialEq)]
+    enum Fault {
+        None,
+        /// The page tells the fetcher that a loader is there again.
+        PageSaysThere,
+        /// The first word of a loader that starts counts as that its zones are open, though it is an answer.
+        AnswerOpens,
+        /// Now and then an answer is lost, and nobody seeks it.
+        Loses,
+        /// The same, and the page seeks it.
+        LosesAndSeeks,
     }
 
     /// Where messages wait: from the page to a loader, from there to the page, to the fetcher and from it.
@@ -222,11 +284,17 @@ mod tests {
         /// `Loader::others`
         others: u32,
         answers: BTreeMap<u32, u32>,
-        page_says_there: bool,
+        /// Questions whose pieces are there, for whoever has time.
+        board: Vec<(usize, u32)>,
+        /// Loaders that work, those that hear the page as well, and how the page hears those that start.
+        works: [bool; LOADERS],
+        hears: [bool; LOADERS],
+        begins: [bool; LOADERS],
+        fault: Fault,
     }
 
     impl Play {
-        fn new(chance: u64, page_says_there: bool) -> Play {
+        fn new(chance: u64, fault: Fault) -> Play {
             Play {
                 ways: BTreeMap::new(),
                 chance,
@@ -237,7 +305,11 @@ mod tests {
                 waiting: vec![Vec::new(); LOADERS],
                 others: 0,
                 answers: BTreeMap::new(),
-                page_says_there,
+                board: Vec::new(),
+                works: [true; LOADERS],
+                hears: [true; LOADERS],
+                begins: Default::default(),
+                fault,
             }
         }
 
@@ -260,6 +332,7 @@ mod tests {
                 kind,
                 ask: (kind, number),
                 at: 0.0,
+                sought: 0.0,
                 is_stuck: false,
             };
             self.book.open.insert((0, number), ask);
@@ -281,7 +354,9 @@ mod tests {
                 };
                 self.ways.retain(|w, _| !gone(w));
                 self.waiting[i].clear();
+                (self.works[i], self.hears[i]) = (false, false);
             }
+            self.board.retain(|b| b.0 == 0);
             self.book.others_ended();
             self.send(Way::Down(0), Says::Ended);
         }
@@ -289,6 +364,8 @@ mod tests {
         fn start(&mut self) {
             for i in 1..LOADERS {
                 self.starting += 1;
+                self.works[i] = true;
+                self.begins[i] = true;
                 self.send(Way::Down(0), Says::Way(i));
             }
         }
@@ -303,8 +380,54 @@ mod tests {
             self.waiting[0].retain(|w| w.0 % LOADERS != i);
         }
 
-        /// Delivers one message, from any way that has one. False: there is none.
+        /// `Loaders::is_there_again`
+        fn is_there_again(&mut self, i: usize) {
+            self.starting -= 1;
+            self.begins[i] = false;
+            self.page.is_there(i);
+            match self.fault {
+                Fault::PageSaysThere => self.send(Way::Down(0), Says::There(i)),
+                _ => self.send(Way::Down(i), Says::Known),
+            }
+            for (kind, n) in self.book.goes_back(&self.page, i) {
+                self.send(Way::Down(i), Says::Ask(kind, n));
+            }
+        }
+
+        fn is_answered(&mut self, n: u32) {
+            if self.book.answered((0, n)) == Answer::Awaited {
+                *self.answers.entry(n).or_default() += 1;
+            }
+        }
+
+        /// Any loader that works takes a job from the board, also one whose zones aren't open yet.
+        fn work(&mut self) -> bool {
+            if self.board.is_empty() {
+                return false;
+            }
+            let (job, i) = (self.chance(self.board.len()), self.chance(LOADERS));
+            let i = if self.works[i] { i } else { 0 };
+            let (_, n) = self.board.remove(job);
+            let loses = matches!(self.fault, Fault::Loses | Fault::LosesAndSeeks);
+            if !(loses && self.chance(20) == 0) {
+                self.send(Way::Up(i), Says::Answer(n));
+            }
+            true
+        }
+
+        /// `Loaders::seek`
+        fn seek(&mut self) {
+            for (i, all) in self.book.to_seek(1.0, 0.0, LOADERS).into_iter().enumerate() {
+                all.iter()
+                    .for_each(|q| self.send(Way::Down(i), Says::Seek(q.1)));
+            }
+        }
+
+        /// Delivers one message, from any way that has one, or does some work. False: there is nothing.
         fn go_on(&mut self) -> bool {
+            if self.chance(3) == 0 && self.work() {
+                return true;
+            }
             let full: Vec<Way> = self
                 .ways
                 .iter()
@@ -312,11 +435,24 @@ mod tests {
                 .map(|w| *w.0)
                 .collect();
             if full.is_empty() {
-                return false;
+                return self.work();
             }
             let way = full[self.chance(full.len())];
             let says = self.ways.get_mut(&way).unwrap().pop_front().unwrap();
             match (way, says) {
+                (Way::Down(i), _) if !self.hears[i] => {} // it has no ears for that yet
+                (Way::Down(i), Says::Seek(n)) => {
+                    let has =
+                        self.waiting[i].iter().any(|w| w.1 == n) || self.board.contains(&(i, n));
+                    if !has {
+                        self.send(Way::Up(i), Says::Lost(n));
+                    }
+                }
+                (Way::Up(i), Says::Lost(n)) => {
+                    if let Some((to, (kind, n))) = self.book.again((0, n), i, &self.page, 1.0) {
+                        self.send(Way::Down(to), Says::Ask(kind, n));
+                    }
+                }
                 (Way::Down(i), Says::Ask(kind, n)) if !self.is_others(i, kind) => {
                     self.waiting[i].push((kind, n));
                     self.send(Way::ToFetcher(i), Says::Want(kind, n));
@@ -340,29 +476,25 @@ mod tests {
                     self.send(Way::FromFetcher(to), Says::Came(kind, n));
                 }
                 (Way::FromFetcher(0), Says::Back(i)) => self.gives_back(i),
-                (Way::FromFetcher(i), Says::Files) => self.send(Way::Up(i), Says::Ready),
+                (Way::FromFetcher(i), Says::Files) => {
+                    self.hears[i] = true;
+                    self.send(Way::Up(i), Says::Ready);
+                }
                 (Way::FromFetcher(i), Says::Came(kind, n)) => {
                     let count = self.waiting[i].len();
                     self.waiting[i].retain(|w| *w != (kind, n));
                     if self.waiting[i].len() < count {
-                        self.send(Way::Up(i), Says::Answer(n));
+                        self.board.push((i, n));
                     }
                 }
-                (Way::Up(i), Says::Ready) => {
-                    // `Loaders::is_there_again`
-                    self.starting -= 1;
-                    self.page.is_there(i);
-                    match self.page_says_there {
-                        true => self.send(Way::Down(0), Says::There(i)),
-                        false => self.send(Way::Down(i), Says::Known),
-                    }
-                    for (kind, n) in self.book.goes_back(&self.page, i) {
-                        self.send(Way::Down(i), Says::Ask(kind, n));
-                    }
+                // `loaders::opened`
+                (Way::Up(i), Says::Ready) if self.begins[i] => self.is_there_again(i),
+                (Way::Up(i), Says::Answer(_))
+                    if self.begins[i] && self.fault == Fault::AnswerOpens =>
+                {
+                    self.is_there_again(i)
                 }
-                (Way::Up(_), Says::Answer(n)) if self.book.answered((0, n)) == Answer::Awaited => {
-                    *self.answers.entry(n).or_default() += 1;
-                }
+                (Way::Up(_), Says::Answer(n)) => self.is_answered(n),
                 _ => {}
             }
             true
@@ -397,6 +529,11 @@ mod tests {
                 }
             }
             while self.go_on() {}
+            // Whatever was lost is found by now, however often.
+            while self.fault == Fault::LosesAndSeeks && !self.book.open.is_empty() {
+                self.seek();
+                while self.go_on() {}
+            }
             assert!(self.answers.values().all(|&n| n == 1), "one answer each");
             assert_eq!(self.answers.len() + self.book.open.len(), asked as usize);
             self.book.open.len()
@@ -406,15 +543,20 @@ mod tests {
     #[test]
     fn whatever_order_messages_come_in_every_question_is_answered_once() {
         for seed in 1..=400u64 {
-            let lost = Play::new(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15), false).run();
-            assert_eq!(lost, 0, "seed {seed}");
+            for fault in [Fault::None, Fault::LosesAndSeeks] {
+                let lost = Play::new(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15), fault).run();
+                assert_eq!(lost, 0, "seed {seed}");
+            }
         }
     }
 
-    /// The way it was first written. This shows that the test above would see it.
+    /// The ways it was first written. This shows that the test above would see them. The second one left holes for good on
+    /// 27 December 2026: loaders that started in the middle of a jump had already helped with its work.
     #[test]
-    fn if_the_page_told_the_fetcher_pieces_would_go_to_the_wrong_loader() {
-        let play = |seed: u64| Play::new(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15), true).run();
-        assert!((1..=400).map(play).sum::<usize>() > 0);
+    fn the_test_above_sees_what_was_wrong_once() {
+        for fault in [Fault::PageSaysThere, Fault::AnswerOpens, Fault::Loses] {
+            let play = |seed: u64| Play::new(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15), fault).run();
+            assert!((1..=400).map(play).sum::<usize>() > 0);
+        }
     }
 }

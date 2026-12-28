@@ -235,25 +235,19 @@ impl Shade {
         light
     }
 
+    /// How much of the sun gets to these places, 0 to 1, and nothing about the sky.
+    pub fn sun(&self, but: Option<&Instead>, space: usize, spots: &[Vec3], normal: Vec3, sun: Vec3) -> f32 {
+        // What looks away from the sun has none of it, whatever stands in between.
+        if normal.dot(sun) <= 0.0 {
+            return 0.0;
+        }
+        self.into_sun(space, spots, normal, sun, &mut |r| self.blocked(space, r, but))
+    }
+
     /// Looks into the sun and the sky from these places; `blocked` says of each look whether something is in the way.
     fn looked(&self, space: usize, spots: &[Vec3], normal: Vec3, sun: Option<Vec3>, blocked: &mut dyn FnMut(&Ray) -> bool) -> [f32; 2] {
         let lift = normal * LIFT;
-        let mut lit = 0.0;
-        if let Some(sun) = sun {
-            let sun = sun.normalize_or(Vec3::Y);
-            let side = sun.any_orthonormal_vector();
-            let up = sun.cross(side);
-            let [out, along] = self.offsets.get(space).copied().unwrap_or_default();
-            let start = if along > 0.0 { normal * out.max(LIFT) + sun * along } else { normal * out.max(LIFT) };
-            let n = spots.len().max(4);
-            for k in 0..n {
-                let a = k as f32 * 2.4;
-                let d = (sun + (side * a.cos() + up * a.sin()) * 0.012).normalize();
-                if !blocked(&Ray { origin: spots[k % spots.len()] + start, dir: d, sun: true }) {
-                    lit += 1.0 / n as f32;
-                }
-            }
-        }
+        let lit = sun.map_or(0.0, |sun| self.into_sun(space, spots, normal, sun, blocked));
         let (mut open, mut all) = (0.0, 0.0);
         for (k, &d) in self.sky.iter().enumerate() {
             let w = d.dot(normal);
@@ -265,6 +259,24 @@ impl Shade {
             }
         }
         [lit, if all > 0.0 { open / all } else { 1.0 }]
+    }
+
+    fn into_sun(&self, space: usize, spots: &[Vec3], normal: Vec3, sun: Vec3, blocked: &mut dyn FnMut(&Ray) -> bool) -> f32 {
+        let sun = sun.normalize_or(Vec3::Y);
+        let side = sun.any_orthonormal_vector();
+        let up = sun.cross(side);
+        let [out, along] = self.offsets.get(space).copied().unwrap_or_default();
+        let start = if along > 0.0 { normal * out.max(LIFT) + sun * along } else { normal * out.max(LIFT) };
+        let n = spots.len().max(4);
+        let mut lit = 0.0;
+        for k in 0..n {
+            let a = k as f32 * 2.4;
+            let d = (sun + (side * a.cos() + up * a.sin()) * 0.012).normalize();
+            if !blocked(&Ray { origin: spots[k % spots.len()] + start, dir: d, sun: true }) {
+                lit += 1.0 / n as f32;
+            }
+        }
+        lit
     }
 }
 

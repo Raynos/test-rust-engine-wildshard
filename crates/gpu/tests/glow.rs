@@ -114,7 +114,7 @@ fn glow_between_two_points_is_never_brighter_than_at_the_brighter_one() {
     }
 }
 
-/// What `ws_over` takes of each of these pixels, given as half floats.
+/// What `ws_over` takes of each of these pixels, given as half floats. And 1 behind it if it went through all looks for that.
 fn taken(pixels: &[[u16; 4]]) -> Option<Vec<[f32; 4]>> {
     let instance = wgpu::Instance::default();
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
@@ -124,15 +124,18 @@ fn taken(pixels: &[[u16; 4]]) -> Option<Vec<[f32; 4]>> {
 @group(0) @binding(1) var<storage, read_write> out: array<vec4f>;
 const LOOKS = 1u;
 const SKY_LOOK = 0u;
-const ws_looks = array(vec4f(1.0, 1.0, 1.0, 0.0));
+// One look and, as behind the real table, two rows more. The second says how bright the sky must be to glow; 0: what is above white.
+const ws_looks = array(vec4f(1.0, 1.0, 1.0, 0.0), vec4f(0.0), vec4f(0.0));
+var<private> searched: f32 = 0.0;
 fn ws_is_mixed(a: f32) -> bool { return false; }
 fn ws_mixed_own(a: f32) -> u32 { return 0u; }
 fn ws_mixed_sky(a: f32) -> f32 { return 0.0; }
-fn ws_look_of(a: f32) -> u32 { return 0u; }
-fn ws_nearest_look(a: f32) -> u32 { return 0u; }",
+fn ws_look_of(a: f32) -> u32 { return select(LOOKS, 0u, a == 0.0); }
+fn ws_nearest_look(a: f32) -> u32 { searched = 1.0; return 0u; }",
         part(BLOOM, "fn ws_over("),
         "@compute @workgroup_size(1) fn main(@builtin(global_invocation_id) id: vec3u) {
-  out[id.x] = vec4f(ws_over(vec2i(id.xy), vec2i(textureDimensions(ws_from))), 1.0);
+  let over = ws_over(vec2i(id.xy), vec2i(textureDimensions(ws_from)));
+  out[id.x] = vec4f(over, searched);
 }",
     ]
     .join("\n");
@@ -206,4 +209,18 @@ fn a_broken_pixel_stays_one_pixel() {
     }
     // A bright one as ever: what is over 1 of it.
     assert!((all[3][0] - 3.0).abs() < 1e-3, "{:?}", all[3]);
+}
+
+/// Only an average of several looks has to be searched for. A pixel below zero, half haze, says itself what it is, and behind a
+/// haze that may be half the picture.
+#[test]
+fn what_a_haze_has_mixed_is_not_searched_for() {
+    const FOUR: u16 = 0x4400;
+    let (whole, average, mixed) = (0, 0x3800, 0xe9dc);
+    let pixels = [whole, average, mixed].map(|alpha| [FOUR, 0, 0, alpha]);
+    let Some(all) = taken(&pixels) else {
+        return eprintln!("no graphics card here: nothing checked");
+    };
+    assert_eq!([all[0][3], all[1][3], all[2][3]], [0.0, 1.0, 0.0]);
+    assert!(all.iter().all(|over| (over[0] - 3.0).abs() < 1e-3), "{all:?}");
 }

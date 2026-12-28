@@ -6,7 +6,7 @@ import {
 import { linear } from './colour.ts';
 import type { LooseOptions, LooseRule } from './loose.ts';
 import { Water } from './water.ts';
-import { Traits, type HeroOptions, type LookOptions, type Needed } from './traits.ts';
+import { Traits, type HeroOptions, type LookOptions, type MenuOptions, type Needed } from './traits.ts';
 import { Winds, type MountName, type MountPlace } from './winds.ts';
 import { ZoneError } from './errors.ts';
 import type { Grade } from './grade.ts';
@@ -50,7 +50,8 @@ export const undergrowth = <T extends Object3D>(object: T): T => mark(object, { 
  *  With 'none' it is gone by 80 to 500 m, by its size, unless `leaving` says where. */
 export function far<T extends Object3D>(object: T, how: Far, leaving?: Leaving): T {
   if (leaving) {
-    const { gone, thin, loads, starts, indoors, shares, from } = leaving, who = object.name || object.type;
+    const { gone, thin, loads, starts, indoors, shares, from, rounder } = leaving, who = object.name || object.type;
+    if (rounder !== undefined && (gone === undefined || ![2, 4, 8].includes(rounder))) throw new ZoneError(who, `rounder is ${rounder}${gone === undefined ? ' without gone' : ''}`, 'give gone, and 2, 4 or 8');
     if (starts !== undefined) {
       if (how === 'none' || Object.entries(leaving).some(([k, v]) => k !== 'starts' && v !== undefined)) throw new ZoneError(who, 'it is told where it starts, and leaves too', "what starts takes the place of something else and stays: far(object, 'auto', { starts: ... })");
       if (!(starts > 0 && starts <= 500)) throw new ZoneError(who, `starts is ${starts}`, 'give the metres at which the thing begins to thin out that it stands in for, 500 at most');
@@ -87,7 +88,8 @@ export interface Leaving { /** Metres by which it is gone. Without it, 80 to 500
    *  Give the metres at which the other begins to thin out, `thin`, or up to a tenth less. Where the other isn't there after all, it is drawn at any distance. */ starts?: number;
   /** Why it may go while someone could still stand at it, as in 'one room, seen only from inside'. Without this `wshard check` calls it a fault. */ indoors?: string;
   /** The engine measures from its origin. This moves the origin into the middle of its shape; the shape stays where it is. Not for what has a stand-in or a partner at the same place, such as a trunk and its crown: those have to share one. */ from?: 'own middle';
-  /** What goes all at once, because its parts share one origin on purpose, as in 'the tiles of the Deep'. The check then measures all of them as one: none may go while someone is inside any other. */ shares?: string }
+  /** What goes all at once, because its parts share one origin on purpose, as in 'the tiles of the Deep'. The check then measures all of them as one: none may go while someone is inside any other. */ shares?: string;
+  /** Its coarser shapes come so many times later. An outline may be off by 1.7 pixels, and that is seen on what is round and bright before the dark, such as a paper lantern. For small shapes only: each copy costs its finest triangles for so much longer. */ rounder?: 2 | 4 | 8 }
 
 /** The offset as the pack has it: nothing at all under a centimetre, so such a sun stays as it was. */
 export function sunOffset(who: string, offset: SunOffset | undefined): { offset?: SunOffset } {
@@ -176,8 +178,11 @@ export interface FieldOptions {
   reach: number;
   // The rest is written into `name.traits`, so a zone needn't be cooked again for it.
   /** Metres up to which all plants stand, before they thin out towards `reach`: an eighth of it, if left out. Where a graphics card has little room, as on
-   *  phones, it is always that. */
+   *  phones, it is always that, unless `onPhones` says otherwise. */
   whole?: number;
+  /** The same two on phones, where every kind of plant costs its search, however few stand: `reach`, up to the field's own, and with 0 it isn't there at all;
+   *  `whole`, an eighth of that reach if left out. Low graphics keep a third of `whole`. */
+  onPhones?: { reach?: number; whole?: number };
   /** The cook makes coarser and coarser shapes of a plant for further off. This many of them, with the finest, still look like the whole plant, and no others are drawn. All, if left out. */
   shapes?: number;
   /** What the painted look of the plant, all that is known of it far off, loses of its light where no sun comes, 0 to 1: `sunny` for red, green and blue on what looks at the sun,
@@ -441,6 +446,9 @@ export class Zone extends Space {
   hero(name: string, options?: HeroOptions): void { this.traits.hero(name, options); }
   /** A good view of the zone: the menu begins there, and its picture is taken there. Metres in the zone, then radians: 0 looks north, and further goes left; up is positive. */
   view(at: Point, yaw: number, pitch: number): void { this.traits.view(place('zone.view', at), yaw, pitch); }
+  /** How the menu shows the zone, if not like any other: with `early` its card says so, and with `card: false` it has none.
+   *  `wshard traits` writes it, without a cook, and `tables` takes it into the world. So this line is the one switch. */
+  menu(options: MenuOptions): void { this.traits.menu(options); }
   /** The zone has music of its own, `music-<zone>.m4a`: a loop of so many seconds, as `tools/music` says it. */
   music(seconds: number): void { this.traits.music(seconds); }
   /** The shaders that the ground wears, by name. The low graphics paint everything plainly but these, and make one picture of these floors: one stands

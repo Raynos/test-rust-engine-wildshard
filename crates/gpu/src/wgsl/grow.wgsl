@@ -14,6 +14,8 @@ const FIELD_WORDS = 32u;
 const SHAPES_AT = 4096u;   // after 128 fields
 const NARROW = 0.02;       // metres; wider ones are petals and leaves
 const MOST_WIDE = 4.0;
+const EYE_CLEAR = 0.5;    // metres round the eye without a blade
+const EYE_OPENS = 1.5;    // metres a blade may be taller for each metre further off
 const TALL = 1u;
 const BLOCK_ROW = 128u;   // samples; the last one is the next block's first
 const BLOCK_STEP = vec2u(127u, 63u);
@@ -59,10 +61,15 @@ fn grow(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) threa
   let far = length(from_eye - ws_frame.detail.xyz);
   let own = ws_ff(f + 21u);   // how much further out this field stands whole: `FURTHER` in crates/client/src/plants.rs
   var thin = ws_thin(far, reach, ws_frame.cut.y * select(1.0, own, own > 0.0), plant.rank);
-  let grown = ws_grown(thin.x, plant.rank);
+  var grown = ws_grown(thin.x, plant.rank);
   if (grown <= 0.0) { return; }
   let tall = select(plant.tall, dot(vec4f(a >> vec4u(24u)), mixed) / 255.0, (ws_fields[f + 6u] & TALL) != 0u);
   let size = mix(ws_ff(f + 16u), ws_ff(f + 17u), tall);
+  // Right before the eye a blade would cross half the picture. So there it ends below the eye, and a step further off it
+  // may be taller by the metre: no blade in the face, and no bare ring on the ground either.
+  let clear = max(length(from_eye.xz) - EYE_CLEAR, 0.0) * EYE_OPENS - from_eye.y - EYE_CLEAR;
+  grown = min(grown, clear / size);
+  if (grown <= 0.0) { return; }
 
   // The coarsest step that looks the same from here. Plants hide each other's mistakes, so more
   // is allowed than elsewhere: `cut.z` metres away for each metre of error.

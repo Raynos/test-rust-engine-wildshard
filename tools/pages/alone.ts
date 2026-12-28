@@ -9,6 +9,9 @@
 // Opening a zone alone takes the longest, since its whole file is read, so on a quiet Mac a few browsers may do that side by side.
 // Release 37 fails it: alone, the camera's message was read as a question for pages, and Glowfen stopped at its gate.
 //
+// A zone's plainer file for phones, `lean_<zone>.wshard`, is no zone of its own. The page opens its zone as on a phone, alone and in the world, and must
+// ask for that file, with its own tables, and never for the whole one.
+//
 // The place on the card is the one of the repo in REPO, or of the one that this file lies in.
 // The page is a built one or what `prepare.ts` leaves in <out>/site. Ends with 0 if all is well.
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -17,6 +20,7 @@ import { loadavg } from 'node:os';
 import { zstdDecompressSync } from 'node:zlib';
 import { Chrome, sleep } from '../flight/src/chrome.ts';
 import { takeTurn } from '../flight/src/steps.ts';
+import { AS_PHONE, askedWrongly, visited } from './lean.ts';
 import { lying } from './names.ts';
 import { plain } from './plain.ts';
 
@@ -64,7 +68,7 @@ function cells(sent: Buffer): Map<string, number[]> {
 const site = await plain(page, data), base = site.url;
 
 const world = lying(data, 'world.wsworld'), places = existsSync(world) ? cells(readFileSync(world)) : null;
-const zones = readdirSync(data).filter((n) => n.endsWith('.wshard')).map((n) => n.slice(0, -7)).filter((n) => !only.length || only.includes(n));
+const zones = visited(readdirSync(data), only);
 if (!zones.length) throw new Error(`${data} has none of these zones`);
 
 for (let said = ''; ;) {
@@ -110,17 +114,20 @@ async function visit(chrome: Chrome, name: string, cell: number[]): Promise<stri
   return chrome.crashed ? [...wrong, chrome.crashed] : wrong;
 }
 
-const jobs = zones.map((zone) => async (chrome: Chrome) => {
-  const since = Date.now(), wrong = await open(chrome, `zone=${zone}`), opened = seconds(since);
-  tell(`${zone}, alone, open after ${opened} s`, wrong.length ? wrong : await visit(chrome, `${zone}-alone`, [0, 0]), since);
+/** What was asked for from here on, if browsers come one after another. Side by side nobody knows who asked. */
+const asks = () => { const from = site.asked.length; return (zone: string) => (atOnce > 1 ? [] : askedWrongly(site.asked.slice(from), zone)); };
+const jobs = zones.map(({ zone, name, phone, query }) => async (chrome: Chrome) => {
+  const since = Date.now(), asked = asks(), wrong = await open(chrome, `zone=${zone}${query}`), opened = seconds(since);
+  const seen = wrong.length ? wrong : await visit(chrome, `${name}-alone`, [0, 0]);
+  tell(`${zone}, alone${phone ? ', as on a phone' : ''}, open after ${opened} s`, [...seen, ...(phone ? asked(zone) : [])], since);
 });
 // The world takes the longest of all, so it goes first.
-if (places) jobs.unshift(async (chrome) => {
-  const since = Date.now(), wrong = await open(chrome, 'world=world');
-  tell('the world opens', [...wrong, ...errors(chrome)], since);
-  for (const zone of wrong.length ? [] : zones.filter((z) => places.has(z))) {
-    const from = Date.now();
-    tell(`${zone}, in the world`, await visit(chrome, `${zone}-world`, places.get(zone)!), from);
+if (places) for (const phone of zones.some((z) => z.phone) ? [true, false] : [false]) jobs.unshift(async (chrome) => {
+  const since = Date.now(), as = phone ? ', as on a phone' : '', asked = asks(), wrong = await open(chrome, `world=world${phone ? AS_PHONE : ''}`);
+  tell(`the world opens${as}`, [...wrong, ...errors(chrome)], since);
+  for (const { zone, name } of wrong.length ? [] : zones.filter((z) => z.phone === phone && places.has(z.zone))) {
+    const from = Date.now(), seen = await visit(chrome, `${name}-world`, places.get(zone)!);
+    tell(`${zone}, in the world${as}`, [...seen, ...(phone ? asked(zone) : [])], from);
   }
 });
 await Promise.all([...Array(Math.min(atOnce, jobs.length))].map(async () => {

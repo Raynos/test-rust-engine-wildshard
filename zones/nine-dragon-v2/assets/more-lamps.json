@@ -1,0 +1,67 @@
+{
+"black-streets": [
+{"at":[-58.563,19.162,95.019],"colour":[1,0.6,0.31],"power":12,"reach":9,"kind":"lamp"},
+{"at":[-53.317,18.342,95.334],"colour":[1,0.6,0.31],"power":12,"reach":9,"kind":"lamp"},
+{"at":[-51.206,19.162,132.062],"colour":[1,0.6,0.31],"power":6.75,"reach":5.5,"kind":"lamp"},
+{"at":[-55.326,19.162,129.487],"colour":[1,0.6,0.31],"power":6.75,"reach":5.5,"kind":"lamp"},
+{"at":[-49.795,19.162,122.095],"colour":[1,0.6,0.31],"power":6.75,"reach":5.5,"kind":"lamp"},
+{"at":[-53.32,19.162,140.784],"colour":[1,0.6,0.31],"power":6.75,"reach":5.5,"kind":"lamp"},
+{"at":[-48.927,18.342,110.97],"colour":[1,0.6,0.31],"power":6.75,"reach":5.5,"kind":"lamp"},
+{"at":[-57.839,18.342,147.433],"colour":[1,0.6,0.31],"power":6.75,"reach":5.5,"kind":"lamp"},
+{"at":[-54.806,19.162,123.166],"colour":[1,0.6,0.31],"power":6.75,"reach":5.5,"kind":"lamp"},
+{"at":[-56.446,19.362,122.15],"colour":[1,0.6,0.31],"power":6.75,"reach":5.5,"kind":"lamp"},
+{"at":[-51.453,26.342,109.856],"colour":[1,0.6,0.31],"power":6.75,"reach":5.5,"kind":"lamp"},
+{"at":[-49.628,26.342,129.918],"colour":[1,0.6,0.31],"power":6.75,"reach":5.5,"kind":"lamp"},
+{"at":[-56.636,26.342,147.925],"colour":[1,0.6,0.31],"power":12,"reach":9,"kind":"lamp"},
+{"at":[-59.162,27.412,150.403],"colour":[1,0.6,0.31],"power":12,"reach":9,"kind":"lamp"},
+{"at":[-56.499,32.342,108.2],"colour":[1,0.6,0.31],"power":12,"reach":9,"kind":"lamp"},
+{"at":[-56.499,39.342,108.2],"colour":[1,0.6,0.31],"power":6.75,"reach":5.5,"kind":"lamp"},
+{"at":[-56.499,45.342,108.2],"colour":[1,0.6,0.31],"power":6.75,"reach":5.5,"kind":"lamp"},
+{"at":[-56.499,51.342,108.2],"colour":[1,0.6,0.31],"power":6.75,"reach":5.5,"kind":"lamp"},
+{"at":[-62.791,60.042,113.203],"colour":[1,0.6,0.31],"power":6.75,"reach":5.5,"kind":"lamp"},
+{"at":[-52.591,32.342,131.859],"colour":[1,0.6,0.31],"power":12,"reach":9,"kind":"lamp"},
+{"at":[-61.892,18.342,77.868],"colour":[1,0.6,0.31],"power":12,"reach":9,"kind":"lamp"},
+{"at":[-64.796,13.042,78.346],"colour":[1,0.6,0.31],"power":12,"reach":9,"kind":"lamp"},
+{"at":[-64.251,13.042,69.125],"colour":[1,0.6,0.31],"power":12,"reach":9,"kind":"lamp"},
+{"at":[-62.468,13.862,65.7],"colour":[1,0.6,0.31],"power":12,"reach":9,"kind":"lamp"},
+{"at":[-65.516,13.042,61.652],"colour":[1,0.6,0.31],"power":12,"reach":9,"kind":"lamp"},
+{"at":[-66.829,13.042,53.975],"colour":[1,0.6,0.31],"power":12,"reach":9,"kind":"lamp"},
+{"at":[-68.181,13.042,46.09],"colour":[1,0.6,0.31],"power":12,"reach":9,"kind":"lamp"},
+{"at":[-49.819,18.742,132.942],"colour":[0.12,0.72,1],"power":1.65,"reach":2.8,"kind":"lamp"}],
+"boat-yards": [
+{"at":[-68.4,64.83,-151.85],"colour":[1,0.42,0.12],"power":52,"reach":11,"kind":"lamp"}],
+"coffin-wall": [
+{"at":[-89.3,208,-157],"colour":[1,0.8,0.58],"power":16,"reach":7,"kind":"lamp"}],
+"dragon-gate": [
+{"at":[-10.966,253.8,145.462],"colour":[1,0.5,0.2],"power":18,"reach":7,"kind":"lamp"},
+{"at":[1.578,252.597,146.604],"colour":[1,0.5,0.2],"power":22,"reach":9,"kind":"lamp"}],
+"drowned-market": [
+{"at":[116.57,104.79,174.982],"colour":[1,0.66,0.34],"power":26,"reach":5,"kind":"lamp"}],
+"floating-market": [
+{"at":[-32.68,65.98,-81.17],"colour":[1,0.5,0.18],"power":16,"reach":8,"kind":"lamp"}],
+"four-towers": [
+{"at":[149.45,331.775,-139.78],"colour":[1,0.66,0.34],"power":26,"reach":5,"kind":"lamp"}],
+"kitchen-line": [
+{"at":[-165.1,279.9,-5.3],"colour":[1,0.72,0.42],"power":9,"reach":5,"kind":"lamp"}],
+"low-road-east": [
+{"at":[54.6,68.15,85.6],"colour":[1,0.3,0.1],"power":24,"reach":9,"kind":"lamp"},
+{"at":[58.4,68.456,82.6],"colour":[1,0.55,0.2],"power":24,"reach":9,"kind":"lamp"},
+{"at":[58,68.423,88.4],"colour":[1,0.55,0.2],"power":24,"reach":9,"kind":"lamp"}],
+"new-tower": [
+{"at":[75.05,253.6,140],"colour":[1,0.64,0.32],"power":60,"reach":7,"kind":"room"},
+{"at":[165.67,253.6,140],"colour":[1,0.64,0.32],"power":60,"reach":7,"kind":"room"}],
+"pot-line": [
+{"at":[-96.65,66.14,93.372],"colour":[1,0.42,0.14],"power":46,"reach":12,"kind":"lamp"}],
+"river-bank": [
+{"at":[-53.751,65.9,-55.153],"colour":[1,0.46,0.12],"power":90,"reach":13,"kind":"lamp"},
+{"at":[-73.108,65.91,-7.895],"colour":[1,0.46,0.12],"power":90,"reach":13,"kind":"lamp"},
+{"at":[-76.879,65.911,-18.013],"colour":[1,0.46,0.12],"power":90,"reach":13,"kind":"lamp"},
+{"at":[-84.861,68.198,-8.505],"colour":[1,0.55,0.16],"power":26,"reach":7,"kind":"lamp"}],
+"sparrow-town": [
+{"at":[196.102,104.775,220.144],"colour":[1,0.66,0.34],"power":26,"reach":5,"kind":"lamp"}],
+"stair-to-red-door": [
+{"at":[134.68,240.63,-44.91],"colour":[1,0.5,0.24],"power":8,"reach":3.5,"kind":"lamp"},
+{"at":[134.41,227.74,-44.16],"colour":[1,0.5,0.24],"power":8,"reach":3.5,"kind":"lamp"},
+{"at":[124.2,211.63,-41.27],"colour":[1,0.5,0.24],"power":8,"reach":3.5,"kind":"lamp"},
+{"at":[134.99,195.52,-41.31],"colour":[1,0.5,0.24],"power":8,"reach":3.5,"kind":"lamp"}]
+}

@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { Color, DoubleSide, FrontSide, Material, Texture, type ColorRepresentation } from 'three';
 import { linear } from './colour.ts';
 import { ZoneError } from './errors.ts';
+import { forGraphics } from './graphics.ts';
 import type { ShaderModule } from './pack.ts';
 
 /** Where one setting sits in the 32 numbers a material hands its shader. */
@@ -57,7 +58,16 @@ const mattText = (name: string, finish: number): string => `const ws_matt_${name
 
 /** Checks a module the way the cook will need it, whoever made it. */
 export function checkModule(module: ShaderModule): void {
-  const who = `shader '${module.name}'`, code = strip(module.wgsl);
+  checkText(module, false);
+  const [dear, cheap] = [false, true].map((low) => forGraphics(module.wgsl, low));
+  if (/\/\*ws_(high|low)/.test(dear + cheap)) throw new ZoneError(`shader '${module.name}'`, 'it has a mark of high() without its other half', 'write it with high(code, low)');
+  if (dear === cheap) return;
+  checkText(module, true);
+  const moves = (code: string): string => { const f = functions(strip(code)); return f ? reached(f.parts, [`move_${module.name}`]).join('\n') : ''; };
+  if (moves(dear) !== moves(cheap)) throw new ZoneError(`shader '${module.name}'`, 'its points move otherwise in low graphics', 'leave high() out of move_ and what it calls: how far things move is proved once');
+}
+function checkText(module: ShaderModule, low: boolean): void {
+  const who = `shader '${module.name}'${low ? ' in low graphics' : ''}`, code = strip(forGraphics(module.wgsl, low));
   const fail = (reason: string, fix: string): never => { throw new ZoneError(who, reason, fix); };
   if (!/^[a-z][a-z0-9_]*$/.test(module.name)) fail('its name is not usable in WGSL', 'use small letters, digits and _, starting with a letter');
   if (!new RegExp(`\\bfn\\s+surface_${module.name}\\s*\\(`).test(code)) fail(`it has no fn surface_${module.name}`, `write fn surface_${module.name}(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface`);
@@ -73,7 +83,7 @@ export function checkModule(module: ShaderModule): void {
   const taken = /\b(?:const|let|var|struct|alias)\s+(ws_\w+)/.exec(code.replace(new RegExp(`\\bconst ws_matt_${module.name} = \\d+u;`), ''));
   if (taken) fail(`it calls something ${taken[1]}, and names with ws_ belong to the engine`, `call it ${module.name}_${taken[1].slice(3)}`);
   for (const [, fn] of code.matchAll(/\bfn\s+(\w+)/g)) {
-    if (fn !== `surface_${module.name}` && fn !== `move_${module.name}` && fn !== `far_${module.name}` && !fn.startsWith(`${module.name}_`)) fail(`its helper ${fn} could clash with another shader's`, `call it ${module.name}_${fn}`);
+    if (fn !== `surface_${module.name}` && fn !== `move_${module.name}` && fn !== `far_${module.name}` && fn !== `haze_${module.name}` && !fn.startsWith(`${module.name}_`)) fail(`its helper ${fn} could clash with another shader's`, `call it ${module.name}_${fn}`);
   }
 }
 
@@ -97,30 +107,42 @@ function numbers(who: string, name: string, given: ParamValue): { value: number[
   return { value, colour };
 }
 
-/**
- * What a shader's own pipeline runs. `far_<name>` runs in one of its own, so it doesn't count here, nor does a helper
- * that only it calls. Code without it stays as it is.
- */
-function near(name: string, code: string): string {
-  if (!new RegExp(`\\bfn\\s+far_${name}\\s*\\(`).test(code)) return code;
+/** Every function of a text without comments, by its name, and what stands between them. */
+function functions(code: string): { parts: Map<string, string>; rest: string } | undefined {
   const parts = new Map<string, string>();
   let rest = '', at = 0;
   for (const m of code.matchAll(/\bfn\s+(\w+)\s*\(/g)) {
     if (m.index < at) continue;
     let end = code.indexOf('{', m.index), deep = 1;
-    if (end < 0) return code;
+    if (end < 0) return undefined;
     while (deep > 0 && ++end < code.length) deep += code[end] === '{' ? 1 : code[end] === '}' ? -1 : 0;
     rest += code.slice(at, m.index); at = end + 1; parts.set(m[1], code.slice(m.index, at));
   }
-  const used = new Set<string>(), left = [`surface_${name}`, `move_${name}`];
+  return { parts, rest: rest + code.slice(at) };
+}
+/** Those of them that these call, and they themselves. */
+function reached(parts: ReadonlyMap<string, string>, left: string[]): string[] {
+  const used = new Set<string>();
   for (let fn = left.pop(); fn !== undefined; fn = left.pop()) {
     const text = parts.get(fn);
     if (text === undefined || used.has(fn)) continue;
     used.add(fn); left.push(...(text.match(/\w+(?=\s*\()/g) ?? []));
   }
-  return rest + code.slice(at) + [...parts].filter(([fn]) => used.has(fn)).map(([, text]) => text).join('\n');
+  return [...parts].filter(([fn]) => used.has(fn)).map(([, text]) => text);
 }
 
+/**
+ * What a shader's own pipeline runs close by. `far_<name>` runs in one of its own, and in this one only over the last
+ * third of the own shader's reach, so it doesn't count here, nor does a helper that only it calls. Code without it
+ * stays as it is.
+ */
+function near(name: string, code: string, roots = [`surface_${name}`, `move_${name}`]): string {
+  if (!new RegExp(`\\bfn\\s+(far|haze)_${name}\\s*\\(`).test(code)) return code;
+  const f = functions(code);
+  return f ? f.rest + reached(f.parts, roots).join('\n') : code;
+}
+
+const steps = (code: string): number => (code.match(/[-+*/%](?![=>])|\b[a-z]\w*\s*\(|[<>]=?|&&|\|\|/g) ?? []).length;
 /** 31 for no highlight, or how rough in 16ths. */
 function finishOf(who: string, matt: true | { far: number }): number {
   if (matt === true) return 31;
@@ -141,10 +163,13 @@ export function wgsl(options: WgslOptions): Shader {
   const plain = strip(code);
   const module: ShaderModule = {
     name: options.name, wgsl: code, hash: createHash('sha256').update(code).digest('hex'),
-    nodes: options.nodes ?? (near(options.name, plain).match(/[-+*/%](?![=>])|\b[a-z]\w*\s*\(|[<>]=?|&&|\|\|/g) ?? []).length,
+    nodes: options.nodes ?? steps(near(options.name, plain)),
     textures: textures.length, maxOffset: options.maxOffset ?? 0, usesExtra: [...(options.extra ?? [])], animated: /\.time\b|\bws_live\b/.test(plain),
   };
   checkModule(module);
+  // (as in crates/cook/src/shader.rs)
+  const haze = new RegExp(`\\bfn\\s+haze_${options.name}\\s*\\(`).test(plain) ? steps(near(options.name, plain, [`haze_${options.name}`])) : 0;
+  if (haze > 150) throw new ZoneError(who, `its haze takes ${haze} steps, and the most is 150`, 'every shader of the zone carries it: paint what never changes into a texture');
   return { module, params, textures };
 }
 
@@ -165,12 +190,21 @@ export interface SurfaceOptions {
    */
   painted?: false;
   /**
+   * The shader works out its own light, sun and sky and lamps, from pictures of its own, and returns it finished. The cook then
+   * stores none for it: `p.sun` and `p.sky` are 1, but where the page's own picture of the sun is nearer. Large faces are
+   * then no longer cut where a shadow falls on them, which can be most of a city's triangles.
+   * The painted look has the zone's shade all the same: for it the cook tells the shader in `p.sun` how much sun gets to each corner.
+   */
+  ownLight?: true;
+  /**
    * Keeps its picture far away, where all else wears the painted look: cracks and beds of a mesa, say. The shader then
    * also has `far_<name>(p, m, z) -> Far`. A zone may have two such looks: materials with the same `look` share the first
    * one's numbers. `turns`: for each texture that `far_` reads, one of the shader's first six, the fewest times it lays
-   * it on a metre.
+   * it on a metre. The far picture has no holes. A material with `alpha: 'mask'` may keep one only with `whole`: its author
+   * says that nothing is cut out of it any more where that picture begins, 160 m from the eye. Only the zone's own test can
+   * check that: a stand-in that dissolves near by, say, must have done so before.
    */
-  far?: { look: string; turns: Record<string, number> };
+  far?: { look: string; turns: Record<string, number>; whole?: true };
 }
 
 /** A three.js material that carries one of the zone's own shaders. */
@@ -189,7 +223,8 @@ export class SurfaceMaterial extends Material {
       const who = `shader '${shader.module.name}'`, bad = Object.entries(look.far.turns).find(([name, t]) => !(t > 0 && t <= 1000) || !shader.textures.slice(0, 6).includes(name));
       if (!new RegExp(`\\bfn\\s+far_${shader.module.name}\\s*\\(`).test(strip(shader.module.wgsl))) throw new ZoneError(who, `its material keeps its picture far away, and it has no fn far_${shader.module.name}`, `write fn far_${shader.module.name}(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Far`);
       if (bad) throw new ZoneError(who, `far.turns says ${bad[1]} for '${bad[0]}'`, 'give each of its first six textures that far_ reads a number above 0 and up to 1000');
-      if ((look.alpha ?? 'opaque') !== 'opaque') throw new ZoneError(who, 'its material keeps its picture far away and is not opaque', 'leave far out');
+      if (look.alpha === 'mask' && !look.far.whole) throw new ZoneError(who, 'its material keeps its picture far away and is not opaque', 'leave far out, or say whole: true in it if nothing is cut out of it from 160 m on');
+      if ((look.alpha ?? 'opaque') !== 'opaque' && look.alpha !== 'mask') throw new ZoneError(who, 'its material keeps its picture far away and is not opaque', 'leave far out');
     }
     this.type = 'SurfaceMaterial';
     this.shader = shader; this.values = values; this.pictures = pictures; this.look = look;

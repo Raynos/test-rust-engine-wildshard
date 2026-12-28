@@ -1,5 +1,8 @@
-Brasscap's land, buildings and things were made for this game, in code. Its
-music too: the game's own code plays every note, and no recorded sound is used.
+Brasscap's land, buildings and things were made for this game, nearly all of it
+in code. The woodcuts on its bills and labels and the faces on its wanted
+posters are pictures that an image generator made for this game, from
+descriptions in words and from the game's own drawings. The music was made in
+code: the game plays every note itself, and no recorded sound is used.
 
 The drifter and the people of Brasscap contain shapes from MHR (Momentum Human
 Rig) v1.2.2, https://github.com/facebookresearch/MHR

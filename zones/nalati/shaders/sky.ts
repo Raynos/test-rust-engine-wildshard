@@ -2,15 +2,15 @@
 import { CLOUDS, DAY, shader, v3 } from './common.ts';
 
 /** A picture of far land: all the way round, from this far below the horizon to this far above (as sines), painted from the zone's middle at `eye` metres. It stands
- *  `wall` metres away, so the land shifts as one walks. */
-export interface Wall { low: number; high: number; eye: number; wall: number }
+ *  `wall` metres away, so the land shifts as one walks. Above `top` of its height the picture holds nothing (src/maps.ts checks it), so nobody looks there. */
+export interface Wall { low: number; high: number; eye: number; wall: number; top: number }
 /** An eye further out than `out`, or higher than `up`, counts as if it were there: then the look never runs off the picture, and from high up it doesn't sink under
  *  the horizon. */
 const EYE = { out: 360, up: 120 } as const;
 /** The snow ranges. Of 1.3 to 3.2 km, 2 km keeps the skyline nearest to the room's. */
-export const RANGE: Wall & typeof EYE = { low: -.06, high: .42, eye: 20, wall: 2000, ...EYE };
+export const RANGE: Wall & typeof EYE = { low: -.06, high: .42, eye: 20, wall: 2000, top: 1, ...EYE };
 /** The green hills before them, where our neighbours stand and the room has land of its own. One wall for all of them was much further off than two. */
-export const HILLS: Wall = { low: -.1, high: .4, eye: 20, wall: 850 }, KNOLLS: Wall = { low: -.1, high: .4, eye: 20, wall: 520 };
+export const HILLS: Wall = { low: -.1, high: .4, eye: 20, wall: 850, top: .73 }, KNOLLS: Wall = { low: -.1, high: .4, eye: 20, wall: 520, top: .84 };
 /** Which land goes to which wall. Nearer than `own` metres it stands there as real land. The other two cuts run round the zone behind the ridges, between these two
  *  distances: a hill cut through its face shows as two, for its halves part as one walks. */
 export const CUTS = { own: 420, hills: [440, 860], ranges: [880, 1300] } as const;
@@ -18,17 +18,19 @@ const lit = v3(DAY.cloudLit.map((v) => v * 1.55)), shade = v3(DAY.cloudShade), f
 
 /** One wall of far land. Its picture holds the air between the land and the middle. From an eye nearer to it there is less air, from one further off more: what
  *  isn't air is worth e^(-thickness x metres) as much, wherever on the way the land stands. */
-const layer = (w: Wall, picture: string, air: string): string => `  {
+const layer = (w: Wall, picture: string, air: string): string => `  if (left > 0.0) {
     let far = (sqrt(along * along + a2 * (${(w.wall ** 2).toFixed(1)} - dot(off, off))) - along) / a2;
     let at = vec3f(off.x + d.x * far, lift + d.y * far, off.y + d.z * far);
     let from_middle = length(at);
     let v = (at.y / from_middle - (${w.low})) / ${(w.high - w.low).toFixed(3)};
-    if (v > 0.0 && v < 1.0) {
+    if (v > 0.0 && v < ${w.top.toFixed(2)}) {
       let r = ws_tex(m, $${picture}, vec2f(atan2(at.z, at.x) / 6.2831853, v), vec2f(tx, p.ddx_pos.y / ${(w.high - w.low).toFixed(3)}), vec2f(ty, p.ddy_pos.y / ${(w.high - w.low).toFixed(3)}));
       let thick = .0013 * mix(.3, 1.0, exp(-max(at.y * .5 + ${(w.eye + 10).toFixed(1)}, 0.0) * .012));
       let air = ${air};
       // (the picture repeats, so its foot would show as a thin line along its top; its foot itself runs out into the haze under the horizon)
-      c = mix(c, max(air + (r.rgb - air) * exp(thick * (from_middle - far)), vec3f(0.0)), r.a * smoothstep(0.0, .03, v) * (1.0 - smoothstep(.97, .985, v)));
+      let a = r.a * smoothstep(0.0, .03, v)${w.top < .97 ? '' : ' * (1.0 - smoothstep(.97, .985, v))'};
+      land += max(air + (r.rgb - air) * exp(thick * (from_middle - far)), vec3f(0.0)) * (a * left);
+      left = select(left * (1.0 - a), 0.0, left * (1.0 - a) < .0005);
     }
   }
 `;
@@ -63,6 +65,19 @@ fn surface_sky(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let s = max(dot(d, z.sun_dir.xyz), 0.0);
   let s5 = s * s * s * s * s;
   let haze = mix(${fog}, ${fogSun}, s5 * .75);
+  // The far land first, the nearest wall before the others: what one of them covers wholly isn't worked out, neither walls nor clouds.
+  // They are painted once with their own snow, forest, light and haze. The clouds, the sun and the blue go by d and stand still; these go by
+  // the way from where they were painted to where this look meets their wall.
+  let off = p.pos.xz * min(1.0, ${RANGE.out.toFixed(1)} / max(length(p.pos.xz), 1.0));
+  let lift = min(p.pos.y, ${RANGE.up.toFixed(1)}) - ${RANGE.eye.toFixed(1)};
+  let a2 = max(dot(d.xz, d.xz), .0001);
+  let along = dot(off, d.xz);
+  let flat = max(d.x * d.x + d.z * d.z, .01) * 6.2831853;
+  let tx = (d.x * p.ddx_pos.z - d.z * p.ddx_pos.x) / flat;
+  let ty = (d.x * p.ddy_pos.z - d.z * p.ddy_pos.x) / flat;
+  var land = vec3f(0.0);
+  var left = 1.0;
+${layer(KNOLLS, 'knolls', 'haze * vec3f(.85, .92, 1.01)')}${layer(HILLS, 'hills', 'haze * vec3f(.85, .92, 1.01)')}${layer(RANGE, 'ranges', 'haze')}  if (left <= 0.0) { return Surface(land, 1.0, -d, 1.0, vec3f(0.0), 0.0, 1.0); }
   let tz = sqrt(h);
   let zenith = ${v3(DAY.zenith)};
   var c = mix(mix(${v3(DAY.horizon)}, mix(zenith, ${fog}, .55), clamp(tz * 2.2, 0.0, 1.0)), zenith, clamp(tz * 1.6 - .6, 0.0, 1.0));
@@ -106,15 +121,6 @@ fn surface_sky(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   }
   c = mix(c, haze, exp(-h * 9.0) * .92);
   c = select(c, haze, d.y < 0.0);
-  // The ranges, painted once with their own snow, forest, light and haze. The clouds, the sun and the blue go by d and stand still; these go by e,
-  // the way from where they were painted to where this look meets their wall.
-  let off = p.pos.xz * min(1.0, ${RANGE.out.toFixed(1)} / max(length(p.pos.xz), 1.0));
-  let lift = min(p.pos.y, ${RANGE.up.toFixed(1)}) - ${RANGE.eye.toFixed(1)};
-  let a2 = max(dot(d.xz, d.xz), .0001);
-  let along = dot(off, d.xz);
-  let flat = max(d.x * d.x + d.z * d.z, .01) * 6.2831853;
-  let tx = (d.x * p.ddx_pos.z - d.z * p.ddx_pos.x) / flat;
-  let ty = (d.x * p.ddy_pos.z - d.z * p.ddy_pos.x) / flat;
-${layer(RANGE, 'ranges', 'haze')}${layer(HILLS, 'hills', 'haze * vec3f(.85, .92, 1.01)')}${layer(KNOLLS, 'knolls', 'haze * vec3f(.85, .92, 1.01)')}  return Surface(c, 1.0, -d, 1.0, vec3f(0.0), 0.0, 1.0);
+  return Surface(land + c * left, 1.0, -d, 1.0, vec3f(0.0), 0.0, 1.0);
 }`,
 });

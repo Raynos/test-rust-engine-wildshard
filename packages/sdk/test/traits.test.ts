@@ -10,9 +10,17 @@ test('a zone that says nothing of itself says that', () => {
 
 test('a look becomes lines of text, and what is only a trial says so', () => {
   const z = zone();
-  z.look({ shade: 'sky', sunShadows: true, crowns: .8, evenGlow: true, wideGlow: 1.4 });
+  z.look({ shade: 'sky', sunShadows: true, crowns: .8, evenGlow: true, wideGlow: 1.4, outside: .45 });
   z.tryLook({ frame: { dark: .118, from: .3 } });
-  assert.deepEqual(z.traits.text().trimEnd().split('\n'), ['traits 1', 'shade 2', 'shadows 1', 'crowns 0.8', 'even 1', 'wide 1.4', 'trial frame 0.118 0.3']);
+  assert.deepEqual(z.traits.text().trimEnd().split('\n'), ['traits 1', 'shade 2', 'shadows 1', 'crowns 0.8', 'even 1', 'wide 1.4', 'outside 0.45', 'trial frame 0.118 0.3']);
+});
+
+test('a look may have a lens, a glow and shadows of its own', () => {
+  const z = zone(), lens = { exposure: 1, key: .057, share: .516, most: 1.5 };
+  z.look({ sunShadows: true, tall: true, glowFrom: 3.432, lens });
+  assert.deepEqual(z.traits.text().trimEnd().split('\n'), ['traits 1', 'shadows 1', 'tall 1', 'glow_from 3.432', 'lens 1 0.057 0.516 1.5']);
+  assert.throws(() => zone().look({ tall: true }), /without sunShadows/);
+  assert.throws(() => zone().look({ lens: { ...lens, share: 0 } }), /lens.share is 0/);
 });
 
 test('a zone says what it is called and who lives there', () => {
@@ -28,6 +36,9 @@ test('what a field needs is said at the field, and goes by its seed', () => {
   const { traits } = zone(), field = (name: string, more: object) => ({ name, options: { density: () => 1, perM2: 1, size: [1, 1] as const, reach: 160, ...more } });
   const grass = field('grass', { whole: 45, inShade: { sunny: [.89, .831, .604], turned: .929 } }), plain = field('moss', {}), bells = field('blue bells', { shapes: 1 });
   assert.equal(traits.text(2026, [grass, plain, bells]), 'traits 1\nfield 2026 grass whole 45 dark ed9ad4e3\nfield 2028 blue-bells shapes 1\n');
+  const phones = [{ whole: 48, shapes: 1, onPhones: { reach: 16, whole: 7.5 } }, { onPhones: { reach: 0 } }, { onPhones: { whole: 30 } }, { onPhones: {} }].map((o) => field('x', o));
+  assert.equal(traits.text(7, phones), 'traits 1\nfield 7 x whole 48 shapes 1 phone_reach 16 phone_whole 7.5\nfield 8 x phone_reach 0\nfield 9 x phone_whole 30\n');
+  for (const onPhones of [{ reach: -1 }, { reach: 161 }, { reach: NaN }, { reach: 0, whole: 5 }, { reach: 16, whole: 17 }, { whole: 0 }, { whole: 161 }]) assert.throws(() => traits.text(1, [field('x', { onPhones })]), /on phones/);
   for (const odd of [{ whole: 0 }, { whole: 161 }, { shapes: 0 }, { shapes: 1.5 }, { inShade: { sunny: [2, 0, 0], turned: 0 } }]) assert.throws(() => traits.text(1, [field('x', odd)]));
 });
 
@@ -44,6 +55,15 @@ test('a zone says what its ground wears, where it looks good and how long its mu
   assert.equal(z.traits.text(), 'traits 1\nview 1 2.5 -3 0.5 -0.1\nmusic 112.5\ninside on the meadow\nunderfoot bog meadow_ground\n');
   assert.throws(() => z.underfoot('Meadow Ground'), /names of shaders/);
   assert.throws(() => z.music(0)); assert.throws(() => zone().inside(' '));
+});
+
+test('a zone says how the menu shows it, and most say nothing', () => {
+  const said = (o: Parameters<ReturnType<typeof zone>['menu']>[0]) => { const z = zone(); z.menu(o); return z.traits.text(); };
+  assert.equal(said({ early: true }), 'traits 1\nmenu early\n'); assert.equal(said({ card: false }), 'traits 1\nmenu none\n');
+  assert.equal(said({}), 'traits 1\n'); assert.throws(() => said({ early: true, card: false }), /only a card/);
+  assert.equal(said({ early: true, phones: false }), 'traits 1\nmenu early\nphones none\n'); assert.equal(said({ phones: ['iphone', 'phone'] }), 'traits 1\nphones iphone phone\n');
+  assert.throws(() => said({ card: false, phones: false }), /has no card/); assert.throws(() => said({ phones: [] }), /empty list/);
+  const z = zone(); z.menu({ early: true }); assert.throws(() => z.menu({ card: false }), /said twice/);
 });
 
 test('numbers that mean nothing stop the build', () => {

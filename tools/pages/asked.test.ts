@@ -67,6 +67,16 @@ test('each file that is taken away is missed, and nothing else', () => {
   }
 });
 
+test('only a zone that calls itself early may lack its pictures', () => {
+  const r = release(), said = readFileSync(join(r.data, 'world.traits'), 'utf8');
+  for (const name of ['dunes.webp', 'dunes-wide.webp']) rmSync(join(r.page, 'menu', name));
+  assert.equal(r.wrong().length, 2);
+  put(join(r.data, 'world.traits'), `${said}menu early\n`);
+  assert.deepEqual(r.wrong(), []);
+  put(join(r.data, 'world.traits'), `${said}zone hills\ntraits 1\nmenu early\n`);
+  assert.equal(r.wrong().length, 2, 'that is another zone');
+});
+
 test('a name that only the built engine has is missed', () => {
   const r = release();
   put(join(r.page, 'engine_bg.wasm'), Buffer.from('./data/horse.wshero./data/elk.wshero./data/moves.wshero'));

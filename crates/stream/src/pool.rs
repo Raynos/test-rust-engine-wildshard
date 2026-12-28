@@ -245,6 +245,8 @@ pub struct Asset {
     pub sharp_from: f64,
     /// A mip of a ground picture: how far it had come at `turned_at`, and which way it has gone since.
     pub picture: bool,
+    /// See [`crate::meta::WHOLE`].
+    pub whole: bool,
     pub shown: f32,
     pub turned_at: f64,
     pub coming: bool,
@@ -288,6 +290,7 @@ impl Asset {
         late: false,
         sharp_from: 0.0,
         picture: false,
+        whole: false,
         shown: 0.0,
         turned_at: 0.0,
         coming: false,
@@ -297,6 +300,15 @@ impl Asset {
 }
 
 impl Asset {
+    /// How many slots of the pool it takes with all its parts there. A picture that is always whole lies on the card by
+    /// itself, so its tiles take none.
+    pub fn places(&self) -> u32 {
+        if self.whole { 0 } else { u32::from(self.n) }
+    }
+    /// How many it has now.
+    pub fn placed(&self) -> u32 {
+        if self.whole { 0 } else { u32::from(self.copied) }
+    }
     /// How much of a ground picture shows, 0 to 1.
     pub fn shows(&self, now: f64, ease_s: f32) -> f32 {
         let step = (now - self.turned_at) as f32 / ease_s;

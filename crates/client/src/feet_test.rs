@@ -261,6 +261,37 @@ fn nobody_walks_until_all_ground_round_the_feet_is_here() {
     assert!((g.at.pos.y - 1.7).abs() < 0.02, "{:?}", g.at);
 }
 
+/// After a jump into a building one may steer before its solid shapes are here. Its floor comes last, long after the land
+/// far below it: whoever walks on, jumps or flies among solids at once stays on or over that floor all the same.
+#[test]
+fn nobody_falls_through_the_floor_of_a_building_that_they_jump_into() {
+    const HIGH: f32 = 20.0;
+    fn floor_last(a: Ask, _: usize) -> (f32, bool) {
+        (if matches!(a, Ask::Page { page: 1, .. }) { 3.0 } else { 0.02 }, true)
+    }
+    let mut floor = ground(-9.0, 9.0);
+    floor.iter_mut().flatten().for_each(|p| p.y = HIGH);
+    let shapes = [ground(-90.0, 90.0), floor];
+    let there = Vec3::Y * (HIGH + 1.7);
+    // The way of walking or flying, and how low the eyes may come.
+    for (way, least) in [(Way::Walking, HIGH + 1.65), (Way::Solid, HIGH + 0.4)] {
+        let mut g = Game::new(&shapes, Vec3::new(-60.0, 1.7, 0.0), floor_last);
+        g.press(way);
+        g.go(Vec3::ZERO, 1.0);
+        g.at = WorldPos::new([0, 0], there);
+        assert_eq!(g.feet.put_at(g.at), way == Way::Walking);
+        let (began, mut low) = (g.now, f32::INFINITY);
+        let wants = if way == Way::Walking { Vec3::X } else { Vec3::new(0.3, -5.0, 0.0) };
+        for i in 0..(5.0 / g.dt) as u32 {
+            g.frame(wants, way == Way::Walking && i % 60 == 0);
+            low = low.min(g.at.pos.y);
+        }
+        assert!(low > least, "{way:?}: down to {low}, {:?}", g.at);
+        let came = g.asked.contains(&Ask::Page { zone: ZONE, page: 1 }) && g.now - began > 3.5;
+        assert!(came && !g.feet.waits(), "{way:?}: the floor must have come in the meantime");
+    }
+}
+
 #[test]
 fn noclip_goes_off_only_once_the_shapes_are_here() {
     let mut g = Game::new(&zone(), Vec3::Y * 0.9, after_three_seconds);

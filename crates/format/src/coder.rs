@@ -15,6 +15,7 @@ pub mod floor;
 pub mod grain;
 pub mod linked;
 pub mod model;
+pub mod panels;
 pub mod picture;
 pub mod solid;
 pub mod write;
@@ -26,13 +27,16 @@ use std::sync::OnceLock;
 /// How many contexts the numbers of one kind have. A pack picks a set of tables for each kind.
 /// Groups: triangles, places, normals, baked colours, light, uv, aims, author's values, heads, finished
 /// light. Then solid pages: triangles, places. Then tiles: heads, numbers. Then those of groups once more, by [`linked`].
-pub const FAMILIES: [usize; 24] = [
-    24, 18, 9, 22, 14, 22, 18, 38, 34, 22, 16, 10, 64, 102, 24, 54, 9, 22, 14, 37, 27, 38, 37, 22,
+/// Then those of [`panels`]: heads, walls, ways, sides against the last ones, places and lengths, free corners, paints,
+/// tones, extra values, baked colours.
+pub const FAMILIES: [usize; 34] = [
+    24, 18, 9, 22, 14, 22, 18, 38, 34, 22, 16, 10, 64, 102, 24, 54, 9, 22, 14, 37, 27, 38, 37, 22, 6, 6, 25, 18, 9, 12, 9, 6, 36, 8,
 ];
 pub const OF_GROUPS: std::ops::Range<usize> = 0..10;
 pub const OF_SOLIDS: std::ops::Range<usize> = 10..12;
 pub const OF_PICTURES: std::ops::Range<usize> = 12..14;
 pub const OF_LINKED: std::ops::Range<usize> = 14..24;
+pub const OF_PANELS: std::ops::Range<usize> = 24..34;
 /// The first context of a kind.
 pub const fn first(family: usize) -> usize {
     let (mut i, mut sum) = (0, 0);
@@ -150,6 +154,10 @@ pub const TABLES_FILE: &[u8] = include_bytes!("coder/tables.bin");
 pub const LINKED_VERSION: u8 = crate::zone::packing::LEARNT;
 pub const LINKED_HASH: &str = "516a4f58deb5c720e0069fe8a6abac6e";
 pub const LINKED_FILE: &[u8] = include_bytes!("coder/linked.bin");
+/// The same for `packing::PANELS`.
+pub const PANELS_VERSION: u8 = crate::zone::packing::PANELS;
+pub const PANELS_HASH: &str = "80c41026fc5188b1c2c61a5ffafac735";
+pub const PANELS_FILE: &[u8] = include_bytes!("coder/panels.bin");
 
 /// How many of `SCALE` each token of a context has.
 pub type Shares = [u16; TOKENS];
@@ -180,12 +188,23 @@ impl Tables {
         LINKED.get_or_init(|| Self::parse_linked(LINKED_FILE).expect("tested"))
     }
     pub fn parse_linked(file: &[u8]) -> Result<Self> {
+        Self::parse_own(file, LINKED_VERSION, OF_LINKED)
+    }
+    /// Those for [`panels`].
+    pub fn panels() -> &'static Self {
+        static PANELS: OnceLock<Tables> = OnceLock::new();
+        PANELS.get_or_init(|| Self::parse_panels(PANELS_FILE).expect("tested"))
+    }
+    pub fn parse_panels(file: &[u8]) -> Result<Self> {
+        Self::parse_own(file, PANELS_VERSION, OF_PANELS)
+    }
+    fn parse_own(file: &[u8], number: u8, families: std::ops::Range<usize>) -> Result<Self> {
         let (version, packed) = file.split_at_checked(4).ok_or(BAD)?;
-        if version != [LINKED_VERSION, 0, 0, 0] {
+        if version != [number, 0, 0, 0] {
             return Err(BAD);
         }
-        let contexts = first(OF_LINKED.start)..first(OF_LINKED.end);
-        Self::from_shares(&unpack_shares(packed, SETS * contexts.len())?, OF_LINKED)
+        let contexts = first(families.start)..first(families.end);
+        Self::from_shares(&unpack_shares(packed, SETS * contexts.len())?, families)
     }
 
     /// The version of the coder, then zstd of the shares of all tokens but those of pictures, as u16s by set
@@ -266,6 +285,16 @@ impl Tables {
         d.end()?;
         to.check()?;
         Ok(Ways { of: Ways::sign(to), list: WayList::Linked(ways.into()) })
+    }
+    /// Reads a group of `packing::PANELS`. These are the tables of [`Tables::panels`].
+    pub fn read_panels(&self, pack: &[u8], to: &mut Group) -> Result<()> {
+        self.panels_of(pack)?.unfold(to)
+    }
+    pub fn panels_of(&self, pack: &[u8]) -> Result<panels::Panels> {
+        let mut d = Decoder::new(self, pack, OF_PANELS)?;
+        let p = panels::panels(&mut d, None)?;
+        d.end()?;
+        Ok(p)
     }
     /// Reads a near part of `packing::LEARNT`.
     pub fn read_near_linked(&self, pack: &[u8], base: &Group, ways: &Ways, to: &mut Group) -> Result<()> {

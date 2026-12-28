@@ -301,6 +301,12 @@ impl<M: Memory> Board<M> {
         })
     }
 
+    /// Whether what this loader wrote into the slot last isn't finished yet, or came back and waits for it.
+    pub fn is_out(&self, slot: u32) -> bool {
+        let state = self.load(slot, STATE);
+        state != EMPTY && owner(state) as u32 == self.share
+    }
+
     /// To be called now and then, as long as the page runs. Gives a job back to its owner that has been in the
     /// same hands `times` times in a row, and frees a slot that has been filled for twice as many. A `CAREFUL`
     /// job that nobody takes goes back too: there may be nobody left. Counting calls and no time means that a
@@ -489,6 +495,29 @@ mod tests {
         assert_eq!(again.slot, slot);
         let large = vec![0; SLOT as usize];
         assert!(!b.give(again, (0, false), 0, [&large, &[1], &[]]));
+    }
+
+    /// Nobody makes an answer any more once its job is finished, so a question without one is lost then.
+    #[test]
+    fn a_job_is_out_until_it_is_finished() {
+        let all = memory();
+        let [a, b] = [0, 1].map(|share| Board::new(all.clone(), share));
+        let give = |board: &Board<Arc<Real>>| {
+            let claim = board.claim(0).unwrap();
+            assert!(board.give(claim, (0, false), 9, [&[], &[], &[]]));
+            claim.slot
+        };
+        let slot = give(&a);
+        assert!(a.is_out(slot) && !b.is_out(slot));
+        let taken = b.take(slot).unwrap();
+        assert!(a.is_out(slot) && !b.is_out(slot));
+        assert!(b.finish(&taken, &[3]) && a.is_out(slot));
+        assert!(a.back().is_some() && !a.is_out(slot));
+        // The same slot, once somebody else has it.
+        let taken = b.take(give(&a)).unwrap();
+        assert!(b.finish(&taken, &[]) && !a.is_out(slot));
+        assert_eq!(give(&b), slot);
+        assert!(!a.is_out(slot) && b.is_out(slot));
     }
 
     /// What `look_after` says each time: nothing, a job or a slot.

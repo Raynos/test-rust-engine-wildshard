@@ -70,9 +70,10 @@ export class MaterialTable {
   #texture(texture: Texture, owner: string): number {
     let at = this.#textures.get(texture);
     if (at === undefined) {
-      const { rgba, ...rest } = readTexture(texture, owner, (text) => this.#lose('', text));
-      const row = { name: texture.name || `texture-${this.textures.length}`, ...rest, rgba: this.#data.add(rgba, 4) };
-      at = this.textures.findIndex((t) => t.rgba.at === row.rgba.at && t.w === row.w && t.h === row.h && t.layers === row.layers && t.srgb === row.srgb && t.wrap === row.wrap && t.exact === row.exact);
+      const { rgba, placed, ...rest } = readTexture(texture, owner, (text) => this.#lose('', text));
+      const by = placed && { reach: placed.reach, squares: this.#data.add(placed.squares, 10), ...(placed.missing ? { missing: [...placed.missing] as [number, number, number, number] } : {}) };
+      const row = { name: texture.name || `texture-${this.textures.length}`, ...rest, rgba: this.#data.add(rgba, 4), ...(by ? { placed: by } : {}) };
+      at = this.textures.findIndex((t) => t.rgba.at === row.rgba.at && t.w === row.w && t.h === row.h && t.layers === row.layers && t.srgb === row.srgb && t.wrap === row.wrap && t.exact === row.exact && t.whole === row.whole && JSON.stringify(t.placed) === JSON.stringify(row.placed));
       if (at < 0) at = this.textures.push(row) - 1;
       this.#textures.set(texture, at);
     }
@@ -128,7 +129,7 @@ export class MaterialTable {
     const { module } = m.shader, look = m.look, alpha = look.alpha ?? 'opaque';
     const index = this.#push({
       name: m.name, side: look.side === 'double' ? 'double' : 'front', alpha, ...(alpha === 'mask' ? { cutoff: look.cutoff ?? 0.5 } : {}),
-      ...(look.screen ? { screen: look.screen } : {}), ...(look.fog === false ? { fog: false as const } : {}), ...(look.painted === false ? { painted: false as const } : {}), ...(takes ? {} : { takesShade: false as const }),
+      ...(look.screen ? { screen: look.screen } : {}), ...(look.fog === false ? { fog: false as const } : {}), ...(look.painted === false ? { painted: false as const } : {}), ...(takes ? {} : { takesShade: false as const }), ...(look.ownLight ? { ownLight: true as const } : {}),
       surface: { shader: this.shader(module), params: m.values, textures: m.pictures.map((t) => this.#texture(t, label)) },
       ...(look.far ? { far: { look: look.far.look, turns: m.shader.textures.map((name) => look.far!.turns[name] ?? 0) } } : {}),
     }, m);

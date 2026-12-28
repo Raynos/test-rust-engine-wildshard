@@ -1,6 +1,6 @@
 //! A look that keeps its picture far away: the mark goes from the author's material to every far point.
 
-use ::cook::wspack::{IDENTITY, Keeps, Kind, Material, Pack, PackBuilder, ShaderModule, SurfaceUse};
+use ::cook::wspack::{Alpha, IDENTITY, Keeps, Kind, Material, Pack, PackBuilder, ShaderModule, SurfaceUse};
 use ::cook::{Options, cook as cook_pack};
 use format::far::{WHOLE, split};
 use format::types::material_flags::{KEEPS, NEVER_PAINTED};
@@ -160,6 +160,46 @@ fn a_mark_that_cannot_hold_is_refused() {
     refused(&|b| b.json.shaders[0].wgsl = b.json.shaders[0].wgsl.replace("fn far_cliff", "fn cliff_far"), "no function far_cliff");
     refused(&|b| b.json.materials[3].far = Some(Keeps { look: "grey".into(), turns: vec![] }), "two such looks already");
     refused(&|b| b.json.materials[1].far = Some(Keeps { look: "red".into(), turns: vec![1.0] }), "isn't one number");
+    for alpha in [Alpha::Blend, Alpha::Add] {
+        refused(&|b| b.json.materials[1].alpha = alpha, "one can see through it");
+    }
+}
+
+/// What has holes near by and none from afar, as its author says: its far clusters have the mark of the look and none of holes.
+#[test]
+fn a_mask_that_is_whole_from_afar_keeps_its_picture() {
+    let options = Options { rounded: true, ..Default::default() };
+    let mut b = builder(true);
+    for m in &mut b.json.materials[1..3] {
+        (m.alpha, m.cutoff) = (Alpha::Mask, Some(0.5));
+    }
+    let file = cook_pack(&b.finish(), &options).expect("cook").file;
+    let (whole, _) = count(&file, true);
+    assert!(whole.iter().all(|n| *n > 50), "{whole:?}");
+    let clusters = |file: &[u8]| {
+        let s = Shard::parse(file).expect("shard");
+        let bytes = s.decode_all_pages().expect("pages");
+        let (mut far, mut near) = (0, 0);
+        for (page, _) in bytes.as_chunks::<PAGE_SIZE>().0.iter().zip(s.tables.pages.iter()).filter(|(_, e)| e.kind == format::page_kind::GEOMETRY) {
+            for c in Page::parse(page).expect("page").clusters.iter() {
+                let holes = c.flags & cluster_flags::MASK != 0;
+                if c.material == BAKED {
+                    assert!(!holes, "a far cluster has holes");
+                    far += (c.flags & cluster_flags::FAR_LOOK != 0) as u32;
+                } else if matches!(c.material, 1 | 2) {
+                    assert!(holes, "a near cluster has lost its holes");
+                    near += 1;
+                }
+            }
+        }
+        assert!(far > 0 && near > 0, "{far} far, {near} near");
+        (far, near)
+    };
+    let was = clusters(&file);
+    let (new, _) = ::cook::renew::renew(&file).expect("new form");
+    ::cook::renew::same(&file, &new).expect("the same shares");
+    let made = ::cook::back::back(&new).expect("pages");
+    println!("{was:?} clusters, far and near; {:?} in the pages of the form that goes over the line", clusters(&made));
 }
 
 /// The cook asks for this first (cook.rs): once it was said after sixteen minutes.

@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { zstdCompressSync } from 'node:zlib';
-import { inCode, misfits, strangeKinds, sums, withoutTables } from './fits.ts';
+import { inCode, leanOf, misfits, strangeKinds, sums, withoutTables } from './fits.ts';
 
 const work = mkdtempSync(join(tmpdir(), 'fits-')), page = join(import.meta.dirname, '../../web');
 after(() => rmSync(work, { recursive: true, force: true }));
@@ -67,4 +67,26 @@ test('zones without their tables are named, and a page looks for them under its 
   const both = { 'world-45.wsworld': NEW, 'world-48.wsworld': NEW, ...zones, 'glowfen-45.tables': none, 'glowfen-48.tables': none, 'village-48.tables': none };
   assert.deepEqual(names(both), ['village']);
   assert.deepEqual(names({ ...both, 'village-45.tables': none }), []);
+});
+
+test('plainer files for phones go out with a world of their own, and only whole', () => {
+  const none = Buffer.alloc(0), zones = { 'village.wshard': zone(2), 'glowfen.wshard': zone(7) }, LEAN = world({ village: 5, glowfen: 7 });
+  const laid = (files: Record<string, Buffer>) => { const at = folder(zones), lean = join(at, 'lean'); mkdirSync(lean); for (const [name, b] of Object.entries(files)) writeFileSync(join(lean, name), b); return at; };
+  const all = { 'world.wsworld': LEAN, 'world.kinds': none, 'village.wshard': zone(5), 'village.tables': none };
+  assert.deepEqual(leanOf(folder(zones)), []);
+  assert.deepEqual(leanOf(laid(all)), Object.keys(all));
+  assert.deepEqual(leanOf(laid({ ...all, 'village.floor': none })), [...Object.keys(all), 'village.floor']);
+  assert.throws(() => leanOf(laid({ ...all, 'village.wshard': zone(6) })), /village.wshard is 06060606/);
+  assert.throws(() => leanOf(laid({ ...all, 'world.wsworld': world({ village: 5, glowfen: 8 }) })), /glowfen.wshard is 07070707/);
+  const { 'village.tables': _, ...cut } = all;
+  assert.throws(() => leanOf(laid(cut)), /lacks village.tables/);
+  // Online they lie beside the others.
+  // Where somebody lives, phones need ways of their own: those of the whole zone aren't taken for the plainer one.
+  const lived = laid(all); writeFileSync(join(lived, 'world.ways'), none);
+  assert.throws(() => leanOf(lived), /lacks world.ways/);
+  writeFileSync(join(lived, 'lean/world.ways'), none);
+  assert.deepEqual(leanOf(lived), [...Object.keys(all), 'world.ways']);
+  const online = { 'world-45.wsworld': NEW, 'lean_world-45.wsworld': LEAN, ...zones };
+  assert.deepEqual(misfits(folder({ ...online, 'lean_village.wshard': zone(5) }), 'world-45.wsworld lean_world-45.wsworld'), []);
+  assert.deepEqual(misfits(folder({ ...online, 'lean_village.wshard': zone(6) }), 'world-45.wsworld lean_world-45.wsworld'), ['lean_village.wshard is 06060606, and lean_world-45.wsworld was made with 05050505']);
 });

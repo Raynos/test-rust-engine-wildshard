@@ -256,9 +256,13 @@ impl Jobs {
     /// All its pieces are here, and the answer isn't made yet.
     pub fn has(&self, key: Key) -> bool {
         let is_in = |all: &[Ready]| all.iter().any(|r| question(&r.ask) == key);
+        // A slot's list stays until the slot is written again, long after somebody has answered all of it.
+        let is_out = |slot| self.board.as_ref().is_some_and(|b| b.is_out(slot));
         is_in(&self.ready.borrow())
             || is_in(&self.left.borrow())
-            || self.out.borrow().iter().any(|all| is_in(all))
+            || (0..)
+                .zip(self.out.borrow().iter())
+                .any(|(slot, all)| is_in(all) && is_out(slot))
     }
 
     /// Whether this question has cost two loaders already.

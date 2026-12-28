@@ -31,6 +31,32 @@ function own(path: string): Buffer | null {
   try { return readSync(file, head, 0, head.length, 0) === head.length && head.toString('latin1', 0, 6) === 'WSHARD' ? head.subarray(ROOT) : null; } finally { closeSync(file); }
 }
 
+/** What lies in the folder `lean` of a folder that is to go online: plainer files of some zones for low graphics, and a world file and
+ *  kinds that know them. All have the names of what they stand in for. Nothing, if there is no such folder. */
+export function leanOf(data: string, world = 'world'): string[] {
+  const at = join(data, 'lean');
+  if (!existsSync(at)) return [];
+  const all = readdirSync(at), zones = all.filter((n) => n.endsWith('.wshard')), files = [`${world}.wsworld`, `${world}.kinds`, ...zones.flatMap((n) => [n, n.replace('.wshard', '.tables')])];
+  // Ways know a zone's file by its sum, so with those of the whole zone nobody would live in the plainer one, and nothing would say so.
+  if (existsSync(join(data, `${world}.ways`))) files.push(`${world}.ways`);
+  const missing = files.filter((n) => !all.includes(n));
+  if (!zones.length || missing.length) throw new Error(`${at} lacks ${missing.join(' ') || 'a zone'}: low graphics would get files that don't fit together`);
+  // All other zones have to be the ones that everybody gets.
+  const said = sums(readFileSync(join(at, `${world}.wsworld`)));
+  for (const [zone, sum] of said) {
+    const file = zones.includes(`${zone}.wshard`) ? join(at, `${zone}.wshard`) : join(data, `${zone}.wshard`), is = existsSync(file) ? own(file) : null;
+    if (is && !is.equals(sum)) throw new Error(`${file} is ${is.toString('hex', 0, 4)}, and lean/${world}.wsworld was made with ${sum.toString('hex', 0, 4)}`);
+  }
+  const strange = zones.filter((n) => !said.has(n.replace('.wshard', '')));
+  if (strange.length) throw new Error(`lean/${world}.wsworld doesn't name ${strange.join(' ')}`);
+  return [...files, ...zones.map((n) => n.replace('.wshard', '.floor')).filter((n) => all.includes(n))];
+}
+/** A zone's file as a world names it: that of low graphics names the plainer ones where there are any. */
+const fileOf = (data: string, world: string, zone: string): string => {
+  const lean = join(data, `lean_${zone}.wshard`);
+  return world.startsWith('lean_') && existsSync(lean) ? lean : join(data, `${zone}.wshard`);
+};
+
 /** What a page would refuse. `made` is what it says of its names, `madeOf`. A zone that isn't there is another matter. */
 export function misfits(data: string, made = ''): string[] {
   const all = readdirSync(data).filter((n) => n.endsWith('.wsworld')), says = made || list(data), today = all.filter((n) => n !== plain(n) && n === asked(says, plain(n)));
@@ -38,8 +64,8 @@ export function misfits(data: string, made = ''): string[] {
   const worlds = today.length ? today : all.filter((n) => n === plain(n)), wrong: string[] = [];
   if (all.length && !worlds.length) return [`${data} has only ${all.join(', ')}, and this page asks for ${asked(says, 'world.wsworld')}`];
   for (const world of worlds) for (const [zone, sum] of sums(readFileSync(join(data, world)))) {
-    const path = join(data, `${zone}.wshard`), is = existsSync(path) ? own(path) : null;
-    if (is && !is.equals(sum)) wrong.push(`${zone}.wshard is ${is.toString('hex', 0, 4)}, and ${world} was made with ${sum.toString('hex', 0, 4)}`);
+    const path = fileOf(data, world, zone), is = existsSync(path) ? own(path) : null;
+    if (is && !is.equals(sum)) wrong.push(`${path.split('/').at(-1)} is ${is.toString('hex', 0, 4)}, and ${world} was made with ${sum.toString('hex', 0, 4)}`);
   }
   return wrong;
 }

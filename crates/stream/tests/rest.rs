@@ -154,7 +154,7 @@ fn too_few_tiles_keep_nobody_busy() {
 fn an_arrival_ends_though_textures_find_no_room() {
     let world = world();
     let (mut all, mut many, mut faults) = (0, 0, Vec::new());
-    for (k, slots) in [40u32, 80, 120, 160, 240, 320].into_iter().enumerate() {
+    for (k, slots) in [4u32, 6, 8, 10, 40, 120].into_iter().enumerate() {
         for yaw in [0.0f32, 1.0, 2.1, 4.0] {
             let cfg = Config { page_slots: 9000, page_limit: 8000 - 700 * k as u32, tile_slots: slots, tile_limit: slots * 19 / 20, back_px_per_s: 0.8, view_first: true, ..Config::laptop() };
             let net = Net { bytes_per_s: 60.0e6, latency_s: 0.03, jitter_s: 0.01, segment: 1, ..Net::local() };

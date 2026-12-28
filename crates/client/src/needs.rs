@@ -37,17 +37,28 @@ pub const PART_SHAPES: usize = 1;
 pub const ENGINE_TEXT: u32 = 64 << 10;
 const JOBS: u32 = 80 + 24 + 24;
 
+/// Facts and shader text of all kinds with a seat, together with the engine's own text. The city alone has 15.2 MB, and one of each
+/// of the ten other kinds up to 12.5, and a twelfth of the budget is kept free (`fits`). Main memory, taken only as far as it is needed.
+const FACTS: u32 = 40 << 20;
+/// What low graphics and phones allow: they take the plainer city (`params::files_for`).
+const FACTS_SMALL: u32 = 36 << 20;
+
+/// On a computer. What fits in other pools: `budgets`.
 pub const BUDGETS: Needs = [
     [4_096, 0, 0, 0, 0, 0, 0, 0],
-    [8_192, 8_192, 680, 131_072, (32 << 20) - JOBS * ENGINE_TEXT, 24, 24, 0],
+    [8_192, 8_192, 680, 131_072, FACTS - JOBS * ENGINE_TEXT, 24, 24, 0],
     [128, 2_048, 128, 832, 0, 0, 0, 0],
-    [65_536, 98_304, 0, 0, 0, 0, 0, 0],
+    [65_536, gpu::rows::PARTS_SEATED[0], 0, 0, 0, 0, 0, 0],
     [80, 0, 0, 0, 0, 0, 0, 0],
 ];
 
-/// `own`: `Params::own`, so many shaders of zones instead.
-pub fn budgets(own: Option<u32>) -> Needs {
+/// What fits in these pools. `own`: `Params::own`, so many shaders of zones instead.
+pub fn budgets(own: Option<u32>, sizes: &gpu::rows::PoolSizes) -> Needs {
     let mut all = BUDGETS;
+    all[MODELS][PART_SHAPES] = sizes.parts_seated();
+    if sizes.parts_seated() < gpu::rows::PARTS_SEATED[0] {
+        all[TABLES][KEPT] -= FACTS - FACTS_SMALL;
+    }
     all[SHADERS][0] = own.map_or(all[SHADERS][0], |n| n.min(all[SHADERS][0]));
     all
 }
@@ -64,7 +75,7 @@ pub fn of(f: &Facts) -> Needs {
     t[TEX_WORDS] = n((f.textures.len() + f.mips.len()) * 4) + f.head.tiles.next_multiple_of(4);
     t[KEPT] = n(kept(f) + f.head.text as usize);
     t[SKIES] = n(f.jobs.iter().filter(|j| j.kind == SKY).count());
-    t[FAR_LOOKS] = n(f.jobs.iter().filter(|j| j.kind == FAR).count());
+    t[FAR_LOOKS] = n(f.jobs.iter().filter(|j| j.kind & FAR != 0).count());
     let p = &mut needs[PLANTS];
     p[FIELDS] = n(f.fields.len());
     p[PLANT_SHAPES] = n(f.plant_shapes.len());
@@ -153,7 +164,7 @@ fn wears(f: &Facts, these: &[u32], job: u32) -> bool {
 /// So does the look of a zone from afar, its houses' windows or the beds of its rock. It is one shader of a zone and all
 /// that anybody sees of its own ones past 240 m. In one line with the near ones, a zone far down in that line had none.
 pub fn rung_of(job: &Job) -> usize {
-    if job.kind == SKY || job.kind == FAR { TABLES } else { SHADERS }
+    if job.kind == SKY || job.kind & FAR != 0 { TABLES } else { SHADERS }
 }
 
 /// A phone makes a zone's look from afar together with its near shaders, as it always has, and it counts as one of them:
@@ -220,6 +231,24 @@ pub const NAMES: [[&str; 8]; RUNGS] = [
 mod tests {
     use super::*;
     use crate::zone::Look;
+
+    #[test]
+    fn every_size_of_pools_has_the_rows_that_its_budget_allows() {
+        use crate::held::ROWS_FOR_TWO;
+        use gpu::rows::PoolSizes;
+        let own = |s: &PoolSizes| budgets(None, s)[MODELS][PART_SHAPES];
+        for s in [PoolSizes::LAPTOP, PoolSizes::MIDDLE, PoolSizes::SMALL, PoolSizes::PHONE, PoolSizes::IPHONE, PoolSizes::TINY] {
+            assert_eq!(own(&s) / 2 * ROWS_FOR_TWO, s.part_shapes);
+            assert_eq!(crate::steering::config(&s, 0, 1.0, (0.8, true)).budgets, budgets(None, &s), "the streamer is told so");
+        }
+        assert_eq!(budgets(None, &PoolSizes::LAPTOP), BUDGETS);
+        // The whole city beside the fullest of its neighbours, as `tables` weighed them on 28 December, a twelfth kept free, and a tenth more.
+        assert!(BUDGETS[TABLES][KEPT] / 12 * 11 > 27_621_413 / 10 * 11);
+        assert_eq!([own(&PoolSizes::LAPTOP), own(&PoolSizes::IPHONE)], gpu::rows::PARTS_SEATED);
+        // Only computers with high graphics open the whole city.
+        let facts = |s: &PoolSizes| budgets(None, s)[TABLES][KEPT] + JOBS * ENGINE_TEXT;
+        assert_eq!([PoolSizes::LAPTOP, PoolSizes::MIDDLE, PoolSizes::SMALL, PoolSizes::IPHONE].map(|s| facts(&s) >> 20), [40, 40, 36, 36]);
+    }
 
     #[test]
     fn a_sky_is_asked_for_long_before_its_zone_is_near() {

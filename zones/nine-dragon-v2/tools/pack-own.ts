@@ -1,0 +1,74 @@
+// What the room's districts make by hand (a train at the platform, wheels, a ladle, bells) and what moves there, as tools/import-things.ts found it, as the zone's own file: assets/own.br, which src/own.ts reads.
+//   node tools/pack-own.ts <import-things' file>
+// It takes what is paint, metal or light of one colour, or of a colour in each corner. The rest waits, each with its reason, in assets/own.count.json, so that nothing stays out unsaid.
+import { copyFileSync, readFileSync, writeFileSync } from 'node:fs';
+import { brotliCompressSync, constants } from 'node:zlib';
+import { newest, noted } from '../src/lists.ts';
+
+const file = process.argv[2]!, lists = newest('pack-own', file), all = JSON.parse(readFileSync(`${file}.own.json`, 'utf8')) as any[], raw = readFileSync(`${file}.own.bin`), said = JSON.parse(readFileSync(file, 'utf8')) as Record<string, { at: number[] }>, assets = new URL('../assets/', import.meta.url);
+const KINDS = { Float32Array, Uint32Array, Uint16Array, Int16Array, Uint8Array, Int8Array, Uint8ClampedArray } as Record<string, any>, read = ([kind, at, n]: [string, number, number]) => { const K = KINDS[kind]; if (!K) throw new Error(`numbers of kind ${kind}`); return new K(new Uint8Array(raw.subarray(at, at + n * K.BYTES_PER_ELEMENT)).buffer) as Float32Array; };
+/** what the room's own shader makes of a glow of 1 (src/look/scans/material.ts), so light of its own that is brighter ends there */ const BRIGHTEST = 22;
+/** How a piece looks whose colour the room reckons in its shader, taken over from there as it is when somebody comes: for one corner its colour, its light, and how much metal it is. `kept` are the numbers its corners have, `where` is its place in the piece's own axes */
+type Seen = { base: V3; light?: V3; metal?: number; /** it is light, however weak: milk glass with a lamp behind it */ shines?: true }; type V3 = [number, number, number];
+const clamp = (v: number): number => Math.min(1, Math.max(0, v)), smooth = (a: number, b: number, v: number): number => { const t = clamp((v - a) / (b - a)); return t * t * (3 - 2 * t); }, mix = (a: V3, b: V3, k: number): V3 => [0, 1, 2].map((e) => a[e]! + (b[e]! - a[e]!) * k) as V3, times = (a: V3, k: number): V3 => a.map((v) => v * k) as V3, hex = (h: number): V3 => [h >> 16, h >> 8, h].map((v) => { const c = (v & 255) / 255; return c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4; }) as V3;
+const LOOKS: readonly (readonly [RegExp, (kept: Record<string, number[]>, where: V3, copy: number, base: V3) => Seen])[] = [
+  // (districts/black-streets/lamps.ts: warm ones, and cold ones of dark iron)
+  [/^black-streets: .*Lantern glass$/, ({ cold }) => ({ base: [0, 0, 0], light: times(mix([1, .56, .2], [.2, .78, 1], cold![0]!), cold![0]! > .5 ? 5.5 : 8) })],
+  [/^black-streets: .*Lantern tin$/, ({ cold }) => { const c = cold![0]!, a = mix([.2, .15, .09], [.02, .035, .042], c), b = mix([.02, .01, .004], [.003, .02, .026], c); return { base: a.map((v, e) => v + b[e]!) as V3, metal: .4 }; }],
+  // (casting-floor/flow.ts, foundry/melt.ts, foundry-rolls/mill.ts, slag-heap/pour.ts: hot iron, as bright as it is in the middle of its run)
+  [/^casting-floor: The running iron\/ $/, ({ side, far }) => { const h = Math.max(.07, Math.exp(-far![0]! / 40)), k = h * (1 - .42 * Math.abs(side![0]!)) * .92; return { base: [0, 0, 0], light: [2.6 * (k * k * .9 + k * .12) + 3 * k ** 5 + .014, .5 * (k * k * .9 + k * .12) + 1.9 * k ** 5 + .008, .045 * (k * k * .9 + k * .12) + .62 * k ** 5 + .006] }; }],
+  [/^foundry: \/melt /, ({ edge }) => ({ base: [.035, .03, .03], light: times(mix([1, .17, .012], [1, .66, .24], smooth(.75, .1, Math.abs(edge![0]!))), 4.2 + 5 * smooth(.75, .1, Math.abs(edge![0]!))) })],
+  [/^foundry-rolls: the rolls\/bar in the rolls/, (_k, [, , z]) => { const first = smooth(-.6, 1.6, z); return { base: [.05, .03, .025], light: times(mix([.9, .03, .004], [1, .66, .26], first), first * 5.5 + 1.5) }; }],
+  [/^slag-heap: The ladle\/\/\/ /, () => ({ base: [0, 0, 0], light: [5, 1.7, .4] })],
+  [/^slag-heap: The ladle\/ .*252$/, () => ({ base: [0, 0, 0], light: [5.1, 1.8, .4] })], [/^slag-heap: The ladle\/ .*270$/, () => ({ base: [0, 0, 0], light: [2.1, .6, .12] })],
+  // (first-station-wheels/nave.ts: iron that rusts in patches)
+  [/^first-station-wheels: \/the arms of a wheel/, (_k, [x, y, z]) => ({ base: mix(hex(0x2b2826), hex(0x6a3a1e), smooth(-.15, .35, Math.sin(x * 5 + y * 3.1) * Math.sin(z * 4.7 + y * 2.3) * .5 + Math.sin(x * 17 + z * 13) * .2)), metal: .35 })],
+  // (kite-roofs/blown.ts and great.ts, kite-fall/sky.ts: cloth and paper, through which the evening shines)
+  [/^kite-roofs: the wind over the roofs/, (_k, _w, _c, base) => ({ base })], [/^kite-roofs: the great kites\/the great (carp|swallow)\//, (_k, _w, _c, base) => ({ base: times(base, 1.12) })],
+  [/^kite-fall: the kites over the yard/, (_k, _w, _c, [r, g, b]) => ({ base: [r * 1.2, g * 1.11, b * 1.07] })],
+  // (stair-below-red-door/bells.ts: a paper lantern, gilded at both ends)
+  [/^stair-below-red-door: the seven bells/, ({ uv }) => { const mid = Math.abs(uv![1]! - .5), body = smooth(.33, .3, mid), rings = Math.sin(uv![1]! * 110) * .16 + .84; return { base: mix(hex(0x8a6420), times(hex(0xb3231a), rings), body), light: times(mix(hex(0xff3a14), hex(0xffa24a), clamp(1 - mid * 2.6)), rings * body * 1.5) }; }],
+  // (sky-cable/rope.ts) and the grass of the hanging gardens (cloud-gardens/turf.ts)
+  [/^sky-cable: the lantern car's ropes/, (_k, _w, _c, base) => ({ base, metal: .7 })], [/: lawn /, () => ({ base: [.035, .062, .02] })],
+  // (zone/city/painters/lift-cars.ts: iron, and milk glass as bright as a lit window, brighter towards its top. Who stands behind it is a shade there that goes with the eye, and is not here)
+  [/^the-city: the (car of a lift|lift that runs) /, ({ paint, pane }) => (pane![3]! > .5 ? { base: [.2, .18, .15], light: times([.86, .42, .135], (.22 + .4 * smooth(-1.2, 1.3, pane![1]!)) * .87), shines: true } : { base: times(paint as unknown as V3, .95).slice(0, 3) as V3, ...(paint![3]! > 0 ? { light: times(paint!.slice(0, 3) as V3, paint![3]!) } : {}) })],
+  // (rides/cable-look.ts: old glass, warm from the lamps in the cabin, more of it above)
+  [/^the-city: cable car, .*cable car glass$/, (_k, [, y]) => ({ base: [.02, .02, .02], light: times(mix([1, .5, .2], [1, .68, .38], smooth(1, 2.2, y)), (smooth(.7, 2.3, y) * .75 + .3) * .95 * .62), shines: true })],
+  // (things/cloth.ts: a hue is kept as the root of its half; a lamp's own light, what glows in its own colour, and the rest is paint)
+  [/^the-city: dressed walls goods on the walls/, ({ aCloth, aLit, aHue }) => { const c = [0, 1, 2].map((e) => aHue![e]! ** 2 * 2 * aCloth![0]! * .9) as V3, solid = aLit![1]! > .5; return solid && aHue![3]! > .5 ? { base: c, light: [1, .62, .3].map((v) => v * 6.7) as V3 } : solid && aLit![2]! > .1 ? { base: c, light: times(c, aLit![2]! * 3.7), shines: true } : { base: c }; }],
+  // (look/things/stop.ts: a dark pole, a lit red disc and a lit lacquered board. What is written on both comes from tools/prints.ts)
+  [/^the-city: posts of the travel stops/, ({ aGlow }) => (aGlow![0]! > .9 ? { base: [0, 0, 0], light: times(hex(0x8c1c12), 1.5), shines: true } : aGlow![0]! > .5 ? { base: times(hex(0x1c100c), .3), light: times(hex(0x1c100c), 1.2), shines: true } : { base: hex(0x17171a) })],
+  // (look/things/candles.ts: they burn only when the power fails)
+  [/: candles candles/, ({ aWax }) => ({ base: aWax as unknown as V3 })],
+];
+const STAND_ELSEWHERE: readonly (readonly [RegExp, string])[] = [[/^prints$/, 'a cable car\'s numbers and name: tools/prints.ts, src/flat.ts. The bills in its closed cabin are seen from inside only, and nobody rides'], [/^(Prints|Hum Street signs|the theatre's name|sign .*|Night Market Terminus|plate .*)$/, 'painted signs from a sheet of their own: tools/prints.ts, src/flat.ts'], [/StreetPrints/, 'the painted street signs: src/flat.ts hangs them'], [/^homes over /, 'houses: assets/towers.br has them (tools/pack-towers.ts)']];
+const parts: Buffer[] = []; let long = 0; const keep = (a: ArrayBufferView): [number, number] => { const b = Buffer.from(a.buffer, a.byteOffset, a.byteLength), at = long; parts.push(b, Buffer.alloc(-b.length & 7)); long += b.length + (-b.length & 7); return [at, b.length]; };
+const byte = (v: number): number => Math.max(0, Math.min(255, Math.round(v * 255))), items: object[] = [], waits: Record<string, string[]> = {}, wait = (why: string, o: any): void => { (waits[why] ??= []).push(`${o.district}: ${o.path}${o.name || 'unnamed'}, ${o.triangles} x ${o.at.length}`); };
+for (const o of all) {
+  const s = o.skin, n = o.shape.numbers, scan = s.type === 'scan', basic = /Basic/.test(s.type ?? '');
+  if (o.hidden) { wait('hidden at first', o); continue; } if (o.at.every((m: number[]) => m[13]! < -500)) { wait('put away under the world until its turn comes', o); continue; } if (!o.at.some((m: number[]) => Math.abs(m[0]!) + Math.abs(m[1]!) + Math.abs(m[2]!) > 1e-6)) { wait('no copy of it stands', o); continue; }
+  if (o.district === 'skyline' && o.name === 'mover 2') { wait('the theatre\'s two walls, drawn flat: the room shows them only while the terrace itself is away', o); continue; } const there = STAND_ELSEWHERE.find(([r]) => r.test(o.name)); if (there || o.district === 'red-door' && !o.name && o.triangles === 2) { wait(there?.[1] ?? 'the theatre\'s name, the same', o); continue; } if (o.points) { wait('points', o); continue; } if (s.picture) { wait('it wears a painted sheet', o); continue; } if (s.adds || s.clear !== undefined) { wait('air: light or smoke that one looks through', o); continue; }
+  const call = `${o.district}: ${o.path}${o.name} ${s.name ?? ''}${s.name ? '' : o.triangles}`, look = LOOKS.find(([r]) => r.test(call) || r.test(call.replace(/\d+$/, '')))?.[1], /* (a train, made like the districts' own shapes and drawn many times) */ asScan = !scan && !look && !basic && n.aTint && (n.aSurf || o.name === 'washing on the roofs'), canvas = s.name === 'canvas of the city';
+  if (!scan && !look && !asScan && s.nodes.length && !(basic && n.color)) { wait(`works its look out itself: ${s.nodes.join(', ')}`, o); continue; }
+  const p = read(n.position.slice(2)), count = p.length / 3, index = o.shape.index ? Uint32Array.from(read(o.shape.index)) : Uint32Array.from({ length: count }, (_, i) => i), draws = o.shape.draws ? index.slice(o.shape.draws[0], o.shape.draws[0] + o.shape.draws[1]) : index; let normal: Float32Array;
+  if (n.normal) { const w = n.normal[0], q = read(n.normal.slice(2)), k = q instanceof Float32Array ? 1 : 1 / 127; normal = Float32Array.from({ length: count * 3 }, (_, i) => q[Math.floor(i / 3) * w + i % 3]! * k); } else normal = new Float32Array(count * 3).fill(0).map((_, i) => (i % 3 === 1 ? 1 : 0));
+  const tint = new Uint8Array(count * 4), surf = new Uint8Array(count * 4);
+  if (scan || asScan) { tint.set(read(n.aTint.slice(2))); if (n.aSurf) surf.set(read(n.aSurf.slice(2))); }
+  else {
+    const c = s.colour ?? [1, 1, 1], light = (s.glow ?? [0, 0, 0]).map((v: number) => v * (s.power ?? 1)) as number[], own = s.corners && n.color ? read(n.color.slice(2)) : null, w = own ? n.color[0] : 3, k = own instanceof Uint8Array ? 1 / 255 : own instanceof Uint16Array ? 1 / 65535 : 1;
+    // (a number that a copy has, and no corner: `cold`)
+    const kept = look ? Object.fromEntries(Object.entries(n as Record<string, any[]>).filter(([k]) => k !== 'position' && k !== 'normal').map(([k, q]) => [k, { w: q[0], all: read(q.slice(2) as [string, number, number]), of: q[1] ? 1 / 255 : 1 }])) : {};
+    for (let i = 0; i < count; i++) {
+      const base = [0, 1, 2].map((e) => c[e]! * (own ? own[i * w + e]! * k : 1)), told = look?.(Object.fromEntries(Object.entries(kept).map(([k, q]) => [k, Array.from({ length: q.w }, (_, e) => q.all[(q.all.length === count * q.w ? i : 0) * q.w + e]!)])), [p[i * 3]!, p[i * 3 + 1]!, p[i * 3 + 2]!], 0, base as V3), shines = told ? told.light ?? [0, 0, 0] : basic ? base : light, most = Math.max(...shines);
+      // (what shines more than it could ever be lit is light: its colour, and how bright)
+      // (5 is the least light that is still light: what is weaker has a darker colour instead)
+      if (basic && !told || told?.shines || most > .5) { const step = Math.max(5, byte(most / BRIGHTEST)), k = told?.shines ? Math.min(1, most * 255 / BRIGHTEST / step) : 1; for (let e = 0; e < 3; e++) tint[i * 4 + e] = byte(shines[e]! / (most || 1) / 2 * k); surf.set([255, 0, step, 0], i * 4); }
+      else { for (let e = 0; e < 3; e++) tint[i * 4 + e] = byte((told ? told.base[e]! + shines[e]! : base[e]! + light[e]!) / 2); surf.set([255, /* (dirt, for how rough it is has no number here) */ byte(.3), 0, byte((told?.metal ?? s.metal ?? 0) > .5 ? 1 : 0)], i * 4); }
+    }
+  }
+  const zero = said[o.district]?.at ?? [0, 0, 0], places = new Float32Array(o.at.flatMap((m: number[]) => m.map((v, i) => v + (i > 11 && i < 15 ? zero[i - 12]! : 0)))), dyes = o.dyes ? read(o.dyes) : undefined;
+  items.push({ district: o.district, name: `${o.path}${o.name}`, moves: /^movers\//.test(o.path) || undefined, shade: o.shade, leaves: o.leaves, city: o.city, /* (washing, drawn as the districts' is) */ skin: o.name === 'washing on the roofs' ? 'cloth' : canvas ? 'awning' : undefined, corners: count, triangles: draws.length / 3, copies: places.length / 16, pos: keep(p), nrm: keep(normal), index: keep(draws), tint: keep(tint), surf: keep(surf), ...((scan || asScan) && n.uv ? { uv: keep(read(n.uv.slice(2))), uvs: n.uv[2] } : {}), ...((scan || asScan) && n.aRun ? { run: keep(read(n.aRun.slice(2))), runs: n.aRun[2] } : {}), at: keep(places), ...(dyes ? { dyes: keep(dyes) } : {}) });
+}
+const head = Buffer.from(JSON.stringify(items)), size = Buffer.alloc(8); size.writeUInt32LE(head.length); const packed = brotliCompressSync(Buffer.concat([size, head, Buffer.alloc(-head.length & 7), ...parts]), { params: { [constants.BROTLI_PARAM_QUALITY]: 11, [constants.BROTLI_PARAM_LGWIN]: 24 } });
+writeFileSync(new URL('own.br', assets), packed); copyFileSync(`${file}.skyline.json`, new URL('skyline.json', assets)); copyFileSync(`${file}.doors.json`, new URL('doors.json', assets)); writeFileSync(new URL('own.count.json', assets), `${JSON.stringify({ stand: items.length, /* (pieces and triangles that stand, by district) */ by: Object.fromEntries([...new Set(items.map((i: any) => i.district as string))].sort().map((d) => { const l = items.filter((i: any) => i.district === d) as any[]; return [d, [l.length, l.reduce((s, i) => s + i.triangles * i.copies, 0)]]; })), waits }, null, 1)}\n`); noted('pack-own', lists);
+console.log(items.length, 'stand,', items.reduce((s: number, i: any) => s + i.triangles * i.copies, 0), 'triangles,', packed.length, 'bytes;', Object.values(waits).flat().length, 'wait'); for (const [w, l] of Object.entries(waits)) console.log(`  ${l.length} ${w}`);

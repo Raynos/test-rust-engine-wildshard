@@ -27,7 +27,7 @@ const COARSEST: i32 = 0;
 /// Log2 of a cluster's unit in metres of the model.
 pub fn unit(c: &Cluster, scale: f32) -> i32 {
     let finest = FINEST - scale.max(1.0).log2().ceil() as i32;
-    if c.source == NONE || c.source_error <= 0.0 {
+    if c.fine || c.source == NONE || c.source_error <= 0.0 {
         return finest;
     }
     // Errors double with a hair on top, so a hair under the next power counts as that one.

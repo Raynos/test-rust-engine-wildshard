@@ -79,6 +79,8 @@ const KNOWN: &Known = &[
     (tag::COLI, 4),
     (tag::FELD, 1),
     (tag::GRND, size_of::<Ground>()),
+    (tag::PLAC, size_of::<Placed>()),
+    (tag::TBOX, size_of::<TileBox>()),
     (tag::SOLI, 1),
     (tag::SOLD, 1),
 ];
@@ -525,6 +527,9 @@ pub struct Things<'a> {
     pub wgsl: &'a str,
     pub textures: &'a [Texture],
     pub texture_mips: &'a [TextureMip],
+    /// Those that are read by place, by texture, and where their tiles are read.
+    pub placed: &'a [Placed],
+    pub tile_boxes: &'a [TileBox],
     /// The picture of its ground from above, if it has one.
     pub ground: Option<&'a Ground>,
     pub movers: &'a [Mover],
@@ -635,6 +640,8 @@ impl<'a> Things<'a> {
             wgsl: text(near.get(tag::WGSL)?)?,
             textures: near.get(tag::TEXT)?,
             texture_mips: near.get(tag::TMIP)?,
+            placed: near.get(tag::PLAC)?,
+            tile_boxes: near.get(tag::TBOX)?,
             ground: near.get(tag::GRND)?.first(),
             movers: near.get(tag::MOVR)?,
             clip_keys: near.get(tag::CLIP)?,
@@ -690,13 +697,19 @@ impl<'a> Things<'a> {
             if n == 0 || !within(t.first_mip, n, self.texture_mips.len()) {
                 return bad("texture mips");
             }
-            let numbers = t.form == crate::zone::texture_form::EXACT8;
+            let numbers = crate::zone::texture_form::is_numbers(t.form);
             if t.form != crate::zone::texture_form::ASTC4 && !numbers {
                 return bad("a texture stored in a way that this reader doesn't know");
             }
             if numbers && (t.flags & 1 != 0 || t.layers != 1) {
                 return bad("a texture of numbers with colours or layers");
             }
+            if t.form == crate::zone::texture_form::WHOLE8 && (t.mips != 1 || t.width == 0 || !t.width.is_multiple_of(120)) {
+                return bad("a whole texture with mips, or that isn't as wide as its tiles");
+            }
+        }
+        if self.textures.iter().filter(|t| t.form == crate::zone::texture_form::WHOLE8).count() > 1 {
+            return bad("more than one whole texture, and the card has room for one");
         }
         if let Some(g) = self.ground {
             let t = self.textures.get(g.texture as usize).ok_or(Error::Bad("ground texture"))?;
@@ -717,6 +730,21 @@ impl<'a> Things<'a> {
             if !within(m.first_tile, n, tiles as usize) {
                 return bad("texture tiles");
             }
+        }
+        let mut boxes = 0;
+        for (i, p) in self.placed.iter().enumerate() {
+            let t = self.textures.get(p.texture as usize).ok_or(Error::Bad("a picture by place without its texture"))?;
+            let m = &self.texture_mips[t.first_mip as usize];
+            if (t.layers, t.mips) != (1, 1) || t.flags & 3 != 0 || i > 0 && self.placed[i - 1].texture >= p.texture {
+                return bad("a picture by place that has sizes, layers or colours, repeats, or stands twice");
+            }
+            if !p.reach.is_finite() || p.reach < 0.0 || p.missing >> 28 != 0 || p.first_box != boxes {
+                return bad("a picture by place");
+            }
+            boxes += m.tiles_x as u32 * m.tiles_y as u32;
+        }
+        if boxes as usize != self.tile_boxes.len() {
+            return bad("places of a picture's tiles");
         }
         for (i, m) in self.movers.iter().enumerate() {
             if m.parent >= i as i32 || m.parent < -1 {
@@ -793,6 +821,8 @@ impl<'a> Shard<'a> {
                 wgsl: text(get(&root, tag::WGSL, file)?)?,
                 textures: get(&root, tag::TEXT, file)?,
                 texture_mips: get(&root, tag::TMIP, file)?,
+                placed: get(&root, tag::PLAC, file)?,
+                tile_boxes: get(&root, tag::TBOX, file)?,
                 ground: get(&root, tag::GRND, file)?.first(),
                 movers: get(&root, tag::MOVR, file)?,
                 clip_keys: get(&root, tag::CLIP, file)?,

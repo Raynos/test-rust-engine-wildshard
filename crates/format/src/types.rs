@@ -450,6 +450,7 @@ records! {
         nodes: u32,
         textures: u16,
         /// Bit 0: has `move_NAME`. Bit 1: animated. Bit 2: reads the extra value. Bit 3: has `far_NAME`.
+        /// Bit 4: has `haze_NAME`, which only counts for the shader of the first space's sky.
         flags: u16,
         /// Metres `move_NAME` may shift a point.
         max_offset: f32,
@@ -502,6 +503,24 @@ records! {
         y: u16,
         width: u16,
         height: u16,
+    }
+
+    /// A picture that is read by place, say the light in a room: see docs/format.md section 5. It has its full
+    /// size alone. `first_box` is the [`TileBox`] of its first tile, and the others follow in their order.
+    Placed = 16 {
+        texture: u32,
+        /// Metres from a surface's point to the farthest place that its shader asks for.
+        reach: f32,
+        first_box: u32,
+        /// What it gives until its tile is there: four numbers of 7 bits, red lowest.
+        missing: u32,
+    }
+
+    /// The part of the zone whose surfaces read a tile, in whole metres, rounded outwards. Nothing reads a tile
+    /// whose `low` is above its `high`.
+    TileBox = 12 {
+        low: [i16; 3],
+        high: [i16; 3],
     }
 
     Mover = 128 {
@@ -652,9 +671,21 @@ pub mod tag {
     pub const COLI: [u8; 4] = *b"COLI";
     /// The picture of the ground.
     pub const GRND: [u8; 4] = *b"GRND";
+    /// Pictures that are read by place, and the places of their tiles.
+    pub const PLAC: [u8; 4] = *b"PLAC";
+    pub const TBOX: [u8; 4] = *b"TBOX";
     /// Fields of plants: see field.rs.
     pub const FELD: [u8; 4] = *b"FELD";
     /// What is solid: see solid.rs. The tables, and the pages.
     pub const SOLI: [u8; 4] = *b"SOLI";
     pub const SOLD: [u8; 4] = *b"SOLD";
+}
+
+impl TileBox {
+    pub const NOWHERE: Self = Self { low: [i16::MAX; 3], high: [i16::MIN; 3] };
+    /// The square of the distance from a place to the box, or None if nothing reads the tile.
+    pub fn away2(&self, at: [f32; 3]) -> Option<f32> {
+        let off = |k: usize| (f32::from(self.low[k]) - at[k]).max(at[k] - f32::from(self.high[k])).max(0.0);
+        (self.low[0] <= self.high[0]).then(|| (0..3).map(|k| off(k) * off(k)).sum())
+    }
 }

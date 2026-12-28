@@ -220,6 +220,7 @@ impl Taken {
             slept: false,
             makers: 0,
             sunless: false,
+            low: false,
         }
     }
 
@@ -278,6 +279,12 @@ impl Share {
         let name = if name == "laptop" { "large" } else { name };
         let size = SIZES.iter().position(|(n, _)| *n == name)?;
         Some(Share { size })
+    }
+
+    /// The same for a program that somebody starts by hand: a name that no page has is an error, with the names there are.
+    pub fn asked(name: &str) -> Result<Share, String> {
+        let names = || SIZES.map(|(n, _)| n).join(", ");
+        Share::named(name).ok_or_else(|| format!("no pools are called {name:?}, only {}", names()))
     }
 
     /// Memory only ever speaks for a smaller size, since browsers stop counting early. The smaller ones have
@@ -681,6 +688,10 @@ mod tests {
     fn each_takes_less_than_the_one_before() {
         let mb = |i: usize| SIZES[i].1.bytes() >> 20;
         assert!((1..SIZES.len()).all(|i| mb(i) < mb(i - 1)));
+        // A program knows them all by the names of the page, and says so when it doesn't know one.
+        assert!(SIZES.iter().all(|(n, sizes)| Share::asked(n).unwrap().sizes() == *sizes));
+        assert_eq!(Share::asked("laptop").unwrap().sizes(), PoolSizes::LAPTOP);
+        assert_eq!(Share::asked("big").err().unwrap(), r#"no pools are called "big", only large, middle, small, phone, iphone, tiny"#);
         println!("{:?}", [0, 1, 2, 3, 4, 5].map(mb));
     }
 

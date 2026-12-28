@@ -2,7 +2,8 @@
 
 use crate::bvh::Bvh;
 use crate::half;
-use crate::renew::{Old, Source, aligned, renew};
+use crate::foliage::Table;
+use crate::renew::{Form, Old, Source, aligned, renew_leaves};
 use crate::scene::{sets, sources};
 use crate::wspack::Pack;
 use format::zone::{NO_NEAR, SOLIDS, TILES, ZoneFile, part};
@@ -24,7 +25,8 @@ type Row = ([f64; COLUMNS.len()], f64, usize);
 /// `file` is a finished shard, `pack` what it was cooked from: only that has names.
 pub fn size(file: &[u8], pack: Option<&Pack>) -> Result<String, String> {
     let text = |e: format::Error| e.to_string();
-    let (new, _) = renew(file)?;
+    let table = pack.map(Table::of).transpose()?;
+    let (new, _) = renew_leaves(file, Form::default(), None, table.as_ref().filter(|t| !t.plants.is_empty()))?;
     let words = aligned(&new);
     let z = ZoneFile::read(&bytemuck::cast_slice::<u128, u8>(&words)[..new.len()]).map_err(text)?;
     let mb = |n: usize| n as f64 / 1e6;

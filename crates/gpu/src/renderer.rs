@@ -19,10 +19,11 @@ use crate::trunks::{ASKED, SLOTS, Trunks};
 use crate::crowd::CrowdPainter;
 use crate::names::NamesPainter;
 use crate::device::{ErrorLog, Gpu};
-use crate::gently::{LOT, Later, Making, Order, SPARE, When};
+use crate::gently::{LOT, Later, Making, Order, PICTURE, SOON, SPARE, When};
 use crate::heaves::Heaves;
 use crate::hero::{HeroPainter, SEATS};
 use crate::js::{FrameQueue, callback, get, list, message, now_ms, obj, set, with_halves};
+use crate::lens::Meter;
 use crate::layouts::{self, Painter};
 use crate::pipelines::{PipelineManager, Work, WorldDescriptor, blend_add};
 use crate::pools::{COPY_DST, Pools, STEP_BYTES, UNIFORM, buffer, layout};
@@ -59,6 +60,8 @@ pub mod part {
     pub const BODIES_FILLED: u32 = 4096;
     /// Their shadows of the sun.
     pub const BODIES_SUN: u32 = 8192;
+    /// The way without a `discard` for whoever is there with every pixel.
+    pub const BODIES_WHOLE: u32 = 1 << 14;
     /// From this bit on, four with how many times more they are worked out and drawn, each further to the side and
     /// narrower by a 24th, so that none hides another: a picture's time wavers by more than what a street of them costs.
     pub const BODIES_MORE: u32 = 16;
@@ -283,6 +286,9 @@ pub struct Renderer {
     jobs: Vec<FieldJob>,
     /// The camera is where bright things have the wide glow.
     wide: Cell<bool>,
+    /// The camera is where zones have a lens. What measures for it isn't made before.
+    lens: Cell<Option<Lens>>,
+    meter: Option<Meter>,
     // Reused every frame.
     cover: Cover,
     /// Not on phones: it takes 10 MB, and nobody knows its price there.
@@ -526,6 +532,8 @@ impl Renderer {
             first_copy: 0,
             jobs: Vec::with_capacity(sizes.jobs as usize),
             wide: Cell::new(false),
+            lens: Cell::new(None),
+            meter: None,
             cover,
             trunks,
             cull_pass,
@@ -592,6 +600,9 @@ impl Renderer {
             height,
         )?;
         self.drop_sky_picture();
+        if let Some(meter) = &mut self.meter {
+            meter.forget();
+        }
         let old = std::mem::replace(&mut self.targets, fresh);
         old.light.destroy();
         if let Some(warp) = old.warp {
@@ -865,6 +876,7 @@ impl Renderer {
     pub fn write_looks(&self, looks: &Looks) {
         self.pools.write(&self.engine.looks, 0, &looks.rows);
         self.wide.set(looks.wide() > 0.0);
+        self.lens.set(looks.lens);
     }
 
     /// Puts a space's table of final colours into a place, counted from 1. [`Looks`] says
@@ -1094,6 +1106,7 @@ impl Renderer {
             if glow {
                 self.draw_glow(&encoder);
             }
+            self.measure(&encoder, view.settle, false);
         }
         self.last = apart.then_some(*view);
         if !apart {
@@ -1101,6 +1114,7 @@ impl Renderer {
         } else if !ahead {
             self.show(&encoder, view, people);
         }
+        self.measure(&encoder, false, true);
         // With the picture on its way already, this is done when the next one is.
         let submit = self.reports.done() + self.reports.in_flight() + 1;
         report.warmed = self.draw_warm(&encoder, frame, submit);
@@ -1181,9 +1195,23 @@ impl Renderer {
         let [w, h] = self.picture().map(|n| n as f32);
         row.screen = [w, h, 1.0 / w, 1.0 / h];
         let is_mist = view.mist.is_some();
-        let there = self.make_sky_picture(is_mist || view.is_beyond() || self.engine.small_sky.is_some());
+        let may_show_sky = if self.gpu.setup.low {
+            row.gives_sky(&view.skies)
+        } else {
+            view.may_show_sky()
+        };
+        let there = self.make_sky_picture(is_mist || may_show_sky || self.engine.small_sky.is_some());
         row.mist_from[2] = (is_mist && there) as i32;
-        row.up[3] *= there as u32 as f32;
+        if may_show_sky && !there {
+            // Low graphics can do without the sky, not without the haze.
+            if self.gpu.setup.low {
+                for at in &mut row.haze_at {
+                    at[3] = 0.0;
+                }
+            } else {
+                row.up[3] = 0.0;
+            }
+        }
         let scaled = [
             w,
             h,
@@ -1672,6 +1700,7 @@ impl Renderer {
     }
     /// Everybody's shadow, and what of them is solid.
     fn draw_people(&self, pass: &web_sys::GpuRenderPassEncoder) {
+        let whole = self.skip & part::BODIES_WHOLE == 0;
         self.near_people().for_each(|n| n.draw(pass, &self.pools));
         self.far_people().for_each(|c| c.draw(pass, &self.pools));
         let without = part::BODIES | part::BODIES_DRAWN;
@@ -1680,11 +1709,11 @@ impl Renderer {
             if self.skip & part::BODIES_FILLED != 0 {
                 pass.set_scissor_rect(0, 0, 1, 1);
             }
-            f.draw(pass, &self.pools, self.bodies_sun());
+            f.draw(pass, &self.pools, self.bodies_sun(), whole);
             for i in 1..self.bodies_times() {
                 let aside = (i * w / 24) as f32;
                 pass.set_viewport(aside, 0.0, w as f32 - aside, h as f32, 0.0, 1.0);
-                f.draw(pass, &self.pools, self.bodies_sun());
+                f.draw(pass, &self.pools, self.bodies_sun(), whole);
                 pass.set_viewport(0.0, 0.0, w as f32, h as f32, 0.0, 1.0);
             }
             if self.skip & part::BODIES_FILLED != 0 {
@@ -1715,6 +1744,34 @@ impl Renderer {
             pass.set_viewport(0.0, 0.0, w, h, 0.0, 1.0);
             pass.draw(3);
             pass.end();
+        }
+    }
+
+    /// How bright the picture is, for zones with a lens, before it is shown or at its end. It has no place of its own in
+    /// the timers.
+    fn measure(&mut self, encoder: &web_sys::GpuCommandEncoder, settle: bool, at_end: bool) {
+        let Some(lens) = self.lens.get() else {
+            // When it comes back it starts anew.
+            if let Some(meter) = &mut self.meter {
+                meter.anew();
+            }
+            return;
+        };
+        if self.meter.is_none() {
+            self.meter = Meter::new(&self.gpu).ok();
+        }
+        let [_, _, x, y] = self.scaled;
+        let Some(meter) = &mut self.meter else { return };
+        if settle {
+            meter.anew();
+        }
+        if !meter.is_due(at_end) {
+            return;
+        }
+        let (light, e) = (&self.targets.light, &self.engine);
+        let done = meter.measure(&self.gpu, &self.pools, encoder, lens, light, [x, y], &e.smooth, &e.looks);
+        if let Err(e) = done {
+            self.gpu.errors.borrow_mut().add(e);
         }
     }
 
@@ -2096,7 +2153,7 @@ impl Engine {
             ])
         };
         let [glow_layout, tone_layout, warp_layout] = [Painter::Glow, Painter::Tone, Painter::Warp].map(|p| layout(gpu, &p.group("", false, 0)));
-        let mut orders = Vec::new();
+        let (mut orders, aside) = (Vec::new(), making.is_aside());
         let step = |at: usize, name: String, code: String, when: When| {
             let (module, device) = (module.clone(), device.clone());
             let layouts = [&pools.cut[at].0, &asked].map(JsValue::from);
@@ -2111,6 +2168,8 @@ impl Engine {
                 ]);
                 if when == When::Better {
                     set(&d, SPARE, &true.into());
+                } else if when == When::Rest && aside {
+                    set(&d, SOON, &PICTURE.into()); // plants
                 }
                 let p = device.create_compute_pipeline_async(d.unchecked_ref());
                 (p.unchecked_into(), m)
@@ -2203,7 +2262,11 @@ impl Engine {
             let (layout, format) = (JsValue::from(layout_of(layout)), format.to_string());
             move || {
                 let m = module(code.into());
-                start(&simple(&m, &layout, &format), m)
+                let d = simple(&m, &layout, &format);
+                if aside {
+                    set(&d, SOON, &PICTURE.into());
+                }
+                start(&d, m)
             }
         };
         let when = if making.is_aside() { When::Rest } else { When::First };

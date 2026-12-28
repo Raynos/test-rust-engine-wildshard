@@ -1825,6 +1825,8 @@ impl Made {
             wgsl: t.wgsl,
             textures: t.textures,
             texture_mips: t.texture_mips,
+            placed: t.placed,
+            tile_boxes: t.tile_boxes,
             ground: t.ground,
             movers: t.movers,
             clip_keys: t.clip_keys,

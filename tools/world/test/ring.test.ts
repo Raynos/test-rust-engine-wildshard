@@ -9,6 +9,7 @@ import { holes, LEEWAY, overlaps, sayFaults } from '../src/faults.ts';
 import { addRing, cliffsOf, DRESS, gatesOf, HALF, landOf, lift, type Colours, type Pieces } from '../src/ring.ts';
 import { GATE_STEP, SIDES, type Side } from '../src/solid.ts';
 import { overRing } from '../src/over.ts';
+import { openBelow } from '../src/below.ts';
 import { Rim } from '../src/rim.ts';
 import { bankFor, crossing } from '../src/bank.ts';
 import { Curtain } from '../src/curtain.ts';
@@ -54,6 +55,15 @@ test('verges and cliffs wear the land\'s own material if it asks for that by its
   const wears = (name: string): string[] => { const l = structuredClone(LANDS.high.pack); l.materials[0]!.name = name; const from = Object.assign(Object.create(Object.getPrototypeOf(LANDS.high)) as OpenPack, LANDS.high, { pack: l }), { pack, first } = addRing(from, pieces(), landOf(from), colours); return pack.instances.slice(first).filter((g) => { const m = pack.materials[g.material]!; assert.ok(g.material > 0 && m.name !== name, 'it keeps its own name'); return JSON.stringify(m.standard) === JSON.stringify(l.materials[0]!.standard); }).map((g) => pack.meshes[g.mesh]!.name.split(/[ ,]/)[0]!); };
   assert.deepEqual(wears('grey'), []);
   const own = new Set(wears(DRESS)); assert.ok(own.has('verge') && own.has('cliff'), [...own].join()); assert.ok(![...own].some((n) => !/^(verge|lip|cliff)/.test(n)), [...own].join());
+});
+test('leaves and rectangles told as numbers come through the ring as they were', { skip }, () => {
+  const l = LANDS.rolling, data = new PackData(), row = (n: number, by: number): Float32Array => Float32Array.from({ length: n }, (_, i) => i * by + 0.5), was = { corners: row(12, 3), rows: row(40, 5), walls: row(10, 7), panels: row(26, 9) };
+  const pack = structuredClone(l.pack), ground = pack.meshes[0]!, corners = data.add(was.corners, 6);
+  ground.pos = data.add(l.f32(ground.pos, 3), 3); ground.idx = data.add(l.u32(ground.idx), 1); pack.instances[0]!.xf = data.add(l.f32(l.pack.instances[0]!.xf, 12), 12);
+  pack.meshes.push({ ...ground, name: 'bush', foliage: { fine: { corners } as never, plain: { corners } as never, rows: data.add(was.rows, 20) }, panels: { walls: data.add(was.walls, 5), rows: data.add(was.panels, 13), laws: [] } });
+  const from = reopen({ pack, data }), made = reopen(addRing(from, pieces(), landOf(from), colours)), bush = made.pack.meshes.find((m) => m.name === 'bush')!;
+  assert.deepEqual([bush.foliage!.fine.corners, bush.foliage!.plain.corners].map((r) => made.f32(r, 6)), [was.corners, was.corners]);
+  assert.deepEqual([made.f32(bush.foliage!.rows, 20), made.f32(bush.panels!.walls, 5), made.f32(bush.panels!.rows, 13)], [was.rows, was.walls, was.panels]);
 });
 test('every road end meets the gate of its zone', { skip }, () => {
   for (const l of Object.values(LANDS)) {
@@ -177,6 +187,14 @@ test('leaves are never a wall, and never the land', () => {
   const l = land(gated(() => 60), sheet(249.98, -13, 60)), as = (g: object, m: object): OpenPack => ({ ...l, pack: { ...l.pack, instances: l.pack.instances.map((i) => ({ ...i, ...g })), materials: l.pack.materials.map((x) => ({ ...x, ...m })) } });
   assert.ok(new Curtain(l).closed('east', 100, 12, 60)); assert.ok(new Rim(l).segs.east.length > 50);
   for (const leaves of [as({ kind: 'tree' }, {}), as({ kind: 'plant' }, {}), as({}, { alpha: 'mask' }), as({}, { name: 'Oak leaves' })]) { assert.ok(!new Curtain(leaves).closed('east', 100, 12, 60)); assert.equal(new Rim(leaves).segs.east.length, 0); }
+});
+test('a gorge deeper than the ring\'s cliff is open at its end, unless the zone shuts it', { skip }, () => {
+  // 186 m deep and 80 m wide, out through the north side, as in the city that brought it.
+  const deep = (x: number, z: number): number => (Math.abs(x - 100) < 40 && z < -100 ? -186 : 0), seen = (l: OpenPack): string[] => openBelow(reopen(addRing(l, pieces(), landOf(l), colours))).map((o) => `${o.side} ${o.from} ${o.to} ${o.low} ${o.wall.toFixed(2)}`);
+  assert.deepEqual(seen(land(deep)), ['north 60.5 139.5 -186 Infinity']);
+  const wall = (z: number): number[][] => [[55, -187, z, 145, -187, z, 145, 0, z], [55, -187, z, 145, 0, z, 55, 0, z]];
+  assert.deepEqual(seen(land(deep, wall(-250.005))), []); assert.deepEqual(seen(land(deep, wall(-250.45))), ['north 60.5 139.5 -186 0.45'], 'a gap that somebody falls through');
+  for (const l of Object.values(LANDS)) assert.deepEqual(seen(l), []);
 });
 test('a hole under the land and a cliff in the plane of a wall are both found', { skip }, () => {
   const l = land(gated(() => 60)), side = landOf(l), made = addRing(l, pieces(), side, colours), seen = (o: OpenPack, first: number): string[] => holes(o, first, side.ground, made.verge).filter((h) => Math.abs(h.from) > 20 && h.side === 'east').map((h) => `${h.from}`);

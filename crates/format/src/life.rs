@@ -132,7 +132,10 @@ records! {
         round: f32,
         /// Metres at which the shade under it begins to go, and at which it is gone. 0 and 0: it has none.
         shade: [f32; 2],
-        reserved: [u32; 4],
+        /// The sun's shadow gets room as for a person so many times larger: a beast reaches farther than anybody does.
+        /// 0: as large as they are.
+        shadow: f32,
+        reserved: [u32; 3],
     }
     /// Numbers that the zone's own shading reads. Nobody else does.
     Look = 192 { p: [[f32; 4]; 12], }
@@ -247,6 +250,12 @@ records! {
         value: f32,
         /// Not the fact itself is compared, but what is left of it after so many. 0: the fact itself.
         of: u32,
+    }
+}
+impl Form {
+    /// The size of a person whose shadow needs as much room as that of somebody of this form, who is so large.
+    pub fn shadow_of(&self, size: f32) -> f32 {
+        if self.shadow > 0.0 { size * self.shadow } else { size }
     }
 }
 impl Condition {
@@ -404,7 +413,7 @@ impl Life {
         for f in &self.forms {
             let rises = f.until.is_sorted();
             sound(some(&f.until) && rises && some(&f.shade), "a form")?;
-            sound(some(&[f.tall, f.round]) && f.tall > 0.0, "a form")?;
+            sound(some(&[f.tall, f.round, f.shadow]) && f.tall > 0.0, "a form")?;
             sound((f.skeleton as usize) < self.skeletons.len(), "a form")?;
         }
         sound(self.looks.iter().all(|l| finite(l.p.as_flattened())), "a look")?;
@@ -610,6 +619,17 @@ mod tests {
         wrong(tag::PAGE, 20, 2);
         wrong(tag::WAYP, 36, 0);
         wrong(tag::SKEL, 4, 65);
+        // A shadow of no size, and of less than none.
+        wrong(tag::FORM, 48, 0x7fc0_0000);
+        wrong(tag::FORM, 48, (-1.0f32).to_bits());
+    }
+    #[test]
+    fn only_a_beast_has_a_larger_room_for_its_shadow() {
+        let (person, beast) = (Form::default(), Form { shadow: 1.5, ..Default::default() });
+        for size in [0.64, 0.97, 1.0, 1.1] {
+            assert_eq!(person.shadow_of(size).to_bits(), size.to_bits());
+            assert_eq!(beast.shadow_of(size), size * 1.5);
+        }
     }
     #[test]
     fn another_kind_of_file_is_not_taken_for_this_one() {

@@ -236,6 +236,8 @@ pub struct PipelineManager {
     held: bool,
     /// The painted look does without them, so none is made while the helper is gone: see [`PipelineManager::is_alone`].
     spares: bool,
+    /// What `makers.js` was last told: see [`PipelineManager::says_due`].
+    due: bool,
 }
 
 impl PipelineManager {
@@ -253,6 +255,7 @@ impl PipelineManager {
             hurries: true,
             held: false,
             spares: false,
+            due: false,
         }
     }
 
@@ -455,12 +458,23 @@ impl PipelineManager {
 
     /// Starts one compile if any is due, or all that may run at once while nobody flies yet.
     pub(crate) fn start(&mut self, frame: u64) -> bool {
-        if self.held || self.is_alone() {
+        let waits = self.held || self.is_alone();
+        self.says_due(!waits);
+        if waits {
             return false;
         }
         let any = self.start_one(frame);
         while any && self.hurries && self.start_one(frame) {}
         any
+    }
+
+    /// For `makers.js`: whether the zone that the camera is in lacks some of its shaders. They are wanted now, and those of all others
+    /// later, by how far they are (`wanted_at` in the client).
+    fn says_due(&mut self, may: bool) {
+        let due = may && self.scheduler.is_due(now_ms() / 1000.0);
+        if std::mem::replace(&mut self.due, due) != due {
+            set(&self.browser.device, "due", &due.into());
+        }
     }
 
     /// Call it after the frame is submitted. Measured in
@@ -496,9 +510,12 @@ impl PipelineManager {
         let module = crate::device::world_module(&b.device, b.texts, with_halves(b.halves, code).into());
         let d = &b.descriptors[(key.variant & ((1 << USES) - 1)) as usize];
         d.set_module(&module);
+        // So `makers.js` knows that it is a zone's own.
+        set(&b.device, "zone", &true.into());
         let promise = b
             .device
             .create_render_pipeline_async(d.whole.unchecked_ref());
+        set(&b.device, "zone", &false.into());
         d.forget_module();
         let answer: Answer = promise.unchecked_into();
         answer.tell(&b.jobs[job].on_ok, &b.jobs[job].on_err);
@@ -539,6 +556,7 @@ impl PipelineManager {
         }
         let fresh = Browser::new(gpu, layout, self.scheduler.limits().outstanding);
         self.browser = fresh;
+        self.due = false; // the new device knows of nothing
         self.warming.clear();
         self.pipelines.fill(None);
         off

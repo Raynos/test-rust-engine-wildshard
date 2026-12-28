@@ -2,7 +2,8 @@
 //! that holds numbers, `texture_form::EXACT8`, gets a place in a small pool of its own instead, and its slot stays
 //! empty for as long.
 
-use gpu::rows::NONE;
+use crate::zone::Whole;
+use gpu::rows::{NONE, NUMBERS_STEP};
 
 const NO_PLACE: u16 = u16::MAX;
 
@@ -10,29 +11,38 @@ pub struct Numbers {
     /// By slot of the streamer: its place in the pool of numbers.
     places: Vec<u16>,
     free: Vec<u16>,
-    /// Tiles that found no place. A smaller mip stands in for them, or grey if none is there.
+    /// So many places there are, and so many there may be.
+    room: u32,
+    most: u32,
+    /// Tiles that found no place. `ws_sure` in shade.wgsl says so, and for `ws_tex` a smaller mip stands in: a wrong number.
+    /// Every test takes one for an error.
     pub lost: u32,
 }
 
 impl Numbers {
-    pub fn new(slots: u32, places: u32) -> Self {
-        let free = (0..places as u16).rev().collect();
-        Self { places: vec![NO_PLACE; slots as usize], free, lost: 0 }
+    pub fn new(slots: u32, most: u32) -> Self {
+        Self { places: vec![NO_PLACE; slots as usize], free: Vec::new(), room: 0, most, lost: 0 }
+    }
+    /// How many places the pool on the card has to have now.
+    pub fn room(&self) -> u32 {
+        self.room
     }
     /// Nothing is on the card any more.
     pub fn forget(&mut self) {
-        *self = Self::new(self.places.len() as u32, (self.free.len() + self.used()) as u32);
-    }
-    fn used(&self) -> usize {
-        self.places.iter().filter(|p| **p != NO_PLACE).count()
+        *self = Self::new(self.places.len() as u32, self.most);
     }
 
-    /// A tile comes into this slot. If it holds numbers: where they go, unless all places are taken.
+    /// A tile comes into this slot. If it holds numbers: where they go. There is always more room, up to the most.
     pub fn came(&mut self, slot: u16, numbers: bool) -> Option<u32> {
         // A tile that was given up half way never says that it left.
         self.left(slot);
         if !numbers {
             return None;
+        }
+        if self.free.is_empty() && self.room < self.most {
+            let old = self.room;
+            self.room = (old + NUMBERS_STEP).min(self.most);
+            self.free.extend((old as u16..self.room as u16).rev());
         }
         let Some(place) = self.free.pop() else {
             self.lost += 1;
@@ -57,6 +67,54 @@ impl Numbers {
     }
 }
 
+/// The one picture that is always whole on the card, `texture_form::WHOLE8`: which of its tiles are there. One zone at a
+/// time has one, the first that comes near.
+#[derive(Default)]
+pub struct WholeOne {
+    /// The kind of zone it belongs to, and where it lies among its tiles.
+    of: Option<(u32, Whole)>,
+    here: Vec<bool>,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lands {
+    /// The picture has to be made first.
+    New,
+    More,
+    /// Another zone's picture is there.
+    Taken,
+}
+
+impl WholeOne {
+    /// A tile of a kind's picture comes. `tabled`: does a kind have its tables on the card?
+    pub fn came(&mut self, kind: u32, w: Whole, tile: u32, tabled: impl Fn(u32) -> bool) -> Lands {
+        let is_new = match self.of {
+            Some((k, _)) if k != kind && tabled(k) => return Lands::Taken,
+            Some((k, _)) => k != kind,
+            None => true,
+        };
+        if is_new {
+            self.of = Some((kind, w));
+            self.here = vec![false; w.count() as usize];
+        }
+        self.here[(tile - w.first) as usize] = true;
+        if is_new { Lands::New } else { Lands::More }
+    }
+    /// The streamer gave up a tile. True if that was the last, so the picture can go.
+    pub fn left(&mut self, kind: u32, tile: u32) -> bool {
+        let Some((_, w)) = self.of.filter(|o| o.0 == kind && o.1.place(tile).is_some()) else { return false };
+        self.here[(tile - w.first) as usize] = false;
+        let is_last = !self.here.contains(&true);
+        if is_last {
+            self.of = None;
+        }
+        is_last
+    }
+    /// Is all of this kind's picture there?
+    pub fn is_whole(&self, kind: u32) -> bool {
+        self.of.is_some_and(|o| o.0 == kind) && !self.here.contains(&false)
+    }
+}
+
 /// Do any two of these zones find places for all their tiles of numbers at once, as neighbours do? If not, one of them
 /// gets a coarser mip of a table: edges and tracks of its roads go soft, and only the page's report says why.
 pub fn fit(zones: &[(String, u32)], places: u32) -> Result<String, String> {
@@ -72,6 +130,26 @@ pub fn fit(zones: &[(String, u32)], places: u32) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_picture_is_whole_once_all_its_tiles_came_and_goes_with_the_last() {
+        let w = Whole { at: 3, tiles: [2, 2], first: 40 };
+        assert_eq!([39, 40, 43, 44].map(|t| w.place(t)), [None, Some([0, 0]), Some([1, 1]), None]);
+        let mut one = WholeOne::default();
+        for (i, tile) in [42, 40, 41, 43].into_iter().enumerate() {
+            assert!(!one.is_whole(7));
+            assert_eq!(one.came(7, w, tile, |_| true), if i == 0 { Lands::New } else { Lands::More });
+        }
+        assert!(one.is_whole(7) && !one.is_whole(8));
+        assert!(!one.left(7, 41) && !one.is_whole(7), "one is missing");
+        assert_eq!(one.came(8, w, 40, |_| true), Lands::Taken, "no two at a time");
+        assert_eq!(one.came(7, w, 41, |_| true), Lands::More);
+        assert!(one.is_whole(7));
+        assert!(!one.left(7, 90), "another picture's tile");
+        assert_eq!([40, 41, 42, 43].map(|t| one.left(7, t)), [false, false, false, true]);
+        assert_eq!(one.came(8, w, 40, |_| true), Lands::New);
+        assert_eq!(one.came(7, w, 40, |_| false), Lands::New, "what a zone without tables left behind");
+    }
 
     #[test]
     fn two_neighbours_fit_or_it_says_who_does_not() {
@@ -105,5 +183,18 @@ mod tests {
         assert_eq!(n.came(502, true), Some(places[1]));
         n.forget();
         assert!((0..8).all(|s| n.came(s, true).is_some()) && n.came(9, true).is_none());
+    }
+
+    #[test]
+    fn there_is_only_room_for_what_comes() {
+        let mut n = Numbers::new(2_000, 600);
+        assert_eq!((n.came(1, false), n.room()), (None, 0), "a world of colours takes nothing");
+        assert!((0..256).all(|s| n.came(s, true) == Some(s as u32)) && n.room() == 256);
+        n.left(7);
+        assert_eq!((n.came(900, true), n.room()), (Some(7), 256), "a free place comes first");
+        assert_eq!((n.came(901, true), n.room()), (Some(256), 512));
+        assert!((0..256).filter(|s| *s != 7).all(|s| n.place(s) == s as u32), "nobody moves");
+        assert_eq!((1_000..1_343).filter(|s| n.came(*s, true).is_some()).count(), 343);
+        assert_eq!((n.room(), n.lost, n.came(1_400, true), n.lost), (600, 0, None, 1));
     }
 }

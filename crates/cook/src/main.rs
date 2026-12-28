@@ -34,6 +34,12 @@ fn traits_of(zone: &str) -> Result<String, String> {
 fn run(args: &[String]) -> Result<(), String> {
     let read = |p: &str| std::fs::read(p).map_err(|e| format!("{p}: {e}"));
     match args {
+        // Does all of a pack find a place in its zone? Before a cook that takes an hour.
+        [cmd, path, how @ ..] if cmd == "places" && how.len() < 2 && how.iter().all(|h| h.starts_with("lists=")) => {
+            cook::places(&read(path)?, &cook::Options { progress: true, lists: lists(how)?, ..Default::default() })?;
+            println!("{path}: everything has a place");
+            Ok(())
+        }
         [cmd, path] if cmd == "check" => {
             let file = read(path)?;
             println!("{}", cook::cooked_by(&file)?);
@@ -111,19 +117,24 @@ fn run(args: &[String]) -> Result<(), String> {
             Ok(())
         }
         // With its pack beside it the texture tiles are packed anew, with loss. `--near-first`: without the baked
-        // colour of steps 0 to 2, `--frozen`: finished light from afar, see `renew::Form`.
+        // colour of steps 0 to 2, `--frozen`: finished light from afar, `--places`: places of copies in whole
+        // steps, see `renew::Form`.
         [cmd, input, output, more @ ..] if cmd == "renew" && more.iter().filter(|m| !m.starts_with("--")).count() < 2 => {
             let old = read(input)?;
             // The page takes the new form only, so a trial may be written in it, if one says so.
             if !more.iter().any(|m| m == "--trial") {
                 cook::near::refuse_file(&old, "No release takes it: cook the zone without `near`, or add --trial to look at it.")?;
             }
-            let form = cook::renew::Form { near_first: more.iter().any(|m| m == "--near-first"), frozen: more.iter().any(|m| m == "--frozen"), linked: more.iter().any(|m| m == "--linked"), ..Default::default() };
-            let sources = match more.iter().find(|m| !m.starts_with("--")) {
-                Some(pack) => Some(cook::texture::sources_of(&read(pack)?)?),
-                None => None,
+            let form = cook::renew::Form { near_first: more.iter().any(|m| m == "--near-first"), frozen: more.iter().any(|m| m == "--frozen"), linked: more.iter().any(|m| m == "--linked"), places: more.iter().any(|m| m == "--places"), ..Default::default() };
+            let (sources, table) = match more.iter().find(|m| !m.starts_with("--")) {
+                Some(pack) => {
+                    let pack = read(pack)?;
+                    let table = cook::foliage::Table::of(&cook::wspack::Pack::read(&pack)?)?;
+                    (Some(cook::texture::sources_of(&pack)?), (!table.is_empty()).then_some(table))
+                }
+                None => (None, None),
             };
-            let (new, report) = cook::renew::renew_as(&old, form, sources.as_deref())?;
+            let (new, report) = cook::renew::renew_leaves(&old, form, sources.as_deref(), table.as_ref())?;
             let shard = format::Shard::parse(&old).map_err(|e| e.to_string())?;
             for (name, n) in cook::needs::NAMES.iter().zip(cook::needs::needs(&shard)?) {
                 println!("  needs {n:>8} {name}");
@@ -215,9 +226,9 @@ fn run(args: &[String]) -> Result<(), String> {
             println!("{}", world.report);
             Ok(())
         }
-        [input, output, how @ ..] if how.iter().all(|h| h == "rounded" || h == "shut" || h.starts_with("near=") || h.starts_with("shut=") || h.starts_with("held=") || h.starts_with("light=")) => {
+        [input, output, how @ ..] if how.iter().all(|h| h == "rounded" || h == "shut" || h.starts_with("near=") || h.starts_with("shut=") || h.starts_with("held=") || h.starts_with("light=") || h.starts_with("lists=")) => {
             let light = how.iter().find_map(|h| h.strip_prefix("light=")).map(read).transpose()?.map(std::sync::Arc::new);
-            let mut options = cook::Options { progress: true, rounded: how.iter().any(|h| h == "rounded"), light, ..Default::default() };
+            let mut options = cook::Options { progress: true, rounded: how.iter().any(|h| h == "rounded"), light, lists: lists(how)?, ..Default::default() };
             // `near=x,z,60`: a quick look at what lies round that place, see `near`. The borders of so little don't matter.
             options.near = how.iter().find_map(|h| h.strip_prefix("near=")).map(cook::near::Near::read).transpose()?;
             // `held=<file>`: the open borders that an earlier cook named, one a line as it said them, held from the start.
@@ -235,7 +246,7 @@ fn run(args: &[String]) -> Result<(), String> {
             println!("{report}");
             Ok(())
         }
-        _ => Err("usage: cook <in.wspack> <out.wshard> [rounded] [shut or shut=<the file it made before>] [held=<open borders>] [near=x,z,metres for a trial] | cook check <file.wshard> | cook border <file.wshard> | cook holes <in.wspack>... \
+        _ => Err("usage: cook <in.wspack> <out.wshard> [rounded] [shut or shut=<the file it made before>] [held=<open borders>] [near=x,z,metres for a trial] [lists=0.75,1.3: how wide lists of copies are] | cook check <file.wshard> | cook border <file.wshard> | cook holes <in.wspack>... \
                   | cook compare <old.wshard> <new.wshard> [anyway] \
                   | cook world <layout.json> <out.wsworld> | cook pieces <in.wspack> \
                   | cook repack <in.wshard> <out.wshard> [alone] | cook renew <in.wshard> <out.wshard> [its pack, for smaller pictures] [--near-first] \
@@ -245,6 +256,13 @@ fn run(args: &[String]) -> Result<(), String> {
                   | cook light <in.wspack> <its shard> [one face in how many [x y z metres]] \
                   | cook size <in.wspack> [its shard] | cook size <in.wshard>".into()),
     }
+}
+
+/// `lists=0.5,1.1`, or what is usual: see `cook::Options::lists`.
+fn lists(how: &[String]) -> Result<[f64; 2], String> {
+    let Some(said) = how.iter().find_map(|h| h.strip_prefix("lists=")) else { return Ok(cook::Options::default().lists) };
+    let two: Vec<f64> = said.split(',').map_while(|n| n.parse().ok()).filter(|n| (0.05..=4.0).contains(n)).collect();
+    <[f64; 2]>::try_from(two).map_err(|_| format!("lists={said}: two numbers from 0.05 to 4 are expected"))
 }
 
 /// Reads every pack. The worst verdict counts.

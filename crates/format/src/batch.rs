@@ -20,7 +20,7 @@ pub const SHOWN: f32 = 2.0;
 pub fn starts(r: &InstanceRun) -> Option<f32> {
     (r.gone_at <= 0.0 && r.thin_from > 0.0).then_some(r.thin_from)
 }
-const LINE_HEAD: usize = 12;
+pub(crate) const LINE_HEAD: usize = 12;
 pub const MAX_RUNS: usize = 1024;
 pub const MAX_PLACED: usize = 8192;
 
@@ -50,7 +50,7 @@ impl Batch {
         Ok(())
     }
 
-    /// Appends the line form, not packed yet.
+    /// Appends the line form, not packed yet. [`Batch::write_whole`] writes a shorter one.
     pub fn write_line(&self, out: &mut Vec<u8>) -> Result<()> {
         self.check()?;
         let n = |n: usize| (n as u16).to_le_bytes();
@@ -64,7 +64,7 @@ impl Batch {
     pub fn read_line(&mut self, bytes: &[u8]) -> Result<()> {
         const SHORT: Error = Error::Short("placements");
         let (h, rest) = bytes.split_at_checked(LINE_HEAD).ok_or(SHORT)?;
-        if h[0] != PLACED || h[1] != 0 || h[6] != 0 || h[7] != 0 {
+        if h[0] != PLACED || h[1] > crate::places::WHOLE || h[6] != 0 || h[7] != 0 {
             return Err(Error::Bad("placements"));
         }
         let n = |a: usize| u16::from_le_bytes([h[a], h[a + 1]]) as usize;
@@ -72,11 +72,15 @@ impl Batch {
         if runs > MAX_RUNS || list > MAX_PLACED {
             return Err(Error::Bad("placements"));
         }
+        self.mover = i32::from_le_bytes([h[8], h[9], h[10], h[11]]);
+        if h[1] == crate::places::WHOLE {
+            self.read_whole(rest, runs, list)?;
+            return self.check();
+        }
         let (a, b) = rest.split_at_checked(runs * size_of::<InstanceRun>()).ok_or(SHORT)?;
         if b.len() != list * size_of::<Instance>() {
             return Err(SHORT);
         }
-        self.mover = i32::from_le_bytes([h[8], h[9], h[10], h[11]]);
         self.runs.clear();
         self.runs.resize(runs, InstanceRun::default());
         self.list.clear();

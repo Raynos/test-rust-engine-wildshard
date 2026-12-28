@@ -3,9 +3,11 @@
 // itself a code, so such a pixel gives itself away.
 // x = place of the space's table of final colours, from 1, or 0 for the engine's curve;
 // y = strength of the glow; z = the code, or far below zero for an empty row;
-// w, only in the row of `SKY_LOOK` = the number of the sky's look now.
+// w = how bright to the eye light has to be to glow, and then it glows whole; 0: what is above white glows. Only in the row
+// of `SKY_LOOK` it is the number of the sky's look now, and that threshold stands in LOOKS + 1.
 const LOOKS = 32u;
-// The look of several skies at once. Behind the table stand the place and the share of each.
+// The look of several skies at once. Behind the table stand the place and the share of each, and in what they leave
+// free some numbers of the camera's: `Looks::frame`, `Looks::set_wide` and lens.wgsl.
 const SKY_LOOK = 31u;
 // Behind those: the size of the picture in pixels, which may fill only the top left of its
 // texture, and that size as a part of the screen's.

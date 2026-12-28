@@ -18,6 +18,7 @@ use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 /// A pack mesh, unpacked.
+#[derive(Clone)]
 pub struct Source {
     pub pos: Vec<Vec3>,
     pub nrm: Vec<Vec3>,
@@ -111,6 +112,8 @@ pub struct Set {
     pub far: Far,
     /// Where its copies begin to thin out and where the last is gone, if the author said so.
     pub leave: Option<[f32; 2]>,
+    /// So many times later do its coarser steps come, see `Instances::rounder`.
+    pub rounder: f32,
     /// Up to where it is loaded at full detail, if the author wants it further than it is drawn.
     pub loads: Option<f32>,
     /// It stands in from afar for something that leaves, and isn't drawn nearer than this. See `stand_ins::starts`.
@@ -125,6 +128,8 @@ pub struct Set {
     pub soft: bool,
     /// Whether nothing throws shade on it, its own parts included. Never in a space without a sun.
     pub full_sun: bool,
+    /// No light is stored for it: its shader has its own. See `Material::own_light`.
+    pub own_light: bool,
     /// The wood of a tree: it stands wherever loose leaves stand, and is hidden among them.
     pub hidden: bool,
     /// Its author calls it undergrowth: `Instances::undergrowth`.
@@ -215,12 +220,14 @@ pub fn sets(pack: &Pack) -> Result<Vec<Set>> {
         let casts = i.casts.unwrap_or(true);
         let soft = i.solid == Some(false);
         let full_sun = pack.json.materials[i.material].takes_shade == Some(false) && pack.json.spaces[i.space].sun.is_some();
+        let own_light = pack.json.materials[i.material].own_light == Some(true);
+        let full_sun = full_sun || own_light;
         let leave = i.gone.map(|gone| [i.thin.unwrap_or(gone * THIN_FROM), gone]);
         let loads = i.loads.filter(|l| i.gone.is_some_and(|gone| *l > gone));
         let hangs = i.strands == Some(true) && i.kind == Kind::Plant;
         let low = i.undergrowth == Some(true);
         // (no more than twelve parts: a longer tuple can't be a key)
-        let key = (i.mesh, i.material, i.space, i.kind, hangs, low, far, (leave.map(|l| l.map(f32::to_bits)), [loads, i.starts].map(|v| v.map(f32::to_bits))), i.mover, shade, casts, soft);
+        let key = (i.mesh, i.material, i.space, i.kind, hangs, low, far, (leave.map(|l| l.map(f32::to_bits)), [loads, i.starts].map(|v| v.map(f32::to_bits)), i.rounder), i.mover, shade, casts, soft);
         let at = *index.entry(key).or_insert_with(|| {
             out.push(Set {
                 mesh: i.mesh,
@@ -229,6 +236,7 @@ pub fn sets(pack: &Pack) -> Result<Vec<Set>> {
                 kind: i.kind,
                 far,
                 leave,
+                rounder: i.rounder.unwrap_or(1) as f32,
                 loads,
                 starts: i.starts,
                 diameter: 0.,
@@ -237,6 +245,7 @@ pub fn sets(pack: &Pack) -> Result<Vec<Set>> {
                 casts,
                 soft,
                 full_sun,
+                own_light,
                 hidden: false,
                 small: false,
                 hangs,
@@ -274,6 +283,10 @@ struct Raw<'a> {
     light_of: Option<&'a LightOf>,
     /// Whether it has the whole sun: so does all of its material.
     full_sun: bool,
+    /// And the whole sky: no light is stored for it.
+    own_light: bool,
+    /// Its long edges stay: see `GONE_BEFORE_BAKED`.
+    uncut: bool,
 }
 
 impl Raw<'_> {
@@ -333,6 +346,9 @@ type NearKey = ([u16; 8], [i8; 3]);
 pub const NO_LIGHT: u8 = 5;
 /// Edges longer than this are cut where light or colour changes along them.
 const LONG_EDGE: f32 = 3.0;
+/// Metres. What has its own light and is gone by here is never cut for the baked look, which begins at 160 m: hardly a tenth of
+/// it is mixed in by then.
+const GONE_BEFORE_BAKED: f32 = 175.0;
 /// Metres across, from its longest side to the corner over it, from which a face isn't thin.
 const WIDE_FACE: f32 = 1.0;
 const EDGE_ROUNDS: usize = 5;
@@ -419,7 +435,7 @@ impl<'a> Baker<'a> {
             let surface = self.surface(set, src.flat, uses_uv, plan.is_some());
             for p in *list {
                 let turn = Mat3::from(p.to.matrix3).inverse().transpose();
-                let light_of = self.stand_ins.of(set, &self.crown_at.unwrap_or(p.to));
+                let light_of = self.stand_ins.of(set, &self.crown_at.map_or(p.to, |to| to * p.to));
                 let ids: Vec<u32> = (0..src.pos.len())
                     .map(|i| {
                         let at = p.to.transform_point3(src.pos[i]);
@@ -440,6 +456,8 @@ impl<'a> Baker<'a> {
                             origin: p.to.translation.into(),
                             light_of,
                             full_sun: set.full_sun,
+                            own_light: set.own_light,
+                            uncut: set.own_light && set.leave.is_some_and(|l| l[1] <= GONE_BEFORE_BAKED),
                         };
                         *index.entry(raw.bits()).or_insert_with(|| {
                             raws.push(raw);
@@ -532,15 +550,7 @@ impl<'a> Baker<'a> {
                     let key: [u16; 8] = std::array::from_fn(|i| {
                         half::encode(if i < 4 { c[i] } else { r.extra[i - 4] })
                     });
-                    *self.near_index.entry((key, *more)).or_insert_with(|| {
-                        self.surfaces.more.push(*more);
-                        self.surfaces.bright.push((0..3).any(|i| c[i] > crate::dag::BRIGHT));
-                        self.near.push(NearPoint {
-                            color: [key[0], key[1], key[2], key[3]],
-                            extra: [key[4], key[5], key[6], key[7]],
-                        });
-                        self.near.len() as u32 - 1
-                    })
+                    self.near_of(key, *more)
                 } else {
                     NONE
                 };
@@ -588,6 +598,38 @@ impl<'a> Baker<'a> {
             }
         }
         Ok((Mesh::build_with(tris.iter().map(|t| t.map(|v| verts[v as usize])), |s| self.surfaces.is_puff(s)), pieces))
+    }
+
+    /// The steps of a mesh of leaves that came as numbers. `mesh` is what [`Self::shape`] made of its triangles: from them
+    /// come its surface and what the picture leaves of the author's colours.
+    pub fn plant(&mut self, plant: &crate::foliage::Plant, mesh: &Mesh) -> Result<crate::dag::Dag> {
+        let first = mesh.verts.first().filter(|v| v.near != NONE).ok_or("leaves as numbers need a shader of the zone's that reads their colour")?;
+        let more = self.surfaces.more[first.near as usize];
+        let seen = mesh.verts.iter().filter(|v| v.near != NONE).map(|v| {
+            let c = self.near[v.near as usize].color.map(half::decode);
+            (v.uv, [0, 1, 2].map(|k| format::point::decode_channel(v.color[k])), [c[0], c[1], c[2]])
+        });
+        let dyes = plant.dyes(seen);
+        let all = plant.bunches();
+        let (min, max) = plant.bounds(&all);
+        plant.dag(&all, &dyes, Grid::fit(min, max), first.surface, |c| self.near_of([c[0], c[1], c[2], c[3], 0.0, 0.0, 0.0, 0.0].map(half::encode), more))
+    }
+
+    /// The one step of a mesh of rectangles that came as numbers: see [`crate::panels`].
+    pub fn panels(&mut self, said: &mut crate::panels::Said, mesh: &Mesh, grid: Grid) -> Result<crate::dag::Dag> {
+        let first = mesh.verts.first().filter(|v| v.near != NONE).ok_or("panels need a shader of the zone's that reads their colour")?;
+        let more = self.surfaces.more[first.near as usize];
+        said.dag(mesh, grid, |key| self.near_of(key, more))
+    }
+
+    /// The number of a point's own values among all.
+    fn near_of(&mut self, key: [u16; 8], more: [i8; 3]) -> u32 {
+        *self.near_index.entry((key, more)).or_insert_with(|| {
+            self.surfaces.more.push(more);
+            self.surfaces.bright.push(key[..3].iter().any(|&c| half::decode(c) > crate::dag::BRIGHT));
+            self.near.push(NearPoint { color: [key[0], key[1], key[2], key[3]], extra: [key[4], key[5], key[6], key[7]] });
+            self.near.len() as u32 - 1
+        })
     }
 
     /// The plan of a crown of loose leaves.
@@ -682,6 +724,8 @@ impl<'a> Baker<'a> {
                 let surface = &self.surfaces.list[r.surface as usize];
                 let light = if !again.is_empty() {
                     has[v as usize].1.map(|l| l as f32 / 255.0)
+                } else if r.own_light {
+                    [1.0; 2]
                 } else if let Some(&LightOf::Copy(light)) = r.light_of {
                     light
                 } else if in_zone || self.crown_at.is_some() {
@@ -710,6 +754,7 @@ impl<'a> Baker<'a> {
                 // A block that stands once is looked at where it stands, as it is lit there: a
                 // shader may go by its place in the zone.
                 let (at, facing, stands) = self.stood(p, normals[i], r.origin);
+                let light = self.in_own_light(r, &spots, facing, in_zone).unwrap_or(light);
                 (r.material, Spot {
                     pos: at,
                     normal: facing,
@@ -727,7 +772,8 @@ impl<'a> Baker<'a> {
         let (looks, seen) = self.looks.with_near(&spots, |m| self.looks.needs_near(m as usize))?;
         for (((&v, n), seen), (look, (_, spot))) in list.iter().zip(normals).zip(seen).zip(looks.iter().zip(&spots)) {
             let c = look.color.map(encode_channel);
-            let light = spot.light.map(|v| (v * 255.0).round() as u8);
+            // A shader with its own light has the shade in its colour, so none is stored beside it.
+            let light = if raws[v as usize].own_light { [255; 2] } else { spot.light.map(|v| (v * 255.0).round() as u8) };
             let one = ([c[0], c[1], c[2], encode_glow(look.glow)], light);
             if again.is_empty() {
                 raws[v as usize].nrm = n;
@@ -741,9 +787,27 @@ impl<'a> Baker<'a> {
         Ok(())
     }
 
+    /// What the shader of a thing with its own light is told of the sun, for its painted look: close by, the page's own
+    /// shadows tell it. Without them walls in the shade of others would turn pale where the painted look begins.
+    fn in_own_light(&self, r: &Raw<'_>, spots: &[Vec3], facing: Vec3, in_zone: bool) -> Option<[f32; 2]> {
+        if spots.is_empty() || !r.own_light || self.pack.json.materials[r.material as usize].takes_shade == Some(false) || !in_zone && self.crown_at.is_none() {
+            return None;
+        }
+        let surface = &self.surfaces.list[r.surface as usize];
+        let sun = Vec3::from(self.pack.json.spaces[surface.space as usize].sun.as_ref()?.dir);
+        let spots: Vec<Vec3> = spots.iter().map(|&p| self.stood(p, Vec3::Y, Vec3::ZERO).0).collect();
+        let but = r.light_of.and_then(LightOf::without);
+        let one = |n: Vec3| self.shade.sun(but, surface.space as usize, &spots, n, sun);
+        let lit = one(facing);
+        Some([if surface.flags & cluster_flags::DOUBLE_SIDED != 0 { lit.max(one(-facing)) } else { lit }, 1.0])
+    }
+
     /// The light at a place of a triangle, `w` between its corners, seen from the triangle itself.
     fn light_on(&self, raws: &[Raw<'_>], t: &[u32; 3], grid: Grid, w: [f32; 3]) -> [f32; 2] {
         let r = t.map(|v| &raws[v as usize]);
+        if r[0].own_light {
+            return [1.0; 2];
+        }
         let p = r.map(|r| self.stood(grid.decode(r.pos).as_vec3(), Vec3::Y, Vec3::ZERO).0);
         let surface = &self.surfaces.list[r[0].surface as usize];
         let flat = (p[1] - p[0]).cross(p[2] - p[0]).normalize_or(Vec3::Y);
@@ -954,7 +1018,9 @@ impl<'a> Baker<'a> {
                 let d = grid_vec(raws[a as usize].pos) - grid_vec(raws[b as usize].pos);
                 if d.length_squared() > long {
                     let e = edge(raws, a, b);
-                    if !whole.contains(&e.0) && !whole.contains(&e.1) {
+                    // (one that a face beside it needs is cut for both)
+                    let uncut = raws[a as usize].uncut && raws[b as usize].uncut;
+                    if !uncut && !whole.contains(&e.0) && !whole.contains(&e.1) {
                         list.push((e, a.min(b), a.max(b)));
                     }
                 }
@@ -970,7 +1036,9 @@ impl<'a> Baker<'a> {
                 let p = grid.decode(m.pos).as_vec3();
                 let s = &self.surfaces.list[m.surface as usize];
                 let (at, facing, stands) = self.stood(p, m.nrm, m.origin);
-                let light = if let Some(&LightOf::Copy(light)) = m.light_of {
+                let light = if m.own_light {
+                    [1.0; 2]
+                } else if let Some(&LightOf::Copy(light)) = m.light_of {
                     light
                 } else if in_zone || self.crown_at.is_some() {
                     let sun = self.pack.json.spaces[s.space as usize].sun.as_ref();

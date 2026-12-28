@@ -1,0 +1,528 @@
+{
+ "stand": 4205,
+ "by": {
+  "black-streets": [
+   2,
+   9016
+  ],
+  "boat-yards": [
+   1,
+   528
+  ],
+  "carousel-yard": [
+   41,
+   25704
+  ],
+  "casting-floor": [
+   1,
+   1116
+  ],
+  "chess-yard": [
+   32,
+   28606
+  ],
+  "cloud-gardens": [
+   3,
+   112
+  ],
+  "coffin-row": [
+   5,
+   3892
+  ],
+  "coffin-stair": [
+   5,
+   1460
+  ],
+  "coffin-wall": [
+   1,
+   228
+  ],
+  "dam-gardens": [
+   1,
+   6450
+  ],
+  "dam-meadow": [
+   1,
+   376
+  ],
+  "dragon-gate": [
+   43,
+   16854
+  ],
+  "edge-gate-yard": [
+   30,
+   26170
+  ],
+  "engine-row": [
+   12,
+   7920
+  ],
+  "first-station": [
+   13,
+   716
+  ],
+  "first-station-wheels": [
+   23,
+   22938
+  ],
+  "floating-market": [
+   14,
+   29538
+  ],
+  "foundry": [
+   4,
+   4198
+  ],
+  "foundry-homes": [
+   6,
+   2302
+  ],
+  "foundry-rolls": [
+   3,
+   2088
+  ],
+  "four-towers": [
+   6,
+   986
+  ],
+  "goodnight-bridge": [
+   26,
+   7420
+  ],
+  "gorge-lift": [
+   5,
+   852
+  ],
+  "hanging-village": [
+   28,
+   5244
+  ],
+  "hum-street": [
+   23,
+   1314
+  ],
+  "kitchen-line": [
+   1,
+   2382
+  ],
+  "kite-fall": [
+   2,
+   575
+  ],
+  "kite-lift": [
+   5,
+   852
+  ],
+  "kite-roofs": [
+   37,
+   5784
+  ],
+  "lantern-hoist": [
+   5,
+   852
+  ],
+  "last-roof": [
+   21,
+   4818
+  ],
+  "low-bridge": [
+   2,
+   4296
+  ],
+  "low-road": [
+   1,
+   80
+  ],
+  "low-road-east": [
+   2,
+   11892
+  ],
+  "lunch-line": [
+   5,
+   14658
+  ],
+  "new-tower": [
+   15,
+   8088
+  ],
+  "noodle-yard": [
+   11,
+   2888
+  ],
+  "porters-row": [
+   1,
+   890
+  ],
+  "pot-line": [
+   4,
+   5386
+  ],
+  "rain-garden": [
+   2,
+   1330
+  ],
+  "red-door": [
+   1,
+   3504
+  ],
+  "ring-above": [
+   2,
+   1920
+  ],
+  "ring-below": [
+   1,
+   3888
+  ],
+  "river-bank": [
+   17,
+   17000
+  ],
+  "riverside": [
+   8,
+   21656
+  ],
+  "round-tower": [
+   1,
+   4726
+  ],
+  "sail-yard": [
+   4,
+   12864
+  ],
+  "scrap-yard": [
+   10,
+   2364
+  ],
+  "shadow-yard": [
+   23,
+   1067
+  ],
+  "shutter-street": [
+   4,
+   44756
+  ],
+  "sky-cable": [
+   13,
+   13922
+  ],
+  "skyline": [
+   6,
+   19380
+  ],
+  "slag-heap": [
+   11,
+   1012
+  ],
+  "slag-road": [
+   2,
+   200
+  ],
+  "sparrow-town": [
+   2,
+   1832
+  ],
+  "stair-below-red-door": [
+   3,
+   6496
+  ],
+  "station-road": [
+   11,
+   71314
+  ],
+  "station-road-south": [
+   2,
+   1764
+  ],
+  "steel-door": [
+   12,
+   312
+  ],
+  "tea-terraces": [
+   1,
+   6
+  ],
+  "temple-street": [
+   1,
+   864
+  ],
+  "temple-yard": [
+   6,
+   932
+  ],
+  "the-city": [
+   3579,
+   35045985
+  ],
+  "the-drains": [
+   2,
+   288
+  ],
+  "the-well": [
+   7,
+   2010
+  ],
+  "tower-lift": [
+   4,
+   856
+  ],
+  "under-market": [
+   7,
+   37592
+  ],
+  "village-wheel": [
+   5,
+   4332
+  ],
+  "west-market": [
+   11,
+   3938
+  ],
+  "wheel-makers": [
+   1,
+   756
+  ],
+  "white-wards": [
+   5,
+   9864
+  ]
+ },
+ "waits": {
+  "the painted street signs: src/flat.ts hangs them": [
+   "bird-market: StreetSigns/StreetPrints, 30 x 1",
+   "black-streets-west: StreetSigns/StreetPrints, 24 x 1",
+   "boat-yards: StreetSigns/StreetPrints, 16 x 1",
+   "carousel-yard: StreetSigns/StreetPrints, 30 x 1",
+   "coffin-river: StreetSigns/StreetPrints, 34 x 1",
+   "coffin-wall: StreetSigns/StreetPrints, 52 x 1",
+   "dragon-gate: StreetSigns/StreetPrints, 110 x 1",
+   "east-stairs: StreetSigns/StreetPrints, 8 x 1",
+   "engine-row: StreetSigns/StreetPrints, 18 x 1",
+   "engine-row-last: StreetSigns/StreetPrints, 50 x 1",
+   "foundry-homes: StreetSigns/StreetPrints, 22 x 1",
+   "goodnight-bridge: StreetSigns/StreetPrints, 140 x 1",
+   "goodnight-bridge-east: StreetSigns/StreetPrints, 66 x 1",
+   "goodnight-bridge-end: StreetSigns/StreetPrints, 56 x 1",
+   "goodnight-bridge-west: StreetSigns/StreetPrints, 62 x 1",
+   "gorge-lift: StreetSigns/StreetPrints, 32 x 1",
+   "kitchen-line: StreetSigns/StreetPrints, 74 x 1",
+   "kitchen-line-arm: StreetSigns/StreetPrints, 6 x 1",
+   "kite-makers: StreetSigns/StreetPrints, 82 x 1",
+   "lantern-terrace: StreetSigns/StreetPrints, 108 x 1",
+   "lantern-yard: StreetSigns/StreetPrints, 68 x 1",
+   "low-bridge: StreetSigns/StreetPrints, 20 x 1",
+   "mask-yard: StreetSigns/StreetPrints, 12 x 1",
+   "noodle-yard: StreetSigns/StreetPrints, 66 x 1",
+   "porters-row: StreetSigns/StreetPrints, 28 x 1",
+   "radio-lane: StreetSigns/StreetPrints, 110 x 1",
+   "red-door: StreetSigns/StreetPrints, 54 x 1",
+   "riverside: StreetSigns/StreetPrints, 26 x 1",
+   "riverside-street: StreetSigns/StreetPrints, 12 x 1",
+   "rope-street: StreetSigns/StreetPrints, 38 x 1",
+   "round-hall: StreetSigns/StreetPrints, 116 x 1",
+   "sail-yard: StreetSigns/StreetPrints, 50 x 1",
+   "shadow-yard: StreetSigns/StreetPrints, 60 x 1",
+   "sparrow-town: StreetSigns/StreetPrints, 44 x 1",
+   "stair-to-red-door: StreetSigns/StreetPrints, 30 x 1",
+   "station-road: StreetSigns/StreetPrints, 38 x 1",
+   "station-road-end: StreetSigns/StreetPrints, 20 x 1",
+   "station-road-north: StreetSigns/StreetPrints, 44 x 1",
+   "station-road-south: StreetSigns/StreetPrints, 26 x 1",
+   "swallow-walk: StreetSigns/StreetPrints, 48 x 1",
+   "the-arches: StreetSigns/StreetPrints, 14 x 1",
+   "wash-steps: StreetSigns/StreetPrints, 10 x 1",
+   "west-market: StreetSigns/StreetPrints, 92 x 1",
+   "wheel-makers: StreetSigns/StreetPrints, 12 x 1"
+  ],
+  "air: light or smoke that one looks through": [
+   "black-streets: lights of the black streets/unnamed, 2 x 80",
+   "black-streets: lights of the black streets/unnamed, 2 x 14",
+   "black-streets: Steam, 2 x 1",
+   "black-streets-west: lamps in the black river, 40 x 1",
+   "boat-yards: fire under the tar, 2 x 1",
+   "boat-yards: embers of the tar, 44 x 1",
+   "casting-floor: The running iron/small fire, 2 x 1",
+   "casting-floor: The running iron/Steam, 2 x 1",
+   "drowned-market: puddles, 22 x 1",
+   "dyers-hall: steam over the vats, 2 x 1",
+   "engine-row: Steam, 2 x 1",
+   "first-station-wheels: /the river, 2 x 1",
+   "floating-market: steam, 2 x 1",
+   "foundry: smoke of the hall, 6 x 1",
+   "foundry-homes: Steam, 2 x 1",
+   "hum-street: Steam, 2 x 1",
+   "kitchen-line-arm: /Shine, 46 x 1",
+   "kite-roofs: the wind over the roofs/unnamed, 4 x 80",
+   "kite-roofs: the great kites/the painted swallow, 2 x 1",
+   "low-road-east: puddles, 14 x 1",
+   "new-tower: shadows behind the panes/shelves at door 3, 2 x 1",
+   "new-tower: shadows behind the panes/who at door 4, 2 x 1",
+   "new-tower: shadows behind the panes/who at door 8, 2 x 1",
+   "new-tower: shadows behind the panes/shelves at door 10, 2 x 1",
+   "new-tower: shadows behind the panes/lit pane of door 1, 2 x 1",
+   "new-tower: shadows behind the panes/lit pane of door 2, 2 x 1",
+   "new-tower: shadows behind the panes/lit pane of door 3, 2 x 1",
+   "new-tower: shadows behind the panes/lit pane of door 4, 2 x 1",
+   "new-tower: shadows behind the panes/lit pane of door 5, 2 x 1",
+   "new-tower: shadows behind the panes/lit pane of door 6, 2 x 1",
+   "new-tower: shadows behind the panes/lit pane of door 7, 2 x 1",
+   "new-tower: shadows behind the panes/lit pane of door 8, 2 x 1",
+   "new-tower: shadows behind the panes/lit pane of door 9, 2 x 1",
+   "new-tower: shadows behind the panes/lit pane of door 10, 2 x 1",
+   "new-tower: shadows behind the panes/lit pane of door 11, 2 x 1",
+   "new-tower: shadows behind the panes/lit pane of door 12, 2 x 1",
+   "night-market: steam, 2 x 1",
+   "ring-above: Steam, 2 x 1",
+   "ring-below: Steam, 2 x 1",
+   "river-bank: pools of light, 6 x 1",
+   "river-bank: rings of the birds, 6 x 1",
+   "river-bank: drops of the birds, 156 x 1",
+   "river-bank: fires on the rafts, 6 x 1",
+   "river-bank: embers, 96 x 1",
+   "round-tower: light down the round tower, 1680 x 1",
+   "slag-heap: The ladle/small fire, 2 x 1",
+   "slag-heap: The ladle/Steam, 2 x 1",
+   "station-road: rain streaks on the station wall, 760 x 1",
+   "station-road: the 6:10 at the platform/unnamed, 2 x 1",
+   "temple-street: /smoke, 2 x 43",
+   "the-well: Steam, 2 x 1",
+   "skyline: the Foundry's smoke, 2 x 1"
+  ],
+  "works its look out itself: colorNode, normalNode": [
+   "black-streets: black river, 56 x 1"
+  ],
+  "put away under the world until its turn comes": [
+   "chess-yard: movers/mover 1, 878 x 1",
+   "chess-yard: movers/mover 3, 918 x 1",
+   "chess-yard: movers/mover 5, 888 x 1",
+   "chess-yard: movers/mover 7, 758 x 1",
+   "chess-yard: movers/mover 9, 858 x 1",
+   "chess-yard: movers/mover 11, 758 x 1",
+   "chess-yard: movers/mover 13, 888 x 1",
+   "chess-yard: movers/mover 15, 918 x 1",
+   "chess-yard: movers/mover 17, 878 x 1",
+   "chess-yard: movers/mover 18, 1088 x 1",
+   "chess-yard: movers/mover 21, 1088 x 1",
+   "chess-yard: movers/mover 23, 798 x 1",
+   "chess-yard: movers/mover 25, 798 x 1",
+   "chess-yard: movers/mover 27, 798 x 1",
+   "chess-yard: movers/mover 29, 798 x 1",
+   "chess-yard: movers/mover 31, 798 x 1",
+   "chess-yard: movers/mover 33, 848 x 1",
+   "chess-yard: movers/mover 35, 848 x 1",
+   "chess-yard: movers/mover 36, 848 x 1",
+   "chess-yard: movers/mover 39, 848 x 1",
+   "chess-yard: movers/mover 41, 848 x 1",
+   "chess-yard: movers/mover 43, 1098 x 1",
+   "chess-yard: movers/mover 45, 1098 x 1",
+   "chess-yard: movers/mover 47, 808 x 1",
+   "chess-yard: movers/mover 48, 828 x 1",
+   "chess-yard: movers/mover 51, 1288 x 1",
+   "chess-yard: movers/mover 53, 678 x 1",
+   "chess-yard: movers/mover 55, 1058 x 1",
+   "chess-yard: movers/mover 57, 678 x 1",
+   "chess-yard: movers/mover 59, 1288 x 1",
+   "chess-yard: movers/mover 61, 828 x 1",
+   "chess-yard: movers/mover 63, 808 x 1",
+   "edge-gate-yard: movers/mover 0, 4438 x 1",
+   "engine-row: sparks of the forge, 12 x 0",
+   "low-road-east: movers/mover 1, 728 x 1",
+   "low-road-east: movers/mover 2, 102 x 1",
+   "low-road-east: movers/mover 3, 72 x 1",
+   "low-road-east: movers/mover 4, 90 x 1",
+   "low-road-east: movers/mover 5, 728 x 1",
+   "low-road-east: movers/mover 6, 82 x 1",
+   "low-road-east: movers/mover 7, 102 x 1",
+   "red-door: movers/mover 1, 2592 x 1"
+  ],
+  "works its look out itself: colorNode": [
+   "cloud-gardens: ring water, 2 x 1",
+   "drowned-market: /tanks, 70 x 1",
+   "drowned-market: /market water, 32 x 1",
+   "floating-market: market water, 3950 x 1",
+   "goodnight-bridge: Screens, 2 x 1",
+   "mill-roofs: the film, 2 x 1",
+   "shadow-yard: glowing sheet, 2 x 1",
+   "shadow-yard: glowing sheet, 2 x 1"
+  ],
+  "no copy of it stands": [
+   "coffin-row: movers/mover 2, 45854 x 1",
+   "coffin-wall: movers/mover 1, 84 x 1",
+   "coffin-wall: movers/mover 2, 134 x 1",
+   "coffin-wall: movers/mover 3, 112 x 1",
+   "new-tower: movers/mover 14, 21188 x 1",
+   "new-tower: movers/mover 15, 192 x 1",
+   "new-tower: movers/mover 16, 150 x 1",
+   "new-tower: movers/mover 17, 150 x 1",
+   "new-tower: movers/mover 18, 150 x 1",
+   "new-tower: movers/mover 19, 126 x 1",
+   "new-tower: movers/mover 20, 126 x 1",
+   "new-tower: movers/mover 21, 126 x 1",
+   "new-tower: movers/mover 22, 102 x 1",
+   "new-tower: movers/mover 23, 102 x 1",
+   "new-tower: movers/mover 24, 102 x 1",
+   "new-tower: movers/mover 25, 66 x 1",
+   "new-tower: movers/mover 26, 66 x 1",
+   "new-tower: movers/mover 27, 66 x 1",
+   "skyline: movers/mover 2, 2192 x 1"
+  ],
+  "painted signs from a sheet of their own: tools/prints.ts, src/flat.ts": [
+   "drowned-market: /sign m4-noodles, 2 x 1",
+   "drowned-market: /sign m4-rain, 2 x 1",
+   "first-station: sign plate-first-station, 2 x 6",
+   "first-station: sign danger, 2 x 13",
+   "first-station: sign line, 2 x 12",
+   "first-station: sign rubber, 2 x 13",
+   "first-station: /sign dial, 2 x 10",
+   "hum-street: Hum Street signs, 54 x 1",
+   "kitchen-line: Night Market Terminus, 2 x 1",
+   "night-market: Prints, 30 x 1",
+   "steel-door: the steel door//plate air-works, 2 x 1",
+   "steel-door: the steel door//plate dust, 2 x 1",
+   "skyline: the theatre's name, 2 x 1"
+  ],
+  "hidden at first": [
+   "drowned-market: the glass eels, 28 x 1",
+   "engine-row: the shadow of a blade, 2 x 1",
+   "foundry-homes: Steam, 2 x 1",
+   "foundry-homes: the ladle's iron/unnamed, 32 x 1",
+   "kitchen-line: clock hands//unnamed, 4 x 1",
+   "kitchen-line: clock hands//unnamed, 4 x 1",
+   "kitchen-line: clock hands//unnamed, 14 x 1",
+   "kitchen-line: clock hands//unnamed, 4 x 1",
+   "kitchen-line: clock hands//unnamed, 4 x 1",
+   "kitchen-line: clock hands//unnamed, 14 x 1",
+   "kitchen-line: /Passing train, 600 x 0",
+   "kitchen-line: /Passing train, 288 x 0",
+   "kite-roofs: a canopy of parachute silk/unnamed, 384 x 1",
+   "kite-roofs: a canopy of parachute silk/unnamed, 48 x 1",
+   "kite-roofs: a canopy of parachute silk/unnamed, 168 x 1",
+   "lantern-hoist: the sky lanterns, 100 x 1",
+   "painters-yard: the living sea, 100 x 1",
+   "scrap-yard: The claw/small fire, 2 x 1",
+   "sign-yard: the phoenix's light, 1460 x 1",
+   "steel-door: the steel door/unnamed, 2 x 1",
+   "temple-stair-low: the cats of the stair, 1324 x 1",
+   "tower-bridge: the lamp moths, 26 x 1",
+   "wire-bridge: the bridge bulbs, 2 x 1",
+   "yard-stair: the iron flower/unnamed, 2 x 1",
+   "yard-stair: the iron flower/unnamed, 80 x 1"
+  ],
+  "houses: assets/towers.br has them (tools/pack-towers.ts)": [
+   "porters-row: homes over Porters' Row, 12 x 1",
+   "west-market: homes over west market, 12 x 1"
+  ],
+  "the theatre's name, the same": [
+   "red-door: /unnamed, 2 x 1",
+   "red-door: /unnamed, 2 x 1"
+  ],
+  "works its look out itself: colorNode, normalNode, emissiveNode, roughnessNode": [
+   "riverside: river, 142 x 1"
+  ],
+  "a cable car's numbers and name: tools/prints.ts, src/flat.ts. The bills in its closed cabin are seen from inside only, and nobody rides": [
+   "the-city: cable car, own//prints, 8 x 1",
+   "the-city: cable car, own/prints, 8 x 1",
+   "the-city: cable car, the other//prints, 8 x 1",
+   "the-city: cable car, the other/prints, 8 x 1"
+  ]
+ }
+}

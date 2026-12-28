@@ -15,7 +15,7 @@ so nobody loads any of them again. Players of 52 and 52.1 meet on the same serve
 
 ## Known
 
-- What stands under "Known" in [release 52](release-52.md) stands here too. Where it says that something comes with 52.1, it now comes with 53
+- What stands under "Known" in [release 52](release-52.md) stands here too.
 - The limit of 5,000 requests for a first visit in the upload's check stays until then as well
 
 ## Going online

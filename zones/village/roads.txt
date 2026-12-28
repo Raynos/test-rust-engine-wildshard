@@ -1,0 +1,13 @@
+# The roads that the map draws, from the room's own table in trailer/ground.js: tools/map/from-room.ts wrote them.
+# road <name> | <metres wide> | <x,z of each point>
+road road 1 | 5.4 | 0,0 0,-250
+road road 2 | 5 | 0,0 3,40 -4,110 3,180 0,240 0,250
+road road 3 | 5 | 0,0 45,2 110,-6 180,5 240,0 250,0
+road road 4 | 5 | 0,0 -45,-2 -105,6 -180,-4 -240,0 -250,0
+road footpath 1 | 1.5 | -98,114 -86,98 -74,88 -60,80 -47,64 -38,48 -29,35 -19,24 -13,19
+road footpath 2 | 1.4 | -13,19 0,3
+road footpath 3 | 1.8 | -98,114 -122,140 -158,172 -200,204 -238,238
+road footpath 4 | 1.8 | -46,-2 -72,-40 -84,-84 -130,-136 -186,-180 -238,-238
+road footpath 5 | 1.8 | 58,1 96,-38 142,-96 180,-160 238,-238
+road footpath 6 | 1.8 | -1,92 38,118 98,140 168,182 238,238
+road footpath 7 | 1.2 | -84,-84 -96,-98 -104,-103

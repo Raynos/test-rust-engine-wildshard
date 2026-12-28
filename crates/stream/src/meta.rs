@@ -6,7 +6,9 @@ use crate::pos::{Box3, WorldPos};
 pub const MAX_PAGES: usize = 16;
 pub const MAX_PARENTS: usize = 8;
 pub const MAX_KIDS: usize = 32;
-pub const MAX_TEX: usize = 64;
+/// Blocks of texture tiles that a group can name. A zone may wear some 220 of them at once (the light of a whole city as a
+/// picture is 107), and one that no group names never loads.
+pub const MAX_TEX: usize = 255;
 /// A finer group must carry at most this share of its coarser group's error. Then the
 /// coarser one has always finished sliding before the finer one starts.
 pub const BAND: f32 = 0.75;
@@ -76,6 +78,10 @@ pub const PICTURE: u32 = 1 << 16;
 /// near its edges, so `reach` counts along the ground, from the zone's middle to the north, south, east
 /// or west.
 pub const SKY: u32 = 1 << 17;
+/// Tiles of a picture that is always whole on the card, outside the pool. So they take no slots of it and don't count for
+/// how full it is, and `CopyIn::slot` is `NO_SLOT`. They are never spares: once their zone is far away they are given up,
+/// and so is the picture.
+pub const WHOLE: u32 = 1 << 18;
 
 /// Up to 16 texture tiles in a row that load together: one sharpness step of a texture, or
 /// a run of a big one. 12 bytes.

@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildOf, fromAbove, QUALITY, SIZE, type Told } from '../../packages/sdk/src/from-above.ts';
 import { encodePng } from '../../packages/sdk/src/png.ts';
+import { withRoads } from './roads.ts';
 
 const [folder, ...more] = process.argv.slice(2), big = more[0] === '--big' ? more[1] : undefined;
 if (!folder) throw new Error('Usage: pictures.ts <folder with *.above> [--big <folder>]');
@@ -27,9 +28,9 @@ try {
     if (big) writeFileSync(join(big, `${name}.png`), encodePng({ data: one.at(1024), width: 1024, height: 1024 }));
     const run = spawnSync('cwebp', ['-quiet', '-m', '6', '-sharp_yuv', '-q', String(QUALITY), png, '-o', out], { stdio: 'inherit' });
     if (run.status !== 0) throw new Error(`cwebp failed: ${run.error?.message ?? run.status}. It comes with: brew install webp`);
-    writeFileSync(join(zones, name, 'map.txt'), one.map + buildOf(join(zones, name)));
+    writeFileSync(join(zones, name, 'map.txt'), withRoads(one.map, join(zones, name)) + buildOf(join(zones, name)));
     bytes += statSync(out).size;
-    console.log(`${name}: ${(statSync(out).size / 1024).toFixed(0)} KB, road ${one.roads} letters, ${one.low} m to ${one.high} m`);
+    console.log(`${name}: ${(statSync(out).size / 1024).toFixed(0)} KB, ${one.low} m to ${one.high} m`);
   }
 } finally { rmSync(work, { recursive: true, force: true }); }
 console.log(`all: ${(bytes / 1024).toFixed(0)} KB`);

@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import * as THREE from 'three';
-import { defineZone, paint, surface, wgsl, type Zone } from '../src/index.ts';
+import { defineZone, high, paint, surface, wgsl, type Zone } from '../src/index.ts';
+import { forGraphics } from '../src/graphics.ts';
 import { box, build, close, refuses } from './helpers.ts';
 
 const body = (name: string, inside = ''): string => `fn surface_${name}(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface { ${inside} return Surface(p.col.rgb, 1.0, p.nrm, 1.0, vec3f(0.0), 0.0, 0.0); }`;
@@ -35,7 +37,11 @@ test('a look that keeps its picture far away reaches the pack, and needs its fun
   assert.ok(!('far' in open.pack.materials[1]), 'nothing is said where nothing is kept');
   await refuses(() => surface(plain, { beds }, { far: { look: 'red', turns: { beds: 1 } } }), /plain/, /no fn far_plain/);
   await refuses(() => surface(cliff, maps, { far: { look: 'red', turns: { sand: 1 } } }), /cliff/, /for 'sand'/);
-  await refuses(() => surface(cliff, maps, { alpha: 'blend', far: { look: 'red', turns: {} } }), /cliff/, /not opaque/);
+  for (const whole of [{}, { whole: true as const }]) await refuses(() => surface(cliff, maps, { alpha: 'blend', far: { look: 'red', turns: {}, ...whole } }), /cliff/, /not opaque/);
+  // What has holes near by may keep it only if its author says that it is whole out there. The pack says no more than for others.
+  await refuses(() => surface(cliff, maps, { alpha: 'mask', far: { look: 'red', turns: {} } }), /cliff/, /not opaque/);
+  const stands = await build((zone) => zone.add(box('a', surface(cliff, maps, { alpha: 'mask', far: { look: 'red', turns: { beds: 0.02 }, whole: true } }))));
+  assert.deepEqual([stands.pack.materials[0].alpha, stands.pack.materials[0].far], ['mask', { look: 'red', turns: [0, 0.02] }]);
   await assert.rejects(build((z) => { for (const [i, look] of ['red', 'tan', 'grey'].entries()) z.add(box(look, surface(cliff, { ...maps, beds: paint(2, 2, () => [i, 0, 0]) }, { far: { look, turns: { beds: 1 } } }))); }), /3 looks that keep/);
 });
 
@@ -46,6 +52,31 @@ test('a matt shader says so in its own text, and costs no step more', async () =
   assert.ok(wgsl({ name: 'sand', code, matt: { far: 1.2 } }).module.wgsl.endsWith('\nconst ws_matt_sand = 19u;'));
   assert.equal(matt.module.nodes, plain.module.nodes);
   await refuses(() => { wgsl({ name: 'sand', code, matt: { far: 2 } }); }, /shader 'sand'/, /matt\.far is 2/);
+});
+
+test('a shader does less in low graphics, and in high ones it is to the byte what it was', async () => {
+  const sheen = 'fn leaf_sheen(p: PixelIn) -> f32 { return pow(p.dist, 5.0) * 0.5; }\n', air = '{ let far = p.dist * 0.1; c += far; }';
+  const move = 'fn leaf_sway(t: f32) -> f32 { return sin(t); }\nfn move_leaf(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f { return vec3f(leaf_sway(v.time) * $by); }\n';
+  const text = (helper: string, gloss: string, mist: string): string => `${helper}${move}${body('leaf', `var c = p.dist${gloss}; ${mist} c *= $by;`)}`;
+  const make = (code: string) => wgsl({ name: 'leaf', code, params: { by: 0.5 }, maxOffset: 1 }).module;
+  const was = make(text(sheen, ' + leaf_sheen(p) * $by', air)), cheap = make(text('', ' + 0.1 * $by', ''));
+  const now = make(text(high(sheen), high(' + leaf_sheen(p) * $by', ' + 0.1 * $by'), high(air)));
+  assert.equal(forGraphics(now.wgsl, false), was.wgsl);
+  assert.equal(forGraphics(now.wgsl, true), cheap.wgsl);
+  assert.ok(cheap.wgsl.length < was.wgsl.length);
+  assert.equal(now.nodes, was.nodes);
+  for (const low of [false, true]) assert.equal(forGraphics(was.wgsl, low), was.wgsl);
+  // The page cuts by the same words.
+  const rust = readFileSync(new URL('../../../crates/gpu/src/wgsl.rs', import.meta.url), 'utf8');
+  assert.ok(rust.includes('const MARKS: [&str; 3] = ["/*ws_high*/", "/*ws_low ", "*/"];'));
+  assert.equal(high('a', 'b'), '/*ws_high*/a/*ws_low b*/');
+
+  await refuses(() => { high('a /* b */'); }, /high\(\)/, /has a \/\*/);
+  await refuses(() => { high(high('a')); }, /high\(\)/, /has a \/\*/);
+  await refuses(() => { high('a', 'b // c'); }, /high\(\)/, /ends with a comment/);
+  await refuses(() => { make(text('', '/*ws_high*/ + 1.0', '')); }, /shader 'leaf'/, /without its other half/);
+  await refuses(() => { make(text(high(sheen), ' + leaf_sheen(p)', '').replace('leaf_sway(v.time)', high('leaf_sway(v.time)', '0.0'))); }, /shader 'leaf'/, /move otherwise in low/);
+  await refuses(() => { make(text('', high(' + 1.0', ' + dpdx(p.uv.x)'), '')); }, /shader 'leaf' in low graphics/, /uses dpdx/);
 });
 
 test('extra point data reaches the pack, and data for each copy is refused with the way out', async () => {
@@ -117,6 +148,14 @@ test('fog can be left off, on a shader and on an ordinary material', async () =>
   assert.deepEqual(open.pack.losses, []);
 });
 
+test('the haze of a sky is counted by itself, and refused over 150 steps', () => {
+  const sky = (n: number): string => `fn dusk_two(v: f32) -> f32 { return v * 2.0; }
+fn surface_dusk(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface { return Surface(p.nrm, 1.0, p.nrm, 1.0, vec3f(0.0), 0.0, 1.0); }
+fn haze_dusk(light: vec3f, p: PixelIn, m: MaterialRow, z: ZoneRow) -> vec3f { var x = dusk_two(p.dist); ${'x = x * 0.5; '.repeat(n)} return light * x; }`;
+  const alone = wgsl({ name: 'dusk', code: sky(0).split('\n')[1]! }).module.nodes;
+  assert.equal(wgsl({ name: 'dusk', code: sky(100) }).module.nodes, alone);
+  assert.throws(() => wgsl({ name: 'dusk', code: sky(150) }), /its haze takes/);
+});
 test('a zone asks for more shader groups and steps by itself, with a reason', async () => {
   const long = wgsl({ name: 'long', code: `fn surface_long(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface { let a = 1.0${' + 1.0'.repeat(1300)}; return Surface(vec3f(a), 1.0, p.nrm, 1.0, vec3f(0.0), 0.0, 0.0); }` });
   const make = (zone: Zone): void => { zone.add(new THREE.Mesh(new THREE.BoxGeometry(), surface(long) as unknown as THREE.Material)); };

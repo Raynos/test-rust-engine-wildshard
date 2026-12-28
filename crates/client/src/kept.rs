@@ -345,6 +345,10 @@ impl Keeper {
     }
 
     fn write(&mut self, at: u64, bytes: &[u8]) {
+        if self.shelf.begins(at) {
+            self.flush();
+            self.waiting = (at - HEAD as u64, vec![0; HEAD]);
+        }
         if self.waiting.0 + self.waiting.1.len() as u64 != at {
             self.flush();
             self.waiting.0 = at;

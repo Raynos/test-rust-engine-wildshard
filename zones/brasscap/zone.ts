@@ -17,7 +17,7 @@ const plain = (c: readonly number[]): Color => new Color(c[0], c[1], c[2]);
 /** The room's light has no 1/pi in it, so the same light in the pack is pi times larger. */
 const light = (c: readonly number[]): Color => plain(c).multiplyScalar(Math.PI);
 
-export default defineZone({ slug: 'brasscap', name: 'Brasscap', seed: 1881, source: source.commit, ground: 0, budget: { groups: 10, steps: 1560, why: "its rock and ground wear the room's own shader code, one group for each of eight kinds" },
+export default defineZone({ slug: 'brasscap', name: 'Brasscap', seed: 1881, source: source.commit, ground: 0, budget: { groups: 11, steps: 1560, why: "its rock and ground wear the room's own shader code, one group for each of nine kinds" },
   open: [{ side: 'south', from: 166, to: 168, why: 'the rim of the cliff, 155 m up, dips by 19 cm there: land and edge share their points, and only the sky is behind' }] }, async (zone) => {
   const room = await buildRoom(), T = pictures(), world = new Group();
   world.name = 'world';
@@ -34,7 +34,7 @@ export default defineZone({ slug: 'brasscap', name: 'Brasscap', seed: 1881, sour
   zone.grade((c) => roomGrade(c));
   // The dark corners of the room's last step, fitted to its own formula. Not decided yet: only with ?looks=1.
   zone.view([-21, 3.4, -196], 3.088, 0.011); zone.music(101.052625);
-  zone.underfoot('flat', 'soils', 'slope', 'slabs', 'street', 'channel', 'under'); // all of shaders/land.ts that one stands on; its 'wall' stands upright
+  zone.underfoot('flat', 'soils', 'slope', 'slabs', 'corral', 'street', 'channel', 'under'); // all of shaders/land.ts that one stands on; its 'wall' stands upright
   zone.hero('drifter'); zone.tryLook({ frame: { dark: .18, from: 0 } });
   zone.add(world);
   const { report, rock } = convert(room, world, T);

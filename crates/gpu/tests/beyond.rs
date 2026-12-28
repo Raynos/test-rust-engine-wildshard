@@ -2,13 +2,60 @@
 //! Without a card the tests say so and pass.
 
 use bytemuck::Zeroable as _;
-use glam::Vec3;
-use gpu::rows::{CELL_METRES, FrameRow, ZoneRow};
+use glam::{Mat3, Vec3};
+use gpu::rows::{CELL_METRES, FrameRow, SkyView, ZoneRow};
 use wgpu::util::DeviceExt as _;
 
 const SHADE: &str = include_str!("../src/wgsl/shade.wgsl");
 const WORLD: &str = include_str!("../src/wgsl/world.wgsl");
 const TOP: f32 = 120.0;
+/// `ws_beyond` as it was in release 52, which worked everything out for each pixel, from the lists of all skies.
+const BEFORE: &str = "fn ws_beyond(color: vec3f, p: PixelIn, z: ZoneRow) -> vec3f {
+  if (ws_frame.up.w == 0.0) { return color; }
+  let look = -p.view;
+  let home = ws_frame.cam_pos.xz + look.xz * p.dist - p.pos.xz;
+  let way = select(look.xz, vec2f(1e-6), abs(look.xz) < vec2f(1e-6));
+  var gone = 0.0;
+  var hazy = vec3f(0.0);   // the light of the haze, after exposure
+  var clear = 0.0;         // how much of the sky shows,
+  var brightest = 0.0;     // and how bright that may be
+  for (var i = 0u; i < 4u; i++) {
+    let haze = ws_frame.beyond[i];
+    let middle = ws_frame.skies[i].zw;
+    if (haze.x <= 0.0 || all(abs(home - middle) < vec2f(10.0))) { continue; }
+    let eye = ws_frame.cam_pos.xz - middle;
+    let a = (-CELL * 0.5 - eye) / way;
+    let b = (CELL * 0.5 - eye) / way;
+    let from_there = max(max(min(a.x, b.x), min(a.y, b.y)), 0.0);
+    let to_there = min(min(max(a.x, b.x), max(a.y, b.y)), p.dist);
+    if (to_there <= from_there) { continue; }
+    let y0 = ws_frame.cam_pos.y + look.y * from_there;
+    let y1 = ws_frame.cam_pos.y + look.y * to_there;
+    let level = abs(y1 - y0) < 0.05;
+    let thick = select((ws_haze_below(y1, haze.w) - ws_haze_below(y0, haze.w)) / select(y1 - y0, 1.0, level),
+                       clamp(2.0 - 2.0 * y0 / haze.w, 0.0, 1.0), level);
+    let depth = haze.y * max(0.0, (to_there - from_there) * thick - haze.z);
+    let night = ws_zones[u32(ws_frame.skies[i].x)];
+    let low = ws_low_fog(y0, y1, to_there - from_there, night.sky_zenith.w, night.sky_horizon.w);
+    let left = ws_left(depth, low, night.amb_up.w);
+    let part = haze.x * (1.0 - left);
+    let sky = 1.0 - smoothstep(0.002, 0.015, left);
+    let tint = ws_fog_color(p.view, night) * night.sun_col.w;
+    gone += part;
+    hazy += part * (1.0 - sky) * tint;
+    clear += part * sky;
+    brightest += part * sky * max(tint.r, max(tint.g, tint.b)) * max(2.0, 0.002 / max(left, 1e-6));
+  }
+  if (gone <= 0.0) { return color; }
+  ws_gone = min(gone, 1.0);
+  if (ws_adds) { return color * (1.0 - ws_gone); }
+  let clip = ws_frame.view_proj * vec4f(look * p.dist, 1.0);
+  let at = (vec2f(clip.x, -clip.y) / max(clip.w, 1e-6) * 0.5 + 0.5) * ws_frame.screen.xy;
+  let sky = ws_sky_behind(at).rgb;
+  let over = clear * max(sky.r, max(sky.g, sky.b)) / max(brightest, 1e-6);
+  let shown = sky * clear / sqrt(sqrt(1.0 + min(over * over * over * over, 1e30)));
+  return color * (1.0 - ws_gone) + (hazy + shown) / max(z.sun_col.w, 1e-6);
+}";
 /// What stands past the border: its zone's exposure, and its light before that.
 const EXPOSURE: f32 = 1.6;
 const LIGHT: [f32; 3] = [3.0, 2.0, 1.0];
@@ -53,6 +100,28 @@ fn part<'a>(code: &'a str, start: &str) -> &'a str {
 /// The light after exposure, and how much of the pixel is haze or sky. `share`: how much the zone's haze counts. What is that
 /// zone's own has the same light and goes through `ws_fog` alone.
 fn beyond(asks: &[Ask], zone: &ZoneRow, sky: [f32; 3], share: f32, adds: bool) -> Option<Vec<[f32; 4]>> {
+    drawn(asks, zone, sky, share, adds, |code| code)
+}
+
+/// `text`: what becomes of the shader before the card gets it.
+fn drawn(asks: &[Ask], zone: &ZoneRow, sky: [f32; 3], share: f32, adds: bool, text: impl Fn(String) -> String) -> Option<Vec<[f32; 4]>> {
+    shown(asks, zone, sky, adds, text, false, |_| skies(zone, share))
+}
+
+/// As low graphics draw it.
+fn low(asks: &[Ask], zone: &ZoneRow, sky: [f32; 3], share: f32, adds: bool) -> Option<Vec<[f32; 4]>> {
+    shown(asks, zone, sky, adds, cheap, true, |_| skies(zone, share))
+}
+
+/// Another zone's sky comes first, as on the way out. The camera's cell isn't the night zone's.
+fn skies(zone: &ZoneRow, share: f32) -> [SkyView; 4] {
+    let mut skies = [SkyView { from: [CELL_METRES, 0.0], ..Default::default() }; 4];
+    skies[1] = SkyView { space: 1, from: [CELL_METRES, -CELL_METRES], beyond: [share, zone.fog[3], zone.sun_dir[3], TOP], row: *zone, ..Default::default() };
+    skies
+}
+
+/// `skies`: what the camera sees of them at each look.
+fn shown(asks: &[Ask], zone: &ZoneRow, sky: [f32; 3], adds: bool, text: impl Fn(String) -> String, is_low: bool, skies: impl Fn(&Ask) -> [SkyView; 4]) -> Option<Vec<[f32; 4]>> {
     let instance = wgpu::Instance::default();
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
     let (device, queue) = pollster::block_on(adapter.request_device(&Default::default())).ok()?;
@@ -63,7 +132,7 @@ var<private> ws_adds: bool = {adds};
 var<private> ws_frame: Frame;
 fn ws_sky_behind(at: vec2f) -> vec4f {{ return vec4f({:?}, {:?}, {:?}, 1.0); }}
 struct Ask {{ eye: vec4f, spot: vec4f, home: vec4f }}
-@group(0) @binding(0) var<uniform> given: Frame;
+@group(0) @binding(0) var<storage, read> given: array<Frame>;
 @group(0) @binding(1) var<storage, read> asks: array<Ask>;
 @group(0) @binding(2) var<storage, read_write> out: array<vec4f>;
 @group(0) @binding(3) var<uniform> hazy: ZoneRow;
@@ -71,10 +140,8 @@ var<private> ws_zones: array<ZoneRow, 2>;
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {{
   if (id.x >= arrayLength(&asks)) {{ return; }}
   let a = asks[id.x];
-  ws_frame = given;
+  ws_frame = given[id.x];
   ws_zones[1] = hazy;
-  // The camera's cell isn't the night zone's.
-  ws_frame.cam_pos = vec4f(a.eye.x + CELL, a.eye.y, a.eye.z - CELL, 0.0);
   let to = a.spot.xyz - a.eye.xyz;
   let far = length(to);
   var z: ZoneRow;
@@ -102,6 +169,7 @@ var<private> ws_zones: array<ZoneRow, 2>;
         &main,
     ]
     .join("\n");
+    let code = text(code);
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: None, source: wgpu::ShaderSource::Wgsl(code.into()) });
     let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
         label: None,
@@ -111,16 +179,24 @@ var<private> ws_zones: array<ZoneRow, 2>;
         compilation_options: Default::default(),
         cache: None,
     });
-    let mut frame = FrameRow::zeroed();
-    frame.up[3] = (share > 0.0) as u32 as f32;
-    frame.screen = [1920.0, 1080.0, 1.0 / 1920.0, 1.0 / 1080.0];
-    // Another zone's sky comes first, as on the way out.
-    frame.skies[0] = [0.0, 0.0, CELL_METRES, 0.0];
-    frame.skies[1] = [1.0, 0.0, CELL_METRES, -CELL_METRES];
-    frame.beyond[1] = [share, zone.fog[3], zone.sun_dir[3], TOP];
+    let frames: Vec<_> = asks
+        .iter()
+        .map(|a| {
+            let mut frame = FrameRow::zeroed();
+            frame.screen = [1920.0, 1080.0, 1.0 / 1920.0, 1.0 / 1080.0];
+            frame.cam_pos = [a.eye[0] + CELL_METRES, a.eye[1], a.eye[2] - CELL_METRES, 0.0];
+            frame.hazes(&skies(a));
+            if is_low {
+                frame.gives_sky(&skies(a));
+            }
+            // For `BEFORE`, which has both lists in one order.
+            frame.skies[0] = [1.0, 0.0, CELL_METRES, -CELL_METRES];
+            frame
+        })
+        .collect();
     let init = |contents: &[u8], usage| device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents, usage });
     let hazy = init(bytemuck::bytes_of(zone), wgpu::BufferUsages::UNIFORM);
-    let (frame, given) = (init(bytemuck::bytes_of(&frame), wgpu::BufferUsages::UNIFORM), init(bytemuck::cast_slice(asks), wgpu::BufferUsages::STORAGE));
+    let (frames, given) = (init(bytemuck::cast_slice(&frames), wgpu::BufferUsages::STORAGE), init(bytemuck::cast_slice(asks), wgpu::BufferUsages::STORAGE));
     let size = asks.len() as u64 * 16;
     let buffer = |usage| device.create_buffer(&wgpu::BufferDescriptor { label: None, size, usage, mapped_at_creation: false });
     let out = buffer(wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC);
@@ -128,7 +204,7 @@ var<private> ws_zones: array<ZoneRow, 2>;
     let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: None,
         layout: &pipeline.get_bind_group_layout(0),
-        entries: &[(0, &frame), (1, &given), (2, &out), (3, &hazy)].map(|(binding, b)| wgpu::BindGroupEntry { binding, resource: b.as_entire_binding() }),
+        entries: &[(0, &frames), (1, &given), (2, &out), (3, &hazy)].map(|(binding, b)| wgpu::BindGroupEntry { binding, resource: b.as_entire_binding() }),
     });
     let mut encoder = device.create_command_encoder(&Default::default());
     {
@@ -221,6 +297,50 @@ fn it_is_what_the_words_say() {
     assert!(held > 100, "only {held} looks have something hazy before the sun");
 }
 
+/// A light as the screen shows it, in its 256 steps: `aces` and `ws_final` of tone.wgsl.
+fn on_screen(light: [f32; 3]) -> [f32; 3] {
+    let a = Mat3::from_cols_array(&[0.59719, 0.076, 0.0284, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777]);
+    let b = Mat3::from_cols_array(&[1.60475, -0.10208, -0.00327, -0.53108, 1.10813, -0.07276, -0.07367, -0.00605, 1.07602]);
+    let v = a * (Vec3::from(light) / 0.6);
+    let c = b * ((v * (v + 0.0245786) - 0.000090537) / (v * (0.983729 * v + 0.432951) + 0.238081));
+    let srgb = |c: f32| if c <= 0.0031308 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 };
+    c.to_array().map(|c| 256.0 * srgb(c.clamp(0.0, 1.0)))
+}
+
+/// What is the same for the whole picture is worked out once now, and the sky is only asked for where some of it shows. Nobody
+/// sees that: a card may round the last digits another way when the steps stand in another order, and that is all. It shows most where
+/// a look is all but level, for there the haze is a small difference divided by another. So the colours are compared as the screen
+/// shows them, after the engine's curve, which is steepest near black. That is why one of the nights here has hardly any light.
+#[test]
+fn it_is_what_release_52_drew() {
+    let was = |code: String| {
+        let now = part(&code, "fn ws_beyond(").to_string();
+        code.replace(&now, BEFORE)
+    };
+    let black = ZoneRow { fog: [0.002, 0.004, 0.008, 0.02], ..night() };
+    let (mut hazy, mut worst, mut darkest) = (0, 0.0f32, f32::MAX);
+    for (zone, sky) in [(night(), DISC), (day(), SKY), (black, [0.0, 0.002, 0.004]), (ZoneRow { amb_up: [0.0, 0.0, 0.0, 0.2], ..day() }, DISC)] {
+        for (share, adds) in [(1.0, false), (0.3, false), (0.3, true)] {
+            let Some(now) = beyond(&looks(), &zone, sky, share, adds) else {
+                return eprintln!("no graphics card here: nothing checked");
+            };
+            let before = drawn(&looks(), &zone, sky, share, adds, was).unwrap();
+            for (a, (now, before)) in looks().iter().zip(now.iter().zip(&before)) {
+                let [new, old] = [now, before].map(|c| on_screen([c[0], c[1], c[2]]));
+                let off = (0..3).map(|k| (new[k] - old[k]).abs()).fold(0.0, f32::max);
+                assert!(off < 0.5, "{a:?}: {now:?}, not {before:?}, which is {off} steps of the screen");
+                assert!((now[3] - before[3]).abs() < 1e-4, "{a:?}: {now:?}, not {before:?}");
+                darkest = darkest.min(old[1]);
+                worst = worst.max(off);
+                hazy += (before[3] > 0.01) as u32;
+            }
+        }
+    }
+    eprintln!("the most that a look differs: {worst} of 256 steps; the darkest is at {darkest}");
+    assert!(darkest < 5.0, "no look is dark: {darkest}");
+    assert!(hazy > 5000, "only {hazy} looks have any haze");
+}
+
 /// The zone's last tree and the neighbour's first one, a metre apart across the border, from near and far.
 #[test]
 fn both_sides_of_the_border_look_alike() {
@@ -273,6 +393,148 @@ fn a_view_without_such_a_zone_stays_the_same_to_the_bit() {
     assert!(others.into_iter().all(|(_, v)| [v[0], v[1], v[2]].map(f32::to_bits) == same && v[3] == 0.0));
 }
 
+/// The text of low graphics: `wgsl::with_cheap_haze`.
+fn cheap(code: String) -> String {
+    let less = gpu::wgsl::with_cheap_haze(&code);
+    assert!(less != code);
+    less
+}
+
+/// The haze of the zones that have one past their border, as their files say it, by name.
+fn real() -> [(&'static str, ZoneRow); 3] {
+    let dusk = ZoneRow {
+        sun_col: [0.0, 0.0, 0.0, 0.58],
+        fog: [0.48, 0.29, 0.31, 0.000_58],
+        sun_fog: [0.66, 0.38, 0.29, 2.0],
+        sky_zenith: [0.0, 0.0, 0.0, 3.545e-6],
+        sky_horizon: [0.0, 0.0, 0.0, 46.0],
+        sun_dir: [-0.8443, 0.248, 0.4749, 0.0],
+        amb_up: [0.0, 0.0, 0.0, 0.14],
+        ..Default::default()
+    };
+    let wood = ZoneRow { sun_dir: [0.4291, 0.5224, -0.7369, 0.0], sun_col: [0.0, 0.0, 0.0, 1.376], ..day() };
+    let fen = ZoneRow { fog: [0.007, 0.018, 0.042, 0.02], ..night() };
+    [("a misty wood", wood), ("a dusty evening", dusk), ("a fen at night", fen)]
+}
+
+/// Low graphics hide as much of what stands past the border as high ones, and in nearly the same colour while there is anything to
+/// see of it. What is all but gone has the haze's colour in low graphics, and in high ones the sky's. Only the thick night, which
+/// nothing is seen through, gives the sky back in low ones too.
+#[test]
+fn low_graphics_hide_as_much_past_the_border() {
+    for (name, zone) in real() {
+        for (share, adds) in [(1.0, false), (0.4, false), (1.0, true)] {
+            let Some(whole) = beyond(&looks(), &zone, SKY, share, adds) else {
+                return eprintln!("no graphics card here: nothing checked");
+            };
+            let cheap = low(&looks(), &zone, SKY, share, adds).unwrap();
+            let (mut worst, mut sum, mut some, mut most_gone) = (0.0f32, 0.0, 0, 0.0f32);
+            for (a, (low, whole)) in looks().iter().zip(cheap.iter().zip(&whole)) {
+                if a.home == [0.0; 4] {
+                    // The zone's own things have no haze of this kind, in low graphics neither.
+                    assert_eq!(low.map(f32::to_bits), whole.map(f32::to_bits), "{name}, {a:?}");
+                    continue;
+                }
+                assert!((low[3] - whole[3]).abs() < 0.02, "{name}, {a:?}: {low:?}, not {whole:?}");
+                most_gone = most_gone.max((low[3] - whole[3]).abs());
+                if whole[3] > 0.01 && (whole[3] < 0.985 * share || zone.fog[3] == 0.02) {
+                    let [l, w] = [low, whole].map(|c| on_screen([c[0], c[1], c[2]]));
+                    let off = (0..3).map(|k| (l[k] - w[k]).abs()).fold(0.0, f32::max);
+                    (worst, sum, some) = (worst.max(off), sum + off, some + 1);
+                }
+            }
+            eprintln!("{name}, share {share}, adds {adds}: {worst} of 256 steps at most, {} in the mean of {some} looks; gone differs by {most_gone}", sum / some as f32);
+            assert!(some > 300 && worst < 16.0 && sum / (some as f32) < 3.0, "{name}: {worst}, {}", sum / some as f32);
+        }
+    }
+}
+
+/// Cliffs of the zones behind once stood in full colour behind a wood's misty trees. From the ground across the whole wood no more
+/// than a few percent of them may stay, and at the border as much as of the zone's own last tree.
+#[test]
+fn a_cliff_far_past_the_border_is_gone_in_low_graphics_too() {
+    let half = CELL_METRES * 0.5;
+    for (name, zone) in real() {
+        let cliffs: Vec<_> = (0..200).map(|i| ask([(i % 20) as f32 * 10.0 - 100.0, 2.0, half - 1.0], [i as f32 * 2.0 - 200.0, (i % 7) as f32 * 8.0, -half - 40.0 - i as f32], [0, -1])).collect();
+        let Some(all) = low(&cliffs, &zone, SKY, 1.0, false) else {
+            return eprintln!("no graphics card here: nothing checked");
+        };
+        let stays = |all: &[[f32; 4]]| all.iter().map(|v| 1.0 - v[3]).fold(0.0, f32::max);
+        let (ours, high) = (stays(&all), stays(&beyond(&cliffs, &zone, SKY, 1.0, false).unwrap()));
+        eprintln!("{name}: {ours} of a far cliff stays, in high graphics {high}");
+        assert!(ours < high + 0.02, "{name}: {ours} of a far cliff stays, in high graphics {high}");
+        // One zone is always clear enough to see across.
+        assert!(ours < 0.05 || zone.amb_up[3] > 0.0, "{name}: {ours} of a far cliff stays");
+        for far in [30.0, 100.0, 281.0, 460.0] {
+            let eye = [20.0, 5.0, half - far];
+            let two: Vec<_> = (0..40).map(|i| [i as f32 * 5.0 - 100.0, (i % 8) as f32 * 7.0]).flat_map(|[x, y]| [ask(eye, [x, y, half - 0.5], [0, 0]), ask(eye, [x, y, half + 0.5], [0, 1])]).collect();
+            for (two, at) in low(&two, &zone, DISC, 1.0, false).unwrap().as_chunks::<2>().0.iter().zip(&two) {
+                // What is all but gone in the thick night has the sky behind it, as in high graphics.
+                let same = (0..3).all(|k| (two[0][k] - two[1][k]).abs() < 0.12);
+                assert!(same || (zone.fog[3] == 0.02 && two[1][3] > 0.985), "{name}, {at:?}: {two:?}");
+            }
+        }
+    }
+}
+
+/// On foot over the border between two hazy zones, in steps of half a metre: low graphics count both hazes there as high ones do,
+/// each by its share. So a far cliff has at each step as much of its own colour as there, and nothing jumps that doesn't there.
+#[test]
+fn two_hazy_zones_go_over_into_each_other_in_low_graphics() {
+    let half = CELL_METRES * 0.5;
+    let from = 60.0;
+    let steps = (from * 4.0) as usize;
+    // An evening's sky would be many times as bright as the night's haze, so this is a night's.
+    let sky = [0.01, 0.03, 0.08];
+    for i in 0..3 {
+        let ((name, one), (other, two)) = (real()[i], real()[(i + 1) % 3]);
+        // From the first zone's middle to +x, where the second one lies.
+        let eye = |k: usize| half - from + k as f32 * 0.5;
+        // Something of a third zone that is seen across the first, across the second and along the border, and something of each.
+        let spots: [([f32; 3], [i32; 2]); 7] = [
+            ([-700.0, 60.0, 40.0], [-1, 0]),
+            ([1300.0, 60.0, 40.0], [2, 0]),
+            ([200.0, 60.0, -700.0], [0, -1]),
+            ([400.0, 60.0, -700.0], [1, -1]),
+            ([-200.0, 20.0, 30.0], [0, 0]),
+            ([half + 100.0, 20.0, 30.0], [1, 0]),
+            ([half + 480.0, 20.0, 30.0], [1, 0]),
+        ];
+        for (spot, home) in spots {
+            let asks: Vec<_> = (0..=steps).map(|k| ask([eye(k), 2.0, 0.0], spot, home)).collect();
+            // As `skies::across` has them.
+            let views = |a: &Ask| {
+                let t = ((half - (half - a.eye[0]).abs() - 250.0) / 62.5).clamp(0.0, 0.5);
+                let near = t * t * (3.0 - 2.0 * t);
+                let share = if a.eye[0] < half { [1.0 - near, near] } else { [near, 1.0 - near] };
+                let mut all = [SkyView::default(); 4];
+                for (k, (zone, share)) in [one, two].into_iter().zip(share).enumerate() {
+                    all[k] = SkyView { from: [CELL_METRES * (1 + k) as f32, -CELL_METRES], beyond: [share, zone.fog[3], 0.0, TOP], row: zone, ..Default::default() };
+                }
+                all
+            };
+            // Without what the first zone's own things have of their own haze: that is the same in both.
+            let bare = |code: String| code.replace("if (all(a.home == vec4f(0.0))) {", "if (false) {");
+            let Some(all) = shown(&asks, &one, sky, false, |code| cheap(bare(code)), true, views) else {
+                return eprintln!("no graphics card here: nothing checked");
+            };
+            let high = shown(&asks, &one, sky, false, bare, false, views).unwrap();
+            let most = |all: &[[f32; 4]]| {
+                let steps = all.windows(2).map(|w| {
+                    let [a, b] = [w[0], w[1]].map(|c| on_screen([c[0], c[1], c[2]]));
+                    (0..3).map(|k| (a[k] - b[k]).abs()).fold(0.0, f32::max)
+                });
+                steps.fold(0.0, f32::max)
+            };
+            let (ours, whole) = (most(&all), most(&high));
+            let off = all.iter().zip(&high).map(|(a, b)| (b[3] - a[3]).abs()).fold(0.0, f32::max);
+            eprintln!("{name} to {other}, {spot:?}: {ours} of 256 steps at once, in high graphics {whole}; as much haze within {off}");
+            assert!(ours < whole + 6.0, "{name} to {other}, {spot:?}: {ours} at once, in high graphics {whole}");
+            assert!(off < 0.02, "{name} to {other}, {spot:?}: {off} more or less haze than in high graphics");
+        }
+    }
+}
+
 #[test]
 fn added_light_only_gets_less() {
     let asks = looks();
@@ -290,6 +552,14 @@ fn nothing_jumps_on_the_way() {
     let half = CELL_METRES * 0.5;
     let out: Vec<_> = (0..1400).map(|i| ask([3.0, 2.0, i as f32 * 0.5 - 350.0], [40.0, 60.0, -800.0], [0, -1])).collect();
     let down: Vec<_> = (0..600).map(|i| ask([0.0, 300.0 - i as f32 * 0.5, 100.0], [40.0, 90.0, -800.0], [0, -1])).collect();
+    // Low graphics go the same way.
+    for (asks, least) in [(&out, 0.0095), (&down, 0.07)] {
+        let Some(all) = low(asks, &night(), SKY, 1.0, false) else {
+            return eprintln!("no graphics card here: nothing checked");
+        };
+        let most = all.windows(2).map(|w| (w[1][3] - w[0][3]).abs()).fold(0.0, f32::max);
+        assert!(most < least, "a step of {most} in low graphics");
+    }
     let mut ways = Vec::new();
     // The curve itself is steepest at 0.0086 for half a metre on foot. Down through the top of the haze it is faster: all of it comes
     // within some 15 m of height, as out of a cloud.

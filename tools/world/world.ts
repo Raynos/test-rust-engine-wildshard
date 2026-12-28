@@ -10,6 +10,8 @@
 //     the ring stands in the zone's square: close behind the road its bank breaks off, and a wall of the zone's own rock falls to its clouds.
 //   node tools/world/world.ts over <zone.wspack>
 //     Lists what the zone puts past its own 250 m, where the roads go. Give it the pack without roads.
+//   node tools/world/world.ts below <zone.wspack>
+//     Lists where a floor under the road's height ends at the border in the open. Give it the pack with its roads. `ring` asks it as well.
 //   node tools/world/world.ts layout <layout.json> --size 81 [--seed 81] [--kinds a,b,c] [--middle village] [--packs out]
 //                             [--ending .ringed] [--shards .wshard] [--turn] [--no-trailer]
 //     The file that `cook world` reads. Zones are looked for as <packs>/<kind><ending>.wspack, to read their gates.
@@ -25,6 +27,7 @@ import { holes, overlaps, sayFaults } from './src/faults.ts';
 import { addRing, gatesOf, landOf, type Colours, type Pieces } from './src/ring.ts';
 import { SIDES } from './src/solid.ts';
 import { overRing, sayOver } from './src/over.ts';
+import { openBelow, sayBelow } from './src/below.ts';
 
 const ROOT = resolve(import.meta.dirname, '../..');
 const words: string[] = [], flags = new Map<string, string>(), alone = new Set(['turn', 'no-trailer', 'anyway']), known = new Set([...alone, 'look', 'shore', 'hollow', 'pieces', 'audit', 'size', 'seed', 'kinds', 'middle', 'packs', 'ending', 'shards']);
@@ -72,7 +75,7 @@ function ring(from: string, to: string): void {
   for (const n of notes) console.log(`  ${n}`);
   const faults = checkPack(made);
   if (faults.length) throw new Error(`The pack it made has faults:\n  ${faults.join('\n  ')}`);
-  const open = holes(made, first, land.ground, verge), gaps = sayFaults(open, overlaps(made, first));
+  const open = holes(made, first, land.ground, verge), gaps = [...openBelow(made).map(sayBelow), ...sayFaults(open, overlaps(made, first))];
   if (gaps.length) { console.log(`${pack.zone.name}: ${gaps.length} places where the ring and the zone don't fit. Left at ${to}.faulty\n  ${gaps.join('\n  ')}`); if (!flags.has('anyway') || open.some((h) => h.seen)) { process.exitCode = 1; return; } }
   renameSync(`${to}.faulty`, to);
   writeFileSync(`${to}.from.json`, `${JSON.stringify({ source: from, sha256: hash }, null, 2)}\n`);
@@ -100,8 +103,15 @@ function over(from: string): void {
   for (const o of list) console.log(`  ${sayOver(o)}`);
 }
 
+function below(from: string): void {
+  const list = openBelow(readPack(from)); console.log(`${from}: ${list.length ? `${list.length} places at the border where a floor ends in the open` : 'no floor ends in the open at the border'}`);
+  for (const o of list) console.log(`  ${sayBelow(o)}`);
+  if (list.length) process.exitCode = 1;
+}
+
 const [command, a, b] = words;
 if (command === 'ring' && a && b && words.length === 3) ring(a, b);
 else if (command === 'over' && a && words.length === 2) over(a);
+else if (command === 'below' && a && words.length === 2) below(a);
 else if (command === 'layout' && a && words.length === 2) layout(a);
 else { console.error('usage: world.ts ring <zone.wspack> <out.wspack> [--look zone.wshard] | world.ts over <zone.wspack> | world.ts layout <layout.json> --size 81 [--kinds a,b,c]'); process.exitCode = 1; }

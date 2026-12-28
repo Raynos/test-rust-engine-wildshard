@@ -199,6 +199,7 @@ fn clusterize_block(mesh: &Mesh, wide: f64) -> Vec<Cluster> {
             own_error: 0.0,
             leaves: vec![],
             crown: false,
+            fine: false,
         });
     }
     merge_small(&mut out, wide);
@@ -227,6 +228,7 @@ pub fn clusterize_leaves(mut list: Vec<Piece>) -> Vec<Cluster> {
                 own_error: 0.0,
                 leaves: vec![],
                 crown: true,
+                fine: false,
             });
         }
         let Some(c) = out.last_mut() else { continue };

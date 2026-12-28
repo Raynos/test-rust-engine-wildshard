@@ -50,7 +50,7 @@ use crate::who::Who;
 use crate::maps;
 use crate::mover::{Pose, pose};
 use crate::needs::{self, SEATS, Shaders};
-use crate::numbers::Numbers;
+use crate::numbers::{Lands, Numbers, WholeOne};
 use crate::openings::BESIDE;
 use crate::order::AROUND;
 use crate::packed::Message;
@@ -62,7 +62,7 @@ use crate::ready::{self, Made};
 use crate::report::{Parts, part};
 use crate::floors::{self, Floors, Worn};
 use crate::rooms::{News, Room, Rooms, Rows, Took, Want};
-use crate::skies::{Own, Skies, shares_of_light};
+use crate::skies::{Own, Skies, Sky, shares_of_light};
 use crate::steering;
 use crate::steps::group_name;
 use crate::waiting::{Call, REACH, Taken};
@@ -101,6 +101,8 @@ const LATE_S: f32 = 0.5;
 /// Milliseconds after which one can fly whatever is still missing, once all that was to come is on the
 /// disk: with ground to stand on, and without. On a slow computer detail may arrive for ever.
 const PATIENCE: [f64; 2] = [10_000.0, 30_000.0];
+/// Whoever has jumped may go on as soon as all is there within so many metres, whatever is missing further off.
+const NEAR_M: f32 = 30.0;
 /// Seconds without anything on its way before a view counts as complete.
 const CALM: f64 = 0.3;
 /// Milliseconds without anything missing in view before the loaders hear that the picture is sharp. While it gets there,
@@ -189,6 +191,8 @@ struct Kind {
     through: Vec<u32>,
     lamps: Vec<LampRow>,
     spaces: Vec<ZoneRow>,
+    /// How much of its light the camera sees from where it is: `Looks::seen`.
+    seen: f32,
     /// The first of its tables of final colours, among those of all kinds.
     first_grade: u32,
     /// This frame's pose of each mover. Copies of a zone move together.
@@ -216,6 +220,8 @@ pub struct World {
     pub own_shaders: Shaders,
     /// `Params::worn`.
     worn: u32,
+    /// `Params::apart`.
+    apart: bool,
     kinds: Vec<Kind>,
     layout: Layout,
     source: Source,
@@ -288,6 +294,12 @@ pub struct World {
     /// Frames since the camera was put where it is, and whether one could fly there since.
     frames_here: u32,
     fit_here: bool,
+    /// After a jump: whoever is here may go on, as all is there within `NEAR_M`. Not at the start of a visit: that waits
+    /// for the whole view, `flown`.
+    let_go: bool,
+    flown: bool,
+    /// The camera has moved since it was put here.
+    has_moved: bool,
     /// See `Params::only` and `Params::sky`.
     only: bool,
     sky: f32,
@@ -332,6 +344,8 @@ pub struct World {
     asked_of: Vec<[u32; 2]>,
     /// Where tiles of numbers lie.
     pub numbers: Numbers,
+    /// The picture of numbers that is always whole on the card, and whose.
+    whole: WholeOne,
     /// `Params::detail`.
     detail: f32,
     /// `Params::back` and `Params::view`.
@@ -387,6 +401,7 @@ pub struct World {
     sky_views: [SkyView; SKIES],
     /// The sun of the zone in `skies` that has most of the sky, of those in `SHADOWS`.
     to_sun: Option<glam::Vec3>,
+    stands_high: bool,
     sun_share: f32,
     sky_look: f32,
     looks: Looks,
@@ -635,6 +650,7 @@ impl World {
         let mut world = World {
             own_shaders,
             worn: p.worn,
+            apart: p.apart,
             here: here.unwrap_or(0),
             tables: Tables::new(&r.pools.sizes, plant_slots(r)),
             was_near: vec![false; zones_of.len()],
@@ -654,6 +670,7 @@ impl World {
             floors: Floors::new(p),
             sky_views: Default::default(),
             to_sun: None,
+            stands_high: false,
             sun_share: 0.0,
             sky_look: 0.0,
             looks: Looks::default(),
@@ -684,6 +701,9 @@ impl World {
             jumped: false,
             frames_here: 0,
             fit_here: false,
+            let_go: false,
+            flown: false,
+            has_moved: false,
             only: p.only,
             sky: p.sky,
             shown: p.shown / 100.0,
@@ -721,6 +741,7 @@ impl World {
             pushed: Pushed::new(brain.cfg.page_slots as usize),
             asked_of: vec![[NONE; 2]; TICKETS],
             numbers: Numbers::new(brain.cfg.tile_slots, r.pools.sizes.numbers),
+            whole: WholeOne::default(),
             grades: Grades::default(),
             grades_far: Vec::new(),
             grades_wait: false,
@@ -763,12 +784,15 @@ impl World {
         Ok(world)
     }
 
-    /// Tells the streamer which pictures of a kind that is open anything reads, where few shaders are made.
+    /// Tells the streamer which pictures of a kind that is open anything reads, where few shaders are made, and else which only
+    /// the zone's own shaders read.
     fn only_read(&mut self, kind: usize) {
         let k = &self.kinds[kind];
         if self.worn > 0 && self.own_shaders != Shaders::All && k.is_open {
             self.brain.read_only(kind as u32, self.own_shaders.tiles_read(&k.facts));
             self.kinds[kind].wears_own = (self.worn > 1).then(|| self.own_shaders.wears_own(&self.kinds[kind].facts));
+        } else if self.apart && self.own_shaders == Shaders::All && k.is_open {
+            self.brain.read_only(kind as u32, Shaders::All.tiles_read(&k.facts));
         }
     }
 
@@ -832,6 +856,7 @@ impl World {
         self.came.forget();
         self.pushed.forget();
         self.numbers.forget();
+        self.whole = WholeOne::default();
         self.floors.forget();
         self.solid_inbox.borrow_mut().clear();
         self.map_inbox.borrow_mut().clear();
@@ -860,6 +885,7 @@ impl World {
         self.opened.fill(0);
         self.last_at = None;
         (self.fit_here, self.frames_here, self.idle_for) = (false, 0, 0.0);
+        self.let_go = false;
         self.fill(r).await
     }
 
@@ -996,21 +1022,44 @@ impl World {
             for (row, s) in k.spaces.iter_mut().zip(&k.facts.spaces) {
                 let own = s.grade.checked_sub(1);
                 let place = own.map_or(0, |own| self.grades.place(k.first_grade + own));
-                row.sky_ground[3] = looks.code(place, s.sky_ground[3]);
+                row.sky_ground[3] = looks.code_from(place, s.sky_ground[3], k.traits.looks.glow_from());
+                row.sun_col[3] = s.sun_col[3] * k.seen;
             }
             r.pools.write_spaces(first, &k.spaces);
         }
         // Last, so that they never take a look from a zone that is open.
         let kinds = self.kinds.iter().take(SHUT_SPACES as usize);
-        let shut = kinds.map(|k| {
-            let mut row = space_row(&k.brief.space, &k.brief.head.bounds);
-            row.sky_ground[3] = looks.code(0, row.sky_ground[3]);
-            row.light = k.traits.looks.light_of(0);
-            row
-        });
+        let shut = kinds.map(|k| k.shut_row(looks));
         r.pools
             .write_spaces(first - SHUT_SPACES, &shut.collect::<Vec<_>>());
         r.write_looks(looks);
+    }
+
+    /// Shows each zone as dark as it says it is from where the camera is. Away from its borders there is nothing to do.
+    fn move_seen(&mut self, r: &Renderer) {
+        let first = self.first_shared - SHUT_SPACES;
+        for n in 0..self.kinds.len() {
+            if self.kinds[n].traits.looks.seen(0.0) == 1.0 {
+                continue;
+            }
+            let is_it = |s: &&Sky| self.place_at.get(&s.cell).is_some_and(|&p| self.layout.places[p as usize].kind as usize == n);
+            let share = self.skies.shown.iter().filter(is_it).map(|s| s.share).sum();
+            let k = &mut self.kinds[n];
+            let seen = k.traits.looks.seen(share);
+            if seen == k.seen {
+                continue;
+            }
+            k.seen = seen;
+            for (row, s) in k.spaces.iter_mut().zip(&k.facts.spaces) {
+                row.sun_col[3] = s.sun_col[3] * seen;
+            }
+            if let Some(first) = k.at.spaces() {
+                r.pools.write_spaces(first, &k.spaces);
+            }
+            if n < SHUT_SPACES as usize {
+                r.pools.write_spaces(first + n as u32, &[k.shut_row(&mut self.looks)]);
+            }
+        }
     }
 
     /// Makes room for the poses of movers, and says what doesn't fit.
@@ -1036,7 +1085,7 @@ impl World {
         self.late = vec![(0, 0.0); places as usize];
         self.warnings = self.brain.warnings().to_vec();
         self.warnings
-            .extend(fits::crowded(&self.layout, &self.source.needs));
+            .extend(fits::crowded(&self.layout, &self.source.needs, &needs::budgets(None, &sizes)));
         let briefs: Vec<&Brief> = briefs().collect();
         self.warnings
             .extend(fits::rows(&self.layout, &briefs, &sizes)?);
@@ -1304,10 +1353,11 @@ impl World {
         let first_shared = self.shared_space();
         let (mut shaders, mut looks) = ([None; SKIES], [(0.0, 0.0); SKIES]);
         self.sky_views = Default::default();
-        (self.to_sun, self.sun_share) = (None, 0.0);
+        (self.to_sun, self.sun_share, self.stands_high) = (None, 0.0, false);
         let mut light = [0.0; SKIES];
         let mut frames = [([0.0; 2], 0.0); SKIES];
         let mut wide = 0.0;
+        let mut lenses = [(None, 0.0); SKIES];
         for (i, s) in self.skies.shown.iter().enumerate() {
             let Some(kind) = kind_of(s.cell).filter(|_| s.share > 0.0) else {
                 continue;
@@ -1324,23 +1374,27 @@ impl World {
                 from: from(s.cell),
                 share: s.share,
                 beyond: beyond_of(&k.brief, s.share),
+                row: Default::default(),
             };
             shaders[i] = own.and_then(|_| k.sky_job());
             let shut = shut.map(|_| space_row(&k.brief.space, &k.brief.head.bounds));
             let other = shut.as_ref().unwrap_or(&self.shared[0]);
             let look = match k.spaces.first() {
                 Some(row) => row.sky_ground[3],
-                None => self.looks.code(0, other.sky_ground[3]),
+                None => self.looks.code_from(0, other.sky_ground[3], k.traits.looks.glow_from()),
             };
             let row = k.spaces.first().unwrap_or(other);
+            self.sky_views[i].row = *row;
             if takes_shadows(k.traits.looks.light_of(0)) && s.share > self.sun_share {
                 let [x, y, z, _] = row.sun_dir;
                 (self.to_sun, self.sun_share) = (Some([x, y, z].into()), s.share);
+                self.stands_high = k.traits.looks.stands_high();
             }
             looks[i] = (look, s.share);
             let frame = if self.frames { k.traits.looks.frame() } else { [0.0; 2] };
             frames[i] = (frame, s.share);
             wide += k.traits.looks.wide() * s.share;
+            lenses[i] = (k.traits.looks.lens(), s.share);
             let both = [row.sky_zenith, row.sky_horizon].map(|c| c[0] + 2.0 * c[1] + c[2]);
             light[i] = (both[0] + both[1]) * row.sun_col[3];
         }
@@ -1348,13 +1402,15 @@ impl World {
         for (view, share) in self.sky_views.iter_mut().zip(shares) {
             view.share = share;
         }
+        self.move_seen(r);
         r.set_skies(shaders);
         let before = self.looks.sky_row();
         self.sky_look = self.looks.sky(looks);
         let turned = self.looks.sky_row() != before;
         let framed = self.looks.frame(frames);
         let widened = self.looks.set_wide(wide);
-        if turned || framed || widened || looks[1].1 > 0.0 {
+        let other_lens = self.looks.set_lens(lenses);
+        if turned || framed || widened || other_lens || looks[1].1 > 0.0 {
             r.write_looks(&self.looks);
         }
     }
@@ -1362,6 +1418,11 @@ impl World {
     /// The skies the camera sees, and the code of their look.
     pub fn skies(&self) -> ([SkyView; SKIES], f32) {
         (self.sky_views, self.sky_look)
+    }
+
+    /// Whether that zone stands as high as one flies: then it has the picture's shadows at any height.
+    pub fn stands_high(&self) -> bool {
+        self.stands_high
     }
 
     /// To the sun of the zone in view that takes its shadows from the shadow picture: `View::sun`.
@@ -1487,6 +1548,11 @@ impl World {
         self.brain.stats.unsettled() + self.skies.unsettled()
     }
 
+    /// The camera has just been put here, or what one sees first is still on its way: a lens takes each such picture whole.
+    pub fn arrives(&self) -> bool {
+        self.jumped || !self.fit_here
+    }
+
     /// Good enough to fly at the place where the camera was last put: the shaders of the zones around the camera are
     /// there, and nothing in view is far off. Zones further away may still be their far shapes, and open once this is
     /// true. The rest gets sharp in flight.
@@ -1510,15 +1576,25 @@ impl World {
             return false;
         }
         let good = self.brain.fit_to_fly();
+        let came = self.frames_here > 3;
+        // Where nearly all is painted, and shaders are made beside the pictures, nothing is missing until then: the
+        // sky is a plain one, and leaves are painted too.
+        let looks = !self.fit_here && came && (r.makes_aside() && self.own_shaders != Shaders::All || self.has_near_shaders(r));
         self.fit_here = self.fit_here
-            || self.frames_here > 3
-                && (good || self.idle_for > NO_MORE[0])
-                // Where nearly all is painted, and shaders are made beside the pictures, nothing is missing until then: the
-                // sky is a plain one, and leaves are painted too.
-                && (r.makes_aside() && self.own_shaders != Shaders::All || self.has_near_shaders(r))
-            || self.frames_here > 3 && self.waited_enough();
+            || looks && (good || self.idle_for > NO_MORE[0])
+            || came && self.waited_enough()
+            // From the first step on it is a flight like any other.
+            || self.let_go && self.has_moved;
+        self.let_go |= self.flown && !self.fit_here && looks && self.brain.stands_near(NEAR_M);
+        self.flown |= self.fit_here;
         self.brain.flies(self.fit_here);
         self.fit_here
+    }
+
+    /// Whether the player may go on after a jump: also before the view is good enough, once all is there within `NEAR_M`. Until
+    /// they do, loading goes on as if they still waited, so that the view gets there no later. Ask it after `fit_to_fly`.
+    pub fn lets_go(&self) -> bool {
+        self.fit_here || self.let_go
     }
 
     /// The kinds that the first picture shows large and that aren't open, the worst first.
@@ -1609,6 +1685,8 @@ impl World {
         }
         self.frames_here = if jump { 0 } else { self.frames_here + 1 };
         self.fit_here &= !jump;
+        self.let_go &= !jump;
+        self.has_moved = !jump && (self.has_moved || step != glam::Vec3::ZERO);
         if jump {
             self.placed_at = now_ms();
         }
@@ -1750,10 +1828,28 @@ impl World {
                 let from = c.part as u32 * TILE_BYTES;
                 let [kind, first] = self.asked_of[c.ticket as usize % TICKETS];
                 let facts = &self.kinds[kind as usize].facts;
-                let numbers = facts.holds_numbers(first + c.part as u32);
+                let tile = first + c.part as u32;
+                if let Some((w, at)) = facts.whole().and_then(|w| Some((w, w.place(tile)?))) {
+                    let tabled = |k: u32| self.kinds[k as usize].at.tabled();
+                    match self.whole.came(kind, w, tile, tabled) {
+                        Lands::New => {
+                            if let Err(e) = r.pools.make_whole(&r.gpu, w.tiles) {
+                                r.gpu.errors.borrow_mut().add(e);
+                            }
+                        }
+                        Lands::More => {}
+                        Lands::Taken => {
+                            r.gpu.errors.borrow_mut().add("two zones near each other have a whole picture, and there is room for one".into());
+                            continue;
+                        }
+                    }
+                    r.pools.write_whole_from(at, made.bytes(), from);
+                    continue;
+                }
+                let numbers = facts.holds_numbers(tile);
                 match self.numbers.came(c.slot, numbers) {
                     Some(place) => {
-                        if let Err(e) = r.pools.make_numbers(&r.gpu) {
+                        if let Err(e) = r.pools.make_numbers(&r.gpu, self.numbers.room()) {
                             r.gpu.errors.borrow_mut().add(e);
                         }
                         r.pools.write_numbers_from(place, made.bytes(), from);
@@ -2474,6 +2570,15 @@ impl Opened {
 }
 
 impl Kind {
+    /// The light of its first space, for as long as its file isn't open.
+    fn shut_row(&self, looks: &mut Looks) -> ZoneRow {
+        let mut row = space_row(&self.brief.space, &self.brief.head.bounds);
+        row.sky_ground[3] = looks.code_from(0, row.sky_ground[3], self.traits.looks.glow_from());
+        row.sun_col[3] *= self.seen;
+        row.light = self.traits.looks.light_of(0);
+        row
+    }
+
     /// One whose file isn't open yet.
     fn shut((name, brief): (String, Brief)) -> Kind {
         Kind {
@@ -2501,6 +2606,7 @@ impl Kind {
             through: Vec::new(),
             lamps: Vec::new(),
             spaces: Vec::new(),
+            seen: 1.0,
             first_grade: 0,
             poses: Vec::new(),
             spread: Vec::new(),
@@ -2575,8 +2681,12 @@ fn new_brain(
     config.slice_ns = slice * 1000;
     (config.lead_s, config.tile_lead_s) = (config.lead_s * lead, config.tile_lead_s * lead);
     config.behind_in_flight = behind;
-    config.budgets = needs::budgets(own);
+    config.budgets = needs::budgets(own, &sizes);
+    let limit = config.page_limit;
     let mut brain = Brain::new(config, source)?;
+    for kind in 0..source.contents() {
+        brain.is_too_large(kind, steering::is_too_large(&source.needs(kind), limit));
+    }
     set_picture(&mut brain, r.size(), sizes.rows(), 1.0);
     if brain.entries().len() > sizes.entries as usize {
         return Err("more pages in the cut than the pools have room for".into());

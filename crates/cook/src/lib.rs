@@ -19,6 +19,8 @@ pub mod evaluate;
 pub mod feet;
 pub mod fields;
 pub mod floor;
+pub mod foliage;
+pub mod panels;
 pub mod gaps;
 pub mod grain;
 pub mod ground;
@@ -66,7 +68,7 @@ pub mod wspack;
 
 pub use format::zone::half;
 
-pub use cook::{Cooked, cook, cooked_by, streamable};
+pub use cook::{Cooked, cook, cooked_by, places, streamable};
 pub use dag::Options;
 pub use pieces::pieces;
 pub use repack::{repack, repack_alone};

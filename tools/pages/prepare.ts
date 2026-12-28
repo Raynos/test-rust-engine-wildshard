@@ -10,7 +10,7 @@ import { closeSync, copyFileSync, cpSync, existsSync, mkdirSync, openSync, readF
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { constants, zstdCompress, zstdDecompressSync } from 'node:zlib';
-import { inCode } from './fits.ts';
+import { inCode, leanOf } from './fits.ts';
 import { TODAY, called, lay, today, wrongNames } from './names.ts';
 import { LATE, online } from './online.ts';
 import { lacksShade, shaded } from './shade.ts';
@@ -88,6 +88,19 @@ const kinds = readFileSync(join(data, list));
 if (!wasm.includes(inCode(kinds.readBigUInt64LE(8)))) throw new Error(`${list} was made by other code than this page's: make it again with this build's program tables`);
 for (const n of names.filter((n) => n.endsWith('.tables'))) if (!kinds.includes(readFileSync(join(data, n)).subarray(16, 48))) throw new Error(`${list} is of another ${n.replace('.tables', '.wshard')} than the one here`);
 names.push(list);
+// A zone that is too much for a phone has a plainer file in the folder `lean`, with its tables, its floor, and a world file and
+// kinds that know it. Low graphics take those, and for them all else is the same: `beside` and `zone` in crates/client/src/params.rs.
+const lean = leanOf(data, world), of = new Map(lean.map((n) => [`lean_${n}`, join(data, 'lean', n)]));
+for (const n of lean) {
+  const own = readFileSync(join(data, 'lean', n));
+  if (/\.(tables|kinds)$/.test(n) && !wasm.includes(inCode(own.readBigUInt64LE(8)))) throw new Error(`lean/${n} was made by other code than this page's: make it again with this build's program tables`);
+  if (n.endsWith('.floor') && !own.subarray(16, 32).equals(rootOf(join(data, 'lean', n.replace('.floor', '.wshard'))))) throw new Error(`lean/${n} was made for another file: make it again with \`cook floor\``);
+}
+if (lean.includes(`${world}.ways`)) {
+  const own = readFileSync(join(data, 'lean', `${world}.ways`)), without = lean.filter((n) => n.endsWith('.wshard') && !own.includes(rootOf(join(data, 'lean', n))));
+  if (without.length) throw new Error(`lean/${world}.ways has none for ${without.join(' ')}: nobody would live there on phones. \`ways\` in crates/bots makes them, last of all`);
+}
+names.push(...of.keys());
 // Air that carries whoever gets into it: `wshard winds` writes a zone's, and `tables` puts them together. A world may do without.
 // The same for water that somebody can swim in, `wshard water`, and solid shapes for lifts and ferries, `wshard carries`,
 // the ways of the inhabitants, `ways` in crates/bots, and the ground's grain from close by in the low graphics, `cook grain`. They stay out of a zone whose file is another one than their ways were made for.
@@ -111,26 +124,32 @@ if (existsSync(join(data, `${world}.folk`))) {
 }
 // Nobody lives in a zone without ways of its own, and the page says nothing of it. So it is said here.
 const ways = existsSync(join(data, `${world}.ways`)) ? readFileSync(join(data, `${world}.ways`)) : Buffer.alloc(0);
-const empty = names.filter((n) => n.endsWith('.wshard') && !ways.includes(rootOf(join(data, n))));
-if (empty.length) console.log(`no ways in ${world}.ways for ${empty.join(' ')}: nobody will live there. \`cargo run --release -p bots --bin ways -- --data ${data}\` makes them, after \`tables\``);
+const empty = names.filter((n) => n.endsWith('.wshard') && !of.has(n) && !ways.includes(rootOf(join(data, n))));
+if (empty.length) {
+  const says = `no ways in ${world}.ways for ${empty.join(' ')}: nobody will live there. \`cargo run --release -p bots --bin ways -- --data ${data}\` makes them, last of all, after \`tables\``;
+  // A world that has ways is meant to be lived in, all of it. One without any is somebody's trial.
+  if (ways.length) throw new Error(says);
+  console.log(says);
+}
 if (!names.some((n) => n.endsWith('.wshard'))) throw new Error(`${names[0]} names none of the shards in ${data}`);
 let bytes = 0;
 const own: string[] = [];
 const pack = promisify(zstdCompress), { ZSTD_c_compressionLevel: LEVEL, ZSTD_c_checksumFlag: SUM, ZSTD_c_windowLog: BACK } = constants;
 await Promise.all(names.map(async (name) => {
+  const from = of.get(name) ?? join(data, name);
   const as = (bytes: Buffer) => { const n = called(name, createHash('sha256').update(bytes).digest('hex')); own.push(n); return join(out, 'data', n); };
   let to = join(out, 'data', name);
   if (/\.(wsworld|tables)$/.test(name)) {
     // GitHub Pages packs with gzip, which looks back 32 KB, and these repeat themselves over much longer stretches: the
     // world file is 2.4 MB so, and 0.4 with zstd. The engine unpacks it, and has to be told the length. Whoever unpacks
     // needs memory for as far as it looks back: 2 MB of that cost 40 KB more, and save a phone 12 MB.
-    const plain = readFileSync(join(data, name)), packed = await pack(plain, { params: { [LEVEL]: 19, [SUM]: 1, [BACK]: 21 }, pledgedSrcSize: plain.length });
+    const plain = readFileSync(from), packed = await pack(plain, { params: { [LEVEL]: 19, [SUM]: 1, [BACK]: 21 }, pledgedSrcSize: plain.length });
     if (!zstdDecompressSync(packed).equals(plain)) throw new Error(`${name} doesn't come out of its packing as it went in`);
     writeFileSync(to = as(packed), packed);
   } else if (called(name, '0'.repeat(64)) !== name) {
-    const same = readFileSync(join(data, name));
+    const same = readFileSync(from);
     writeFileSync(to = as(same), same);
-  } else copyFileSync(join(data, name), to);
+  } else copyFileSync(from, to);
   bytes += statSync(to).size;
 }));
 writeFileSync(join(out, 'data', TODAY), own.sort().map((n) => `${n}\n`).join(''));

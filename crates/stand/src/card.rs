@@ -1428,6 +1428,21 @@ impl GpuCommandEncoder {
         });
         Ok(())
     }
+    pub fn copy_texture_to_texture_with_gpu_extent_3d_dict(
+        &self,
+        from: &Object,
+        to: &Object,
+        size: &Object,
+    ) -> Done {
+        place(from, |from| {
+            place(to, |to| {
+                with(self.it(), |e| {
+                    e.copy_texture_to_texture(from, to, extent(size));
+                });
+            });
+        });
+        Ok(())
+    }
     pub fn resolve_query_set_with_u32(
         &self,
         set: &GpuQuerySet,

@@ -2,10 +2,15 @@
 //! Not in `needs.rs`: what is written there goes into the tables' fingerprint, and this changes no table.
 
 use crate::needs::Shaders;
-use crate::zone::{Facts, Wears, wear};
+use crate::zone::{FAR, Facts, Wears, wear};
+use gpu::rows::PlacedRow;
+use gpu::wgsl::{Alpha, Variant};
 
 /// Texels of a tile without its edges, as in `zone.rs`.
 const TILE_SIDE: u32 = 120;
+/// A sky's step with more texels than that on its longer side is only for whoever is under it. Smaller ones may be no sky at all: a
+/// zone's haze reads its pictures from the sky's row, from however far off, and one of them has 272.
+const SKY_SHARP: u32 = 1024;
 
 impl Shaders {
     /// The materials that a shader of the zone's own draws.
@@ -25,14 +30,16 @@ impl Shaders {
     }
 
     /// Which of the zone's tiles something reads that is drawn with these shaders: 1 for skies, 2 for what a zone's own shader
-    /// draws, 4 for looks that keep their picture far away, 8 for the picture of the ground, 16 for what
-    /// plants wait for. 0: loaded for nobody.
+    /// draws no further off than those shaders are seen, 4 for looks that keep their picture far away, 8 for the picture of the
+    /// ground, 16 for what plants wait for, 32 for what is read at any distance or by who knows whom: what is cut out has the holes
+    /// of its picture everywhere, and in the sun's picture too. 64 beside the 1: a sky so sharp that one has to be under it.
+    /// 0: loaded for nobody.
     pub fn tiles_read(self, f: &Facts) -> Vec<u8> {
         let mut read = vec![0u8; f.head.tiles as usize];
         let mut mark = |material: usize, why: u8| {
             let Some(m) = f.materials.get(material) else { return };
             for t in m.textures.iter().filter_map(|&t| f.textures.get(t as usize)) {
-                for &[first, wide, _, size] in f.mips.iter().skip(t[0] as usize).take(t[1] as usize) {
+                for &[first, wide, _, size] in f.mips.iter().skip(t[0] as usize).take((t[1] & 0xffff) as usize) {
                     let high = (size >> 16).div_ceil(TILE_SIDE).max(1);
                     for at in first..first + wide * high {
                         if let Some(r) = read.get_mut(at as usize) {
@@ -42,9 +49,32 @@ impl Shaders {
                 }
             }
         };
+        let cut_out = |&m: &usize| Variant::from_bits(f.jobs[f.looks[m].job as usize].kind as u8).alpha == Alpha::Mask;
         self.draws(f).for_each(|m| mark(m, 2));
+        self.draws(f).filter(cut_out).for_each(|m| mark(m, 32));
         f.spaces.iter().for_each(|s| mark(s.sky_material as usize, 1));
-        f.keeps.iter().for_each(|&m| mark(m as usize, 4));
+        // Where that look isn't made, all of it wears the painted one from afar too: `Zone::show_far`.
+        if f.jobs
+            .iter()
+            .enumerate()
+            .any(|(i, job)| job.kind & FAR != 0 && self.has(f, i))
+        {
+            // `keeps` has one material for each such look. All that share it wear their own pictures in it.
+            f.keeps.iter().for_each(|&m| mark(m as usize, 4));
+            let far = |m: &usize| f.looks[*m].bits & (PlacedRow::KEEPS[0] | PlacedRow::KEEPS[1]) != 0;
+            (0..f.looks.len()).filter(far).for_each(|m| mark(m, 4));
+        }
+        for m in f.spaces.iter().filter_map(|s| f.materials.get(s.sky_material as usize)) {
+            for t in m.textures.iter().filter_map(|&t| f.textures.get(t as usize)) {
+                for &[first, wide, _, size] in f.mips.iter().skip(t[0] as usize).take((t[1] & 0xffff) as usize) {
+                    let (across, high) = (size & 0xffff, size >> 16);
+                    let tiles = first as usize..(first + wide * high.div_ceil(TILE_SIDE).max(1)) as usize;
+                    if across.max(high) > SKY_SHARP && let Some(r) = read.get_mut(tiles) {
+                        r.iter_mut().for_each(|r| *r |= 64);
+                    }
+                }
+            }
+        }
         // Plants of a field wait for these, whoever draws them.
         for &[_, block] in &f.field_blocks {
             if let Some(r) = read.get_mut(block as usize) {
@@ -58,6 +88,82 @@ impl Shaders {
                 }
             });
         }
+        if self == Shaders::All {
+            // Here nothing is left out, only told apart: what no shader above reads is loaded as if this list weren't there.
+            read.iter_mut().filter(|r| **r == 0).for_each(|r| *r = 32);
+        }
         read
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::zone::{Head, Job, Look, SKY};
+    use format::NONE;
+    use gpu::rows::MaterialRow;
+
+    /// Ten zones had 530 to 1,278 tiles in the pool of a phone for looks from afar, and low graphics make none of those.
+    #[test]
+    fn tiles_of_a_look_from_afar_come_only_where_that_look_is_made() {
+        // A cliff that keeps its picture far away, a leaf that is cut out, and a sky: a picture of one tile each. The cliff
+        // has its near shader and the one from afar.
+        let wears = |texture: u32| {
+            let mut textures = [NONE; 16];
+            textures[0] = texture;
+            MaterialRow {
+                params: [[0.0; 4]; 8],
+                textures,
+            }
+        };
+        let look = |job, variant| Look { job, variant, bits: 0 };
+        let mut f = Facts {
+            head: Head {
+                tiles: 3,
+                picture: [NONE; 3],
+                ..Default::default()
+            },
+            materials: [0, 1, 2].map(wears).to_vec(),
+            looks: vec![look(0, 0), look(1, 1), look(NONE, 0)],
+            jobs: [0, 1, SKY, FAR]
+                .map(|kind| Job {
+                    kind,
+                    ..Default::default()
+                })
+                .to_vec(),
+            keeps: vec![0],
+            textures: [0, 1, 2].map(|mip| [mip, 1, 0, 0]).to_vec(),
+            mips: [0, 1, 2].map(|tile| [tile, 1, 0, 120 | 120 << 16]).to_vec(),
+            spaces: vec![format::Space {
+                sky_material: 2,
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        assert_eq!(
+            Shaders::Few.tiles_read(&f),
+            [0, 2 | 32, 1],
+            "low graphics paint the cliff at any distance"
+        );
+        let of = |painted: u32| Shaders::of(true, painted).tiles_read(&f)[0];
+        assert_eq!(
+            [0, 1, 2, 3, 4].map(of),
+            [2 | 4, 0, 0, 0, 0],
+            "with all shaders it has its picture near and far"
+        );
+        assert_eq!(
+            Shaders::of(false, 0).tiles_read(&f)[0],
+            0,
+            "a card that was lost over them gets none"
+        );
+        // Whoever never paints the cliff wants its picture close by, and still not from afar.
+        f.never_painted = vec![0];
+        assert_eq!(Shaders::Few.tiles_read(&f), [2, 2 | 32, 1]);
+        // Another cliff that shares the look from afar wears its own picture there.
+        f.looks[1] = Look { job: 0, variant: 0, bits: PlacedRow::KEEPS[0] };
+        assert_eq!(Shaders::All.tiles_read(&f), [2 | 4, 2 | 4, 1]);
+        // With all shaders the leaf's holes are read at any distance, and so is what nobody is known to read.
+        f.looks[1] = look(NONE, 0);
+        assert_eq!(Shaders::All.tiles_read(&f), [2 | 4, 32, 1]);
     }
 }

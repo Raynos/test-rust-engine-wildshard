@@ -1,0 +1,218 @@
+//! Whoever lives in a zone is unpacked by the worker that draws, and a browser never makes a worker's memory smaller again. So
+//! what counts is the most that is held at once. And whatever is done about that, what comes out is the same to the bit.
+//!
+//! `LIVES=folder cargo test -p format --test life_room -- --nocapture` also takes every `.wslife` and `.wslite` in there.
+
+mod before;
+
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
+use std::path::Path;
+
+use format::life::lite::{Lite, own};
+use format::life::{Body, CORNER, Life, tag};
+use format::{ChunkEntry, Header, chunk_flags};
+
+/// Counts what this thread holds, and the most it held. A list that grows is there twice, as it is in a browser.
+struct Counting;
+thread_local! {
+    static HELD: Cell<[usize; 2]> = const { Cell::new([0; 2]) };
+}
+fn held(more: usize, less: usize) {
+    let _ = HELD.try_with(|h| {
+        let now = (h.get()[0] + more).saturating_sub(less);
+        h.set([now, h.get()[1].max(now)]);
+    });
+}
+unsafe impl GlobalAlloc for Counting {
+    unsafe fn alloc(&self, l: Layout) -> *mut u8 {
+        held(l.size(), 0);
+        unsafe { System.alloc(l) }
+    }
+    unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
+        held(0, l.size());
+        unsafe { System.dealloc(p, l) }
+    }
+}
+#[global_allocator]
+static COUNTING: Counting = Counting;
+/// What `f` gives, and the most memory that it takes on top of what is held before it.
+fn most<T>(f: impl FnOnce() -> T) -> (T, usize) {
+    let before = HELD.get()[0];
+    HELD.set([before; 2]);
+    let out = f();
+    (out, HELD.get()[1] - before)
+}
+
+/// No zone may take more at once, with its file. The largest took about 106 MB in release 52.
+const MOST_AT_ONCE: usize = 64_000_000;
+
+/// The most that unpacking needs: the triangles, and by corner its 32 bytes and three numbers of 8 for its normal. Or, if there
+/// are many movements, what comes out. And what is small: the lists' heads and one movement's own numbers.
+fn needs(raw: &[u8], body: &Body) -> usize {
+    let [triangles, corners, seats, ..] = before::counts(raw).unwrap();
+    let (indexes, longest) = (size_of_val(&body.indexes[..]), body.lists.iter().map(|l| l.many).max().unwrap_or(0));
+    let shapes = corners * CORNER + indexes;
+    let made = shapes + size_of_val(&body.moments[..]) + size_of_val(&body.turns[..]);
+    let all = triangles * 12;
+    let steps = [all + corners * (CORNER + 12) + seats * 4, all + corners * (CORNER + 24), all + shapes + longest as usize * 12, made];
+    steps.into_iter().max().unwrap_or(0) + (64 << 10)
+}
+
+fn same(a: &Body, b: &Body) {
+    let bits = |b: &Body| b.moments.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
+    assert!(a.corners == b.corners, "corners");
+    assert!(a.indexes == b.indexes && a.lists == b.lists, "triangles");
+    assert!(bits(a) == bits(b) && a.turns == b.turns, "movements");
+    assert_eq!((a.low.map(f32::to_bits), a.bones), (b.low.map(f32::to_bits), b.bones));
+}
+
+/// Numbers that look like chance, and are the same each time.
+struct Dice(u32);
+impl Dice {
+    fn below(&mut self, n: i32) -> i32 {
+        self.0 = self.0.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        ((self.0 >> 8) % n as u32) as i32
+    }
+    fn about(&mut self, n: i32) -> i32 {
+        self.below(2 * n + 1) - n
+    }
+}
+/// The movements of what `made_up` makes: moments, and bones.
+const MOVES: [(u32, u32); 2] = [(5, 3), (7, 4)];
+/// Strips of triangles that share their edges, and then many more whose corners only have places of the first.
+fn made_up() -> Vec<u8> {
+    const STRIPS: usize = 200;
+    const TRIANGLES: usize = 20_000;
+    let mut d = Dice(7);
+    let mut planes: [Vec<i32>; 19] = Default::default();
+    let [counts, corner, place, x, y, z, bone, weight, uv, normal, red, green, blue, alpha, stuff, kind, runs, turn, shift] = &mut planes;
+    let (mut corners, mut seats, mut is) = (0, 0, 0);
+    for n in 0..TRIANGLES {
+        // Within a strip a triangle begins with the last two corners of the one before.
+        let shares = n < STRIPS && n % 20 > 0;
+        if shares {
+            corner.extend([2, 1]);
+        }
+        for k in if shares { 2..3 } else { 0..3 } {
+            corner.push(0);
+            if n < STRIPS {
+                place.push(0);
+                let first = seats == 0;
+                [&mut *x, &mut *y, &mut *z].into_iter().for_each(|p| p.push(if first { 30_000 } else { d.about(3) }));
+                // Bones 1, 2, 3 and 0, and later one of them goes to and fro.
+                let to_and_fro = if seats % 2 == 1 { -1 } else { 1 };
+                bone.extend(if first { [1, 2, 3, 0] } else { [to_and_fro, 0, 0, 0] });
+                weight.extend(if first { [90, 40, 9] } else { [to_and_fro, 0, 0] });
+                seats += 1;
+            } else {
+                place.push(1 + k + 3 * d.below(40));
+            }
+            // Every other kind has a place in the picture.
+            let new = if corners == 0 { 2 } else if d.below(6) == 0 { 1 + d.below(4) } else { 0 };
+            kind.push(new);
+            is = if new > 0 { new - 1 } else { is };
+            if is & 1 != 0 {
+                uv.extend([d.about(4000), d.about(4000)]);
+            }
+            let step = match corners {
+                0 => 120,
+                c => c % 2 * 2 - 1,
+            };
+            [&mut *red, &mut *green, &mut *blue, &mut *alpha].into_iter().for_each(|p| p.push(step));
+            stuff.extend([step; 3]);
+            normal.extend([d.about(60), d.about(60)]);
+            corners += 1;
+        }
+    }
+    let many = TRIANGLES as i32;
+    counts.extend([many, corners, seats, 3, MOVES.iter().map(|m| m.0 as i32).sum()]);
+    // All of them; the second half; and two pieces, the first ten and ten after a gap of five.
+    runs.extend([1, 0, many, 1, many / 2, many / 2, 2, 0, 10, 5, 10]);
+    for (moments, bones) in MOVES {
+        for n in 0..moments * bones {
+            turn.extend([d.about(90), d.about(90), d.about(90), if n < bones { 8192 } else { d.about(90) }]);
+            shift.extend([d.about(900), d.about(900), d.about(900)]);
+        }
+    }
+    let mut out: Vec<u8> = [-1.5f32, 0.0, 2.25].iter().flat_map(|v| v.to_le_bytes()).collect();
+    for p in &planes {
+        out.extend((p.len() as u32).to_le_bytes());
+        out.extend(4u32.to_le_bytes());
+        (0..4).for_each(|k| out.extend(p.iter().map(|&v| (((v << 1) ^ (v >> 31)) as u32).to_le_bytes()[k])));
+    }
+    out
+}
+
+#[test]
+fn bodies_come_out_as_they_always_did_and_take_little_room() {
+    let raw = made_up();
+    for coarse in [None, Some(4)] {
+        let was = before::unpack(&raw, &MOVES, coarse).expect("it was made to be read");
+        let (is, took) = most(|| Body::unpack(&raw, &MOVES, coarse).unwrap());
+        same(&is, &was);
+        let most = needs(&raw, &is);
+        assert!(took <= most, "{took} bytes at once, and {most} are enough");
+    }
+    let [_, corners, seats, ..] = before::counts(&raw).unwrap();
+    assert!(corners > 50_000 && seats > 200, "that was no test");
+}
+
+/// A chunk of a file, unpacked.
+fn chunk(file: &[u8], tag: [u8; 4]) -> Vec<u8> {
+    let head: Header = bytemuck::pod_read_unaligned(&file[..size_of::<Header>()]);
+    let table = &file[size_of::<Header>()..][..head.chunk_count as usize * size_of::<ChunkEntry>()];
+    let mut all = table.as_chunks::<{ size_of::<ChunkEntry>() }>().0.iter().map(|c| bytemuck::pod_read_unaligned::<ChunkEntry>(c));
+    let Some(c) = all.find(|c| c.tag == tag) else { return Vec::new() };
+    let stored = &file[c.offset.get() as usize..][..c.len as usize];
+    if c.flags & chunk_flags::PACKED == 0 {
+        return stored.to_vec();
+    }
+    let mut out = vec![0; c.count as usize * c.stride as usize];
+    let n = ruzstd::decoding::FrameDecoder::new().decode_all(stored, &mut out).unwrap();
+    assert_eq!(n, out.len());
+    out
+}
+
+fn try_file(path: &Path) {
+    let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let file = std::fs::read(path).unwrap();
+    let raw = chunk(&file, tag::BODY);
+    let ((life, shown, lite), took) = match name.ends_with("lite") {
+        true => most(|| Lite::read(&file).map(|(a, b, c)| (a, b, Some(c))).unwrap()),
+        false => most(|| Life::read(&file).map(|(a, b)| (a, b, None)).unwrap()),
+    };
+    let moves: Vec<_> = life.moves.iter().map(|m| (m.moments, life.skeletons[m.skeleton as usize].bones)).collect();
+    let coarse = lite.as_ref().map(|l| l.head.coarse);
+    let (was, old) = most(|| before::unpack(&raw, &moves, coarse).unwrap());
+    same(&shown.body, &was);
+    drop(was);
+    let (is, new) = most(|| Body::unpack(&raw, &moves, coarse).unwrap());
+    let enough = needs(&raw, &is);
+    let mb = |n: usize| n as f64 / 1e6;
+    println!("{name}: {:.1} MB at once with its file; bodies alone {:.1}, before {:.1}", mb(took + file.len()), mb(new), mb(old));
+    assert!(new <= enough, "{name}: {new} bytes at once, and {enough} are enough");
+    assert!(took + file.len() <= MOST_AT_ONCE, "{name}: {took} bytes at once");
+    // And each of the finer shapes that a phone unpacks by itself.
+    if let Some(lite) = lite {
+        let fine = chunk(&file, own::FINE);
+        for (n, s) in (0..).zip(&lite.shapes) {
+            let mut raw = vec![0; s.whole as usize];
+            ruzstd::decoding::FrameDecoder::new().decode_all(&fine[s.first as usize..][..s.bytes as usize], &mut raw).unwrap();
+            same(&lite.shape(n).unwrap(), &before::shape(&raw, shown.body.bones).unwrap());
+        }
+    }
+}
+
+#[test]
+fn so_do_those_of_real_zones() {
+    let Ok(folder) = std::env::var("LIVES") else {
+        println!("LIVES=folder names no files, so only what is made up here was tried");
+        return;
+    };
+    let all = std::fs::read_dir(folder).unwrap().map(|f| f.unwrap().path());
+    let mut all: Vec<_> = all.filter(|p| p.extension().is_some_and(|e| e == "wslife" || e == "wslite")).collect();
+    all.sort();
+    assert!(!all.is_empty(), "nobody lives in that folder");
+    all.iter().for_each(|p| try_file(p));
+}

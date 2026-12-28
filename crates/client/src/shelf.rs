@@ -11,6 +11,11 @@
 //! their own, which are looked at whenever one is read, so a list that is a little old does no
 //! harm either.
 //!
+//! After a release that changes every zone all blocks hold only what no zone here has any more. Such a block is free at once
+//! when the store is opened: nobody on this page reads there yet, so nobody has to be asked. It stays on disk as it is until
+//! something is written into it, and then its list goes first: [`Shelf::begins`]. So a page of the release before, which may
+//! still be open or come back, finds each piece whole or doesn't find it.
+//!
 //! No browser code here: the fetcher does what this says.
 
 use std::collections::HashMap;
@@ -184,6 +189,10 @@ impl Shelf {
                 len,
             });
         }
+        self.turn = self.turn.max(turn);
+        if strange && b.entries.is_empty() {
+            return; // Free, and the next one that is begun may be this.
+        }
         if strange {
             b.end = self.block; // Its list stays as it is, so nothing more may go in.
         }
@@ -198,7 +207,6 @@ impl Shelf {
             }
         }
         self.blocks[block] = b;
-        self.turn = self.turn.max(turn);
     }
 
     /// After all `take`s: goes on in the newest block.
@@ -264,6 +272,12 @@ impl Shelf {
         b.end += len;
         b.changed = true;
         Some(self.start(open) + at as u64)
+    }
+
+    /// Whether a piece at this place is the first of its block. Before it is written the block's head has to be zeros: what
+    /// the disk still says of the block was true of what lay there before.
+    pub fn begins(&self, at: u64) -> bool {
+        at % self.block as u64 == HEAD as u64
     }
 
     /// A piece isn't right on disk, or nobody can need it.
@@ -432,6 +446,9 @@ mod tests {
         fn put(&mut self, id: Id, len: u32) -> bool {
             let place = self.shelf.put(id, len);
             if let Some(at) = place {
+                if self.shelf.begins(at) {
+                    self.write(at - HEAD as u64, &[0; HEAD]);
+                }
                 self.write(at, &content(id, len));
             }
             place.is_some()
@@ -600,6 +617,92 @@ mod tests {
         let mut t = Test::new(12);
         assert!(all(0).chain(all(1)).all(|id| t.put(id, 900)));
         assert_eq!(t.shelf.leave_old(), None);
+    }
+
+    /// What a release loads: a hundred pieces of one zone, and in the next release of the other, so their bytes differ.
+    fn of(release: u8) -> impl Iterator<Item = Id> {
+        (0..100).map(move |i| (release as u32 % 2, i))
+    }
+    /// A store that is full of a release, and the page of the next one opens it. All of its zones are new.
+    fn after_a_release_that_changes_all() -> Test {
+        let mut t = Test::new(12);
+        assert!(
+            of(2).all(|id| t.put(id, 900)),
+            "ten blocks of ten pieces, and two are empty"
+        );
+        t.save();
+        t.zones = vec![[3; 32], [4; 32]];
+        t.open_again();
+        assert_eq!(t.check(), 0);
+        t
+    }
+
+    #[test]
+    fn after_a_release_that_changes_all_zones_no_piece_waits_for_a_loader_to_answer() {
+        let mut t = after_a_release_that_changes_all();
+        // As the fetcher does it, but all loaders are busy opening zones, and none answers: nothing is ever `rested`.
+        let mut asked_again = Vec::new();
+        for id in of(3) {
+            while t.shelf.is_short() {
+                let Some(l) = t.shelf.leave_old() else { break };
+                assert!(l.moves.is_empty() && l.gone.is_empty());
+            }
+            if !t.put(id, 900) {
+                asked_again.push(id);
+            }
+        }
+        assert!(
+            asked_again.is_empty(),
+            "{} of 100 pieces have no place",
+            asked_again.len()
+        );
+        t.save();
+        t.open_again();
+        assert_eq!(t.check(), 100, "and the next visit asks for none of them");
+    }
+
+    #[test]
+    fn a_page_of_the_release_before_finds_each_piece_whole_or_not_at_all() {
+        let mut t = after_a_release_that_changes_all();
+        let old = |t: &Test| {
+            let mut old = Test {
+                shelf: Shelf::new(t.shelf.size(), BLOCK, &[]),
+                disk: t.disk.clone(),
+                zones: vec![[1; 32], [2; 32]],
+            };
+            old.open_again();
+            old
+        };
+        // Opening it took nothing from the other page.
+        assert_eq!(old(&t).check(), 100);
+        let before = old(&t);
+        for (n, id) in of(3).enumerate() {
+            assert!(t.put(id, 850));
+            if n % 7 == 6 {
+                t.save();
+            }
+            // The page may end after each piece. `check` looks at every byte of what the lists say.
+            let left = old(&t).check();
+            let begun = (n + 1).div_ceil(10) * 10;
+            assert!(
+                left >= 100 - begun && left < 100,
+                "{left} left after {} pieces",
+                n + 1
+            );
+            // A loader of the other page that knows the places from before reads what it did, wherever nothing is new.
+            let same = before.shelf.all().filter(|&((zone, piece), at)| {
+                t.disk[at as usize..][..900] == content((zone, piece), 900)
+            });
+            assert!(same.count() >= 100 - begun);
+            // And whoever opens this page again never gets a piece that isn't whole.
+            let mut again = Test {
+                shelf: Shelf::new(t.shelf.size(), BLOCK, &[]),
+                disk: t.disk.clone(),
+                zones: t.zones.clone(),
+            };
+            again.open_again();
+            assert!(again.check() >= (n + 1) / 7 * 7);
+        }
     }
 
     #[test]

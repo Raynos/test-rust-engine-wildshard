@@ -100,6 +100,8 @@ pub struct Gpu {
     pub near: Vec<u16>,
     pub tile_slots: Vec<Option<(u32, u32)>>,
     pub tile_table: HashMap<(u32, u32), u16>,
+    /// Tiles of whole pictures, which lie beside the pool.
+    pub whole: HashSet<(u32, u32)>,
     /// Slots overwritten while a frame on its way to the screen still used them.
     pub overwrites: u32,
     /// The file whose tables are in each seat, by rung, and the last frame that drew from it.
@@ -147,6 +149,10 @@ pub struct Host {
     pub watch_arrivals: Option<fn(&mut dyn FnMut())>,
     /// Nothing comes of this zone's file: no pages and tiles, and no tables either if the second says so.
     pub gone: Option<(u32, bool)>,
+    /// By file and group: shapes that never come, however long one waits.
+    pub never: HashSet<(u32, u32)>,
+    /// And no picture ever comes, from any file.
+    pub no_pictures: bool,
     /// Answers that it owed.
     pub in_vain: u32,
     /// Pages arrive packed, 3 to 16 KiB each.
@@ -166,6 +172,7 @@ impl Host {
                 near: vec![NO_SLOT; brain.cfg.page_slots as usize],
                 tile_slots: vec![None; brain.cfg.tile_slots as usize],
                 tile_table: HashMap::new(),
+                whole: HashSet::new(),
                 overwrites: 0,
                 seats: brain.cfg.seats.map(|n| vec![(u32::MAX, 0); n as usize]),
                 seat_of: HashMap::new(),
@@ -191,6 +198,8 @@ impl Host {
             compiled: 0,
             watch_arrivals: None,
             gone: None,
+            never: HashSet::new(),
+            no_pictures: false,
             in_vain: 0,
             packed: false,
             short: false,
@@ -203,6 +212,9 @@ impl Host {
             && t.0 <= now
         {
             self.answers.pop();
+            if a.tiles && self.no_pictures || !a.tiles && !a.near && self.never.contains(&(a.content, a.what)) {
+                continue;
+            }
             self.ups.clear();
             let record = if a.tiles || a.near {
                 Default::default()
@@ -300,12 +312,20 @@ impl Host {
         for c in brain.copies().iter().filter(|c| c.tiles) {
             let [number, content, block] = self.asked[c.ticket as usize % 1024];
             assert_eq!(number, c.ticket, "copying something nobody asked for");
-            self.gpu.tile_slots[usize::from(c.slot)] = Some((content, block + u32::from(c.part)));
+            let tile = (content, block + u32::from(c.part));
+            if c.slot == NO_SLOT {
+                self.gpu.whole.insert(tile);
+                continue;
+            }
+            self.gpu.tile_slots[usize::from(c.slot)] = Some(tile);
         }
         for c in brain.near_changes() {
             self.gpu.near[usize::from(c.slot)] = c.near;
         }
         for c in brain.tile_changes() {
+            if !c.loaded {
+                (c.first..c.first + u32::from(c.count)).for_each(|t| _ = self.gpu.whole.remove(&(c.content, t)));
+            }
             // Without its tables a zone has no list of tiles to write in. It comes whole later.
             let rung = hangs_on(c.first);
             if !self.gpu.seats[rung].is_empty() && !self.gpu.seat_of.contains_key(&(c.content, rung as u8)) {

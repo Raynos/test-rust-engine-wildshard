@@ -69,7 +69,12 @@ pub struct Pools {
     tile_size: GpuExtent3dDict,
     /// Tiles of numbers, laid out like the others, and how to write there. Not made before the first one comes.
     numbers: Option<(GpuTexture, GpuTexelCopyTextureInfo)>,
+    /// How many tiles have room there.
+    numbers_room: u32,
     numbers_layout: GpuTexelCopyBufferLayout,
+    /// A zone's picture that is always whole, and its size. None while no such zone is near.
+    whole: Option<(GpuTexture, [u32; 2])>,
+    no_picture: JsValue,
     pub(crate) world_layout: GpuBindGroupLayout,
     pub(crate) world: GpuBindGroup,
     /// The same without a picture of the sky, to draw that picture with.
@@ -147,6 +152,11 @@ const SKY_PICTURE: u32 = 12;
 const SUN_PICTURE: u32 = 15;
 /// `ws_numbers` in `wgsl/shade.wgsl`.
 const NUMBERS: u32 = 17;
+/// `ws_whole_picture` there.
+const WHOLE: u32 = 22;
+/// Texels that a tile adds to its picture on a side, and those round them.
+const TILE_ADDS: u32 = 120;
+const TILE_RIM: u32 = 4;
 /// `ws_floors` in `wgsl/floor.wgsl`, with `Setup::floors`.
 const FLOORS: u32 = 19;
 /// `ws_grains` and `ws_again` in there.
@@ -172,7 +182,7 @@ fn numbers_of(gpu: &Gpu, size: [u32; 3]) -> Result<(GpuTexture, JsValue), String
         ("label", "tiles of numbers".into()),
         ("size", Array::of3(&w, &h, &layers).into()),
         ("format", "r8unorm".into()),
-        ("usage", (0x2 | 0x4).into()), // COPY_DST | TEXTURE_BINDING
+        ("usage", (0x1 | 0x2 | 0x4).into()), // COPY_SRC | COPY_DST | TEXTURE_BINDING
     ]);
     let made = gpu.device.create_texture(d.unchecked_ref());
     let texture = made.map_err(|e| message(&e))?;
@@ -366,12 +376,14 @@ impl Pools {
                 (14, whole(&lamps)),
                 (16, nearer.into()),
                 (NUMBERS, no_numbers),
+                (WHOLE, empty_picture.clone()),
         ];
         if let Some(f) = &floors {
             world_parts.extend([(FLOORS, f.view.clone()), (GRAINS[0], f.grain_view.clone()), (GRAINS[1], f.again.clone())]);
         }
         world_parts.extend(pages_on.iter().map(|b| (PAGES_ON, whole(b))));
         let none = all_strips(&depth_texture(gpu, [1, 1], 1)?)?;
+        let no_picture = empty_picture.clone();
         let empty_views = [empty_picture, none];
         let world_plain = with_pictures(gpu, &world_layout, &world_parts, &empty_views);
         let crowd_layout = layout(gpu, &Painter::Crowd.group("", in_two, 0));
@@ -441,7 +453,10 @@ impl Pools {
             tile_layout: tile_layout.unchecked_into(),
             tile_size: tile_size.unchecked_into(),
             numbers: None,
+            numbers_room: 0,
             numbers_layout: numbers_layout.unchecked_into(),
+            whole: None,
+            no_picture,
             world_layout,
             world: world_plain.clone(),
             world_plain,
@@ -484,25 +499,88 @@ impl Pools {
         self.changes.get()
     }
 
-    /// Room for tiles of numbers, if there is none yet. Most worlds have no such picture, and take nothing for them.
-    pub fn make_numbers(&mut self, gpu: &Gpu) -> Result<(), String> {
-        if self.numbers.is_some() {
+    /// Room for so many tiles of numbers. Most worlds have no such picture, and take nothing for them. Those that are there
+    /// already keep their places.
+    pub fn make_numbers(&mut self, gpu: &Gpu, room: u32) -> Result<(), String> {
+        if self.numbers_room >= room {
             return Ok(());
         }
-        let layers = self.sizes.numbers.div_ceil(TILES_PER_LAYER);
-        let (texture, view) = numbers_of(gpu, [512, 256, layers])?;
+        let (texture, view) = numbers_of(gpu, [512, 256, room.div_ceil(TILES_PER_LAYER)])?;
+        if let Some((_, old)) = &self.numbers {
+            set(&self.tile_origin, "x", &0.into());
+            set(&self.tile_origin, "y", &0.into());
+            set(&self.tile_origin, "z", &0.into());
+            let to = obj(&[("texture", (&texture).into())]);
+            let layers = self.numbers_room.div_ceil(TILES_PER_LAYER);
+            let size = obj(&[("width", 512.into()), ("height", 256.into()), ("depthOrArrayLayers", layers.into())]);
+            let encoder = gpu.device.create_command_encoder();
+            encoder
+                .copy_texture_to_texture_with_gpu_extent_3d_dict(old, to.unchecked_ref(), size.unchecked_ref())
+                .map_err(|e| message(&e))?;
+            self.queue.submit(&[encoder.finish()]);
+            // (the old one isn't destroyed: what was put together for this frame may still name it)
+        }
+        self.numbers_room = room;
         let to = obj(&[
             ("texture", (&texture).into()),
             ("origin", (&self.tile_origin).into()),
         ]);
         self.numbers = Some((texture, to.unchecked_into()));
-        for part in self.world_parts.iter_mut().filter(|p| p.0 == NUMBERS) {
+        self.rebind(gpu, NUMBERS, &view);
+        Ok(())
+    }
+    /// Surfaces see another texture at this place from now on.
+    fn rebind(&mut self, gpu: &Gpu, binding: u32, view: &JsValue) {
+        for part in self.world_parts.iter_mut().filter(|p| p.0 == binding) {
             part.1 = view.clone();
         }
         self.world_plain = with_pictures(gpu, &self.world_layout, &self.world_parts, &self.empty_views);
         self.world = with_pictures(gpu, &self.world_layout, &self.world_parts, &self.seen_now);
         crate::js::step("memory", (self.bytes() as f64).into());
+    }
+
+    /// Room for a zone's picture that is always whole, `texture_form::WHOLE8`: so many tiles wide and high. Empty until
+    /// all its tiles are written, and nobody may read it before that.
+    pub fn make_whole(&mut self, gpu: &Gpu, tiles: [u32; 2]) -> Result<(), String> {
+        self.drop_whole(gpu);
+        let size = [tiles[0] * TILE_ADDS / 4, tiles[1] * TILE_ADDS];
+        let d = obj(&[
+            ("label", "a whole picture of numbers".into()),
+            ("size", Array::of2(&size[0].into(), &size[1].into()).into()),
+            ("format", "rgba8unorm".into()),
+            ("usage", (0x2 | 0x4).into()), // COPY_DST | TEXTURE_BINDING
+        ]);
+        let made = gpu.device.create_texture(d.unchecked_ref()).map_err(|e| message(&e))?;
+        let view = made.create_view().map_err(|e| message(&e))?.into();
+        self.whole = Some((made, size));
+        self.rebind(gpu, WHOLE, &view);
         Ok(())
+    }
+    /// The zone is far away again.
+    pub fn drop_whole(&mut self, gpu: &Gpu) {
+        // (not destroyed: what was put together for this frame may still name it)
+        if self.whole.take().is_some() {
+            let none = self.no_picture.clone();
+            self.rebind(gpu, WHOLE, &none);
+        }
+    }
+    /// Tile `x`, `y` of that picture without its rim, from byte `at` of what a loader has made. Four of its texels side by
+    /// side are one of the picture's.
+    pub fn write_whole_from(&self, [x, y]: [u32; 2], from: &crate::js::Made, at: u32) {
+        let Some((texture, _)) = &self.whole else { return };
+        self.count((TILE_ADDS * TILE_ADDS) as usize);
+        let to = obj(&[
+            ("texture", texture.into()),
+            ("origin", Array::of2(&(x * TILE_ADDS / 4).into(), &(y * TILE_ADDS).into()).into()),
+        ]);
+        let layout = obj(&[
+            ("offset", (at + TILE_RIM * 128 + TILE_RIM).into()),
+            ("bytesPerRow", 128.into()),
+            ("rowsPerImage", 128.into()),
+        ]);
+        let size = Array::of2(&(TILE_ADDS / 4).into(), &TILE_ADDS.into());
+        let queue = self.queue.unchecked_ref::<crate::js::FrameQueue>();
+        let _ = queue.write_texture(to.unchecked_ref(), from, layout.unchecked_ref(), size.unchecked_ref());
     }
 
     /// The picture of a zone's floors, `format::coder::floor::Floor::blocks`. Does nothing without `Setup::floors`.
@@ -523,9 +601,9 @@ impl Pools {
 
     /// What it takes of the card's memory now.
     pub fn bytes(&self) -> u64 {
-        let numbers = self.numbers.is_some() as u64 * self.sizes.numbers as u64;
         let floors = if self.floors.is_some() { Floors::bytes() } else { 0 };
-        self.sizes.bytes() + numbers * TILE_BYTES as u64 + floors
+        let whole = self.whole.as_ref().map_or(0, |(_, [w, h])| u64::from(w * h * 4));
+        self.sizes.bytes() + self.numbers_room as u64 * TILE_BYTES as u64 + floors + whole
     }
 
     /// Bytes sent to the card so far.
@@ -613,7 +691,7 @@ impl Pools {
 
     /// A tile of numbers into its own pool, from byte `at` of what a loader has made.
     pub fn write_numbers_from(&self, slot: u32, from: &crate::js::Made, at: u32) {
-        assert!(slot < self.sizes.numbers);
+        assert!(slot < self.numbers_room);
         let Some((_, to)) = &self.numbers else { return };
         self.count(TILE_BYTES as usize);
         self.aim_tile(slot, 0);
@@ -793,6 +871,9 @@ impl Pools {
         self.tiles.destroy();
         if let Some((numbers, _)) = &self.numbers {
             numbers.destroy();
+        }
+        if let Some((whole, _)) = &self.whole {
+            whole.destroy();
         }
     }
 }

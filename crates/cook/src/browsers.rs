@@ -34,15 +34,19 @@ pub fn take(pack: &Pack) -> Result<()> {
             }
             if skies.contains(&i) {
                 codes.push(wgsl::sky(Some(&own)));
+                codes.push(wgsl::far_under(Some(&own), &[]));
             }
             if s.wgsl.contains(&format!("fn far_{}(", s.name)) {
-                codes.push(wgsl::far(std::slice::from_ref(&own)));
+                codes.push(wgsl::far_under(first_sky.as_ref().filter(|sky| sky.name != own.name), std::slice::from_ref(&own)));
             }
             if codes.is_empty() {
                 codes.push(wgsl::group(std::slice::from_ref(&own), wgsl::Alpha::Solid));
             }
-            let all = codes.iter().flat_map(|c| (0..Uses::ALL_BITS as u8).map(|bits| Uses::from_bits(bits).code(c)));
-            all.into_iter().find_map(|code| pipelines(&code).err().map(|e| e.told(s, &code)))
+            // As the card gets it in high graphics, and in low ones if it does less there.
+            let has_marks = |c: &str| wgsl::for_graphics(c, false) != c;
+            let ways = codes.iter().flat_map(|c| [false, true].into_iter().filter(move |&low| !low || has_marks(c)).map(move |low| (low, wgsl::for_graphics(c, low))));
+            let mut all = ways.flat_map(|(low, c)| (0..Uses::ALL_BITS as u8).map(move |bits| (low, Uses::from_bits(bits).code(&c))));
+            all.find_map(|(low, code)| pipelines(&code).err().map(|e| e.told(s, &code, low)))
         })
         .collect();
     if said.is_empty() { Ok(()) } else { Err(said.join("\n")) }
@@ -61,14 +65,16 @@ pub(crate) struct Refused {
 
 impl Refused {
     /// In the author's terms: the shader's name, and the line of its own text.
-    fn told(&self, s: &ShaderModule, code: &str) -> String {
-        let head = format!("shader {}: Firefox and the Mac app don't take it, or it needs too much memory: {}", s.name, self.says);
+    fn told(&self, s: &ShaderModule, code: &str, low: bool) -> String {
+        let when = if low { ", as it is in low graphics" } else { "" };
+        let head = format!("shader {}{when}: Firefox and the Mac app don't take it, or it needs too much memory: {}", s.name, self.says);
+        let text = wgsl::for_graphics(&s.wgsl, low);
         // As the engine writes it, which is two letters longer for each table.
-        let own = wgsl::tables(&s.wgsl);
+        let own = wgsl::tables(&text);
         let line = self.at.zip(code.find(&own)).and_then(|(at, begins)| {
             let at = (at.offset as usize).checked_sub(begins).filter(|&o| o < own.len())?;
             let before = own[..at].matches('\n').count();
-            Some((before + 1, s.wgsl.lines().nth(before)?.trim()))
+            Some((before + 1, text.lines().nth(before)?.trim().to_string()))
         });
         match line {
             Some((n, text)) => format!("{head}\n  line {n} of its WGSL: {text}"),

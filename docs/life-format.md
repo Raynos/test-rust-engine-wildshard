@@ -94,10 +94,25 @@ there, and how much of the usual gloss it has (three.js' `specularIntensity`). `
 the file's picture. Lamps, sun, fog and shade come from the engine. If a `BodyOut` made of nothing but plain numbers is
 refused for "abstract types", write one of them as `0.0f`.
 
+A zone whose light is its own can ask where a pixel is: `body_place(b)` gives it in metres of the zone, as places in the file are
+counted. Only a shading that uses it gets it.
+
+Two lines in the text make people cheaper, where they are true for every one of them. Computers alone read the first, as phones have
+no such file.
+
+- `const BODY_HOLES = 32u;`: `there` is only ever false on a corner's kind with one of these bits (here bit 5). Triangles without it
+  are drawn without a `discard`, so the card needn't shade what they cover. `0u`: there are no holes at all.
+- `const BODY_LIT = true;`: whatever it gives is black metal without gloss, and all its light is in `glow`. Sun, sky and lamps aren't
+  reckoned then, only the air and the picture's tones.
+
+**A crowd.** The file may hold any number of people. 160 of them are drawn at once, on a phone 96: whoever can be spoken to and is
+nearer than 60 m, and then the nearest of all who are in the picture. Those behind the player take no place.
+
 **Shadows** need nothing from the zone. The nearest 32 people throw the sun's shadow onto whatever of the zone it falls on, out
 to 40 m, and it fades over the last third of the way. Where more than 32 are near, the end moves in to the 33rd, so nobody's
 shadow goes in one step. Ground in the shade gets none. Everybody has a soft spot under their feet as well; in Low, and beyond
-the reach, that is all there is.
+the reach, that is all there is. A shadow has room for a person: 1.3 m to each side of a place 1 m over the feet. A camel reaches
+farther, and what lies outside is cut off, so the form of a beast says how much more room it needs: `shadow`.
 
 ## 4. The file
 
@@ -108,7 +123,7 @@ table of chunks with a hash each, and the chunks. A chunk with the flag `PACKED`
 | --- | ---: | --- |
 | `SKEL` | 16 | A skeleton: its first bone and how many, 64 at most |
 | `BONE` | 24 | Where it turns, its parent, its name's number |
-| `FORM` | 64 | Lists of triangles by level, distances, height |
+| `FORM` | 64 | Triangles by level, distances, height, shadow's room |
 | `LOOK` | 192 | Numbers for the zone's shading |
 | `BODY` | | Corners, triangles and moments, packed by kind |
 | `MOVE` | 40 | A movement: moments, seconds, metres a second |

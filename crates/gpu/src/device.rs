@@ -11,7 +11,7 @@ use web_sys::{GpuAdapter, GpuDevice, GpuErrorFilter, GpuQueue, GpuShaderModule};
 use crate::js::{get, list, message, now_ms, obj, set};
 use crate::machine::{self, Ours};
 use crate::rows::{Card, PoolSizes, Setup, TILES_PER_LAYER};
-use crate::wgsl::SUN_READ;
+use crate::wgsl::{HAZE_READ, SUN_READ, stays};
 use format::zone::Blocks;
 
 const KEPT_ERRORS: usize = 8;
@@ -220,14 +220,28 @@ fn early_adapter() -> Option<js_sys::Promise> {
 pub(crate) struct Texts {
     in_two: bool,
     sunless: bool,
+    low: bool,
+}
+
+/// `wgsl::for_graphics` with the page's own strings.
+fn for_graphics(code: JsString, low: bool) -> JsString {
+    let find = |word: &str, from: usize| usize::try_from(code.index_of(word, from as i32)).ok();
+    match stays(low, code.length() as usize, find) {
+        Some(parts) => parts.into_iter().fold("".into(), |all: JsString, p| all.concat(&code.slice(p.start as u32, p.end as u32))),
+        None => code,
+    }
 }
 
 /// A module of any shader that reads the world, as this card needs it.
 pub(crate) fn world_module(device: &GpuDevice, texts: Texts, code: JsValue) -> GpuShaderModule {
+    // With the page's own strings: a zone's texts are none of ours, and a phone copies none for this.
+    let less = |code: JsString, lines: &[(&str, &str)]| lines.iter().fold(code, |code, (from, to)| code.replace(from, to));
     let code = match code.dyn_into::<JsString>() {
-        // With the page's own strings: a zone's texts are none of ours, and a phone copies none for this.
-        Ok(code) if texts.sunless => SUN_READ.iter().fold(code, |code: JsString, (from, to)| code.replace(from, to)).into(),
-        Ok(code) => code.into(),
+        Ok(code) => {
+            let code = if texts.sunless { less(code, &SUN_READ) } else { code };
+            let code = if texts.low { less(code, &HAZE_READ) } else { code };
+            for_graphics(code, texts.low).into()
+        }
         Err(other) => other,
     };
     let code = match code.as_string().filter(|_| texts.in_two) {
@@ -257,7 +271,7 @@ impl Card {
 impl Gpu {
     /// What `world_module` needs to know. Whoever makes shaders later keeps it.
     pub(crate) fn texts(&self) -> Texts {
-        Texts { in_two: self.in_two, sunless: self.setup.sunless }
+        Texts { in_two: self.in_two, sunless: self.setup.sunless, low: self.setup.low }
     }
 
     /// With `alpha` the light target can carry `ZoneRow::look` in its alpha. Tries for some

@@ -8,10 +8,10 @@ use crate::reach::{Reach, What};
 use crate::seats::{Comes, Seats};
 use actors::talk::{self, Facts};
 use actors::{Does, Moment, Now, Rounds, mix, short};
-use format::life::{LEVELS, Life};
+use format::life::{Actor, LEVELS, Life};
 use glam::Vec3;
-use gpu::crowd::{ASKED, Share};
-use gpu::bodies::{Draw, ROWS, SUN_TO, SUNS, Scene, Stands, sun_share};
+use gpu::crowd::{ASKED, LIGHTS, Share};
+use gpu::bodies::{Draw, SUN_TO, SUNS, Scene, Stands, sun_share};
 use net::Name;
 
 /// Nobody is drawn: the level after all others.
@@ -31,6 +31,10 @@ const BEFORE: f32 = 1.2;
 /// Instead of a distance: before whoever E would go to, and before them whoever talks, nobody gets a seat.
 const FIRST: f32 = -1.0;
 const SPEAKS: f32 = -2.0;
+/// Where more people are in the picture than there is room for, so many places are left to those who fade away.
+const FADES: usize = 8;
+/// And up to so many metres whoever can be spoken to comes before all others.
+const FIRST_TO: f32 = 60.0;
 /// Whoever is so many metres higher or lower is on another floor, and nobody looks at them.
 const FLOOR: f32 = 3.0;
 
@@ -41,6 +45,8 @@ struct One {
     next: Option<(usize, f32)>,
     /// The light of the ground under them is known.
     lit: bool,
+    /// They were in the picture, or their shadow was.
+    seen: bool,
     now: Now,
     /// Seconds that they are behind the clock.
     late: f64,
@@ -109,6 +115,8 @@ pub struct Actors {
     moments: Vec<Moment>,
     talk: Option<Talk>,
     held: Option<Held>,
+    /// Where the light of the ground under them is kept.
+    lights: Lights,
     /// Whose light is next, and whether it is looked for in this frame.
     turn: usize,
     looks: bool,
@@ -116,6 +124,60 @@ pub struct Actors {
     seats: Option<Seats>,
     /// The nearest whom E would go to, and how far away. In the densest crowd they still have a seat before all others.
     first: Option<(usize, f32)>,
+}
+
+/// The card keeps the light of `LIGHTS` people. In a crowd of more, whoever comes into the picture takes the place of the one
+/// who was in it longest ago.
+#[derive(Debug)]
+struct Lights {
+    /// Whose light it is, and the picture that they were last in.
+    kept: Vec<(u16, u32)>,
+    /// By person: where theirs may be.
+    at: Vec<u8>,
+    picture: u32,
+}
+impl Lights {
+    fn of(many: usize) -> Self {
+        Self {
+            kept: (0..many.min(LIGHTS)).map(|i| (i as u16, 0)).collect(),
+            at: (0..many).map(|i| (i % LIGHTS) as u8).collect(),
+            picture: 0,
+        }
+    }
+    /// Where the light of number `i` is, and whether it is another place than in their last picture. None: all of them are in this picture.
+    fn place(&mut self, i: usize) -> Option<(u32, bool)> {
+        let had = self.at[i] as usize;
+        let is_new = self.kept[had].0 as usize != i;
+        let place = if is_new { (0..self.kept.len()).min_by_key(|&k| self.kept[k].1)? } else { had };
+        if is_new && self.kept[place].1 == self.picture {
+            return None;
+        }
+        self.kept[place] = (i as u16, self.picture);
+        self.at[i] = place as u8;
+        Some((place as u32, is_new))
+    }
+}
+
+/// Who gets the places in the picture if there are more people than places: whoever can be spoken to before all others, and
+/// then the nearest. Who isn't in the picture takes none, so a turn of the head finds everybody where they stand.
+#[derive(Clone, Copy, Debug, Default)]
+struct Room {
+    /// How many of those who come first are in the picture, how many of them have a place by now, and how many of the others.
+    speak: usize,
+    speaks: usize,
+    silent: usize,
+    most: usize,
+}
+impl Room {
+    fn takes(&mut self, first: bool) -> bool {
+        let all = self.most - FADES;
+        let (had, most) = match first {
+            true => (&mut self.speaks, all),
+            false => (&mut self.silent, all.saturating_sub(self.speak)),
+        };
+        *had += 1;
+        *had <= most
+    }
 }
 
 impl Actors {
@@ -126,6 +188,7 @@ impl Actors {
             level: GONE,
             next: None,
             lit: false,
+            seen: false,
             now: Now::NOWHERE,
             late: 0.0,
             turned: 0.0,
@@ -145,6 +208,7 @@ impl Actors {
             moments: Vec::with_capacity(8),
             talk: None,
             held: None,
+            lights: Lights::of(many),
             turn: 0,
             looks: false,
             seats: None,
@@ -357,14 +421,41 @@ impl Actors {
         if let Some(s) = &mut seats {
             s.begin();
         }
+        self.lights.picture = self.lights.picture.wrapping_add(1);
+        // Whether they are in the picture, or may throw a shadow into it.
+        let is_in = |one: &One, actor: &Actor| {
+            let form = &life.forms[actor.form as usize];
+            let (off, round) = (one.from_eye, form.round * actor.size);
+            let near = shadows && off.length() < SUN_TO;
+            !one.now.hidden
+                && (cone.sees(off + Vec3::Y * (form.tall * actor.size / 2.0), round)
+                    || (near && cone.sees_near(off, light(one.now.at).1, round)))
+        };
+        let mut room = (self.all.len() > scene.most()).then(|| {
+            let speak = |&(one, a): &(&One, &Actor)| one.is_first(a) && is_in(one, a);
+            Room { speak: self.all.iter().zip(&life.actors).filter(speak).count(), most: scene.most(), ..Room::default() }
+        });
         for rank in 0..self.order.len() {
             let i = self.order[rank] as usize;
             let (one, actor) = (&mut self.all[i], &life.actors[i]);
             let form = &life.forms[actor.form as usize];
             let tall = form.tall * actor.size;
-            let to = match one.now.hidden {
+            let fits = match &mut room {
+                Some(room) => {
+                    let is = is_in(one, actor);
+                    let was = std::mem::replace(&mut one.seen, is);
+                    let fits = !one.seen || room.takes(one.is_first(actor));
+                    if !fits && !was {
+                        // They would have to go before they were there.
+                        (one.level, one.next) = (GONE, None);
+                    }
+                    fits
+                }
+                None => true,
+            };
+            let to = match one.now.hidden || !fits {
                 true => GONE,
-                false => level_for(one.level, one.off, pixels * tall / one.off, &form.until, rank),
+                false => level_for(one.level, one.off, pixels * tall / one.off, &form.until),
             };
             // Whichever way the player looks: a turn of the head changes nothing about who has a seat.
             let to = match &mut seats {
@@ -423,6 +514,7 @@ impl Actors {
             let stands = Stands {
                 look: actor.look,
                 size: actor.size,
+                shadow: form.shadow_of(actor.size),
                 feet: one.now.at,
                 from_camera: one.from_eye,
                 yaw: one.now.yaw + one.turned,
@@ -432,7 +524,11 @@ impl Actors {
                 mouth: 0.0,
                 moments: &self.moments,
             };
+            let Some((place, is_new)) = self.lights.place(i) else {
+                continue;
+            };
             let Some(row) = scene.add(&stands) else { break };
+            one.lit &= !is_new;
             if casts {
                 // As the sun sees them they are small.
                 scene.shade(row, &stands, to_sun, sun, Draw { form: actor.form, level: LEVELS as u32 - 2 });
@@ -443,17 +539,17 @@ impl Actors {
             for (level, share) in one.shares() {
                 if level != GONE {
                     let (form, level) = (actor.form, level as u32);
-                    scene.draw(row, i as u32, Draw { form, level }, share);
+                    scene.draw(row, place, Draw { form, level }, share);
                 }
             }
             let [begins, gone] = form.shade;
             let dark = 1.0 - ((one.off - begins) / (gone - begins).max(1e-3)).clamp(0.0, 1.0);
             if dark > 0.0 {
-                scene.spot(row, i as u32, dark * one.there());
+                scene.spot(row, place, dark * one.there());
             }
             // Everybody whose light isn't known yet, and then in turns.
             let ask = !one.lit || (self.looks && i / ASKED == self.turn);
-            if ask && asked < ASKED && scene.ask(row, i as u32, !one.lit) {
+            if ask && asked < ASKED && scene.ask(row, place, !one.lit) {
                 asked += 1;
                 one.lit = true;
             }
@@ -479,10 +575,10 @@ fn own_time(i: usize) -> f64 {
     own_part(i) as f64 * 40.0
 }
 
-/// The level for somebody so far away, with so many nearer than them.
-fn level_for(now: usize, off: f32, pixels: f32, until: &[f32; LEVELS - 1], rank: usize) -> usize {
+/// The level for somebody so far away.
+fn level_for(now: usize, off: f32, pixels: f32, until: &[f32; LEVELS - 1]) -> usize {
     let more = |stays: bool| if stays { STAYS } else { 1.0 };
-    if rank >= ROWS || pixels * more(now != GONE) < PIXELS {
+    if pixels * more(now != GONE) < PIXELS {
         return GONE;
     }
     let fits = |l: &usize| off < until[*l] * more(now <= *l);
@@ -493,6 +589,10 @@ impl One {
     /// The finest level from that one on whose shape is on the card. The last always is.
     fn with_seat(&self, to: usize, has: impl Fn(usize) -> bool) -> usize {
         if to >= LAST { to } else { (to..LAST).chain((0..to).rev()).find(|&l| has(l)).unwrap_or(LAST) }
+    }
+    /// Near, and one can speak to them.
+    fn is_first(&self, a: &Actor) -> bool {
+        a.talk != format::NONE && self.off < FIRST_TO
     }
     fn is_gone(&self) -> bool {
         self.level == GONE && self.next.is_none()
@@ -869,13 +969,12 @@ mod tests {
         const FOUR: [f32; 3] = [4.5, 9.0, 17.0];
         // Who has only a near one and a far one.
         const TWO: [f32; 3] = [14.0; 3];
-        assert_eq!(level_for(0, 4.6, 99.0, &FOUR, 0), 0);
-        assert_eq!(level_for(1, 4.6, 99.0, &FOUR, 0), 1);
-        assert_eq!(level_for(3, 13.0, 99.0, &TWO, 0), 0);
-        assert_eq!(level_for(0, 16.0, 99.0, &TWO, 0), 3);
-        assert_eq!(level_for(3, 700.0, 1.9, &FOUR, 0), 3);
-        assert_eq!(level_for(GONE, 700.0, 1.9, &FOUR, 0), GONE);
-        assert_eq!(level_for(0, 1.0, 99.0, &FOUR, ROWS), GONE);
+        assert_eq!(level_for(0, 4.6, 99.0, &FOUR), 0);
+        assert_eq!(level_for(1, 4.6, 99.0, &FOUR), 1);
+        assert_eq!(level_for(3, 13.0, 99.0, &TWO), 0);
+        assert_eq!(level_for(0, 16.0, 99.0, &TWO), 3);
+        assert_eq!(level_for(3, 700.0, 1.9, &FOUR), 3);
+        assert_eq!(level_for(GONE, 700.0, 1.9, &FOUR), GONE);
     }
     #[test]
     fn they_turn_to_whoever_comes_near() {
@@ -1009,6 +1108,68 @@ mod tests {
     }
     /// As in `reach.rs`: how far to the side somebody may stand.
     const AHEAD: f32 = 0.35;
+    /// 400 on a square of 40 m, most of them without a word: many more than there is room for.
+    fn market() -> Stage {
+        let mut s = Stage::new();
+        let l = &mut s.life;
+        let (stands, form, actor) = (l.legs[0], l.forms[0], l.actors[0]);
+        let place = |i: u32| [(i % 20) as f32 * 2.0 - 19.0, 0.0, (i / 20) as f32 * 2.0 - 19.0];
+        l.spots = (0..400).map(|i| Spot { at: place(i), seats: 1, ..Default::default() }).collect();
+        l.legs = (0..400).map(|place| Leg { place, ..stands }).collect();
+        l.forms = vec![form];
+        let talk = |i: u32| {
+            if i % 40 == 7 { actor.talk } else { format::NONE }
+        };
+        l.actors = (0..400).map(|i| Actor { form: 0, first_leg: i, legs: 1, talk: talk(i), ..actor }).collect();
+        s.actors = Actors::new(l, false);
+        s
+    }
+    /// Who is drawn whole, by number.
+    fn whole(s: &mut Stage, turn: Quat) -> Vec<usize> {
+        s.clock += 1.0 / 60.0;
+        let mut l = looks(EYE, s.clock);
+        l.sight.turn = turn;
+        s.reach.begin(l.sight.eye, turn * Vec3::NEG_Z, true);
+        s.actors.step(&s.life, CELL, &l, &mut s.reach, |_| Voice::Ready);
+        s.actors.show(&s.life, &l, |_| (0, Vec3::Y), false, &mut s.scene);
+        (0..s.actors.all.len())
+            .filter(|&i| s.actors.all[i].seen && s.actors.all[i].there() == 1.0 && !s.actors.all[i].is_gone())
+            .collect()
+    }
+    #[test]
+    fn in_a_market_the_nearest_in_the_picture_are_there_at_once_whichever_way_one_turns() {
+        let mut s = market();
+        (0..60).for_each(|_| drop(whole(&mut s, Quat::IDENTITY)));
+        for step in 1..80 {
+            // Up to half round from one picture to the next.
+            let turn = Quat::from_rotation_y((step * step) as f32 * 0.41);
+            let (there, cone) = (whole(&mut s, turn), Sight { turn, ..looks(EYE, 0.0).sight }.cone());
+            assert!(s.scene.draws().len() <= s.scene.most() * 2);
+            let is_in = |i: &usize| cone.sees(s.actors.all[*i].from_eye + Vec3::Y * 0.9, 0.0);
+            let near = s.actors.order.iter().map(|&i| i as usize).filter(is_in);
+            assert!(near.take(60).all(|i| there.contains(&i)), "somebody near is missing at {step}");
+            assert!((7..400).step_by(40).filter(is_in).all(|i| there.contains(&i)), "nobody to speak to at {step}");
+            // Nobody has the light of somebody else in the same picture.
+            let mut places: Vec<_> = there.iter().map(|&i| s.actors.lights.at[i]).collect();
+            places.sort_unstable();
+            places.dedup();
+            assert_eq!(places.len(), there.len());
+            // And then they stay as they look, so that all have come and gone.
+            (0..20).for_each(|_| drop(whole(&mut s, turn)));
+        }
+    }
+    #[test]
+    fn where_there_is_room_for_all_everybody_keeps_their_own_light() {
+        let mut lights = Lights::of(103);
+        assert!((0..103).all(|i| lights.place(i) == Some((i as u32, false))));
+        let mut lights = Lights::of(LIGHTS + 3);
+        lights.picture = 1;
+        assert!((0..LIGHTS).all(|i| lights.place(i) == Some((i as u32, false))));
+        assert_eq!(lights.place(LIGHTS + 1), None);
+        lights.picture = 2;
+        assert_eq!(lights.place(LIGHTS + 1), Some((0, true)));
+        assert_eq!((lights.place(LIGHTS + 1), lights.place(1)), (Some((0, false)), Some((1, false))));
+    }
     #[test]
     fn a_turn_of_the_head_takes_nobodys_seat() {
         let (mut s, mut held) = (crowded(), SEATS.map(|n| vec![None; n]));

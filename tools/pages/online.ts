@@ -69,7 +69,7 @@ export function online(dist: string, data: string): Record<string, string> {
   // for ten minutes, and that may be of the last release.
   const own = filesOf(dist), there = (names: string[]) => names.filter((n) => existsSync(lying(data, n))), ofWorld = zones ? there(['world.wsworld', 'world.kinds', 'world.traits', 'world.map']) : [];
   // What lies beside the zones' files, which the engine keeps itself: without this it came again with every visit.
-  const beside = zones ? there([...['winds', 'water', 'carries', 'ways', 'grain'].map((e) => `world.${e}`), ...zones.names.map((n) => `${n}.floor`)]) : [];
+  const beside = zones ? there([...['winds', 'water', 'carries', 'ways', 'grain'].map((e) => `world.${e}`), ...zones.names.map((n) => `${n}.floor`), 'lean_world.wsworld', 'lean_world.kinds', 'lean_world.ways', ...zones.names.map((n) => `lean_${n}.floor`)]) : [];
   // Heroes and music are kept too, but nobody asks for one ahead of time.
   const late = readdirSync(data).filter((n) => LATE.test(n)).map((n) => `data/${n}`);
   const kept = { ...own, ...Object.fromEntries([...[...ofWorld, ...beside].map((n) => [`data/${named(n)}`, lying(data, n)]), ...late.map((n) => [n, join(data, n.slice(5))])].map(([n, path]) => [n, hashOf(readFileSync(path!))])) };

@@ -70,6 +70,16 @@ pub(crate) enum When {
 /// So `makers.js` knows the description of a pipeline that is [`When::Better`].
 pub(crate) const SPARE: &str = "spare";
 
+/// How soon `makers.js` has a pipeline made: in its description, or on the device while somebody asks. Without it, 0, it waits for all
+/// that have it. Nothing of this is in a shader's text.
+pub(crate) const SOON: &str = "soon";
+/// It changes the whole picture: plants, and the final colours.
+pub(crate) const PICTURE: u32 = 4;
+/// The player's own hero. After it, as 2, come the shaders of the zone that the camera is in: `PipelineManager::says_due`.
+pub(crate) const HERO: u32 = 3;
+/// Whoever else is to be seen: a zone's people, the other players and their names.
+pub(crate) const OTHERS: u32 = 1;
+
 /// Has the engine's own pipelines made: all of them before `make` returns, or `aside` of everything else. Then the first
 /// picture needs only some, and the world comes in meanwhile. That is for where a helper makes them (`Setup::makers`), for
 /// without one each would stop whatever else goes to the card.

@@ -8,7 +8,7 @@ everywhere. On top of [51.3](release-51.3.md).
 ## New for players
 
 - **Nine zones look like their rooms:** Village, Nalati, Mossgate, Pine Hollow, Brasscap, Signal Dunes, Cratefall, Driftwood and Glowfen have
-  new ground, plants, houses and light. Sky Reach stays as it was: its new form asks for more than an iPhone 13 holds, and comes with 52.1
+  new ground, plants, houses and light. Sky Reach stays as it was: its new form asks for more than an iPhone 13 holds, and comes with 53
 - **People live there,** in Brasscap, Driftwood, Pine Hollow, Signal Dunes, Cratefall, Mossgate and Nalati. They stand, walk, work and dance. Walk up
   to one, and TALK appears. In Brasscap and Driftwood they also speak aloud. Phones have the same people, in a lighter form
 - **The borders between the zones are closed:** no gap in the ground or in the cliffs where one zone meets the next
@@ -43,8 +43,8 @@ everywhere. On top of [51.3](release-51.3.md).
 - **Memory on a computer:** 194 MB more than 51.3 at the start and 359 MB more in Pine Hollow's wood, measured with the larger store for
   pictures of the ground (16,384 tiles). The corners of the triangles aren't counted in that
 - **A first visit loads the world in more parts:** about 4,700 requests in Chrome and not 2,600, and up to
-  4,820 in the busiest minute at 50 Mbit/s. 52.1 asks for larger parts
-- **The map in the game** no longer draws the roads inside the nine new zones as lines. The pictures from above show the paths. Comes back with 52.1
+  4,820 in the busiest minute at 50 Mbit/s. 53 asks for larger parts
+- **The map in the game** no longer draws the roads inside the nine new zones as lines. The pictures from above show the paths. Comes back with 53
 - **Brasscap's train:** a loose crate doesn't stay on its fourth car. On all other cars and lifts it does
 - **Driftwood:** the windows of Nana's hut shine bright red in high graphics. The net of light on the sea ends in straight steps at the lower
   edge of the picture

@@ -30,7 +30,8 @@ fn living_falls(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_inde
   for (var k = 0u; k < min(living_suns.many.x, SUNS); k++) {
     let s = living_in_sun(k, away);
     let more = radius / (SUN_WIDE * living_suns.to[k].w);
-    if (max(abs(s.x), abs(s.y)) < 1.0 + more && s.z > -1.5 - radius && s.z < HERO_LONG + radius) { near |= 1u << k; }
+    let before = SUN_BEFORE * living_suns.to[k].w;
+    if (max(abs(s.x), abs(s.y)) < 1.0 + more && s.z > -before - radius && s.z < HERO_LONG + radius) { near |= 1u << k; }
   }
   if (near == 0u) { return; }
   let weight = f32(seen.material >> 16u) / 65535.0;
@@ -48,7 +49,7 @@ fn living_falls(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_inde
       let d = living_in_sun(k, r.pos);
       let low = min(a, min(b, d));
       let high = max(a, max(b, d));
-      if (all(low < vec3f(1.0, 1.0, HERO_LONG)) && all(high > vec3f(-1.0, -1.0, -1.5))) { whose |= 1u << k; }
+      if (all(low < vec3f(1.0, 1.0, HERO_LONG)) && all(high > vec3f(-1.0, -1.0, -SUN_BEFORE * living_suns.to[k].w))) { whose |= 1u << k; }
     }
     if (whose == 0u) { continue; }
     let at = atomicAdd(&living_falls_on.corners, 3u) / 3u * 4u;

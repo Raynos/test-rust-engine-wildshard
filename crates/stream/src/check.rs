@@ -52,6 +52,12 @@ impl Checker {
             return Err(format!("{} slots overwritten while in use", gpu.overwrites));
         }
         for (&tile, &slot) in &gpu.tile_table {
+            if slot == NO_SLOT {
+                if !gpu.whole.contains(&tile) {
+                    return Err(format!("tile {tile:?} of a whole picture is said to be there and isn't"));
+                }
+                continue;
+            }
             let holds = gpu.tile_slots[usize::from(slot)];
             if holds != Some(tile) {
                 return Err(format!("tile {tile:?} should be in slot {slot}, which holds {holds:?}"));
@@ -281,8 +287,8 @@ pub fn books(b: &Brain) -> Result<(), String> {
             if what == "tile" || near {
                 tile_refs -= a.refs;
             }
-            if a.refs > 0 { needed += u32::from(a.n) } else { spare += u32::from(a.n) }
-            slots += usize::from(a.copied);
+            if a.refs > 0 { needed += a.places() } else { spare += a.places() }
+            slots += a.placed() as usize;
         }
         if what == "page" {
             needed += b.far_shape_pages();
@@ -580,6 +586,66 @@ pub fn uses(b: &Brain) -> [[[f32; 3]; 2]; 3] {
     out
 }
 
+/// All tile blocks that something needs, there or not: whose, and the first tile.
+pub fn tiles_wanted(b: &Brain) -> Vec<(u32, u32)> {
+    b.tiles.assets.iter().filter(|a| a.refs > 0).map(|a| ((a.key >> 32) as u32, a.key as u32)).collect()
+}
+
+/// All blocks of tiles that a zone's own shader reads and that a drawn group wears: whose, the first tile, how many metres off
+/// the nearest of those groups is drawn, is it asked for, is it there, and does that shader draw one of them just now, near pages and
+/// all. Only where `Brain::read_only` was told.
+pub fn own_worn(b: &Brain) -> Vec<(u32, u32, f32, [bool; 3])> {
+    let mut worn = std::collections::BTreeMap::<(u32, u32), (f32, bool)>::new();
+    for n in b.nodes.iter().filter(|n| n.is(USED) && n.is(ON) && !n.is(FIXED)) {
+        let (a, content) = (&b.pages.assets[n.asset as usize], b.places[n.cell as usize].content);
+        let (away, mut at) = (b.shown_at(n), Walk::from(a.tex));
+        let draws = b.drawn_live(n, away) && !b.lacks_near(n, away);
+        for _ in 0..a.tex_n {
+            let t = b.tex_lists.next_block(&mut at);
+            // Further off than its sharpness shows, nobody asks for it, whoever reads it.
+            let own = b.reads.get(content as usize).and_then(|r| r.get(t.block as usize)).is_some_and(|r| r & crate::load::READ_BY_OWN != 0);
+            if !t.is_near() && own && t.tiles & crate::meta::SKY == 0 && away < (t.reach * b.stats.sharp).min(n.reach) {
+                let (nearest, drawn) = worn.entry((content, t.block)).or_insert((f32::MAX, false));
+                (*nearest, *drawn) = (nearest.min(away), *drawn || draws);
+            }
+        }
+    }
+    let asset = |c, block| b.tiles.table.get(crate::brain::key(c, block)).map(|h| &b.tiles.assets[h as usize]).filter(|a| a.refs > 0);
+    let is = |c, block, drawn| [asset(c, block).is_some(), asset(c, block).is_some_and(|a| a.state == State::Live), drawn];
+    worn.into_iter().map(|((c, block), (away, drawn))| (c, block, away, is(c, block, drawn))).collect()
+}
+
+/// How many tiles this place would need if textures kept `sharp` of their distances.
+pub fn tiles_at(b: &Brain, sharp: f32) -> u32 {
+    b.tiles_at(sharp, b.tight)
+}
+
+/// Do the sharpest skies wait until one is nearly under them, and is less held for what may come, because not all tiles fit?
+pub fn tight(b: &Brain) -> bool {
+    b.tight
+}
+
+/// Does one fly so fast that textures come with their whole lead even where room is tight?
+pub fn flies_fast(b: &Brain) -> bool {
+    b.flies_fast
+}
+
+/// As if not all tiles fitted.
+pub fn make_tight(b: &mut Brain) {
+    b.tight = true;
+    b.wake(false, true);
+}
+
+/// The texture tiles that something needs, for each kind of zone, and how many of all of them aren't there yet.
+pub fn tiles_of(b: &Brain) -> (Vec<u32>, u32) {
+    let (mut of, mut lacks) = (vec![0; b.zones.len()], 0);
+    for a in b.tiles.assets.iter().filter(|a| a.refs > 0) {
+        of[(a.key >> 32) as usize] += u32::from(a.n);
+        lacks += if a.state == State::Live { 0 } else { u32::from(a.n) };
+    }
+    (of, lacks)
+}
+
 /// All shapes and near pages that something needs: content, group, is it near pages, is it in view, pages.
 pub fn holders(b: &Brain) -> Vec<(u32, u32, bool, bool, u32)> {
     let mut seen = vec![false; b.pages.assets.len()];
@@ -742,8 +808,7 @@ impl Pace {
 pub fn near_lacks(b: &Brain) -> [u32; 2] {
     let mut out = [0; 2];
     for (i, n) in b.nodes.iter().enumerate().filter(|(_, n)| n.is(USED) && n.is(ON) && !n.is(FIXED)) {
-        let at = b.local(n.cell);
-        if b.lacks_near(n, box_dist(at, &n.bx).max(b.nearest(at, n.cell, n.group, false))) {
+        if b.lacks_near(n, b.shown_at(n)) {
             let bare = finer(b, i).next().is_none() || finer(b, i).any(|(bit, k, _)| n.kids_on >> bit & 1 == 0 && b.sees(n.cell, &k.bounds()));
             out[usize::from(!(bare && b.sees(n.cell, &n.bx)))] += u32::from(n.pages);
         }
@@ -802,8 +867,9 @@ pub fn off(b: &Brain, px: f32) -> (u32, f32) {
     let (mut count, mut most) = (0, 0.0f32);
     for n in b.nodes.iter().filter(|n| n.is(USED) && !n.is(FIXED)) {
         let at = b.local(n.cell);
-        let d = box_dist(at, &n.bx).max(b.nearest(at, n.cell, n.group, false));
-        if b.sees(n.cell, &n.bx) && d < b.far(&b.soft, [n.reach, n.cap], true).min(b.held(n)) * 0.9 {
+        let far = b.far(&b.soft, [n.reach, n.cap], true).min(b.held(n)) * 0.9;
+        let d = b.nearest(at, n.cell, n.group, false).from(box_dist(at, &n.bx), far);
+        if b.sees(n.cell, &n.bx) && d < far {
             let by = if n.is(ON) { 1.0 - n.w } else { 1.0 } * b.change_px(n, n.reach, d);
             count += u32::from(by > px);
             most = most.max(by);
@@ -897,9 +963,10 @@ pub fn finds_each(b: &mut Brain, most: u32, coarser: bool) -> [u32; 2] {
             continue;
         }
         let at = b.local(n.cell);
-        let d = box_dist(at, &n.bx).max(b.nearest(at, n.cell, n.group, false));
+        let far = b.far(&b.soft, [n.reach, n.cap], true).min(b.held(&n)) * 0.85;
+        let d = b.nearest(at, n.cell, n.group, false).from(box_dist(at, &n.bx), far);
         let hangs = n.parents().iter().map(|&p| &b.nodes[(p >> 5) as usize]).any(|p| p.is(ON) && !p.is(FIXED));
-        if !hangs || d >= b.far(&b.soft, [n.reach, n.cap], true).min(b.held(&n)) * 0.85 {
+        if !hangs || d >= far {
             continue;
         }
         let of = key(n.cell, n.group);
@@ -921,12 +988,13 @@ fn gaps(b: &Brain, mut found: impl FnMut([u32; 2], f32)) {
     let mut done = std::collections::HashSet::new();
     let mut look = |cell: u32, k: &ChildRef, up: &Node| {
         let (at, bx) = (b.local(cell), k.bounds());
-        let d = box_dist(at, &bx).max(if k.tier & MODEL != 0 { b.nearest(at, cell, k.group, false) } else { 0.0 });
         let (reach, cap) = b.reach_of(k, up.reach, up.cap);
         let held = b.seats.held(b.places[cell as usize].content, Needing::of(k), tighter(up.tight));
         // By what is shown. Asking what is loaded for as well would excuse whatever isn't.
-        let far = b.far(&b.soft, [reach, cap], true).min(held);
-        if b.sees(cell, &bx) && d < far * 0.9 && b.by_key.get(key(cell, k.group)).is_none() && done.insert([cell, k.group]) {
+        let far = b.far(&b.soft, [reach, cap], true).min(held) * 0.9;
+        let least = if k.tier & (MODEL | crate::meta::COPIES) != 0 { b.nearest(at, cell, k.group, false) } else { crate::nearest::Least::BOX };
+        let d = least.from(box_dist(at, &bx), far);
+        if b.sees(cell, &bx) && d < far && b.by_key.get(key(cell, k.group)).is_none() && done.insert([cell, k.group]) {
             found([cell, k.group], b.cfg.limit_px * b.whole(reach) / d.max(1.0));
         }
     };
@@ -963,8 +1031,7 @@ pub fn card(b: &mut Brain, part: f32) {
 pub fn near_why(b: &Brain) -> [[u32; 5]; 2] {
     let mut out = [[0; 5]; 2];
     for n in b.nodes.iter().filter(|n| n.is(USED) && n.is(ON) && !n.is(FIXED)) {
-        let at = b.local(n.cell);
-        if !b.lacks_near(n, box_dist(at, &n.bx).max(b.nearest(at, n.cell, n.group, false))) {
+        if !b.lacks_near(n, b.shown_at(n)) {
             continue;
         }
         let near = b.pages.table.get(b.pages.assets[n.asset as usize].key ^ u64::from(NEAR)).map(|i| &b.pages.assets[i as usize]);

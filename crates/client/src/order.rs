@@ -2190,6 +2190,20 @@ mod tests {
     }
 
     #[test]
+    fn the_sky_after_a_jump_comes_after_the_ground_and_before_every_shape() {
+        let mut l = line_of(140);
+        l.aim([0.0; 3], 100.0);
+        // Asked for last of all, as the rank that the page makes of the streamer's pixels.
+        l.want(0, 30, 5.0 * HURRIES);
+        l.want(0, 60, -50_000.0);
+        l.want(0, 90, -stream::brain::SKY_HERE_PX);
+        l.want(0, 120, GROUND_SOON);
+        let order: Vec<_> = (0..4).map(|_| l.next(0.0).unwrap().pieces).collect();
+        let place = |i| order.iter().position(|p| p.contains(&i)).expect("asked for");
+        assert!(place(120) < place(90) && place(90) < place(60) && place(60) < place(30), "{order:?}");
+    }
+
+    #[test]
     fn ground_comes_by_itself_and_however_much_is_under_way() {
         let mut l = alike(4000, false);
         l.set_room(0);

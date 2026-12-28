@@ -94,6 +94,11 @@ impl Grid {
         }
         panic!("shape is larger than 4,000 km")
     }
+    /// The same grid with its places counted from `middle`, in whole metres.
+    pub fn from(&self, middle: DVec3) -> Self {
+        let origin = std::array::from_fn(|i| (self.origin[i] as f64 - middle[i]) as f32);
+        Self { origin, log2: self.log2 }
+    }
     /// The border of a square around the origin, `half` metres to each side, in grid steps:
     /// least and most x, then z. None if the grid can't hold it exactly.
     pub fn square(&self, half: f64) -> Option<[[u32; 2]; 2]> {
@@ -171,6 +176,8 @@ pub struct Cluster {
     /// Set if it is made of leaves, loose or joined into one mesh far away. Such clusters
     /// have groups of their own, but for the last group of a model or a zone.
     pub crown: bool,
+    /// Its points stay in the finest steps at every distance: stems are thinner than the steps they would get.
+    pub fine: bool,
 }
 
 /// One leaf of a crown that brings its own levels.

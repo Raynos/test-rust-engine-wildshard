@@ -3,6 +3,7 @@
  * So what is modelled in the zone's own coordinates, with its origin far away, would leave while you stand beside it.
  */
 import { Matrix4, Vector3, type Box3, type BufferGeometry } from 'three';
+import { movedPanels, PANEL_STEPS, panelsOf } from './panels.ts';
 import type { OpenPack } from './read.ts';
 
 /** Past its farthest point a thing stays for at least so many metres more. */
@@ -19,7 +20,11 @@ export function ownMiddle(geometry: BufferGeometry): { geometry: BufferGeometry;
   let moved = MOVED.get(geometry);
   if (!moved) {
     geometry.computeBoundingBox();
-    const box = geometry.boundingBox!, mid = box.isEmpty() ? new Vector3() : box.getCenter(new Vector3()), own = geometry.clone().translate(-mid.x, -mid.y, -mid.z);
+    const box = geometry.boundingBox!, mid = box.isEmpty() ? new Vector3() : box.getCenter(new Vector3()), walls = panelsOf(geometry);
+    // (rectangles on walls stay on whole steps)
+    if (walls) mid.multiplyScalar(PANEL_STEPS).round().divideScalar(PANEL_STEPS);
+    const own = geometry.clone().translate(-mid.x, -mid.y, -mid.z);
+    if (walls) movedPanels(own, walls, [-mid.x, -mid.y, -mid.z]);
     own.name = geometry.name; MOVED.set(geometry, moved = { geometry: own, back: new Matrix4().makeTranslation(mid.x, mid.y, mid.z) });
   }
   return moved;

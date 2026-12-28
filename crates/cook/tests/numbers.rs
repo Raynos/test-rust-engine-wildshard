@@ -152,6 +152,16 @@ fn damage_is_refused(zone: &[u8]) {
     assert!(tried > 500, "{tried} tries");
 }
 
+/// What finds no room on the card is read from a coarser mip, and that isn't blurred but wrong.
+#[test]
+fn more_numbers_than_the_card_has_room_for_are_refused() {
+    let picture = |b: &mut PackBuilder| b.numbers("heights", 2_400, 2_400, &[7; 2_400 * 2_400]);
+    let of = |many: usize| cook(&pack(|b| (0..many).for_each(|_| _ = picture(b))), &Options::default());
+    assert!(of(1).is_ok());
+    let said = of(3).map(drop).unwrap_err();
+    assert!(said.contains("1024 is the most"), "{said}");
+}
+
 #[test]
 fn only_numbers_can_be_exact() {
     let refused = |add: &dyn Fn(&mut PackBuilder)| Pack::read(&pack(add)).map(drop).unwrap_err();
@@ -173,4 +183,43 @@ fn only_numbers_can_be_exact() {
         b.json.textures[i].exact = true;
     });
     assert!(said.contains("texel 0, 0"), "{said}");
+}
+
+/// A picture that is always whole has one size, and its tiles come with the zone and not with what wears them.
+#[test]
+fn a_whole_picture_comes_and_goes_as_one() {
+    let (w, h) = (360usize, 250usize);
+    let values: Vec<u8> = (0..w * h).map(|i| (i * 31 + i / w * 7) as u8).collect();
+    let (shard, zone) = made(&pack(|b| b.whole("lamps", w as u32, h as u32, &values)));
+    let copy = aligned(&zone);
+    let z = ZoneFile::read(&bytemuck::cast_slice::<u128, u8>(&copy)[..zone.len()]).expect("reads");
+    let things = z.things().expect("tables");
+    let t = things.textures[0];
+    assert_eq!((t.form, t.mips), (texture_form::WHOLE8, 1));
+    let m = things.texture_mips[t.first_mip as usize];
+    assert_eq!([m.tiles_x, m.tiles_y, m.x, m.y], [3, 3, 4, 4]);
+    let mut u = Unpacker::default();
+    for tile in 0..9usize {
+        let raw = z.pack(TILES, m.first_tile as usize + tile, &mut u).expect("a tile");
+        let first = [tile % 3 * 120, tile / 3 * 120];
+        for (y, x) in (first[1]..h.min(first[1] + 120)).flat_map(|y| (first[0]..first[0] + 120).map(move |x| (y, x))) {
+            assert_eq!(raw[(y - first[1] + 4) * 128 + x - first[0] + 4], values[y * w + x], "{x}, {y}");
+        }
+    }
+    let real = stream::real::RealZone::read(&shard).expect("groups");
+    let lists = |g: u32| real.tex(g).iter().filter(|t| !t.is_near() && (t.block..t.block + t.count()).contains(&m.first_tile)).copied().collect::<Vec<_>>();
+    let top = lists(real.info.top.group);
+    assert_eq!(top.len(), 1);
+    assert_eq!((top[0].count(), top[0].tiles & stream::meta::WHOLE != 0), (9, true));
+    let others = (0..z.front.head.groups).filter(|&g| g != real.info.top.group);
+    assert!(others.into_iter().all(|g| lists(g).is_empty()));
+
+    let refused = |add: &dyn Fn(&mut PackBuilder) -> usize| Pack::read(&pack(add)).map(drop).unwrap_err();
+    let said = refused(&|b| b.whole("narrow", 128, 8, &[3; 1024]));
+    assert!(said.contains("a multiple of 120"), "{said}");
+    let said = refused(&|b| {
+        b.whole("one", 120, 8, &[3; 960]);
+        b.whole("two", 120, 8, &[4; 960])
+    });
+    assert!(said.contains("one whole picture"), "{said}");
 }

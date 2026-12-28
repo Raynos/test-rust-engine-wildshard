@@ -6,11 +6,37 @@
 //! doesn't get on it tries round the left and round the right, as people do round a post, and
 //! goes for the point after. Anyone who is 12 s without getting 0.4 m closer is stuck, and
 //! whoever ends up more than 2.5 m above or below the way has fallen off it. Doors and lifts
-//! that move aren't there.
+//! that move aren't there. `RIDE=1`: on the horse, at a trot, and where it is tight at a walk.
 
 use format::solid::{SLOT, Solid};
 use glam::Vec3;
-use physics::{Ask, Body, EYES, Near, Touch, Walker, Wish};
+use physics::{Ask, Body, EYES, HORSE, Near, Rider, Touch, Walker, Wish};
+
+/// Who goes: on foot or on the horse.
+enum Goes {
+    Walks(Box<Walker>),
+    Rides(Box<Rider>),
+}
+impl Goes {
+    fn feet(&self) -> Vec3 {
+        match self {
+            Goes::Walks(w) => w.feet(),
+            Goes::Rides(r) => r.feet(),
+        }
+    }
+    fn velocity(&self) -> Vec3 {
+        match self {
+            Goes::Walks(w) => w.velocity(),
+            Goes::Rides(r) => r.velocity(),
+        }
+    }
+    fn go(&mut self, touch: &Touch, near: &[Near], wish: Wish) {
+        match self {
+            Goes::Walks(w) => w.go(touch, near, wish, DT),
+            Goes::Rides(r) => r.go(touch, near, wish, None, DT),
+        }
+    }
+}
 
 const CELL: f32 = format::GROUND_CELL;
 const DT: f32 = 1.0 / 60.0;
@@ -65,6 +91,7 @@ fn main() {
             .collect();
         // TRACE=1 writes down every step.
         let trace = std::env::var_os("TRACE").is_some();
+        let ride = std::env::var_os("RIDE").is_some();
         for way in ["there", "back"] {
             if way == "back" {
                 points.reverse();
@@ -72,7 +99,13 @@ fn main() {
             for _ in 0..9 {
                 fetch(&mut touch, points[0], Vec3::ZERO);
             }
-            let mut w = Walker::new(points[0] + Vec3::Y * (EYES + 0.3), Vec3::ZERO);
+            let start = points[0] + Vec3::Y * (EYES + 0.3);
+            let mut w = if ride {
+                let to = points[1] - points[0];
+                Goes::Rides(Box::new(Rider::on(&HORSE, points[0] + Vec3::Y * 0.3, Vec3::ZERO, to.x.atan2(to.z))))
+            } else {
+                Goes::Walks(Box::new(Walker::new(start, Vec3::ZERO)))
+            };
             let (mut to, mut best, mut since) = (1, f32::MAX, 0.0f32);
             let mut fault = None;
             while to < points.len() {
@@ -117,7 +150,7 @@ fn main() {
                     jump: false,
                     ..Default::default()
                 };
-                w.go(&touch, &near, wish, DT);
+                w.go(&touch, &near, wish);
             }
             let whole: f32 = points.windows(2).map(|p| p[0].distance(p[1])).sum();
             done += 1;

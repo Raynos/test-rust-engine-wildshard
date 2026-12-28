@@ -182,6 +182,12 @@ fn two_pages_have_every_crate_at_the_same_place() {
 }
 
 /// Each deck of the zones with crates gets one crate, 0.9 m before whoever stands on it.
+///
+/// The server has no way to begin a thing with a speed: it stands at rest in the world at the place in the list. A train
+/// then runs away beneath it at 12.8 m/s, and never stands. The crate slides into what stands on the car, and now and then
+/// is thrown over the edge by that, or slides off in a bend before it has come to rest. No deck is at fault there, so the
+/// test says that it happened and begins again at another time. What has come to rest has to stay for a whole round, and
+/// a deck that holds nothing loses its crate every time, which is a fault.
 #[test]
 #[ignore = "it needs the zone files"]
 fn a_crate_rides_on_every_real_deck() {
@@ -192,133 +198,151 @@ fn a_crate_rides_on_every_real_deck() {
         let Some(carries) = &real.carries else {
             continue;
         };
-        for (number, (name, period, ..)) in carries.list(0.0).into_iter().enumerate() {
-            // Where its floor is, a second from the start, seen from above its middle.
-            let mut w = World::of(Yards::open(&data, "world").expect("the server's world"));
-            let mut probe = real.page(&mut w, Vec3::ZERO, 0.0);
-            probe.touch.set_time(1.0);
-            let pose = probe.touch.deck(real.zone, number).expect("the deck");
-            let floor = |high: f32, x: f32, z: f32| {
-                let from = pose.pos + pose.turn * Vec3::new(x, high, z);
-                let hit =
-                    probe
-                        .touch
-                        .sweep(&probe.near, &Body::ball(0.25), from, Vec3::Y * -4.0)?;
-                hit.on.map(|_| from.y - 4.0 * hit.part - 0.25 - pose.pos.y)
-            };
-            // Somebody at the first place, and the crate 0.9 m before them, on the same flat floor.
-            let flat = |high: f32, [px, pz]: [f32; 2], [x, z]: [f32; 2]| {
-                let first = floor(high, x, z)?;
-                let around = [
-                    (x + 0.4, z),
-                    (x - 0.4, z),
-                    (x, z + 0.4),
-                    (x, z - 0.4),
-                    (px, pz),
-                    ((x + px) * 0.5, (z + pz) * 0.5),
-                ];
-                let is_same = |(x, z)| floor(high, x, z).is_some_and(|h| (h - first).abs() < 0.03);
-                around.into_iter().all(is_same).then_some(first)
-            };
-            let mut stands: Vec<[f32; 2]> = (0..625)
-                .map(|i| [(i % 25 - 12) as f32 * 0.5, (i / 25 - 12) as f32 * 0.5])
-                .collect();
-            stands.sort_by(|a, b| a[0].hypot(a[1]).total_cmp(&b[0].hypot(b[1])));
-            let ways = [[0.9, 0.0], [0.0, 0.9], [-0.9, 0.0], [0.0, -0.9]];
-            let found = [1.7, 3.5, 6.0, 9.0, 13.0].into_iter().find_map(|h| {
-                let mut all = stands
-                    .iter()
-                    .flat_map(|p| ways.map(|w| (*p, [p[0] + w[0], p[1] + w[1]])));
-                all.find_map(|(p, c)| Some((flat(h, p, c)?, p, c)))
-            });
-            let Some((high, [px, pz], [x, z])) = found else {
-                println!("FAULT {} {name}: no flat floor for a crate", real.name);
-                wrong += 1;
-                continue;
-            };
-            let at = pose.pos + pose.turn * Vec3::new(x, high, z);
-            // The same list with one thing more, for the server too.
-            let folder = std::env::temp_dir().join(format!("crates-{}-{number}", real.name));
-            let _gone = Temp(folder.clone());
-            let _ = std::fs::remove_dir_all(&folder);
-            std::fs::create_dir_all(&folder).expect("a folder");
-            for f in std::fs::read_dir(&data).expect("the folder").flatten() {
-                if f.file_name() != "world.winds" {
-                    let from = std::fs::canonicalize(f.path()).expect("a path");
-                    std::os::unix::fs::symlink(from, folder.join(f.file_name())).expect("a link");
-                }
-            }
-            let one = format!(
-                "box more 0.4 0.4 0.4 0 0.4 0 40\nat {} {} {} 0 0 0 1 1\n",
-                at.x,
-                at.y + 0.01,
-                at.z
-            );
-            let mut in_it = false;
-            let mut more = String::new();
-            for line in winds.lines() {
-                in_it = if line.starts_with("zone ") {
-                    line.trim() == format!("zone {}", real.name)
-                } else {
-                    in_it
+        let starts = [1.0f32, 11.0, 21.0];
+        let decks = carries.list(0.0).into_iter().enumerate();
+        'deck: for (number, (name, period, ..)) in decks {
+            for start in starts {
+                // Where its floor is at that time, seen from above its middle.
+                let mut w = World::of(Yards::open(&data, "world").expect("the server's world"));
+                let mut probe = real.page(&mut w, Vec3::ZERO, 0.0);
+                probe.touch.set_time(start.into());
+                let pose = probe.touch.deck(real.zone, number).expect("the deck");
+                let floor = |high: f32, x: f32, z: f32| {
+                    let from = pose.pos + pose.turn * Vec3::new(x, high, z);
+                    let hit =
+                        probe
+                            .touch
+                            .sweep(&probe.near, &Body::ball(0.25), from, Vec3::Y * -4.0)?;
+                    hit.on.map(|_| from.y - 4.0 * hit.part - 0.25 - pose.pos.y)
                 };
-                more += &format!("{line}\n");
-                if in_it && line.trim() == "loose 1" {
-                    more += &one;
-                }
-            }
-            std::fs::write(folder.join("world.winds"), &more).expect("its list");
-            let now = zones(&folder, &more)
-                .into_iter()
-                .find(|z| z.name == real.name)
-                .expect("the zone");
-            assert_eq!(now.loose.len(), real.loose.len() + 1);
-            let mut w = World::of(Yards::open(&folder, "world").expect("the server's world"));
-            // From here on the world's time is 1 s: nobody is there before.
-            w.go(1.0, &[], |_, _| {});
-            let other = pose.pos + pose.turn * Vec3::new(px, high + 0.02, pz);
-            for (at, takes) in [(other, 40.0), (other, 15.0)] {
-                let page = now.page(&mut w, at, takes);
-                w.pages.push(page);
-            }
-            // It is the first of its list. One comes close, so that it stands on the deck, and touches it.
-            let pushes = pose.turn * Vec3::new(x - px, 0.0, z - pz).normalize();
-            let place = |w: &World, i: usize| {
-                let d = w.pages[i].touch.deck(real.zone, number).expect("the deck");
-                w.pages[i].at(0).map(|at| d.turn.inverse() * (at - d.pos))
-            };
-            let until = |w: &World, at: Vec3| at.distance(w.pages[0].who.feet()) - 0.75;
-            let far = until(&w, at);
-            w.go((far.max(0.0) + 0.25) / 4.0, &[pushes], |_, _| {});
-            w.go(8.0, &[], |_, _| {});
-            let Some(first) = place(&w, 0) else {
-                println!("FAULT {} {name}: it never moved from {at}", real.name);
-                wrong += 1;
-                continue;
-            };
-            let (mut most, mut lost, mut fast) = (0.0f32, 0, 0.0f32);
-            let mut last = w.pages[1].at(0);
-            w.go(period.min(100.0), &[], |_, w| {
-                for i in 0..2 {
-                    match place(w, i) {
-                        Some(p) => most = most.max(p.distance(first)),
-                        None => lost += 1,
+                // Somebody at the first place, and the crate 0.9 m before them, on the same flat floor.
+                let flat = |high: f32, [px, pz]: [f32; 2], [x, z]: [f32; 2]| {
+                    let first = floor(high, x, z)?;
+                    let around = [
+                        (x + 0.4, z),
+                        (x - 0.4, z),
+                        (x, z + 0.4),
+                        (x, z - 0.4),
+                        (px, pz),
+                        ((x + px) * 0.5, (z + pz) * 0.5),
+                    ];
+                    let is_same =
+                        |(x, z)| floor(high, x, z).is_some_and(|h| (h - first).abs() < 0.03);
+                    around.into_iter().all(is_same).then_some(first)
+                };
+                let mut stands: Vec<[f32; 2]> = (0..625)
+                    .map(|i| [(i % 25 - 12) as f32 * 0.5, (i / 25 - 12) as f32 * 0.5])
+                    .collect();
+                stands.sort_by(|a, b| a[0].hypot(a[1]).total_cmp(&b[0].hypot(b[1])));
+                let ways = [[0.9, 0.0], [0.0, 0.9], [-0.9, 0.0], [0.0, -0.9]];
+                let found = [1.7, 3.5, 6.0, 9.0, 13.0].into_iter().find_map(|h| {
+                    let mut all = stands
+                        .iter()
+                        .flat_map(|p| ways.map(|w| (*p, [p[0] + w[0], p[1] + w[1]])));
+                    all.find_map(|(p, c)| Some((flat(h, p, c)?, p, c)))
+                });
+                let Some((high, [px, pz], [x, z])) = found else {
+                    println!("FAULT {} {name}: no flat floor for a crate", real.name);
+                    wrong += 1;
+                    continue 'deck;
+                };
+                let at = pose.pos + pose.turn * Vec3::new(x, high, z);
+                // The same list with one thing more, for the server too.
+                let folder = std::env::temp_dir().join(format!("crates-{}-{number}", real.name));
+                let _gone = Temp(folder.clone());
+                let _ = std::fs::remove_dir_all(&folder);
+                std::fs::create_dir_all(&folder).expect("a folder");
+                for f in std::fs::read_dir(&data).expect("the folder").flatten() {
+                    if f.file_name() != "world.winds" {
+                        let from = std::fs::canonicalize(f.path()).expect("a path");
+                        std::os::unix::fs::symlink(from, folder.join(f.file_name()))
+                            .expect("a link");
                     }
                 }
-                let at = w.pages[1].at(0);
-                if let Some((a, b)) = at.zip(last) {
-                    fast = fast.max(a.distance(b) * 120.0);
+                let one = format!(
+                    "box more 0.4 0.4 0.4 0 0.4 0 40\nat {} {} {} 0 0 0 1 1\n",
+                    at.x,
+                    at.y + 0.01,
+                    at.z
+                );
+                let mut in_it = false;
+                let mut more = String::new();
+                for line in winds.lines() {
+                    in_it = if line.starts_with("zone ") {
+                        line.trim() == format!("zone {}", real.name)
+                    } else {
+                        in_it
+                    };
+                    more += &format!("{line}\n");
+                    if in_it && line.trim() == "loose 1" {
+                        more += &one;
+                    }
                 }
-                last = at;
-            });
-            let bad = most > 0.03 || lost > 0;
-            wrong += usize::from(bad);
-            println!(
-                "{}{} {name}: at {first} on it; at most {:.1} mm off that in a round of {period:.0} s for both, at up to {fast:.1} m/s; gone in {lost} pictures",
-                if bad { "FAULT " } else { "" },
-                real.name,
-                most * 1000.0
-            );
+                std::fs::write(folder.join("world.winds"), &more).expect("its list");
+                let now = zones(&folder, &more)
+                    .into_iter()
+                    .find(|z| z.name == real.name)
+                    .expect("the zone");
+                assert_eq!(now.loose.len(), real.loose.len() + 1);
+                let mut w = World::of(Yards::open(&folder, "world").expect("the server's world"));
+                // From here on the world's time is `start`: nobody is there before.
+                w.go(start, &[], |_, _| {});
+                let other = pose.pos + pose.turn * Vec3::new(px, high + 0.02, pz);
+                for (at, takes) in [(other, 40.0), (other, 15.0)] {
+                    let page = now.page(&mut w, at, takes);
+                    w.pages.push(page);
+                }
+                // It is the first of its list. One comes close, so that it stands on the deck, and touches it.
+                let pushes = pose.turn * Vec3::new(x - px, 0.0, z - pz).normalize();
+                let place = |w: &World, i: usize| {
+                    let d = w.pages[i].touch.deck(real.zone, number).expect("the deck");
+                    w.pages[i].at(0).map(|at| d.turn.inverse() * (at - d.pos))
+                };
+                let until = |w: &World, at: Vec3| at.distance(w.pages[0].who.feet()) - 0.75;
+                let far = until(&w, at);
+                w.go((far.max(0.0) + 0.25) / 4.0, &[pushes], |_, _| {});
+                w.go(7.0, &[], |_, _| {});
+                let before = place(&w, 0);
+                w.go(1.0, &[], |_, _| {});
+                let Some(first) = place(&w, 0) else {
+                    println!("FAULT {} {name}: it never moved from {at}", real.name);
+                    wrong += 1;
+                    continue 'deck;
+                };
+                // What rests on it by now goes with it, and what was thrown off stays behind.
+                let rides = before.is_some_and(|b| b.distance(first) < 0.03);
+                if !rides && start != starts[2] {
+                    println!(
+                        "{} {name}: begun at rest at {start} s, it slid off the running deck; once more",
+                        real.name
+                    );
+                    continue;
+                }
+                let (mut most, mut lost, mut fast) = (0.0f32, 0, 0.0f32);
+                let mut last = w.pages[1].at(0);
+                w.go(period.min(100.0), &[], |_, w| {
+                    for i in 0..2 {
+                        match place(w, i) {
+                            Some(p) => most = most.max(p.distance(first)),
+                            None => lost += 1,
+                        }
+                    }
+                    let at = w.pages[1].at(0);
+                    if let Some((a, b)) = at.zip(last) {
+                        fast = fast.max(a.distance(b) * 120.0);
+                    }
+                    last = at;
+                });
+                let bad = most > 0.03 || lost > 0;
+                wrong += usize::from(bad);
+                println!(
+                    "{}{} {name}: at {first} on it; at most {:.1} mm off that in a round of {period:.0} s for both, at up to {fast:.1} m/s; gone in {lost} pictures",
+                    if bad { "FAULT " } else { "" },
+                    real.name,
+                    most * 1000.0
+                );
+                break;
+            }
         }
     }
     assert_eq!(wrong, 0);

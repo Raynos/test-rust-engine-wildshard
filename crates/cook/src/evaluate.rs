@@ -88,6 +88,42 @@ fn ws_tex(m: MaterialRow, slot: u32, uv: vec2f, ddx: vec2f, ddy: vec2f) -> vec4f
   let low = u32(lod);
   return mix(ws_level(ws_mips[id * 16u + low], uv), ws_level(ws_mips[id * 16u + low + 1u], uv), fract(lod));
 }
+fn ws_sure(m: MaterialRow, slot: u32, uv: vec2f) -> vec4f { return ws_tex(m, slot, clamp(uv, vec2f(0.0), vec2f(1.0)), vec2f(0.0), vec2f(0.0)); }
+struct WsOnce { first: u32, mip: u32 }
+struct WsSpot { at: u32 }
+fn ws_once(m: MaterialRow, slot: u32, mip: u32) -> WsOnce { return WsOnce(m.tex[min(slot, 15u)], min(mip, 15u)); }
+fn ws_other(o: WsOnce, mip: u32) -> WsOnce { return WsOnce(o.first, min(mip, 15u)); }
+fn ws_size(o: WsOnce) -> vec2f { let top = ws_mips[o.first * 16u]; return vec2f(f32(top.w), f32(top.h)); }
+fn ws_spot(o: WsOnce, uv: vec2f) -> WsSpot { return WsSpot(select(o.first * 16u + o.mip, 0xffffffffu, o.first == 0xffffffffu)); }
+fn ws_spot_sure(o: WsOnce, uv: vec2f) -> WsSpot { return ws_spot(o, uv); }
+fn ws_near(s: WsSpot, uv: vec2f) -> vec4f {
+  if (s.at == 0xffffffffu) { return vec4f(1.0); }
+  return ws_level(ws_mips[s.at], uv);
+}
+fn ws_wide(o: WsOnce, uv: vec2f, size: f32) -> vec4f {
+  if (o.first == 0xffffffffu) { return vec4f(1.0); }
+  let top = ws_mips[o.first * 16u];
+  let lod = clamp(log2(max(size * f32(max(top.w, top.h)), 1e-6)), 0.0, 14.9);
+  return mix(ws_level(ws_mips[o.first * 16u + u32(lod)], uv), ws_level(ws_mips[o.first * 16u + u32(lod) + 1u], uv), fract(lod));
+}
+fn ws_long(o: WsOnce, uv: vec2f, way: vec2f, lod: f32, reads: f32) -> vec4f {
+  var sum = vec4f(0.0);
+  for (var i = 0.5 / reads; i < 1.0; i += 1.0 / reads) { sum += ws_near(ws_spot(ws_other(o, u32(lod + i)), uv), uv + way * (i - 0.5)) / reads; }
+  return sum;
+}
+fn ws_whole(m: MaterialRow, slot: u32) -> bool { return m.tex[min(slot, 15u)] != 0xffffffffu; }
+fn ws_whole_at(m: MaterialRow, slot: u32, at: vec2f) -> vec4f {
+  let top = ws_mips[m.tex[min(slot, 15u)] * 16u];
+  let i = vec2i(at) * vec2i(4, 1);
+  return vec4f(ws_texel(top, i).x, ws_texel(top, i + vec2i(1, 0)).x, ws_texel(top, i + vec2i(2, 0)).x, ws_texel(top, i + vec2i(3, 0)).x);
+}
+fn ws_whole_between(m: MaterialRow, slot: u32, at: vec2f) -> vec4f {
+  let p = at - 0.5;
+  let i = floor(p);
+  let f = p - i;
+  return mix(mix(ws_whole_at(m, slot, i), ws_whole_at(m, slot, i + vec2f(1.0, 0.0)), f.x),
+             mix(ws_whole_at(m, slot, i + vec2f(0.0, 1.0)), ws_whole_at(m, slot, i + vec2f(1.0, 1.0)), f.x), f.y);
+}
 fn ws_screen(p: PixelIn, bend: vec2f) -> vec3f {
   let ahead = select(-p.view, reflect(-p.view, p.nrm), ws_mirror);
   return ws_sky(ws_zone.sky_zenith.xyz, ws_zone.sky_horizon.xyz, ws_zone.sky_ground.xyz,

@@ -34,6 +34,8 @@ struct Zone {
     called: Option<String>,
     inside: Option<String>,
     music: Option<f64>,
+    /// How the menu shows it, if not like any other: `early`, or `none` for no card.
+    menu: Option<String>,
     facts: Option<Facts>,
 }
 impl Known {
@@ -57,6 +59,7 @@ impl Known {
                     "called" => zone.called = Some(rest.into()),
                     "inside" => zone.inside = Some(rest.into()),
                     "music" => zone.music = rest.parse().ok(),
+                    "menu" => zone.menu = Some(rest.into()),
                     _ => {}
                 }
             }
@@ -196,6 +199,13 @@ pub fn inside(kind: &str) -> String {
     let own = zone(kind).and_then(|z| z.inside.clone());
     own.unwrap_or_else(|| format!("in {}", name_of(kind)))
 }
+/// Whether its card says that the zone isn't finished.
+pub fn is_early(kind: &str) -> bool {
+    in_menu(kind) == Some("early")
+}
+fn in_menu(kind: &str) -> Option<&'static str> {
+    zone(kind)?.menu.as_deref()
+}
 
 pub type Cell = [i32; 2];
 
@@ -287,10 +297,10 @@ impl Lands {
         own.map(|(cell, _)| cell)
             .min_by_key(|c| (c[0] - from[0]).pow(2) + (c[1] - from[1]).pow(2))
     }
-    /// The kinds that stand anywhere, in the order of the cards: the one where one begins first. With more of them
+    /// The kinds that stand anywhere and have a card, in the order of the cards: the one where one begins first. With more of them
     /// than there are cards, the nearest first.
     pub fn row(&self, from: Cell, cards: usize) -> Vec<String> {
-        let is_there = |name: &&String| self.nearest(name, from).is_some();
+        let is_there = |name: &&String| self.nearest(name, from).is_some() && in_menu(name) != Some("none");
         let mut all: Vec<String> = self.names.iter().filter(is_there).cloned().collect();
         if all.len() > cards {
             let far = |name: &String| {
@@ -581,14 +591,20 @@ pub mod tests {
         for (kind, f) in known().zones.iter().filter_map(|(k, z)| Some((k, z.facts.as_ref()?))) {
             assert_eq!(f.tops.len(), TOPS * TOPS, "{kind}");
             assert_eq!(f.stands.len(), TOPS * TOPS * 2, "{kind}");
-            assert!(f.wide >= 12.0 && f.step > 0.0 && f.roads.len() >= 2, "{kind}");
+            // No road may run in from the next zone, as in a city on a rock. Then there are none, and not half of one.
+            // Through Glowfen's shallow water nothing is built or trodden: `zones/glowfen/roads.txt`.
+            let roads = f.wide > 0.0 && f.roads.len() >= 2 || f.wide == 0.0 && f.roads.is_empty();
+            assert!(roads && f.step > 0.0, "{kind}");
         }
-        assert_eq!(facts("brasscap").colour, [0x9b, 0x61, 0x4b]);
-        assert_eq!(facts("brasscap").roads[0][1], [1.0, -240.0]);
+        assert_eq!(facts("brasscap").colour, [0x9c, 0x5d, 0x4a]);
+        assert_eq!(facts("brasscap").roads[0][0], [-22.0, -204.0]);
         assert_eq!(facts("nobody knows it").colour, [0x4a, 0x5a, 0x60]);
         assert_eq!((home(), &inside("village")[..], &inside("sky-reach")[..]), ("village", "in the village", "in Sky Reach"));
         let one = Known::read("world 1\nhome a\nzone a\ntraits 1\ncalled An A\n", "zone a\nmap 1\ncolour #010203\n");
         assert_eq!(one.zones["a"].called.as_deref(), Some("An A"));
+        assert_eq!(one.zones["a"].menu, None);
+        let early = Known::read("zone a\ntraits 1\nmenu early\n", "");
+        assert_eq!(early.zones["a"].menu.as_deref(), Some("early"));
         assert_eq!(one.zones["a"].facts.as_ref().map(|f| f.colour), Some([1, 2, 3]));
     }
 

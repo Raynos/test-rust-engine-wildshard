@@ -197,9 +197,13 @@ fn ws_edged(at: vec2i) -> vec3f {
   let uv = p / vec2f(textureDimensions(ws_light));
   // The upper byte of x: how much of the glow is still missing, while it comes in.
   let glow = textureSampleLevel(ws_glow, ws_linear, uv, 0.0).rgb * (1.0 - f32(ws_test.x >> 24u) / 255.0);
+  var bright = light + glow;
+  // As far as the lens is open, for zones that have one: lens.wgsl.
+  let open = ws_looks[LOOKS + 2u].z;
+  if (open > 0.0) { bright *= open; }
   let look = ws_look(vec2i(p), seen.a);
-  var srgb = ws_shown(light + glow, look);
-  if (ws_behind > 0.0) { srgb = mix(srgb, ws_shown(light + glow, u32(ws_looks[SKY_LOOK].w)), ws_behind); }
+  var srgb = ws_shown(bright, look);
+  if (ws_behind > 0.0) { srgb = mix(srgb, ws_shown(bright, u32(ws_looks[SKY_LOOK].w)), ws_behind); }
   // Darker towards the corners, as the zone's original is: `Looks::frame`.
   let dark = ws_looks[LOOKS].zw;
   let out = at.xy / vec2f(textureDimensions(ws_light)) * 2.0 - 1.0;

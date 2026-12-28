@@ -44,7 +44,8 @@ fn ws_own(z: ZoneRow) -> vec2u {
 
 // A texture is cut into 128 x 128 tiles: 120 useful texels and a gutter of 4, so filtering
 // never needs a neighbour. The table holds, in words:
-//   a texture, 4 words:  where its mips start; mips; flags (1 sRGB, 2 repeats, 4 numbers); width | height << 16
+//   a texture, 4 words:  where its mips start; mips; flags (1 sRGB, 2 repeats, 4 numbers, 8 read by place: then the upper
+//                        28 bits are what it gives without its tile); width | height << 16
 //   a mip, 4 words:      where its tile entries start; tiles across; first texel x | y << 16;
 //                        width | height << 16
 //   a tile entry:        its slot in the pool, or NONE while it isn't loaded. Tiles of numbers have a pool of their own
@@ -68,10 +69,42 @@ fn ws_tile(first_mip: u32, mips: u32, flags: u32, uv: vec2f, want: u32) -> vec4f
       return textureSampleLevel(ws_tiles, ws_linear, spot, slot >> 3u, 0.0);
     }
   }
+  if ((flags & 8u) != 0u) { return vec4f(vec4u(flags >> 4u, flags >> 11u, flags >> 18u, flags >> 25u) & vec4u(127u)) / 127.0; }
   return vec4f(0.5, 0.5, 0.5, 1.0);
 }
+// A picture whose texels are numbers, at its own size and between its edges: a smaller one holds other numbers. Below 0
+// while the tile isn't on the card, and then the shader has to do without.
+fn ws_sure(m: MaterialRow, slot: u32, uv: vec2f) -> vec4f {
+  let id = ws_slot(m, slot);
+  if (id == NONE) { return vec4f(-1.0); }
+  let row = ws_tex_table[id];
+  return ws_tile_here(row.x, row.z, clamp(uv, vec2f(0.0), vec2f(1.0)));
+}
+fn ws_tile_here(first_mip: u32, flags: u32, uv: vec2f) -> vec4f {
+  let row = ws_tex_table[first_mip >> 2u];
+  let texel = uv * vec2f(vec2u(row.w & 0xffffu, row.w >> 16u));
+  let tile = min(vec2u(texel) / 120u, vec2u(max(vec2f(vec2u(row.w & 0xffffu, row.w >> 16u)), vec2f(1.0)) - 1.0) / 120u);
+  let slot = ws_tile_slot(row.x + tile.y * row.y + tile.x);
+  if (slot == NONE) { return vec4f(-1.0); }
+  let place = vec2f(f32(slot & 3u), f32((slot >> 2u) & 1u)) * 128.0;
+  let spot = (place + vec2f(vec2u(row.z & 0xffffu, row.z >> 16u)) + texel - vec2f(tile * 120u)) / vec2f(512.0, 256.0);
+  if (ws_has_numbers && (flags & 4u) != 0u) { return vec4f(textureSampleLevel(ws_numbers, ws_linear, spot, slot >> 3u, 0.0).rrr, 1.0); }
+  return textureSampleLevel(ws_tiles, ws_linear, spot, slot >> 3u, 0.0);
+}
+// The picture in one of the material's slots. Not `m.tex[slot]`: with a slot worked out while drawing, Apple's compiler
+// keeps the row in every pixel's own memory. One zone's land took 1,072 bytes a pixel for that and takes 112 now, and the
+// driver sets room aside for the hungriest shader: docs/memory.md. A slot that is fixed in the text costs nothing here.
+fn ws_slot(m: MaterialRow, slot: u32) -> u32 {
+  var id = select(m.tex[0], m.tex[1], slot == 1u);
+  id = select(id, m.tex[2], slot == 2u); id = select(id, m.tex[3], slot == 3u); id = select(id, m.tex[4], slot == 4u);
+  id = select(id, m.tex[5], slot == 5u); id = select(id, m.tex[6], slot == 6u); id = select(id, m.tex[7], slot == 7u);
+  id = select(id, m.tex[8], slot == 8u); id = select(id, m.tex[9], slot == 9u); id = select(id, m.tex[10], slot == 10u);
+  id = select(id, m.tex[11], slot == 11u); id = select(id, m.tex[12], slot == 12u); id = select(id, m.tex[13], slot == 13u);
+  id = select(id, m.tex[14], slot == 14u);
+  return select(id, m.tex[15], slot >= 15u);
+}
 fn ws_tex(m: MaterialRow, slot: u32, uv: vec2f, ddx: vec2f, ddy: vec2f) -> vec4f {
-  let id = m.tex[min(slot, 15u)];
+  let id = ws_slot(m, slot);
   if (id == NONE) { return vec4f(1.0); }
   let row = ws_tex_table[id];
   let first_mip = row.x;
@@ -232,49 +265,70 @@ fn ws_beyond(color: vec3f, p: PixelIn, z: ZoneRow) -> vec3f {
   let look = -p.view;
   // The middle of the zone that this belongs to, in the camera's cell. What is the night zone's own has its haze already.
   let home = ws_frame.cam_pos.xz + look.xz * p.dist - p.pos.xz;
+  if (ws_frame.up.w == 1.0 && all(abs(home - ws_frame.haze_at[0].xy) < vec2f(10.0))) { return color; }
   let way = select(look.xz, vec2f(1e-6), abs(look.xz) < vec2f(1e-6));
+  let ahead = way > vec2f(0.0);
   var gone = 0.0;
   var hazy = vec3f(0.0);   // the light of the haze, after exposure
   var clear = 0.0;         // how much of the sky shows,
   var brightest = 0.0;     // and how bright that may be
-  for (var i = 0u; i < 4u; i++) {
+  for (var i = 0u; i < u32(ws_frame.up.w); i++) {
+    // Here and below: what is the same for the whole picture `FrameRow::hazes` has worked out.
+    let here = ws_frame.haze_at[i];
+    if (all(abs(home - here.xy) < vec2f(10.0))) { continue; }
     let haze = ws_frame.beyond[i];
-    let middle = ws_frame.skies[i].zw;
-    if (haze.x <= 0.0 || all(abs(home - middle) < vec2f(10.0))) { continue; }
-    let eye = ws_frame.cam_pos.xz - middle;
-    let a = (-CELL * 0.5 - eye) / way;
-    let b = (CELL * 0.5 - eye) / way;
-    let from_there = max(max(min(a.x, b.x), min(a.y, b.y)), 0.0);
-    let to_there = min(min(max(a.x, b.x), max(a.y, b.y)), p.dist);
+    let sides = ws_frame.haze_sides[i];
+    let out = select(sides.xy, sides.zw, ahead) / way;
+    let to_there = min(min(out.x, out.y), p.dist);
+    var from_there = 0.0;
+    if (here.w == 0.0) {   // seen from outside
+      let into = select(sides.zw, sides.xy, ahead) / way;
+      from_there = max(max(into.x, into.y), 0.0);
+    }
     if (to_there <= from_there) { continue; }
-    let y0 = ws_frame.cam_pos.y + look.y * from_there;
+    var y0 = ws_frame.cam_pos.y;
+    var below = here.z;
+    if (from_there > 0.0) {
+      y0 += look.y * from_there;
+      below = ws_haze_below(y0, haze.w);
+    }
     let y1 = ws_frame.cam_pos.y + look.y * to_there;
-    let level = abs(y1 - y0) < 0.05;
-    let thick = select((ws_haze_below(y1, haze.w) - ws_haze_below(y0, haze.w)) / select(y1 - y0, 1.0, level),
-                       clamp(2.0 - 2.0 * y0 / haze.w, 0.0, 1.0), level);
+    var thick: f32;
+    if (abs(y1 - y0) < 0.05) { thick = clamp(2.0 - 2.0 * y0 / haze.w, 0.0, 1.0); } else { thick = (ws_haze_below(y1, haze.w) - below) / (y1 - y0); }
     let depth = haze.y * max(0.0, (to_there - from_there) * thick - haze.z);
-    let night = ws_zones[u32(ws_frame.skies[i].x)];
-    let low = ws_low_fog(y0, y1, to_there - from_there, night.sky_zenith.w, night.sky_horizon.w);
-    let left = ws_left(depth, low, night.amb_up.w);
+    let to_sun = ws_frame.haze_sun[i];
+    let low = ws_low_fog(y0, y1, to_there - from_there, ws_frame.haze_low[i].x, ws_frame.haze_low[i].y);
+    let left = ws_left(depth, low, to_sun.w);
     let part = haze.x * (1.0 - left);
     let sky = 1.0 - smoothstep(0.002, 0.015, left);
-    let tint = ws_fog_color(p.view, night) * night.sun_col.w;
+    // As `ws_fog_color`, which wants a whole ZoneRow, and after exposure.
+    let fog = ws_frame.haze_light[i];
+    let warm = ws_frame.haze_warm[i];
+    let toward = dot(look, to_sun.xyz);
+    var tint = fog.rgb;
+    if (warm.w > 0.0 && toward > 0.0) { tint = mix(tint, warm.rgb, min(pow(toward, warm.w), 1.0)); }
+    tint *= fog.w;
     gone += part;
     hazy += part * (1.0 - sky) * tint;
-    clear += part * sky;
-    // The disc of a sun or moon is many times as bright as white: a hundredth of it would shine through whatever stands in front.
-    brightest += part * sky * max(tint.r, max(tint.g, tint.b)) * max(2.0, 0.002 / max(left, 1e-6));
+    if (sky > 0.0) {
+      clear += part * sky;
+      // The disc of a sun or moon is many times as bright as white: a hundredth of it would shine through whatever stands in front.
+      brightest += part * sky * max(tint.r, max(tint.g, tint.b)) * max(2.0, 0.002 / max(left, 1e-6));
+    }
   }
   if (gone <= 0.0) { return color; }
   ws_gone = min(gone, 1.0);
   if (ws_adds) { return color * (1.0 - ws_gone); }
-  // By its place and not by `p.px`: people are also drawn into a picture of another size.
-  let clip = ws_frame.view_proj * vec4f(look * p.dist, 1.0);
-  let at = (vec2f(clip.x, -clip.y) / max(clip.w, 1e-6) * 0.5 + 0.5) * ws_frame.screen.xy;
-  let sky = ws_sky_behind(at).rgb;
-  // Bent and not cut off, or the edge of what is held back would stand round the moon as a disc.
-  let over = clear * max(sky.r, max(sky.g, sky.b)) / max(brightest, 1e-6);
-  let shown = sky * clear / sqrt(sqrt(1.0 + min(over * over * over * over, 1e30)));
+  var shown = vec3f(0.0);
+  if (clear > 0.0) {
+    // By its place and not by `p.px`: people are also drawn into a picture of another size.
+    let clip = ws_frame.view_proj * vec4f(look * p.dist, 1.0);
+    let at = (vec2f(clip.x, -clip.y) / max(clip.w, 1e-6) * 0.5 + 0.5) * ws_frame.screen.xy;
+    let sky = ws_sky_behind(at).rgb;
+    // Bent and not cut off, or the edge of what is held back would stand round the moon as a disc.
+    let over = clear * max(sky.r, max(sky.g, sky.b)) / max(brightest, 1e-6);
+    shown = sky * clear / sqrt(sqrt(1.0 + min(over * over * over * over, 1e30)));
+  }
   // Whoever calls this multiplies by the exposure of its own zone afterwards. Haze and sky have theirs already.
   return color * (1.0 - ws_gone) + (hazy + shown) / max(z.sun_col.w, 1e-6);
 }

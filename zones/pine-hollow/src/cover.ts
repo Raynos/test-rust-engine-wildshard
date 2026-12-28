@@ -17,6 +17,9 @@ const HALF = 250, STEP = 2, SIDE = HALF * 2 / STEP + 1;
 const TUFT = { tall: 0.835, wide: 1.125 };
 /** Points of a cliff's plain far rock. */
 const PLAIN = 110;
+/** The cliff that stands with its back to the way from the lodge down to the dock. With a back it hides half the pond from there. It is what it is in the room:
+ *  a face seen from the water, nothing seen from behind, and nothing one runs into. */
+const OPEN = { x: -57.7, z: 141.8 };
 interface Kind { mesh: InstancedMesh<BufferGeometry, MeshStandardMaterial>; items: Float32Array; count: number }
 interface Plants { x: number; z: number; s: number }
 
@@ -60,7 +63,7 @@ export async function cover(zone: Zone, bare?: { at: (x: number, z: number) => b
   const room = new Scatter(); await room.build(false); await Promise.all(pending);
   const fernMap = tex('tex/fern.webp', true, false), grassMap = tex('tex/grass.webp', true, false), rock = texPair('rock_mossy'), moss = texPair('ground_moss'), frond = fernMaterial(fernMap); await Promise.all(pending);
   const granite = rockMaterial(rock.map, rock.nra, moss.map), shell = rockMaterial(rock.map, rock.nra, moss.map, 1, 0.15, 'double'), scans = new Map<MeshStandardMaterial, ReturnType<typeof scanMaterial>>(), solids = Map.groupBy(room.solids as Solid[], (s) => s.part.geometry);
-  const told = { rocks: 0, wood: 0, cliffs: 0, ferns: 0, grass: 0, past: 0 }, ferns: Plants[] = [], tufts: Plants[] = [], shapes: Mesh[] = []; let tuft: Mesh | null = null, number = 0;
+  const told = { rocks: 0, wood: 0, cliffs: 0, ferns: 0, grass: 0, past: 0 }, ferns: Plants[] = [], tufts: Plants[] = [], shapes: Mesh[] = []; let tuft: Mesh | null = null, number = 0, opened = 0;
   for (const kind of (room as unknown as { kinds: Kind[] }).kinds) {
     const { geometry: g, material: m } = kind.mesh, key = askedOf(m)?.key ?? '', plant = key.startsWith('fern') || key.startsWith('grass');
     g.computeBoundingBox(); const box = g.boundingBox!, corner = new Vector3(), list: number[] = [];
@@ -82,21 +85,29 @@ export async function cover(zone: Zone, bare?: { at: (x: number, z: number) => b
     g.name = name;
     // What stands under knee height is walked over, as in the room. Its cliff pieces are only pictures on the land; here they are solid too.
     const blocks = (o: number): boolean => cliff || !!solids.get(g) && [...solidHulls(solids.get(g)![o / 16])].length > 0, one = new Mesh(g, material);
-    // Logs, stumps, roots and branches lie under closed crowns: from 500 m on nobody can see them.
-    if (!cliff && !model.startsWith('rock')) far(one, 'none');
+    // Logs, stumps, roots and branches lie under closed crowns: from 350 m on nobody can see them.
+    if (!cliff && !model.startsWith('rock')) far(one, 'none', { thin: 120, gone: 350 });
     // Loose rocks are 1 to 3 m wide.
     if (!cliff && model.startsWith('rock')) far(one, 'none', { thin: 300, gone: 700 });
     // A cliff leaves too, but a plain rock stays in its place.
     // The scans are a rock's face without a back. Both sides are rock and hold people, so nobody gets through from behind.
     // A drawn back stood out of the ground as a slab wherever a cliff leans.
     const whole = new Group(); whole.add(one);
-    if (cliff) { const plain = await plainRock(g, PLAIN); plain.name = `${name} far`; firm(far(one, 'none'), { surface: 'stone' }); whole.add(throwsShade(new Mesh(plain, material), false)); }
+    if (cliff) {
+      const plain = await plainRock(g, PLAIN), back = list.findIndex((o) => Math.hypot(kind.items[o + 12] - OPEN.x, kind.items[o + 14] - OPEN.z) < 0.5); plain.name = `${name} far`;
+      if (back >= 0) {
+        const [o] = list.splice(back, 1), face = new Group(); face.add(far(new Mesh(g, granite), 'none'), throwsShade(new Mesh(plain, granite), false)); firm(face, false); opened++; told.cliffs++;
+        zone.scatter(`${name} open`, face, 1, (at) => { kind.mesh.matrix.fromArray(kind.items, o).decompose(at.position, at.quaternion, at.scale); });
+      }
+      firm(far(one, 'none'), { surface: 'stone' }); whole.add(throwsShade(new Mesh(plain, material), false));
+    }
     for (const solid of [true, false]) {
       const some = list.filter((o) => blocks(o) === solid);
       if (some.length) zone.scatter(`${name}${solid ? '' : ' low'}`, whole, some.length, (at, i) => { kind.mesh.matrix.fromArray(kind.items, some[i]).decompose(at.position, at.quaternion, at.scale); }, solid && !cliff ? { solid: { surface: model.startsWith('rock') ? 'stone' : 'wood' } } : {});
     }
     told[cliff ? 'cliffs' : model.startsWith('rock') ? 'rocks' : 'wood'] += list.length;
   }
+  if (opened !== 1) throw new Error(`the cliff over the dock: ${opened} found, not one`);
   told.ferns = ferns.length; told.grass = tufts.length;
   const height = groundHeight, off = (d: (x: number, z: number) => number) => (x: number, z: number): number => (bare?.near(x, z) ? 0 : d(x, z)), fern = maps(ferns, 3), blade = maps(tufts, 2.5);
   zone.field('ferns', shapes, { height: (x, z) => height(x, z) - 0.02, step: STEP, perM2: fern.perM2, density: off(fern.density), size: fern.size, tall: fern.tall, upright: 0.4, reach: 200 });

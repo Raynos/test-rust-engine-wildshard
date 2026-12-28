@@ -130,7 +130,9 @@ pub fn look(pack: &Pack, file: &[u8], every: usize, near: Near) -> Result<Vec<Se
     }
     let pictures = Pictures::new(pack)?;
     let looks = Looks::new(pack, &pictures)?;
-    let shows: Vec<[bool; 2]> = (0..pack.json.materials.len()).map(|m| looks.shows(m)).collect();
+    // What has its own light has none in the file to be wrong.
+    let own: Vec<bool> = pack.json.materials.iter().map(|m| m.own_light == Some(true)).collect();
+    let shows: Vec<[bool; 2]> = (0..pack.json.materials.len()).map(|m| if own[m] { [false; 2] } else { looks.shows(m) }).collect();
     let whole: Vec<bool> = pack.json.materials.iter().map(|m| m.takes_shade == Some(false)).collect();
     let suns: Vec<Option<Vec3>> = pack.json.spaces.iter().map(|s| s.sun.as_ref().map(|s| Vec3::from(s.dir))).collect();
     let seen = |f: &Face| {

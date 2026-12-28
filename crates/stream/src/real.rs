@@ -12,14 +12,19 @@
 //! - **The picture of the ground** is worn by no material, only by land seen from afar. Its
 //!   mips hang from the zone's top group, each as far as its band of distances reaches.
 //! - **The textures of plants** in a field are worn by no group either. They hang from the zone's
-//!   top group too, as far as the field's last plant stands. So do **the textures of skies**.
+//!   top group too, as far as the field's last plant stands. So do **the textures of skies**, and
+//!   **the pictures that are always whole**: all of one comes while the camera is near its zone.
+//! - **Pictures that are read by place** (`shard.placed`) are worn in blocks of 16 tiles, the same blocks for all groups:
+//!   a group lists those in whose places its own clusters lie, as far as the group itself reaches, for shaders ask for the
+//!   full size at any distance. What a model wears its batches list, each for where it stands.
 //! - **Batches** of placements wait for the top group of every model they place.
 
-use crate::meta::{BAND, COPIES, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, MAX_TEX, MODEL, PICTURE, Record, SKY, TexRef, ZoneInfo};
+use crate::meta::{BAND, COPIES, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, MAX_TEX, MODEL, PICTURE, Record, SKY, TexRef, WHOLE, ZoneInfo};
 use std::collections::BTreeMap;
 use crate::pos::{Box3, PITCH};
 use format::field::{Fields, WIDEST};
 use format::codec::Decoder;
+use format::zone::texture_form::WHOLE8;
 use format::{BAKED, GROUND_BANDS, GROUND_MIPS, NEVER, NONE, Page, Segment, Shard, cluster_flags, group_flags, lod, material_flags, page_kind};
 
 type Sphere = [f32; 4];
@@ -47,7 +52,7 @@ pub struct RealZone {
     pub hung: u32,
 }
 
-fn sphere_box(s: Sphere) -> Box3 {
+pub(crate) fn sphere_box(s: Sphere) -> Box3 {
     std::array::from_fn(|k| if k < 3 { s[k] - s[3] } else { s[k - 3] + s[3] })
 }
 
@@ -224,10 +229,80 @@ struct Inside {
     wears: Vec<Blocks>,
     /// By group: the box round its own clusters, wherever they slide to. Empty for batches.
     own: Vec<Box3>,
+    places: Vec<Places>,
+    /// By model, for each of `places`: metres from which a copy of size 1 still wears it, or 0.
+    models: BTreeMap<usize, Vec<f32>>,
+    /// Every batch with a model that it places, and the largest size of its copies.
+    placed: Vec<(usize, usize, f32)>,
+}
+
+/// Which tiles of a picture are read where: for each cell of a grid those whose box, grown by the reach, touches it.
+struct Places {
+    texture: u32,
+    reach: f32,
+    first_tile: u32,
+    boxes: Vec<format::TileBox>,
+    cells: BTreeMap<[i16; 3], Vec<u32>>,
+    /// Those that would be in too many cells.
+    wide: Vec<u32>,
+}
+
+impl Places {
+    const CELL: f32 = 32.0;
+    const MOST_CELLS: i32 = 64;
+
+    fn all(shard: &Shard<'_>) -> Vec<Self> {
+        let one = |p: &format::Placed| {
+            // The file was checked: it has the texture, and a box for each tile.
+            let m = shard.texture_mips[shard.textures[p.texture as usize].first_mip as usize];
+            let n = usize::from(m.tiles_x) * usize::from(m.tiles_y);
+            let boxes = shard.tile_boxes[p.first_box as usize..][..n].to_vec();
+            let mut all = Self { texture: p.texture, reach: p.reach, first_tile: m.first_tile, boxes, cells: BTreeMap::new(), wide: Vec::new() };
+            for (b, i) in all.boxes.iter().zip(0..).filter(|(b, _)| b.low[0] <= b.high[0]) {
+                let low = Self::cell(b.low.map(|v| f32::from(v) - p.reach));
+                let high = Self::cell(b.high.map(|v| f32::from(v) + p.reach));
+                let cells: i32 = (0..3).map(|k| i32::from(high[k]) - i32::from(low[k]) + 1).fold(1, i32::saturating_mul);
+                if cells > Self::MOST_CELLS {
+                    all.wide.push(i);
+                    continue;
+                }
+                for x in low[0]..=high[0] {
+                    for y in low[1]..=high[1] {
+                        (low[2]..=high[2]).for_each(|z| all.cells.entry([x, y, z]).or_default().push(i));
+                    }
+                }
+            }
+            all
+        };
+        shard.placed.iter().map(one).collect()
+    }
+    fn cell(at: [f32; 3]) -> [i16; 3] {
+        at.map(|v| (v / Self::CELL).floor() as i16)
+    }
+    /// The tiles that a shape in this ball may read, by the block that holds them (its first tile and how many it has), some
+    /// of them more than once. The blocks are the same for everyone, since the pool knows one by its first tile.
+    fn of_ball(&self, center: [f32; 3], radius: f32, mut take: impl FnMut(u32, u32)) {
+        let far = (radius + self.reach) * (radius + self.reach);
+        let mut look = |list: &[u32]| {
+            for &i in list.iter().filter(|&&i| self.boxes[i as usize].away2(center).is_some_and(|d| d <= far)) {
+                let from = i - i % MAX_PAGES as u32;
+                take(self.first_tile + from, (self.boxes.len() as u32 - from).min(MAX_PAGES as u32));
+            }
+        };
+        look(&self.wide);
+        let (low, high) = (Self::cell(center.map(|v| v - radius)), Self::cell(center.map(|v| v + radius)));
+        for x in low[0]..=high[0] {
+            for y in low[1]..=high[1] {
+                for (_, list) in self.cells.range([x, y, low[2]]..=[x, y, high[2]]) {
+                    look(list);
+                }
+            }
+        }
+    }
 }
 
 /// Unpacks a whole file's pages, one segment after another.
-pub(crate) fn each_segment(shard: &Shard<'_>, mut take: impl FnMut(&Segment, &[u8]) -> Result<(), String>) -> Result<(), String> {
+pub fn each_segment(shard: &Shard<'_>, mut take: impl FnMut(&Segment, &[u8]) -> Result<(), String>) -> Result<(), String> {
     let odd = |e: format::Error| format!("{e:?}");
     let (mut decoder, mut room) = (Decoder::new(), Vec::<u32>::new());
     for s in shard.tables.segments.iter() {
@@ -265,6 +340,9 @@ impl Making {
             finer: vec![Vec::new(); pieces.len()],
             wears: vec![Blocks::new(); pieces.len()],
             own: vec![NOTHING; pieces.len()],
+            places: Places::all(shard),
+            models: BTreeMap::new(),
+            placed: Vec::new(),
         };
         Self { pieces, inside }
     }
@@ -280,7 +358,7 @@ impl Making {
         for (page, number) in pages.iter().zip(s.first_page..) {
             let e = shard.tables.pages.get(number).ok_or("a page that isn't there")?;
             match e.kind {
-                page_kind::GEOMETRY => self.inside.geometry(shard, &Page::parse(page).map_err(odd)?)?,
+                page_kind::GEOMETRY => self.inside.geometry(shard, &Page::parse(page).map_err(odd)?, &self.pieces)?,
                 page_kind::INSTANCES => self.inside.batch(shard, page, e.first_group as usize, &mut self.pieces)?,
                 _ => {}
             }
@@ -309,6 +387,9 @@ impl Inside {
             u.scale = u.scale.max(big);
             u.least = u.least.min(small);
             u.error = u.error.max(at.error);
+            if !self.places.is_empty() {
+                self.placed.push((batch, m, big));
+            }
             // Without a top group the model vanishes far off, so there's nothing to wait for.
             if model.top != NONE && !at.parents.contains(&model.top) {
                 at.parents.push(model.top);
@@ -317,7 +398,7 @@ impl Inside {
         Ok(())
     }
 
-    fn geometry(&mut self, shard: &Shard<'_>, p: &Page<'_>) -> Result<(), String> {
+    fn geometry(&mut self, shard: &Shard<'_>, p: &Page<'_>, pieces: &[Piece]) -> Result<(), String> {
         for c in p.clusters {
             let finer = self.finer.get_mut(c.group as usize).ok_or("a cluster of a group that isn't there")?;
             if !finer.contains(&c.source) {
@@ -336,7 +417,21 @@ impl Inside {
             let [metres, units] = wrapping(p, c);
             let wrapped = c.flags & cluster_flags::HAS_UV != 0 && units > 0.0 && metres > 0.0;
             for &t in m.textures.iter().filter(|&&t| t != NONE) {
-                let Some(t) = shard.textures.get(t as usize) else { continue };
+                if let Some(i) = self.places.iter().position(|p| p.texture == t) {
+                    // The shader asks for its full size however far away.
+                    let g = &pieces[c.group as usize];
+                    let seen = (g.error * lod::K_OVER_LIMIT).min(f32::MAX);
+                    if g.model > 0 {
+                        let worn = self.models.entry(g.model).or_insert_with(|| vec![0.0; self.places.len()]);
+                        worn[i] = worn[i].max(seen);
+                    } else {
+                        self.places[i].of_ball(c.center, c.radius, |block, tiles| {
+                            worn.insert(block, (tiles, seen));
+                        });
+                    }
+                    continue;
+                }
+                let Some(t) = shard.textures.get(t as usize).filter(|t| t.form != WHOLE8) else { continue };
                 let size = f32::from(t.width.max(t.height));
                 let texels = if wrapped {
                     (units / metres * f64::from(t.width) * f64::from(t.height)).sqrt() as f32 / STRETCH
@@ -375,7 +470,8 @@ impl RealZone {
         if top == NONE {
             return Err("the zone has no top group".into());
         }
-        let Inside { uses, coarser, finer, wears, mut own } = inside;
+        let Inside { uses, coarser, finer, mut wears, mut own, places, models, placed } = inside;
+        copies_wear(&places, &models, &placed, &pieces, &mut wears);
         let (kids, hung) = link(&mut pieces, top as usize, &uses)?;
         // The top group holds the ground picture, plants and skies of the whole zone.
         own.iter_mut().enumerate().filter(|(i, _)| *i == top as usize || pieces[*i].model > 0).for_each(|(_, b)| *b = NOTHING);
@@ -531,7 +627,7 @@ fn far_looks_wear(shard: &Shard<'_>) -> Vec<TexRef> {
     for look in material_flags::KEEPS {
         let Some(m) = shard.materials.iter().find(|m| m.flags & look != 0) else { continue };
         for (&t, &turns) in m.textures.iter().zip(&m.turns) {
-            let Some(t) = shard.textures.get(t as usize).filter(|_| turns != 0) else { continue };
+            let Some(t) = shard.textures.get(t as usize).filter(|t| turns != 0 && t.form != WHOLE8) else { continue };
             add_mips(&mut worn, shard, t, f32::from(t.width.max(t.height)) * half_to_f32(turns) / STRETCH);
         }
     }
@@ -544,13 +640,16 @@ fn far_looks_wear(shard: &Shard<'_>) -> Vec<TexRef> {
 fn skies_wear(shard: &Shard<'_>) -> Vec<TexRef> {
     let mut list = Vec::new();
     let skies = shard.spaces.iter().filter_map(|s| shard.materials.get(s.sky_material as usize));
-    for t in skies.flat_map(|m| m.textures).filter_map(|t| shard.textures.get(t as usize)) {
+    // Pictures that are always whole come as the sharper ones do, whoever wears them.
+    let whole = shard.textures.iter().filter(|t| t.form == WHOLE8);
+    let skies = skies.flat_map(|m| m.textures).filter_map(|t| shard.textures.get(t as usize));
+    for t in skies.filter(|t| t.form != WHOLE8).chain(whole) {
         for k in 0..u32::from(t.mips) {
             let Some(m) = shard.texture_mips.get((t.first_mip + k) as usize) else { continue };
-            let reach = SKY_WITHIN[usize::from(m.width.max(m.height) > SKY_TEXELS)];
+            let reach = SKY_WITHIN[usize::from(t.form == WHOLE8 || m.width.max(m.height) > SKY_TEXELS)];
             let n = u32::from(m.tiles_x) * u32::from(m.tiles_y);
             for first in (0..n).step_by(MAX_PAGES) {
-                list.push(TexRef { block: m.first_tile + first, reach, tiles: (n - first).min(MAX_PAGES as u32) | SKY });
+                list.push(TexRef { block: m.first_tile + first, reach, tiles: (n - first).min(MAX_PAGES as u32) | SKY | if t.form == WHOLE8 { WHOLE } else { 0 } });
             }
         }
     }
@@ -583,7 +682,7 @@ fn plants_wear(shard: &Shard<'_>) -> Result<(Vec<TexRef>, Vec<[u32; 2]>), String
             }
         }
         let worn_by = shard.materials.get(f.material as usize).ok_or("a field without its material")?;
-        for t in worn_by.textures.iter().filter(|&&t| t != NONE).filter_map(|&t| shard.textures.get(t as usize)) {
+        for t in worn_by.textures.iter().filter(|&&t| t != NONE).filter_map(|&t| shard.textures.get(t as usize)).filter(|t| t.form != WHOLE8) {
             // The biggest plants, at their widest, show a level from furthest off.
             let across = f64::from(f.size[1]) * f64::from(WIDEST).sqrt();
             let texels = if worn[0] > 0.0 && worn[1] > 0.0 {
@@ -635,6 +734,22 @@ fn add_mips(to: &mut Blocks, shard: &Shard<'_>, t: &format::Texture, texels: f32
     }
 }
 
+/// What the copies of models read by place, on the lists of the batches that place them.
+fn copies_wear(places: &[Places], models: &BTreeMap<usize, Vec<f32>>, placed: &[(usize, usize, f32)], p: &[Piece], wears: &mut [Blocks]) {
+    for &(batch, model, size) in placed {
+        let Some(worn) = models.get(&model) else { continue };
+        let b = &p[batch].bx;
+        let center: [f32; 3] = std::array::from_fn(|k| (b[k] + b[k + 3]) / 2.0);
+        for (place, seen) in places.iter().zip(worn).filter(|(_, seen)| **seen > 0.0) {
+            // The box came from a ball, and that is what holds the copies.
+            place.of_ball(center, (b[3] - b[0]) / 2.0, |block, tiles| {
+                let to = wears[batch].entry(block).or_insert((tiles, 0.0));
+                to.1 = to.1.max(seen * size);
+            });
+        }
+    }
+}
+
 /// Triangles in a full cluster.
 const CLUSTER_TRIS: u32 = 96;
 
@@ -651,7 +766,9 @@ fn spread(p: &[Piece], mut wears: Vec<Blocks>) -> (Vec<Vec<TexRef>>, u32) {
         let own = p[i].error * lod::K_OVER_LIMIT;
         // Nothing is worn beyond the group's own reach.
         wears[i].values_mut().for_each(|b| b.1 = b.1.min(own));
-        let Some(&up) = p[i].parents.iter().min_by(|&&a, &&b| p[a as usize].error.total_cmp(&p[b as usize].error)) else { continue };
+        // A model reaches over all its copies, and what a batch lists is for a few of them.
+        let ups = p[i].parents.iter().filter(|&&u| !p[i].batch || p[u as usize].model == 0);
+        let Some(&up) = ups.min_by(|&&a, &&b| p[a as usize].error.total_cmp(&p[b as usize].error)) else { continue };
         let above = p[up as usize].error * lod::K_OVER_LIMIT;
         // Those seen from furthest go first: they suit a coarser group best.
         let mut list: Vec<_> = std::mem::take(&mut wears[i]).into_iter().collect();
@@ -854,6 +971,17 @@ mod tests {
         assert!(refuse(&|p| p[2].parents = vec![99]).contains("isn't there"));
     }
     #[test]
+    fn a_zone_of_large_pictures_finds_a_place_for_all_their_blocks() {
+        let (mut p, uses) = zone();
+        link(&mut p, 0, &uses).unwrap();
+        let mut wears = vec![Blocks::new(); p.len()];
+        // The top group has no coarser one to hand a block to.
+        wears[0].extend((0..220).map(|b| (b, (16, f32::MAX))));
+        let (lists, unlisted) = spread(&p, wears);
+        assert_eq!((lists[0].len(), unlisted), (220, 0));
+    }
+
+    #[test]
     fn blocks_are_held_by_whoever_is_always_loaded_first() {
         let (mut p, uses) = zone();
         link(&mut p, 0, &uses).unwrap();
@@ -861,7 +989,7 @@ mod tests {
         wears[3].insert(5, (16, 900.0));
         wears[6].insert(5, (16, 90.0));
         wears[6].insert(80, (1, f32::MAX));
-        wears[2].extend((1000..1100).map(|b| (b, (16, 8000.0))));
+        wears[2].extend((1000..1000 + MAX_TEX as u32 + 36).map(|b| (b, (16, 8000.0))));
         let (lists, unlisted) = spread(&p, wears.clone());
         assert_eq!(unlisted, 0, "what one group can't list, the next one up does");
         assert!(lists.iter().all(|l| l.len() <= MAX_TEX));

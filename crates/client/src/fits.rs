@@ -42,8 +42,8 @@ pub fn rows(layout: &Layout, kinds: &[&Brief], sizes: &PoolSizes) -> Result<Vec<
 
 /// Where neighbours together take more of a budget than there is: the furthest of them then goes without its
 /// plants, models, shaders or fine land. For each budget the worst place. 3 x 3 zones always have to sit, and four
-/// at a corner where only the nearest count.
-pub fn crowded(layout: &Layout, needs: &[Needs]) -> Vec<String> {
+/// at a corner where only the nearest count. `all`: `needs::budgets`.
+pub fn crowded(layout: &Layout, needs: &[Needs], all: &Needs) -> Vec<String> {
     let Some(first) = layout.places.first() else {
         return Vec::new();
     };
@@ -90,7 +90,7 @@ pub fn crowded(layout: &Layout, needs: &[Needs]) -> Vec<String> {
                 four = count;
             }
         }
-        for (rung, (worst, budgets)) in worst.iter_mut().zip(&BUDGETS).enumerate() {
+        for (rung, (worst, budgets)) in worst.iter_mut().zip(all).enumerate() {
             let near = if near_only(rung) { four } else { count };
             for (what, worst) in worst
                 .iter_mut()
@@ -110,8 +110,8 @@ pub fn crowded(layout: &Layout, needs: &[Needs]) -> Vec<String> {
     let mut out = Vec::new();
     for (rung, worst) in worst.iter().enumerate() {
         for (what, &(sum, from)) in worst.iter().enumerate() {
-            let fit = most_of(BUDGETS[rung][what]);
-            if BUDGETS[rung][what] > 0 && sum > fit {
+            let fit = most_of(all[rung][what]);
+            if all[rung][what] > 0 && sum > fit {
                 let cell = [0, 1].map(|k| ends[0][k] + from[k] as i32);
                 let side = if near_only(rung) { 2 } else { 3 };
                 out.push(format!(
@@ -185,7 +185,7 @@ pub fn corners(layout: &Layout, needs: &[Needs], names: &[&str]) -> Corners {
     }
 
     // On an iPhone at a border: the zone one stands in, and the one beside it. In low graphics nothing is short there.
-    let fit = most_of(needs::budgets(Some(PHONES_OWN))[SHADERS][0]);
+    let fit = most_of(needs::budgets(Some(PHONES_OWN), &PoolSizes::IPHONE)[SHADERS][0]);
     let mut pairs = BTreeMap::new();
     for &c in kinds.keys() {
         for here in [[1, 0], [0, 1]].map(|along| from(c, along, &on_phones)) {
@@ -236,16 +236,29 @@ mod tests {
             n[PLANTS][MAP_BLOCKS] = blocks;
         }
         // 256 is more than a quarter of the budget, and yet there is room for its neighbours.
-        assert_eq!(crowded(&line(&[0, 1, 0, 1]), &needs), [""; 0]);
+        assert_eq!(crowded(&line(&[0, 1, 0, 1]), &needs, &BUDGETS), [""; 0]);
         // 0 and 2 don't fit side by side, but one zone apart they do.
-        assert_eq!(crowded(&line(&[0, 1, 2]), &needs), [""; 0]);
+        assert_eq!(crowded(&line(&[0, 1, 2]), &needs, &BUDGETS), [""; 0]);
         assert_eq!(
-            crowded(&line(&[1, 1, 0, 2]), &needs),
+            crowded(&line(&[1, 1, 0, 2]), &needs, &BUDGETS),
             ["776 blocks of field maps in the 2 x 2 zones from [1, 0] on, and 763 fit"]
         );
         // Two of a kind share one seat.
-        assert_eq!(crowded(&line(&[3, 3, 3]), &needs), [""; 0]);
-        assert_eq!(crowded(&Layout::default(), &needs), [""; 0]);
+        assert_eq!(crowded(&line(&[3, 3, 3]), &needs, &BUDGETS), [""; 0]);
+        assert_eq!(crowded(&Layout::default(), &needs, &BUDGETS), [""; 0]);
+    }
+
+    #[test]
+    fn a_city_and_its_neighbours_fit_on_a_computer_and_not_on_a_phone() {
+        use crate::needs::PART_SHAPES;
+        use stream::seats::MODELS;
+        let mut needs = [Needs::default(); 3];
+        for (n, parts) in needs.iter_mut().zip([86_000, 10_000, 9_000]) {
+            n[MODELS][PART_SHAPES] = parts;
+        }
+        let says = |sizes| crowded(&line(&[1, 0, 2]), &needs, &needs::budgets(None, &sizes));
+        assert_eq!(says(PoolSizes::LAPTOP), [""; 0]);
+        assert_eq!(says(PoolSizes::IPHONE), ["105000 parts of models in the 3 x 3 zones from [-1, 0] on, and 90112 fit"]);
     }
 
     /// Kinds in rows, from the cell (0, 0) on.

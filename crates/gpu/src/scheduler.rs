@@ -250,6 +250,12 @@ impl Scheduler {
         self.get(h).map(|e| e.key)
     }
 
+    /// Some that were wanted by now aren't there yet.
+    pub fn is_due(&self, now: f64) -> bool {
+        let waits = |s| matches!(s, State::Queued | State::Compiling);
+        self.entries.iter().any(|e| waits(e.state) && e.deadline <= now)
+    }
+
     pub fn is_blocked(&self, content: u64, variant: u8) -> bool {
         self.blocked[..self.blocked_len].contains(&(content, variant))
     }
@@ -584,6 +590,23 @@ mod tests {
         assert_eq!(s.totals().late, 0);
         assert!(s.cancel(h));
         assert_eq!(s.state(h), State::Dropped);
+    }
+
+    #[test]
+    fn what_was_wanted_by_now_is_due_until_it_is_there() {
+        let mut s = small(1, 4, 8);
+        let (here, far) = (s.request(1, 0, 10.0).unwrap(), s.request(2, 0, 25.0).unwrap());
+        assert!(!s.is_due(9.0) && s.is_due(10.0));
+        let t = s.next_start(1).unwrap().ticket;
+        assert_eq!(t.handle, here);
+        assert!(s.is_due(11.0), "it is only being made");
+        s.finish(t, true);
+        assert!(!s.is_due(11.0), "the other zone is further away");
+        // The camera has gone there.
+        s.set_deadline(far, 11.0);
+        assert!(s.is_due(11.0));
+        s.cancel(far);
+        assert!(!s.is_due(11.0));
     }
 
     #[test]

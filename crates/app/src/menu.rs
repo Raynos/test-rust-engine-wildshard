@@ -7,7 +7,7 @@ use egui::{
     TextEdit, Ui, UiBuilder, Vec2, pos2, vec2,
 };
 
-use crate::lands::{Lands, home, inside, name_of};
+use crate::lands::{Lands, home, inside, is_early, name_of};
 use crate::look::{self, AMBER, CYAN, Face, NAVY, Pictures, TEXT, Type, dim, faint, glass, line};
 use crate::map::bright;
 use crate::saved::Saved;
@@ -466,11 +466,15 @@ impl Menu {
                     t,
                     TEXT,
                 );
-                let about = if !f.is_paused {
+                let about = if !f.is_paused && is_early(kind) {
+                    "Early version".into()
+                } else if !f.is_paused {
                     let [many, all] = lands.many(kind);
                     format!("{many} of {all} zones")
                 } else if f.here == Some(kind) {
                     "You are here".into()
+                } else if is_early(kind) {
+                    "Go there, early version".into()
                 } else {
                     "Go there".into()
                 };

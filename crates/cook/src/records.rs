@@ -269,6 +269,13 @@ pub fn fill(
         out.materials.push(r);
     }
     tiles(pictures, pack, out);
+    let exact = out.textures.iter().filter(|t| t.form == format::zone::texture_form::EXACT8);
+    let mips = exact.flat_map(|t| &out.texture_mips[t.first_mip as usize..][..t.mips as usize]);
+    // Those that several small mips share count once for each, which is a few too many.
+    let numbers: u32 = mips.map(|m| u32::from(m.tiles_x) * u32::from(m.tiles_y)).sum();
+    if numbers > format::zone::MOST_NUMBERS {
+        return Err(format!("its exact pictures have {numbers} tiles, and {} is the most", format::zone::MOST_NUMBERS));
+    }
     for (m, s) in j.movers.iter().zip(swept) {
         let keys = pack.vectors::<8>(m.keys, &m.name)?;
         let (spin, wave) = (m.spin.as_ref(), m.wave.as_ref());

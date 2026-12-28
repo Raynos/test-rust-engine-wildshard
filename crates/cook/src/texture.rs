@@ -2,7 +2,7 @@
 
 use crate::wspack::{Pack, Result, Wrap};
 use glam::{Vec2, Vec4};
-use format::types::{Texture, TextureMip, codec_id};
+use format::types::{Placed, Texture, TextureMip, TileBox, codec_id};
 use format::write::{PackedSegment, ShardParts};
 use format::zone::texture_form;
 use rayon::prelude::*;
@@ -21,6 +21,17 @@ pub struct Picture {
     pub layers: usize,
     /// Numbers in one channel, stored without loss: `texture_form::EXACT8`.
     pub exact: bool,
+    /// Exact, and always whole on the card: `texture_form::WHOLE8`. It has no smaller sizes.
+    pub whole: bool,
+    /// Read by place, if it is. Then it has its full size alone: a smaller one would mix what belongs to places far apart.
+    pub placed: Option<ByPlace>,
+}
+
+/// See `wspack::PlacedBy`.
+pub struct ByPlace {
+    pub reach: f32,
+    pub missing: [u8; 4],
+    pub squares: Vec<[f32; 10]>,
 }
 
 pub struct Pictures(pub Vec<Picture>);
@@ -46,17 +57,30 @@ impl Pictures {
                     .map(|p| Vec4::new(one(p[0]), one(p[1]), one(p[2]), p[3] as f32 / 255.0))
                     .collect();
                 let mut mips = vec![Mip { w: t.w as usize, h: t.h as usize, texels }];
-                while let Some(m) = mips.last()
+                while !t.whole
+                    && let Some(m) = mips.last()
                     && (m.w > 1 || m.h > 1)
+                    && t.placed.is_none()
                 {
                     mips.push(halve(m, t.layers as usize));
                 }
+                let placed = match &t.placed {
+                    None => None,
+                    Some(p) => {
+                        let mut sums = [0u64; 4];
+                        raw.iter().for_each(|t| (0..4).for_each(|k| sums[k] += u64::from(t[k])));
+                        let average = sums.map(|s| (s / raw.len() as u64) as u8);
+                        Some(ByPlace { reach: p.reach, missing: p.missing.unwrap_or(average), squares: pack.squares(p, &t.name)? })
+                    }
+                };
                 Ok(Picture {
+                    placed,
                     mips,
                     repeat: t.wrap == Wrap::Repeat,
                     srgb: t.srgb,
                     layers: t.layers as usize,
                     exact: t.exact,
+                    whole: t.whole,
                 })
             })
             .collect::<Result<Vec<_>>>()
@@ -169,6 +193,31 @@ impl Picture {
     }
 }
 
+impl ByPlace {
+    /// For each tile of the full size, row after row, the part of the zone where it is read.
+    fn boxes(&self, tiles: [usize; 2]) -> Vec<TileBox> {
+        let mut boxes = vec![TileBox::NOWHERE; tiles[0] * tiles[1]];
+        for s in &self.squares {
+            // A lookup reads the tile that its place falls in, and the gutter gives it the neighbour's texels. So a square that
+            // ends on the line between two tiles doesn't need the next one.
+            let [across, down] = [0, 1].map(|k| {
+                let last = tiles[k] - 1;
+                let tile = |v: f32| ((v / USEFUL as f32).max(0.0) as usize).min(last);
+                tile(s[k] + 0.01)..=tile(s[k] + s[k + 2] - 0.01)
+            });
+            for y in down {
+                for b in &mut boxes[y * tiles[0]..][across.clone()] {
+                    for k in 0..3 {
+                        b.low[k] = b.low[k].min(s[k + 4].floor() as i16);
+                        b.high[k] = b.high[k].max(s[k + 7].ceil() as i16);
+                    }
+                }
+            }
+        }
+        boxes
+    }
+}
+
 /// Cuts every texture into tiles, and says in `out` where they are. In the order of the file.
 fn cut(pictures: &Pictures, pack: &Pack, out: &mut ShardParts) -> Vec<Sheet> {
     let mut sheets: Vec<Sheet> = Vec::new();
@@ -226,6 +275,17 @@ fn cut(pictures: &Pictures, pack: &Pack, out: &mut ShardParts) -> Vec<Sheet> {
                 });
             }
         }
+        if let Some(by) = &p.placed {
+            // A small picture has a tile to itself or shares one with none, since it has no other sizes.
+            let tiles = [p.mips[0].w, p.mips[0].h].map(|v| v.div_ceil(USEFUL));
+            out.placed.push(Placed {
+                texture: n as u32,
+                reach: by.reach,
+                first_box: out.tile_boxes.len() as u32,
+                missing: (0..4).map(|k| ((u32::from(by.missing[k]) * 127 + 127) / 255) << (7 * k)).sum(),
+            });
+            out.tile_boxes.extend(by.boxes(tiles));
+        }
         out.textures.push(Texture {
             name: format::name_hash(&t.name),
             width: t.w as u16,
@@ -236,7 +296,7 @@ fn cut(pictures: &Pictures, pack: &Pack, out: &mut ShardParts) -> Vec<Sheet> {
             first_mip,
             average: p.average().to_array(),
             first_tail_mip: first_tail as u32,
-            form: if p.exact { texture_form::EXACT8 } else { texture_form::ASTC4 },
+            form: if p.whole { texture_form::WHOLE8 } else if p.exact { texture_form::EXACT8 } else { texture_form::ASTC4 },
             ..Default::default()
         });
     }

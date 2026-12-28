@@ -123,6 +123,7 @@ interface Material { name: string; side: "front" | "double"; alpha: "opaque" | "
   fog?: false;                             // the shader does its own fog, so the engine adds none
   painted?: false;                         // wears its shader in Low graphics too, where solid things are painted
   takesShade?: false;                      // gets the whole sun, whatever stands before it
+  ownLight?: true;                         // its shader has its own light and returns it finished: none is stored for it
   standard?: { color: Vec3; rough: number; metal: number; emissive: Vec3; map?: number; normal?: number; vertexColor: boolean };
   surface?: { shader: number; params: number[] /* up to 32 */; textures: number[] } }
 interface ShaderModule { name: string; wgsl: string;          // the functions of section 5
@@ -186,9 +187,17 @@ cook before; only light differs.
 **Pictures of numbers.** A picture may hold numbers instead of colours, such as a height or a distance. A
 zone says so with `exact(texture)`: one channel, 8 bits, no sRGB, one layer. The zone file then stores it
 without loss (`Texture.form` 1, packing 7), and `ws_tex` gives the number in r, g and b. On the card such
-tiles have a pool of their own (r8unorm, 256 tiles, 4 MiB, binding 17 of the world's group), made when the
-first one comes; a world without one takes nothing for it. If the pool is full, a smaller mip stands in,
-and the report counts it as `numbers_lost`. A reader refuses a form or a packing it doesn't know.
+tiles have a pool of their own (r8unorm, binding 17 of the world's group), made when the first one comes; a
+world without one takes nothing for it. It grows as they come, by 256 tiles or 4 MiB at a time, up to 2,048.
+What finds no place then is counted in the report as `numbers_lost`, and any above 0 is an error. The cook refuses a zone with more than 1,024 such tiles. For
+`ws_tex` a smaller mip stands in for a missing tile, which is a wrong number; `ws_sure` says that it is missing. A reader refuses a form or a packing it doesn't know.
+
+**Whole pictures.** `whole(texture)` is for numbers that are read many times in every point, such as lists of
+lamps: `Texture.form` 2, one channel, 8 bits, one size, its width a multiple of 120 and at most 8,160. A zone may have one. Its tiles
+are in the file as for `exact`, but on the card all of it is one plain picture (rgba8unorm, binding 18 of the
+world's group), in which four texels side by side are one, so a read looks up no tile and four numbers come at
+once. It is made when the zone comes near and let go with the zone, and at most one is there at a time; a world
+without one takes a single texel. Its tiles are never spares. While not all of them are there `ws_whole` is false.
 
 **No shadow.** What throws no shadow in its room is marked with `castsShadow(object, false)`, or
 `casts: false` for a field of plants. The sun shines through it in the baked light, the sky's light
@@ -285,7 +294,9 @@ isn't drawn at all while the tree is there. In the file it is the `thin_from` of
   zone's last. Only what is all but gone goes on into the sky behind it: from `left` 0.015 on, wholly at 0.002. Until then
   that sky is never brighter than twice the fog's colour, and from there on `left` lets go of it, or a sun's disc would
   shine through whatever stands in front. `ws_beyond` in shade.wgsl does it, inside `ws_fog`. Where no zone in view says
-  `beyond`, that is one comparison, and the picture stays the same to the bit.
+  `beyond`, that is one comparison, and the picture stays the same to the bit. Low graphics have a cheap one with the same `left`
+  (cheap_haze.wgsl, `wgsl::with_cheap_haze`): what is all but gone keeps the fog's colour there. Only a zone whose haze leaves less than
+  0.002 along its own width gives the sky back, and only for such a one a picture of the sky is painted (`FrameRow::gives_sky`).
 - **Textures:** row 0 is v = 0. The SDK flips pictures as three.js would. UV repeat and
   offset are baked into the points.
 - **Placements** never mirror: every `xf` has a positive determinant, and mirrored copies get
@@ -332,15 +343,24 @@ fn surface_NAME(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface
 
 struct Far { bend: vec3f, tone: vec3f, sun: f32 }
 fn far_NAME(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Far          // only with the mark `far`
+
+fn haze_NAME(light: vec3f, p: PixelIn, m: MaterialRow, z: ZoneRow) -> vec3f   // only in the shader of the sky
 ```
 
 - **`far_NAME`** is for a material that keeps its picture far away: the cracks and beds of a mesa. Far shapes know
   only the colours at their points, metres apart, and this says what the picture does to them. `bend` is taken off
   the normal, `tone` multiplies the colour and has to have a mean of 1 over the picture, and `sun` is the part of the
   light a point keeps as glow that turns with the normal. It has to lay its picture at the same places as
-  `surface_NAME`, or things move where the one takes over from the other. It fades out from 700 to 1,100 m.
+  `surface_NAME`, or things move where the one takes over from the other. It comes as the own shader goes, so nothing
+  is without its picture in between, however large and flat it is, and it fades out from 700 to 1,100 m.
   The mark is `surface(shader, settings, { far: { look, turns } })`, for two looks a zone at most. A far look costs
   one shader and one draw list for a zone, and 1 byte a far point at most.
+- **`haze_NAME`**, in the shader of the zone's first sky, is the air of the zone: it gets finished light and gives what of
+  it arrives, and stands wherever the zone draws with its own shaders in place of `ws_fog`, near and far. `m` is the
+  row of the sky, so it reads the sky's settings and pictures, which are all there while the zone is. A thing has the
+  haze of the zone it belongs to, whatever it is seen through, as with `ws_fog`. A zone gives `fog` as well, for what
+  has none of its shaders: a zone whose seat is taken, people, and far shapes with two sides or holes. Let it start at
+  nothing and rise. It takes 150 steps at most, counted by themselves, for every shader of the zone carries them.
 
 
 - `lit` 0 means the engine lights `color`. `lit` 1 means `color` is finished light.
@@ -357,6 +377,10 @@ fn far_NAME(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Far          // only with
   shader must look right on average without it.
 - Movement may depend on `eye`, for things that turn to face you, but never past `maxOffset`.
 - A live value reaches a shader as a parameter holding its index: `ws_live(u32(param))`.
+- **Less in low graphics:** `/*ws_high*/ this /*ws_low or that*/`, which the kit's `high(this, that)` writes. The page
+  cuts one of the two out before the card gets the text, with the marks (`wgsl::for_graphics`). So high graphics have the
+  text of before, to the byte, and low ones never see the dear part. Everybody else, the cook too, reads comments
+  and the high text. The cook has naga read both, and refuses half a mark and a table that is cut in two.
 - **A sky shader** is an ordinary `surface_NAME`. `nrm` is the direction you look, so
   `view` is `-nrm`. It returns finished light with `lit` 1. It belongs to a material like any
   other, so it has params and textures. Fog and exposure: exposure only.
@@ -369,9 +393,24 @@ fn far_NAME(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Far          // only with
   default curve, and the cook adjusts the far colours so the result looks the same.
   Vignette, grain and anything else that depends on the place on screen is not part of it.
 - **Glow** is one pass over the finished picture, and only light brighter than white glows.
+- **Lens.** A zone's picture may open in the dark and close in the light, by the logarithm of how bright 160 places of it
+  are, those in the middle more than the others. The zone switches it on with `lens` in `zone.look`, by
+  the original's own numbers. What it measures stays on the card. It multiplies light and glow before the grade, all over
+  the picture, and at a border it goes by the share of the sky. A still settles at once. All other zones pay nothing.
+  `outside` beside it says how much of the zone's light an eye in another zone sees, since there its lens is off.
 - Helpers the engine supplies: `ws_noise2(vec2f)`, `ws_noise3(vec3f)`, `ws_hash2(vec2f)`,
   `ws_hash3(vec3f)`, `ws_fbm2(vec2f, i32)` (all return 0 to 1), and
-  `ws_tex(m, slot, uv, ddx, ddy) -> vec4f`, `ws_live(index: u32) -> f32`.
+  `ws_tex(m, slot, uv, ddx, ddy) -> vec4f`, `ws_live(index: u32) -> f32`. `ws_sure(m, slot, uv) -> vec4f` is for
+  pictures of numbers: only the full size, and below 0 while its tile isn't on the card.
+- `ws_whole(m, slot) -> bool`, `ws_whole_at(m, slot, at: vec2f) -> vec4f` and `ws_whole_between(m, slot, at)`: is a whole
+  picture there; one of its texels, with four numbers; the same between texels. Only shaders that ask for them get their text.
+- For a shader that reads one picture many times for a dot, `ws_tex` in parts, so that the picture's place on the card is looked
+  up once: `ws_once(m, slot, mip) -> WsOnce`, `ws_other(o, mip)` for another of its mips, `ws_size(o) -> vec2f`,
+  `ws_spot(o, uv) -> WsSpot` for the tile round a place (0 to 1, so `fract` it first where the picture repeats) and
+  `ws_near(spot, uv) -> vec4f` for a texel up to 3.5 texels from there: as wide is a tile's rim. `ws_wide(o, uv, size) -> vec4f` is `ws_tex` for a dot that covers `size` of the picture both ways,
+  and `ws_long(o, uv, way, lod, reads)` for one that covers much of it one way and little the other. `ws_spot_sure` is for pictures
+  of numbers, as `ws_sure` is. Only shaders with `ws_once` in them get this text. In the Inner City's streets it took a third
+  off the picture's time.
 - `ws_screen(p: PixelIn, bend: vec2f) -> vec3f`, only for materials that declare `screen`.
   `"refract"` returns the solid picture behind the surface, `"mirror"` the reflected one.
   `bend` shifts the lookup, in parts of the screen height; positive y is up. Where no picture exists (far away,
@@ -395,8 +434,8 @@ bounds that may pass 250 m. `crates/format` owns the exact layout and writes it 
 | Name | Value |
 | --- | ---: |
 | Page | 16,384 bytes |
-| Page pool, laptop | 49,152 slots; fail above 41,779 |
-| Texture tile pool, laptop | 16,384 slots; fail above 13,926 |
+| Page pool, laptop | 62,000 slots (49,152 in low graphics); fail above 52,700 |
+| Texture tile pool, laptop | 16,384 slots; fail above 15,073 |
 | Always-loaded records | 40 MiB |
 | Cluster | up to 64 points, 96 triangles |
 | Detail tiers | T0 to T9; error doubles from 1/64 m |
@@ -474,7 +513,8 @@ A world of 9, 32, 100 or 1,000 kinds takes the same memory, disk and time. So:
 - *Until then* the kind's far record from the world file stands there, in the kind's own light and haze, and `Brain::shut` keeps the
   streamer from asking for anything.
 
-**When loaders end, and start again** (`rest.rs`, `hands.rs`; off, `rests=10` in the address turns it on). A worker's
+**When loaders end, and start again** (`rest.rs`, `hands.rs`; in Chrome's engine on computers in
+high graphics, `rests_of`; `rests=0` in the address turns it off, `rests=10` on elsewhere). A worker's
 memory only grows, so what the zones took while they opened stays taken for the whole visit.
 
 - *They end:* all but the first, once nothing was asked for so many seconds and the first one says that nothing is on its
@@ -486,6 +526,11 @@ memory only grows, so what the zones took while they opened stays taken for the 
   and drops the second answer. That loader tells the fetcher itself that it is there, on the way on which it then asks for
   pieces, and the fetcher tells the first loader on the way on which it sends them. In any other order pieces can go to
   the wrong one, and a question stays open: `hands` has a test that plays both.
+- *Before its zones are open* a loader that starts already helps with the work on the board, and answers questions. Only the
+  message that names all zones says that its own are open. Until then what it says goes to whoever hears the others. On
+  27 December 2026 the first answer was taken for that message, so jumps left 33 to 55 groups missing for good.
+- *A lost answer* is asked for again: every 5 s the page asks a loader whether it still has what has been open for so long,
+  and what it hasn't goes out anew. The page's own limit, `timeout_s`, is endless, as a download can take any time.
 - *Their script* is kept from the start of the visit, as the server may have the next release by then. If the browser
   refuses it, one try counts for all that failed together, and the next comes a minute later from the server, but only
   if the script there is still the same. After three tries the first loader stays alone.
@@ -533,11 +578,11 @@ still downloaded ahead at full speed, seen or not.
 
 | Hangs on the seat (*rung*, if not 1) | Budget | Most in a kind today |
 | --- | ---: | ---: |
-| Facts and shader text, without what the card has | 32 MB | 2.6 MB |
+| Facts and shader text, without what the card has | 40 MB | 2.6 MB |
 | Materials, live values; spaces *(0)* | 8,192, 680; 4,096 | 136, 1; 4 |
 | Models *(3)*, lamps | 65,536, 8,192 | 3,523, 550 |
 | Words about textures; final colours | 131,072; 16 tables | 9,148; 1 |
-| Shapes of models' parts *(3)* | 98,304 | 9,334 |
+| Shapes of models' parts *(3)*, phones | 196,608, 98,304 | 9,334; a city 86,000 |
 | Movers' poses; which parts are on | by cell in reach: `rooms.rs` | |
 | *2:* plants' fields, shapes, pages | 128, 2,048, 128 | 9, 108, 10 |
 | *2:* blocks of field maps | 832 | **304, over 208**; fullest corner: 713 |

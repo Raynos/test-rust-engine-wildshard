@@ -27,6 +27,27 @@ pub fn gaps(fine: &[[Vec3; 3]], now: &[[Vec3; 3]], narrow: &[bool], pixel: f32, 
     all
 }
 
+/// Where in a row of the picture a triangle can cover anything, and a little more: whoever asks looks at each spot anyway. A cable
+/// that hangs aslant covers next to nothing of its own rectangle, and a few hundred of them were looked at for minutes.
+fn span(q: &[Vec2; 3], area: f32, y: usize) -> (usize, usize) {
+    let (mut from, mut to) = (0.0f64, f64::MAX);
+    for k in 0..3 {
+        let e = q[(k + 1) % 3] - q[k];
+        if e.y == 0.0 {
+            continue;
+        }
+        let slope = f64::from(e.x) / f64::from(e.y);
+        // (what is left out may not be covered however the numbers of the look itself are rounded)
+        let (at, spare) = (f64::from(q[k].x) + slope * (y as f64 + 0.5 - f64::from(q[k].y)), 2.0 + slope.abs() * 0.01);
+        if e.y * area < 0.0 {
+            from = from.max(at - spare);
+        } else {
+            to = to.min(at + spare);
+        }
+    }
+    (from as usize, to.ceil().max(0.0) as usize)
+}
+
 fn from_side(to: Vec3, fine: &[[Vec3; 3]], now: &[[Vec3; 3]], list: &[usize], sample: f32, wide: usize) -> Vec<u32> {
     let (right, up) = to.any_orthonormal_pair();
     let flat = |t: &[Vec3; 3]| t.map(|p| Vec2::new(p.dot(right), p.dot(up)) / sample);
@@ -45,7 +66,8 @@ fn from_side(to: Vec3, fine: &[[Vec3; 3]], now: &[[Vec3; 3]], list: &[usize], sa
         }
         let (a, b) = (q[0].min(q[1]).min(q[2]).max(Vec2::ZERO), q[0].max(q[1]).max(q[2]).ceil().max(Vec2::ZERO));
         for y in a.y as usize..(b.y as usize).min(h) {
-            for x in a.x as usize..(b.x as usize).min(w) {
+            let (from, to) = span(&q, area, y);
+            for x in from.max(a.x as usize)..to.min(b.x as usize).min(w) {
                 let c = Vec2::new(x as f32 + 0.5, y as f32 + 0.5);
                 if (0..3).all(|k| (q[(k + 1) % 3] - q[k]).perp_dot(c - q[k]) * area >= 0.0) {
                     put(y * w + x);
@@ -135,6 +157,37 @@ mod tests {
 
     /// A step without any error has pixels without any width, and its picture has no end. Such a step only moves points
     /// along a plank that stays where it is, so there is no gap to find, and the cook must not stop on it.
+    #[test]
+    fn a_row_is_looked_at_wherever_the_triangle_covers_it() {
+        let mut n = 7u32;
+        let mut next = |most: f32| {
+            n = n.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (n >> 8) as f32 / (1 << 24) as f32 * most
+        };
+        let mut seen = 0;
+        for i in 0..3_000 {
+            let first = Vec2::new(next(90.0), next(90.0));
+            // Every other one is a sliver, as cables are.
+            let last = if i % 2 == 0 { first + Vec2::new(next(0.4), next(0.4)) } else { Vec2::new(next(90.0), next(90.0)) };
+            let q = [first, Vec2::new(next(90.0), next(90.0)), last];
+            let area = (q[1] - q[0]).perp_dot(q[2] - q[0]);
+            if area.abs() < 1e-6 {
+                continue;
+            }
+            for y in 0..90 {
+                let (from, to) = span(&q, area, y);
+                for x in 0..90 {
+                    let c = Vec2::new(x as f32 + 0.5, y as f32 + 0.5);
+                    if (0..3).all(|k| (q[(k + 1) % 3] - q[k]).perp_dot(c - q[k]) * area >= 0.0) {
+                        assert!((from..to).contains(&x), "{q:?}, row {y}: {x} isn't in {from}..{to}");
+                        seen += 1;
+                    }
+                }
+            }
+        }
+        assert!(seen > 100_000, "{seen}");
+    }
+
     #[test]
     fn a_step_without_error_has_no_gaps() {
         // Six pieces in a row, 6 cm wide. Then the points between them slide along it.

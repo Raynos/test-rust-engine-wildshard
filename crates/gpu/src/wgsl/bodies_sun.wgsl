@@ -8,11 +8,13 @@ const SUN_TILES = vec2u(8u, 4u);
 const SUN_TILE = 128.0;     // pixels each way
 const SUN_WIDE = 1.3;       // metres to each side of the middle of a body of the usual size
 const SUN_MIDDLE = 1.0;
+const SUN_BEFORE = 0.8;     // metres that a hand or a hat may reach towards the sun: nothing nearer to it lies in a shadow
 const SUN_FAR = 54.0;       // from the eye there is none: `SUN_TO` in bodies.rs, and the longest shadow
 const SUN_TEXEL = 0.0074;   // metres: a texel of the hero's picture, so that both are as soft
 
 // `LivingSuns` in bodies.rs. `who`: the row, and the space << 16. `at`: the feet from the camera; w = how much of the shadow
-// there is. `to`: the way to the sun; w = how large somebody is.
+// there is. `to`: the way to the sun; w = how large somebody is, and for a beast how large a person whose shadow needs as much
+// room: `Form::shadow_of` in life.rs.
 struct LivingSuns { many: vec4u, who: array<vec4u, 8>, at: array<vec4f, SUNS>, to: array<vec4f, SUNS> }
 @group(1) @binding(11) var<uniform> living_suns: LivingSuns;
 

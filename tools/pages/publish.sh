@@ -31,6 +31,7 @@
 # A release that is heavier on purpose needs --heavier with the megabytes and the reason in words, and prints both.
 # `tools/whole` compares each zone's file with its source: rooms, movers, places, walks.
 # `asked.ts` looks whether all is there that the page may ask for.
+# `lean.ts` looks whether phones get the plainer file of each zone that is too much for them, and whether any file is empty.
 # `tables check`, built from the last commit, looks whether this engine takes the zones' tables and `world.kinds`, and whether it would make the same ones.
 #
 # `tools/app/builds.sh` looks whether the Mac app still compiles from the last commit: nothing else sees when a change breaks it.
@@ -127,6 +128,8 @@ if [ -n "$old" ]; then old=$(full "$old"); elif [ -n "$(names list)" ]; then
 fi
 node "$work/commit/tools/pages/prepare.ts" "$work/page" "$work/in" "$world" "$work" ${old:+"$old"}
 asked "$work/site" "$work/data"
+# A phone takes a zone that is too much for it whole, without a word, if the page's list lacks a name of its plainer files. And no file goes up empty.
+node "$work/commit/tools/pages/lean.ts" "$work/site" "$work/data" "$world" || { echo "Not uploaded: a phone would get a zone that is too much for it, or a file is empty. Which one stands above."; exit 1; }
 
 # What each check depends on. A pass with all of it the same counts again.
 passed=$root/out/passed.txt
@@ -203,10 +206,20 @@ textures_fit() {
     echo "Not uploaded: the program that counts the textures didn't build. Why stands above."
     exit 1
   }
-  nice "$root/target-tables/release/phone" "$work/in/$world.wsworld" --tiles-fit || {
+  # A phone gets the plainer file of a zone that has one, so it's looked at in a folder where that stands in for the other.
+  local phones=$work/in f
+  if [ -d "$work/in/lean" ]; then
+    phones=$work/phones
+    mkdir "$phones"
+    for f in "$work"/in/*; do case "$f" in */lean|*/lean_*) ;; *) cp -cL "$f" "$phones/" ;; esac; done
+    cp -f "$work"/in/lean/* "$phones/"
+  fi
+  nice "$root/target-tables/release/phone" "$work/in/$world.wsworld" --tiles-fit --on large &&
+    nice "$root/target-tables/release/phone" "$phones/$world.wsworld" --tiles-fit --on iphone || {
     echo "Not uploaded: zones ask for more texture tiles than the pools allow, so they would get blurred. Which ones stands above."
     exit 1
   }
+  rm -rf "$work/phones"
 }
 
 # From here on everything that goes online lies ready, and none of these checks changes it. So they run side by side: they take
@@ -233,6 +246,7 @@ against_source() {
     echo "Not uploaded: tools/whole, which compares the files with their source, didn't build. Why stands above."
     exit 1
   }
+  # The plainer files of phones too, `lean_<zone>.wshard`: what the list beside the source names has to be in them as well.
   REPO=$root "$root/target-whole/release/whole" "$work"/data/*.wshard || {
     echo "Not uploaded: a zone's file lacks something of its source. What it is stands above."
     exit 1
@@ -247,10 +261,25 @@ made_by_this_code() {
     exit 1
   }
   # The zones first: a world's kinds are read out of their tables.
-  "$root/target-tables/release/tables" check "$work/page/client_bg.wasm" "$work"/in/*.wshard "$work/in/$world.wsworld" || {
+  local files=("$work"/in/*.wshard) f z plainer=()
+  # A zone that is too much for a phone may only go up beside its plainer file, and that has to keep to the usual limits, under its own name.
+  # Its world file and kinds are looked at in a folder where it stands in for the other.
+  if [ -d "$work/in/lean" ]; then
+    mkdir "$work/plainer"
+    for f in "$work"/in/*; do [ -d "$f" ] || cp -cL "$f" "$work/plainer/"; done
+    cp -f "$work"/in/lean/* "$work/plainer/"
+    for f in "$work"/in/lean/*.wshard; do
+      z=$(basename "$f" .wshard); plainer+=("$work/plainer/lean_$z.wshard")
+      ln -s "$f" "$work/in/lean_$z.wshard"
+      cp "$f" "$work/plainer/lean_$z.wshard"; cp "${f%.wshard}.tables" "$work/plainer/lean_$z.tables"
+    done
+  fi
+  "$root/target-tables/release/tables" check "$work/page/client_bg.wasm" "${files[@]}" "$work/in/$world.wsworld" &&
+    { [ ${#plainer[@]} = 0 ] || "$root/target-tables/release/tables" check "$work/page/client_bg.wasm" "${plainer[@]}" "$work/plainer/$world.wsworld"; } || {
     echo "Not uploaded: tables or kinds aren't what this commit's code makes. Which ones stands above. \`tables\` makes them."
     exit 1
   }
+  rm -rf "$work/plainer"
 }
 the_app() { once app "$work/page.sums" "$work/source.sums" -- app_compiles; }
 app_compiles() {

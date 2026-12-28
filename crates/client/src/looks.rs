@@ -5,6 +5,7 @@
 use crate::params::Params;
 use format::Space;
 use glam::Vec3;
+use gpu::rows::Lens;
 use crate::traits::numbers;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 
@@ -23,6 +24,9 @@ pub struct Look {
     pub back: f32,
     /// It takes the sun from the shadow picture and not from what the cook stored at the corners of triangles.
     pub shadows: bool,
+    /// With `shadows`: its houses go up as far as one flies. Elsewhere who flies high has only roofs and ground below, and the
+    /// shadow picture reaches the less far for it; here there are walls all round.
+    pub tall: bool,
     /// How much sun a leaf gets on the outside of a crown where it faces the sun, as a share; less the more it faces away,
     /// down to none. For crowns the shadow picture doesn't reach. Less than 1, as it shares a number with the bits below.
     pub crowns: f32,
@@ -32,6 +36,14 @@ pub struct Look {
     pub frame: [f32; 2],
     /// The wide glow round bright things, `shrink` in bloom.wgsl, and how strong each of its three sizes is; 0 is none.
     pub wide: f32,
+    /// How bright light has to be to the eye to glow, and then it glows whole: `Looks::code_from`. 0: only what of it is over
+    /// white glows.
+    pub glow_from: f32,
+    /// The lens that opens in the dark and closes in the light, for a zone whose original has one.
+    pub lens: Option<Lens>,
+    /// How far the eye is open for who looks in from another zone, up to 1. 0: the zone says nothing, and it is as far open
+    /// as inside. See `Looks::seen`.
+    pub outside: f32,
 }
 
 impl Look {
@@ -43,6 +55,13 @@ impl Look {
             "back" => [self.back] = numbers(rest).filter(|[n]| share(n))?,
             "crowns" => [self.crowns] = numbers(rest).filter(|[n]| share(n))?,
             "wide" => [self.wide] = numbers(rest)?,
+            "glow_from" => [self.glow_from] = numbers(rest).filter(|[n]| *n > 0.0)?,
+            "tall" => self.tall = numbers(rest)? != [0.0],
+            "lens" => {
+                let [exposure, key, share, most] = numbers(rest).filter(|n: &[f32; 4]| n.iter().all(|n| *n > 0.0))?;
+                self.lens = Some(Lens { exposure, key, share, most });
+            }
+            "outside" => [self.outside] = numbers(rest).filter(|[n]| *n > 0.0 && *n <= 1.0)?,
             "frame" => self.frame = numbers(rest)?,
             "shadows" => self.shadows = numbers(rest)? != [0.0],
             "even" => self.even = numbers(rest)? != [0.0],
@@ -94,10 +113,14 @@ impl Looks {
             shade: or(trial.shade, own.shade),
             back: or(trial.back, own.back),
             shadows: true,
+            tall: trial.tall || own.tall,
             crowns: or(trial.crowns, own.crowns),
             even: true,
             frame: if trial.frame[0] > 0.0 { trial.frame } else { own.frame },
             wide: or(trial.wide, own.wide),
+            glow_from: or(trial.glow_from, own.glow_from),
+            lens: trial.lens.or(own.lens),
+            outside: or(trial.outside, own.outside),
         }
     }
 
@@ -120,6 +143,28 @@ impl Looks {
     /// `Looks::frame` in crates/gpu, or none.
     pub fn frame(&self) -> [f32; 2] {
         self.now(ALL.load(Relaxed)).frame
+    }
+
+    /// Whether a zone has shadows from the picture however high one flies.
+    pub fn stands_high(&self) -> bool {
+        self.now(ALL.load(Relaxed)).tall
+    }
+
+    /// From where on light glows whole in a zone, or 0: `Looks::code_from` in crates/gpu.
+    pub fn glow_from(&self) -> f32 {
+        self.now(ALL.load(Relaxed)).glow_from
+    }
+
+    /// The lens of a zone, or none.
+    pub fn lens(&self) -> Option<Lens> {
+        self.now(ALL.load(Relaxed)).lens
+    }
+
+    /// How much of its light a zone shows to the camera, `share` of whose sky is the zone's: all of it inside, `outside` from
+    /// elsewhere. On the way each step looks as large as the one before.
+    pub fn seen(&self, share: f32) -> f32 {
+        let outside = self.now(ALL.load(Relaxed)).outside;
+        if outside > 0.0 { outside.powf(1.0 - share.clamp(0.0, 1.0)) } else { 1.0 }
     }
 
     /// How strong the wide glow of a zone is, or 0.
@@ -164,6 +209,29 @@ mod tests {
         assert_eq!(asked(&p), (true, 0.0));
         p.made = "-45".into();
         assert_eq!(asked(&p), asked(&Params::default()));
+    }
+
+    #[test]
+    fn a_zone_may_have_a_lens_and_a_glow_of_its_own() {
+        let mut own = Look::default();
+        for (what, rest) in [("lens", "1 0.057 0.516 1.5"), ("glow_from", "3.432"), ("tall", "1")] {
+            own.read(what, &rest.split(' ').collect::<Vec<_>>()).unwrap();
+        }
+        let zone = Looks { own, ..Looks::default() };
+        assert_eq!(zone.lens(), Some(Lens { exposure: 1.0, key: 0.057, share: 0.516, most: 1.5 }));
+        assert!(zone.stands_high() && zone.glow_from() == 3.432);
+        let none = Looks::default();
+        assert!(none.lens().is_none() && !none.stands_high() && none.glow_from() == 0.0);
+        assert!(own.read("lens", &["1", "0.057", "0.516"]).is_none() && own.read("lens", &["1", "0", "1", "1"]).is_none());
+    }
+
+    #[test]
+    fn from_outside_a_zone_is_as_dark_as_it_says_and_goes_over_without_a_jump() {
+        let zone = Looks { own: Look { outside: 0.45, ..Look::default() }, ..Looks::default() };
+        assert_eq!((zone.seen(1.0), zone.seen(0.0)), (1.0, 0.45));
+        let steps: Vec<f32> = (0..=100).map(|i| zone.seen(i as f32 / 100.0)).collect();
+        assert!(steps.windows(2).all(|w| w[0] < w[1] && w[1] / w[0] < 1.01));
+        assert_eq!(Looks::default().seen(0.0), 1.0, "a zone that says nothing");
     }
 
     #[test]

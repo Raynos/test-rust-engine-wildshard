@@ -14,7 +14,7 @@
       const [name, ...lines] = part.split("\n"), own = new Map(lines.map((l) => [l.slice(0, l.indexOf(" ")), l.slice(l.indexOf(" ") + 1).trim()]));
       if (own.get("map") !== "1") continue;
       const say = (what) => own.get(what) ?? "", number = (what) => Number(own.get(what)) || 0;
-      kinds.set(name.trim(), { colour: say("colour"), wide: number("wide"), roads: say("roads"), low: number("low"), step: number("step"), tops: say("tops"), stands: say("stands") });
+      kinds.set(name.trim(), { colour: say("colour"), wide: number("wide"), roads: say("roads"), more: lines.filter((l) => l.startsWith("road ")).map((l) => l.slice(5)), low: number("low"), step: number("step"), tops: say("tops"), stands: say("stands") });
     }
   }
   const menu = window.menu;
@@ -38,7 +38,7 @@
   const OVER = 25, STEP_DOWN = 2;                            // metres over what stands there, in the air and on foot
   const NEVER_COMES = 60_000;
   const touch = matchMedia("(hover: none) and (pointer: coarse)").matches, calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const PLAIN = { colour: "#4a5a60", wide: 0, roads: "", low: 0, step: 0, tops: "", stands: "" };
+  const PLAIN = { colour: "#4a5a60", wide: 0, roads: "", more: [], low: 0, step: 0, tops: "", stands: "" };
 
   const make = (tag, className = "", ...inside) => {
     const node = document.createElement(tag);
@@ -56,7 +56,7 @@
   const set = (node, text) => { if (node.textContent !== text) node.textContent = text; };
   const clamp = (v, low, high) => Math.min(high, Math.max(low, v));
   const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
-  const nameOf = (kind) => kind.split("-").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
+  const nameOf = (kind) => window.menuWorld.says?.(kind, "called")?.join(" ") ?? kind.split("-").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
   /** Null where the page knows that the file isn't there. */
   const fileAt = (name) => (window.fileAt ? window.fileAt(name) : `./${name}`);
 
@@ -159,8 +159,12 @@
     g.globalAlpha = 1;
   }
   const paths = new Map();
-  function pathOf(kind) {
-    if (!paths.has(kind)) paths.set(kind, new Path2D(GATES + factsOf(kind).roads));
+  /** A zone's roads: for each width in metres its lines. A map without `road` lines has one width for all. */
+  function pathsOf(kind) {
+    if (!paths.has(kind)) {
+      const { wide, roads, more } = factsOf(kind);
+      paths.set(kind, [[wide, new Path2D(more.length ? GATES : GATES + roads)], ...more.map((l) => [parseFloat(l), new Path2D(l.slice(l.indexOf(" ") + 1))])]);
+    }
     return paths.get(kind);
   }
   /** `ratio`: pixels of the screen for one of the page's. */
@@ -186,8 +190,10 @@
         g.translate((x * CELL - left) * k, (z * CELL - top) * k);
         g.rotate(-turnAt(x, z) * Math.PI / 2);
         g.scale(k, k);
-        g.lineWidth = Math.max(1.4 * ratio / k, factsOf(kind).wide * 0.6) + more / k;
-        g.stroke(pathOf(kind));
+        for (const [metres, path] of pathsOf(kind)) {
+          g.lineWidth = Math.max(1.4 * ratio / k, metres * 0.6) + more / k;
+          g.stroke(path);
+        }
         g.restore();
       }
       g.lineWidth = wide + more;

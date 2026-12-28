@@ -51,8 +51,20 @@ function world({ refuses = (_: string): boolean => false, muteCard = 0, muteHelp
   };
   const layout = device.createPipelineLayout({ bindGroupLayouts: [device.createBindGroupLayout({ entries: [] })] });
   const got: string[] = [];
-  const asks = (name: string, spare = false) => { void device.createRenderPipelineAsync({ layout, ...(spare && { spare }), vertex: { module: device.createShaderModule({ code: name }) } }).then(() => got.push(name)); };
-  return { device, started, told, left, begun, got, asks, passes, made: () => made, puts: (on: boolean) => { away = on; } };
+  const asks = (name: string, spare = false, soon = 0) => { void device.createRenderPipelineAsync({ layout, ...(spare && { spare }), ...(soon && { soon }), vertex: { module: device.createShaderModule({ code: name }) } }).then(() => got.push(name)); };
+  /** As `one_by_one` in hero.rs: the next only once the last is there. */
+  const soon = async (names: string[], how = 1) => {
+    for (const name of names) {
+      device.soon = how;
+      const made = device.createRenderPipelineAsync({ layout, vertex: { module: device.createShaderModule({ code: name }) } });
+      device.soon = 0;
+      await made;
+      got.push(name);
+    }
+  };
+  const asked = async (name: string) => { await device.createRenderPipelineAsync({ layout, vertex: { module: device.createShaderModule({ code: name }) } }); got.push(name); };
+  const picture = () => new Promise<void>((go) => { setTimeout(go, 16); });
+  return { device, soon, asked, picture, started, told, left, begun, got, asks, passes, made: () => made, puts: (on: boolean) => { away = on; } };
 }
 
 test('a helper makes them one after another', async () => {
@@ -62,6 +74,75 @@ test('a helper makes them one after another', async () => {
   assert.deepEqual(w.got, ['a', 'b', 'c']);
   assert.deepEqual(w.started, ['./maker.js']);
   assert.equal(w.told.at(-1), 'there');
+});
+
+test('on a first visit: what changes the whole picture, then the hero, then people, then all else', async () => {
+  const w = world({ takes: 1000 });
+  for (const name of ['plants', 'baked look', 'final colours', 'glow', 'hiders']) w.asks(name, false, /plants|final/.test(name) ? 4 : 0);
+  void w.soon(['people 1', 'people 2', 'people 3']);
+  void w.soon(['hero 1', 'hero 2'], 3);
+  await w.passes(20_000);
+  assert.deepEqual(w.got, ['plants', 'final colours', 'hero 1', 'hero 2', 'people 1', 'people 2', 'people 3', 'baked look', 'glow', 'hiders']);
+  assert.equal(w.made(), 10);
+});
+
+/** As `pipelines.rs`: one at a time, the next with the picture after it. */
+const zone = async (w: any, names: string[], due = true) => {
+  for (const [i, name] of names.entries()) {
+    w.device.due = due;
+    w.device.zone = true;
+    const made = w.asked(name);
+    w.device.zone = false;
+    await made;
+    w.device.due = due && i + 1 < names.length;
+    await w.picture();
+  }
+};
+
+test('in a new zone its own shaders come before its people, who asked while those waited', async () => {
+  const w = world({ takes: 1000 });
+  for (const name of ['before', 'glow', 'hiders']) w.asks(name);
+  void zone(w, ['ground', 'water', 'leaves']);
+  void w.soon(['people 1', 'people 2']);
+  await w.passes(20_000);
+  assert.deepEqual(w.got, ['before', 'ground', 'water', 'leaves', 'people 1', 'people 2', 'glow', 'hiders']);
+});
+
+test('those of a zone further away come after its people', async () => {
+  const w = world({ takes: 1000 });
+  for (const name of ['before', 'glow']) w.asks(name);
+  void zone(w, ['far ground', 'far water'], false);
+  void w.soon(['people 1', 'people 2']);
+  await w.passes(20_000);
+  assert.deepEqual(w.got, ['before', 'people 1', 'people 2', 'glow', 'far ground', 'far water']);
+});
+
+test('one of a far zone that waits is in nobody\'s way: it goes first, for the ground comes after it', async () => {
+  const w = world({ takes: 1000 });
+  for (const name of ['before', 'glow']) w.asks(name);
+  void zone(w, ['far ground'], false);
+  void w.soon(['people 1']);
+  w.device.due = true; // the camera has jumped, and its zone's shader isn't asked for yet
+  await w.passes(2500);
+  assert.deepEqual(w.got, ['before', 'far ground']);
+});
+
+test('people wait for the ground for 20 s, and then no longer', async () => {
+  const w = world({ takes: 1000 });
+  w.device.due = true; // and nobody ever asks for it
+  void w.soon(['people 1']);
+  await w.passes(19_000);
+  assert.deepEqual(w.got, []);
+  await w.passes(4000);
+  assert.deepEqual(w.got, ['people 1']);
+});
+
+test('however many people come, after eight of them one of the others has its turn', async () => {
+  const w = world({ takes: 1000 });
+  for (const name of ['first', 'glow', 'hiders']) w.asks(name);
+  void w.soon(Array.from({ length: 20 }, (_, i) => `people ${i}`));
+  await w.passes(40_000);
+  assert.deepEqual([w.got.length, w.got.indexOf('glow'), w.got.indexOf('hiders')], [23, 9, 18]);
 });
 
 test('a script that the browser refuses runs the other way, and nothing is lost', async () => {

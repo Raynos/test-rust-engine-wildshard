@@ -60,6 +60,18 @@
   let traits = new Map();
   const says = (zone, what) => traits.get(zone)?.find(([w]) => w === what)?.slice(1);
   const nameOf = (kind) => says(kind, "called")?.join(" ") ?? kind.split("-").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
+  /** Whether it has a card, and whether that says that the zone isn't finished: `zone.menu` in its TypeScript. */
+  const hasCard = (kind) => says(kind, "menu")?.[0] !== "none";
+  const isEarly = (kind) => says(kind, "menu")?.[0] === "early";
+  /** Whether this phone can't carry it: `phones` in `zone.menu`. Some do, by the size of their memory, which only the engine knows: until it
+   *  has said it, nobody goes there. */
+  let pools = "";
+  const poolsNow = () => { try { return pools ||= JSON.parse(engine()?.results?.(true) ?? "{}").pools ?? ""; } catch { return ""; } };
+  const isShut = (kind) => {
+    const who = window.graphics?.phone ? says(kind, "phones") : undefined;
+    return !!who && (who[0] === "none" || !who.includes(poolsNow()));
+  };
+  const needsMore = (kind) => `${nameOf(kind)} needs a computer for now`;
   const inside = (kind) => says(kind, "inside")?.join(" ") ?? `in ${nameOf(kind)}`;
   // Before the world says which zones it has, there is no name yet: then it is the picture that index.html begins with.
   const begin = matchMedia("(max-aspect-ratio: 62/100)").matches ? "./loading-tall.webp" : "./loading.webp";
@@ -224,8 +236,8 @@
     world = window.menuWorld.world = { stands, turns, many, cells, side, half, name };
     row = line([0, 0]);
     const near = nearest([0, 0]);
-    kinds = window.menuWorld.kinds = new Map(row.slice(0, CARDS).map((kind) => [name(kind), [near[kind]]]));
-    if (numberOf(chosen) < 0) chosen = row.length ? name(row[0]) : "";
+    kinds = window.menuWorld.kinds = new Map(row.slice(0, CARDS).filter((kind) => !isShut(name(kind))).map((kind) => [name(kind), [near[kind]]]));
+    if (numberOf(chosen) < 0 || isShut(chosen)) chosen = row.length ? name(row[0]) : "";
     showKind(chosen);
     choose(chosen);
     items["Fly by itself"].button.disabled = !tour();
@@ -242,7 +254,7 @@
   }
   /** The kinds in the order of the cards. A world with more kinds than cards shows the nearest first. */
   function line(from) {
-    const all = [...world.many.keys()].filter((kind) => world.many[kind]);
+    const all = [...world.many.keys()].filter((kind) => world.many[kind] && hasCard(world.name(kind)));
     if (all.length > CARDS) {
       const near = nearest(from), far = (kind) => Math.hypot(near[kind][0] - from[0], near[kind][1] - from[1]);
       const away = new Map(all.map((kind) => [kind, far(kind)]));
@@ -353,7 +365,7 @@
   root.addEventListener("mousemove", (e) => e.stopPropagation());
 
   function newCard() {
-    const img = make("img"), card = button("card", () => (mode === "paused" ? travel(card.dataset.kind) : choose(card.dataset.kind)), img, make("b"), make("small"));
+    const img = make("img"), card = button("card", () => (mode !== "paused" ? choose(card.dataset.kind) : isShut(card.dataset.kind) ? mark(card.dataset.kind) : travel(card.dataset.kind)), img, make("b"), make("small"));
     img.alt = "";
     img.addEventListener("error", () => { img.style.display = "none"; });  // a new zone: its name will do
     card.addEventListener("dblclick", () => { if (mode === "title") go(); });
@@ -373,7 +385,7 @@
         img.src = picture(kind);
         set(title, nameOf(kind));
       }
-      set(about, mode !== "paused" ? `${count(world.many[number])} of ${count(world.cells)} zones` : kind === here_ ? "You are here" : "Go there");
+      set(about, isShut(kind) ? "Needs a computer for now" : mode !== "paused" ? (isEarly(kind) ? "Early version" : `${count(world.many[number])} of ${count(world.cells)} zones`) : kind === here_ ? "You are here" : isEarly(kind) ? "Go there, early version" : "Go there");
     });
     zones.classList.toggle("away", row.length < 2);
   }
@@ -409,12 +421,23 @@
   }
 
   /** What PLAY does, under its name. */
-  const startFact = () => (window.held ? (refused ? "Starts with what is saved" : "Loads the world again") : allHere() ? (kinds.size > 1 || isHome(chosen) ? `Start ${inside(chosen)}` : "") : light() ? "Starts with the first view" : "Starts once everything is here");
+  const startFact = () => (isShut(chosen) ? needsMore(chosen) : window.held ? (refused ? "Starts with what is saved" : "Loads the world again") : allHere() ? (kinds.size > 1 || isHome(chosen) ? `Start ${inside(chosen)}` : "") : light() ? "Starts with the first view" : "Starts once everything is here");
+  /** PLAY is off for other reasons too, and those stay. */
+  function shutPlay(on) {
+    if (on === play.hasAttribute("data-shut")) return;
+    play.toggleAttribute("data-shut", on);
+    play.disabled = on;
+  }
+  function showStart() {
+    set(playFact, startFact());
+    shutPlay(isShut(chosen));
+    for (const card of cards.children) if (isShut(card.dataset.kind)) set(card.lastChild, "Needs a computer for now");
+  }
   function choose(kind) {
     const other = kind !== chosen;
     chosen = kind;
     mark(kind);
-    set(playFact, startFact());
+    showStart();
     if (other || !art.firstChild) void show();
   }
 
@@ -474,6 +497,7 @@
   /** From the title into the world, or first to the loading screen until all of it is here. `now`: early,
    *  as soon as there is something to fly in. */
   function go(now = false) {
+    if (isShut(chosen)) return;
     // The saved world was removed, and nothing has begun since: from here it all comes anew.
     if (window.held) {
       try { sessionStorage.setItem(PLAYED, chosen); } catch { /* no storage */ }
@@ -580,6 +604,7 @@
     const { cell, kind } = here();
     root.setAttribute("aria-label", "Pause");
     set(playName, "Resume");
+    shutPlay(false);
     set(playFact, kind ? `You are ${inside(kind)}` : "");
     set(cardsName, "Go to a zone");
     set(cardsHelp, "Enter goes there, Esc resumes");
@@ -1173,7 +1198,7 @@
     steers();
     root.dataset.flies = "";
     set(comeText, whole() ? "Ready to fly" : "Ready to fly. Detail is coming.");
-    if (mode === "title") set(playFact, startFact());
+    if (mode === "title") showStart();
     // Until all of the world is there, nothing may fade: see `menu.css`.
     void (async () => {
       while (!whole() && mode !== "gone") await sleep(POLL_MS);
@@ -1217,7 +1242,35 @@
     save();
   }
   /** For the loading screen's own button, after PLAY was pressed too soon, and for the maps. */
-  window.menu = { fly: () => go(true), map, mode: () => mode, sheet: () => sheet, goTo: (kind, pose) => arrive(kind, null, pose), numbers, turnNumbers };
+  /** A few seconds at the top of the picture. */
+  async function sayShut(kind) {
+    const note = say(`${needsMore(kind)}.`);
+    note.setAttribute("role", "status");
+    await sleep(5000);
+    note.remove();
+  }
+  /** From the map. */
+  const goTo = (kind, pose) => {
+    if (!isShut(kind)) return arrive(kind, null, pose);
+    fly();
+    void sayShut(kind);
+  };
+  // Nobody is kept from flying in. It stays coarse there, so it says why, each time one comes.
+  let was = "", shown = "";
+  if (window.graphics?.phone) setInterval(() => {
+    if (!world) return;
+    // The engine has just said which pools it has.
+    if (shown !== poolsNow()) {
+      shown = pools;
+      fillCards();
+      if (mode === "title") showStart();
+    }
+    if (mode !== "flying") return;
+    const { kind = "" } = here(), comes = kind !== was;
+    was = kind;
+    if (comes && isShut(kind)) void sayShut(kind);
+  }, 1000);
+  window.menu = { fly: () => go(true), map, mode: () => mode, sheet: () => sheet, goTo, numbers, turnNumbers };
 
   set(cardsName, "Where do you want to start?");
   set(cardsHelp, "← → to choose, Enter to play");

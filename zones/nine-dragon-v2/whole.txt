@@ -1,0 +1,189 @@
+# What has to be in this zone's cooked file. tools/whole/README.md says how it is read.
+space outside
+mover barge 0
+mover barge 1
+mover barge 2
+mover barge 3
+mover barge 4
+mover barge 5
+mover barge 6
+mover barge 7
+mover barge 8
+mover barge 9
+mover barge 10
+mover barge 11
+mover barge 12
+mover barge 13
+mover barge 14
+mover barge 15
+mover barge 16
+mover barge 17
+mover barge 18
+mover drone 19
+mover drone 20
+mover drone 21
+mover drone 22
+mover drone 23
+mover drone 24
+mover drone 25
+mover drone 26
+mover drone 27
+mover drone 28
+mover drone 29
+mover drone 30
+mover drone 31
+mover drone 32
+mover drone 33
+mover drone 34
+mover drone 35
+mover drone 36
+mover drone 37
+mover drone 38
+mover drone 39
+mover drone 40
+mover drone 41
+mover drone 42
+mover drone 43
+mover drone 44
+mover drone 45
+mover drone 46
+mover drone 47
+mover drone 48
+mover drone 49
+mover drone 50
+mover drone 51
+mover drone 52
+mover drone 53
+mover drone 54
+mover drone 55
+mover drone 56
+mover drone 57
+mover drone 58
+mover drone 59
+mover drone 60
+mover drone 61
+mover drone 62
+mover drone 63
+mover drone 64
+mover drone 65
+mover drone 66
+mover drone 67
+mover drone 68
+mover drone 69
+mover drone 70
+mover drone 71
+mover drone 72
+mover drone 73
+mover drone 74
+mover drone 75
+mover drone 76
+mover drone 77
+mover drone 78
+mover drone 79
+mover drone 80
+mover drone 81
+mover drone 82
+mover drone 83
+mover drone 84
+mover drone 85
+mover drone 86
+mover drone 87
+mover drone 88
+mover drone 89
+mover drone 90
+mover drone 91
+mover drone 92
+mover drone 93
+mover drone 94
+mover drone 95
+mover drone 96
+mover drone 97
+mover drone 98
+mover drone 99
+mover drone 100
+mover drone 101
+mover drone 102
+mover drone 103
+mover drone 104
+mover drone 105
+mover drone 106
+mover drone 107
+mover drone 108
+mover drone 109
+mover drone 110
+mover drone 111
+mover drone 112
+mover drone 113
+mover drone 114
+mover drone 115
+mover drone 116
+mover drone 117
+mover drone 118
+mover drone 119
+mover drone 120
+mover drone 121
+mover drone 122
+mover drone 123
+mover drone 124
+mover drone 125
+mover drone 126
+mover drone 127
+mover drone 128
+mover drone 129
+mover drone 130
+mover drone 131
+mover drone 132
+mover drone 133
+mover drone 134
+mover drone 135
+mover drone 136
+mover drone 137
+mover drone 138
+mover drone 139
+mover drone 140
+mover drone 141
+mover drone 142
+mover drone 143
+mover drone 144
+mover drone 145
+mover drone 146
+mover drone 147
+mover drone 148
+mover drone 149
+mover drone 150
+mover drone 151
+mover drone 152
+mover drone 153
+mover drone 154
+mover drone 155
+mover drone 156
+mover drone 157
+mover drone 158
+mover drone 159
+mover drone 160
+mover drone 161
+mover drone 162
+mover drone 163
+mover drone 164
+mover drone 165
+mover drone 166
+mover drone 167
+mover drone 168
+place Dragon Gate Square, start | -9.68,0.2,124.1 | outside
+place Night Market | 8.5,-24,90 | outside
+place Hum Street | 74,-34.92,-170 | outside
+place Riverside | -68,-186,-69.5 | outside
+place New Tower | 74.5,0,140 | outside
+place Red Door | 172.5,-57.99,59 | outside
+place Drowned Market | 144,-147,145 | outside
+place West Market | -212.5,0.1,108.5 | outside
+walk start to the stairs | -9.68,0,124.1 -14,0,123 -10.5,0,105.5 -7.5,0,96.5 2,0,83.5
+walk square to the Night Market | 2,0,83.5 15,-0.99,90.5 18.5,-3,90 18.5,-3,88 12.5,-6,88 13.5,-6,90.5 18.5,-9,90 18.5,-9,88 12.5,-12,88 13.5,-12,90.5 18.5,-15,90 18.5,-15,88 12.5,-18,88 14,-18.33,90.5 18.5,-21,90 18.5,-21,88 12.5,-24,88 8.5,-24,90
+walk through the Night Market | 8.5,-24,90 12.5,-24,87.5 13.5,-24,84.5 23,-24,81.5 34.5,-24,73.5 56.5,-24,74.5 61,-24,77 68,-24,77
+walk square to Lantern Terrace | 2,0,83.5 -7.5,0,96.5 -10.5,0,105.5 -14,0,123 -16.5,0.01,130.5 -18,0.01,144 -27.5,0,147 -32,0.1,153 -36.5,0.1,176
+walk terrace past the New Tower | -36.5,0.1,176 -34.5,0.1,169.5 -32.5,0.1,166.5 -25,0.1,165.5 23.5,0.1,163 37.5,0.01,154 62.5,0,140.5 74.5,0,140 75,0.04,134.5 75.5,0.04,128.5
+walk terrace to West Market | -36.5,0.1,176 -33.5,0,151.5 -48.5,0.01,142 -152.5,0,141.5 -198,0.01,139.5 -215,0.1,134.5 -212.5,0.1,108.5
+walk Hum Street to the Spiral | 74,-34.92,-170 73.5,-34.92,-168.5 60,-34.89,-166 56,-34.89,-165 45.5,-34.89,-160.5 19,-34.28,-146.5 15.5,-31.08,-130.5 9,-29.17,-124 -2.5,-26.93,-122 -14,-24.37,-128 -17.5,-22.46,-136.5 -20.5,-21.5,-141.5
+walk Floating Market to Riverside | -35,-185.97,-75 -38.5,-186,-76.5 -40,-185.65,-74.5 -41,-185.31,-74.5 -41.5,-182.2,-81.5 -59,-182.2,-81 -61,-186,-73.5 -68,-186,-69.5
+walk Mask Yard to Red Door | 132,-57.95,-4.5 133,-57.95,21 139.5,-58,26.5 148.5,-57.99,21 155.5,-57.99,28 159.5,-57.99,37 172.5,-57.99,59
+walk Drowned Market to Sparrow Town | 144,-147,145 155.5,-147,144.5 185,-147,146 195.5,-147,147 197.5,-146.98,159 189.5,-146,171.5 189,-146.88,189

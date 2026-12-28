@@ -352,3 +352,172 @@ fn mist_only_lifts_once_one_flies_and_is_gone_in_the_end() {
     }
     assert!(flies && rig.brain.mist().is_none());
 }
+
+/// The made-up block of small steps, which the groups of the fifth step list.
+const PLAIN: usize = 1 << 20;
+
+/// Somebody in this world who is told that so (`Brain::read_only`) that block is read.
+fn told(world: &World, why: u8) -> Rig<'_> {
+    let mut rig = Rig::new(small(), Net::local(), world, 1);
+    for c in 0..world.places.len() as u32 {
+        let mut reads = vec![4; PLAIN + 256];
+        reads[PLAIN..].fill(why);
+        rig.brain.read_only(c, reads);
+    }
+    rig
+}
+
+/// It's known which pictures only zones' own shaders read. Those are asked for wherever such a shader draws, at rest and in
+/// flight, and not for what stands further off and wears its painted look.
+#[test]
+fn what_only_own_shaders_read_is_there_where_they_draw_and_no_further_off() {
+    let world = small_world(2);
+    // Read by their own shaders alone, for their holes too, and by a look from afar too.
+    let mut rigs = [2, 2 | 32, 2 | 4].map(|why| told(&world, why));
+    let is_own = |block: u32| (PLAIN..PLAIN + 256).contains(&(block as usize));
+    // How many of them are drawn by such a shader, and which of those nobody asks for.
+    let drawn = |rig: &Rig| {
+        let live = rig.brain.live_reach();
+        let near: Vec<_> = check::own_worn(&rig.brain).into_iter().filter(|o| o.2 <= live).collect();
+        (near.len(), near.into_iter().filter(|o| !o.3[0]).collect::<Vec<_>>())
+    };
+    for at in [HERE, [250.0, 30.0, 20.0], HERE] {
+        for rig in &mut rigs {
+            rig.settle(WorldPos::new(0, 0, at), 60.0);
+            rig.check().unwrap();
+        }
+        let (many, lacks) = drawn(&rigs[0]);
+        assert!(many > 0 && lacks.is_empty(), "{many} drawn, not asked for: {lacks:?}");
+        for rig in &rigs[1..] {
+            let live = rig.brain.live_reach();
+            let past: Vec<_> = check::own_worn(&rig.brain).into_iter().filter(|o| o.2 > live + 60.0).collect();
+            assert!(!past.is_empty() && past.iter().all(|o| o.3[..2] == [true; 2]), "seen past their reach, they have their tiles: {past:?}");
+        }
+        assert_eq!(check::tiles_wanted(&rigs[1].brain), check::tiles_wanted(&rigs[2].brain));
+        let [some, all] = [0, 1].map(|i| check::tiles_wanted(&rigs[i].brain).into_iter().partition::<Vec<_>, _>(|t| is_own(t.1)));
+        assert!(!some.0.is_empty() && some.0.len() < all.0.len(), "{} of {} are asked for", some.0.len(), all.0.len());
+        let set = |of: Vec<(u32, u32)>| of.into_iter().collect::<std::collections::BTreeSet<_>>();
+        assert_eq!(set(some.1), set(all.1), "nothing else changes");
+    }
+    for speed in [5.0, 30.0, 100.0] {
+        let rig = &mut rigs[0];
+        rig.settle(WorldPos::new(0, 0, HERE), 60.0);
+        let (mut far, mut most) = (0.0, 0);
+        while far < f32::min(1.2 * PITCH, speed * 12.0) {
+            far += speed / 60.0;
+            rig.frame(WorldPos::new(0, 0, HERE).moved([far, 0.0, 0.0]), [speed, 0.0, 0.0], false, &mut |work| work());
+            let (many, lacks) = drawn(rig);
+            assert!(lacks.is_empty(), "{far} m on at {speed} m/s, not asked for: {lacks:?}");
+            most = most.max(many);
+        }
+        assert!(most > 0, "none was drawn at {speed} m/s");
+    }
+}
+
+/// Where not all tiles fit, the first to go are skies so sharp that one has to be under them: from next door they show in mirrors
+/// alone. Everything else stays as sharp as it was, and with room for all nothing goes.
+#[test]
+fn the_sharpest_skies_next_door_go_before_anything_gets_less_sharp() {
+    let mut world = small_world(1);
+    for z in &mut world.zones {
+        z.kind.sky = true;
+    }
+    let sharp = SKY[1].block as usize..SKY[1].block as usize + 16;
+    // Whoever rests gets back what fits, as on every page.
+    let mut rig = Rig::new(Config { back_px_per_s: 0.8, ..small() }, Net::local(), &world, 1);
+    for c in 0..world.places.len() as u32 {
+        let mut reads = vec![4; sharp.end];
+        reads[sharp.clone()].fill(1 | 64);
+        rig.brain.read_only(c, reads);
+    }
+    let skies = |rig: &Rig| {
+        let mut n = [0; 2];
+        for (i, p) in world.places.iter().enumerate() {
+            let there = rig.brain.tile_block(i as u32, SKY[1].block).is_some_and(|b| !b.0.is_empty());
+            let wanted = there && check::tiles_wanted(&rig.brain).contains(&(p.content, SKY[1].block));
+            n[p.origin.cell[0].abs().max(p.origin.cell[1].abs()) as usize] += u32::from(wanted);
+        }
+        n
+    };
+    let stand = |rig: &mut Rig, limit: u32, at: f32| {
+        rig.brain.cfg.tile_limit = limit;
+        for _ in 0..60 * 12 {
+            rig.frame(WorldPos::new(0, 0, [at, HERE[1], HERE[2]]), [0.0; 3], false, &mut |work| work());
+        }
+        rig.check().unwrap();
+        (skies(rig), rig.brain.stats.tiles_needed, rig.brain.stats.sharp, check::tight(&rig.brain))
+    };
+    let (all, needs, ..) = stand(&mut rig, 5500, HERE[0]);
+    assert_eq!(all, [1, 3], "within 300 m of here, which is 20 m from the middle of the zone");
+    // There is room for all but two of those three, and their lead goes with them.
+    let (few, fewer, sharp, late) = stand(&mut rig, needs - 32, HERE[0]);
+    assert_eq!((few, sharp, late), ([1, 0], 1.0, true), "of {needs}");
+    assert!(fewer <= needs - 48, "{fewer} of {needs}");
+    let (more, ..) = stand(&mut rig, 5500, HERE[0]);
+    assert_eq!(more, [1, 3], "with room again they come back");
+    // 30 m before the border one sky begins to go over into the next, room or not.
+    let (_, needs, ..) = stand(&mut rig, 5500, PITCH * 0.5 - 30.0);
+    let (near, _, sharp, late) = stand(&mut rig, needs - 8, PITCH * 0.5 - 30.0);
+    assert_eq!((near, sharp, late), ([1, 1], 1.0, true), "the one that one is nearly under stays");
+}
+
+/// Where room is tight, textures come with less lead, and what own shaders read still a second ahead of who rides at 12 m/s.
+#[test]
+fn where_room_is_tight_what_own_shaders_read_still_comes_a_second_ahead() {
+    let world = small_world(2);
+    let mut rig = told(&world, 2);
+    let here = WorldPos::new(0, 0, HERE);
+    rig.settle(here, 60.0);
+    let many = check::tiles_wanted(&rig.brain).len();
+    check::make_tight(&mut rig.brain);
+    for _ in 0..120 {
+        rig.frame(here, [0.0; 3], false, &mut |work| work());
+    }
+    let fewer = check::tiles_wanted(&rig.brain).len();
+    assert!(check::tight(&rig.brain) && fewer < many, "{fewer} of {many}");
+    let (mut far, mut most) = (0.0, 0);
+    while far < PITCH {
+        far += 12.0 / 60.0;
+        rig.frame(here.moved([far, 0.0, 0.0]), [12.0, 0.0, 0.0], false, &mut |work| work());
+        assert!(check::tight(&rig.brain));
+        // One look may pass before somebody asks.
+        let ahead = rig.brain.live_reach() + 12.0 - 0.5;
+        let near: Vec<_> = check::own_worn(&rig.brain).into_iter().filter(|o| o.2 <= ahead).collect();
+        assert!(near.iter().all(|o| o.3[0]), "{far} m on, not asked for a second ahead: {near:?}");
+        most = most.max(near.len());
+    }
+    assert!(most > 0, "none was near");
+}
+
+/// Where room is tight, textures come with half their lead, but above 40 m/s with all of it, until one is slower than 30. Whoever
+/// flies at 35 all the while crosses no line: nothing comes and goes, and nothing gets less sharp.
+#[test]
+fn whoever_flies_at_some_35_metres_a_second_sees_nothing_flicker() {
+    let world = small_world(2);
+    let mut rig = told(&world, 2);
+    let here = WorldPos::new(0, 0, HERE);
+    rig.settle(here, 60.0);
+    check::make_tight(&mut rig.brain);
+    let (mut far, mut frame) = (0.0, 0);
+    let mut seen = Vec::new();
+    for (speed, seconds) in [(25.0, 3), (35.0, 5), (45.0, 3), (35.0, 5), (25.0, 3), (35.0, 5)] {
+        let (mut changes, mut was) = (0, None);
+        for _ in 0..60 * seconds {
+            frame += 1;
+            // Nobody keeps a speed exactly.
+            let speed = speed + [-3.0, 3.0][frame / 7 % 2];
+            far += speed / 60.0;
+            // To and fro, so that it goes on in the same few zones.
+            let x = (far + PITCH) % (2.0 * PITCH) - PITCH;
+            let way = if (far + PITCH) % (4.0 * PITCH) < 2.0 * PITCH { 1.0 } else { -1.0 };
+            rig.frame(here.moved([x * way, 0.0, 0.0]), [speed * way, 0.0, 0.0], false, &mut |work| work());
+            let now = check::flies_fast(&rig.brain);
+            changes += u32::from(was.replace(now).is_some_and(|w| w != now));
+            assert_eq!(rig.brain.stats.sharp, 1.0, "{far} m on");
+            let live = rig.brain.live_reach();
+            assert!(check::own_worn(&rig.brain).iter().all(|o| o.2 > live || o.3[0]), "{far} m on, drawn and not asked for");
+        }
+        seen.push((changes, was.unwrap()));
+    }
+    assert_eq!(seen, [(0, false), (0, false), (0, true), (0, true), (0, false), (0, false)], "changes at each speed, and is it fast");
+}

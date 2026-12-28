@@ -88,14 +88,18 @@ impl Brain {
     /// Is everything in view good enough to begin a flight?
     pub fn fit_to_fly(&self) -> bool {
         // Something must have come at all, and what it leads to must have been looked at.
-        !self.jump && self.want_due.len() < 64 && self.good_enough() && self.stands_on_something() && (self.follow.sky <= 1.0 || self.skyline.known())
+        !self.jump && !self.is_too_low() && self.want_due.len() < 64 && self.good_enough() && self.stands_on_something() && (self.follow.sky <= 1.0 || self.skyline.known())
     }
 
     /// Is the zone here there with at least its first group? In the first frames nobody knows yet that
     /// anything is missing.
     pub fn stands_on_something(&self) -> bool {
-        let here = |c: &u32| self.local(*c)[0].abs().max(self.local(*c)[2].abs()) <= PITCH * 0.5;
-        (0..self.places.len() as u32).filter(here).all(|c| {
+        self.zones_stand(0.0)
+    }
+
+    /// The same for all zones that begin within so many metres.
+    pub(crate) fn zones_stand(&self, within: f32) -> bool {
+        (0..self.places.len() as u32).filter(|&c| self.is_beside(c, within)).all(|c| {
             let content = self.places[c as usize].content as usize;
             let top = self.zones[content].top;
             let there = |id: u32| self.nodes[id as usize].is(ON);
@@ -380,7 +384,7 @@ impl Brain {
             let a = &self.pages.assets[n.asset as usize];
             let (mut kid, count, at) = (a.kids, usize::from(a.kids_n), self.local(n.cell));
             let model = self.costs[self.places[n.cell as usize].content as usize].is_model(n.group);
-            let nearest = if model { self.nearest(at, n.cell, n.group, false) } else { 0.0 };
+            let nearest = if model { self.nearest(at, n.cell, n.group, false).near } else { 0.0 };
             let mut worst = 0.0f32;
             for bit in 0..count {
                 let k = self.kid_lists.step(&mut kid, bit);
@@ -433,7 +437,8 @@ impl Brain {
         let mut tex = Walk::from(a.tex);
         let blurred = (0..a.tex_n).any(|_| {
             let t = self.tex_lists.next_block(&mut tex);
-            let due = !t.is_near() && t.tiles & SKY == 0 && away < (t.reach * self.stats.sharp).min(self.whole(n.reach));
+            let worn = t.tiles & crate::load::OWN == 0 || away < self.live[0];
+            let due = !t.is_near() && t.tiles & SKY == 0 && worn && away < (t.reach * self.stats.sharp).min(self.whole(n.reach));
             due && self.tiles.table.get(key(content, t.block)).is_none_or(|h| self.tiles.assets[h as usize].state != State::Live)
         });
         let (mut kid, count) = (a.kids, usize::from(a.kids_n));

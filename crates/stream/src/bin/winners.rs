@@ -239,6 +239,12 @@ fn main() {
     // Where the near pages lie in each file, or each would cost a whole segment.
     let of = |f: &Vec<u8>| format::Shard::parse(f).expect("a good shard").tables.pages.iter().map(|e| e.near_page).collect();
     let near_pages: Vec<Vec<u32>> = raw.iter().map(of).collect();
+    if args.has("--sizes") {
+        for (f, name) in raw.iter().zip(&names) {
+            let shard = format::Shard::parse(f).expect("a good shard");
+            println!("SIZE {}: {} pages in the file", name.rsplit('/').next().unwrap_or(name), shard.tables.pages.len());
+        }
+    }
     drop(raw);
     let mut world = match &laid {
         Some((_, text)) => {
@@ -280,6 +286,10 @@ fn main() {
     cfg.back_px_per_s = args.num("--back", 0.0);
     cfg.late_px_per_s = args.num("--late-px", cfg.late_px_per_s);
     cfg.late_most_s[0] = args.num("--late-most", cfg.late_most_s[0]);
+    cfg.far_first = args.num("--far-first", cfg.far_first);
+    if args.has("--full") {
+        cfg.sabotage = stream::Sabotage::BeginAtFull;
+    }
     cfg.winners = !args.has("--off") && !cfg.view_first;
     let mut net = Net::local();
     net.bytes_per_s = args.num("--mb-s", net.bytes_per_s / 1.0e6) * 1.0e6;
@@ -328,6 +338,11 @@ fn main() {
     if !args.has("--beside") {
         at.m[1] = ground(&at) + high;
     }
+    // Or this place in it, its own metres.
+    if let Some(spot) = args.text("--spot") {
+        let m: Vec<f32> = spot.split(',').map(|n| n.parse().expect("--spot x,y,z")).collect();
+        at.m = [m[0], m[1], m[2]];
+    }
     let (mut yaw, mut pitch) = (args.num("--yaw", -1.4f32), args.num("--pitch", -0.1f32));
     let ride = args.text("--ride").map(Ride::read);
     if let Some(r) = &ride {
@@ -364,11 +379,16 @@ fn main() {
         rig.brain.line_brings(net.bytes_per_s as f32, (net.latency_s + net.jitter_s) as f32);
     }
     let trace = args.has("--trace");
+    let slow = args.text("--slow").map(|t| t.parse::<f32>().expect("--slow times"));
     let settle = |rig: &mut Rig, card: &mut Card, yaw: f32, most: f64| {
         let (from, mut quiet, mut looked) = (rig.now, 0, 0);
         // The megabytes after which the picture never got worse than so again.
         let mut good = [f64::INFINITY; 5];
-        let mut fit = None;
+        let (mut fit, mut near) = (None, None);
+        // The detail by half seconds, the best so far, and how far it fell from that at most.
+        let (mut told, mut best, mut fell, mut sharp) = (Vec::new(), 0.0f32, 1.0f32, None);
+        // From when one may go on: pictures looked at, and those with a hole, where neither a group nor anything coarser stands.
+        let (mut seen, mut holes, mut why) = (0, 0, String::new());
         while rig.now - from < most && quiet < 90 {
             looked += u32::from(card.frame(rig, at, yaw, pitch));
             if looked > 1 {
@@ -378,12 +398,38 @@ fn main() {
                     *g = if fine { g.min(rig.host.wire_bytes / 1e6) } else { f64::INFINITY };
                 }
             }
-            if fit.is_none() && rig.brain.fit_to_fly() {
+            if fit.is_none() && rig.now - from > 3.5 * rig.step && rig.brain.fit_to_fly() {
                 let look = &card.look;
-                fit = Some(format!("fit to fly after {:.1} s and {:.0} MB, with {} % wrong, worst {:.0} px", rig.now - from, rig.host.wire_bytes / 1e6, percent(look.wrong), look.worst));
+                fit = Some(format!("fit to fly after {:.2} s, coarsest there {:.1} px, and {:.0} MB, with {} % wrong, worst {:.0} px", rig.now - from, rig.brain.coarsest_near(30.0), rig.host.wire_bytes / 1e6, percent(look.wrong), look.worst));
             }
-            rig.frame(at, [0.0; 3], looked == 0 && quiet == 0 && rig.now == from, &mut |f| f());
+            let looks = ((rig.now - from) / rig.step) as u64;
+            if near.is_none() && rig.now - from > 3.5 * rig.step && rig.brain.stands_near(30.0) {
+                let look = &card.look;
+                near = Some(format!("stands within 30 m after {:.2} s, coarsest there {:.1} px, and {:.0} MB, with {} % wrong, worst {:.0} px", rig.now - from, rig.brain.coarsest_near(30.0), rig.host.wire_bytes / 1e6, percent(look.wrong), look.worst));
+            }
+            rig.frame(at, [0.0; 3], rig.now == from, &mut |f| f());
+            // A processor so many times slower than a laptop's fast core.
+            if let Some(times) = slow {
+                let took = rig.brain.reckons_ns() * times;
+                rig.brain.took(took);
+            }
+            if (fit.is_some() || near.is_some()) && looks.is_multiple_of(if rig.now - from < 10.0 { 6 } else { 20 }) {
+                seen += 1;
+                if let Err(e) = rig.check() {
+                    holes += 1;
+                    why = e;
+                }
+            }
             let s = &rig.brain.stats;
+            (best, fell) = (best.max(s.quality), fell.min(s.quality / best.max(s.quality)));
+            let t = rig.now - from;
+            if told.len() as f64 * 0.5 < t {
+                told.push(format!("{:.3}/{:.0}/{}/{:.0}", s.quality, card.look.worst, s.queued + s.in_flight, rig.brain.coarsest_near(30.0)));
+                if near.is_none() && matches!(told.len(), 3 | 5 | 9 | 17 | 33) {
+                    println!("LACKS {t:.1} {}", rig.brain.lacks_near_by(30.0));
+                }
+            }
+            sharp = if card.look.wrong[1] < 0.02 && t > 0.1 { sharp.or(Some(t)) } else { None };
             if trace && (((rig.now - from) / rig.step) as u32).is_multiple_of(args.num("--each", 60)) {
                 println!("  {:4.1} s, frame: {}", rig.now - from, say(rig, card));
                 if args.has("--wanting") {
@@ -392,12 +438,33 @@ fn main() {
                 }
                 println!("    frame: {:.1} MB so far; pages of winners, other seen, ladder, near, spare; tiles of pictures, skies, winners, other seen, ladder, spare: {:?}", rig.host.wire_bytes / 1e6, stream::check::held_for(&rig.brain));
             }
-            quiet = if s.queued + s.in_flight + s.easing + s.cut_left + s.want_left == 0 { quiet + 1 } else { 0 };
+            quiet = if s.queued + s.in_flight + s.easing + s.cut_left + s.want_left == 0 && !rig.brain.is_still_low() { quiet + 1 } else { 0 };
         }
         println!("  frame: {}", fit.unwrap_or_default());
+        println!("  frame: {}", near.unwrap_or_default());
+        println!("HOLES {holes} of {seen} {why}");
+        println!("ARRIVED rest after {:.1} s at {:.3}, fell to {fell:.3} of the best, sharp after {:.1} s; detail/worst px/waiting/coarsest within 30 m each half second: {}", rig.now - from, rig.brain.stats.quality, sharp.unwrap_or(f64::NAN), told.join(" "));
         println!("  frame: less than 1% of the picture over {WRONG_PX:?} px wrong after {:.0?} MB, and all its textures there after {:.0}", &good[..4], good[4]);
         rig.now - from
     };
+    // Kinds that the page would call too large, by a part of their file's name.
+    for (content, z) in world.zones.iter().enumerate() {
+        let name = names[z.real.expect("a real file") as usize];
+        if args.text("--large").is_some_and(|l| l.split(',').any(|l| name.contains(l))) {
+            rig.brain.is_too_large(content as u32, true);
+        }
+    }
+    // Rests in another zone first, and jumps here from there.
+    if let Some(name) = args.text("--from") {
+        let of = |p: &stream::meta::Placement| names[world.zones[p.content as usize].real.expect("a real file") as usize].contains(name);
+        let other = world.places.iter().filter(|p| of(p)).min_by_key(|p| p.origin.cell[0].abs().max(p.origin.cell[1].abs())).expect("a file with that name");
+        let mut there = WorldPos::new(other.origin.cell[0], other.origin.cell[1], [30.0, 0.0, 20.0]);
+        there.m[1] = ground(&there) + 10.0;
+        for f in 0..(12.0 / rig.step) as u32 {
+            card.frame(&mut rig, there, yaw, pitch);
+            rig.frame(there, [0.0; 3], f == 0, &mut |w| w());
+        }
+    }
     let took = settle(&mut rig, &mut card, yaw, args.num("--settle", 30.0));
     println!("still for {took:.1} s: {}; {:.1} MB came, {:.1} of it tiles, for {} pages; {} hits", say(&rig, &card), rig.host.wire_bytes / 1e6, rig.host.tile_bytes / 1e6, rig.brain.stats.copied_pages, card.look.hits.len());
     if let Err(e) = rig.check() {

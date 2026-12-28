@@ -949,7 +949,7 @@ struct Bare {
 
 /// Brings the fields of a zone that was opened without them. Returns the zone and its facts anew.
 async fn bring_plants(loader: &Loader, bare: &Bare, name: &str) -> Result<(Zone, Facts), String> {
-    let (url, kind) = (format!("./data/{name}.wshard"), bare.kind);
+    let (url, kind) = (crate::params::zone(&loader.made, name), bare.kind);
     let way = front::way(&bare.bytes).map_err(|e| e.to_string())?;
     let mut file = Front {
         steps: &loader.steps,
@@ -992,7 +992,7 @@ async fn open_front(
         Some(&(at, len)) => reader.part(at, len),
         None => given.get(&number).cloned(),
     };
-    let url = format!("./data/{name}.wshard");
+    let url = crate::params::zone(&loader.made, name);
     // From an earlier visit.
     let old = unsealed(FRONT, on_disk).and_then(|cut| {
         let len = cut.len() as u64;
@@ -1152,7 +1152,7 @@ async fn open_whole(
     name: &str,
     hash: Option<&Hash>,
 ) -> Result<Opened, String> {
-    let url = format!("./data/{name}.wshard");
+    let url = crate::params::zone(&loader.made, name);
     let scope = &loader.scope;
     steps.at(&format!("looking for {name} on the disk"));
     let (body, cached) = match store::find(hash).await {
@@ -1769,7 +1769,7 @@ impl Loader {
     }
 
     fn address(&self, kind: usize) -> JsValue {
-        format!("./data/{}.wshard", self.all.borrow()[kind].name).into()
+        crate::params::zone(&self.made, &self.all.borrow()[kind].name).into()
     }
 
     /// What the drawing worker has to know of a zone, and what of that goes to it for good.
@@ -1792,7 +1792,7 @@ impl Loader {
         let (steps, in_pieces) = (&self.steps, self.in_pieces.get());
         let KindFile { name, hash, .. } = self.all.borrow()[kind].clone();
         steps.about(kind);
-        let url = format!("./data/{name}.wshard");
+        let url = crate::params::zone(&self.made, &name);
         let opened = match hash.as_ref().filter(|_| in_pieces) {
             Some(hash) => open_front(self, steps, kind, &name, hash).await?,
             None => open_whole(self, steps, &name, hash.as_ref()).await?,
@@ -1953,21 +1953,37 @@ impl Loader {
         }
     }
 
+    /// Where a question is that has no answer yet: it waits for its zone to open, for room, for the line or for somebody to
+    /// make the answer. None: it isn't open here any more.
+    fn place_of(&self, key: Key) -> Option<usize> {
+        let is_shut = self.shut.borrow().iter().any(|a| question(a) == key);
+        let is_asked = self.waiting.borrow().iter().any(|w| w.key == key);
+        match () {
+            _ if is_shut => Some(0),
+            _ if is_asked => Some(2),
+            _ if self.reader.desk.borrow().is_later(key) => Some(1),
+            _ if self.jobs.has(key) => Some(3),
+            _ => None,
+        }
+    }
+
+    /// The page still waits for these. It hears which of them aren't open here: `Loaders::ask_again`.
+    fn seek(&self, all: &[u32]) {
+        let keys = all.as_chunks::<2>().0;
+        let lost = keys.iter().filter(|key| self.place_of(**key).is_none());
+        let lost: Vec<u32> = lost.flatten().copied().collect();
+        if !lost.is_empty() {
+            let lost = Uint32Array::from(&lost[..]);
+            let _ = self.scope.post_message(&obj(&[("lost", lost.into())]));
+        }
+    }
+
     /// Puts into the page's report how many of these questions wait for their zone to open, for room, for the line and
     /// for somebody to make the answer. The last number are those that aren't open here any more.
     fn tell_late(&self, late: &[u32]) {
         let mut at = [0u32; 5];
         for key in late.as_chunks::<2>().0 {
-            let is_shut = self.shut.borrow().iter().any(|a| question(a) == *key);
-            let is_asked = self.waiting.borrow().iter().any(|w| w.key == *key);
-            let place = match () {
-                _ if is_shut => 0,
-                _ if is_asked => 2,
-                _ if self.reader.desk.borrow().is_later(*key) => 1,
-                _ if self.jobs.has(*key) => 3,
-                _ => 4,
-            };
-            at[place] += 1;
+            at[self.place_of(*key).unwrap_or(4)] += 1;
         }
         self.steps.tell("waited", js_sys::Float64Array::from(&at.map(f64::from)[..]).into());
     }
@@ -2430,6 +2446,9 @@ pub async fn start(data: &JsValue) {
             return loader.tell_late(&late.to_vec());
         }
         let list = |name| said(name).dyn_into::<Uint32Array>().ok().map(|l| l.to_vec());
+        if let Some(all) = list("seek") {
+            return loader.seek(&all);
+        }
         if let Some(open) = list("known") {
             return loader.is_here_again(&open);
         }

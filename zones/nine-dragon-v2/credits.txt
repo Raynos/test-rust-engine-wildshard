@@ -1,0 +1,47 @@
+Nine Dragon was first built as a room of its own, for the browser. Its houses,
+streets, cliffs and things come from there, and most of them were made by our
+own scripts and code.
+
+Its walls, floors, roofs and metal show 24 scans from Poly Haven,
+https://polyhaven.com, which their makers gave to everybody (CC0 1.0). We made
+them smaller and fitted them to this game. Thank you.
+  Amal Kumar: Concrete Slab Wall 02, Worn Mossy Plasterwall, Blue Plaster
+    Weathered, Rusty Metal 04, Dark Wooden Planks, Concrete Pavers 02,
+    Dark Rock 02
+  Rob Tuytel: Dirty Concrete, Concrete Layers 02, Green Metal Rust, Large Grey
+    Tiles, Grey Roof Tiles
+  Charlotte Baglioni: Rounded Square Tiled Wall, Square Tiles 03, Granite Tile,
+    Rusty Corrugated Iron
+  Charlotte Baglioni and Dario Barresi: Concrete Wall 006
+  Charlotte Baglioni, Dario Barresi and Rico Cilliers: Concrete Wall 007,
+    Painted Metal Shutter
+  Dimitrios Savva: Worn Tile Floor, Peeling Painted Wall
+  Dimitrios Savva and Jenelle van Heerden: Worn Corrugated Iron
+  Dimitrios Savva and Rico Cilliers: Weathered Brown Planks
+  Jenelle van Heerden and Sergej Majboroda: Long White Tiles
+
+The barrel stoves of Kitchen Line contain "Barrel Stove" by MP, from Poly Haven
+too (CC0 1.0). The wood of the dice tables is made from Wood092 by ambientCG,
+https://ambientcg.com (CC0 1.0). Thank you.
+
+The rooms behind the windows, the shop fronts, the pasted bills and the streaks
+of rain were painted for the room with OpenAI's Codex. The painted signs and
+many surfaces of the things were painted for it with image tools too.
+The painted leaves, washing, awnings, market goods and gorge rock, the sheet of
+posters and notices on the walls, and the theatre's name down its corner were
+made for the room, source not recorded.
+
+The words on signs and boards are set in Noto Serif TC, (c) 2017-2024 Adobe and
+Google, and LXGW WenKai TC, Copyright 2024 The LXGW WenKai Project Authors,
+https://github.com/lxgw/LxgwWenkaiTC. Some things wear words in Noto CJK and
+DejaVu. Noto and LXGW WenKai are under the SIL Open Font License 1.1. The game
+contains pictures of their letters, and none of the font files.
+
+The cooks and the crowd of the Night Market and the keepers of the city's
+counters come from that room as well. Their bodies, clothes, faces and
+movements were made there in code, and their few words were written for it. The
+heads of the tea sellers, noodle cooks, smiths and tailors are made from
+MakeHuman's person, https://static.makehumancommunity.org, with the shapes for
+its face by Mika Suominen, which their makers gave to everybody (CC0 1.0). We
+shaped them into our own characters. Their skin was painted for the room with
+OpenAI's Codex. Thank you.

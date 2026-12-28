@@ -40,6 +40,24 @@ const helpers = [], queue = [], waiting = new Set(), own = [];
 /** Something stands in for these already (`When::Better` in gently.rs). For them no picture may stop, so this card never makes one that no
  *  helper has made. They wait for the next helper, and one that so many helpers failed at never comes. */
 const spares = [], TRIES = 3;
+/** The higher its `soon` (`SOON` in gently.rs), the sooner its turn, and among equals whoever came first. In one line for all, a zone's
+ *  people came to an iPhone 13 39 s after their file, on its first visit. But after so many in a row one goes that has none. */
+const IN_A_ROW = 8, ZONE = 2, OTHERS = 1;
+/** `device.due`: the zone that the camera is in lacks some of its own shaders (`pipelines.rs`). They are the ground that people stand on,
+ *  so people wait for them, but no longer than this. One of another zone that was asked for before goes too: the next is only asked for
+ *  after it. */
+const GROUND_MS = 20_000;
+/** The next one of a zone is asked for with the next picture. */
+const PICTURE_MS = 50;
+const rank = (job) => (job.zone ? (device.due ? ZONE : 0) : job.soon);
+let row = 0;
+const following = () => {
+  const ranks = queue.map(rank), most = Math.max(...ranks), none = row < IN_A_ROW ? -1 : ranks.indexOf(0);
+  const at = none < 0 ? ranks.indexOf(most) : none;
+  if (ranks[at] === OTHERS && device.due && performance.now() - queue[at].from < GROUND_MS) return null;
+  row = ranks[at] ? row + 1 : 0;
+  return queue.splice(at, 1)[0];
+};
 /** 6 to 8 are for tests: as if every helper failed, as if only the first ones did, and with the spares asked for so late that by then
  *  a picture that stands still has all it needs. */
 const LATE_MS = 60_000;
@@ -150,7 +168,9 @@ const done = (helper, data) => {
   clearTimeout(helper.silent);
   job.taken = () => {
     helper.job = null;
-    give();
+    // Whoever asks for theirs one by one asks for the next only now.
+    if (job.soon) setTimeout(give, 0);
+    else give();
   };
   if (data.note) tell(`made, but it did not run for a trial: ${data.note}`);
   if (data.why && job.spare) {
@@ -174,8 +194,14 @@ const give = () => {
   while (queue.length) {
     const helper = helpers.find((h) => !h.job) ?? (helpers.length < most ? hire() : null);
     if (!helper) break;
+    const job = following();
+    if (!job) {
+      clearTimeout(looks);
+      looks = setTimeout(give, PICTURE_MS);
+      break;
+    }
     clearTimeout(helper.rest);
-    helper.job = queue.shift();
+    helper.job = job;
     helper.worker.postMessage(helper.job.what);
     listen(helper);
   }
@@ -203,9 +229,9 @@ for (const kind of ["createRenderPipelineAsync", "createComputePipelineAsync"]) 
   const make = device[kind];
   device[kind] = function (given) {
     // As it is now: whoever asks may write the next shader into the same description while this one waits.
-    const { spare, ...d } = given;
+    const { spare, soon = device.soon || 0, ...d } = given;
     for (const stage of ["vertex", "fragment", "compute"]) if (d[stage]) d[stage] = { ...d[stage] };
-    const from = performance.now(), job = { what: plain(kind, d, spare), own: 0, tries: 0, spare, taken: () => {} };
+    const from = performance.now(), job = { what: plain(kind, d, spare), own: 0, tries: 0, spare, soon, zone: device.zone, from, taken: () => {} };
     const made = new Promise((ok, no) => {
       const end = (what, why) => {
         if (!waiting.delete(job)) return; // asked for twice, and this is the second answer

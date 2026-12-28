@@ -2,8 +2,10 @@
 //!
 //! `phone <folder with world.wsworld, world.kinds and the .tables> [--pages N] [--tiles N] [--rows R]
 //! [--aspect A] [--turn SECONDS] [--mb-s N] [--behind HALVINGS]
-//! [--behind-most HALVINGS] [--behind-in-flight HALVINGS] [--swift SHARE] [--fill SHARE] [--lead SECONDS] [--least-pace M_PER_S] [--finest METRES] [--worn 0|1|2] [--quick] [--zones A,B] [--holds]
-//! [--longer TIMES] [--pools laptop|small|iphone|tiny]`
+//! [--behind-most HALVINGS] [--behind-in-flight HALVINGS] [--swift SHARE] [--fill SHARE] [--lead SECONDS] [--least-pace M_PER_S] [--finest METRES] [--alone HALVINGS] [--worn 0|1|2] [--quick] [--zones A,B] [--holds]
+//! [--longer TIMES] [--pools large|middle|small|phone|iphone|tiny]`
+//!
+//! `--pools` has the lists of that size too, not only its pages and tiles, and is `small` if not said. The names are the page's own.
 //!
 //! `--holds` also prints, for each place, what kinds of model and which models hold the pages: a hash of the name, as in the
 //! file, kind (0 the zone's own shape, 1 fixed things, 2 plants, 3 trees, 4 rocks), shapes in view, shapes around, near pages.
@@ -30,10 +32,16 @@
 //! `--skies-in-time [--speed M_PER_S] [--crossings N]` flies straight over the world, 40 m up, one zone after the other. It prints how many metres before
 //! each border all of the next zone's sky was there, its sharp textures too, or how many metres behind it.
 //!
-//! `--tiles-fit [--zones A,B] [--also tiles=8192]` is for a new cook: do its textures fit into the pools of the page as it is? It looks from 33 places of
-//! each kind and flies over it along x and along z, once as a computer at 3456 x 2234 and once as an iPhone in low graphics. Where
-//! more is asked for at once than the pool allows, textures get less sharp. Then it says so and ends with 1. Takes four threads.
-//! `--also` puts more options of the page behind its address.
+//! `--tiles-rest [--zones A,B] [--on iphone] [--stays SECONDS] [--skip CELLS] [--beside ZONE] [--without own,sky] [--also ...]` arrives anew at nine places of up to two cells
+//! of each kind and stays there. It prints how many tiles are wanted with room for all, whose they are (`--beside`: that zone's apart from the other neighbours'), how sharp textures end up with the
+//! room there is, and after how many seconds all of them are there. `--own-in-flight` walks, rides and flies instead, and says how much of
+//! what zones' own shaders read wasn't there where they drew.
+//!
+//! `--tiles-fit [--zones A,B] [--on large|iphone] [--also tiles=8192]` is for a new cook: do its textures fit into the pools of the
+//! page as it is? It looks from 33 places of each kind, there and after half a turn, and flies into it along x and along z at 30 and
+//! at 100 m/s, once as a computer at 3456 x 2234 and once as an iPhone in low graphics. Where more is asked for at once than the pool
+//! allows, textures get less sharp. Then it says so and ends with 1. Takes four threads. `--on`: only that one. Phones may get
+//! plainer files than computers, and then each needs its own world. `--also` puts more options of the page behind its address.
 //!
 //! For each kind it takes the place nearest to the middle and the one among the heaviest neighbours, stands
 //! at the start of the zone, at a corner of four and high above, looks round, and then turns by half a circle.
@@ -86,8 +94,8 @@ mod native {
         riders: Vec<Vec<(usize, glam::Vec3, f32)>>,
         movers: Vec<format::Mover>,
         keys: Vec<format::ClipKey>,
-        /// `Shaders::tiles_read` for the few shaders of low graphics.
-        read: Vec<u8>,
+        /// `Shaders::tiles_read` for the few shaders of low graphics, and for all of them.
+        read: [Vec<u8>; 2],
     }
 
     pub struct World {
@@ -142,7 +150,7 @@ mod native {
                 let mut costs = Costs::from_words(&links.costs).ok_or("no costs")?;
                 let mut stands = Stands::default();
                 let (mut riders, mut movers, mut keys) = (Vec::new(), Vec::new(), Vec::new());
-                let mut read = Vec::new();
+                let mut read = [Vec::new(), Vec::new()];
                 if let Ok(body) = std::fs::read(folder.join(format!("{name}.wshard"))) {
                     let start = client::front::Start::read(&body)?;
                     let (_, facts, _) = Zone::open(Box::new(body), Some(&tables))?;
@@ -165,7 +173,7 @@ mod native {
                         by_model[c.curve as usize].push((m, at, c.radius));
                     }
                     riders = shard.tables.groups.iter().map(|g| by_model[usize::from(g.model)].clone()).collect();
-                    read = client::needs::Shaders::Few.tiles_read(&facts);
+                    read = [client::needs::Shaders::Few, client::needs::Shaders::All].map(|s| s.tiles_read(&facts));
                 }
                 let ups = Ups::of(&links, groups);
                 names.push(name);
@@ -291,8 +299,14 @@ mod native {
         least_pace: Option<f32>,
         /// `Config::finest`.
         finest: f32,
+        /// `Config::land_alone`.
+        alone: Option<f32>,
         /// 1: only tiles that low graphics read.
         worn: u32,
+        /// `Params::apart`, where `worn` is 0.
+        apart: bool,
+        /// For telling what each brings: without the rule for what only own shaders read, and without the one for skies.
+        without: [bool; 2],
     }
 
     pub struct Try<'w> {
@@ -337,11 +351,21 @@ mod native {
                 (config.lead_s, config.tile_lead_s) = (s, s);
             }
             config.finest = tries.finest;
+            config.land_alone = tries.alone.unwrap_or(config.land_alone);
             config.least_pace = tries.least_pace.unwrap_or(config.least_pace);
+            let limit = config.page_limit;
             let mut brain = Brain::new(config, world)?;
-            if tries.worn > 0 {
+            for kind in 0..world.contents() {
+                brain.is_too_large(kind, steering::is_too_large(&world.needs(kind), limit));
+            }
+            if tries.worn > 0 || tries.apart {
                 for (k, zone) in world.zones.iter().enumerate() {
-                    brain.read_only(k as u32, zone.read.clone());
+                    let mut read = zone.read[usize::from(tries.worn == 0)].clone();
+                    for r in &mut read {
+                        *r |= if tries.without[0] && *r & 2 != 0 { 32 } else { 0 };
+                        *r &= if tries.without[1] { !64 } else { !0 };
+                    }
+                    brain.read_only(k as u32, read);
                 }
             }
             brain.set_picture(rows * tries.swift, aspect);
@@ -673,7 +697,7 @@ mod native {
             let (near, tiles) = t.brain.spread_worn();
             let mut by = [0u32; 5];
             for [content, block, n, _] in tiles {
-                let read = t.world.zones[content as usize].read.get(block as usize).copied().unwrap_or(0);
+                let read = t.world.zones[content as usize].read[0].get(block as usize).copied().unwrap_or(0);
                 by[[1, 2, 4, 8].iter().position(|bit| read & bit != 0).unwrap_or(4)] += n;
             }
             println!("  WORN near pages {near:5}; tiles: skies {}, own shaders {}, far looks {}, ground {}, READ BY NOBODY {}", by[0], by[1], by[2], by[3], by[4]);
@@ -748,7 +772,7 @@ mod native {
         let share = Share::named(name).ok_or("no such share")?;
         let (sizes, swift) = (params.sizes(share), params.swift_on(share));
         let rows = steering::rows(rows, sizes.rows());
-        let tries = Tries { lead: Some(params.lead), worn: params.worn, behind_in_flight: params.behind, swift: 1.0, ..Tries::default() };
+        let tries = Tries { lead: Some(params.lead), worn: params.worn, apart: params.apart, behind_in_flight: params.behind, swift: 1.0, ..Tries::default() };
         let h = &world.briefs[kind].head;
         let cells = world.cells(kind);
         // Tiles and pages needed, and where the tiles were; then the least of sharpness and of the land's detail.
@@ -768,21 +792,27 @@ mod native {
                 places.extend([-200.0, -70.0, 70.0, 200.0].into_iter().flat_map(|z| [3.0, 45.0].map(|up| [x, h.ground + up, z])));
             }
             for (n, m) in places.into_iter().enumerate() {
-                t.settle(WorldPos { cell, m }, dir(0.8, 0.0), 20.0, n == 0);
-                look(&t, &|| format!("standing in {cell:?} at {m:?}"));
+                // As one arrives, and after half a turn: what lies there by then isn't the same.
+                for (turn, stays) in [(0.0, 20.0), (std::f32::consts::PI, 10.0)] {
+                    t.settle(WorldPos { cell, m }, dir(0.8 + turn, 0.0), stays, n == 0 && turn == 0.0);
+                    look(&t, &|| format!("standing in {cell:?} at {m:?}"));
+                }
             }
         }
         let cell = *cells.first().ok_or("a kind without a place")?;
-        for [x, z] in [[1i32, 0], [0, 1]] {
-            let mut t = Try::new(world, &sizes, [rows * swift, aspect], 60.0, tries)?;
-            let from = WorldPos { cell: [cell[0] - 3 * x, cell[1] - 3 * z], m: [20.0, h.ground + 60.0, 20.0] };
-            let d = [x as f32, -0.1, z as f32];
-            t.settle(from, d, 30.0, true);
-            t.vel = [x as f32 * 100.0, 0.0, z as f32 * 100.0];
-            let whole = (4.0 * stream::pos::PITCH / 100.0 / FRAME as f32) as u32;
-            for far in (1..=whole).map(|n| n as f32 * FRAME as f32 * 100.0) {
-                t.frame(from.moved([x as f32 * far, 0.0, z as f32 * far]), d, false);
-                look(&t, &|| format!("in flight along {}, {far:.0} m on", if x == 1 { "x" } else { "z" }));
+        // From this many cells before it to one behind it.
+        for (speed, before) in [(30.0f32, 1i32), (100.0, 3)] {
+            for [x, z] in [[1i32, 0], [0, 1]] {
+                let mut t = Try::new(world, &sizes, [rows * swift, aspect], 60.0, tries)?;
+                let from = WorldPos { cell: [cell[0] - before * x, cell[1] - before * z], m: [20.0, h.ground + 60.0, 20.0] };
+                let d = [x as f32, -0.1, z as f32];
+                t.settle(from, d, 30.0, true);
+                t.vel = [x as f32 * speed, 0.0, z as f32 * speed];
+                let whole = ((before + 1) as f32 * stream::pos::PITCH / speed / FRAME as f32) as u32;
+                for far in (1..=whole).map(|n| n as f32 * FRAME as f32 * speed) {
+                    t.frame(from.moved([x as f32 * far, 0.0, z as f32 * far]), d, false);
+                    look(&t, &|| format!("at {speed} m/s along {}, {far:.0} m on", if x == 1 { "x" } else { "z" }));
+                }
             }
         }
         let limit = steering::config(&sizes, world.shapes(), 1.0, (0.8, true));
@@ -794,10 +824,131 @@ mod native {
         Ok((line, least[0]))
     }
 
-    /// The same for all these kinds on both screens, four at a time.
-    fn all_fit(world: &World, kinds: &[usize], also: &str) -> Result<(), String> {
+    /// `--tiles-rest`: whoever arrives anew at a place and stays there. How many tiles are wanted with room for all of them, whose
+    /// they are, how sharp textures are in the end with the room there is, and after how many seconds they are whole. Then the
+    /// same after each of three quarter turns. A line for each place, and one for the zone.
+    #[allow(clippy::too_many_arguments)]
+    fn tiles_rest(world: &World, name: &str, query: &str, [rows, aspect]: [f32; 2], kind: usize, beside: Option<usize>, [stays, skips]: [f64; 2], without: [bool; 2]) -> Result<(), String> {
+        let params = Params::on_page(query, false, "")?;
+        let share = Share::named(name).ok_or("no such share")?;
+        let sizes = params.sizes(share);
+        let rows = steering::rows(rows, sizes.rows());
+        let tries = Tries { lead: Some(params.lead), worn: params.worn, apart: params.apart, behind_in_flight: params.behind, swift: 1.0, without, ..Tries::default() };
+        let h = &world.briefs[kind].head;
+        let allowed = steering::config(&sizes, world.shapes(), 1.0, (0.8, true)).tile_limit;
+        let mut places = vec![[h.spawn[0], h.spawn[1] + 1.7, h.spawn[2]]];
+        for (r, up) in [(200.0, 3.0), (70.0, 45.0)] {
+            places.extend([[-r, -r], [r, -r], [-r, r], [r, r]].map(|[x, z]| [x, h.ground + up, z]));
+        }
+        let (mut n, mut blurred, mut most, mut least, mut slowest) = (0, 0, 0, 1.0f32, 0.0f64);
+        let cells = world.cells(kind);
+        let first = (skips as usize).min(cells.len() - 1);
+        for cell in cells.into_iter().skip(first) {
+            for &m in &places {
+                let at = WorldPos { cell, m };
+                let anew = |tiles| {
+                    let sizes = PoolSizes { tiles, ..sizes };
+                    Try::new(world, &sizes, [rows, aspect], 60.0, tries).map(|t| Try { step: 1.0 / 30.0, ..t })
+                };
+                let (mut real, mut free) = (anew(sizes.tiles)?, anew(40_000)?);
+                let (mut want, mut whose, mut ends, mut whole) = (0, Vec::new(), Vec::new(), 0.0);
+                for turn in 0..4 {
+                    let d = dir(0.8 + turn as f32 * std::f32::consts::FRAC_PI_2, 0.0);
+                    let (from, stays) = (real.now, if turn == 0 { stays } else { 10.0 });
+                    let mut last = from;
+                    let mut frame = 0;
+                    while real.now - from < stays {
+                        real.frame(at, d, turn == 0 && frame == 0);
+                        frame += 1;
+                        if real.brain.stats.sharp < SHARP || check::tiles_of(&real.brain).1 > 0 {
+                            last = real.now;
+                        }
+                    }
+                    if turn == 0 {
+                        whole = last - from;
+                    }
+                    ends.push(real.brain.stats.sharp);
+                    free.settle(at, d, 20.0, turn == 0);
+                    if free.brain.stats.tiles_needed > want {
+                        want = free.brain.stats.tiles_needed;
+                        whose = check::tiles_of(&free.brain).0;
+                    }
+                }
+                let of = |k: Option<usize>| k.and_then(|k| whose.get(k)).copied().unwrap_or(0);
+                let (own, next) = (of(Some(kind)), of(beside.filter(|&b| b != kind)));
+                let end = ends.iter().copied().fold(1.0, f32::min);
+                let from = std::time::Instant::now();
+                let count = check::tiles_at(&real.brain, 1.0);
+                let took = from.elapsed().as_secs_f64() * 1000.0;
+                println!(
+                    "REST {} | {},{} | {:.0} {:.0} {:.0} | wants {want} of {allowed} | own {own} | beside {next} | others {} | sharp {} | whole after {whole:.1} s | detail {:.3} | counted {count} in {took:.1} ms | room {}",
+                    world.names[kind], cell[0], cell[1], m[0], m[1], m[2], want - own - next,
+                    ends.iter().map(|e| format!("{e:.2}")).collect::<Vec<_>>().join(" "), real.brain.stats.quality,
+                    if check::tight(&real.brain) { "tight" } else { "enough" },
+                );
+                (n, most, least) = (n + 1, most.max(want), least.min(end));
+                if end < SHARP {
+                    blurred += 1;
+                } else {
+                    slowest = slowest.max(whole);
+                }
+            }
+        }
+        println!("ZONE {name} {} | wants at most {most} of {allowed} | {blurred} of {n} places blur | least sharp {least:.2} | the others whole within {slowest:.1} s", world.names[kind]);
+        Ok(())
+    }
+
+    /// `--own-in-flight`: on foot, riding and flying from the first cell of a kind through its neighbours. Of the blocks of tiles that a
+    /// zone's own shader reads where it draws: how many there were, summed over all looks, how many of those nobody had asked for, and
+    /// how many weren't there yet.
+    fn own_in_flight(world: &World, query: &str, [rows, aspect]: [f32; 2], kind: usize, without: [bool; 2]) -> Result<(), String> {
+        let params = Params::on_page(query, false, "")?;
+        let sizes = params.sizes(Share::named("large").ok_or("no such share")?);
+        let tries = Tries { lead: Some(params.lead), worn: params.worn, apart: params.apart, behind_in_flight: params.behind, swift: 1.0, without, ..Tries::default() };
+        let h = &world.briefs[kind].head;
+        let cell = *world.cells(kind).last().ok_or("a kind without a place")?;
+        for (speed, metres) in [(5.0f32, 150.0f32), (12.0, 360.0), (30.0, 600.0), (100.0, 1200.0)] {
+            for [x, z] in [[1.0f32, 0.0], [-1.0, 0.0], [0.0, 1.0], [0.0, -1.0]] {
+                let mut t = Try::new(world, &sizes, [steering::rows(rows, sizes.rows()), aspect], 60.0, tries)?;
+                t.step = 1.0 / 30.0;
+                let from = WorldPos { cell, m: [20.0, h.ground + if speed > 50.0 { 60.0 } else { 6.0 }, 20.0] };
+                let d = [x, -0.1, z];
+                t.settle(from, d, 30.0, true);
+                let (mut all, mut unasked, mut late, mut far, mut looks, mut now, mut worst) = (0, 0, 0, 0.0f32, 0u32, 0.0f32, [0.0f32; 3]);
+                while far < metres {
+                    // Half a second to full speed, as the free camera takes.
+                    now = speed.min(now + speed * 2.0 * t.step as f32);
+                    t.vel = [x * now, 0.0, z * now];
+                    far += now * t.step as f32;
+                    t.frame(from.moved([x * far, 0.0, z * far]), d, false);
+                    looks += 1;
+                    if looks % 3 == 0 {
+                        let was = [all, late];
+                        for (.., [asked, there, drawn]) in check::own_worn(&t.brain) {
+                            if drawn {
+                                (all, unasked, late) = (all + 1, unasked + u32::from(!asked), late + u32::from(!there));
+                            }
+                        }
+                        let share = (late - was[1]) as f32 / (all - was[0]).max(1) as f32;
+                        if share > worst[0] {
+                            worst = [share, far, t.brain.stats.full[1]];
+                        }
+                    }
+                }
+                println!("OWN {} | {speed} m/s to {x},{z} | {all} blocks in {} looks | {unasked} not asked for | {late} not there ({:.2} %), at most {:.1} % at {:.0} m with {:.2} of the room | sharp {:.2} at least",
+                    world.names[kind], looks / 3, 100.0 * late as f32 / all.max(1) as f32, 100.0 * worst[0], worst[1], worst[2], t.brain.stats.sharp_min);
+            }
+        }
+        Ok(())
+    }
+
+    /// The same for all these kinds on both screens or on one, four at a time.
+    fn all_fit(world: &World, kinds: &[usize], on: Option<&str>, also: &str) -> Result<(), String> {
         let screens = [("large", format!("?{also}"), [2234.0, 3456.0 / 2234.0]), ("iphone", format!("?low=1&{also}"), [720.0, 390.0 / 720.0])];
-        let jobs: Vec<_> = screens.iter().flat_map(|s| kinds.iter().map(move |&k| (s, k))).collect();
+        let jobs: Vec<_> = screens.iter().filter(|s| on.is_none_or(|o| o == s.0)).flat_map(|s| kinds.iter().map(move |&k| (s, k))).collect();
+        if jobs.is_empty() {
+            return Err("nothing to look at: --on is large or iphone, --zones are names of this world".into());
+        }
         let (next, blurs) = (AtomicUsize::new(0), AtomicUsize::new(0));
         std::thread::scope(|scope| {
             let work = || -> Result<(), String> {
@@ -909,12 +1060,7 @@ mod native {
             let given = text(name).map(|t| t.parse::<f64>());
             given.unwrap_or(Ok(or)).map_err(|e| format!("{name}: {e}"))
         };
-        let small = match text("--pools").map(String::as_str) {
-            Some("laptop") => PoolSizes::LAPTOP,
-            Some("iphone") => PoolSizes::IPHONE,
-            Some("tiny") => PoolSizes::TINY,
-            _ => PoolSizes::SMALL,
-        };
+        let small = Share::asked(text("--pools").map_or("small", String::as_str))?.sizes();
         let sizes = PoolSizes {
             pages: num("--pages", f64::from(small.pages))? as u32,
             tiles: num("--tiles", f64::from(small.tiles))? as u32,
@@ -940,14 +1086,41 @@ mod native {
             lead: given("--lead")?,
             least_pace: given("--least-pace")?,
             finest: given("--finest")?.unwrap_or(0.0),
+            alone: given("--alone")?,
             worn: num("--worn", 0.0)? as u32,
+            apart: num("--apart", 1.0)? > 0.0,
+            without: [false; 2],
         };
         let quick = args.iter().any(|a| a == "--quick");
         let world = World::read(Path::new(folder))?;
         if args.iter().any(|a| a == "--tiles-fit") {
             let only = text("--zones");
             let kinds: Vec<usize> = (0..world.names.len()).filter(|&k| only.is_none_or(|o| o.split(',').any(|z| z == world.names[k]))).collect();
-            return all_fit(&world, &kinds, text("--also").map_or("", String::as_str));
+            return all_fit(&world, &kinds, text("--on").map(String::as_str), text("--also").map_or("", String::as_str));
+        }
+        if args.iter().any(|a| a == "--tiles-rest" || a == "--own-in-flight") {
+            let only = text("--zones");
+            let kinds: Vec<usize> = (0..world.names.len()).filter(|&k| only.is_none_or(|o| o.split(',').any(|z| z == world.names[k]))).collect();
+            let beside = text("--beside").and_then(|b| world.names.iter().position(|n| n == b));
+            let phone = text("--on").is_some_and(|o| o == "iphone");
+            let also = text("--also").map_or("", String::as_str);
+            let (name, query, shape) = if phone { ("iphone", format!("?low=1&{also}"), [720.0, 390.0 / 720.0]) } else { ("large", format!("?{also}"), [2234.0, 3456.0 / 2234.0]) };
+            let (next, stays) = (AtomicUsize::new(0), [num("--stays", 40.0)?, num("--skip", 0.0)?]);
+            let without = ["own", "sky"].map(|w| text("--without").is_some_and(|o| o.split(',').any(|x| x == w)));
+            return std::thread::scope(|scope| {
+                let work = || -> Result<(), String> {
+                    while let Some(&kind) = kinds.get(next.fetch_add(1, Relaxed)) {
+                        if args.iter().any(|a| a == "--own-in-flight") {
+                            own_in_flight(&world, &query, shape, kind, without)?;
+                        } else {
+                            tiles_rest(&world, name, &query, shape, kind, beside, stays, without)?;
+                        }
+                    }
+                    Ok(())
+                };
+                let all: Vec<_> = (0..4).map(|_| scope.spawn(work)).collect();
+                all.into_iter().try_for_each(|w| w.join().map_err(|_| "a thread broke off".to_string())?)
+            });
         }
         if args.iter().any(|a| a == "--pace") {
             let only = text("--zones");

@@ -160,7 +160,9 @@ repeats what they say.
 | `loaders`       | 4        | Workers that load, 1 to 4; in Safari's engine  |
 |                 |          | 1 on phones, tablets and in low graphics       |
 | `rests`         | 0        | After so many seconds without work all loaders |
-|                 |          | but one end, until there is work. 0: never     |
+|                 |          | but one end, until there is work. 0: never; 10 |
+|                 |          | in Chrome's engine on computers, not in low    |
+|                 |          | graphics                                       |
 | `gently`        | 0        | 1: at most 4 requests of 4 MB go ahead, and    |
 |                 |          | none beside what is wanted; in Safari's engine |
 |                 |          | 1 on phones, tablets and in low graphics       |
@@ -376,6 +378,8 @@ nothing is loaded for it.
   new zone gets its card by itself; its picture and its good spot are made by hand:
   `menu/card.webp` and `menu/wide.webp` in the zone's folder, and `zone.view(...)` in its `zone.ts`.
   Without them the card shows only the name, and the camera looks over the zone from its south.
+  `zone.menu({ early: true })` writes "Early version" on the card, and `zone.menu({ card: false })` takes it away:
+  the zone stays in the world and on the map. Neither needs a cook: `wshard traits`, then `tables`.
 - **At most 12 cards,** however many kinds the world has: the nearest ones, and the arrow keys move on
   through the others. In the pause the nearest are those round the camera.
 - **There is one world,** `data/world.wsworld`, and nothing in the page writes to the address. A link

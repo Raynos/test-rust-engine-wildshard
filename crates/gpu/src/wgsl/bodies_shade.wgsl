@@ -71,12 +71,15 @@ fn living_covers(k: u32, at: vec2f, soft: f32) -> f32 {
     let k = firstTrailingBit(left);
     let s = living_in_sun(k, v.pos);
     let side = max(abs(s.x), abs(s.y));
-    if (side >= 1.0) { continue; }
+    // The tile knows no depth, and a large triangle reaches from behind somebody to far before them, where the sun shines.
+    let before = SUN_BEFORE * living_suns.to[k].w;
+    if (side >= 1.0 || s.z <= -before) { continue; }
     let z = ws_zones[living_who(k) >> 16u];
     let level = dot(living_suns.to[k].xyz, n);
     let sun = z.sun_col.rgb * max(level, 0.0) * light.x;
     let sky = mix(z.amb_down.rgb, z.amb_up.rgb, n.y * 0.5 + 0.5) * select(light.y, 1.0, z.light.x == 1.0);
-    let gone = (1.0 - smoothstep(0.5 * HERO_LONG, HERO_LONG, s.z)) * smoothstep(0.0, 0.1, level) * (1.0 - smoothstep(0.85, 1.0, side));
+    let gone = (1.0 - smoothstep(0.5 * HERO_LONG, HERO_LONG, s.z)) * smoothstep(0.0, 0.1, level) * (1.0 - smoothstep(0.85, 1.0, side))
+      * smoothstep(-before, -0.6 * before, s.z);
     // The farther behind the body, the softer.
     let soft = (1.2 + max(s.z - 1.0, 0.0) * 0.9) * SUN_TEXEL / (2.0 * SUN_WIDE * living_suns.to[k].w);
     let shade = living_covers(k, s.xy, max(soft, 0.6 / SUN_TILE)) * gone * living_suns.at[k].w;

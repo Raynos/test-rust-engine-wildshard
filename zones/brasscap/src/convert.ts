@@ -97,8 +97,17 @@ const BLOCK = 32;
 const DEEP = 50;
 /** Rock and ground, in squares of so many metres. */
 const LAND = 125;
+/** Whether a face shows a part of the page of prints that has holes: paper torn at its edge, or a stencil's ink with nothing round it. The room leaves those out too. */
+function holes(map: Texture): (uv: number[][]) => boolean {
+  const canvas = map.image as unknown as { width: number; height: number; getContext(kind: '2d'): { getImageData(x: number, y: number, w: number, h: number): { data: Uint8ClampedArray } } }, { width: W, height: H } = canvas, all = canvas.getContext('2d').getImageData(0, 0, W, H).data, known = new Map<string, boolean>();
+  return (uv) => {
+    const [u, v] = [0, 1].map((k) => uv.map((p) => p[k])), at = [Math.min(...u) * W, Math.min(...v) * H, Math.max(...u) * W, Math.max(...v) * H].map(Math.round), key = at.join(' '); let is = known.get(key);
+    if (is === undefined) { let none = 0; for (let y = at[1]; y < at[3]; y++) for (let x = at[0]; x < at[2]; x++) if (all[(y * W + x) * 4 + 3] < 128) none++; known.set(key, (is = none > (at[2] - at[0]) * (at[3] - at[1]) * .002)); }
+    return is;
+  };
+}
 /** Which kind of ground a triangle is that people didn't dig: by how it lies (its corners' rounded normals and its own), and on the flats by the soil (the room: base/grounds.ts, whose ovals end 23 parts in a hundred further out at most). */
-const OVALS: [string, number, number, number, number][] = [['soils', 268, 6, 104, 42], ['soils', 148, 228, 50, 46], ['soils', 92, 236, 80, 76], ['slabs', 442, 48, 84, 74], ['slabs', 428, 250, 74, 52], ['soils', 338, 104, 82, 76]];
+const OVALS: [string, number, number, number, number][] = [['soils', 268, 6, 104, 42], ['soils', 148, 228, 50, 46], ['soils', 92, 236, 80, 76], ['slabs', 442, 48, 84, 74], ['corral', 428, 250, 74, 52], ['soils', 338, 104, 82, 76]];
 function lying(at: number[][], up: number[], [x, y, z]: number[], road: boolean): string {
   const u = at[1].map((v, k) => v - at[0][k]), v = at[2].map((w, k) => w - at[0][k]), n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], level = n[1] / (Math.hypot(...n) || 1);
   if (Math.max(...up) <= .3 && level <= .4) return 'wall'; if (Math.min(...up) < .75 || level < .55) return 'slope';
@@ -239,9 +248,10 @@ export function convert(room: Room, world: Object3D, T: Record<string, Texture>)
       }
     } else if (o.name === 'river') river(o);
     else if (g.attributes.uv && u.uTint) {
-      const s = new Shape([...PLACE, ['color', 4], ['uv', 2], ['aSky', 1], ['aShade', 1], ['aLamp', 1], ['aHue', 1]]), U = g.attributes.uv, whole = g.index ? g : g.clone().setIndex([...Array(P.count).keys()]);
-      faces(whole, (tri, n) => { if (!inside(P.getX(tri[0]), P.getZ(tri[0]))) return; const lit = tri.map((i) => [...thrown(P.getX(i), P.getY(i), P.getZ(i), n, shed(P.getX(i), P.getY(i), P.getZ(i), n[0], n[1], n[2], light))]), hue = hueOf([0, 1, 2].map((c) => (lit[0][c] + lit[1][c] + lit[2][c]) / 3), []); s.index.push(...tri.map((i, q) => { const x = P.getX(i), y = P.getY(i), z = P.getZ(i); return s.loose([x - MIDDLE, y - MIDDLE, z - MIDDLE, ...n, C.getX(i), C.getY(i), C.getZ(i), 1, U.getX(i), U.getY(i), sky(x, y, z), shadeOn(x + n[0], y + n[1], z + n[2]), strength(lit[q]), hue]); })); });
-      const map = o.material.userData.map as Texture; map.colorSpace = SRGBColorSpace; add('signs', s.geometry(), material(things.sign, { map }, { side: 'double' }));
+      const map = o.material.userData.map as Texture, cut = holes(map), [s, torn] = [0, 1].map(() => new Shape([...PLACE, ['color', 4], ['uv', 2], ['aSky', 1], ['aShade', 1], ['aLamp', 1], ['aHue', 1]])), U = g.attributes.uv, whole = g.index ? g : g.clone().setIndex([...Array(P.count).keys()]);
+      faces(whole, (tri, n) => { if (!inside(P.getX(tri[0]), P.getZ(tri[0]))) return; const lit = tri.map((i) => [...thrown(P.getX(i), P.getY(i), P.getZ(i), n, shed(P.getX(i), P.getY(i), P.getZ(i), n[0], n[1], n[2], light), true)]), hue = hueOf([0, 1, 2].map((c) => (lit[0][c] + lit[1][c] + lit[2][c]) / 3), []), to = cut(tri.map((i) => [U.getX(i), U.getY(i)])) ? torn : s; to.index.push(...tri.map((i, q) => { const x = P.getX(i), y = P.getY(i), z = P.getZ(i); return to.loose([x - MIDDLE, y - MIDDLE, z - MIDDLE, ...n, C.getX(i), C.getY(i), C.getZ(i), 1, U.getX(i), U.getY(i), sky(x, y, z), shadeOn(x + n[0], y + n[1], z + n[2]), strength(lit[q]), hue]); })); });
+      map.colorSpace = SRGBColorSpace; const page = map.image as { width: number; height: number }, size = [page.width, page.height];
+      add('signs', s.geometry(), material(things.sign, { map, size }, { side: 'double' })); add('bills and stencils', torn.geometry(), material(things.sign, { map, size }, { side: 'double', alpha: 'mask', cutoff: .5 }));
     } else throw new Error(`brasscap: nothing here draws '${o.name || o.parent?.name}'`);
   });
   function heapFor(o: any, id: string, me: number): Shape {

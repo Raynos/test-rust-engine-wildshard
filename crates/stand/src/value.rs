@@ -516,9 +516,31 @@ impl JsString {
         self.0.text().map_or_else(|| self.clone(), |s| s.replacen(from, to, 1).into())
     }
 
+    /// In units of 16 bits, as everywhere in the browser. -1: nowhere from there on.
+    pub fn index_of(&self, part: &str, from: i32) -> i32 {
+        let Some(s) = self.0.text() else { return -1 };
+        let begin = byte_of(s, from as usize);
+        s[begin..].find(part).map_or(-1, |i| from + s[begin..begin + i].encode_utf16().count() as i32)
+    }
+    pub fn slice(&self, from: u32, to: u32) -> JsString {
+        let s = self.0.text().map_or("", |s| &**s);
+        JsString::from(&s[byte_of(s, from as usize)..byte_of(s, to as usize)])
+    }
+
     pub fn concat(&self, more: &JsValue) -> JsString {
         [self, more].map(|s: &JsValue| s.as_string().unwrap_or_default()).concat().into()
     }
+}
+/// Where unit `n` of 16 bits begins in a text, or its end.
+fn byte_of(s: &str, n: usize) -> usize {
+    let mut units = 0;
+    let mut letters = s.char_indices();
+    let there = letters.find(|(_, c)| {
+        let here = units >= n;
+        units += c.len_utf16();
+        here
+    });
+    there.map_or(s.len(), |(i, _)| i)
 }
 impl From<&str> for JsString {
     fn from(s: &str) -> JsString {

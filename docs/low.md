@@ -24,19 +24,24 @@ when it is lost twice, or when the last visit died while loading.
 | `iphone` | 12,288 | 6,144 | 395 MB | iPhones, and phones nobody knows   |
 | `tiny`   |  4,096 | 1,024 | 176 MB | nobody: the last way out, in lumps |
 
-With the low graphics `iphone` has **8,192 pages** and all its 6,144 tiles, about 328 MB in all (reckoned). An iPhone 13
-flies at 60 pictures a second with so many pages, and its page stays under 900 MB. `phone` keeps its 16,384 pages.
+With the low graphics `iphone` has **8,192 pages and 4,352 tiles**, about 299 MB in all (reckoned). An iPhone 13 flies at 60
+pictures a second with so many pages. `phone` keeps its 16,384 pages and has 4,352 tiles too.
 
-**Low had 3,072 tiles until release 52.** With that release's zones 52 of 57 places in the ten zones needed more than
-those give, and their textures got less sharp, down to the least there is. The fullest place, Cratefall from above, needs
-5,153, and 5,120 tiles allow 4,864 at once. So 6,144 it is, which allow 5,836: all 57 are sharp and at rest then, by the
-counter (`phone`, 27 December 2026). That is 50 MB more. An iPhone 13's page had 831 MB at most with 3,072 tiles, in one
-visit of five minutes, so it would have about 881. **No phone has measured that yet.**
+**How many tiles Low needs.** It had 3,072 until release 52. With that release's zones 52 of 57 places in the ten zones needed
+more, and their textures got less sharp, down to the least there is. The fullest place, Cratefall from above, wanted 5,153, so
+release 52 has 6,144, of which 5,836 may be taken at once (95 %). An iPhone 13's page had 950 MB at most with those. But
+1,278 of the 5,153 were for looks from afar that Low doesn't draw. Without them the fullest place wants 3,875 with an iPhone's
+pages and 3,986 with the 16,384 of `phone`. 4,352 tiles allow 4,134, and save 29.4 MB. **The wants are reckoned:** the counter
+(`phone`) has to go over the 57 places once more, with both pools.
+
+**Low loads no pictures for looks from afar.** It makes no shader for them, so all of such a look wears the painted one far
+away too. Until release 52.1 their tiles came all the same: 530 to 1,278 in each of the ten zones, where one starts there
+(`Shaders::tiles_read`).
 
 **High on an iPhone takes the same pages.** With 12,288 of them and four loaders, an iPhone 13 ended the page for its
 memory while High was starting: the last reading was 1,416 MB. So on a phone or a tablet `iphone` has 8,192 pages
 with any graphics, one worker loads there, and it goes ahead as little as in Low (`Params::on_machine`). High has
-the same 6,144 tiles, though its shaders read twice as many pictures. What it draws finer is
+all 6,144 tiles, and its shaders read twice as many pictures. What it draws finer is
 the picture's size, the zones' own shaders, the sun's shadow and all plants. The land's shapes are Low's.
 
 **iPhones and iPads have no High for now** (`HIGH_ON_IPHONES` in `web/phone.js`). Their settings offer Low and Custom, whoever
@@ -118,6 +123,33 @@ Whether an Android phone needs them too, nobody knows before one has flown.
 2.1 MB: its floors seen from above. Only Low loads them, only once one can fly, and only for the four nearest zones.
 Each holds the `root_hash` of the zone file that it was made for. The page refuses another's, and says so in its
 report.
+
+**A zone that is too much for a phone** has a plainer file of its own, made from the same pack. A phone always takes it,
+a computer only in Low. Nine Dragon City is the first one: as it is, it wants more pages than an iPhone has even with
+the least detail, and several times the tiles. `zones/nine-dragon-v2/tools/lean.ts` leaves out what is small, lets a
+district's things leave sooner, makes the pictures smaller, and gives signs a shader that asks for no lamps. All that is
+solid stays, and so does what stands in for things from afar: plainer, but never a hole.
+
+    node zones/nine-dragon-v2/tools/lean.ts city.wspack lean.wspack    # then cook and renew as for any zone
+    node zones/nine-dragon-v2/tools/lean.ts city.wspack floor.wspack --for-floor    # only for cook floor
+
+Put it into a folder `lean` in the folder with the shards, under the zone's plain name. Beside it go its `.tables`, its
+`.floor`, and a `world.wsworld` and `world.kinds` that were made with it. `tools/pages/prepare.ts` checks that they
+belong together and lays them out as `lean_…`. The engine takes them by those names: `leaner` in
+`crates/client/src/params.rs`. Without the folder a phone would take the whole zone, and nothing on it says so. So
+`tools/pages/lean.ts` stops an upload if a phone's names lead to the whole file of a zone with `phones none`, or of one with
+a plainer file, and if any file is empty.
+
+`tables` lets a zone take 64 MB of a loader to open, and not 32, if its plainer file lies beside it as `lean_<zone>.wshard`
+and isn't empty. So for an upload it lies in both places, there with its `.tables`.
+
+Everything that is tied to a zone file's sum has to be made for the plainer file too. The inhabitants' ways aren't yet,
+so nobody lives there on a phone.
+
+**A zone that phones can't carry at all**, or not yet, keeps its card in the menu there, and the card says that it needs a
+computer for now: `zone.menu({ phones: false })`. With `phones: ['iphone', 'phone']` it is open to phones with those pools
+only. PLAY, the pause and the map don't lead there. Whoever flies in by themselves is told the same, and isn't stopped.
+Changing it takes `wshard traits` and `tables`, and no cook.
 
 When a phone is too slow, it shall step down by itself in this order: size of the picture, detail of what is
 far, plants. It goes back up slowly. Whoever picks a setting by hand keeps it.

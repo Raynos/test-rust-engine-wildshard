@@ -12,6 +12,7 @@ use crate::lists::take_list;
 use crate::needs::{BUDGETS, SEATS};
 use crate::patches::{AWAY, COMES, is_here};
 use crate::seat_rows::model_rows;
+use crate::zone::WHOLE_HERE;
 
 /// Page slots for the shapes of plants, after the far records.
 pub(super) const PLANT_SLOTS: u32 = BUDGETS[PLANTS][needs::PLANT_PAGES] / 2 * ROWS_FOR_TWO;
@@ -157,6 +158,10 @@ impl Plants {
 }
 
 impl At {
+    /// Is it in the tables: may its shaders ask for its pictures?
+    pub fn tabled(&self) -> bool {
+        self.tables.is_some()
+    }
     /// The row of its first field, once its plants may be drawn.
     pub fn fields(&self) -> Option<u32> {
         self.plants.as_ref().map(|p| p.fields)
@@ -187,7 +192,8 @@ fn solid(v: Variant) -> bool {
 impl Tables {
     /// `plant_slots`: the first page slot for shapes of plants.
     pub fn new(sizes: &gpu::rows::PoolSizes, plant_slots: u32) -> Self {
-        let [t, p] = [BUDGETS[TABLES], BUDGETS[PLANTS]];
+        let all = needs::budgets(None, sizes);
+        let [t, p] = [all[TABLES], all[PLANTS]];
         // The solid baked lists come first, then as many of the zones' own as may be, and then the same
         // for what one sees through.
         let mut baked = [0; 8];
@@ -241,7 +247,7 @@ impl Tables {
             ),
             models: Held::new(
                 SEATS[MODELS] as usize,
-                [needs::MODEL_ROWS, needs::PART_SHAPES].map(|n| rows(BUDGETS[MODELS][n])),
+                [needs::MODEL_ROWS, needs::PART_SHAPES].map(|n| rows(all[MODELS][n])),
             ),
             blocks: (0..blocks).rev().collect(),
             lists: [
@@ -901,7 +907,7 @@ impl World {
             shapes,
             parts,
             part_count,
-            open: (self.opened[place] > 0) as u32 | throws | k.far_list() << 8,
+            open: (self.opened[place] > 0) as u32 | throws | (k.facts.hazes() as u32) << 2 | k.far_list() << 8,
             movers: room.map_or(NONE, |r| r.poses.first),
             lamps: tables.map_or(0, |t| t.lamps),
             lamp_count: tables.map_or(0, |_| k.facts.lamps.len() as u32),
@@ -913,15 +919,23 @@ impl World {
     }
 
     /// Tells the tables which tiles came or went.
-    pub(super) fn write_tiles(&mut self, r: &Renderer) {
+    pub(super) fn write_tiles(&mut self, r: &mut Renderer) {
+        let mut gone = false;
         for t in self.brain.tile_changes() {
             let mut slots = [NONE; stream::meta::MAX_PAGES];
             if t.loaded {
                 slots = t.slots.map(u32::from);
             }
             let k = &self.kinds[t.content as usize];
+            let whole = k.facts.whole();
             for (i, &slot) in t.slots[..t.count as usize].iter().enumerate() {
-                if !t.loaded {
+                let tile = t.first + i as u32;
+                if whole.is_some_and(|w| w.place(tile).is_some()) {
+                    slots[i] = NONE; // nobody looks for it by its slot
+                    if !t.loaded && self.whole.left(t.content, tile) {
+                        gone = true;
+                    }
+                } else if !t.loaded {
                     self.numbers.left(slot);
                 } else if k.facts.holds_numbers(t.first + i as u32) {
                     slots[i] = self.numbers.place(slot);
@@ -937,6 +951,20 @@ impl World {
             let at = t.first.wrapping_sub(smallest);
             if let Some(file) = k.at.file.filter(|_| smallest != NONE && at < PICTURE_TILES) {
                 r.pools.write_tex_table(file.picture + at, slots);
+            }
+        }
+        if gone {
+            r.pools.drop_whole(&r.gpu);
+        }
+        // Shaders ask the picture's own row whether all of it is there.
+        for (i, k) in self.kinds.iter_mut().enumerate() {
+            let Some(w) = k.facts.whole() else { continue };
+            let is_whole = self.whole.is_whole(i as u32);
+            let row = &mut k.facts.textures[w.at][1];
+            let now = *row & !WHOLE_HERE | if is_whole { WHOLE_HERE } else { 0 };
+            if std::mem::replace(row, now) != now && let Some(t) = k.at.tables {
+                let first = t.tiles - 4 * (k.facts.textures.len() + k.facts.mips.len()) as u32;
+                r.pools.write_tex_table(first + 4 * w.at as u32 + 1, &[now]);
             }
         }
     }
@@ -1002,11 +1030,11 @@ impl Kind {
     /// With which seat this one of its shaders comes.
     fn rung_of(&self, job: usize) -> usize {
         let job = &self.facts.jobs[job];
-        if self.far_with_near && job.kind == FAR { SHADERS } else { needs::rung_of(job) }
+        if self.far_with_near && job.kind & FAR != 0 { SHADERS } else { needs::rung_of(job) }
     }
 
     fn far_job(&self) -> Option<usize> {
-        self.facts.jobs.iter().position(|j| j.kind == FAR)
+        self.facts.jobs.iter().position(|j| j.kind & FAR != 0)
     }
 
     /// Puts on this picture of its floors, or takes it off.

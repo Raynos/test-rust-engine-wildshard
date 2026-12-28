@@ -329,9 +329,9 @@ function meadowPlants(zone: Zone, maps: Meadow, material: (s: Shader, settings?:
     const clumps = [0, 1, 2, 3].map(() => clump(ring, tall ? 1 : .42, tall, m));
     if (!ring.from) near.push(clumps);
     zone.field(`${ring.name}${tall ? 'tall grass' : 'grass'}`, clumps, {
-      // (the far ring's tall grass has a map each 2 m, as the seed stalks below)
+      // (the far ring has a map each 2 m, as flowers and seed stalks below)
       // (of the cook's coarser clumps the last is one small triangle: a fifth of the far ring got it before its 48 m)
-      perM2: ring.perM2, whole: ring.whole, ...(ring.from ? { shapes: 2 } : {}), reach: ring.reach, size: [LOW, HIGH], step: tall && ring.from ? 2 : 1, upright: .7, tint,
+      perM2: ring.perM2, whole: ring.whole, ...(ring.from ? { shapes: 2 } : { onPhones: { reach: 0 } }), reach: ring.reach, size: [LOW, HIGH], step: ring.from ? 2 : 1, upright: .7, tint,
       density: (x, z) => (maps.cover(x, z) - .19) / .3 * (tall ? share(x, z) : 1 - share(x, z)), tall: (x, z) => (maps.tall(x, z) - LOW) / (HIGH - LOW),
     });
   }
@@ -347,7 +347,8 @@ function meadowPlants(zone: Zone, maps: Meadow, material: (s: Shader, settings?:
   // Where the grass is tall, a third of the flowers' places are stalks gone to seed.
   const seeds = (x: number, z: number): number => (maps.wild(x, z) > .55 ? .35 : 0);
   FLOWERS.forEach((colour, k) => zone.field(`flowers ${k}`, flower(k), {
-    perM2: HEADS, whole: 48, reach: 60, shapes: 1, size: [.1, 1.7], step: 1, tint: () => colour as [number, number, number],
+    // (six kinds are six searches of a phone's. With `onPhones` here, at the stalks and at the grass it looks through 28 to 46% fewer blocks, and pictures at five places lost no flower)
+    perM2: HEADS, whole: 48, reach: 60, onPhones: { reach: 16, whole: 7.5 }, shapes: 1, size: [.1, 1.7], step: 2, tint: () => colour as [number, number, number],
     // (one flower in ten of a drift is of another kind)
     density: (x, z) => { const [thick, kindOf] = maps.drift(x, z); return thick * 1.2 * (kindOf === k ? .9 : .02) * (1 - seeds(x, z)); }, tall: (x, z) => (maps.tall(x, z) - .1) / 1.6,
   }));
@@ -359,17 +360,17 @@ function meadowPlants(zone: Zone, maps: Meadow, material: (s: Shader, settings?:
     return f.mesh(head[0], 'seed stalk', 'aPart');
   };
   zone.field('seed stalks', stalk(), {
-    // (a map each 2 m: with 1 m here and for the far tall grass, Cratefall, Nalati, Village and Mossgate need 739 blocks of such maps at their corner, and 704 fit; so it is 691)
-    perM2: HEADS, whole: 48, reach: 60, shapes: 1, size: [.42, 1.2], step: 2, tint, density: (x, z) => seeds(x, z) * Math.min(1, Math.max(0, (maps.cover(x, z) - .36) / .3)), tall: (x, z) => maps.wild(x, z),
+    // (a map each 2 m, as the ground has a point each 2 m: 1 m only for the near ring, whose edges one stands at. The maps of all fields are 152 blocks so, not 320)
+    perM2: HEADS, whole: 48, reach: 60, onPhones: { reach: 30, whole: 7.5 }, shapes: 1, size: [.42, 1.2], step: 2, tint, density: (x, z) => seeds(x, z) * Math.min(1, Math.max(0, (maps.cover(x, z) - .36) / .3)), tall: (x, z) => maps.wild(x, z),
   });
-  // Grass for phones alone, of the near ring's own plants. A page on a card with little room leaves `whole` out and lets a field stand to an eighth of its reach,
-  // in low graphics to a third of that: of the two rings, 11 and 60 m, that left half a metre and 2.6 m, and the meadow was bare. With a reach of 120 m it is 5 m,
-  // as many plants as the meadow had there before. Everywhere else `whole` holds, and .1 m of it is nothing. A map each 2 m, as those of four zones have to fit.
+  // Grass for phones alone, of the near ring's own plants; the near ring itself isn't there. All of it stands to 15 m, in low graphics to a third of that, 5 m,
+  // as many plants as the meadow had there before, and the last is gone at 60 m. Its reach stays 120 m, whose eighth is the same 15 m, for a page that doesn't know
+  // `onPhones` yet. Everywhere else `whole` holds, and .1 m of it is nothing. A map each 2 m, as those of four zones have to fit.
   // They stay the last fields: what .traits says of a field goes by its place in the list.
   for (const tall of [false, true]) {
     const LOW = tall ? .3 : .1, HIGH = tall ? 1.7 : 1;
     zone.field(`${tall ? 'tall grass' : 'grass'} for phones`, near[Number(tall)], {
-      perM2: 18, whole: .1, reach: 120, size: [LOW, HIGH], step: 2, upright: .7, tint,
+      perM2: 18, whole: .1, reach: 120, onPhones: { reach: 60, whole: 15 }, size: [LOW, HIGH], step: 2, upright: .7, tint,
       density: (x, z) => (maps.cover(x, z) - .19) / .3 * (tall ? share(x, z) : 1 - share(x, z)), tall: (x, z) => (maps.tall(x, z) - LOW) / (HIGH - LOW),
     });
   }

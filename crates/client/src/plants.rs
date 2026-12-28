@@ -75,6 +75,12 @@ pub struct Needs {
     /// How far it stands whole, in metres. Not where the card has room only for the maps near the camera, as on
     /// phones: nobody has timed more plants there.
     pub whole: Option<f32>,
+    /// Only on phones: metres at which the last plant is gone, if less than elsewhere. At 0 the field isn't there at all. A
+    /// sparse field costs the card as much search as a thick one: of six kinds of flowers it looked through 627 blocks for
+    /// 18 plants.
+    pub phone_reach: Option<f32>,
+    /// Only on phones: how far it stands whole there. Without it that is an eighth of its reach.
+    pub phone_whole: Option<f32>,
     /// How many of its steps, finest first, still show the whole plant; 0 for all of them. The coarser ones may have lost
     /// a flower's petals, or its stalk.
     pub shapes: u32,
@@ -87,10 +93,13 @@ impl Needs {
     /// Words and their numbers, two and two. A word of a later version is left out.
     pub fn read(words: &[&str]) -> Option<Needs> {
         let mut own = Needs::default();
+        let metres = |n: &str| n.parse().ok().filter(|m: &f32| m.is_finite() && *m >= 0.0);
         let (pairs, []) = words.as_chunks::<2>() else { return None };
         for [what, n] in pairs {
             match *what {
                 "whole" => own.whole = Some(n.parse().ok().filter(|m: &f32| m.is_finite() && *m > 0.0)?),
+                "phone_reach" => own.phone_reach = Some(metres(n)?),
+                "phone_whole" => own.phone_whole = Some(metres(n).filter(|m| *m > 0.0)?),
                 "shapes" => own.shapes = n.parse().ok()?,
                 "dark" => own.dark = u32::from_str_radix(n, 16).ok()?,
                 _ => {}
@@ -113,7 +122,12 @@ const STEPS: usize = 2;
 pub fn stand_whole(needs: &[(u32, Needs)], near_only: bool, fields: &mut [FieldRow]) {
     for f in fields {
         let own = needs.iter().find(|n| n.0 == f.seed).map_or(Needs::default(), |n| n.1);
-        let far = if near_only { Needs::default() } else { own };
+        let far = if near_only { Needs { whole: own.phone_whole, ..Needs::default() } } else { own };
+        match own.phone_reach.filter(|_| near_only) {
+            Some(0.0) => f.per_m2 = 0.0,
+            Some(metres) => f.reach = f.reach.min(metres),
+            None => {}
+        }
         f.reserved[FURTHER] = far.whole.map_or(0, |metres| (metres * 8.0 / f.reach).to_bits());
         f.reserved[STEPS] = far.shapes;
         if f.reserved[DARK] == 0 {
@@ -286,10 +300,10 @@ mod tests {
 
     /// A meadow of grass and three kinds of flowers, with what a zone says of each.
     const NEEDS: [(u32, Needs); 4] = [
-        (2026, Needs { whole: Some(45.0), shapes: 0, dark: 0xed9a_d4e3 }),
-        (2027, Needs { whole: Some(45.0), shapes: 1, dark: 0xff84_a0ae }),
-        (2028, Needs { whole: Some(45.0), shapes: 2, dark: 0xff84_a0ae }),
-        (2029, Needs { whole: Some(45.0), shapes: 1, dark: 0xff84_a0ae }),
+        (2026, Needs { whole: Some(45.0), phone_reach: None, phone_whole: None, shapes: 0, dark: 0xed9a_d4e3 }),
+        (2027, Needs { whole: Some(45.0), phone_reach: None, phone_whole: None, shapes: 1, dark: 0xff84_a0ae }),
+        (2028, Needs { whole: Some(45.0), phone_reach: None, phone_whole: None, shapes: 2, dark: 0xff84_a0ae }),
+        (2029, Needs { whole: Some(45.0), phone_reach: None, phone_whole: None, shapes: 1, dark: 0xff84_a0ae }),
     ];
     fn rows(reaches: &[f32]) -> Vec<FieldRow> {
         let row = |(i, &reach)| FieldRow { reach, seed: 2026 + i as u32, steps: 3, ..meadow().0 };
@@ -324,6 +338,22 @@ mod tests {
         moss[0].reserved[DARK] = 7;
         stand_whole(&NEEDS, false, &mut moss);
         assert_eq!(moss[0].reserved[DARK], 7);
+    }
+
+    /// A phone need not look for flowers where none can be told from the ground.
+    #[test]
+    fn on_phones_a_field_may_end_sooner_or_not_be_there() {
+        let say = |words: &[&str]| Needs::read(words).unwrap();
+        let needs = [(2026, say(&["whole", "48", "phone_reach", "16", "phone_whole", "7.5"])), (2027, say(&["phone_reach", "0"]))];
+        let (mut phone, mut other) = (rows(&[60.0, 11.0]), rows(&[60.0, 11.0]));
+        for _ in 0..2 {
+            stand_whole(&needs, true, &mut phone);
+            stand_whole(&needs, false, &mut other);
+            assert_eq!([phone[0].reach, other[0].reach, other[1].reach], [16.0, 60.0, 11.0]);
+            assert_eq!(phone[0].reach / 8.0 * further(&phone[0]), 7.5);
+            assert_eq!([phone[1].plants(), (other[1].plants() > 0) as u32], [0, 1]);
+        }
+        assert_eq!(Needs::read(&["phone_whole", "0"]), None);
     }
 
     /// What a field needs goes with the field, wherever it stands in the list.

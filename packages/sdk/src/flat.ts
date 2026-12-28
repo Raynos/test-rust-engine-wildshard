@@ -2,7 +2,9 @@
 // them, and every corner is stored once for each face that meets there. So the flat faces of a mesh and its rounded ones are kept apart.
 import { BufferAttribute, Vector3, type BufferGeometry, type Material, type Mesh, type Object3D } from 'three';
 import { marksOf, type Marks } from './author.ts';
+import { foliageOf } from './foliage.ts';
 import { leavesOf } from './leaves.ts';
+import { panelsOf } from './panels.ts';
 
 /** What the cook asks of a flat face: its normals within 1.8 degrees of the face's own, as a cosine (crates/cook/src/scene.rs). */
 const FLAT = .9995;
@@ -31,7 +33,7 @@ export function splitFlat(root: Object3D): FlatReport {
 
 function sort(g: BufferGeometry, report: FlatReport): boolean {
   const P = g.getAttribute('position'), N = g.getAttribute('normal'), I = g.index?.array;
-  if (!P || !N || !I || g.groups.length || leavesOf(g) || g.drawRange.start !== 0 || g.drawRange.count < I.length) return false;
+  if (!P || !N || !I || g.groups.length || leavesOf(g) || foliageOf(g) || panelsOf(g) || g.drawRange.start !== 0 || g.drawRange.count < I.length) return false;
   const a = new Vector3(), b = new Vector3(), c = new Vector3(), n = new Vector3(), flat: number[] = [], round: number[] = [];
   for (let t = 0; t < I.length; t += 3) {
     const at = [I[t], I[t + 1], I[t + 2]]; a.fromBufferAttribute(P, at[0]); b.fromBufferAttribute(P, at[1]).sub(a); c.fromBufferAttribute(P, at[2]).sub(a); n.crossVectors(b, c).normalize();

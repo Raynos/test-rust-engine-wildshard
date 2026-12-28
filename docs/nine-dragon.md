@@ -11,6 +11,44 @@ etc and use different rendering techniques with 99% of the same look". The bar i
 Jake, 26 December 2026: rebuild and redesign V2 "in spirit using better techniques for an MMO, we still want it to look
 dense, lived in, full of detail and amazing". So V2 is the picture to live up to, not a list of pieces to copy.
 
+## Since 26 December: V2's own city, without its weight
+
+What stands below, from "Why not copy" on, was the plan before that day. Now every piece keeps the place V2 gave it.
+
+| Seen from | What it is | Where |
+|---|---|---|
+| 0 to 20 m | Copies of V2's near fronts | `src/fronts.ts` |
+| 16 to 110 m | V2's flat fronts, as boxes | `src/flats.ts` |
+| from 110 m | The front painted on the house | `shaders/home.ts` |
+| 0 to 160 m | The districts | `src/convert.ts` |
+| from 130 m | Plain boxes in their place | `src/plain.ts` |
+
+### The far city: what is measured, and what is open
+
+`zones/nine-dragon-v2/study/` is a zone of its own that draws only far forms of the city:
+
+- `shells.sh <out folder> "cityA .24"` builds, cooks and counts one form. `zone.ts` has the forms: `bodies <m3>`,
+  `cells <m>`, `cityA`, `cityB` and `cityC <thinnest m>`. It reads V2's city through `../src/room.ts`.
+- `cells`: a closed shell of cubes. 204,000 triangles at 3 m, 48,000 at 6 m, 10,000 at 12 m.
+- `cityA .24`: V2's plain city without what is thinner than 24 cm both ways: 232,825 boxes, 2.19 million triangles.
+  It builds (283 MB of input), but **its cook has never ended**: stopped after 840 s, with the placements done at 700 s.
+  So the open question stands: does it hold the limits between 500 m and 1 km (19,500 clusters and 680,000 triangles, then
+  8,600 and 295,000)? If not, `cityB` puts a shell of 6 m from 1,100 m on, `cityC` one of 3 m from 600 m on.
+- V2's far cells begin at 112 m. Here `src/plain.ts` lays the plain city, and `standIns` what replaces a district.
+- The houses' far look is `far_home` in `shaders/home.ts`. V2 has lamps in groups from some 400 m on (`lamps` there).
+
+**The ways in** (`edges.mjs`, `edge2.mjs`, `gates.mjs`), at the middle of each side, at V2's height 250 m, which is 0 here:
+
+| Side | What is there |
+|---|---|
+| South | V2's own street, 12 m wide, from the edge on |
+| North | V2's street begins 8 m inside; a house 14 m wide stands in it |
+| West | 57 m of open gorge, then an alley 10 m wide at z -4 to 6 |
+| East | 50 m of open gorge, then a floor at 251 m, z 12 to 16 |
+
+Decided: two bridges in V2's own form (its east bridge is 10 to 12 m wide and meets the edge at z 125 to 135) and one deck in
+the north. The alley in the west stays 10 m wide.
+
 ## Why not copy V2 piece for piece
 
 - **It has one way in.** Its plan names four gates; at road height only the south street reaches the edge.
@@ -57,7 +95,7 @@ set of recipes, colours and light. Two pictures of each, V2 beside ours, belong 
    workshops). Neighbours never share one. Recipes speak of who lives there; that is what makes it look lived in.
 4. **Dense where one looks**: at eye height along streets, over the head, and at every edge of a drop. Back walls and
    what no street, roof or bridge sees gets its surface and nothing else. No face is stored that touches another.
-5. **Solid**: blocks, decks, stairs, rails and stalls as plain boxes of the kit. Little things are `untouched`.
+5. **Solid**: blocks, decks, stairs, rails and stalls as plain boxes of the kit. Little things are `solid(object, false)`.
 6. **Light**: V2's violet dusk, baked lamps, warm shops, neon with its glow. This is ported already and stays.
 
 ## What it may cost
@@ -82,3 +120,15 @@ set of recipes, colours and light. Two pictures of each, V2 beside ours, belong 
    quiet Mac, pairs for Jake.
 
 What breaks a line of the table is cut or built differently at that step, never "later".
+
+## For 2.7: open the city in parts
+
+Whoever opens the city reads its whole front and all its tables at once: 58 MB of one loader's memory, of which 14.5 stay
+in use (28 December, second cook). A loader's memory never shrinks, so on a computer that one stays larger for the rest of
+the visit, and while it opens it answers nobody, also not for the other zones it has. Therefore `tables` lets this one
+file pass by name with 64 and 16 MB, and phones never get it.
+
+**Wanted:** the front and the tables come in parts, each by itself, first those for what stands near the camera.
+**Done when** the city opens within 32 MB and keeps at most 10, no loader is silent for longer than 0.3 s, and the
+exception in `crates/client/src/bin/tables.rs` is gone. It belongs to "A hundred kinds of zones": there every kind has to
+be cheap to open.

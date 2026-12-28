@@ -1,5 +1,6 @@
 // Packs what the room's own tools have made and its repository leaves out or holds beside the code: the baked rock (public/world, by its `npm run bake`)
-// into assets/world, without the pieces that lie wholly past the zone's edge, and its packs of models (public/packs) into assets/packs.
+// into assets/world, without the pieces that lie wholly past the zone's edge, and its packs of models (public/packs) into assets/packs,
+// and the woodcuts of its bills into assets/.
 // Usage: node tools/import-rock.ts [<the room's folder, if not the one in room.json>]
 import { copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -23,4 +24,5 @@ const files: Record<string, Buffer> = { 'manifest.json': Buffer.from(JSON.string
 mkdirSync(out, { recursive: true }); mkdirSync(packs, { recursive: true });
 for (const [name, b] of Object.entries(files)) writeFileSync(join(out, `${name}.br`), brotliCompressSync(b, { params: { [constants.BROTLI_PARAM_QUALITY]: 11, [constants.BROTLI_PARAM_LGWIN]: 24, [constants.BROTLI_PARAM_SIZE_HINT]: b.length } }));
 const names = readdirSync(join(room, 'public/packs')).filter((f) => /^[a-z]+\.pack$/.test(f)); for (const f of names) copyFileSync(join(room, 'public/packs', f), join(packs, f));
+for (const f of ['wanted.png', 'cuts.webp']) copyFileSync(join(room, 'public', f), join(zone, 'assets', f));
 console.log(`${chunks.length} of ${m.chunks.length} pieces, ${vo} points, ${io / 3} triangles; ${names.length} packs`);

@@ -9,7 +9,7 @@ const SHARED: &str = "mist_from[2]";
 
 /// The four numbers that `View::row` puts into a field, as they stand in the code.
 fn filled<'a>(rows: &'a str, field: &str) -> Vec<&'a str> {
-    let from = rows.find("\n        FrameRow {\n").expect("no `View::row`");
+    let from = rows.find("\n        let mut row = FrameRow {\n").expect("no `View::row`");
     let start = format!("\n            {field}: ");
     let at = from
         + rows[from..]

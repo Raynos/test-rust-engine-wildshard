@@ -8,6 +8,7 @@
 import { readFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import { readPack } from '../../packages/sdk/src/read.ts';
+import { forGraphics } from '../../packages/sdk/src/graphics.ts';
 import { Chrome, groupWgsl, SOFTWARE } from '../../packages/shader/src/check/index.ts';
 
 interface Group { names: string[]; code: string }
@@ -50,7 +51,12 @@ async function compile(list: string[]): Promise<string[][]> {
 
 const files = process.argv.slice(2);
 if (!files.length) throw new Error('Usage: check.ts <zone.wshard | zone.wspack> ...');
-const all = files.map((f) => ({ name: basename(f), groups: f.endsWith('.wspack') ? ofPack(f) : ofShard(f) }));
+/** As the card gets them: in high graphics, and in low ones too where they do less there. */
+const asDrawn = (g: Group): Group[] => {
+  const [dear, cheap] = [false, true].map((low) => forGraphics(g.code, low));
+  return dear === cheap ? [g] : [{ ...g, code: dear }, { names: g.names.map((n) => `${n} (low)`), code: cheap }];
+};
+const all = files.map((f) => ({ name: basename(f), groups: (f.endsWith('.wspack') ? ofPack(f) : ofShard(f)).flatMap(asDrawn) }));
 if (all.every((z) => !z.groups.length)) { for (const { name } of all) console.log(`${name}: it has no shaders of its own`); process.exit(0); }
 // Why it can't start is all that anybody needs of that: where in this program it failed helps nobody.
 const chrome = await Chrome.start(SOFTWARE).catch((e: Error): never => { console.error(e.message); process.exit(3); });

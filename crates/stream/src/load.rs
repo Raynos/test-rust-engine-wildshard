@@ -1,8 +1,10 @@
 //! What to have loaded, in what order, and where it goes.
 
-use crate::brain::{Ask, Brain, CopyIn, MOST_PACE, NEAR_BY, NO_CAP, Node, NEAR_LACKS, Marks, NO_SLOT, Sabotage, NearChange, ON, Sooner, PAGE_BYTES, TICKETS, Ticket, TileChange, UNSEEN, USED, FIXED, WAITED, key};
+use crate::brain::{Ask, SKY_HERE_PX, Brain, CopyIn, MOST_PACE, NEAR_BY, NEAR_SPARE, NO_CAP, Node, NEAR_LACKS, Marks, NO_SLOT, Sabotage, NearChange, ON, Sooner, PAGE_BYTES, TICKETS, Ticket, TileChange, UNSEEN, USED, FIXED, WAITED, key};
 use crate::seats::{Needing, loads_to, tighter};
-use crate::meta::{self, BAND, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, MAX_TEX, NEAR, PICTURE, Record, SKY, TexRef};
+use crate::steer::LIVE_MORE;
+use crate::nearest::Least;
+use crate::meta::{self, BAND, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, MAX_TEX, NEAR, PICTURE, Record, SKY, TexRef, WHOLE};
 use crate::pool::{Asset, Pool, State};
 use crate::pos::{Box3, PITCH, V3, box_dist, dot, len, path_dist, sub};
 use crate::runs::{self, Walk};
@@ -14,6 +16,26 @@ enum Payload<'a> {
     Unmeasured,
     Pages(&'a [u8]),
     Tiles(usize),
+}
+
+/// Counting the tiles that would be wanted, as far as it has got: the next group, the blocks it has met, and their tiles.
+#[derive(Default)]
+pub(crate) struct Count {
+    next: usize,
+    known: std::collections::HashSet<u64>,
+    pub(crate) sum: u32,
+}
+
+impl Count {
+    pub(crate) fn with_room(blocks: usize) -> Count {
+        Count { known: std::collections::HashSet::with_capacity(blocks), ..Count::default() }
+    }
+
+    /// From the start again, in the room it has.
+    pub(crate) fn anew(mut self) -> Count {
+        self.known.clear();
+        Count { next: 0, known: self.known, sum: 0 }
+    }
 }
 
 /// Marks a texture block among page groups.
@@ -32,6 +54,13 @@ pub(crate) const LADDER_PX: f32 = 27.0;
 /// The order of loading. Within each, what is most pixels wrong comes first, or what is needed
 /// soonest. Whatever is needed only later, and isn't the ladder, comes last.
 const LADDER: f64 = -4.0 * STEP;
+/// After a jump the coarse sky that one stands under, before all shapes: without it one sees the sky of the zone one came from, and
+/// haze that reads it is wrong too. It is little.
+const SKY_HERE: f64 = -6.0 * STEP;
+/// Where detail grows after a jump, the ladder at one's feet, before that of the hills: until it is there nobody goes on. It is
+/// little. In a zone that is too large the whole ladder takes half a minute.
+const LADDER_HERE: f64 = -5.0 * STEP;
+const HERE_M: f32 = 30.0;
 const IN_VIEW: f64 = -3.0 * STEP;
 /// The ladder outside the first picture, until that is good enough to fly.
 const LADDER_LATER: f64 = -2.5 * STEP;
@@ -40,7 +69,7 @@ const BEHIND: f64 = -STEP;
 /// More than there can be doublings of a pixel, or seconds to wait.
 const STEP: f64 = 32.0;
 /// How much a missing texture counts for beside a shape: a coarser mip is there already.
-const BLUR_COUNTS: f32 = 0.125;
+pub(crate) const BLUR_COUNTS: f32 = 0.125;
 /// How much a missing sky counts for, in pixels: its coarse textures, and the sharper ones.
 const SKY_PX: [f32; 2] = [16.0, 4.0];
 /// Between the reaches of the two in `real.rs`: 844 m the coarse ones, 581 m the sharper ones.
@@ -56,6 +85,26 @@ const SKY_EDGE: f32 = 40.0;
 /// The coarse ones come this far ahead once the picture is good: in the 5 x 5 cells round the camera. Until then only
 /// in the 3 x 3, as `reach` says.
 const SKY_AHEAD: f32 = 2.5 * PITCH;
+/// The bit of `Brain::read_only` for what a shader of the zone's own reads no further off than it draws.
+pub(crate) const READ_BY_OWN: u8 = 2;
+/// Marks, in `TexRef::tiles`, what nothing else reads. Set here when a group arrives, never in a file. The bits before it are in
+/// `meta.rs`, which decides the number of all tables: there it would make every table anew.
+pub(crate) const OWN: u32 = 1 << 19;
+/// The bit of `Brain::read_only` for a sky so sharp that only whoever is under it sees that, and the mark for it. From next door it
+/// shows in mirrors alone. In flight all sharper skies come as late as that, and else these do where not all tiles fit:
+/// `Brain::tight`.
+const SEEN_UNDER_IT: u8 = 64;
+const UNDER: u32 = 1 << 20;
+/// On the way the textures of zones' own shaders come so many times as far ahead as near pages.
+pub(crate) const OWN_SOONER: f32 = 5.0;
+/// Above the first of these speeds, in metres a second, one flies fast, until one is slower than the second.
+pub(crate) const FAST: [f32; 2] = [40.0, 30.0];
+/// Where room is tight and nobody flies fast, all textures come so much of their lead ahead, up to 15 m/s and from 30 on. That is
+/// reckoned for top speed, 100 m near the ground: a quarter of it is two seconds at 12 m/s, and at 30 m/s half of it is as much.
+pub(crate) const TIGHT_LEAD: [f32; 2] = [0.25, 0.5];
+/// Those of zones' own shaders at least so much of it: with a quarter they come late more often, and with 0.375 the fullest place
+/// there is asks for more than the room on arrival.
+const OWN_LEAD: f32 = 0.3;
 /// Something lost that is asked for again is refused within so many seconds, if it is still lost.
 const REFUSED_S: f64 = 1.0;
 /// So many frames after there was no room to ask for near pages, nobody waits for any.
@@ -154,7 +203,7 @@ impl Brain {
             && self.pages.table.get(self.pages.assets[n.asset as usize].key ^ u64::from(NEAR)).is_none_or(|m| self.pages.assets[m as usize].state != State::Live)
     }
     /// Is it drawn at `d` metres by its zone's own shader, and does that need near pages?
-    fn drawn_live(&self, n: &Node, d: f32) -> bool {
+    pub(crate) fn drawn_live(&self, n: &Node, d: f32) -> bool {
         n.is(ON) && !n.is(FIXED) && d <= self.live[0] && !self.replaced(n) && self.near_ref(n.asset).is_some()
     }
     /// Is some of it in view that no finer group has taken the place of?
@@ -233,8 +282,7 @@ impl Brain {
             let mut user = shape.users;
             while user != NONE {
                 let n = &self.nodes[user as usize];
-                let at = self.local(n.cell);
-                if self.drawn_live(n, box_dist(at, &n.bx).max(self.nearest(at, n.cell, n.group, false))) && self.bare_in_view(n) {
+                if self.drawn_live(n, self.shown_at(n)) && self.bare_in_view(n) {
                     self.stats.near_flips += u32::from(n.pages);
                 }
                 user = n.same_next;
@@ -326,7 +374,7 @@ impl Brain {
         true
     }
 
-    /// Those of a group's textures that anything reads: see `Brain::read_only`.
+    /// Those of a group's textures that anything reads: see `Brain::read_only`. What only shaders of the zone's own read is marked.
     fn only_read<'a>(&self, content: usize, all: &'a [TexRef], room: &'a mut [TexRef; MAX_TEX]) -> &'a [TexRef] {
         let Some(reads) = self.reads.get(content).filter(|r| !r.is_empty() && all.len() <= MAX_TEX) else { return all };
         let read = |t: &TexRef| {
@@ -334,9 +382,18 @@ impl Brain {
             // What nobody knows is loaded.
             reads.get(tiles).is_none_or(|r| r.iter().any(|&why| why != 0))
         };
+        let own = |t: &TexRef| {
+            let tiles = t.block as usize..t.block as usize + t.count() as usize;
+            t.tiles & (SKY | PICTURE | WHOLE) == 0 && reads.get(tiles).is_some_and(|r| r.iter().all(|&why| why & !READ_BY_OWN == 0))
+        };
+        let under = |t: &TexRef| {
+            let tiles = t.block as usize..t.block as usize + t.count() as usize;
+            t.tiles & (SKY | WHOLE) == SKY && reads.get(tiles).is_some_and(|r| r.iter().all(|&why| why & SEEN_UNDER_IT != 0))
+        };
         let mut n = 0;
         for t in all.iter().filter(|t| t.is_near() || read(t)) {
-            room[n] = *t;
+            let mark = if t.is_near() { 0 } else if own(t) { OWN } else if under(t) { UNDER } else { 0 };
+            room[n] = TexRef { tiles: t.tiles | mark, ..*t };
             n += 1;
         }
         &room[..n]
@@ -396,7 +453,7 @@ impl Brain {
         if h & TILE == 0 && let Some(b) = &mut self.pages.slots.blocks {
             b.close(a.ticket as usize);
         }
-        self.pool_mut(h).promised -= u32::from(a.n - a.copied);
+        self.pool_mut(h).promised -= a.places() - a.placed();
         self.ring_used -= u32::from(a.n);
         self.tickets[a.ticket as usize].open = false;
         self.free_tickets.push(a.ticket);
@@ -418,11 +475,11 @@ impl Brain {
 
     /// What `wanted` says then. The clamps and the order of the sums are the same, so the last bit is too.
     #[inline]
-    fn round_wanted(&self, d: f32, [reach, cap]: [f32; 2], lead: f32, [have, seen]: [bool; 2]) -> (bool, f32) {
+    fn round_wanted(&self, [d, until]: [f32; 2], [reach, cap]: [f32; 2], lead: f32, [have, seen]: [bool; 2]) -> (bool, f32) {
         let reach = self.loads_from([reach, cap], seen).min(f32::MAX);
         let lead = if seen { lead } else { lead.min(reach) };
         let keep = self.keeps(reach, have);
-        let gap = d - ((reach + lead).min(f32::MAX) + keep);
+        let gap = (d - ((reach + lead).min(f32::MAX) + keep)).max(until - lead - keep);
         (gap <= 0.0, gap.abs())
     }
 
@@ -437,9 +494,9 @@ impl Brain {
 
     /// Is something with this box and reach worth having, and how far can the camera (or
     /// the end of its path) move before the answer could change?
-    /// `held` is as far as it may be drawn for want of seats. It is no nearer than `least`.
+    /// `held` is as far as it may be drawn for want of seats. It is no nearer than `least`. `until`: see [`crate::nearest::Least`].
     #[inline]
-    fn wanted(&self, [eye, path]: [f32; 2], [reach, cap, held]: [f32; 3], lead_s: f32, [have, seen]: [bool; 2]) -> (bool, f32) {
+    fn wanted(&self, ([eye, path], until): ([f32; 2], f32), [reach, cap, held]: [f32; 3], lead_s: f32, [have, seen]: [bool; 2]) -> (bool, f32) {
         let held = loads_to(held);
         let mut lead = lead_s * self.stats.margin * self.pace;
         let reach = self.loads_from([reach, cap], seen).min(held);
@@ -449,7 +506,7 @@ impl Brain {
         let keep = self.keeps(reach, have);
         let all_round = eye - ((reach * self.cfg.lead_mul + lead).min(held) + keep);
         let on_path = path - (reach + keep);
-        let gap = all_round.min(on_path);
+        let gap = all_round.min(on_path).max(until - lead.max(len(self.path)) - keep);
         (gap <= 0.0, gap.abs())
     }
 
@@ -465,7 +522,7 @@ impl Brain {
         // What is drawn needs them, whatever it is held for.
         let own = if on { f32::MAX } else { self.loads_from([n.reach, n.cap], seen).min(loads_to(self.held_worn(n, false))) };
         let live = self.live[1];
-        let (gap, lead) = (box_dist(at, &n.bx).max(self.nearest(at, n.cell, n.group, false)), self.live_lead);
+        let (gap, lead) = (self.shown_at(n), self.live_lead);
         let gap = gap - live.min(own) - lead - self.keeps(0.0, have);
         let (want, slack) = (gap <= 0.0, gap.abs());
         if bare <= 0.0 || !self.stays_replaced(n) {
@@ -514,10 +571,10 @@ impl Brain {
         }
         let least = self.nearest(at, n.cell, n.group, false);
         let eye = box_dist(at, &n.bx);
-        let distances = if leads.is_some() { [eye.max(least); 2] } else { self.distances(at, &n.bx, least, eye) };
+        let distances = if leads.is_some() { [eye.max(least.near); 2] } else { self.distances(at, &n.bx, least.near, eye) };
         let (want, s) = match leads {
-            Some([page, _]) => self.round_wanted(distances[0], [n.reach, n.cap], page, [true, seen]),
-            None => self.wanted(distances, [n.reach, n.cap, self.held(&n)], self.cfg.lead_s, [true, seen]),
+            Some([page, _]) => self.round_wanted([distances[0], least.until], [n.reach, n.cap], page, [true, seen]),
+            None => self.wanted((distances, least.until), [n.reach, n.cap, self.held(&n)], self.cfg.lead_s, [true, seen]),
         };
         if want {
             slack = slack.min(s);
@@ -556,28 +613,8 @@ impl Brain {
                 // Nothing needs a texture before the group that wears it is drawn.
                 let (want, s) = if t.is_near() {
                     self.near_wanted(at, &n, t.reach, have)
-                } else if t.tiles & SKY != 0 {
-                    let more = self.cfg.tile_lead_s * self.speed + if have { 10.0 } else { 0.0 };
-                    // The sharper ones wait until the picture is that good, and so do those of zones further off.
-                    let good = have || self.wanted_px() < SKY_PX[1];
-                    let is_coarse = t.reach > SKY_SHARP;
-                    let reach = if is_coarse && good { SKY_AHEAD } else { t.reach };
-                    let gap = at[0].abs().max(at[2].abs()) - reach - more;
-                    if is_coarse || good && !SKY_FLIES.contains(&self.speed) {
-                        (gap <= 0.0, gap.abs())
-                    } else if SKY_FLIES.contains(&self.speed) {
-                        let gap = self.sky_ahead(at) - SKY_EDGE - if have { 60.0 } else { 0.0 };
-                        // A turn moves what is ahead by more than the camera.
-                        (gap <= 0.0, gap.abs().min(30.0))
-                    } else {
-                        (false, 30.0)
-                    }
                 } else {
-                    let reach = (t.reach * sharp).min(n.reach);
-                    match leads {
-                        Some([_, tile]) => self.round_wanted(distances[0], [reach, n.cap], tile, [have, seen]),
-                        None => self.wanted(distances, [reach, n.cap, self.held_worn(&n, t.tiles & PICTURE != 0)], self.cfg.tile_lead_s, [have, seen]),
-                    }
+                    self.tiles_wanted(&n, &t, at, (distances, least.until), leads, (sharp, self.tight), [have, seen])
                 };
                 if want != have {
                     self.use_tiles(id, i, &t, want);
@@ -589,11 +626,98 @@ impl Brain {
         }
         // The finer groups may be copies.
         slack = slack.min(self.seats.nap(Needing::Tables)).min(self.seats.nap(Needing::Models));
-        if n.is(WAITED) && !n.is(ON) && self.near_ref(n.asset).is_some() && !self.waits_for_near(&n, box_dist(at, &n.bx)) {
+        if n.is(WAITED) && !n.is(ON) && self.near_ref(n.asset).is_some() && !self.waits_for_near(&n, self.shown_at(&n)) {
             self.cut_due.push(id); // there is no room for its near pages, or they won't come
         }
         self.want_wheel.sleep(id, slack);
         self.gaps.sleep(id);
+    }
+
+    /// Is this block of a group's tiles worth having, where textures keep `sharp` of their distances and room is `tight`,
+    /// and how far can the camera move before that could change?
+    #[allow(clippy::too_many_arguments)]
+    #[inline]
+    fn tiles_wanted(&self, n: &Node, t: &TexRef, at: V3, (distances, until): ([f32; 2], f32), leads: Option<[f32; 2]>, (sharp, tight): (f32, bool), [have, seen]: [bool; 2]) -> (bool, f32) {
+        if t.tiles & SKY != 0 {
+            let more = self.cfg.tile_lead_s * self.speed + if have { 10.0 } else { 0.0 };
+            // The sharper ones wait until the picture is that good, and so do those of zones further off.
+            let good = have || self.wanted_px() < SKY_PX[1];
+            let is_coarse = t.reach > SKY_SHARP;
+            let reach = if is_coarse && good { SKY_AHEAD } else { t.reach };
+            let gap = at[0].abs().max(at[2].abs()) - reach - more;
+            let flies = SKY_FLIES.contains(&self.speed);
+            let late = tight && t.tiles & UNDER != 0 && self.speed <= *SKY_FLIES.end();
+            return if is_coarse || good && !flies && !late {
+                (gap <= 0.0, gap.abs())
+            } else if flies || good {
+                let gap = self.sky_ahead(at) - SKY_EDGE - if have { 60.0 } else { 0.0 };
+                // A turn moves what is ahead by more than the camera.
+                (gap <= 0.0, gap.abs().min(30.0))
+            } else {
+                (false, 30.0)
+            };
+        }
+        let reach = (t.reach * sharp).min(n.reach);
+        // Where a zone's own shader draws, what is late is missing.
+        let own = t.tiles & OWN != 0;
+        let lead = if !tight { 1.0 } else if own { self.tight_lead.max(OWN_LEAD) } else { self.tight_lead };
+        let (want, s) = match leads {
+            Some([_, tile]) => self.round_wanted([distances[0], until], [reach, n.cap], tile * lead, [have, seen]),
+            None => self.wanted((distances, until), [reach, n.cap, self.held_worn(n, t.tiles & PICTURE != 0)], self.cfg.tile_lead_s * lead, [have, seen]),
+        };
+        if !want || !own {
+            return (want, s);
+        }
+        // Those shaders draw no further off than `live`, and only with their near pages. So it comes when those do, and on the
+        // way some seconds earlier: pages go first in the line, and a whole zone's come at once.
+        let lead = OWN_SOONER * self.live_lead - (OWN_SOONER - 1.0) * NEAR_SPARE;
+        let live = self.live[1] / if tight { LIVE_MORE } else { 1.0 };
+        let gap = self.shown_at(n) - live - lead - self.keeps(0.0, have);
+        (gap <= 0.0, s.min(gap.abs()))
+    }
+
+    /// How many tiles all that is here now would need if textures kept `sharp` of their distances and room was `tight`.
+    /// It goes over all groups, so only tools and tests ask for it at once.
+    pub(crate) fn tiles_at(&self, sharp: f32, tight: bool) -> u32 {
+        let mut c = Count::default();
+        self.count_on(&mut c, (sharp, tight, false), [usize::MAX; 2]);
+        c.sum
+    }
+
+    /// Goes on with that count, over the next `most` groups and until there are more than `room`, for `held` as if all were held
+    /// already. True: it is through.
+    pub(crate) fn count_on(&self, c: &mut Count, (sharp, tight, held): (f32, bool, bool), [most, room]: [usize; 2]) -> bool {
+        let leads = self.round_leads();
+        let from = c.next.max(self.supers as usize).min(self.nodes.len());
+        c.next = from.saturating_add(most).min(self.nodes.len());
+        for (id, n) in self.nodes.iter().enumerate().take(c.next).skip(from).filter(|(_, n)| n.is(USED) && !n.is(FIXED)) {
+            let a = &self.pages.assets[n.asset as usize];
+            if !a.has_record || a.tex_n == 0 {
+                continue;
+            }
+            let content = self.places[n.cell as usize].content;
+            let sharp = if n.group == self.zones[content as usize].top.group { 1.0 } else { sharp * self.line_share };
+            let (at, seen) = (self.local(n.cell), self.is_seen(id as u32));
+            let least = self.nearest(at, n.cell, n.group, false);
+            let eye = box_dist(at, &n.bx);
+            let distances = if leads.is_some() { [eye.max(least.near); 2] } else { self.distances(at, &n.bx, least.near, eye) };
+            let mut tex = Walk::from(a.tex);
+            for i in 0..usize::from(a.tex_n) {
+                let t = self.tex_lists.next_block(&mut tex);
+                if t.is_near() || t.tiles & WHOLE != 0 {
+                    continue;
+                }
+                let it = key(content, t.block);
+                if !c.known.contains(&it) && self.tiles_wanted(n, &t, at, (distances, least.until), leads, (sharp, tight), [held || n.tex_on.has(i), seen]).0 {
+                    c.known.insert(it);
+                    c.sum += t.count();
+                    if c.sum as usize > room {
+                        return false;
+                    }
+                }
+            }
+        }
+        c.next == self.nodes.len()
     }
 
     /// How many metres one is from the zone whose middle is at `-at`, or will be in the next seconds of this flight.
@@ -627,7 +751,7 @@ impl Brain {
         if gap > FAR_OFF {
             return gap;
         }
-        let least = if k.tier & meta::MODEL != 0 { self.nearest(at, cell, k.group, false) } else { 0.0 };
+        let least = if k.tier & (meta::MODEL | meta::COPIES) != 0 { self.nearest(at, cell, k.group, false) } else { Least::BOX };
         // Never let a file's mistake put a finer group ahead of its coarser one.
         let up = &self.nodes[parent as usize];
         let tight = tighter(up.tight);
@@ -638,11 +762,11 @@ impl Brain {
         let lookup = || self.by_key.get(key(cell, k.group));
         let mut there = if visible { None } else { lookup() };
         let seen = visible || there.is_some_and(|id| !self.nodes[id as usize].is(UNSEEN));
-        let distances = self.distances(at, &bx, least, eye);
+        let distances = (self.distances(at, &bx, least.near, eye), least.until);
         let (want, slack) = self.wanted(distances, [reach, cap, held], self.cfg.lead_s, [false, seen]);
         if !want {
             if !seen && self.wanted(distances, [reach, cap, held], self.cfg.lead_s, [false, true]).0 {
-                let px = self.cfg.limit_px * self.whole(reach) / eye.max(least).max(1.0);
+                let px = self.cfg.limit_px * self.whole(reach) / eye.max(least.near).max(1.0);
                 return slack.min(self.waits_for_view(cell, &bx, px));
             }
             return slack;
@@ -664,16 +788,16 @@ impl Brain {
         if gap > FAR_OFF {
             return slack.min(gap);
         }
-        let least = if k.tier & meta::MODEL != 0 { self.nearest(at, cell, k.group, false) } else { 0.0 };
-        let d = eye.max(least);
+        let least = if k.tier & (meta::MODEL | meta::COPIES) != 0 { self.nearest(at, cell, k.group, false) } else { Least::BOX };
+        let d = eye.max(least.near);
         let up = &self.nodes[parent as usize];
         let (reach, cap) = self.reach_of(k, up.reach, up.cap);
-        let (want, sleep) = self.round_wanted(d, [reach, cap], page, [false, true]);
+        let (want, sleep) = self.round_wanted([d, least.until], [reach, cap], page, [false, true]);
         if !want {
             if sleep >= slack {
                 return slack;
             }
-            let (_, outside) = self.round_wanted(d, [reach, cap], page, [false, false]);
+            let (_, outside) = self.round_wanted([d, least.until], [reach, cap], page, [false, false]);
             if outside == sleep || !self.winners.by_view {
                 return slack.min(sleep);
             }
@@ -683,7 +807,7 @@ impl Brain {
         let there = self.by_key.get(key(cell, k.group));
         let seen = visible || there.is_some_and(|id| !self.nodes[id as usize].is(UNSEEN));
         let in_view = want;
-        let (want, sleep) = if seen { (want, sleep) } else { self.round_wanted(d, [reach, cap], page, [false, false]) };
+        let (want, sleep) = if seen { (want, sleep) } else { self.round_wanted([d, least.until], [reach, cap], page, [false, false]) };
         if !want {
             if in_view {
                 let px = self.cfg.limit_px * self.whole(reach) / d.max(1.0);
@@ -805,6 +929,7 @@ impl Brain {
                 return;
             };
             pool.assets[a as usize].picture = flag == TILE && t.tiles & PICTURE != 0;
+            pool.assets[a as usize].whole = flag == TILE && t.tiles & WHOLE != 0;
             self.nodes[id as usize].tex_on.set(i, true);
             let reach = self.tex_reach(id, t);
             self.acquire(a | flag, have.is_none(), id, reach);
@@ -857,7 +982,7 @@ impl Brain {
         if first || rank < a.rank {
             (a.who, a.reach, a.need_at, a.rank, a.off) = (who, reach, need_at, rank, off);
         }
-        let n = u32::from(a.n);
+        let n = a.places();
         if first {
             self.pool_mut(h).needed += n;
         }
@@ -877,8 +1002,9 @@ impl Brain {
             return;
         }
         let a = *a;
-        self.pool_mut(h).needed -= u32::from(a.n);
+        self.pool_mut(h).needed -= a.places();
         match a.state {
+            State::Live if a.whole => self.unload(h, Some(self.frame.saturating_sub(1))),
             State::Live => {
                 self.pool_mut(h).park(h & !TILE);
                 self.turn(h, false);
@@ -937,7 +1063,7 @@ impl Brain {
             self.tex_lists.drop_list(a.tex);
         }
         let pool = self.pool_mut(h);
-        for &s in &a.slots[..usize::from(a.copied)] {
+        for &s in &a.slots[..a.placed() as usize] {
             match drawn {
                 Some(frame) => pool.slots.give(s, frame),
                 None => pool.slots.give_now(s),
@@ -986,14 +1112,14 @@ impl Brain {
         let at = self.local(n.cell);
         let reach = self.loads_from([reach, n.cap], !n.is(UNSEEN)).min(self.held(n));
         let least = self.nearest(at, n.cell, n.group, false);
-        let mut t = (box_dist(at, &n.bx).max(least) - reach) / self.pace;
+        let mut t = (least.from(box_dist(at, &n.bx), reach) - reach) / self.pace;
         if t > 0.0 {
             let to = sub(std::array::from_fn(|k| (n.bx[k] + n.bx[k + 3]) * 0.5), at);
             let ahead = dot(to, self.path) / (len(to) * len(self.path)).max(1.0);
             let soonest = t;
             t *= 1.25 - 0.25 * ahead;
             let (dp, along) = path_dist(at, self.path, &n.bx);
-            let dp = dp.max(least - len(self.path));
+            let dp = dp.max(least.near - len(self.path)).max(reach + least.until - len(self.path));
             if dp < reach {
                 let back = (reach * reach - dp * dp).sqrt();
                 t = t.min(((along * len(self.path) - back) / self.speed.max(1.0)).max(soonest));
@@ -1013,10 +1139,15 @@ impl Brain {
             let need_at = self.now + f64::from(to / self.pace);
             let px = if SKY_FLIES.contains(&self.speed) { SKY_FLOWN_PX.max(-reach) } else { -reach };
             let soon = self.sky_ahead(at) <= SKY_EDGE;
+            // Until the picture was good once, and only in the zone that the camera was put into. So no way over a border changes.
+            let is_new = !self.landed && self.places[n.cell as usize].origin.cell == self.put_in;
+            if to <= 0.0 && is_new && -reach >= SKY_PX[0] && self.cfg.sabotage != Sabotage::SkyWaits {
+                return (need_at, SKY_HERE, px);
+            }
             return if to > 0.0 && !soon { (need_at, need_at, 0.0) } else { (need_at, IN_VIEW - f64::from(px.log2()), px) };
         }
         let need_at = self.need_at(who, reach);
-        let away = box_dist(at, &n.bx).max(self.nearest(at, n.cell, n.group, false));
+        let away = box_dist(at, &n.bx).max(self.nearest(at, n.cell, n.group, false).near);
         let px = self.cfg.limit_px * self.whole(reach) / away.max(AT_LEAST) * if tile { BLUR_COUNTS } else { 1.0 };
         let middle: V3 = std::array::from_fn(|k| (n.bx[k] + n.bx[k + 3]) * 0.5 - at[k]);
         let radius = 0.5 * len(std::array::from_fn(|k| n.bx[k + 3] - n.bx[k]));
@@ -1034,7 +1165,9 @@ impl Brain {
         let worst = -f64::from(px.max(1.0).log2());
         let ladder = self.ladder(reach);
         let soon = f64::from((away - ladder) / self.pace);
-        let rank = if missing && shape && px >= LADDER_PX {
+        let rank = if self.arrive.grows && missing && shape && away <= HERE_M && px >= if seen { self.fly_px() } else { LADDER_PX } {
+            LADDER_HERE + worst
+        } else if missing && shape && px >= LADDER_PX {
             if seen || !self.winners.on || !self.opening() { LADDER + worst } else { LADDER_LATER + worst }
         } else if missing && seen {
             IN_VIEW + worst
@@ -1129,8 +1262,12 @@ impl Brain {
             let Some(h) = self.held.iter().copied().min_by(|&a, &b| self.rank(a).total_cmp(&self.rank(b))) else { return };
             let mut last = false;
             while room > 0 && !last {
-                let Some(slot) = self.pool_mut(h).slots.take() else { return };
-                self.pool_mut(h).promised -= 1;
+                let mut slot = NO_SLOT;
+                if !self.asset(h).whole {
+                    let Some(free) = self.pool_mut(h).slots.take() else { return };
+                    self.pool_mut(h).promised -= 1;
+                    slot = free;
+                }
                 let a = self.asset_mut(h);
                 let part = a.copied;
                 a.slots[usize::from(part)] = slot;
@@ -1281,7 +1418,8 @@ impl Brain {
             let full = if self.follow.rate == 0.0 || rank < LADDER_LATER { room } else { (room / 2).max(Line::LEAST as u32) };
             // Without what one has to see to fly nothing begins, and the loaders bring the most urgent first. So
             // that never waits until older questions are answered, and all others leave it some room.
-            let hurries = self.follow.rate > 0.0 && rank < IN_VIEW - f64::from(hurry.log2());
+            // Where nearly everything is on the ladder, only what is right here: each step down it waits for the one before.
+            let hurries = self.follow.rate > 0.0 && rank < if self.arrive.grows { LADDER_HERE } else { IN_VIEW - f64::from(hurry.log2()) };
             // Before anybody knows the line nothing hurries, and all may come: from the disk it does at once.
             if self.follow.only && self.follow.rate > 0.0 && !hurries && self.ring_used > 0 {
                 continue;
@@ -1301,6 +1439,15 @@ impl Brain {
                 }
             }
         }
+        // Tiles that find no room stand at the front for as long as they are wanted. What takes no room in the pool mustn't
+        // wait behind them for ever.
+        let may = self.free_tickets.len() >= TICKETS / 4 && !(self.follow.only && self.follow.rate > 0.0 && self.ring_used > 0);
+        if shut[1] && may {
+            let whole = self.queued.iter().copied().filter(|&h| h & TILE != 0 && self.asset(h).whole && self.asset(h).not_before <= self.now);
+            if let Some(h) = whole.min_by(|&a, &b| self.by_file(a).total_cmp(&self.by_file(b))) {
+                self.send(h, (room / 2).max(Line::LEAST as u32).min(self.cfg.ring_pages / 2));
+            }
+        }
         for _ in 0..16 {
             self.timeout_at = (self.timeout_at + 1) % TICKETS;
             let t = self.tickets[self.timeout_at];
@@ -1314,7 +1461,8 @@ impl Brain {
 
     fn has_room(&self, h: u32) -> bool {
         let p = self.pool(h);
-        (p.slots.free() + p.slots.waiting()) as u32 + p.spare >= p.promised + u32::from(self.asset(h).n)
+        let takes = self.asset(h).places();
+        takes == 0 || (p.slots.free() + p.slots.waiting()) as u32 + p.spare >= p.promised + takes
     }
 
     fn send(&mut self, h: u32, ring: u32) -> bool {
@@ -1335,7 +1483,7 @@ impl Brain {
         *t = Ticket { asset: h, serial: (t.serial + 1) % (u32::MAX / TICKETS as u32), open: true };
         self.unlist(h, false);
         self.ring_used += n;
-        self.pool_mut(h).promised += n;
+        self.pool_mut(h).promised += a.places();
         let now = self.now;
         let x = self.asset_mut(h);
         (x.state, x.ticket, x.asked_at) = (State::Sent, ticket, now);
@@ -1354,7 +1502,7 @@ impl Brain {
             first_page: a.first,
             pages: a.n,
             due_in: (a.need_at - now) as f32,
-            px: a.off.abs(),
+            px: if a.rank == SKY_HERE { SKY_HERE_PX } else { a.off.abs() },
         });
         true
     }
@@ -1379,17 +1527,17 @@ mod tests {
                 (b.winners.behind, b.winners.fade) = (behind, (-behind).exp2());
                 for soft in [Soft::NONE, Soft { land: [0.81, 1.25], models: [0.7, 0.5] }, Soft { land: [0.02, 1.25], models: [0.02, 0.5] }] {
                     (b.soft_load, b.soft_seen) = (soft, soft);
-                    for (reach, cap) in [(0.0, NO_CAP), (3.5, NO_CAP), (153.125, NO_CAP), (8192.0, NO_CAP), (730.0, 355.5)] {
+                    for ((reach, cap), until) in [(0.0, NO_CAP), (3.5, NO_CAP), (153.125, NO_CAP), (8192.0, NO_CAP), (730.0, 355.5)].iter().flat_map(|&r| [f32::NEG_INFINITY, -40.0, 0.5, 70.0].map(|u| (r, u))) {
                         for (seconds, lead) in [(b.cfg.lead_s, page), (b.cfg.tile_lead_s, tile)] {
                             for how in [[false, false], [false, true], [true, false], [true, true]] {
-                                let full = |d| b.wanted([d, d], [reach, cap, f32::MAX], seconds, how);
+                                let full = |d| b.wanted(([d, d], until), [reach, cap, f32::MAX], seconds, how);
                                 let edge = full(0.0).1;
                                 for d in [edge.next_down().max(0.0), edge, edge.next_up(), 1.0e6] {
                                     let (want, slack) = full(d);
-                                    let (quick, sleep) = b.round_wanted(d, [reach, cap], lead, how);
+                                    let (quick, sleep) = b.round_wanted([d, until], [reach, cap], lead, how);
                                     assert_eq!((quick, sleep.to_bits()), (want, slack.to_bits()));
                                     // What nobody sees is never wanted sooner. Without `view_first` all counts as seen.
-                                    let seen = b.round_wanted(d, [reach, cap], lead, [how[0], true]);
+                                    let seen = b.round_wanted([d, until], [reach, cap], lead, [how[0], true]);
                                     assert!(!view_first || how[0] || seen.0 || (!quick && sleep >= seen.1));
                                 }
                             }

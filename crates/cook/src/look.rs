@@ -41,6 +41,18 @@ pub struct Looks<'a> {
     unlit: Vec<bool>,
     /// Those that do so wherever they were asked, so that the engine adds no light of its own.
     finished: Vec<bool>,
+    /// By shader: which of `INPUTS` it reads. Asked for every corner, and the text of a city's shaders is long.
+    reads: Vec<[bool; INPUTS.len()]>,
+}
+/// What `shader_reads` can be asked for.
+const INPUTS: [&str; 7] = ["uv", "ddx_uv", "ddy_uv", "col", "extra", "sun", "sky"];
+
+/// Whether this text touches the input `name`.
+fn text_reads(text: &str, name: &str) -> bool {
+    text.match_indices(&format!(".{name}")).any(|(at, m)| {
+        let after = text.as_bytes().get(at + m.len());
+        !after.is_some_and(|c| c.is_ascii_alphanumeric() || *c == b'_')
+    })
 }
 
 impl<'a> Looks<'a> {
@@ -77,7 +89,11 @@ impl<'a> Looks<'a> {
             finished = sums.iter().map(|l| *l > 0.999).collect();
             unlit = sums.into_iter().map(|l| l > 0.5).collect();
         }
-        Ok(Self { pack, pictures, shaders, unlit, finished })
+        if let Some((m, _)) = pack.json.materials.iter().zip(&finished).find(|(m, f)| m.own_light == Some(true) && !**f) {
+            return Err(format!("material '{}' has its own light, and its shader doesn't return finished light", m.name));
+        }
+        let reads = pack.json.shaders.iter().map(|s| INPUTS.map(|n| text_reads(&s.wgsl, n))).collect();
+        Ok(Self { pack, pictures, shaders, unlit, finished, reads })
     }
     /// What runs the zone's shaders, if it has any.
     pub fn shaders(&self) -> Option<&Evaluator> {
@@ -157,13 +173,7 @@ impl<'a> Looks<'a> {
         let Some(s) = &self.pack.json.materials[material].surface else {
             return false;
         };
-        let text = &self.pack.json.shaders[s.shader].wgsl;
-        names.iter().any(|n| {
-            text.match_indices(&format!(".{n}")).any(|(at, m)| {
-                let after = text.as_bytes().get(at + m.len());
-                !after.is_some_and(|c| c.is_ascii_alphanumeric() || *c == b'_')
-            })
-        })
+        INPUTS.iter().zip(self.reads[s.shader]).any(|(n, reads)| reads && names.contains(n))
     }
     fn standard(&self, material: usize, s: &Spot) -> Look {
         let m = &self.pack.json.materials[material];

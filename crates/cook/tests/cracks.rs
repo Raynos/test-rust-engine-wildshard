@@ -2265,6 +2265,19 @@ fn the_new_form_holds_the_same() {
     println!("before: {was}after: {is}");
     assert!(is.over[1] <= was.over[1], "light jumps where a group gives way to its coarser form");
 
+    // Copies told in whole steps of 1/1024 m stand where they stood, at most half a step off, and only who asks gets them.
+    let places = cook::renew::Form { places: true, ..Default::default() };
+    let (stepped, _) = cook::renew::renew_as(&file, places, None).expect("the form with places in whole steps");
+    println!("{} bytes, with places in whole steps {}", new.len(), stepped.len());
+    println!("{}", cook::renew::same_from(&file, &stepped, places, None).expect("the same but for half a step"));
+    let whole_ones = |bytes: &[u8]| -> usize {
+        let mut words = vec![0u128; bytes.len().div_ceil(16)];
+        bytemuck::cast_slice_mut::<u128, u8>(&mut words)[..bytes.len()].copy_from_slice(bytes);
+        let zone = format::zone::ZoneFile::read(&bytemuck::cast_slice(&words)[..bytes.len()]).expect("zone");
+        zone.parts().expect("parts").groups.iter().filter(|g| g.base.packing == format::zone::packing::PLACES).count()
+    };
+    assert!(whole_ones(&stepped) > 0 && whole_ones(&new) == 0);
+
     // Finished light in place of colour, normal, sun and sky isn't the same picture, and has to be refused.
     let frozen = cook::renew::Form { frozen: true, ..Default::default() };
     let (light, _) = cook::renew::renew_as(&file, frozen, None).expect("the form with finished light");

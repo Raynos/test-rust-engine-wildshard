@@ -15,6 +15,8 @@ pub const PAGES_A_PIECE: u32 = 8_192;
 /// Tiles are 128 x 128 ASTC 4x4, eight to a layer of the pool texture.
 pub const TILE_BYTES: u32 = 16_384;
 pub const TILES_PER_LAYER: u32 = 8;
+/// So many more tiles of numbers get room at once, 4 MiB.
+pub const NUMBERS_STEP: u32 = 256;
 /// Marks an unused texture, tile or extra-data reference.
 pub const NONE: u32 = u32::MAX;
 /// In the table of near pages: this page has one, which isn't on the card.
@@ -51,6 +53,12 @@ pub struct FrameRow {
     pub strips: [[f32; 4]; STRIPS],
     pub beyond: [[f32; 4]; SKIES],
     pub copies: [f32; 4],
+    pub haze_at: [[f32; 4]; SKIES],
+    pub haze_sides: [[f32; 4]; SKIES],
+    pub haze_light: [[f32; 4]; SKIES],
+    pub haze_warm: [[f32; 4]; SKIES],
+    pub haze_sun: [[f32; 4]; SKIES],
+    pub haze_low: [[f32; 4]; SKIES],
 }
 
 /// Light and air of one space. The spare `w`s are given in architecture.md section 5.
@@ -163,13 +171,19 @@ pub struct Looks {
     /// says which row is the sky's now: a pixel half gone into haze is shown in both looks.
     pub rows: [[f32; 4]; LOOKS + SKIES],
     used: usize,
+    /// Of the zones the camera sees. How far it is open only the card knows, in the last row but one.
+    pub lens: Option<Lens>,
 }
 
 impl Default for Looks {
     fn default() -> Self {
         let mut rows = [[0.0, 0.0, -1e9, 0.0]; LOOKS + SKIES];
         rows[LOOKS..].fill([0.0; 4]);
-        Looks { rows, used: 0 }
+        Looks {
+            rows,
+            used: 0,
+            lens: None,
+        }
     }
 }
 
@@ -177,16 +191,22 @@ impl Looks {
     /// The code of a look, for `sky_ground.w`. Without room for another, the nearest strength
     /// with the same table must do.
     pub fn code(&mut self, place: u32, glow: f32) -> f32 {
-        debug_assert!(place <= GRADES);
+        self.code_from(place, glow, 0.0)
+    }
+
+    /// The same for a zone whose original lets all light glow that is brighter to the eye than `from`, whole, and not what
+    /// is above white in one of its colours: `ws_over` in bloom.wgsl. 0: as everywhere.
+    pub fn code_from(&mut self, place: u32, glow: f32, from: f32) -> f32 {
+        debug_assert!(place <= GRADES && (from == 0.0 || from >= 1.0));
         let glow = (glow.clamp(0.0, 1.0) * 63.0).round() / 63.0;
         let used = &self.rows[..self.used];
-        let same = used.iter().find(|r| r[0] == place as f32 && r[1] == glow);
+        let same = used.iter().find(|r| r[0] == place as f32 && r[1] == glow && r[3] == from);
         if let Some(row) = same {
             return row[2];
         }
         if self.used < SKY_LOOK {
             let code = Self::code_of(self.used as u32);
-            self.rows[self.used] = [place as f32, glow, code, 0.0];
+            self.rows[self.used] = [place as f32, glow, code, from];
             self.used += 1;
             return code;
         }
@@ -202,14 +222,18 @@ impl Looks {
             self.rows[SKY_LOOK][3] = own.unwrap_or_default() as f32;
             return skies[0].0;
         }
-        let mut glow = 0.0;
+        let (mut glow, mut from) = (0.0, 0.0);
         for (i, (code, share)) in skies.into_iter().enumerate() {
             let own = self.rows[..self.used].iter().find(|r| r[2] == code);
-            let [place, own_glow, ..] = own.copied().unwrap_or_default();
+            let [place, own_glow, _, own_from] = own.copied().unwrap_or_default();
+            if i == 0 {
+                from = own_from;
+            }
             self.rows[LOOKS + i][..2].copy_from_slice(&[place, share]);
             glow += own_glow * share;
         }
         let code = Self::code_of(SKY_LOOK as u32);
+        self.rows[LOOKS + 1][3] = from;
         self.rows[SKY_LOOK] = [0.0, glow, code, SKY_LOOK as f32];
         code
     }
@@ -242,11 +266,59 @@ impl Looks {
         self.rows[LOOKS + 1][2]
     }
 
+    /// The lens too belongs to the camera and mixes by the share of the sky. Gives whether it is another than before.
+    pub fn set_lens(&mut self, lenses: [(Option<Lens>, f32); SKIES]) -> bool {
+        let lens = Lens::mix(lenses);
+        std::mem::replace(&mut self.lens, lens) != lens
+    }
+
     /// The binary digits of a number, read in base 5. Four of these add up without a carry, so
     /// their average is only one of them if all four are the same. Exact as a 16-bit float.
     fn code_of(number: u32) -> f32 {
         let digits = (0..5).rev().map(|bit| number >> bit & 1);
         digits.fold(0, |sum, d| sum * 5 + d) as f32
+    }
+}
+
+/// A zone's lens opens in the dark and closes in the light, as its original's does: `wgsl/lens.wgsl`. It measures the light
+/// picture, which has `ZoneRow`'s exposure in it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Lens {
+    /// What the original multiplies its light by before it measures, as far as the light picture hasn't got it.
+    pub exposure: f32,
+    /// The brightness it would like to see.
+    pub key: f32,
+    /// How much of the way there it goes.
+    pub share: f32,
+    /// How many stops it opens or closes at most.
+    pub most: f32,
+}
+
+impl Lens {
+    /// The lens for these zones and the share of the sky of each. One without any only makes the others' go less far, so
+    /// at a border nothing jumps.
+    fn mix(lenses: [(Option<Lens>, f32); SKIES]) -> Option<Lens> {
+        let have = || lenses.into_iter().filter_map(|(lens, share)| Some((lens?, share)));
+        let all: f32 = have().map(|(_, share)| share).sum();
+        let mean = |f: fn(Lens) -> f32| have().map(|(lens, share)| f(lens) * share).sum::<f32>() / all;
+        (all > 0.0).then(|| Lens {
+            exposure: mean(|l| l.exposure.log2()).exp2(),
+            key: mean(|l| l.key.log2()).exp2(),
+            share: mean(|l| l.share) * all,
+            most: mean(|l| l.most),
+        })
+    }
+
+    /// `Reading` in lens.wgsl: `part` of the light picture is drawn on, and `passed` seconds and so many pictures are gone
+    /// since the last one. None: this one counts whole.
+    pub fn row(&self, part: [f32; 2], passed: Option<f32>, pictures: u32) -> [f32; 8] {
+        // It closes faster than it opens. A page that nobody saw for a while goes on where it was. The original measures
+        // every picture, and goes part of its way in each: here as far as in all of them together.
+        let n = pictures.max(1);
+        let one = |speed: f32, s: f32| 0.35 * (1.0 - (-(s / n as f32).clamp(0.0, 0.1) * speed).exp());
+        let rate = |speed: f32| passed.map_or(1.0, |s| 1.0 - (1.0 - one(speed, s)).powi(n as i32));
+        let [x, y] = part;
+        [x, y, self.exposure, self.key.log2(), self.share, self.most, rate(5.7), rate(10.2)]
     }
 }
 
@@ -478,6 +550,9 @@ pub struct Setup {
     /// There is never a shadow picture, so no shader has the code that reads it: `wgsl::without_sun`. On phones: each kind of
     /// picture that a text can read costs Safari time when it makes the shader, whether it is ever read or not.
     pub sunless: bool,
+    /// Low graphics: a cheap haze past a border, `wgsl::with_cheap_haze` and `FrameRow::gives_sky`. And a zone's shaders do without
+    /// what they keep for high ones: `wgsl::for_graphics`.
+    pub low: bool,
 }
 
 /// Some of what a card may lack, a bit for each: [`Lacks::NAMES`].
@@ -524,8 +599,8 @@ pub const FLOOR_LAYERS: u32 = 4;
 pub struct PoolSizes {
     pub pages: u32,
     pub tiles: u32,
-    /// Tiles of pictures that hold numbers: a byte a texel, as many bytes as the others. Not in `bytes`, since they are only
-    /// made when the first one comes: see `Pools::make_numbers`.
+    /// Tiles of pictures that hold numbers at most: a byte a texel, as many bytes as the others. Not in `bytes`, since there
+    /// is only room for as many as came, in steps of `NUMBERS_STEP`: see `Pools::make_numbers`.
     pub numbers: u32,
     /// Clusters that may be drawn, before culling.
     pub placed: u32,
@@ -603,6 +678,11 @@ pub const TABLE_CELLS: u32 = TABLE_MATERIALS + PoolSizes::LAPTOP.materials;
 /// 81 x 81 zones, and their blocks of 3 x 3 and 9 x 9.
 pub const CELLS: u32 = 7_680;
 pub const TABLE_MODELS: u32 = TABLE_CELLS + CELLS * 16;
+/// Parts of models that all kinds of zones with a seat may have together, on computers and in the pools for phones. Each kind
+/// counts once and brings all it has or none, so a city of 16,000 models needs room for its own and its neighbours'. This is the
+/// one place for the number: the pools hold half as many rows again, and the streamer's budget and the cook's warning
+/// follow from it. Doubled for computers it takes 2.9 MB more.
+pub const PARTS_SEATED: [u32; 2] = [196_608, 98_304];
 pub const TABLE_SHAPES: u32 = TABLE_MODELS + PoolSizes::LAPTOP.models * 8;
 
 /// What a size is chosen by. It's known before the card opens: see `Card::asked`.
@@ -620,13 +700,22 @@ impl PoolSizes {
         TABLE_SHAPES + self.part_shapes * (size_of::<PartShape>() / 4) as u32
     }
 
+    /// How many parts of models the kinds with a seat may have in these pools: `PARTS_SEATED`.
+    pub const fn parts_seated(&self) -> u32 {
+        self.part_shapes / 3 * 2
+    }
+
     /// The numbers in architecture.md section 7.
     pub const LAPTOP: PoolSizes = PoolSizes {
-        pages: 49_152,
-        // In fast flight at 2,234 rows release 52's zones ask for up to 12,851 at once, and 85 % of these is 13,926.
+        // 1,016 MB. A city of eight storeys of streets wants more than the 49,152 before: its houses were bare from 30 m on. No zone
+        // is asked for more detail for it, `client::steering::rows` ends at the same number.
+        pages: 62_000,
+        // 2,048 layers of eight, the most that a picture may have. 92 % may be needed at once, 15,073: a city beside other zones
+        // takes more than the 11,315 of the pool before.
         tiles: 16_384,
-        // 7 MiB. Any two zones have to fit side by side, and `tables check` counts them.
-        numbers: 448,
+        // 32 MiB if all were there, and as many as a texture has layers for. The roads of one zone have 121, for 4 MiB, and a
+        // quarter of a city's lamps 694.
+        numbers: 2_048,
         placed: 393_216,
         seen: 393_216,
         // The list of the streamer, and one for each zone and block of zones.
@@ -638,7 +727,7 @@ impl PoolSizes {
         // From here on each counts once, however many zones of its kind there are, and there are half
         // as many rows again as the kinds with a seat may take: `client::needs::BUDGETS`.
         models: 98_304,
-        part_shapes: 147_456,
+        part_shapes: PARTS_SEATED[0] / 2 * 3,
         lamps: 12_288,
         // `POSES` for what moves, and the rest for copies and plants, 20 MiB. The largest meadow asks for 184,481 at once.
         instances: 393_216,
@@ -670,6 +759,7 @@ impl PoolSizes {
         pages: 24_000,
         tiles: 8_192,
         numbers: 256,
+        part_shapes: PARTS_SEATED[1] / 2 * 3,
         instances: 262_144,
         indices: 14 * 1024 * 1024,
         // The maps of plants round the camera only: 244 blocks at most in the ten zones.
@@ -773,6 +863,8 @@ pub struct SkyView {
     /// The haze of its zone, as it lies on what stands past the border: its share, density, metres where it starts, and
     /// metres over y 0 to which it stands. The share is 0 for nearly every zone.
     pub beyond: [f32; 4],
+    /// The row of `space`, as the card has it. Only read where `beyond` counts.
+    pub row: ZoneRow,
 }
 
 /// What waits in front of the sky until it has its right shape.
@@ -853,6 +945,55 @@ pub struct View {
     /// Metres from the camera down to the ground, more or less, and 0 for whoever is on foot: from high up that
     /// picture is of less use.
     pub high: f32,
+    /// A picture to compare, or from elsewhere than the last one: a zone's lens takes it whole and doesn't follow slowly.
+    pub settle: bool,
+}
+
+/// `ws_haze_below` in shade.wgsl.
+fn haze_below(y: f32, top: f32) -> f32 {
+    let up = (y - top * 0.5).clamp(0.0, top * 0.5);
+    y.min(top * 0.5) + up - up * up / top
+}
+
+/// Is a zone's haze so thick that along the zone's width, on level ground, less is left than `ws_beyond` shows any of?
+fn hides_all(z: &ZoneRow) -> bool {
+    let depth = z.fog[3] * (CELL_METRES - z.sun_dir[3]).max(0.0);
+    (-depth * depth - z.sky_zenith[3] * CELL_METRES).exp().max(z.amb_up[3]) < 0.002
+}
+
+impl FrameRow {
+    /// For low graphics, after `hazes`: says in `haze_at[i].w` whose haze gives the sky back where it hides all, instead of
+    /// whether the eye is inside. Does anybody's? Only then somebody has to paint a picture of the sky.
+    pub fn gives_sky(&mut self, skies: &[SkyView; SKIES]) -> bool {
+        let mut any = false;
+        for (s, at) in skies.iter().filter(|s| s.beyond[0] > 0.0).zip(&mut self.haze_at) {
+            let gives = hides_all(&s.row);
+            at[3] = gives as u32 as f32;
+            any |= gives;
+        }
+        any
+    }
+
+    /// What `ws_beyond` needs to know of these skies for an eye at `cam_pos`: those of them whose haze lies on what stands past
+    /// their border, one after another, and how many they are. Every pixel would come to the same.
+    pub fn hazes(&mut self, skies: &[SkyView; SKIES]) {
+        let [x, y, z, _] = self.cam_pos;
+        let hazy = skies.iter().filter(|s| s.beyond[0] > 0.0);
+        self.up[3] = hazy.clone().count() as f32;
+        for (i, s) in hazy.enumerate() {
+            let (eye, half) = ([x - s.from[0], z - s.from[1]], CELL_METRES * 0.5);
+            let sides = [-half - eye[0], -half - eye[1], half - eye[0], half - eye[1]];
+            let is_inside = sides[0] < 0.0 && sides[1] < 0.0 && sides[2] > 0.0 && sides[3] > 0.0;
+            let ([r, g, b, _], [to_x, to_y, to_z, _]) = (s.row.fog, s.row.sun_dir);
+            self.beyond[i] = s.beyond;
+            self.haze_at[i] = [s.from[0], s.from[1], haze_below(y, s.beyond[3]), is_inside as u32 as f32];
+            self.haze_sides[i] = sides;
+            self.haze_light[i] = [r, g, b, s.row.sun_col[3]];
+            self.haze_warm[i] = s.row.sun_fog;
+            self.haze_sun[i] = [to_x, to_y, to_z, s.row.amb_up[3]];
+            self.haze_low[i] = [s.row.sky_zenith[3], s.row.sky_horizon[3], 0.0, 0.0];
+        }
+    }
 }
 
 impl View {
@@ -883,7 +1024,7 @@ impl View {
             edge(last[0], 0, 0.5),
             edge(last[1], 1, 0.5),
         ];
-        FrameRow {
+        let mut row = FrameRow {
             view_proj: view_proj.to_cols_array_2d(),
             planes,
             cam_pos: self.pos.extend(self.time).into(),
@@ -903,7 +1044,7 @@ impl View {
             ],
             blend: [self.blend.0, self.blend.1, self.sky_look, 0.0],
             right: Vec4::from(axis(Vec3::X, aspect / f)).with_w(1.0 / self.copies_to).into(),
-            up: Vec4::from(axis(Vec3::Y, 1.0 / f)).with_w(self.is_beyond() as u32 as f32).into(),
+            up: Vec4::from(axis(Vec3::Y, 1.0 / f)).into(),
             forward: (self.rotation * Vec3::NEG_Z).extend(self.near).into(),
             world,
             cut: [
@@ -929,14 +1070,23 @@ impl View {
             mist: self.mist.map_or([[0; 4]; 16], |m| m.amounts),
             sun: [[0.0; 4]; 4],
             strips: [[0.0; 4]; STRIPS],
-            beyond: self.skies.map(|s| s.beyond),
+            beyond: [[0.0; 4]; SKIES],
             copies: [self.whole_to, 0.0, 0.0, 0.0],
-        }
+            haze_at: [[0.0; 4]; SKIES],
+            haze_sides: [[0.0; 4]; SKIES],
+            haze_light: [[0.0; 4]; SKIES],
+            haze_warm: [[0.0; 4]; SKIES],
+            haze_sun: [[0.0; 4]; SKIES],
+            haze_low: [[0.0; 4]; SKIES],
+        };
+        row.hazes(&self.skies);
+        row
     }
 
-    /// Does the haze of a zone in view lie on what stands past its border?
-    pub fn is_beyond(&self) -> bool {
-        self.skies.iter().any(|s| s.beyond[0] > 0.0)
+    /// Can the haze of a zone in view hide what stands past its border so well that the sky shows there? `ws_beyond` lets it in
+    /// where less than 0.015 is left. A zone whose haze always leaves more never reads the sky's picture.
+    pub fn may_show_sky(&self) -> bool {
+        self.skies.iter().any(|s| s.beyond[0] > 0.0 && s.row.amb_up[3] < 0.016)
     }
 
     /// For `wgsl/warp.wgsl`: takes (x, y, 1, depth) of a pixel in the picture `old` was drawn for to x, y and w in this one.
@@ -958,6 +1108,16 @@ impl View {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    #[test]
+    fn only_computers_have_the_larger_table_of_parts() {
+        let all = [PoolSizes::LAPTOP, PoolSizes::MIDDLE, PoolSizes::SMALL, PoolSizes::PHONE, PoolSizes::IPHONE, PoolSizes::TINY];
+        assert_eq!(all.map(|s| s.part_shapes), [294_912, 294_912, 147_456, 147_456, 147_456, 147_456]);
+        assert_eq!(all.map(|s| s.parts_seated()), [0, 0, 1, 1, 1, 1].map(|k: usize| PARTS_SEATED[k]));
+        // What it costs, and that `bytes` counts it.
+        let before = PoolSizes { part_shapes: 147_456, ..PoolSizes::LAPTOP };
+        assert_eq!(PoolSizes::LAPTOP.bytes() - before.bytes(), 2_949_120);
+    }
 
     pub(crate) fn view() -> View {
         View {
@@ -991,6 +1151,7 @@ pub(crate) mod tests {
             sun_always: false,
             sun_edge: 4096,
             high: 0.0,
+            settle: false,
         }
     }
 
@@ -1017,20 +1178,58 @@ pub(crate) mod tests {
     /// show the pixels, where there is a card.
     #[test]
     fn a_view_without_haze_past_a_border_gets_the_numbers_it_always_got() {
-        let plain = view().row(1920, 1080);
+        let plain_view = view();
+        let plain = plain_view.row(1920, 1080);
         assert_eq!((plain.up[3].to_bits(), plain.beyond.map(|b| b.map(f32::to_bits))), (0, [[0; 4]; SKIES]));
         let mut dark = view();
-        dark.skies[1].beyond = [0.5, 0.02, 0.0, 120.0];
+        let fog = ZoneRow { fog: [0.1, 0.2, 0.4, 0.02], sun_col: [0.0, 0.0, 0.0, 1.15], amb_up: [0.0, 0.0, 0.0, 0.2], ..Default::default() };
+        // The first sky is another zone's, as on the way out.
+        dark.skies[1] = SkyView { from: [CELL_METRES, 0.0], beyond: [0.5, 0.02, 0.0, 120.0], row: fog, ..dark.skies[1] };
         let mut row = dark.row(1920, 1080);
-        assert_eq!((row.up[3], row.beyond[1]), (1.0, [0.5, 0.02, 0.0, 120.0]));
-        // Nothing else in the row knows of it.
-        (row.up[3], row.beyond) = (0.0, plain.beyond);
+        assert_eq!((row.up[3], row.beyond[0]), (1.0, [0.5, 0.02, 0.0, 120.0]));
+        assert_eq!((row.haze_light[0], row.haze_sun[0]), ([0.1, 0.2, 0.4, 1.15], [0.0, 0.0, 0.0, 0.2]));
+        let [x, _, z] = dark.pos.to_array();
+        assert_eq!(row.haze_sides[0], [CELL_METRES * 0.5 - x, CELL_METRES * -0.5 - z, CELL_METRES * 1.5 - x, CELL_METRES * 0.5 - z]);
+        assert_eq!((row.haze_at[0][..2].to_vec(), row.haze_at[0][3]), (vec![CELL_METRES, 0.0], 0.0));
+        // A fifth of everything stays in this haze, so no sky is ever behind it.
+        assert!(!plain_view.may_show_sky() && !dark.may_show_sky());
+        dark.skies[1].row.amb_up[3] = 0.0;
+        assert!(dark.may_show_sky());
+        // Nothing else in the row knows of it but where its sky stands.
+        row.skies = plain.skies;
+        row.hazes(&[SkyView::default(); SKIES]);
+        (row.beyond, row.haze_at, row.haze_sides) = (plain.beyond, plain.haze_at, plain.haze_sides);
+        (row.haze_light, row.haze_sun) = (plain.haze_light, plain.haze_sun);
         assert_eq!(bytemuck::bytes_of(&row), bytemuck::bytes_of(&plain));
         let shade = include_str!("wgsl/shade.wgsl");
         assert!(shade.contains("fn ws_beyond(color: vec3f, p: PixelIn, z: ZoneRow) -> vec3f {\n  if (ws_frame.up.w == 0.0) { return color; }\n"));
         // The haze itself is the same sum as before it had a name.
         assert!(shade.contains("  return max(exp(-depth * depth - low), least);\n"));
         assert!(shade.contains("  return ws_beyond(mix(ws_fog_color(p.view, z), color, ws_left(depth, low, z.amb_up.w)), p, z);\n"));
+    }
+
+    /// Low graphics ask for the sky only behind a haze that nothing is seen through, and for no other is it painted. These are the
+    /// numbers of the three zones that have one past their border: a fen at night, a misty wood where 0.0147 is left across it, and
+    /// a clear evening. The wood looks right without, also in its corners, from where less is left along the diagonal. So whoever
+    /// moves the limit has to look at all three again.
+    #[test]
+    fn low_graphics_ask_for_the_sky_only_in_a_thick_haze() {
+        let of = |density: f32, low: f32, least: f32| {
+            let row = ZoneRow { fog: [0.1, 0.2, 0.4, density], sky_zenith: [0.0, 0.0, 0.0, low], sky_horizon: [0.0, 0.0, 0.0, 50.0], amb_up: [0.0, 0.0, 0.0, least], ..Default::default() };
+            SkyView { beyond: [0.5, density, 0.0, 120.0], row, ..Default::default() }
+        };
+        let (fen, wood, evening, none) = (of(0.02, 0.0, 0.0), of(0.0024, 0.00426, 0.0), of(0.000_58, 3.545e-6, 0.14), SkyView::default());
+        let asks = |skies: [SkyView; SKIES]| {
+            let mut row = View { skies, ..view() }.row(1920, 1080);
+            let any = row.gives_sky(&skies);
+            (any, row.haze_at.map(|at| at[3]))
+        };
+        assert_eq!(asks([none, fen, none, none]), (true, [1.0, 0.0, 0.0, 0.0]));
+        for skies in [[none; SKIES], [wood, none, none, none], [none, evening, none, none], [wood, evening, none, none]] {
+            assert_eq!(asks(skies), (false, [0.0; SKIES]));
+        }
+        // On the road between two of them each keeps its own.
+        assert_eq!(asks([none, wood, fen, evening]), (true, [0.0, 1.0, 0.0, 0.0]));
     }
 
     #[test]
@@ -1102,6 +1301,11 @@ pub(crate) mod tests {
         let code = looks.code(4, 0.9);
         let row = looks.rows.iter().find(|r| r[2] == code).unwrap();
         assert_eq!(row[0], 4.0);
+        // Two that differ only in where their glow begins are two.
+        let mut more = Looks::default();
+        let (plain, high) = (more.code(1, 0.5), more.code_from(1, 0.5, 3.0));
+        assert!(plain != high && more.code_from(1, 0.5, 3.0) == high && more.code(1, 0.5) == plain);
+        assert_eq!((more.rows[0][3], more.rows[1][3]), (0.0, 3.0));
         // One sky has its space's own look; two have one of their own.
         assert_eq!(
             looks.sky([(code, 1.0), (0.0, 0.0), (0.0, 0.0), (0.0, 0.0)]),
@@ -1123,6 +1327,29 @@ pub(crate) mod tests {
         assert!(looks.wide() == 0.0 && looks.set_wide(0.5) && !looks.set_wide(0.5));
         looks.sky([(code, 0.75), (code, 0.25), (0.0, 0.0), (0.0, 0.0)]);
         assert!(looks.wide() == 0.5 && (looks.rows[LOOKS][3] - 0.2).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_lens_goes_by_the_share_of_the_sky() {
+        let own = Lens {
+            exposure: 1.7,
+            key: 0.05,
+            share: 0.5,
+            most: 1.5,
+        };
+        let none = (None, 0.0);
+        let mut looks = Looks::default();
+        assert!(!looks.set_lens([(None, 1.0), none, none, none]));
+        assert!(looks.set_lens([(None, 0.75), (Some(own), 0.25), none, none]));
+        let near = looks.lens.unwrap();
+        assert!((near.exposure - 1.7).abs() < 1e-5 && (near.key - 0.05).abs() < 1e-6);
+        assert!((near.share - 0.125).abs() < 1e-6 && near.most == 1.5);
+        assert_eq!(looks.rows, Looks::default().rows, "nobody else's numbers");
+        assert!(!looks.set_lens([(None, 0.75), (Some(own), 0.25), none, none]));
+        // The first reading counts whole, and an hour away no more than a tenth of a second.
+        assert_eq!(own.row([1.0; 2], None, 1)[6..], [1.0; 2]);
+        assert_eq!(own.row([1.0; 2], Some(3600.0), 1), own.row([1.0; 2], Some(0.1), 1));
+        assert_eq!(own.row([1.0; 2], Some(0.0), 1)[6..], [0.0; 2]);
     }
 
     #[test]

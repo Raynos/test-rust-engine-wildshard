@@ -27,6 +27,7 @@ pub mod bodies;
 pub mod hero;
 pub mod layouts;
 pub mod names;
+pub mod parts;
 pub mod reports;
 pub mod rows;
 pub mod scheduler;
@@ -45,6 +46,8 @@ pub mod gently;
 pub(crate) mod heaves;
 #[cfg(any(target_arch = "wasm32", feature = "native"))]
 pub mod js;
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
+pub(crate) mod lens;
 #[cfg(any(target_arch = "wasm32", feature = "native"))]
 pub(crate) mod machine;
 #[cfg(any(target_arch = "wasm32", feature = "native"))]

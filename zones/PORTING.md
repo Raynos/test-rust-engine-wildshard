@@ -38,7 +38,7 @@ Nothing outside the zone's folder knows it. In `zone.ts`:
 - `zone.view`, `zone.music`, `zone.inside`: for the menu.
 - `zone.mustHave('shade')`: the page isn't put together without it.
 
-Beside it: `menu/`, `map.txt`, `credits.txt` and `heroes/`. `wshard traits <zone>` writes all that is text in seconds, without a cook.
+Beside it: `menu/`, `map.txt`, `roads.txt` (the roads that the map draws, or `none | <why>`: `tools/map/README.md`), `credits.txt` and `heroes/`. `wshard traits <zone>` writes all that is text in seconds, without a cook.
 
 ## The recipe
 

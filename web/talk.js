@@ -47,7 +47,16 @@
     #talk.waits .more, #talk.waits .asks { visibility: hidden !important; }
     @keyframes talk-dots { 0%, 60%, 100% { opacity: .25; } 30% { opacity: 1; } }
     @keyframes talk-more { to { transform: translateY(3px); } }
-    @media (pointer: coarse) { #talk kbd { display: none; } }
+    /* A phone keeps each layer three times as fine, and two or three times over while something in it changes. So the shade is a low layer that
+       never changes, the box with its letters one of its own without a soft edge, and nothing fades, slides or bobs. */
+    @media (pointer: coarse) {
+      #talk kbd { display: none; }
+      #talk, #talk.on { transition: none; }
+      #talk { top: auto; height: 30%; background: linear-gradient(transparent, rgba(8,4,3,var(--shade))); }
+      #talk .talk, #talk.on .talk { transition: none; transform: translate3d(-50%, 0, 0); }
+      #talk .box { box-shadow: none; }
+      #talk .more::after { animation: none; }
+    }
     @media (prefers-reduced-motion: reduce) { #talk .more::after { animation: none; } #talk .talk { transition: none; } }
   `;
   // A speaker that is crossed out, and three dots.

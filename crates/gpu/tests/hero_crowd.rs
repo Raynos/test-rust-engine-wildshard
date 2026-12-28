@@ -77,6 +77,7 @@ fn view(rotation: Quat) -> View {
         sun_always: false,
         sun_edge: 4096,
         high: 0.0,
+        settle: false,
         blades: 0.0,
     }
 }
@@ -91,6 +92,7 @@ fn from_a_haze(mut view: View) -> View {
     view.skies[1] = SkyView {
         from: [0.0, CELL_METRES * 0.5 - 3.0],
         beyond: [1.0, 5.0, 0.0, 120.0],
+        row: hazy(),
         ..Default::default()
     };
     view

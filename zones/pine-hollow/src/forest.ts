@@ -70,8 +70,9 @@ export function thin(g: BufferGeometry, share: number, each: number, grow = Math
   return small;
 }
 
-/** Where a tree's full crown and trunk leave, one copy after another, and from where its stand-in shows: a little before that. */
-const FULL = { thin: 120, gone: 340 }, SHOWN = 105;
+/** Where a tree's full crown and trunk leave, one copy after another, and from where its stand-in shows: a little before that. The room draws the
+ *  middle crown from 30 m on and flat pictures from 84. The full crowns were over half of all triangles over the wood when they stayed to 340 m. */
+const FULL = { thin: 90, gone: 240 }, SHOWN = 75;
 /** From 240 m on the engine draws baked points, which no shader can hide: what shows later than that has to lie inside what it stands for. */
 /** Then a middle crown and the plain trunk leave in turn, and a far crown stands alone: no trunk shows under the canopy from there. */
 const MIDDLE = { thin: 330, gone: 490 }, FAR_SHOWN = 230;
@@ -82,7 +83,7 @@ const GIANT = { thin: 190, gone: 500 }, GIANT_SHOWN = 155, GIANT_MIDDLE = { thin
 const LAST = { thin: 700, gone: 1100 }, YOUNG = { thin: 250, gone: 600 }, LIMBS = { thin: 300, gone: 800 };
 
 /**
- * A crown in two builds. The full one leaves between 120 and 340 m. The middle one is there all the time, inside the full
+ * A crown in two builds. The full one leaves between 90 and 240 m. The middle one is there all the time, inside the full
  * one; a sapling's is hidden by its shader up close. Without this a pine keeps every spray up to 800 m, since its sprays are wide.
  */
 function crowns(near: BufferGeometry, middle: BufferGeometry, reach: number, material: Material, late: Material, boughs = false, each = 4): Mesh[] {
