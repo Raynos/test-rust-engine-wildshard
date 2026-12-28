@@ -12,19 +12,21 @@ import { lying } from './names.ts';
 /** What the traits say: who there is, in their order, and what each zone has. */
 export function read(traits: string) {
   const [head = '', ...zones] = traits.split(/^zone /m), of = (text: string, what: string) => text.split('\n').map((l) => l.split(' ')).filter((w) => w[0] === what).map((w) => w[1] ?? '');
-  return { heroes: of(head, 'hero'), home: of(head, 'home')[0] ?? '', zones: new Map(zones.map((z) => [z.split('\n')[0]!.trim(), of(z.slice(z.indexOf('\n') + 1), 'hero')])) };
+  const own = (what: string) => new Map(zones.map((z) => [z.split('\n')[0]!.trim(), [...new Set(of(z.slice(z.indexOf('\n') + 1), what))]]));
+  return { heroes: of(head, 'hero'), mounts: of(head, 'mount'), home: of(head, 'home')[0] ?? '', zones: own('hero'), rides: own('mount') };
 }
 
 /** What is wrong with the traits of a world. `zones`: the names of all it has, `files`: which heroes' files go out. */
 export function lacksTraits(traits: string, zones: string[], files: string[]): string[] {
-  const { heroes, home, zones: said } = read(traits), wrong: string[] = [], anew = 'write it with `wshard traits` and then `tables`';
+  const { heroes, mounts, home, zones: said, rides } = read(traits), wrong: string[] = [], anew = 'write it with `wshard traits` and then `tables`';
   if (!traits.startsWith('world 1\n')) wrong.push(`it doesn't begin with "world 1": lay tools/world/world.head beside the world file and run \`tables\``);
   if (heroes[0] !== 'spirit') wrong.push(`its list of heroes begins with ${heroes[0] ?? 'nobody'} and not with the spirit`);
   if (new Set(heroes).size !== heroes.length) wrong.push('it lists somebody twice');
   if (!zones.includes(home)) wrong.push(`its home is "${home}", and there is no such zone`);
   for (const zone of zones) if (!said.has(zone)) wrong.push(`it says nothing of ${zone}: ${anew}`);
   for (const [zone, own] of said) for (const hero of own) if (!heroes.includes(hero)) wrong.push(`${hero} lives in ${zone} and has no number in its list: ${anew}`);
-  for (const hero of heroes) if (!files.includes(hero)) wrong.push(`${hero}.wshero is missing`);
+  for (const [zone, own] of rides) for (const mount of own) if (!mounts.includes(mount)) wrong.push(`${mount} is a mount of ${zone} and has no number in its list: ${anew}`);
+  for (const name of [...heroes, ...mounts]) if (!files.includes(name)) wrong.push(`${name}.wshero is missing`);
   return wrong;
 }
 

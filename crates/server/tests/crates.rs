@@ -135,6 +135,33 @@ fn who_pushes_sees_it_at_once_and_all_find_it_at_the_same_place() {
     assert_eq!(w.pages[1].bytes, bytes);
 }
 
+/// Four other kinds that have crates too stand round this one and come before it in the list.
+#[test]
+fn in_a_fifth_kind_of_zone_a_push_is_told_to_a_neighbour_too() {
+    let (mut touch, _) = island(0);
+    let others = [20, 21, 22, 23];
+    for zone in others {
+        let text = "loose 1\nbox crate 0.4 0.4 0.4 0 0.4 0 40\nat 1 0 1 0 0 0 1 1\n";
+        touch.put_loose(zone, Loose::read(text).expect("a list"));
+    }
+    let mut cells = vec![u16::MAX; 81];
+    for (i, kind) in [(40, 4), (31, 0), (39, 1), (41, 2), (49, 3)] {
+        cells[i] = kind;
+    }
+    let mut zones = others.to_vec();
+    zones.push(HERE[0].zone);
+    let mut w = World::of(Yards::made_of(touch, &zones, cells));
+    for (x, z) in [(-1.2, 0.0), (-6.0, 6.0)] {
+        let page = Page::open(&mut w.room, island(0).0, Vec3::new(x, 0.0, z), 0.0, 20.0);
+        w.pages.push(page);
+    }
+    w.go(1.0, &[], |_, _| {});
+    w.go(2.5, &[Vec3::NEG_X], |_, _| {});
+    w.go(3.0, &[], |_, _| {});
+    let [a, b] = [0, 1].map(|i| w.pages[i].at(0).expect("nobody has told of the crate"));
+    assert!(a.distance(HOME) > 2.0 && a.distance(b) < 0.005, "{a} {b}");
+}
+
 #[test]
 fn from_a_moving_deck_one_pushes_for_everybody() {
     let mut w = world(&[(-1.2, 0.0, 40.0), (-6.0, 6.0, 5.0)]);

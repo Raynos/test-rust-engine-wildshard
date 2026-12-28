@@ -47,7 +47,7 @@ fn run(args: &[String]) -> Result<(), String> {
             // The proof runs whatever the streamer says, so that both are known.
             let fits = cook::streamable(&file);
             let needs = cook::needs::needs(&format::Shard::parse(&file).map_err(|e| e.to_string())?)?;
-            let over = [cook::tables::over_share(&file)?, cook::needs::over(&needs)].concat();
+            let over = cook::needs::over(&needs);
             for w in fits.iter().flatten().chain(&over) {
                 println!("WARNING: {w}");
             }
@@ -136,8 +136,8 @@ fn run(args: &[String]) -> Result<(), String> {
             };
             let (new, report) = cook::renew::renew_leaves(&old, form, sources.as_deref(), table.as_ref())?;
             let shard = format::Shard::parse(&old).map_err(|e| e.to_string())?;
-            for (name, n) in cook::needs::NAMES.iter().zip(cook::needs::needs(&shard)?) {
-                println!("  needs {n:>8} {name}");
+            for (l, n) in format::limits::LIMITS.iter().zip(cook::needs::needs(&shard)?) {
+                println!("  needs {n:>8} {}", l.name);
             }
             println!("{report}{}", cook::renew::same_from(&old, &new, form, sources.as_deref())?);
             write(output, &new)
@@ -219,6 +219,7 @@ fn run(args: &[String]) -> Result<(), String> {
         [cmd, input, output] if cmd == "world" => {
             let layout: cook::Layout =
                 serde_json::from_slice(&read(input)?).map_err(|e| format!("{input}: {e}"))?;
+            layout.for_the_page().map_err(|e| format!("{input}: {e}"))?;
             let folder = std::path::Path::new(input).with_file_name("");
             let files = layout.shards.iter().map(|s| read(&folder.join(s).to_string_lossy()));
             let world = cook::cook_world(&layout, &files.collect::<Result<Vec<_>, _>>()?)?;

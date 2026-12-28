@@ -7,13 +7,15 @@
 // readers, `tools/whole`, `tools/pages/publish.sh`, `web/build.sh` and `crates/app/build.rs`.
 //
 //   node tools/world/src/old.ts lay <folder>      writes the old menu/ and map.txt of each marked zone into <folder>/<zone>/
-//   node tools/world/src/old.ts check <data>      ends with 1 unless each marked zone's file there is the one that was marked
+//   node tools/world/src/old.ts check <data> [release]   ends with 1 unless each marked zone's file there is the one that was marked, and
+//                                                 its "until" lies ahead: behind this release if it is said, and in any case behind the one online
 //
 // REPO is the repository with the history, if this copy has none.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import { BEFORE } from '../../pages/names.ts';
 
 export interface Old { until: string; from: string; file: string }
 export const MARKS = resolve(import.meta.dirname, '../old-zones.json');
@@ -25,7 +27,7 @@ export function marksIn(text: string, isZone: (zone: string) => boolean = (z) =>
   for (const [z, { until, from, file }] of Object.entries(marks)) {
     const wrong = (what: string): never => { throw new Error(`tools/world/old-zones.json: ${z} ${what}`); };
     if (!isZone(z)) wrong('is no zone');
-    if (!until || !/^\d+(\.\d+)*$/.test(until)) wrong('has no "until": the release in which it is itself again, such as "52.1"');
+    if (!until || !/^\d+(\.\d+)?$/.test(until)) wrong('has no "until": the release in which it is itself again, such as "52.1"');
     if (!from || !/^[0-9a-f]{40}$/.test(from)) wrong('has no "from": the whole hash of the commit with its old files');
     if (!file || !/^[0-9a-f]{64}$/.test(file)) wrong('has no "file": shasum -a 256 of its old .wshard');
   }
@@ -51,9 +53,15 @@ export function strangers(data: string, marks = oldZones()): string[] {
   });
 }
 
+/** Marks that should be gone: nothing else would stop a release that still has one. `release`: the one that goes out, if somebody knows it. */
+export function overdue(marks: Record<string, Old>, release?: number, before = BEFORE.release): string[] {
+  const is = (until: string): boolean => Number(until) <= before || (release !== undefined && Number(until) <= release);
+  return Object.entries(marks).filter(([, m]) => is(m.until)).map(([z, m]) => `${z} is marked as old until ${m.until}, and this is ${release ?? `what comes after ${before}`}: take it out of tools/world/old-zones.json, and cook it from its source`);
+}
+
 if (import.meta.main) {
-  const [what, folder] = process.argv.slice(2), marks = oldZones();
-  if (!folder || (what !== 'lay' && what !== 'check')) { console.log('node tools/world/src/old.ts lay <folder> | check <data>'); process.exit(2); }
+  const [what, folder, number] = process.argv.slice(2), marks = oldZones();
+  if (!folder || (what !== 'lay' && what !== 'check')) { console.log('node tools/world/src/old.ts lay <folder> | check <data> [release]'); process.exit(2); }
   if (what === 'lay') {
     for (const z of Object.keys(marks)) for (const name of ['map.txt', 'menu/card.webp', 'menu/wide.webp', 'menu/above.webp']) {
       const bytes = beside(z, name, marks), to = join(folder, z, name);
@@ -61,7 +69,8 @@ if (import.meta.main) {
       mkdirSync(dirname(to), { recursive: true }); writeFileSync(to, bytes);
     }
   } else {
-    const wrong = strangers(folder, marks); for (const w of wrong) console.log(w);
+    if (number !== undefined && !(Number(number) > 0)) throw new Error(`'${number}' is no release`);
+    const wrong = [...strangers(folder, marks), ...overdue(marks, number === undefined ? undefined : Number(number))]; for (const w of wrong) console.log(w);
     process.exitCode = wrong.length ? 1 : 0;
   }
   for (const [z, { until, from }] of Object.entries(marks)) console.log(`${z}: in the state of ${from.slice(0, 8)}, until ${until}`);

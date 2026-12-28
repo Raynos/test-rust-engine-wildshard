@@ -12,6 +12,10 @@
 //!   said so, its first wishes could come before, and what came for them would go to the first loader.
 //! - The fetcher tells the first loader to give the kinds back on the way on which it sends pieces, so none comes
 //!   there for a question that is gone.
+//!
+//! One that dies goes the same way, only with its hands full: the first one has its kinds, the page asks that one all
+//! that is open of them, and then another one starts in its place. If it dies right after it was there again, the word
+//! to give its kinds back may still be on its way to the first loader, and doesn't count any more.
 
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
@@ -132,6 +136,18 @@ impl<A: Clone> Book<A> {
         all
     }
 
+    /// Loader `i` has died, and whoever has its kinds now is to be asked all of this. An answer of the dead one, or of
+    /// somebody who had a part of its work, may still be on its way.
+    pub fn goes_over(&mut self, hands: &Hands, i: usize, now: f64) -> Vec<A> {
+        let mut all = Vec::new();
+        for (question, a) in self.open.iter_mut().filter(|(_, a)| a.of == i) {
+            (a.of, a.at, a.sought, a.is_stuck) = (hands.of(a.kind), now, now, false);
+            self.twice.insert(*question);
+            all.push(a.ask.clone());
+        }
+        all
+    }
+
     /// Loader `i` has nothing of this question. If somebody still waits for it, it is asked once more: returns whom, and what.
     /// Another loader may have made the answer, and that one is still on its way.
     pub fn again(
@@ -227,6 +243,8 @@ mod tests {
         Ask(usize, u32),
         /// All others have ended.
         Ended,
+        /// This one has died.
+        Gone(usize),
         /// The way to a loader that starts.
         Way(usize),
         /// Only in the wrong order: the page tells the first loader that this one is there.
@@ -259,6 +277,10 @@ mod tests {
         Loses,
         /// The same, and the page seeks it.
         LosesAndSeeks,
+        /// One dies, and what it was asked is asked nobody else.
+        DiesUnheard,
+        /// One dies, and the first loader still gives its kinds back when it hears that late.
+        GivesToTheDead,
     }
 
     /// Where messages wait: from the page to a loader, from there to the page, to the fetcher and from it.
@@ -362,11 +384,37 @@ mod tests {
         }
 
         fn start(&mut self) {
-            for i in 1..LOADERS {
-                self.starting += 1;
-                self.works[i] = true;
-                self.begins[i] = true;
-                self.send(Way::Down(0), Says::Way(i));
+            (1..LOADERS).for_each(|i| self.start_one(i));
+        }
+
+        fn start_one(&mut self, i: usize) {
+            self.starting += 1;
+            self.works[i] = true;
+            self.begins[i] = true;
+            self.send(Way::Down(0), Says::Way(i));
+        }
+
+        /// `Loaders::has_died`. The page hears of it behind all that this loader said to it, such as answers that it gave
+        /// for others. Where words can be lost these are, too. What it had said to the fetcher may still be heard until
+        /// that one knows. Not every one has a successor: `AGAIN`.
+        fn dies(&mut self, i: usize) {
+            let last = self.ways.remove(&Way::Up(i)).unwrap_or_default();
+            if self.fault != Fault::LosesAndSeeks {
+                last.into_iter().for_each(|says| self.hear(Way::Up(i), says));
+            }
+            self.page.ends(i);
+            let to_it = [Way::Down(i), Way::FromFetcher(i)];
+            self.ways.retain(|w, _| !to_it.contains(w));
+            self.waiting[i].clear();
+            (self.works[i], self.hears[i]) = (false, false);
+            self.send(Way::Down(0), Says::Gone(i));
+            for (kind, n) in self.book.goes_over(&self.page, i, 1.0) {
+                if self.fault != Fault::DiesUnheard {
+                    self.send(Way::Down(0), Says::Ask(kind, n));
+                }
+            }
+            if self.chance(3) > 0 {
+                self.start_one(i);
             }
         }
 
@@ -439,6 +487,12 @@ mod tests {
             }
             let way = full[self.chance(full.len())];
             let says = self.ways.get_mut(&way).unwrap().pop_front().unwrap();
+            self.hear(way, says);
+            true
+        }
+
+        /// What a message does where it comes to.
+        fn hear(&mut self, way: Way, says: Says) {
             match (way, says) {
                 (Way::Down(i), _) if !self.hears[i] => {} // it has no ears for that yet
                 (Way::Down(i), Says::Seek(n)) => {
@@ -461,6 +515,11 @@ mod tests {
                     self.others = 0;
                     (1..LOADERS).for_each(|i| self.fetcher.ends(i));
                 }
+                (Way::Down(0), Says::Gone(i)) => {
+                    self.others &= !(1 << i);
+                    self.fetcher.ends(i);
+                    self.ways.remove(&Way::ToFetcher(i));
+                }
                 (Way::Down(0), Says::Way(i)) => self.send(Way::FromFetcher(i), Says::Files),
                 (Way::Down(0), Says::There(i)) => {
                     self.gives_back(i);
@@ -475,7 +534,11 @@ mod tests {
                     let to = self.fetcher.of(kind);
                     self.send(Way::FromFetcher(to), Says::Came(kind, n));
                 }
-                (Way::FromFetcher(0), Says::Back(i)) => self.gives_back(i),
+                (Way::FromFetcher(0), Says::Back(i)) => {
+                    if !self.fetcher.has_ended(i) || self.fault == Fault::GivesToTheDead {
+                        self.gives_back(i);
+                    }
+                }
                 (Way::FromFetcher(i), Says::Files) => {
                     self.hears[i] = true;
                     self.send(Way::Up(i), Says::Ready);
@@ -497,11 +560,11 @@ mod tests {
                 (Way::Up(_), Says::Answer(n)) => self.is_answered(n),
                 _ => {}
             }
-            true
         }
 
-        /// Asks, ends and starts at any time. Returns how many questions got no answer.
-        fn run(mut self) -> usize {
+        /// Asks, ends and starts at any time, and with `dies` one of those that are there dies now and then. Returns how
+        /// many questions got no answer.
+        fn run(mut self, dies: bool) -> usize {
             let mut asked = 0;
             let mut have_ended = false;
             for _ in 0..600 {
@@ -518,6 +581,12 @@ mod tests {
                     3 if !have_ended && self.starting == 0 && self.book.open.is_empty() => {
                         self.end();
                         have_ended = true;
+                    }
+                    4 if dies && self.chance(4) == 0 => {
+                        let i = 1 + self.chance(LOADERS - 1);
+                        if !self.page.has_ended(i) {
+                            self.dies(i);
+                        }
                     }
                     _ => {
                         self.go_on();
@@ -544,8 +613,10 @@ mod tests {
     fn whatever_order_messages_come_in_every_question_is_answered_once() {
         for seed in 1..=400u64 {
             for fault in [Fault::None, Fault::LosesAndSeeks] {
-                let lost = Play::new(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15), fault).run();
-                assert_eq!(lost, 0, "seed {seed}");
+                for dies in [false, true] {
+                    let lost = Play::new(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15), fault).run(dies);
+                    assert_eq!(lost, 0, "seed {seed}, one dies: {dies}");
+                }
             }
         }
     }
@@ -554,9 +625,11 @@ mod tests {
     /// 27 December 2026: loaders that started in the middle of a jump had already helped with its work.
     #[test]
     fn the_test_above_sees_what_was_wrong_once() {
-        for fault in [Fault::PageSaysThere, Fault::AnswerOpens, Fault::Loses] {
-            let play = |seed: u64| Play::new(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15), fault).run();
-            assert!((1..=400).map(play).sum::<usize>() > 0);
+        let before = [Fault::PageSaysThere, Fault::AnswerOpens, Fault::Loses].map(|f| (f, false));
+        let dying = [Fault::DiesUnheard, Fault::GivesToTheDead].map(|f| (f, true));
+        for (n, (fault, dies)) in before.into_iter().chain(dying).enumerate() {
+            let play = |seed: u64| Play::new(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15), fault).run(dies);
+            assert!((1..=400).map(play).sum::<usize>() > 0, "way {n}");
         }
     }
 }

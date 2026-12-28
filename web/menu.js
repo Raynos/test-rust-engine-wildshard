@@ -10,12 +10,12 @@
   const fileOf = (name, ending) => (document.querySelector("meta[name=made]")?.content ?? "").split(" ")
     .find((n) => n.startsWith(`${name}-`) && n.endsWith(`.${ending}`) && !n.slice(name.length + 1).includes("-")) ?? name + "." + ending;
   /** The one world, `data/world.wsworld`, which the engine opens by itself. */
-  const WORLD = "world", OLD_WORLDS = [WORLD, "all", "81-four"];
+  const WORLD = "world";
   const POLL_MS = 200, SWAP_MS = 450, COVER_MOST_MS = 2500, COARSE_MOST_MS = 5000, GROUND_MOST_MS = 12_000, STEERS_MOST_MS = 30_000;
   /** `engine2.progress().way`. The third, 1, flies but stops at solid things. */
   const NOCLIP = 0, WALKING = 2, NOTE_MS = 1600, BACK_MOST_MS = 5 * 60_000;
   const DRIFT_S = 80, DRIFT_M = 7, DRIFT_STEPS = 40;
-  /** So many cards at most, however many kinds of zone the world has. */
+  /** With more kinds than this the cards keep the width that they have here, and one scrolls sideways through them. */
   const CARDS = 12;
   const PLAYED = "menu-played", SAVED = "engine2-settings";
   /** The world lies in two folders of the browser's own file store. The second one is from older versions. */
@@ -25,10 +25,10 @@
   // Test tools drive the page without a person, and must not meet a menu.
   if (flag === "0" || flag === "false" || (flag === null && navigator.webdriver)) return;
 
-  // There is one world. Links from before name another one: the address is put right without a load,
+  // There is one world. An old link may name another one, which this page hasn't got: the address is put right without a load,
   // before the engine and the loading screen read it. Only taking away, so nobody can undo it for ever.
-  const link = new URL(location.href);
-  if (!navigator.webdriver && OLD_WORLDS.includes(link.searchParams.get("world"))) {
+  const link = new URL(location.href), asked = link.searchParams.get("world");
+  if (!navigator.webdriver && asked && (asked === WORLD || (document.querySelector("meta[name=made]") && fileOf(asked, "wsworld") === asked + ".wsworld"))) {
     link.searchParams.delete("world");
     history.replaceState(history.state, "", link);
   }
@@ -85,10 +85,10 @@
   /** The list of kinds and cells from the world file: `stands` says for each cell which kind is there.
    *  Walked when the world opens and when somebody chooses, travels or pauses, never in a frame. */
   let world = null;
-  /** The nearest kinds round the start, `CARDS` at most, each with its nearest cell. The tour flies over them. */
+  /** All kinds that have a card and that this machine carries, each with its nearest cell. The tour flies over them. */
   let kinds = new Map();
-  /** The numbers of all kinds as the cards show them, and which of them the first card shows. */
-  let row = [], first = 0;
+  /** The numbers of all kinds as the cards show them. */
+  let row = [];
   let sheet = null, turn = 0;
   /** The camera still stands where the engine put it at the start. */
   let atStart = true;
@@ -108,8 +108,8 @@
   const long = () => saved.long ?? true;
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(SAVED)) ?? {}; } catch { /* none, or no storage */ }
-  // The first pages saved true for the only hero there was, and false for the spirit.
-  if (typeof saved.hero === "boolean" || saved.hero === 1) saved.hero = saved.hero ? "rook" : "spirit";
+  // The first pages saved no name.
+  if (typeof saved.hero !== "string") delete saved.hero;
 
   const engine = () => window.engine2;
   /** All of the world is there. */
@@ -136,7 +136,6 @@
     }
     return all;
   }
-  /** The words behind the first line of a zone that begins so. */
   /** Where one begins. The world says so, and before it has, "" is that place. */
   const isHome = (kind) => kind === "" || (!!kind && kind === says("", "home")?.[0]);
   /** A good view of a zone: metres in it, then the way one looks. The zone says it, `zone.view` in its TypeScript. */
@@ -173,7 +172,8 @@
     try {
       const { names, cells, turns, traits: said } = JSON.parse(list.textContent);
       if (said) traits = readTraits(said);
-      const stands = Int32Array.from(cells, (letter) => (letter === "." ? -1 : parseInt(letter, 36)));
+      // Two letters for each cell.
+      const stands = Int32Array.from(cells.match(/../g) ?? [], (two) => (two === ".." ? -1 : parseInt(two, 36)));
       if (names.length && Number.isInteger(Math.sqrt(stands.length)) && stands.every((kind) => kind >= -1 && kind < names.length)) return { names, stands, turns };
     } catch { /* not ours: the world file says it as well */ }
     return null;
@@ -230,9 +230,9 @@
     world = window.menuWorld.world = { stands, turns, many, cells, side, half, name };
     row = line([0, 0]);
     const near = nearest([0, 0]);
-    kinds = window.menuWorld.kinds = new Map(row.slice(0, CARDS).filter((kind) => !isShut(name(kind))).map((kind) => [name(kind), [near[kind]]]));
+    kinds = window.menuWorld.kinds = new Map(row.filter((kind) => !isShut(name(kind))).map((kind) => [name(kind), [near[kind]]]));
     if (numberOf(chosen) < 0 || isShut(chosen)) chosen = row.length ? name(row[0]) : "";
-    showKind(chosen);
+    fillCards();
     choose(chosen);
     items["Fly by itself"].button.disabled = !tour();
   }
@@ -330,10 +330,12 @@
     noclip.setAttribute("aria-pressed", String(!off && !walking));
   }
 
-  // Real people meet on the page that the people's server hands out itself. It lets no other page in, so GitHub's leads there.
-  const withOthers = item("Play with others", null, () => location.assign("https://rust-engine-test.wildshard.io/"));
+  // Real people meet on the page that the people's server hands out itself. It lets no other page in, so any other leads there if it was told where
+  // that is: `tools/pages/online.ts`.
+  const others = document.querySelector("meta[name=others]")?.content ?? "";
+  const withOthers = item("Play with others", null, () => location.assign(others));
   withOthers.classList.add("others");
-  withOthers.hidden = !location.hostname.endsWith(".github.io");
+  withOthers.hidden = !others || new URL(others, location.href).origin === location.origin;
   set(items["Play with others"].fact, "online");
   // The list stands on its lower edge, so whatever comes or goes below PLAY would push it from under a finger: on a phone "Fly by itself"
   // came to where PLAY had been. So all below PLAY is there from the start, grey while it can't be pressed.
@@ -357,13 +359,15 @@
   function newCard() {
     const img = make("img"), card = button("card", () => (mode !== "paused" ? choose(card.dataset.kind) : isShut(card.dataset.kind) ? mark(card.dataset.kind) : travel(card.dataset.kind)), img, make("b"), make("small"));
     img.alt = "";
+    if (row.length > CARDS) img.loading = "lazy";             // whoever scrolls there sees it then
     img.addEventListener("error", () => { img.style.display = "none"; });  // a new zone: its name will do
     card.addEventListener("dblclick", () => { if (mode === "title") go(); });
     return card;
   }
-  /** The cards from `first` on. The same few are used again, and one that stays keeps its picture. */
+  /** A card for each kind. Those that are there are used again, and one that stays keeps its picture. */
   function fillCards() {
-    const now = row.slice(first, first + CARDS), here_ = mode === "paused" ? here().kind : null;
+    const now = row, here_ = mode === "paused" ? here().kind : null;
+    cards.classList.toggle("many", now.length > CARDS);
     while (cards.children.length > now.length) cards.lastChild.remove();
     while (cards.children.length < now.length) cards.append(newCard());
     now.forEach((number, i) => {
@@ -379,14 +383,6 @@
     });
     zones.classList.toggle("away", row.length < 2);
   }
-  /** Moves the cards on, if this kind isn't among them. */
-  function showKind(kind) {
-    const at = row.indexOf(numberOf(kind));
-    if (at >= 0 && at < first) first = at;
-    else if (at >= first + CARDS) first = at - CARDS + 1;
-    fillCards();
-  }
-
   /** Marks a card and opens it wide. */
   function mark(kind) {
     for (const card of cards.children) {
@@ -604,7 +600,7 @@
     set(items.Benchmark.fact, allHere() ? "one minute" : "when all is here");
     root.classList.add("live");
     setMode("paused");
-    if (row.length > CARDS) [row, first] = [line(cell), 0];
+    if (row.length > CARDS) row = line(cell);
     showMoves();
     if (world) fillCards();
     mark(kind);
@@ -850,10 +846,10 @@
   /** What the engine draws with is settled when it starts, so a choice loads the page again. `phone.js` reads it.
    *  Low and High set every switch, and Custom only says that one of them stands elsewhere. */
   function graphicsRow() {
-    const was = window.graphics, asked = option("low"), box = make("div");
+    const was = window.graphics, box = make("div");
     if (!was) return [];
     box.style.display = "contents";
-    const want = { low: !was.high || asked === null ? was.low : !["0", "false"].includes(asked), own: { ...was.own } };
+    const want = { low: was.high ? was.isLow() : was.low, own: { ...was.own } };
     const word = () => JSON.stringify([want.low, Object.entries(want.own).sort()]), before = word();
     const load = () => {
       try {
@@ -890,7 +886,8 @@
       const at = [...box.querySelectorAll("button")].indexOf(document.activeElement);
       box.replaceChildren(all,
         one("Pixel density", "density", [["1×", 1], ["1.25×", 1.25], ["1.5×", 1.5], ["2×", 2]]),
-        one("Shadows", "sun", onOff),
+        // The sun throws none on a phone, whatever is picked: `sunless` in `draw.rs`.
+        ...(was.phone ? [] : [one("Shadows", "sun", onOff)]),
         one("Bloom", "bloom", onOff),
         // A phone's sizes of memory have one sample a pixel, whatever is picked: `share.rs`.
         ...(was.phone ? [] : [one("Smooth edges", "aa", onOff)]),
@@ -1063,7 +1060,6 @@
     if ((code === "ArrowLeft" || code === "ArrowRight") && choosesZones()) {
       const now = numberOf(cards.querySelector("[aria-pressed=true]")?.dataset.kind ?? ""), held = cards.contains(focus);
       const kind = world.name(row[(row.indexOf(now) + by + row.length) % row.length]);
-      showKind(kind);
       const next = [...cards.children].find((c) => c.dataset.kind === kind);
       if (mode === "title") choose(next.dataset.kind);
       else mark(next.dataset.kind);
@@ -1114,7 +1110,12 @@
       } else pause();
     }
   }, { capture: true });
-  addEventListener("wheel", (e) => { if (mode === "title" || mode === "paused") e.stopImmediatePropagation(); }, { capture: true, passive: true });
+  addEventListener("wheel", (e) => {
+    if (mode !== "title" && mode !== "paused") return;
+    // A wheel goes up and down, and the cards lie side by side.
+    if (cards.classList.contains("many") && cards.contains(e.target) && Math.abs(e.deltaY) > Math.abs(e.deltaX)) cards.scrollLeft += e.deltaY;
+    e.stopImmediatePropagation();
+  }, { capture: true, passive: true });
   addEventListener("pointerdown", (e) => {
     if (mode === "touring") endTour();
     else if (mode === "measuring" && touch && !e.target.closest?.("#menu-report")) window.benchmark.stop();

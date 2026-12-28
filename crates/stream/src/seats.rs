@@ -42,8 +42,7 @@ const STAY_SPEED: f32 = 150.0;
 const STAY_S: f64 = 3.0;
 /// Who sits counts as this much of its distance, so that two don't take turns.
 const SITS: f32 = 0.9;
-/// One in so many seats, and of every budget, stays free for coming and going.
-const FREE: u32 = 12;
+
 /// Tables that may be on their way at once.
 const COMING: [u32; RUNGS] = [16, 4, 4, 8, 4];
 /// A sweep over all places takes so many frames.
@@ -191,9 +190,7 @@ pub(crate) struct Seats {
 const AWAY: [f32; 2] = [f32::MAX; 2];
 
 /// So much of a budget, or of the seats, may be taken at once. The rest is for coming and going.
-pub fn most_of(n: u32) -> u32 {
-    n - (n / FREE).max(1).min(n.saturating_sub(1))
-}
+pub use format::limits::most_of;
 
 impl Seats {
     pub fn new(seats: [u32; RUNGS], budgets: Needs, needs: Vec<Needs>) -> Self {

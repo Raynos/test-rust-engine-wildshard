@@ -32,6 +32,9 @@ for (const high of [false, true]) test(`an iPhone is ${high ? '' : 'not '}offere
     await click('Settings');
     await until('[...document.querySelectorAll("button")].some((b) => b.textContent.trim() === "Custom")');
     assert.deepEqual([await has('Low'), await has('High'), await has('Custom')], [true, high, true]);
+    // What the engine never does on a phone isn't offered there.
+    const rows = await chrome.evaluate<string[]>('[...document.querySelectorAll(".setting > span")].map((s) => s.textContent)');
+    assert.deepEqual(rows.filter((r) => ['Graphics', 'Pixel density', 'Shadows', 'Bloom', 'Smooth edges'].includes(r)), ['Graphics', 'Pixel density', 'Bloom']);
     if (high) return;
     await chrome.evaluate('window.old = true');
     for (const text of ['2×', 'Load the page again']) await click(text);

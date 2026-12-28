@@ -35,6 +35,7 @@
 # Only Jake's own word lets a worse one through: --jake='2026-12-28 <his sentence, word for word>', with --notes, the release's notes, where it is
 # written with all that got worse. No helper and no lead fills that in by themselves.
 # With --no-card none of this is looked at, so then nothing can be uploaded, only tried.
+# RELEASE=53.1 in front says which release this is: then no zone goes out that is marked as old until then (tools/world/src/old.ts).
 # `tools/whole` compares each zone's file with its source: rooms, movers, places, walks.
 # `asked.ts` looks whether all is there that the page may ask for.
 # `lean.ts` looks whether phones get the plainer file of each zone that is too much for them, and whether any file is empty.
@@ -73,7 +74,7 @@ cp -R "$dist" "$work/page"
 web=$work/commit/web
 # A zone that goes out in an older state (tools/world/old-zones.json) has to be exactly the file that was marked, with its old pictures.
 old_zones() { REPO=$root node --no-warnings "$work/commit/tools/world/src/old.ts" "$@"; }
-old_zones check "$data" || { echo "Not uploaded: a zone is marked as old, and its file isn't the marked one. Which one stands above."; exit 1; }
+old_zones check "$data" ${RELEASE:-} || { echo "Not uploaded: a zone is marked as old, and its file isn't the marked one, or its time is over. Which one stands above."; exit 1; }
 old_zones lay "$work/old-zones" > /dev/null
 "$web/zones.sh" "$web" "$work/commit"/zones/*/ "$work/old-zones"/*/ ${MORE_ZONES:-}
 python3 "$web/one-worker.py" "$work/page/client.js" "$web/worker.js" "$work/worker.js"
@@ -335,18 +336,18 @@ every_zone() {
 # two pages is kept in out/worse, also when a later place fails.
 no_worse() {
   local place kept said=() files=("$work/page.sums" "$work/data.sums" "$work/tools.sums" "$work/online.sums")
-  kept=$root/out/worse/$({ cat "${files[@]}" && cd "$work/commit/tools" && shasum -a 256 still/price.ts still/clock.ts still/clock.c still/rest.ts still/places.json flight/src/others.ts; } | shasum -a 256 | cut -c1-16)
+  kept=$root/out/worse/$({ cat "${files[@]}" && cd "$work/commit/tools" && shasum -a 256 still/price.ts still/clock.ts still/clock.c still/rest.ts world/src/stands.ts ../zones/*/stands.json flight/src/others.ts; } | shasum -a 256 | cut -c1-16)
   mkdir -p "$kept"
   node "$work/commit/tools/pages/download.ts" "$was" "$work/was/data" "$work/site" "$work/data" "$kept/download.json" || true
   # All in the card's line at once, or each would begin to wait only when the one before it is through. They still take their turns one by one.
   # A price may take 800 s: the city needs 50 s to come to rest, so its six loads took 441 s on 28 December, and one or two that somebody disturbed
   # have to be made up for. A load begins in the first 680.
-  for place in start wood city-market; do
+  for place in start pine-hollow-wood nine-dragon-v2-market; do
     [ -s "$kept/weight-$place.json" ] || { REPO=$root node "$work/commit/tools/pages/weight.ts" "$work/site" "$was" "$work/data" "$work/was/data" --place=$place --out="$kept/weight-$place.json" >> "$work/weight-$place.txt" 2>&1 || true; } &
     [ -s "$kept/price-$place.json" ] || { LIMIT=800 LAST=680 JSON_OUT=$kept RUNNING=$root/out/flight/running OLD=$was:$work/was/data NEW=$work/site:$work/data node --no-warnings "$work/commit/tools/still/price.ts" "$place" "$work/price-$place" >> "$work/price-$place.txt" 2>&1 || true; } &
   done
   wait
-  for place in start wood city-market; do cat "$work/weight-$place.txt" "$work/price-$place.txt" 2>/dev/null || true; done
+  for place in start pine-hollow-wood nine-dragon-v2-market; do cat "$work/weight-$place.txt" "$work/price-$place.txt" 2>/dev/null || true; done
   [ -z "$phone" ] || said+=("--phone=$phone")
   [ -z "$jake" ] || said+=("--jake=$jake")
   [ -z "$named" ] || said+=("--was=$named")

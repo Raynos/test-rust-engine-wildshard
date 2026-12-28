@@ -44,10 +44,10 @@
   const build = document.querySelector("meta[name=build]").content.replace("@build@", "unknown");
   const engine = (document.querySelector("meta[name=engine]")?.content ?? "").replace("@engine@", "unknown");
   const mac = /Mac/.test(navigator.platform);
-  // Chrome on an iPhone is Safari inside, and an iPad calls itself a Mac.
-  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (mac && navigator.maxTouchPoints > 1);
+  // Chrome on an iPhone is Safari inside.
+  const ios = !!window.graphics?.apple;
   const chrome = !ios && /Chrome\//.test(navigator.userAgent);
-  const android = /Android/.test(navigator.userAgent), phone = ios || android, apps = phone ? "apps" : "programs";
+  const android = /Android/.test(navigator.userAgent), phone = !!window.graphics?.phone, apps = phone ? "apps" : "programs";
 
   const count = (n) => Math.round(n).toLocaleString("en");
   const mb = (bytes) => `${bytes < 1e8 ? (bytes / 1e6).toFixed(1) : count(bytes / 1e6)} MB`;
@@ -266,7 +266,8 @@
   let slower = null;
   /** Nobody can do anything about it, and nothing is wrong with the loaders. */
   const rests = () => much?.stopped || slower;
-  const HOST = /(^|\.)github\.io$/.test(location.hostname) ? "GitHub" : "The server";
+  /** Whose server it is, if the page was told. */
+  const HOST = document.querySelector("meta[name=host]")?.content || "The server";
   /** One can fly, says the drawing worker, and whether all is sharp. */
   let fit = false, sharp = false, fitAt = 0;
   /** Nothing is left to wait for: all of the world is here, and the first view is sharp, also what it shows of zones further out: those open
@@ -1333,7 +1334,7 @@
     `memory ${navigator.deviceMemory ?? "unknown"} GB or more`, `cores ${navigator.hardwareConcurrency ?? "unknown"}`, "the drawing worker said nothing"].join("\n");
 
   /** The address with our own options only. What others hang on a shared link may stand for a person. */
-  const OPTIONS = "mode zone world copies secs warmup rate pipelines shaders ops props seed cold live swap w h scale pools cap cam ahead loaders rests late overlay loading menu noclip walk hero change crowd riders names aa plants detail back view hiding sun frame shafts mips looks lacks clock ms hide within bloom lose lose_at lose_why packs low own renew";
+  const OPTIONS = "mode zone world copies secs pipelines shaders ops live w h scale pools cap ahead loaders rests late overlay loading menu noclip walk hero change crowd riders names aa plants detail back view hiding sun frame shafts mips looks lacks clock ms hide within bloom lose lose_at lose_why packs low own renew";
   function address() {
     const named = [...query].filter(([name]) => OPTIONS.split(" ").includes(name)).map((option) => option.join("="));
     return location.origin + location.pathname + (named.length ? `?${named.join("&")}` : "");
@@ -1782,7 +1783,7 @@
   hear.port = channel.port2;
   window.loadingScreen = hear;
   // While it covers the picture, nobody steers what they can't see.
-  for (const name of ["keydown", "wheel"]) addEventListener(name, (e) => { if (root.isConnected) e.stopImmediatePropagation(); }, { capture: true, passive: true });
+  for (const name of ["keydown", "wheel"]) addEventListener(name, (e) => { if (root.isConnected && !(name === "wheel" && e.target.closest?.("#menu"))) e.stopImmediatePropagation(); }, { capture: true, passive: true });
   root.addEventListener("mousemove", (e) => e.stopPropagation());
 
   p.share.start(0);

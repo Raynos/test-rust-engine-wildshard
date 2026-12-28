@@ -502,7 +502,7 @@ impl Live {
 
     /// Everybody else at the time of this frame, on this worker's clock. Call it once a frame, as soon as the
     /// player is let in.
-    pub fn go(&mut self, now: f64, me: &Me, decks: Decks, around: &Around) -> &[Other] {
+    pub fn go(&mut self, now: f64, me: &Me, decks: Decks, around: &Around) {
         self.watch.begin();
         if self.server.is_none() {
             let is_here = may_ask(&scope().location().hostname());
@@ -535,6 +535,10 @@ impl Live {
                 .extend(h.side.people.others(now, decks).iter().map(own));
             self.watch.was(heard::PLACES);
         }
+    }
+
+    /// Everybody else, as `go` found them last.
+    pub fn others(&self) -> &[Other] {
         &self.others
     }
 

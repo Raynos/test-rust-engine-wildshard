@@ -26,8 +26,8 @@
   const PART = 2 * RATE, SEAM = 640;
   /** Seconds that are unpacked before they are heard. The page draws in another thread, so its own hardly ever stops. */
   const AHEAD = 4;
-  /** As in `phone.js`: an iPad calls itself a Mac. Only these unpack in parts: there a page is thrown out for its memory. */
-  const phone = /iPhone|iPad|Android/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && matchMedia("(pointer: coarse)").matches);
+  /** Only these unpack in parts: there a page is thrown out for its memory. */
+  const phone = !!window.graphics?.phone;
 
   // A tool that drives this page wants no sound, unless it says so and mutes its browser.
   if (navigator.webdriver && !window.wantsMusic) return;

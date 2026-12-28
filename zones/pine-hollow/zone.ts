@@ -46,6 +46,8 @@ export default defineZone({ slug: 'pine-hollow', name: 'Pine Hollow', seed: 2026
   // Its own shaders give what stands in the shade this part of the sky's light back: the cook dims it more than the room does. In what it paints
   // the cook has that too, but for plants: it can't know what they will stand under.
   zone.view([-14, 225.5, -10], -2.313, -0.077); zone.music(112.9411875);
+  // The room's crags are plain blocks with the granite laid on by place, from three sides, and moss where they face up.
+  zone.cliffs({ rock: 'granite 1' });
   zone.underfoot('pine_ground', 'pine_heartwood');
   zone.hero('hunter'); zone.look({ back: 0.75, shafts: 1.3 });
   zone.mustHave('shade', 'hides');

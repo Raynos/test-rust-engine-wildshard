@@ -14,7 +14,7 @@ use format::point::decode_glow;
 use format::{BAKED, NEVER, NONE, PAGE_SIZE, Page, Shard, cluster_flags as cf, group_flags, lod, page_kind};
 use std::collections::{BTreeMap, HashMap};
 use stream::real::half_to_f32;
-use stream::sim::page::{Costs, PageFile, against_limits};
+use stream::sim::page::{self, Costs, PageFile, against_limits};
 
 fn main() {
     let paths: Vec<String> = std::env::args().skip(1).filter(|a| !a.starts_with("--")).collect();
@@ -45,7 +45,8 @@ fn grid(paths: &[String]) {
     };
     let all: Vec<Costs> = paths.iter().map(read).collect();
     let mean = Costs::mean(&all);
-    println!("an 81 x 81 grid of these in equal numbers, of 262,144 clusters and 11 M triangles:");
+    let room = (page::PLACED, page::AFFORDABLE / 1.0e6);
+    println!("an 81 x 81 grid of these in equal numbers, of the {} clusters and {} M triangles that we plan for:", room.0, room.1);
     for (high, quality) in [(2.0f32, 1.0f32), (2.0, 0.8), (60.0, 1.0), (60.0, 0.8), (400.0, 1.0), (2000.0, 1.0), (8000.0, 1.0)] {
         let [clusters, triangles] = mean.grid(high, quality);
         println!("  {high:6} m up, quality {quality}: clusters {clusters:.2}, triangles {triangles:.2}");

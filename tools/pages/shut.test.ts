@@ -8,6 +8,7 @@ import type { AddressInfo } from 'node:net';
 import { extname, join } from 'node:path';
 import { test } from 'node:test';
 import { Chrome, sleep } from '../flight/src/chrome.ts';
+import { lettersOf } from './online.ts';
 
 const WEB = join(import.meta.dirname, '../../web'), TYPES: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.webp': 'image/webp' };
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Mobile/15E148 Safari/604.1';
@@ -16,8 +17,7 @@ const NEEDS = 'Needs a computer for now', SAYS = 'Big Town needs a computer for 
 const engine = (pools: string) => `export default async () => {}; export const page_main = () => { let at = [0, 0, 0, 0, 0, 0, 0, 0]; window.sent = [];
   window.engine2 = { state: () => "running", canFly: () => true, overlay() {}, stop() {}, play: async () => {}, pose: async (p) => { at = p; sent.push(p.slice(1, 3).join()); },
     progress: () => ({ cell: at.slice(1, 3), at: at.slice(3, 6), heading: 0, frames: performance.now(), way: 0 }), results: () => ${JSON.stringify(JSON.stringify({ pools }))} }; };`;
-const zones = (phones: string) => JSON.stringify({ names: ['small.wshard', 'big.wshard'], cells: '000010000', turns: [0, 0, 0, 0, 0, 0, 0, 0, 0], traits: `world 1\nhome small\nzone small\ntraits 1\nzone big\ntraits 1\ncalled Big Town\nmenu early\n${phones}\n` })
-  .replace('000010000', '000000001');
+const zones = (phones: string) => JSON.stringify({ names: ['small.wshard', 'big.wshard'], cells: lettersOf([0, 0, 0, 0, 0, 0, 0, 0, 1]), turns: [0, 0, 0, 0, 0, 0, 0, 0, 0], traits: `world 1\nhome small\nzone small\ntraits 1\nzone big\ntraits 1\ncalled Big Town\nmenu early\n${phones}\n` });
 
 async function page(phones: string, pools: string, browser: string, what: (chrome: Chrome, until: (expression: string) => Promise<void>) => Promise<void>) {
   const server = createServer((ask, answer) => {

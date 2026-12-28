@@ -128,6 +128,7 @@ export const DRESS = 'land-and-verges';
 /** The zone with its roads, as one pack. `colours` are the land's own, linear, for its verges and cliffs. */
 export function addRing(zone: OpenPack, pieces: Pieces, land: Land, colours: Colours): { pack: Pack; data: PackData; notes: string[]; first: number; verge: ReturnType<typeof vergeOf> } {
   const whole = Float32Array.of(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0), data = new PackData(), pack = structuredClone(zone.pack), first = pack.instances.length, notes: string[] = [];
+  delete pack.zone.cliffs; // they are worn here, and nobody after this asks
   const before = new Set([...refsOf(zone.pack), ...refsOf(pack)]);
   copyArrays(pack, zone, data);
   const stand = Object.fromEntries(SIDES.map((s) => [s, cliffsOf(land, s)])) as Record<Side, ReturnType<typeof cliffsOf>>, cliffs = SIDES.filter((s) => stand[s].some(Boolean)), walled = SIDES.filter((s) => !stand[s].some(Boolean) && needsCliff(land.edges[s], endsOf(land, s), land.verges[s]));
@@ -337,8 +338,7 @@ export function addRing(zone: OpenPack, pieces: Pieces, land: Land, colours: Col
       const wide = s === 'west' || s === 'east', sign = s === 'east' || s === 'south' ? 1 : -1, at = (u: number, a: number): [number, number] => (wide ? [sign * u, a] : [a, sign * u]), rim = rimOf((u, a) => land.isle(...at(u, a))), [x, z] = at(rim.u, TONGUE.s), own = zone.pack.instances[landAt(zone, [x, rim.y, z])]!;
       return [s, { own, like: zone.pack.meshes[own.mesh]!, wear: plainWear(zone, zone.pack.instances.indexOf(own), (x, z) => sideAt(x, z) === s && Math.max(Math.abs(x), Math.abs(z)) > SIDE - 45 && Math.min(Math.abs(x), Math.abs(z)) < 30) }];
     })) as Record<Side, { own: Pack['instances'][number]; like: Pack['meshes'][number]; wear: ReturnType<typeof plainWear> }>;
-    // A land whose shader has a function called `veil` paints cloud over bare rock, as much as the second value of its first list says.
-    const cloudy = (material: number): boolean => { const f = pack.materials[material]!.surface, s = f && pack.shaders[f.shader]!; return !!s && s.wgsl.includes(`fn ${s.name}_veil(`); };
+    const cloudy = (material: number): boolean => { const f = pack.materials[material]!.surface, s = f && pack.shaders[f.shader]!; return !!s && s.name === zone.pack.zone.cliffs?.clouds; };
     for (const g of pack.instances.slice(first)) {
       const m = pack.meshes[g.mesh]!, stone = /^(cliff|under the road|stairs|dark under the road)/.test(m.name); if (!stone && !/^(verge|lip)/.test(m.name) || g.xf.n !== 1) continue;
       const p = shapes.get(g.mesh), uv: number[] = [], col: number[] = []; if (!p) continue;

@@ -29,6 +29,7 @@ export default defineZone({ slug: 'nalati', name: 'Nalati', seed: 2026, source: 
   // As the room has it: a plain light of sky and ground that nothing dims, shadows that the sun throws live, and the dark corners of its
   // last step, fitted to its own formula.
   zone.view([30, 24, 120], 0.359, -0.039); zone.music(120);
+  zone.cliffs({ rock: 'rock', colour: [.75, .5, .15, 1], wall: { near: 'cliffs', far: 'far cliffs', kinds: 2, ribs: .8, strata: true }, tuft: 'ledge grass' });
   zone.underfoot('ground');
   zone.hero('rider'); zone.look({ shade: 'undimmed', sunShadows: true, frame: { dark: .354, from: .2 } });
   const height = (x: number, z: number): number => room.world.zone.heightAt(x, z);
@@ -55,7 +56,7 @@ export default defineZone({ slug: 'nalati', name: 'Nalati', seed: 2026, source: 
   // yard. Each its own coat. [name, x, z, facing, coat, points]
   const spots = [['south', 4.5, 223, 0, '#7a4526', '#15100d'], ['north', -4.5, -223, Math.PI, '#9c8468', '#2a2018'], ['east', 223, 4.5, Math.PI / 2, '#1c1a1b', '#0a0909'], ['west', -223, -4.5, -Math.PI / 2, '#d8d6d0', '#8a8886'], ['middle', 12.5, 11, .6, '#9a5a2c', '#8a5028'], ['corral', 58, 101, 2.2, '#5a3a24', '#120d0a'], ['herd', 144, -143, 2.4, '#b89a72', '#3a2c1e']] as const;
   const hide = surface(paint, { noise: T.noise, clouds: T.clouds, brush: .04, sheen: .3, wrap: .2 });
-  for (const [name, x, z, facing, coat, points] of spots) { const craft = new Group(), body = new Mesh(horse(coat, points), hide); body.name = 'horse'; craft.add(body); zone.ride(`horse ${name}`, { kind: 'animal', at: [x, room.world.ground(x, z), z], facing, cruise: 25, boost: 40, craft }); }
+  for (const [name, x, z, facing, coat, points] of spots) { const craft = new Group(), body = new Mesh(horse(coat, points), hide); body.name = 'horse'; craft.add(body); zone.ride(`horse ${name}`, { kind: 'animal', at: [x, room.world.ground(x, z), z], facing, craft }); }
   // The two crags that the room climbs are round: three flat strips beside each other. The snow crag is as wide on top as
   // at its foot. The eagle's is a pile of blocks that gets narrower, so its strips lean, and stand where no block juts out
   // too far to climb round. [angle from where the climb begins, metres from the middle at the foot, and at the head, width,

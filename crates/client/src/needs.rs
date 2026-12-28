@@ -1,7 +1,8 @@
-//! What a kind of zone takes of every table that has a budget. The numbers are those of "One seat for
-//! each kind of zone" in `docs/architecture.md`; the streamer adds them up and says who sits.
+//! What a kind of zone takes of every table that has a budget. The budgets are those of `format::limits`; the streamer adds the
+//! needs up and says who sits.
 
 use format::field::FieldRow;
+use format::limits as most;
 use gpu::wgsl::{Alpha, Variant};
 use stream::seats::{FILE, MODELS, Needs, PLANTS, RUNGS, SHADERS, TABLES};
 
@@ -41,15 +42,24 @@ const JOBS: u32 = 80 + 24 + 24;
 /// of the ten other kinds up to 12.5, and a twelfth of the budget is kept free (`fits`). Main memory, taken only as far as it is needed.
 const FACTS: u32 = 40 << 20;
 /// What low graphics and phones allow: they take the plainer city (`params::files_for`).
-const FACTS_SMALL: u32 = 36 << 20;
+const FACTS_SMALL: u32 = most::KEPT.most + JOBS * ENGINE_TEXT;
 
 /// On a computer. What fits in other pools: `budgets`.
 pub const BUDGETS: Needs = [
-    [4_096, 0, 0, 0, 0, 0, 0, 0],
-    [8_192, 8_192, 680, 131_072, FACTS - JOBS * ENGINE_TEXT, 24, 24, 0],
-    [128, 2_048, 128, 832, 0, 0, 0, 0],
-    [65_536, gpu::rows::PARTS_SEATED[0], 0, 0, 0, 0, 0, 0],
-    [80, 0, 0, 0, 0, 0, 0, 0],
+    [most::SPACES.most, 0, 0, 0, 0, 0, 0, 0],
+    [
+        most::MATERIALS.most,
+        most::LAMPS.most,
+        most::LIVE.most,
+        most::TEXTURE_WORDS.most,
+        FACTS - JOBS * ENGINE_TEXT,
+        most::SKIES.most,
+        SEATS[TABLES],
+        0,
+    ],
+    [most::FIELDS.most, most::PLANT_SHAPES.most, most::PLANT_PAGES.most, most::MAP_BLOCKS.most, 0, 0, 0, 0],
+    [most::MODELS.most, most::PARTS_SEATED[0], 0, 0, 0, 0, 0, 0],
+    [most::SHADERS.most, 0, 0, 0, 0, 0, 0, 0],
 ];
 
 /// What fits in these pools. `own`: `Params::own`, so many shaders of zones instead.
@@ -168,7 +178,7 @@ pub fn rung_of(job: &Job) -> usize {
 }
 
 /// A phone makes a zone's look from afar together with its near shaders, as it always has, and it counts as one of them:
-/// each shader stays in the memory of Safari's graphics process, which ends the page at 300 MB. See `params::own_of`.
+/// each shader stays in the memory of Safari's graphics process, which ends the page at 300 MB. See `params::OnBrowser`.
 pub fn on_phone(mut needs: Needs) -> Needs {
     needs[SHADERS][0] += std::mem::take(&mut needs[TABLES][FAR_LOOKS]);
     needs
@@ -242,6 +252,12 @@ mod tests {
             assert_eq!(crate::steering::config(&s, 0, 1.0, (0.8, true)).budgets, budgets(None, &s), "the streamer is told so");
         }
         assert_eq!(budgets(None, &PoolSizes::LAPTOP), BUDGETS);
+        // What the cook and the authors go by is what a phone's pools have. Only an iPhone's shaders are fewer: `OnBrowser::own`.
+        let (small, l) = (budgets(None, &PoolSizes::IPHONE), &most::LIMITS);
+        let rows = [small[FILE][0], small[MODELS][0], small[MODELS][1], small[SHADERS][0], small[TABLES][KEPT], small[TABLES][SKIES]];
+        assert_eq!(rows, [l[1].most, l[12].most, l[13].most, l[10].most, l[5].most, l[11].most]);
+        assert_eq!(small[TABLES][..4], [0, 2, 3, 4].map(|i| l[i].most));
+        assert_eq!(small[PLANTS][..4], [6, 7, 8, 9].map(|i| l[i].most));
         // The whole city beside the fullest of its neighbours, as `tables` weighed them on 28 December, a twelfth kept free, and a tenth more.
         assert!(BUDGETS[TABLES][KEPT] / 12 * 11 > 27_621_413 / 10 * 11);
         assert_eq!([own(&PoolSizes::LAPTOP), own(&PoolSizes::IPHONE)], gpu::rows::PARTS_SEATED);

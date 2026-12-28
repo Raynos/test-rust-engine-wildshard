@@ -506,6 +506,27 @@ fn nine(n: usize, bx: usize, bz: usize, pitch: f64) -> impl Iterator<Item = (usi
     })
 }
 
+impl Layout {
+    /// The format can hold more than the page draws: turned and lifted zones, and up to 1,001 cells a side. Whoever makes a world for the
+    /// page hears here, before any zone is read, what it would refuse: `layout::from_world` and `fits::rows` in crates/client.
+    pub fn for_the_page(&self) -> Result<(), String> {
+        let side = self.half * 2 + 1;
+        if !(1..=format::limits::WORLD_SIDE as i32).contains(&side) {
+            return Err(format!("this world has {side} cells a side, and the page has room for {}", format::limits::WORLD_SIDE));
+        }
+        let Some(cells) = &self.cells else { return Ok(()) };
+        let at = |i: usize| [i as i32 % side - self.half, i as i32 / side - self.half];
+        if let Some(i) = cells.iter().position(|c| c.turn != 0 || c.height != 0.0) {
+            return Err(format!("the zone in cell {:?} is turned or lifted, which the page can't draw yet", at(i)));
+        }
+        let stand = || (0..cells.len()).filter(|&i| cells[i].shard >= 0).map(at);
+        if (0..2).any(|k| stand().all(|c| c[k] != -self.half)) {
+            return Err("the first row or column of this world is empty, and the page counts from there".into());
+        }
+        Ok(())
+    }
+}
+
 /// `files` are the shards of the layout, in order.
 pub fn cook_world(layout: &Layout, files: &[Vec<u8>]) -> Result<CookedWorld, String> {
     if !(0..=500).contains(&layout.half) || files.len() != layout.shards.len() || files.is_empty() {

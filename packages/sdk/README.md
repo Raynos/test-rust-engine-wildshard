@@ -87,7 +87,7 @@ export default defineZone({ slug: 'pine-watch', name: 'Pine Watch', seed: 7 }, (
 | `zone.route(name, { from, to, ... })` | A road's centre line |
 | `zone.hero(name, { called })` | Whom one is here on foot |
 | `zone.view([x, y, z], yaw, pitch)` | From where the menu shows it |
-| `zone.menu({ early, card })` | Its card says "Early version"; or no card |
+| `zone.menu({ early, card, phones })` | Its card says "Early version"; or no card; `phones` says which carry it |
 | `zone.music(seconds)` | How long the loop of its piece is |
 | `zone.inside(words)` | "in the mill", if "in Mill" is wrong |
 | `zone.underfoot(...shaders)` | What the ground wears: phones keep it |
@@ -98,7 +98,8 @@ export default defineZone({ slug: 'pine-watch', name: 'Pine Watch', seed: 7 }, (
 | `strands(object)` | Hanging plants: beads go before strands |
 | `undergrowth(object)` | Small plants in a crowd, not of `kind` 'plant' |
 | `zone.look({ shade, frame, ... })` | How its light and picture are finished |
-| `zone.tryLook({ ... })` | The same, only shown with `?looks=1` |
+| `zone.tryLook({ ... })` | The same, only shown with `?looks=1`. `false` and 0 count |
+| `zone.cliffs({ rock, wall?, tuft? })` | What cliffs wear beside the roads |
 | `zone.winds.stream(name, { along, ... })` | Air that carries along a line |
 | `zone.winds.lift(name, { at, top, ... })` | A column of air that lifts |
 | `zone.winds.blast(name, { from, to, ... })` | Throws people in an arc |
@@ -106,11 +107,13 @@ export default defineZone({ slug: 'pine-watch', name: 'Pine Watch', seed: 7 }, (
 | `zone.winds.hard(name, { at, ... })` | The same, but who jumps there stays |
 | `zone.winds.dark(name, { at, top, radius })` | Rock on a wind's way: black |
 | `zone.winds.deep(y)` | A fall ends at this height |
+| `zone.winds.wind(x, z)` | The way that the wind goes in sails |
+| `zone.winds.air(low, high)` | Between these heights ships fly |
 | `zone.loose(/crate/, { shape, kg })` | Things to push over, by shape name |
 | `zone.water.add({ high, bed, low?, past? })` | Water to swim in |
 | `zone.winds.ladder(name, { foot, ... })` | A ladder, up and down |
 | `zone.winds.wall(name, { foot, ... })` | A wall to climb, sideways too |
-| `zone.mount(name, { where })` | What H calls here, such as a horse |
+| `zone.mount(name, { where })` | What H calls here, such as a horse. With `own` it is one that you bring |
 | `zone.random(name)`, `zone.noise(name)` | Seeded chance, see below |
 | `zone.swapMaterials((m, object) => ...)` | Replace materials in one place |
 | `zone.loss(text)` | Record something the port left out |
@@ -121,6 +124,9 @@ most }`, by the room's own numbers. `glowFrom` lets light glow whole from that b
 `sunShadows` keeps live shadows for a flyer among houses that go up as far as one flies.
 
 A space has the same calls as the zone, from `part` to `mover`.
+
+**Tried in one zone only** so far, so look closely: `glowFrom`, `evenGlow`, `inShade` of a field, `phones` and `early` in
+`zone.menu`, and `zone.swapMaterials`. `shade` and `back` in `zone.look` are two ways to say one thing: say one of them.
 
 **Ground.** `height` is `(x, z) => y`. Of the options only `material` is a must.
 
@@ -198,8 +204,11 @@ zone.part('pond', (part) => part.add(pond));
 `far(object, 'none')`. On a group they cover everything inside. A kind is `'static'`, `'plant'`, `'tree'` or
 `'rock'`; there is none for water. `shape` is `'mesh'`, `'box'`
 or `'none'`, and `solid` works on hidden objects too. **But the cook makes solid what is drawn**,
-not these shapes: they serve the checks here and trunks of trees. It leaves out water, glass, leaves,
-what is seen through, and the pieces that their shader really moves. For a floor that must hold all the same, such as a
+not these shapes: they serve the checks here and trunks of trees. It leaves out what is seen through, plants,
+the pieces that their shader really moves, and whatever has one of these words in its material's name: glass,
+water, river, waterfall, foam, fire, flame, smoke, steam, mist, fog, cloud, leaf, leaves, foliage. A wall of
+"waterfall rock" holds people only if you say `solid(wall)`: that goes before the word, and `wshard hand-in`
+lists all that is soft by such a word alone. For a floor that must hold all the same, such as a
 bridge of light, say `solid(object, { always: true })`: then this very shape holds people, from the
 side it faces. The cook warns of floors that you made solid and that people fall through.
 
@@ -213,8 +222,7 @@ part.add(solid(wall, { onFoot: true }));
 ```
 
 `solid(object, false)` is for what people go through, however whole it looks: the lower end of a sea,
-a curtain of water. The cook still takes it from the word water in a material's name too, with a warning.
-That ends once every zone says it itself.
+a curtain of water.
 
 `throwsShade(object, false)` is for a solid sheet that light comes through, such
 as the sea seen from below: it is lit, but it darkens nothing. `takesShade(object, false)` is the other
@@ -239,7 +247,7 @@ that casts shadow brings its own. Without them, or with both under a centimetre,
 darkens its whole face: a wall of two triangles between posts turns black in full sun. `zone.faceLight()`
 asks the cook for corners that suit the faces around them. The file gets no larger. It is off unless you ask,
 since edges of shadows on large open ground blur a little more: compare both files with `cook light`, and with
-the room, before you keep it.
+the room, before you keep it. None of our zones keeps it today.
 
 **Roads.** Lay them before `zone.ground`, which then bends the land to meet them. With `from`
 and `to` a road is a route between gates too.
@@ -492,8 +500,8 @@ land.geometry = thinLand(land.geometry, { light: lightOn(zone, land, 251) });   
 
 From 240 m on (90 m on a 720-row screen) the engine draws every surface from its points alone,
 without pictures. A card whose leaves come from a cut-out picture then stands there as a whole
-dark board. So the build can cut each card along what its picture shows. For now it does so only
-with `WSHARD_CARDS=cut` in the environment; without it nothing changes.
+dark board. `cutCards(material)` has the build cut each card of that material along what its
+picture shows. Look at the zone's far trees, and mark what stands there as boards.
 
 - It asks the material itself where it shows: the map, or your own shader's `alpha`, run in Node.
 - Nothing that shows is cut away, so near by the card looks the same. The bend, uv, normals,
@@ -504,8 +512,7 @@ with `WSHARD_CARDS=cut` in the environment; without it nothing changes.
   ones, shapes that would lose less than an eighth of their surface, things gone before 60 m,
   fields, and looks that change with time or place. Holes inside a picture stay filled, so nets
   and railings aren't helped.
-- `wholeCards(material)` leaves a material's cards alone. `cutCards(material)` has them cut in any
-  build, with or without the variable; the notes name those that stayed whole all the same.
+- The notes name the marked ones that stayed whole all the same.
 - A crowd of loose cards that says nothing of `leaves()` gets its steps by itself; without them
   every card would be drawn as far as one can see. A crowd is 8 cards or more, all of the same
   number of triangles, close together and facing all ways. Marks on walls are left as they are.

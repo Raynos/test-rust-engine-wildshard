@@ -21,12 +21,17 @@ const LONGEST: f32 = 30.0;
 /// As wide as their feet are, and half as wide as what goes their way again to see what they went through.
 const WIDE: f32 = 0.3;
 const THIN: f32 = 0.02;
-/// Known: whoever falls so far onto such a place, x and z, hangs in the air under a rock that is open from above. A third
-/// place is a fault, and so is anything else at these two.
-const HANGS: [(&str, [f32; 2], f32); 2] = [
-    ("driftwood", [127.0, 182.8], 60.0),
-    ("sky-reach", [0.0, 0.0], 200.0),
-];
+/// Known: whoever falls so far onto such a place, x and z, hangs in the air. Anything else is a fault.
+const HANGS: &str = include_str!("../../../zones/hangs.txt");
+
+/// Those of the zone in this file: x and z, and how high they fall from.
+fn hangs_in(path: &str) -> Vec<([f32; 2], f32)> {
+    let places = HANGS.lines().filter(|l| !l.is_empty() && !l.starts_with('#')).filter_map(|l| l.split_once(' '));
+    let own = places.filter(|(zone, _)| path.contains(zone));
+    let numbers = own.map(|(_, at)| at.split(' ').map(|n| n.parse().expect("a number in hangs.txt")).collect::<Vec<f32>>());
+    numbers.map(|n| ([n[0], n[1]], n[2])).collect()
+}
+
 /// Places all over a zone from which they fall.
 const PLACES: u32 = 40;
 
@@ -250,8 +255,7 @@ fn drops_in_zones() {
     for path in zones.split(',') {
         let zone = read(path);
         println!("{path}: {} pages", zone.pages.len());
-        let known = HANGS.iter().filter(|h| path.contains(h.0));
-        let known: Vec<_> = known.map(|&(_, at, high)| (at, high)).collect();
+        let known = hangs_in(path);
         let mut hung = 0;
         let mut note = |case: &Case, at: Vec3, fall: &Fall| {
             let Some(why) = fall.fault(case) else { return };
@@ -271,9 +275,9 @@ fn drops_in_zones() {
         all_over(&zone, &mut note);
         match (known.len(), hung) {
             (0, _) => {}
-            (_, 0) => println!("  KNOWN: nobody hangs here any more, take it out of HANGS"),
+            (_, 0) => println!("  KNOWN: nobody hangs here any more, take it out of zones/hangs.txt"),
             _ => println!(
-                "  KNOWN: {hung} falls hang in the air or are taken out of there, see HANGS"
+                "  KNOWN: {hung} falls hang in the air or are taken out of there, see zones/hangs.txt"
             ),
         }
     }

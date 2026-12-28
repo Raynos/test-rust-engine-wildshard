@@ -7,9 +7,10 @@ import { join, relative } from 'node:path';
 import { fitsWorld } from './fits-world.ts';
 import { bareWebp, BESIDE, foldersIn, FORM, MADE_LATER, openHandIn, PICTURES, refusedName, writeHandIn } from './hand-in.ts';
 import { HOME, isPacked, program } from './kit.ts';
-import { FILES, limits, warnings } from './limits.ts';
+import { limits, warnings } from './limits.ts';
+import { softNotes } from './soft.ts';
 import { readPack } from './read.ts';
-import { findZone, repoRoot } from './run.ts';
+import { findZone, heroPlaces, repoRoot } from './run.ts';
 
 /** What `wshard new` writes into credits.txt, until its author does. */
 export const TO_WRITE = 'TO WRITE:';
@@ -25,13 +26,12 @@ export async function handIn(target: string, { check, build }: { check: () => nu
 
   const open = readPack(made), { slug } = open.pack.zone, at = (ending: string): string => join(out, `${slug}.${ending}`);
   const faults: string[] = [], notes: string[] = [], files = new Map<string, Uint8Array>();
-  const { faults: unfit, notes: said } = fitsWorld(open); faults.push(...unfit); notes.push(...said);
+  const { faults: unfit, notes: said } = fitsWorld(open); faults.push(...unfit); notes.push(...said, ...softNotes(open));
 
   // Beside the pack: all that this form knows, and nothing is left out without a word.
-  // Worlds take a kind of file once `limits.ts` says how large it may be. Until then a zone goes without it.
-  const taken = (e: string): boolean => e in FILES, waits = BESIDE.filter((e) => !taken(e) && existsSync(at(e)));
-  if (waits.length) notes.push(`People can't be handed in yet. The zone goes without them, and ${waits.map((e) => `out/${slug}.${e}`).join(' and ')} ${waits.length > 1 ? 'stay' : 'stays'} here`);
-  for (const e of BESIDE) if (taken(e) && existsSync(at(e))) files.set(`${slug}.${e}`, readFileSync(at(e)));
+  for (const e of BESIDE) if (existsSync(at(e))) files.set(`${slug}.${e}`, readFileSync(at(e)));
+  if (existsSync(join(folder, 'people')) && !existsSync(at('wslife'))) notes.push(`${relative(root, join(folder, 'people'))} is there, and out/${slug}.wslife isn't: the zone goes without people. \`wshard life\` makes it`);
+  if (existsSync(at('wslife')) && !existsSync(at('wslite'))) notes.push(`there is no out/${slug}.wslite, so nobody lives in the zone on phones`);
   for (const name of readdirSync(out).filter((n) => n.startsWith(`${slug}.`)).sort()) {
     const ending = name.slice(slug.length + 1);
     if (MADE_LATER.includes(ending)) notes.push(`out/${name} stays here: whoever puts the world together makes it anew`);
@@ -53,7 +53,8 @@ export async function handIn(target: string, { check, build }: { check: () => nu
     const from = places.find((p) => existsSync(p));
     if (from) files.set(path, readFileSync(from)); else notes.push(`${path} was looked for in ${places.map((p) => relative(root, p)).join(' and ')}, because ${what}`);
   };
-  for (const [, name] of traits.matchAll(/^hero (\S+)/gm)) has(`${name}.wshero`, [join(out, 'heroes', `${name}.wshero`), join(out, `${name}.wshero`), join(folder, 'heroes', `${name}.wshero`)], `the zone says zone.hero('${name}')`);
+  for (const [, name] of traits.matchAll(/^hero (\S+)/gm)) has(`${name}.wshero`, heroPlaces(name!, out, folder), `the zone says zone.hero('${name}')`);
+  for (const [, name] of traits.matchAll(/^mount (\S+) like /gm)) has(`${name}.wshero`, heroPlaces(name!, out, folder), `the zone says zone.mount('${name}') with numbers of its own`);
   if (/^music /m.test(traits)) {
     const name = `music-${slug}.m4a`;
     has(name, [join(folder, name), join(out, name), join(out, 'music', name)], 'the zone says zone.music(...)');
@@ -61,7 +62,8 @@ export async function handIn(target: string, { check, build }: { check: () => nu
 
   // Sizes, and what has to be there: whoever takes it in asks the same.
   const sizes = [...files].map(([path, b]) => ({ path, bytes: b.byteLength }));
-  faults.push(...limits(sizes, open, traits)); notes.push(...warnings(sizes, open));
+  const loose = existsSync(at('loose')) ? readFileSync(at('loose'), 'utf8') : '';
+  faults.push(...limits(sizes, open, traits, 0, loose)); notes.push(...warnings(sizes, open));
 
   // Nothing of the author's own computer goes along.
   const mine = [...new Set([homedir(), root, folder, tmpdir(), HOME.replace(/[\\/]$/, '')])];

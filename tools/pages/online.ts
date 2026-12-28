@@ -28,21 +28,43 @@ function filesOf(dist: string): Record<string, string> {
   return Object.fromEntries(names.filter((n) => /\.(js|css|wasm|webp)$/.test(n) && n !== 'isolate.js').sort().map((n) => [n, hashOf(readFileSync(join(dist, n)))]));
 }
 
-/** Which zones the world has, the bytes of each one's file, and which one stands in each cell, so that neither the
- *  menu nor the loading screen has to ask for that. A letter for each cell, row after row: the zone's number with 36 digits, or a dot for none. */
-function zonesOf(sent: Buffer, data: string): { names: string[]; sizes: number[]; cells: string; turns?: number[]; traits?: string } | null {
+/** Page and server that both are ours: on GitHub Pages nobody meets anybody, so its menu leads to where they do. Empty: no such line in the menu. */
+const OTHERS = process.env.OTHERS ?? 'https://rust-engine-test.wildshard.io/';
+/** Who asks us to slow down when they do: the page can't know whose server it comes from. */
+const HOST = 'GitHub';
+
+/** The zones of a world file: their names, the row that the file has of each, which one stands in each cell or -1, and the cells' quarter turns. */
+export interface InWorld { names: string[]; rows: Buffer[]; stands: number[]; turns: number[] }
+/** Reads a world file, packed or not. Null if it is none. */
+export function inWorld(sent: Buffer): InWorld | null {
   // `prepare.ts` packs it.
   const file = sent.length > 4 && sent.readUInt32LE(0) === 0xfd2fb528 ? zstdDecompressSync(sent) : sent;
   if (file.toString('latin1', 0, 8) !== 'WSWORLD1') return null;
   const tables: Record<string, { stride: number; from: number; rows: number }> = {};
   for (let at = 128; at < file.readUInt32LE(12); at += 32) tables[file.toString('latin1', at, at + 4)] = { stride: file.readUInt32LE(at + 4), from: file.readUInt32LE(at + 8), rows: file.readUInt32LE(at + 12) };
   const { SHRD: zones, CELL: places } = tables;
-  if (!zones || !places || zones.rows > 36) return null;
-  const names = [...Array(zones.rows)].map((_, i) => file.toString('utf8', zones.from + i * zones.stride + 40, zones.from + i * zones.stride + 80).replace(/\0.*$/s, ''));
-  const cells = [...Array(places.rows)].map((_, i) => file.readUInt32LE(places.from + i * places.stride)).map((kind) => (kind < zones.rows ? kind.toString(36) : '.')).join('');
+  if (!zones || !places) return null;
+  const rows = [...Array(zones.rows)].map((_, i) => file.subarray(zones.from + i * zones.stride, zones.from + (i + 1) * zones.stride));
+  const names = rows.map((row) => row.toString('utf8', 40, 80).replace(/\0.*$/s, ''));
+  const stands = [...Array(places.rows)].map((_, i) => file.readUInt32LE(places.from + i * places.stride)).map((kind) => (kind < zones.rows ? kind : -1));
+  return { names, rows, stands, turns: [...Array(places.rows)].map((_, i) => file[places.from + i * places.stride + 4]! & 3) };
+}
+
+/** Two letters for each cell, row after row: the zone's number with 36 digits, or two dots for none. `web/menu.js` reads them. */
+export function lettersOf(stands: readonly number[]): string {
+  const most = Math.max(...stands);
+  if (most >= 36 ** 2) throw new Error(`the world has more than ${36 ** 2} kinds of zone, and two letters can't name them: online.ts and web/menu.js need three`);
+  return stands.map((kind) => (kind < 0 ? '..' : kind.toString(36).padStart(2, '0'))).join('');
+}
+
+/** Which zones the world has, the bytes of each one's file, and which one stands in each cell, so that neither the
+ *  menu nor the loading screen has to ask for that. */
+function zonesOf(sent: Buffer, data: string): { names: string[]; sizes: number[]; cells: string; turns?: number[]; traits?: string } | null {
+  const world = inWorld(sent);
+  if (!world) return null;
+  const { names, turns } = world, cells = lettersOf(world.stands);
   const sizes = names.map((n) => join(data, `${n}.wshard`)).map((f) => (existsSync(f) ? statSync(f).size : 0));
-  // Quarter turns, for the map. None in today's world, and then nothing is said.
-  const turns = [...Array(places.rows)].map((_, i) => file[places.from + i * places.stride + 4]! & 3);
+  // Of the quarter turns nothing is said if there are none, as in today's world.
   // What the zones say of themselves: the menu shows it before anything else has come.
   const traits = lying(data, 'world.traits');
   return { names, sizes, cells, ...(turns.some(Boolean) ? { turns } : {}), ...(existsSync(traits) ? { traits: readFileSync(traits, 'utf8') } : {}) };
@@ -61,7 +83,7 @@ export function online(dist: string, data: string): Record<string, string> {
   const begin = readdirSync(data).filter((n) => /^begin\..*\.bin$/.test(n)).map((n) => `data/${n}`);
   if (begin.length > 1) throw new Error(`${data} has ${begin.length} begin files, and only one can be the right one: ${begin.join(' ')}`);
   // The page knows the file by its name before it asks, so it can see on its disk whether it has it already.
-  const heads = `${CHARSET}\n<meta name="made" content="${names(data)}">${begin.length ? `\n<meta name="begin" content="${begin[0]}">` : ''}`;
+  const heads = `${CHARSET}\n<meta name="made" content="${names(data)}">${begin.length ? `\n<meta name="begin" content="${begin[0]}">` : ''}\n<meta name="host" content="${HOST}">${OTHERS ? `\n<meta name="others" content="${OTHERS}">` : ''}`;
   once(html, CHARSET, 'index.html');
   const all = today(data), named = (n: string) => all.get(n) ?? n;
   const world = lying(data, 'world.wsworld'), zones = existsSync(world) ? zonesOf(readFileSync(world), data) : null;

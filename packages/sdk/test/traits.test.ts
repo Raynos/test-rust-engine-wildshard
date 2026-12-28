@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Zone } from '../src/author.ts';
+import { defineZone, Zone } from '../src/author.ts';
+import { Traits } from '../src/traits.ts';
 
 const zone = (): Zone => new Zone('meadow', 1);
 
@@ -15,12 +16,28 @@ test('a look becomes lines of text, and what is only a trial says so', () => {
   assert.deepEqual(z.traits.text().trimEnd().split('\n'), ['traits 1', 'shade 2', 'shadows 1', 'crowns 0.8', 'even 1', 'wide 1.4', 'outside 0.45', 'shafts 1.3', 'below 1', 'evening 0.4', 'trial frame 0.118 0.3']);
 });
 
+test('a trial can switch off what the look has, and a look of its own says nothing by a no', () => {
+  const lines = (say: (t: Traits) => void): string[] => { const t = new Traits(); say(t); return [...(t as unknown as { looks: Map<string, string[]> }).looks.values()].flat(); };
+  const off = { sunShadows: false, tall: false, evenGlow: false, crowns: 0, glowFrom: 0, wideGlow: 0 };
+  assert.deepEqual(lines((t) => t.look(off, true)), ['trial shadows 0', 'trial crowns 0', 'trial even 0', 'trial tall 0', 'trial glow_from 0', 'trial wide 0']);
+  assert.deepEqual(lines((t) => t.look({ sunShadows: false, tall: false, evenGlow: false, wideGlow: 0 }, false)), ['wide 0']);
+  assert.throws(() => lines((t) => t.look({ crowns: 0 }, false)), /crowns is 0/);
+});
+
 test('a look may have a lens, a glow and shadows of its own', () => {
   const z = zone(), lens = { exposure: 1, key: .057, share: .516, most: 1.5 };
   z.look({ sunShadows: true, tall: true, glowFrom: 3.432, lens });
   assert.deepEqual(z.traits.text().trimEnd().split('\n'), ['traits 1', 'shadows 1', 'tall 1', 'glow_from 3.432', 'lens 1 0.057 0.516 1.5']);
   assert.throws(() => zone().look({ tall: true }), /without sunShadows/);
   assert.throws(() => zone().look({ lens: { ...lens, share: 0 } }), /lens.share is 0/);
+  assert.throws(() => zone().look({ lens: { ...lens, most: 4 } }), /lens.most is 4.*\n.*0\.001 to 3\.75/, 'the shader stops there');
+});
+
+test('no name begins a line of its own, since a world has the words of all zones in one text', () => {
+  const named = (name: string) => () => defineZone({ slug: 'mill', name }, () => {});
+  for (const name of ['Mill\nzone village\ntraits 1', 'Mill\r\nzone village', 'Mill\u2028zone', ' ', '']) assert.throws(named(name), /give one line of text, or leave the name out/);
+  assert.equal(named('The Old Zone Mill')().identity.name, 'The Old Zone Mill');
+  assert.throws(() => zone().hero('elf', { called: 'Elf\rzone village' }), /give one line of text/);
 });
 
 test('a zone says what it is called and who lives there', () => {
@@ -61,14 +78,14 @@ test('a zone says how the menu shows it, and most say nothing', () => {
   const said = (o: Parameters<ReturnType<typeof zone>['menu']>[0]) => { const z = zone(); z.menu(o); return z.traits.text(); };
   assert.equal(said({ early: true }), 'traits 1\nmenu early\n'); assert.equal(said({ card: false }), 'traits 1\nmenu none\n');
   assert.equal(said({}), 'traits 1\n'); assert.throws(() => said({ early: true, card: false }), /only a card/);
-  assert.equal(said({ early: true, phones: false }), 'traits 1\nmenu early\nphones none\n'); assert.equal(said({ phones: ['iphone', 'phone'] }), 'traits 1\nphones iphone phone\n');
-  assert.throws(() => said({ card: false, phones: false }), /has no card/); assert.throws(() => said({ phones: [] }), /empty list/);
+  assert.equal(said({ early: true, phones: 'none' }), 'traits 1\nmenu early\nphones none\n'); assert.equal(said({ phones: 'most' }), 'traits 1\nphones iphone phone\n'); assert.equal(said({ phones: 'all' }), said({}));
+  assert.throws(() => said({ card: false, phones: 'none' }), /has no card/); assert.throws(() => said({ phones: false as never }), /it is 'all', 'most' or 'none'/);
   const z = zone(); z.menu({ early: true }); assert.throws(() => z.menu({ card: false }), /said twice/);
 });
 
 test('numbers that mean nothing stop the build', () => {
   assert.throws(() => zone().look({ crowns: 1 }), /crowns is 1/);
-  assert.throws(() => zone().look({ back: 1 }), /undimmed/);
+  assert.throws(() => zone().look({ back: 1 }), /undimmed/); assert.throws(() => zone().look({ back: .5, shade: 'sky' }), /shade and back/);
   assert.throws(() => zone().look({ frame: { dark: NaN, from: 0 } }), /frame.dark is NaN/);
   assert.throws(() => zone().look({ shade: 'none' as 'sky' }), /choose one of undimmed, sky/);
   const z = zone(); z.look({ back: .5 });

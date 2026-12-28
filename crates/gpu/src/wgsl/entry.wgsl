@@ -69,6 +69,7 @@ fn ws_oct(e: vec2f) -> vec3f {
 }
 
 const BAKED = 0xffffu;   // the material number of the engine's own look
+const OVER_ROOT = 0.25;   // metres
 const TWO_SIDED = 1u;    // of a cluster: seen from both sides, as blades and leaves are
 const BARE = 32u;        // in `ids.z`: its near page isn't here yet, so it wears the painted look
 const HAS_UV = 64u;      // a cluster whose points keep a texture's u and v
@@ -290,7 +291,13 @@ fn ws_pixel(v: Varying, front: bool, ddx: vec2f, ddy: vec2f, dx: vec3f, dy: vec3
 // known that there is something to light.
 fn ws_in_light(v: Varying, seen: PixelIn) -> PixelIn {
   var p = seen;
-  p.sun = ws_sun(v.light.x, -v.to_eye, p.nrm, v.ids.x, v.ids.z >> 24u);
+  var rel = -v.to_eye;
+  // The lowest centimetres of a blade lie in the shade of the land it stands on, and its normal, which hardly looks up, doesn't
+  // lift them out. So they ask for the sun as high over the root as here. Copies that the card itself puts there come last.
+  if (v.ids.w >= ws_frame.counts.z && ((v.ids.z >> 24u) & TWO_SIDED) != 0u) {
+    rel.y += clamp(ws_instances[v.ids.w].r1.w + OVER_ROOT - v.pos.y, 0.0, OVER_ROOT + 0.05);
+  }
+  p.sun = ws_sun(v.light.x, rel, p.nrm, v.ids.x, v.ids.z >> 24u);
   p.air = ws_air(v.pos, p.view, p.dist, ws_zones[v.ids.x].box_min.xyz, ws_zones[v.ids.x].box_max.xyz);
   return p;
 }

@@ -271,7 +271,7 @@ fn far_cost(t: &Tables<'_>) {
     for (name, high) in [("on the ground", 25.0), ("1 km up", 1000.0), ("8 km up", 8000.0)] {
         let cells = (-40..=40).flat_map(|z| (-40..=40).map(move |x| (x, z)));
         let sum: u32 = cells.map(|(x, z)| wanted(t, [x as f32 * PITCH, high, z as f32 * PITCH])).sum();
-        println!("  81 x 81 zones like this, {name}: {sum} pages, {:.0}% of the 41,779 there are", f64::from(sum) / 417.79);
+        println!("  81 x 81 zones like this, {name}: {sum} pages, {:.0}% of the 57,040 that a large pool gives", f64::from(sum) / 570.4);
     }
 }
 

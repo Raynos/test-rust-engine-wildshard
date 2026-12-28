@@ -70,6 +70,8 @@ const LOST: f32 = 5.0;
 /// What one rides, in numbers.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Mount {
+    /// By which pages know it, `State::rides`: 1 is the board. It stays the same for ever.
+    pub number: u8,
     /// Metres a second at most: on a road, and anywhere else.
     pub fastest: f32,
     pub off_road: f32,
@@ -144,7 +146,7 @@ pub struct Spar {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Sails {
-    /// The way that the wind goes, along X and Z, 1 long.
+    /// The way that the wind goes, along X and Z, 1 long, where a zone doesn't say.
     pub blows: [f32; 2],
     /// The part of the greatest speed that is left dead against it.
     pub left: f32,
@@ -158,6 +160,8 @@ pub struct Flies {
     pub between: [f32; 2],
     /// Its bow goes up by so many radians for each metre a second that it rises, and by so many at most.
     pub bows: [f32; 2],
+    /// It hovers where its rider leaves it, and others stand on its deck.
+    pub deck: bool,
 }
 
 impl Mount {
@@ -167,7 +171,7 @@ impl Mount {
     }
     /// It hovers where they leave it, and others stand on its deck.
     pub fn has_deck(&self) -> bool {
-        self.flies.is_some() && self.water != OnWater::Under
+        self.flies.is_some_and(|f| f.deck)
     }
     fn wades(&self) -> Option<f32> {
         match self.water {
@@ -178,6 +182,7 @@ impl Mount {
 }
 
 pub static BOARD: Mount = Mount {
+    number: 1,
     fastest: FASTEST,
     off_road: 20.0,
     speeds_up: 13.0,
@@ -274,6 +279,8 @@ pub struct Rider {
     wedged: f32,
     hangs: Vec3,
     pub(crate) sail: f32,
+    /// The way that the wind goes in it where it is.
+    pub(crate) wind: [f32; 2],
     /// Which way a boat faced at the two places of `trail`.
     pub(crate) faced: [f32; 2],
     /// See `keep_in`.
@@ -350,6 +357,7 @@ impl Rider {
             wedged: 0.0,
             hangs: feet,
             sail: 0.0,
+            wind: on.sails.map_or([0.0; 2], |s| s.blows),
             faced: [0.0; 2],
             ends: [Vec3::NEG_INFINITY, Vec3::INFINITY],
             drops: Drops::default(),
@@ -513,6 +521,9 @@ impl Rider {
         } else {
             touch
         };
+        if let Some(sails) = self.on.sails {
+            self.wind = touch.air.blows(near, self.at).unwrap_or(sails.blows);
+        }
         self.carried.wants = wish.way;
         self.carried.leads = (self.velocity * STEP + wish.way * 0.1).with_y(0.0);
         if let Some(by) =
@@ -681,7 +692,7 @@ impl Rider {
         } else {
             self.on.off_road
         };
-        let top = self.on.sails.map_or(top, |s| top * s.part(self.yaw));
+        let top = self.on.sails.map_or(top, |s| top * s.part(self.yaw, self.wind));
         // Uphill it gets slower. Downhill it doesn't get faster.
         let climb = (-self.face.dot(ahead) / self.face.y.max(0.2)).max(0.0) / HALVES;
         let top = top / (1.0 + climb * climb);

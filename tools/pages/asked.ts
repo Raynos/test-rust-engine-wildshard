@@ -129,9 +129,9 @@ export function check(page: string, data: string, world: string, crates: string)
   for (const c of ['client', 'life', 'bots']) for (const f of all(join(crates, c, 'src'), /\.rs$/)) if (!/(^|[/_])tests?\.rs$/.test(f)) add(inEngine(readFileSync(f, 'utf8')), f.slice(crates.length + 1));
   for (const f of all(page, /\.wasm$/)) add(inBytes(readFileSync(f).toString('latin1')), f.slice(page.length + 1));
 
-  // The head of the world's traits has all whom one can be, the spirit too: crates/net/src/heroes.rs.
+  // The head of the world's traits has all whom one can be, the spirit too, and the mounts that zones bring: crates/net/src/heroes.rs.
   const told = lying(data, `${world}.traits`), head = existsSync(told) ? readFileSync(told, 'utf8').split(/^zone /m)[0]! : '';
-  const heroes = [...head.matchAll(/^hero ([\w-]+)$/gm)].map((m) => m[1]!);
+  const heroes = [...head.matchAll(/^(?:hero|mount) ([\w-]+)$/gm)].map((m) => m[1]!);
   const script = existsSync(join(page, 'music.js')), home = /^home ([\w-]+)$/m.exec(head)?.[1] ?? '';
   // Each zone says how long its loop is, and the world of the roads.
   const says = existsSync(told) ? readFileSync(told, 'utf8') : '', music = pieces(says).map(([name]) => name), later = new Set(early(says).flatMap((z) => [`menu/${z}.webp`, `menu/${z}-wide.webp`]));

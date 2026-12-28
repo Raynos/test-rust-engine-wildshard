@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { Vector3 } from 'three';
 import { Zone } from '../src/author.ts';
+import { MOUNT_SAYS, MOUNTS } from '../src/winds.ts';
 
 test('winds and lost ground become lines of text, and a zone without them says nothing', () => {
   const zone = new Zone('airy', 1);
@@ -17,12 +20,46 @@ test('winds and lost ground become lines of text, and a zone without them says n
   ]);
 });
 
+test('a zone has a wind for sails and heights for ships of its own', () => {
+  const zone = new Zone('high', 1);
+  zone.winds.wind(3, 4); zone.winds.air(-224, 560);
+  assert.deepEqual(zone.winds.text()?.trimEnd().split('\n'), ['winds 1', 'wind here 0.6 0.8', 'air here -224 560']);
+  assert.throws(() => zone.winds.wind(1, 0), /already one with this name/);
+  assert.throws(() => zone.winds.wind(0, 0), /give the way that it goes/);
+  assert.throws(() => zone.winds.air(9, 9), /lower height first/);
+  assert.throws(() => zone.winds.air(0, 900), /stay between -295 and 580/);
+});
+
 test('a zone names its own mounts and where they come', () => {
   const zone = new Zone('shore', 1);
   zone.mount('boat', { where: ['water', 'land'] }); zone.mount('manta', { where: ['under'] });
   assert.deepEqual(zone.winds.text()?.trimEnd().split('\n'), ['winds 1', 'mount boat 1 1 0 0', 'mount manta 0 0 1 0']);
   assert.throws(() => zone.mount('manta', { where: ['air'] }), /already one with this name/);
   assert.throws(() => zone.mount('elk', { where: [] }), /comes nowhere/);
+  assert.throws(() => zone.mount('dragon' as 'elk', { where: ['air'] }), /the engine knows no such mount/);
+});
+
+test('a mount that the zone brings says what it is like, and what is different', () => {
+  const zone = new Zone('high', 1), where = ['air'] as const;
+  zone.mount('dragon', { where, own: { like: 'ship', speed: [22, 18], round: 8, hull: { long: 2, radius: 1, above: .5, spars: [{ across: 3, along: 0, radius: .4, above: .2, ahead: -.5 }] } } });
+  assert.deepEqual(zone.winds.text()?.trimEnd().split('\n'), ['winds 1', 'mount dragon 0 0 0 1']);
+  assert.deepEqual(zone.traits.text().trimEnd().split('\n'), ['traits 1', 'mount dragon like ship', 'mount dragon speed 22 18', 'mount dragon round 8', 'mount dragon hull 2 1 0.5', 'mount dragon spar 3 0 0.4 0.2 -0.5']);
+  const own = (own: Parameters<typeof zone.traits.mount>[1], name = 'zebra') => () => new Zone('high', 1).mount(name, { where, own });
+  assert.throws(own({ like: 'horse', speed: [90, 9] }), /from 1 to 40/);
+  assert.throws(own({ like: 'horse', speed: [9, 12] }), /greatest one first/);
+  assert.throws(own({ like: 'horse', lifts: 9 }), /a horse has none/);
+  assert.throws(own({ like: 'horse', paces: [1, 3, 2, 4] }), /slow to fast/);
+  assert.throws(own({ like: 'cow' as 'horse' }), /choose from horse/);
+  assert.throws(own({ like: 'camel' }, 'horse'), /the engine has one of this name/);
+  assert.throws(own({ like: 'camel' }, 'My Horse'), /name of a file/);
+});
+
+test('the engine knows the same mounts, and the same numbers of one that a zone brings', () => {
+  const steeds = readFileSync(join(import.meta.dirname, '../../../crates/client/src/steeds.rs'), 'utf8');
+  const says = [...steeds.matchAll(/^ {4}\("(\w+)", (\d), (-?[\d.]+), ([\d.]+)\),$/gm)].map((m) => [m[1], ...m.slice(2).map(Number)]);
+  const byName = (a: readonly unknown[], b: readonly unknown[]): number => String(a[0]).localeCompare(String(b[0]));
+  assert.deepEqual(says.sort(byName), Object.values(MOUNT_SAYS).map((s) => [...s]).sort(byName));
+  assert.deepEqual([...steeds.matchAll(/^ {8}name: "(\w+)",$/gm)].map((m) => m[1]).sort(), [...MOUNTS].sort());
 });
 
 test('ladders and walls go into the same file', () => {

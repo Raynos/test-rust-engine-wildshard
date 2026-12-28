@@ -168,7 +168,8 @@ r.fill;     // params that start at 0 because GLSL doesn't say their value
 - One GLSL program often draws many kinds of thing, picked by a number in the points. Fix that number
   to get a small shader for each kind: `attributes: { aMat: vec4(27 / 255, attribute('mat', 'vec3')) }`.
 - GLSL's own finished light stays finished, so look at the result next to the original.
-- `tools/sky-reach.ts` is a room's settings, written once. `tools/programs.ts` runs a whole capture.
+- `tools/programs.ts` runs a whole capture. `--room settings.ts` gives it a room's settings, written
+  once, as `docs/research/experiments/shader-programs/room.ts`.
 - Avoid `fract(x * y * z * (x + y + z))` and `fract(sin(x) * 43758.5)`: they differ from one graphics
   chip to the next, and in the bake. Use `hash()`; the second kind is swapped for you when porting.
 

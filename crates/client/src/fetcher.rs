@@ -212,7 +212,8 @@ pub struct Fetcher {
     /// The ways to the workers. Each has every so-many-th zone.
     workers: Vec<RefCell<MessagePort>>,
     /// Who has ended for lack of work. The first one has their kinds then.
-    hands: Hands,
+    /// The first loader asks it too, before it gives kinds back.
+    pub hands: Rc<Hands>,
     /// What a worker has to know of the world's files, for one that takes over from another.
     files: JsValue,
     openings: RefCell<Openings>,
@@ -309,7 +310,7 @@ impl Fetcher {
             blind: RefCell::new(vec![false; workers.len()]),
             sources: RefCell::new(vec![Source::default(); kinds]),
             places,
-            hands: Hands::new(workers.len()),
+            hands: Rc::new(Hands::new(workers.len())),
             workers: workers.into_iter().map(RefCell::new).collect(),
             files,
             begun: Cell::new(false),
@@ -389,13 +390,6 @@ impl Fetcher {
         hear.forget(); // lives as long as the worker
     }
 
-    /// Worker `w` has died, and `port` leads to the one that takes over. `open`: the kinds of all workers
-    /// that the drawing worker knows to be open.
-    pub fn replaced(self: &Rc<Self>, w: usize, port: MessagePort, open: &[u32]) {
-        self.has_way(w, port);
-        self.takes_over(w, open);
-    }
-
     /// Whether the other workers could end: nothing is on its way, and what they had in memory is on disk.
     pub fn may_rest(&self) -> bool {
         let openings = self.openings.borrow();
@@ -416,14 +410,25 @@ impl Fetcher {
         others.all(|k| (0..line.pieces(k).len()).all(|i| is_kept(k, i)))
     }
 
-    /// The other workers have ended, and this one does their work. `open` as in `replaced`.
+    /// The other workers have ended, and this one does their work. `open`: the kinds of all workers that the drawing
+    /// worker knows to be open.
     pub fn does_all(self: &Rc<Self>, open: &[u32]) {
-        for w in 1..self.workers.len() {
-            self.hands.ends(w);
-            self.workers[w].borrow().set_onmessage(None);
-            self.has_new_owner(w, open);
-        }
+        (1..self.workers.len()).for_each(|w| self.has_no_worker(w, open));
         self.pump();
+    }
+
+    /// The same for one that has died, and may have been in the middle of something.
+    pub fn does_for(self: &Rc<Self>, w: usize, open: &[u32]) {
+        if (1..self.workers.len()).contains(&w) {
+            self.has_no_worker(w, open);
+            self.pump();
+        }
+    }
+
+    fn has_no_worker(&self, w: usize, open: &[u32]) {
+        self.hands.ends(w);
+        self.workers[w].borrow().set_onmessage(None);
+        self.has_new_owner(w, open);
     }
 
     /// Worker `w` has all it needs now, and its kinds.

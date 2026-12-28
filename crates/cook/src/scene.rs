@@ -126,6 +126,8 @@ pub struct Set {
     pub casts: bool,
     /// People go through it, as its author says.
     pub soft: bool,
+    /// Its material's name has a word for something soft, and its author says that it holds people all the same.
+    pub firm: bool,
     /// Whether nothing throws shade on it, its own parts included. Never in a space without a sun.
     pub full_sun: bool,
     /// No light is stored for it: its shader has its own. See `Material::own_light`.
@@ -214,11 +216,14 @@ pub const CARD_TRIANGLES: usize = 4;
 pub fn sets(pack: &Pack) -> Result<Vec<Set>> {
     let mut out: Vec<Set> = Vec::new();
     let mut index: FxHashMap<_, usize> = FxHashMap::default();
-    for i in &pack.json.instances {
+    let marked: rustc_hash::FxHashSet<usize> = pack.json.colliders.iter().filter_map(|c| c.instances).collect();
+    for (n, i) in pack.json.instances.iter().enumerate() {
         let far = i.far.unwrap_or(Far::Auto);
         let shade = i.shade.unwrap_or(true);
         let casts = i.casts.unwrap_or(true);
         let soft = i.solid == Some(false);
+        // Only where the word would count: whatever else is marked solid stays together with what isn't. In a tree it is about the trunk.
+        let firm = !soft && i.kind != Kind::Tree && marked.contains(&n) && crate::solid::sounds_soft(&pack.json.materials[i.material].name);
         let full_sun = pack.json.materials[i.material].takes_shade == Some(false) && pack.json.spaces[i.space].sun.is_some();
         let own_light = pack.json.materials[i.material].own_light == Some(true);
         let full_sun = full_sun || own_light;
@@ -227,7 +232,7 @@ pub fn sets(pack: &Pack) -> Result<Vec<Set>> {
         let hangs = i.strands == Some(true) && i.kind == Kind::Plant;
         let low = i.undergrowth == Some(true);
         // (no more than twelve parts: a longer tuple can't be a key)
-        let key = (i.mesh, i.material, i.space, i.kind, hangs, low, far, (leave.map(|l| l.map(f32::to_bits)), [loads, i.starts].map(|v| v.map(f32::to_bits)), i.rounder), i.mover, shade, casts, soft);
+        let key = (i.mesh, i.material, i.space, i.kind, hangs, low, far, (leave.map(|l| l.map(f32::to_bits)), [loads, i.starts].map(|v| v.map(f32::to_bits)), i.rounder), i.mover, shade, casts, (soft, firm));
         let at = *index.entry(key).or_insert_with(|| {
             out.push(Set {
                 mesh: i.mesh,
@@ -244,6 +249,7 @@ pub fn sets(pack: &Pack) -> Result<Vec<Set>> {
                 shade,
                 casts,
                 soft,
+                firm,
                 full_sun,
                 own_light,
                 hidden: false,

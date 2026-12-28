@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { LAMPS, FIELDS, FILES, limits, SLUG, SPACES, TABLES, TEXTURE, warnings, type HandedIn } from '../src/limits.ts';
+import { LAMPS, FIELDS, FILES, limits, SHADERS, SPACES, TABLES, TEXTURE, THINGS, warnings, type HandedIn } from '../src/limits.ts';
+import { SLUG } from '../src/author.ts';
+import { BESIDE } from '../src/hand-in.ts';
 import type { OpenPack } from '../src/read.ts';
 
 /** Only what `limits` looks at. */
@@ -40,8 +42,16 @@ test('only the world\'s layout gives a zone more than 80 MB, and never more than
 
 test('what is missing is named, also what the zone itself speaks of', () => {
   assert.deepEqual(limits(parcel({ 'mill.map': -1, 'menu/card.webp': -1 }), zone()).map((s) => s.split('. ')[0]), ['mill.map is missing', 'menu/card.webp is missing']);
+  // Without a card in the menu it needs no picture for one.
+  assert.deepEqual(limits(parcel({ 'menu/card.webp': -1 }), zone(), 'traits 1\nmenu none\n'), []);
   const said = limits(parcel(), zone(), 'traits 1\nhero miller Miller\nmusic 96.5\n');
   assert.equal(said.length, 2); assert.match(said[0]!, /^miller\.wshero is missing, and the zone says that miller lives there/); assert.match(said[1]!, /^The music is missing/);
+});
+
+test('words that would speak for another zone are refused', () => {
+  const said = (traits: string): string[] => limits(parcel(), zone(), traits);
+  assert.deepEqual(said('traits 1\ncalled The Zone Mill\nzones 3\n'), []);
+  for (const line of ['zone village', ' zone village', 'zone']) assert.match(said(`traits 1\ncalled Mill\n${line}\ntraits 1\nshade 2\n`)[0]!, /^mill\.traits has a line that begins with "zone"/);
 });
 
 test('music and heroes need a line in credits.txt', () => {
@@ -75,21 +85,47 @@ test('meadows: how many, how fine, how dense, and all of their maps together', (
   assert.match(limits(parcel(), zone({ textures: [{ name: 'bark', w: 9000, h: 10 }] }))[0]!, /"bark" is 9000 x 10/);
 });
 
+test('who lives in the zone comes along, with their voices', () => {
+  const all = { 'mill.wslife': FILES.wslife, 'mill.wslite': FILES.wslite, 'mill.wsvoice': FILES.wsvoice, 'credits.txt': 300 };
+  assert.deepEqual(limits(parcel(all), zone()), []);
+  for (const e of ['wslife', 'wslite', 'wsvoice'] as const) assert.match(limits(parcel({ ...all, [`mill.${e}`]: FILES[e] + 1 }), zone()).join('\n'), new RegExp(`^mill\\.${e} has [\\d.]+ MB, and ${FILES[e] / 1e6}\\.0 MB is the most[^\n]*$`));
+  assert.match(limits(parcel({ 'mill.wslite': 9 }), zone()).join('\n'), /^mill\.wslite is there, and mill\.wslife isn't/);
+  assert.match(limits(parcel({ 'mill.wslife': 9, 'mill.wsvoice': 9, 'credits.txt': 0 }), zone()).join('\n'), /credits\.txt is empty, and mill\.wsvoice needs a source and a licence/);
+});
+
+test('every file that an archive can hold has a size, and the other way round', () => {
+  const [own, others] = [Object.keys(FILES).filter((k) => !k.includes('.')), ['m4a', 'wshero']];
+  assert.deepEqual(own.filter((k) => !others.includes(k)).sort(), [...BESIDE].sort());
+});
+
+test('a zone has no more loose things than the server keeps in step', () => {
+  const said = (many: number): string[] => limits(parcel({ 'mill.loose': 3000 }), zone(), '', 0, `loose 1\nbox crate 0.4 0.4 0.4 0 0.4 0 40\n${'at 1 0 1 0 0 0 1 1\n'.repeat(many)}`);
+  assert.deepEqual(said(THINGS), []);
+  assert.match(said(THINGS + 1)[0]!, /^Things that can be pushed over: 65, and 64 is the most, so 1 too many/);
+  assert.equal(THINGS, Number(/MOST_THINGS: usize = (\d+)/.exec(readFileSync(join(import.meta.dirname, '../../../crates/net/src/things.rs'), 'utf8'))?.[1]));
+});
+
 test('a zone has no more lamps than the picture looks at', () => {
   assert.deepEqual(limits(parcel(), zone({ lights: Array(LAMPS).fill({}) })), []);
   assert.match(limits(parcel(), zone({ lights: Array(299).fill({}) }))[0]!, /^The zone has 299 lamps, and only the first 255 shine: 44 too many\. Join lamps/);
   const shader = readFileSync(join(import.meta.dirname, '../../../crates/gpu/src/wgsl/cull.wgsl'), 'utf8');
   assert.equal(LAMPS, Number(/min\(lamps, (\d+)u\)/.exec(shader)?.[1]), 'cull.wgsl looks at as many');
-  assert.ok(LAMPS <= TABLES.lamps, 'and nine such zones fit side by side');
+  assert.ok(LAMPS * 9 <= 8192 / 12 * 11, 'and nine such zones fit side by side, by format::limits::LAMPS');
 });
 
 test('the numbers are the engine\'s own', () => {
   const rust = (path: string): string => readFileSync(join(import.meta.dirname, '../../../crates', path), 'utf8'), number = (text: string, what: RegExp): number => Number(what.exec(text)?.[1]?.replaceAll('_', ''));
-  const needs = rust('client/src/needs.rs'), field = rust('format/src/field.rs'), free = number(rust('stream/src/seats.rs'), /const FREE: u32 = (\d+)/), usable = (n: number): number => n - Math.floor(n / free);
-  const rows = /BUDGETS: Needs = \[([\s\S]*?)\n\];/.exec(needs)![1]!.trim().split('\n').map((l) => l.replace(/[[\]\s]/g, '').split(',')), [materials, lamps, live] = rows[1]!.map((n) => Number(n.replaceAll('_', '')));
-  const share = (n: number): number => Math.floor(usable(n) / 9);
-  assert.deepEqual(TABLES, { materials: share(materials!), lamps: share(lamps!), live: share(live!) });
-  assert.equal(FIELDS.blocks, Math.floor(usable(Number(rows[2]![3])) / 2));
+  const list = rust('format/src/limits.rs'), field = rust('format/src/field.rs'), free = number(list, /const FREE: u32 = (\d+)/), usable = (n: number): number => n - Math.floor(n / free);
+  const most = (name: string): number => number(list, new RegExp(`pub const ${name}: Limit = \\w+\\("[^"]+", ([\\d_]+)\\);`));
+  const share = (name: string): number => Math.floor(usable(most(name)) / 9);
+  assert.deepEqual(TABLES, { materials: share('MATERIALS'), live: share('LIVE') });
+  assert.equal(SHADERS, Math.floor(usable(number(list, /SHADERS: Limit = four\("[^"]+", (\d+)\)/)) / 4));
+  assert.equal(FIELDS.blocks, Math.floor(usable(most('MAP_BLOCKS')) / 2));
+  assert.ok(LAMPS <= share('LAMPS'));
+  assert.ok(FIELDS.many <= most('FIELDS') / 4 && SPACES <= share('SPACES'), 'what an author may have always fits');
+  // Nobody has a list of their own: the page and the cook take theirs from there.
+  assert.doesNotMatch(/BUDGETS: Needs = \[([\s\S]*?)\n\];/.exec(rust('client/src/needs.rs'))![1]!, /\d{2}/);
+  assert.match(rust('cook/src/needs.rs'), /use format::limits::LIMITS;/);
   assert.equal(FIELDS.many, number(field, /MAX_FIELDS: usize = (\d+)/)); assert.equal(FIELDS.side, number(field, /MAX_SIDE: u32 = (\d+)/));
   assert.equal(FIELDS.perM2, number(field, /MAX_PLANTS: u32 = ([\d_]+)/) / number(field, /TILE: f32 = ([\d.]+)/) ** 2);
   assert.deepEqual([...FIELDS.block], /FIELD_BLOCK: \[u32; 2\] = \[(\d+), (\d+)\]/.exec(rust('gpu/src/rows.rs'))!.slice(1).map(Number));

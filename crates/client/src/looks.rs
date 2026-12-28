@@ -7,7 +7,7 @@ use format::Space;
 use glam::Vec3;
 use gpu::rows::Lens;
 use crate::traits::numbers;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
 /// How a zone's light and picture are finished. All 0: as for every zone that says nothing.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -61,10 +61,11 @@ impl Look {
             "back" => [self.back] = numbers(rest).filter(|[n]| share(n))?,
             "crowns" => [self.crowns] = numbers(rest).filter(|[n]| share(n))?,
             "wide" => [self.wide] = numbers(rest)?,
-            "glow_from" => [self.glow_from] = numbers(rest).filter(|[n]| *n > 0.0)?,
+            "glow_from" => [self.glow_from] = numbers(rest).filter(|[n]| *n >= 0.0)?,
             "tall" => self.tall = numbers(rest)? != [0.0],
             "below" => self.below = numbers(rest)? != [0.0],
-            "evening" => [self.evening] = numbers(rest).filter(|[n]| (0.05..=1.0).contains(n))?,
+            "evening" => [self.evening] = numbers(rest).filter(|[n]| *n == 0.0 || (0.05..=1.0).contains(n))?,
+            "lens" if rest == ["0"] => self.lens = None, // a trial without the zone's own
             "lens" => {
                 let [exposure, key, share, most] = numbers(rest).filter(|n: &[f32; 4]| n.iter().all(|n| *n > 0.0))?;
                 self.lens = Some(Lens { exposure, key, share, most });
@@ -85,25 +86,25 @@ impl Look {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Looks {
     pub own: Look,
-    /// Only with `?looks=1`, in place of its own.
+    /// Only with `?looks=1`: its own, and in it whatever the zone's trial says, also where that is 0.
     pub trial: Look,
 }
 
-/// `?looks=1`, for trials: everything in every zone, whoever has looked at it.
-static ALL: AtomicBool = AtomicBool::new(false);
+/// `Params::looks`: with 1 each zone shows its trial, and with 2 also the shadows and the even glow, whether a zone asks for them or not.
+static TRIAL: AtomicU32 = AtomicU32::new(0);
 
 /// What an address asks for of the two trials, `looks` and `wide`. Online nothing: there it is the same picture for everybody.
-fn asked(p: &Params) -> (bool, f32) {
+fn asked(p: &Params) -> (u32, f32) {
     if p.made.is_empty() {
         (p.looks, p.wide)
     } else {
-        (false, 1.0)
+        (0, 1.0)
     }
 }
 /// Before the first zone's rows are written.
 pub fn try_out(p: &Params) {
-    let (all, wider) = asked(p);
-    ALL.store(all, Relaxed);
+    let (trial, wider) = asked(p);
+    TRIAL.store(trial, Relaxed);
     WIDER.store(wider.to_bits(), Relaxed);
 }
 
@@ -112,32 +113,13 @@ const SHADOW: u32 = 1;
 const GLOW: u32 = 2;
 
 impl Looks {
-    fn now(&self, all: bool) -> Look {
-        let (own, trial) = (self.own, self.trial);
-        if !all {
-            return own;
-        }
-        let or = |trial: f32, own: f32| if trial > 0.0 { trial } else { own };
-        Look {
-            shade: or(trial.shade, own.shade),
-            back: or(trial.back, own.back),
-            shadows: true,
-            tall: trial.tall || own.tall,
-            crowns: or(trial.crowns, own.crowns),
-            even: true,
-            frame: if trial.frame[0] > 0.0 { trial.frame } else { own.frame },
-            wide: or(trial.wide, own.wide),
-            glow_from: or(trial.glow_from, own.glow_from),
-            lens: trial.lens.or(own.lens),
-            outside: or(trial.outside, own.outside),
-            shafts: or(trial.shafts, own.shafts),
-            below: trial.below || own.below,
-            evening: or(trial.evening, own.evening),
-        }
+    fn now(&self, trial: u32) -> Look {
+        let look = if trial > 0 { self.trial } else { self.own };
+        Look { shadows: look.shadows || trial > 1, even: look.even || trial > 1, ..look }
     }
 
-    fn light(&self, space: usize, all: bool) -> [f32; 4] {
-        let (look, is_open) = (self.now(all), space == 0);
+    fn light(&self, space: usize, trial: u32) -> [f32; 4] {
+        let (look, is_open) = (self.now(trial), space == 0);
         let bits = if look.shadows && is_open { SHADOW } else { 0 } | if look.even { GLOW } else { 0 };
         [
             if is_open && look.shade > 0.0 { look.shade } else { look.back },
@@ -149,54 +131,54 @@ impl Looks {
 
     /// `ZoneRow::light` of a zone's space.
     pub fn light_of(&self, space: usize) -> [f32; 4] {
-        self.light(space, ALL.load(Relaxed))
+        self.light(space, TRIAL.load(Relaxed))
     }
 
     /// `Looks::frame` in crates/gpu, or none.
     pub fn frame(&self) -> [f32; 2] {
-        self.now(ALL.load(Relaxed)).frame
+        self.now(TRIAL.load(Relaxed)).frame
     }
 
     /// Whether a zone has shadows from the picture however high one flies.
     pub fn stands_high(&self) -> bool {
-        self.now(ALL.load(Relaxed)).tall
+        self.now(TRIAL.load(Relaxed)).tall
     }
 
     /// How much of its light the sky has over a zone that is lit for the evening.
     pub fn evening(&self) -> Option<f32> {
-        Some(self.now(ALL.load(Relaxed)).evening).filter(|&e| e > 0.0)
+        Some(self.now(TRIAL.load(Relaxed)).evening).filter(|&e| e > 0.0)
     }
 
     /// Whether a zone's own sky is seen below the horizon.
     pub fn shows_below(&self) -> bool {
-        self.now(ALL.load(Relaxed)).below
+        self.now(TRIAL.load(Relaxed)).below
     }
 
     /// From where on light glows whole in a zone, or 0: `Looks::code_from` in crates/gpu.
     pub fn glow_from(&self) -> f32 {
-        self.now(ALL.load(Relaxed)).glow_from
+        self.now(TRIAL.load(Relaxed)).glow_from
     }
 
     /// The lens of a zone, or none.
     pub fn lens(&self) -> Option<Lens> {
-        self.now(ALL.load(Relaxed)).lens
+        self.now(TRIAL.load(Relaxed)).lens
     }
 
     /// How much of its light a zone shows to the camera, `share` of whose sky is the zone's: all of it inside, `outside` from
     /// elsewhere. On the way each step looks as large as the one before.
     pub fn seen(&self, share: f32) -> f32 {
-        let outside = self.now(ALL.load(Relaxed)).outside;
+        let outside = self.now(TRIAL.load(Relaxed)).outside;
         if outside > 0.0 { outside.powf(1.0 - share.clamp(0.0, 1.0)) } else { 1.0 }
     }
 
     /// How strong the wide glow of a zone is, or 0.
     pub fn wide(&self) -> f32 {
-        self.now(ALL.load(Relaxed)).wide * f32::from_bits(WIDER.load(Relaxed))
+        self.now(TRIAL.load(Relaxed)).wide * f32::from_bits(WIDER.load(Relaxed))
     }
 
     /// How strong the shafts of sun of a zone are, or 0.
     pub fn shafts(&self) -> f32 {
-        self.now(ALL.load(Relaxed)).shafts
+        self.now(TRIAL.load(Relaxed)).shafts
     }
 }
 
@@ -208,7 +190,7 @@ pub fn shafts_at(strength: f32, share: f32) -> f32 {
 
 /// `ZoneRow::light` for a shape that belongs to many zones at once: only what all of them have.
 pub fn light_of_all<'a>(mut zones: impl Iterator<Item = &'a Looks>) -> [f32; 4] {
-    let glows = zones.all(|z| z.now(ALL.load(Relaxed)).even);
+    let glows = zones.all(|z| z.now(TRIAL.load(Relaxed)).even);
     [0.0, if glows { GLOW as f32 } else { 0.0 }, 0.0, 0.0]
 }
 
@@ -239,7 +221,7 @@ mod tests {
     #[test]
     fn no_address_changes_the_picture_online() {
         let mut p = Params::parse("?looks=1&wide=0").unwrap();
-        assert_eq!(asked(&p), (true, 0.0));
+        assert_eq!(asked(&p), (1, 0.0));
         p.made = "-45".into();
         assert_eq!(asked(&p), asked(&Params::default()));
     }
@@ -270,35 +252,33 @@ mod tests {
     #[test]
     fn a_zone_that_says_nothing_has_nothing_of_its_own() {
         let none = Looks::default();
-        assert_eq!((none.light(0, false), none.light(1, false)), ([0.0; 4], [0.0; 4]));
-        assert_eq!(none.light(0, true), [0.0, 3.0, 0.0, 0.0], "a trial of it all");
-        assert_eq!(none.now(false), Look::default());
+        assert_eq!([none.light(0, 0), none.light(1, 0), none.light(0, 1)], [[0.0; 4]; 3], "in a trial neither");
+        assert_eq!(none.light(0, 2), [0.0, 3.0, 0.0, 0.0], "with all switched on");
+        assert_eq!(none.now(0), Look::default());
     }
 
     #[test]
     fn its_own_shade_shadows_and_crowns_are_under_the_open_sky() {
         let own = Look { shade: 2.0, shadows: true, crowns: 0.8, ..Look::default() };
         let zone = Looks { own, ..Looks::default() };
-        assert_eq!(zone.light(0, false), [2.0, 1.8, 0.0, 0.0]);
-        assert_eq!(zone.light(1, false), [0.0; 4], "under a roof");
-        assert!(takes_shadows(zone.light(0, false)) && !takes_shadows(zone.light(1, false)));
+        assert_eq!(zone.light(0, 0), [2.0, 1.8, 0.0, 0.0]);
+        assert_eq!(zone.light(1, 0), [0.0; 4], "under a roof");
+        assert!(takes_shadows(zone.light(0, 0)) && !takes_shadows(zone.light(1, 0)));
         let own = Look { shade: 1.0, shadows: true, even: true, ..Look::default() };
         let zone = Looks { own, ..Looks::default() };
-        assert_eq!(zone.light(0, false), [1.0, 3.0, 0.0, 0.0]);
-        assert_eq!(zone.light(1, false), [0.0, 2.0, 0.0, 0.0], "a vault");
+        assert_eq!(zone.light(0, 0), [1.0, 3.0, 0.0, 0.0]);
+        assert_eq!(zone.light(1, 0), [0.0, 2.0, 0.0, 0.0], "a vault");
     }
 
     #[test]
     fn what_nobody_has_decided_shows_only_in_a_trial() {
-        let own = Look { back: 0.75, ..Look::default() };
-        let trial = Look { shade: 1.0, frame: [0.288, 0.15], ..Look::default() };
-        let zone = Looks { own, trial };
-        assert_eq!(zone.light(0, false), [0.75, 0.0, 0.0, 0.0]);
-        assert_eq!(zone.light(1, false), [0.75, 0.0, 0.0, 0.0]);
-        assert_eq!(zone.now(false).frame, [0.0; 2]);
-        assert_eq!(zone.light(0, true), [1.0, 3.0, 0.0, 0.0]);
-        assert_eq!(zone.light(1, true), [0.75, 2.0, 0.0, 0.0]);
-        assert_eq!(zone.now(true).frame, [0.288, 0.15]);
+        let own = Look { back: 0.75, wide: 1.4, ..Look::default() };
+        let zone = Looks { own, trial: Look { shade: 1.0, frame: [0.288, 0.15], wide: 0.0, ..own } };
+        assert_eq!([zone.light(0, 0), zone.light(1, 0)], [[0.75, 0.0, 0.0, 0.0]; 2]);
+        assert_eq!((zone.now(0).frame, zone.now(0).wide), ([0.0; 2], 1.4));
+        assert_eq!([zone.light(0, 1), zone.light(1, 1)], [[1.0, 0.0, 0.0, 0.0], [0.75, 0.0, 0.0, 0.0]], "and no shadows of which nobody spoke");
+        assert_eq!((zone.now(1).frame, zone.now(1).wide), ([0.288, 0.15], 0.0), "a 0 counts too");
+        assert_eq!([zone.light(0, 2), zone.light(1, 2)], [[1.0, 3.0, 0.0, 0.0], [0.75, 2.0, 0.0, 0.0]]);
     }
 
     #[test]

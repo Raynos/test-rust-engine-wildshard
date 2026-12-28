@@ -64,17 +64,24 @@
   for (const name of ["pointerup", "touchend", "click", "keydown"]) addEventListener(name, ask, { capture: true, passive: true });
   document.addEventListener("visibilitychange", ask);
 
-  // The engine gives a phone a size of its own: `share.rs`.
-  const phone = /iPhone|iPad|Android/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && matchMedia("(pointer: coarse)").matches);
+  // What kind of machine this is. It is decided here for all scripts of the page and for the engine, which gives a phone sizes of its
+  // own. An iPad calls itself a Mac, and every browser on it and on an iPhone is Safari inside. `index.html` has the first line too,
+  // since it needs it before this file is here.
+  const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  const phone = apple || /Android/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && matchMedia("(pointer: coarse)").matches);
   // Whether iPhones and iPads have High in their settings. Without it they start from Low, whatever was picked before, and Custom
   // changes only its switches: the zones' own shaders stay off. `low=0` in the address still gives High, for tests.
   const HIGH_ON_IPHONES = false;
-  // An iPad calls itself a Mac.
-  const high = HIGH_ON_IPHONES || !phone || !/iPhone|iPad|Macintosh/.test(navigator.userAgent);
+  const high = HIGH_ON_IPHONES || !apple;
   // The graphics: what is picked in the settings, or else what fits. `own` is where a switch differs from Low or High.
-  // The engine reads the last two lines when it starts, and `menu.js` the rest.
+  // The engine reads the last two lines when it starts, and `menu.js` the rest. `isLow()`: whether it draws the low graphics now, with
+  // what the address says, which goes before the settings: as `Params::on_page` has it.
   const graphics = window.graphics = {
-    phone, high, low: phone, own: {},
+    phone, apple, high, low: phone, own: {},
+    isLow() {
+      const said = location.search.slice(1).split("&").map((part) => ({ low: true, "low=1": true, "low=true": true, "low=0": false, "low=false": false })[part]);
+      return said.findLast((is) => is !== undefined) ?? graphics.low;
+    },
     sets: { low: { density: 1, sun: false, bloom: true, aa: false }, high: { density: 2, sun: true, bloom: true, aa: true } },
   };
   try {

@@ -53,20 +53,11 @@ impl Asked {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Mode {
-    /// Only the moving picture.
-    Scene,
-    /// The same picture while new shaders keep arriving.
-    Compile,
-}
-
 /// `Params::late`: from here on the last pages come whether anybody needs them or not.
 pub const LATE_AT_ONCE: u32 = 2;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Params {
-    pub mode: Mode,
     /// Shard files under `/data/`, without `.wshard`. Without any, the made-up test world.
     pub zones: Vec<String>,
     /// A world file there, without `.wsworld`, which names its own shards.
@@ -78,23 +69,12 @@ pub struct Params {
     pub copies: i32,
     /// How long to measure, in seconds; 0 goes on for ever.
     pub secs: f64,
-    /// Time to settle after loading, before measuring.
-    pub warmup: f64,
-    /// New shader groups a second. 0 means as fast as they will go.
-    pub rate: f64,
     pub pipelines: usize,
     pub shaders: usize,
     pub ops: usize,
-    /// Clusters of trees, rocks and towers in each zone.
-    pub props: usize,
-    pub seed: Option<u32>,
-    /// Makes the first pipelines new as well, instead of the same ones every time.
-    pub cold: bool,
     /// Where the real shaders fade out, in metres. The contract's 240, or `None` to draw
     /// them at any distance, which is the heaviest case.
     pub live: Option<f32>,
-    /// Draw new groups on screen, in place of old ones, once they are ready.
-    pub swap: bool,
     pub width: Option<u32>,
     pub height: Option<u32>,
     pub scale: f32,
@@ -112,7 +92,7 @@ pub struct Params {
     /// Workers that load, 1 to 4. Fewer only to measure what they are good for.
     pub loaders: Option<u32>,
     /// After so many seconds in which nobody asked for anything all loaders but one end: see `rest`. 0: never. `None`: by the
-    /// browser, `rests_of`.
+    /// browser, `OnBrowser::rests`.
     pub rests: Option<f64>,
     /// Frames the graphics card may be behind.
     pub ahead: u64,
@@ -127,7 +107,7 @@ pub struct Params {
     pub packs: Option<u32>,
     /// KB that nobody wants between two pieces of one request, at most.
     pub gap: Option<u32>,
-    /// Little is loaded ahead at once: `Line::gently`. Where nobody says anything about it the browser decides: `loads_gently`.
+    /// Little is loaded ahead at once: `Line::gently`. Where nobody says anything about it the browser decides: `OnBrowser::gently`.
     pub gently: Option<bool>,
     /// The line that loads ahead knows where a zone's models stand: `Spots`. See `Params::knows`.
     pub stands: bool,
@@ -142,7 +122,6 @@ pub struct Params {
     /// Percent of the picture's height that an outline of a far zone may be wrong by against the sky when a flight
     /// begins. A zone with a worse one waits in mist until it's right. 0: none does.
     pub mist: f32,
-    pub autopilot: bool,
     pub overlay: bool,
     /// The loading screen; `web/loading.js` reads it for itself.
     pub loading: bool,
@@ -175,9 +154,6 @@ pub struct Params {
     /// Pixels of error by which detail comes back in a second where there is room. 0: slowly, and only
     /// in flight. `Config::back_px_per_s`.
     pub back: f32,
-    /// Microseconds that the choice of pages may take of a picture, of a laptop's fast core: `Config::slice_ns`. What is
-    /// left over goes on in the next one. 0: all at once.
-    pub slice: u32,
     /// Things are asked for so many seconds of flight at top speed before they are needed: `Config::lead_s`. Near the ground
     /// that is 100 m/s, so a second of it is 100 m, also for somebody who walks.
     pub lead: f32,
@@ -206,10 +182,8 @@ pub struct Params {
     /// It runs on a phone or a tablet: `on_machine`. High graphics there are drawn finer, but take no more memory.
     pub phone: bool,
     /// So many of the zones' own shaders may be there at once, and those of a zone that loses its seat are dropped. Without it
-    /// `needs::BUDGETS` says how many sit, and they stay as long as there is room. See `own_of`.
+    /// `needs::BUDGETS` says how many sit, and they stay as long as there is room. See `OnBrowser::own`.
     pub own: Option<u32>,
-    /// So many megabytes of garbage are left whenever shaders were made or dropped. A trial: `World::leave_garbage`.
-    pub litter: u32,
     /// Zones wear the painted look also close by, and only what can't do without gets its own shader: `needs::Shaders`.
     pub painted: u32,
     /// So many times smaller each way the sky is drawn: `gpu::rows::Setup::sky_smaller`.
@@ -224,8 +198,8 @@ pub struct Params {
     pub trunks: u32,
     /// The world in two passes, the second only what the first doesn't hide: `Setup::passes`. 1: where that pays, 2: always.
     pub passes: u32,
-    /// Every zone's own light and picture, whoever has looked at it, and how strong the wide glow is. For trials: `looks::try_out`.
-    pub looks: bool,
+    /// 1: what zones are trying out in light and picture, 2: and shadows and an even glow in all of them. And how strong the wide glow is: `looks::try_out`.
+    pub looks: u32,
     pub wide: f32,
     /// The shadow picture: 0 never, 1 where a zone asks for it, 2 the same but drawn anew each time.
     pub sun: u32,
@@ -238,7 +212,7 @@ pub struct Params {
     /// What the card counts as not having, so that any Mac shows what a lesser one would.
     pub lacks: Lacks,
     /// So many helpers make every pipeline before the card that draws does. 0: that one makes them alone. Without a word
-    /// about it the browser's engine decides: `makers_of`.
+    /// about it the browser's engine decides: `OnBrowser::makers`.
     pub makers: Option<u32>,
     /// Every shader is new to this card, another time for each number but 0.
     pub fresh: u32,
@@ -249,15 +223,12 @@ pub struct Params {
     /// To find out what costs what, see `FrameView::test`.
     pub hide: u32,
     pub within: u32,
-    /// `Renderer::stop` and `Renderer::reads`.
-    pub stop: u32,
+    /// `Renderer::reads`.
     pub reads: u32,
     /// `Renderer::edges`.
     pub edges: bool,
     /// `Renderer::shares_cuts`, for low graphics.
     pub shared: bool,
-    /// `View::blades`.
-    pub blades: f32,
     /// The glow round things brighter than white.
     pub bloom: bool,
     /// Kills the graphics device this long after measuring starts, to test recovery.
@@ -271,22 +242,15 @@ pub struct Params {
 impl Default for Params {
     fn default() -> Self {
         Params {
-            mode: Mode::Scene,
             zones: Vec::new(),
             world: None,
             made: String::new(),
             copies: 1,
             secs: 0.0,
-            warmup: 2.0,
-            rate: 8.0,
             pipelines: 48,
             shaders: 8,
             ops: 150,
-            props: 2100,
-            seed: None,
-            cold: false,
             live: None,
-            swap: true,
             width: None,
             height: None,
             scale: 1.0,
@@ -311,7 +275,6 @@ impl Default for Params {
             sky: 1.0,
             shown: 7.5,
             mist: 0.0,
-            autopilot: true,
             overlay: true,
             loading: true,
             noclip: true,
@@ -327,7 +290,6 @@ impl Default for Params {
             plants: 1.0,
             detail: 1.0,
             back: 0.8,
-            slice: 0,
             lead: 1.0,
             behind: 0.0,
             swift: None,
@@ -339,7 +301,6 @@ impl Default for Params {
             low: false,
             phone: false,
             own: None,
-            litter: 0,
             painted: 0,
             skies: 1,
             floors: false,
@@ -347,7 +308,7 @@ impl Default for Params {
             hiding: true,
             trunks: 20,
             passes: 0,
-            looks: false,
+            looks: 0,
             wide: 1.0,
             sun: 1,
             frame: true,
@@ -360,11 +321,9 @@ impl Default for Params {
             ms: 6.0,
             hide: 0,
             within: 0,
-            stop: 0,
             reads: 1,
             edges: false,
             shared: false,
-            blades: 0.0,
             bloom: false,
             lose: None,
             lose_at: Vec::new(),
@@ -428,13 +387,13 @@ impl Params {
     /// it calls itself.
     pub fn on_machine(&mut self, browser: &str, phone: bool) {
         self.phone = phone;
-        let less = self.low || phone;
-        self.makers.get_or_insert(makers_of(browser, phone));
-        self.loaders.get_or_insert(loaders_of(browser, less));
-        self.rests.get_or_insert(rests_of(browser, less));
-        self.gently.get_or_insert(loads_gently(browser, less));
+        let on = OnBrowser::of(browser, phone, self.low);
+        self.makers.get_or_insert(on.makers);
+        self.loaders.get_or_insert(on.loaders);
+        self.rests.get_or_insert(on.rests);
+        self.gently.get_or_insert(on.gently);
         // The painted look has few shaders anyway.
-        self.own = self.own.or_else(|| own_of(browser, phone).filter(|_| self.painted == 0));
+        self.own = self.own.or(on.own.filter(|_| self.painted == 0));
     }
 
     /// Real zones, and not the made-up test world.
@@ -469,7 +428,6 @@ impl Params {
         // Four samples took three quarters of the time there: a wood went from 14 pictures a second to 58.
         self.aa = 1;
         self.edges = true;
-        self.blades = 1.0;
         // The size stays as it is picked, or the picture would get soft and sharp by itself.
         (self.density, self.ms) = (1.0, 0.0);
         self.sun = 0;
@@ -478,7 +436,7 @@ impl Params {
         self.early = true;
         self.worn = 2;
         // What takes a hot phone its pictures in flight is the loading. So less is asked for ahead, and plants stand as far out as
-        // one can tell them apart. For how many loaders do it see `loaders_of`.
+        // one can tell them apart. For how many loaders do it see `OnBrowser::loaders`.
         (self.lead, self.plants) = (0.25, 0.35);
     }
 
@@ -494,7 +452,7 @@ impl Params {
         Params::read(ours, told.next_back().unwrap_or(low), picked)
     }
 
-    /// Reads `?mode=compile&rate=8`. Beside an option of ours, one it doesn't know is an error, so a
+    /// Reads `?mode=scene&secs=30`. Beside an option of ours, one it doesn't know is an error, so a
     /// typing mistake can't quietly spoil a measurement.
     pub fn parse(query: &str) -> Result<Params, String> {
         Params::on_page(query, false, "")
@@ -516,8 +474,7 @@ impl Params {
         }
         if p.real() || any(&["zone=", "world="]) {
             // A real zone starts out as the contract says it should look.
-            (p.live, p.bloom, p.autopilot) = (Some(240.0), true, false);
-            p.warmup = 0.0; // it settles first anyway
+            (p.live, p.bloom) = (Some(240.0), true);
         }
         // They come out of the browser's store, where anything may stand. What makes no sense is as if it weren't there.
         for (name, value) in picked.split('&').filter_map(|s| s.split_once('=')) {
@@ -547,30 +504,18 @@ impl Params {
             _ => None,
         };
         match name {
-            "mode" => {
-                self.mode = match value {
-                    "scene" => Mode::Scene,
-                    "compile" => Mode::Compile,
-                    _ => return None,
-                }
-            }
+            "mode" => (value == "scene").then_some(())?, // the made-up test world: `read`
             "zone" => {
                 self.zones = value.split(',').map(file_name).collect::<Option<_>>()?;
             }
             "world" => self.world = Some(file_name(value)?),
             "copies" => self.copies = between(value, 1, 9)?,
             "secs" => self.secs = between(value, 0.0, 86_400.0)?,
-            "warmup" => self.warmup = between(value, 0.0, 600.0)?,
-            "rate" => self.rate = between(value, 0.0, 120.0)?,
             "pipelines" => self.pipelines = between(value, 1, 192)?,
             "shaders" => self.shaders = between(value, 1, 8)?,
             "ops" => self.ops = between(value, 12, 1200)?,
-            "props" => self.props = between(value, 0, 4000)?,
-            "seed" => self.seed = Some(value.parse().ok()?),
-            "cold" => self.cold = on()?,
             "live" if value == "all" => self.live = None,
             "live" => self.live = Some(between(value, 1.0, 1e6)?),
-            "swap" => self.swap = on()?,
             "w" => self.width = Some(between(value, 16, 8192)?),
             "h" => self.height = Some(between(value, 16, 8192)?),
             // A size from the address stands as it is.
@@ -591,13 +536,6 @@ impl Params {
             "sky" => self.sky = between(value, 1.0, 4.0)?,
             "mist" => self.mist = between(value, 0.0, 10.0)?,
             "shown" => self.shown = between(value, 0.5, 100.0)?,
-            "cam" => {
-                self.autopilot = match value {
-                    "auto" => true,
-                    "free" => false,
-                    _ => return None,
-                }
-            }
             "worn" => self.worn = between(value, 0, 2)?,
             "apart" => self.apart = on()?,
             "loaders" => self.loaders = Some(between(value, 1, 4)?),
@@ -638,15 +576,10 @@ impl Params {
             "aa" => self.aa = value.parse().ok().filter(|n| matches!(n, 1 | 4))?,
             "plants" => self.plants = between(value, 0.0, 4.0)?,
             "detail" => self.detail = between(value, 0.25, 4.0)?,
-            "longer" => {
-                let n: f32 = between(value, 0.1, 4.0)?;
-                stream::shaders::LONGER.store(n.to_bits(), std::sync::atomic::Ordering::Relaxed);
-            }
             "back" => self.back = between(value, 0.0, 4.0)?,
             "view" => self.view = on()?,
             "low" => _ = on()?, // `on_page` has read it before all others
             "own" => self.own = Some(between(value, 1, 80)?),
-            "litter" => self.litter = between(value, 0, 256)?,
             "painted" => self.painted = between(value, 0, 4)?,
             "floors" => self.floors = on()?,
             "grain" => self.grain = on()?,
@@ -657,7 +590,7 @@ impl Params {
             "frame" => self.frame = on()?,
             "shafts" => self.shafts = Some(on()?),
             "mips" => self.mips = between(value, 1, 2)?,
-            "looks" => self.looks = on()?,
+            "looks" => self.looks = between(value, 0, 2)?,
             "wide" => self.wide = between(value, 0.0, 4.0)?,
             "sun" => self.sun = between(value, 0, 2)?,
             "lacks" => self.lacks = Lacks::named(value)?,
@@ -665,7 +598,6 @@ impl Params {
             "fresh" => self.fresh = between(value, 0, 9_999)?,
             "clock" => self.clock = on()?,
             "ms" => self.ms = between(value, 0.0, 100.0)?,
-            "slice" => self.slice = between(value, 0, 100_000)?,
             "lead" => self.lead = between(value, 0.0, 4.0)?,
             "behind" => self.behind = between(value, 0.0, 2.0)?,
             "swift" => self.swift = Some(between(value, 0.25, 1.0)?),
@@ -673,12 +605,10 @@ impl Params {
             "between" => self.between = between(value, 0.0, 4.0)? as u32,
             "hide" => self.hide = between(value, 0, 3)?,
             "within" => self.within = between(value, 0, 80)?,
-            "stop" => self.stop = between(value, 0, 2)?,
             "reads" => self.reads = between(value, 1, 60)?,
             "bloom" => self.bloom = on()?,
             "edges" => self.edges = on()?,
             "shared" => self.shared = on()?,
-            "blades" => self.blades = between(value, 0.0, 4.0)?,
             "lose" => self.lose = Some(between(value, 0.0, 86_400.0)?),
             "lose_at" => {
                 let all = value.split(',').map(|v| between(v, 0.0, 86_400.0));
@@ -712,52 +642,55 @@ fn has_few(sizes: gpu::rows::PoolSizes) -> bool {
     sizes.pages <= gpu::rows::PoolSizes::IPHONE.pages
 }
 
-/// How many workers load in the browser that calls itself `name`. What takes a hot iPhone 13 its pictures in flight is the
-/// loading, so one does it there. Each has a memory of its own too, which never shrinks. The browser's name decides, because they
-/// start before the card is known. `less`: low graphics, or a phone with any.
-pub fn loaders_of(name: &str, less: bool) -> u32 {
-    if less && is_safaris(name) { 1 } else { 4 }
+/// What the browser and the machine decide, where neither the address nor the settings have said it. All of it that is special
+/// about a browser stands here. The browser's name decides, because the workers start before the card is known. Every browser on an
+/// iPhone is Safari inside, and Chrome's name has Safari's engine in it too, but also its own: `is_safaris`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OnBrowser {
+    /// How many workers load. What takes a hot iPhone 13 its pictures in flight is the loading, so one does it there. Each has a
+    /// memory of its own too, which never shrinks.
+    pub loaders: u32,
+    /// After how many quiet seconds all loaders but one end: see `rest`. Only where ten fresh jumps out of ten had all their
+    /// groups after it, and that is Chrome's engine on a computer in high graphics. An iPhone has one loader, so nothing could end
+    /// there. Safari on a Mac has four, but there it isn't proved.
+    pub rests: f64,
+    /// Whether little is loaded ahead at once: on an iPhone, for the same reason. How much a full line takes from a hot one's
+    /// pictures nobody has measured yet.
+    pub gently: bool,
+    /// How many helpers make the shaders. In Safari's engine the picture stands still while its card makes one: an iPhone 13 flew
+    /// 57 s after a first visit began, and with a helper after 9. A Mac gets no helper: nobody has shown that it gains, and in the
+    /// one visit that was tried all was sharp far later with it.
+    pub makers: u32,
+    /// How many of the zones' own shaders may be there at once, if fewer than elsewhere. Safari ends a page whose graphics process
+    /// takes 300 MB, and there each shader stays with all that was read of it: an iPhone 13 came to 290 MB. The largest of the ten
+    /// zones has 20 of its own beside its sky. One twelfth stays free, so 40 hold that one and, but for one pair, any second zone.
+    /// What has no seat keeps its painted look.
+    pub own: Option<u32>,
 }
 
-/// After how many quiet seconds all loaders but one end in the browser that calls itself `name`: see `rest`. Only where ten fresh
-/// jumps out of ten had all their groups after it, and that is Chrome's engine on a computer in high graphics. `less`: low
-/// graphics, or a phone with any. An iPhone has one loader, so nothing could end there. Safari on a Mac has four, but there it
-/// isn't proved.
-pub fn rests_of(name: &str, less: bool) -> f64 {
-    if !less && name.contains("Chrome/") { 10.0 } else { 0.0 }
+impl OnBrowser {
+    /// `name`: what the browser calls itself. `low`: with the low graphics.
+    pub fn of(name: &str, phone: bool, low: bool) -> OnBrowser {
+        let (safaris, less) = (is_safaris(name), low || phone);
+        OnBrowser {
+            loaders: if less && safaris { 1 } else { 4 },
+            rests: if !less && name.contains("Chrome/") { 10.0 } else { 0.0 },
+            gently: less && safaris,
+            makers: (phone && safaris) as u32,
+            own: (phone && safaris).then_some(PHONES_OWN),
+        }
+    }
 }
 
-/// Whether little is loaded ahead at once in the browser that calls itself `name`: on an iPhone, for the same
-/// reason. How much a full line takes from a hot one's pictures nobody has measured yet.
-pub fn loads_gently(name: &str, less: bool) -> bool {
-    less && is_safaris(name)
-}
+/// See `OnBrowser::own`.
+pub const PHONES_OWN: u32 = 40;
 
-/// Whether the browser that calls itself `name` runs on a phone or a tablet. An iPad says that it's a Mac, but no Mac has a
-/// touch screen.
+/// Whether the browser that calls itself `name` runs on a phone or a tablet, where no page has said so: `phone.js` decides it
+/// once for all of the page and the engine, and knows a few more tablets. An iPad says that it's a Mac, but no Mac has a touch
+/// screen.
 pub fn is_phone(name: &str, touch_points: i32) -> bool {
     let named = |n: &str| name.contains(n);
     ["iPhone", "iPad", "Android"].into_iter().any(named) || named("Macintosh") && touch_points > 1
-}
-
-/// How many helpers make the shaders in the browser that calls itself `name`. In Safari's engine the picture stands still
-/// while its card makes one: an iPhone 13 flew 57 s after a first visit began, and with a helper after 9. Every browser on
-/// an iPhone is Safari inside. Chrome's name has Safari's engine in it too, but also its own.
-/// `phone`: see `is_phone`. A Mac gets no helper: nobody has shown that it gains, and in the one visit that was tried all
-/// was sharp far later with it.
-pub fn makers_of(name: &str, phone: bool) -> u32 {
-    (phone && is_safaris(name)) as u32
-}
-
-/// See `own_of`.
-pub const PHONES_OWN: u32 = 40;
-
-/// How many of the zones' own shaders may be there at once in the browser that calls itself `name`, if fewer than elsewhere.
-/// Safari ends a page whose graphics process takes 300 MB, and there each shader stays with all that was read of it: an
-/// iPhone 13 came to 290 MB. The largest of the ten zones has 20 of its own beside its sky. One twelfth stays free, so 40
-/// hold that one and, but for one pair, any second zone. What has no seat keeps its painted look.
-pub fn own_of(name: &str, phone: bool) -> Option<u32> {
-    (phone && is_safaris(name)).then_some(PHONES_OWN)
 }
 
 fn is_safaris(name: &str) -> bool {
@@ -898,9 +831,9 @@ mod tests {
         assert_eq!(p, Params::parse("?world=world").unwrap());
         assert!(p.real() && Params::parse("?menu=0").unwrap().real());
         assert!(p.view && !Params::parse("?view=0").unwrap().view);
-        let p = Params::parse("?mode=compile&rate=12&secs=60&live=240&cam=free&cold").unwrap();
-        assert_eq!((p.mode, p.rate, p.secs), (Mode::Compile, 12.0, 60.0));
-        assert_eq!((p.live, p.autopilot, p.cold), (Some(240.0), false, true));
+        let p = Params::parse("?mode=scene&secs=60&live=240&noclip=0").unwrap();
+        assert_eq!((p.real(), p.secs, p.live, p.noclip), (false, 60.0, Some(240.0), false));
+        assert!(Params::parse("?mode=compile").is_err() && Params::parse("?mode=scene&stop=1").is_err());
         let lacks = Params::parse("?lacks=astc,limits").unwrap().lacks;
         assert!(lacks.has("texture-compression-astc") && lacks.has("limits") && !lacks.has("shader-f16"));
     }
@@ -942,6 +875,19 @@ mod tests {
         assert_eq!([swift("?low=1&swift=1", "iphone"), swift("?swift=.7", "phone")], [1.0, 0.7]);
         // Somebody else's options aren't ours, and take nothing away.
         assert_eq!(of("?fbclid=low", true), low);
+    }
+
+    fn makers_of(name: &str, phone: bool) -> u32 {
+        OnBrowser::of(name, phone, false).makers
+    }
+    fn loaders_of(name: &str, less: bool) -> u32 {
+        OnBrowser::of(name, false, less).loaders
+    }
+    fn rests_of(name: &str, less: bool) -> f64 {
+        OnBrowser::of(name, false, less).rests
+    }
+    fn loads_gently(name: &str, less: bool) -> bool {
+        OnBrowser::of(name, false, less).gently
     }
 
     #[test]
@@ -1088,7 +1034,6 @@ mod tests {
         let p = Params::parse("?bloom=0&zone=glowfen.travel,village&copies=3").unwrap();
         assert_eq!(p.zones, ["glowfen.travel", "village"]);
         assert_eq!((p.live, p.bloom, p.copies), (Some(240.0), false, 3));
-        assert!(!p.autopilot);
     }
 
     #[test]
@@ -1151,15 +1096,15 @@ mod tests {
     #[test]
     fn refuses_mistakes() {
         for bad in [
-            "?mod=compile&rate=8",
+            "?mod=scene&secs=8",
             "?world=world&fbclid=1",
             "?fbclid=1&menu=0",
             "?aa=3",
             "?lacks=",
             "?lacks=astc,bc",
             "?aa=3&fbclid=1",
-            "?rate=fast",
-            "?rate=-1",
+            "?secs=fast",
+            "?secs=-1",
             "?shaders=9",
             "?secs=NaN",
             "?zone=../x",

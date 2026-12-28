@@ -21,6 +21,9 @@ extern crate stand as wasm_bindgen_futures;
 #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
 extern crate stand as web_sys;
 
+// The crate that page and server share is small and knows no other, so it has the size of a cell once more.
+const _: () = assert!(net::PITCH == format::GROUND_CELL);
+
 pub mod asleep;
 pub mod board;
 pub mod breath;

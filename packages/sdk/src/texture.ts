@@ -65,6 +65,7 @@ export function exact<T extends Texture>(texture: T): T { texture.userData = { .
  * The same for numbers that a shader reads many of for each pixel, say the lamps near it. While the zone is near, all of
  * the picture lies on the card, and `ws_whole_at` reads four of its texels side by side as one, without looking anything
  * up. A zone may have one, 120 x some number wide and at most 8,160; a megabyte in it is one on the card, always.
+ * In a world, two zones that have one stand three cells apart or further.
  */
 export function whole<T extends Texture>(texture: T): T { texture.userData = { ...texture.userData, exact: true, whole: true }; return texture; }
 

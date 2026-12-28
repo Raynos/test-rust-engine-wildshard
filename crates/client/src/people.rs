@@ -19,7 +19,7 @@ use crate::who::Who;
 const FASTEST: f32 = 40.0;
 /// Slower than this, in metres a second, the body looks where it did.
 const TURNS: f32 = 0.5;
-/// `State::rides` for the board. The others are `Steed::told`.
+/// `State::rides` for the board. The others are `Mount::number`.
 const BOARD: u8 = 1;
 /// Metres between where somebody says they are and where this page has their deck. If it is more, the deck with that
 /// number is another one here: the other page has other zone files.
@@ -366,7 +366,7 @@ fn state(me: &Me, yaw: &mut Option<f32>, id: Option<Id>) -> State {
         on_ground: me.on_ground,
         stance: me.stance,
         rides: match (me.steed, me.ride) {
-            (Some(steed), _) => steed.told,
+            (Some(steed), _) => steed.mount.number,
             (None, Some(_)) => BOARD,
             (None, None) => 0,
         },

@@ -34,9 +34,7 @@ export function apart<M extends ThreeMaterial>(material: M, name: string): M {
   return twin;
 }
 
-/** Leaves the cards of a cut-out material whole, instead of cutting them along what their picture shows. */
-export function wholeCards<M extends ThreeMaterial>(material: M): M { material.userData = { ...material.userData, wholeCards: true }; return material; }
-/** Cuts the cards of a cut-out material along what their picture shows, also in a build that leaves the others whole. */
+/** Cuts the cards of a cut-out material along what their picture shows. All others stay whole. */
 export function cutCards<M extends ThreeMaterial>(material: M): M { material.userData = { ...material.userData, cutCards: true }; return material; }
 
 export class MaterialTable {
@@ -44,7 +42,6 @@ export class MaterialTable {
   readonly textures: PackTexture[] = [];
   readonly shaders: ShaderModule[] = [];
   /** Rows whose cards stay as the author made them. */
-  readonly whole = new Set<Material>();
   /** Rows whose cards are to be cut in any build. */
   readonly cut = new Set<Material>();
   #done = [new Map<ThreeMaterial, Lowered>(), new Map<ThreeMaterial, Lowered>()];
@@ -129,7 +126,7 @@ export class MaterialTable {
     const { module } = m.shader, look = m.look, alpha = look.alpha ?? 'opaque';
     const index = this.#push({
       name: m.name, side: look.side === 'double' ? 'double' : 'front', alpha, ...(alpha === 'mask' ? { cutoff: look.cutoff ?? 0.5 } : {}),
-      ...(look.screen ? { screen: look.screen } : {}), ...(look.fog === false ? { fog: false as const } : {}), ...(look.painted === false ? { painted: false as const } : {}), ...(takes ? {} : { takesShade: false as const }), ...(look.ownLight ? { ownLight: true as const } : {}),
+      ...(look.screen ? { screen: look.screen } : {}), ...(look.fog === false ? { fog: false as const } : {}), ...(look.painted === false ? { painted: false as const } : {}), ...(look.meanwhile ? { meanwhile: look.meanwhile } : {}), ...(takes ? {} : { takesShade: false as const }), ...(look.ownLight ? { ownLight: true as const } : {}),
       surface: { shader: this.shader(module), params: m.values, textures: m.pictures.map((t) => this.#texture(t, label)) },
       ...(look.far ? { far: { look: look.far.look, turns: m.shader.textures.map((name) => look.far!.turns[name] ?? 0) } } : {}),
     }, m);
@@ -138,10 +135,9 @@ export class MaterialTable {
 
   /** Equal rows are stored once, whatever they are called, unless one was set apart. */
   #push(row: Material, from: ThreeMaterial): number {
-    const { wholeCards: whole = false, cutCards: cut = false } = from.userData as { wholeCards?: boolean; cutCards?: boolean }, key = JSON.stringify({ ...row, name: (from.userData as { apart?: string }).apart ?? '', whole, cut });
-    if (whole && cut) throw new ZoneError(`material '${row.name}'`, 'it is marked with cutCards and with wholeCards', 'take one of the two away');
+    const { cutCards: cut = false } = from.userData as { cutCards?: boolean }, key = JSON.stringify({ ...row, name: (from.userData as { apart?: string }).apart ?? '', cut });
     let at = this.#same.get(key);
-    if (at === undefined) { at = this.materials.push(row) - 1; this.#same.set(key, at); if (whole) this.whole.add(row); if (cut) this.cut.add(row); }
+    if (at === undefined) { at = this.materials.push(row) - 1; this.#same.set(key, at); if (cut) this.cut.add(row); }
     return at;
   }
 }

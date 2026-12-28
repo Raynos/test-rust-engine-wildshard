@@ -368,14 +368,17 @@ fn ends(alpha: Alpha) -> [&'static str; 3] {
 /// The painted look of what is cut out, for where a zone's own shader isn't there yet, or never comes. In nearly every zone
 /// the holes are where a material's first picture is clear, so this look can cut them too. Far away a small copy of the
 /// picture is mostly half clear, and a leaf would be gone: zones' own shaders ask for less there, and so does this.
-/// Whoever says `u` below 0 has no picture there. A picture that repeats is no leaf's: two zones have a cut-out with one,
-/// leaves strewn on a street and the foam in a whirlpool, which only their own shaders know how to cut. They stay away until
-/// then: whole, the leaves would be red slabs all over the street and the foam dark shards. Below both is something.
+/// Whoever says `u` below 0 has no picture there. A picture that repeats is no leaf's, but one such as of leaves strewn on a
+/// street or the foam in a whirlpool, which only their own shaders know how to cut. Those stay away until then: whole, the
+/// leaves would be red slabs all over the street and the foam dark shards. Below both is something. Where that is wrong the
+/// material says so itself, `MaterialRow::MEANWHILE`: a fence with a picture that repeats stands there whole.
 const PICTURE: &str = "
 fn ws_cut_by_picture(material: u32, p: PixelIn) -> f32 {
   if (material == BAKED || p.uv.x < 0.0) { return 1.0; }
   let m = ws_materials[material];
-  if (m.tex[0] == NONE) { return 1.0; }
+  let says = m.tex[15] >> 16u;
+  if (says == 0xfffeu) { return 0.0; }
+  if (says == 0xfffdu || m.tex[0] == NONE) { return 1.0; }
   let row = ws_tex_table[m.tex[0]];
   if ((row.z & 2u) != 0u) { return 0.0; }
   let across = max(length(p.ddx_uv), length(p.ddy_uv)) * f32(max(row.w & 0xffffu, row.w >> 16u));
@@ -400,7 +403,7 @@ const COMES: &str = "
 fn ws_comes(material: u32) -> f32 {
   if (material == BAKED) { return 1.0; }
   let last = ws_materials[material].tex[15];
-  return select(1.0, f32(last & 0xffffu) / 65535.0, last >= 0xffff0000u);
+  return select(1.0, f32(last & 0xffffu) / 65535.0, last >= 0xfffd0000u);
 }
 ";
 
@@ -1529,6 +1532,28 @@ mod tests {
         assert_eq!(pipeline(&format!("const on = true;\n{fault}"), &[]), Ok(()));
         let said = pipeline(&format!("override on: bool = true;\n{fault}"), &[]);
         assert!(said.is_err_and(|e| e.contains("ExpressionAlreadyInScope")), "naga is cured: `override` may come back");
+    }
+
+    /// What stands there until a cut-out shader is ready goes by the word in the last picture's place, and stays while it comes in.
+    #[test]
+    fn a_material_says_what_stands_there_meanwhile() {
+        use crate::rows::MaterialRow;
+        let [nothing, whole] = MaterialRow::MEANWHILE;
+        assert_eq!([format::NONE, nothing, whole, 0, 200_000].map(MaterialRow::is_word), [true, true, true, false, false]);
+        for (word, answer) in [(nothing, "{ return 0.0; }"), (whole, "|| m.tex[0] == NONE) { return 1.0; }")] {
+            let line = PICTURE.lines().find(|l| l.contains(&format!("{:#x}u", word >> 16))).unwrap();
+            assert!(line.ends_with(answer), "{line}");
+            for part in [0.0, 0.25, 1.0] {
+                let now = MaterialRow::comes(word, part);
+                assert_eq!((now >> 16, MaterialRow::is_word(now)), (word >> 16, true));
+                assert!(((now & 0xffff) as f32 / 65535.0 - part).abs() < 1.0e-4);
+            }
+            // By itself the word says that the shader is all in, as `NONE` does.
+            assert_eq!(MaterialRow::comes(word, 1.0), word);
+        }
+        assert_eq!(MaterialRow::comes(format::NONE, 1.0), format::NONE);
+        // The look that every zone shares asks for it, and the one that comes in softly.
+        assert!(cut_by_picture().contains(PICTURE) && comes_softly()[3].1.contains(PICTURE));
     }
 
     #[test]

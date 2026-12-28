@@ -7,11 +7,6 @@ import { Matrix4, Quaternion, Vector3 } from 'three';
 import { decodeHero, encodeHero, poseHero, type Hero, type HeroBone } from './hero.ts';
 import { blank, clipOf, writeWebp, type Shot } from './hero-kit.ts';
 
-/** Whose clips, by the names of the hero and of the clips. */
-export const TEACHERS: Readonly<Record<string, readonly string[]>> = {
-  castaway: ['swim', 'tread', 'dive', 'hover', 'glide'],
-};
-
 /** Every bone from the one that it hangs on. */
 const apart = (world: readonly Matrix4[], parents: readonly number[]): (Shot[number] & { scale: Vector3 })[] => world.map((m, i) => {
   const move = new Vector3(), turn = new Quaternion(), scale = new Vector3(), up = parents[i]!;
@@ -27,8 +22,8 @@ export function teacher(hero: Hero, names: readonly string[]): Hero {
   const bones: HeroBone[] = apart(stands, parents).map((b, k) => ({ ...b, name: hero.bones[kept[k]!]!.name, joint: hero.bones[kept[k]!]!.joint, parent: parents[k]!, inverse: hero.bones[kept[k]!]!.inverse }));
   const clips = names.map((name) => {
     const clip = hero.clips.find((c) => c.name === name);
-    if (!clip) throw new Error(`${hero.name} has no clip '${name}'.\n  Fix: make that hero again, or take the name off the list in packages/sdk/src/hero-moves.ts`);
-    if (clip.added) throw new Error(`${hero.name}'s clip '${name}' goes on top of another pose, which only fits its own hero.\n  Fix: take the name off the list in packages/sdk/src/hero-moves.ts`);
+    if (!clip) throw new Error(`${hero.name} has no clip '${name}'.\n  Fix: make that hero again, or leave the name out`);
+    if (clip.added) throw new Error(`${hero.name}'s clip '${name}' goes on top of another pose, which only fits its own hero.\n  Fix: leave the name out`);
     const { tracks: _, samples, ...shape } = clip;
     const shots = Array.from({ length: samples }, (_s, s) => { const at = poseHero(hero, clip, s); return apart(kept.map((i, k) => at[i]!.clone().multiply(stands[k]!)), parents); });
     return clipOf(shape, shots, bones);
@@ -41,9 +36,11 @@ export function teacher(hero: Hero, names: readonly string[]): Hero {
   };
 }
 
-/** The whole file, out of the finished heroes in a folder. */
-export function movesOf(folder: string): { file: Buffer; heroes: Hero[] } {
-  const heroes = Object.entries(TEACHERS).map(([name, clips]) => {
+/** The whole file, out of the finished heroes in a folder. `teachers`: whose clips, such as `name=swim,tread,dive,hover,glide`. */
+export function movesOf(folder: string, teachers: readonly string[]): { file: Buffer; heroes: Hero[] } {
+  if (!teachers.length) throw new Error('Nobody is named who teaches the others.\n  Fix: name a hero and the clips: wshard moves out/heroes swimmer=swim,tread,dive,hover,glide');
+  const heroes = teachers.map((t) => {
+    const [name, clips] = [t.slice(0, t.indexOf('=')), t.slice(t.indexOf('=') + 1).split(',').filter(Boolean)];
     const from = join(folder, `${name}.wshero`);
     if (!existsSync(from)) throw new Error(`There is no ${from}, whose clips everybody learns.\n  Fix: make it with wshard hero ${name}`);
     return teacher(decodeHero(readFileSync(from)), clips);

@@ -11,6 +11,7 @@ use std::f32::consts::TAU;
 
 /// The windskiff, with its game's own numbers.
 pub static SHIP: Mount = Mount {
+    number: 7,
     // With the fans open, and without.
     fastest: 27.3,
     off_road: 21.0,
@@ -66,6 +67,7 @@ pub static SHIP: Mount = Mount {
         lifts: 10.0,
         between: [-224.0, 230.0],
         bows: [0.022, 0.3],
+        deck: true,
     }),
 };
 
@@ -194,7 +196,7 @@ impl Rider {
         let held = (wish.up + f32::from(u8::from(wish.holds))).clamp(-1.0, 1.0);
         let speed = self.velocity.with_y(0.0).length();
         let lift = speed * looks.clamp(-STEEPEST, STEEPEST) + flies.lifts * held;
-        let [low, high] = flies.between;
+        let [low, high] = touch.air.heights(near, start).unwrap_or(flies.between);
         let left = if lift > 0.0 {
             high - start.y
         } else {

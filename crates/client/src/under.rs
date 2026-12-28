@@ -6,7 +6,7 @@ use std::f32::consts::{PI, TAU};
 use glam::{Affine3A, Quat, Vec3};
 use hero::{Hero, Library, Motion, Player, Ride, Saddle, Steps, Walker};
 
-use touch::Mount;
+use touch::{Mount, Sails};
 
 use crate::camera::WorldPos;
 use crate::floats::Lift;
@@ -128,12 +128,12 @@ impl Under {
     }
 
     /// How the helm and the sail of somebody else's boat or ship stand, which nobody tells: that follows from how it turns
-    /// and from the wind.
-    pub fn trim(&self, on: &Mount, yaw: f32, dt: f32) -> [f32; 2] {
+    /// and from the wind, which may be the zone's own.
+    pub fn trim(&self, on: &Mount, yaw: f32, wind: Option<[f32; 2]>, dt: f32) -> [f32; 2] {
         if on.hull.is_none() {
             return [0.0; 2];
         }
-        let sail = |was, dt| on.sails.map_or(0.0, |s| s.over(was, yaw, dt));
+        let sail = |was, dt| on.sails.map_or(0.0, |s| Sails::over(was, yaw, wind.unwrap_or(s.blows), dt));
         let Some((_, was)) = self.stands else {
             // It didn't start to sail just now, only to be seen.
             return [0.0, sail(0.0, 1.0)];
@@ -194,14 +194,16 @@ mod tests {
     fn a_boat_that_comes_into_sight_has_its_sail_out_already() {
         // The wind blows to +X and +Z.
         for (yaw, side) in [(0.0, 1.0), (PI, -1.0)] {
-            assert_eq!(Under::default().trim(&BOAT, yaw, DT), [0.0, side]);
+            assert_eq!(Under::default().trim(&BOAT, yaw, None, DT), [0.0, side]);
+            // In a zone whose wind blows to -X it stands on the other side.
+            assert_eq!(Under::default().trim(&BOAT, yaw, Some([-1.0, 0.0]), DT), [0.0, -side]);
         }
         // And in one that is there it goes over slowly.
         let mut boat = there(0.0);
         boat.sail = -1.0;
-        let [_, sail] = boat.trim(&BOAT, 0.0, DT);
+        let [_, sail] = boat.trim(&BOAT, 0.0, None, DT);
         assert!((-1.0..-0.9).contains(&sail), "{sail}");
-        assert_eq!(there(0.0).trim(&HORSE, 1.0, DT), [0.0; 2]);
+        assert_eq!(there(0.0).trim(&HORSE, 1.0, None, DT), [0.0; 2]);
     }
 
     #[test]
@@ -211,7 +213,7 @@ mod tests {
             for _ in 0..90 {
                 yaw += way * BOAT.turns[1] * DT;
                 yaw = (yaw + PI).rem_euclid(TAU) - PI;
-                [boat.helm, boat.sail] = boat.trim(&BOAT, yaw, DT);
+                [boat.helm, boat.sail] = boat.trim(&BOAT, yaw, None, DT);
                 boat.stands = boat.stands.map(|(at, _)| (at, yaw));
             }
             assert!((boat.helm - way).abs() < 0.02, "{}", boat.helm);

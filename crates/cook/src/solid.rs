@@ -5,7 +5,8 @@
 //! [`ERROR`] metres, and cut into pages. The authors' own solid shapes are used for trunks of
 //! trees that are drawn in one piece with their leaves, and where the author says so (a bridge
 //! of light): elsewhere they are often plain boxes, and would close open doors. What a zone
-//! says is not solid is left out.
+//! says is not solid is left out. Water, glass, fire and smoke are told by a word in their
+//! material's name, and what the author marked solid holds people whatever it is called.
 
 use crate::evaluate::Evaluator;
 use crate::look::Spot;
@@ -75,6 +76,11 @@ fn any(name: &str, list: &[&str]) -> bool {
     words(name).any(|w| list.contains(&w.as_str()))
 }
 
+/// Whether the name of a material has a word in it that lets people through, unless its author says otherwise.
+pub(crate) fn sounds_soft(name: &str) -> bool {
+    any(name, &NO_WORDS)
+}
+
 fn kind_of(name: &str) -> Option<u8> {
     let at = |k: &str| KINDS.iter().position(|x| *x == k).map(|i| i as u8);
     words(name).find_map(|w| match w.as_str() {
@@ -107,9 +113,9 @@ fn soft(pack: &Pack, s: &Set) -> Option<&'static str> {
         Some("water or glass")
     } else if matches!(m.alpha, Alpha::Blend | Alpha::Add) {
         Some("seen through")
-    } else if any(&m.name, &WATER_WORDS) {
+    } else if !s.firm && any(&m.name, &WATER_WORDS) {
         Some(WET)
-    } else if any(&m.name, &NO_WORDS) {
+    } else if !s.firm && sounds_soft(&m.name) {
         Some("by its name")
     } else if wood {
         None

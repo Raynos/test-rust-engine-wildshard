@@ -82,6 +82,34 @@ fn surface_paint(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface { return Sur
     assert!(told(None).contains("of 'dim'") && !told(None).contains("of 'bright'"), "{}", told(None));
 }
 
+/// A wall of "waterfall rock" sounds like water. Whoever says that it is solid is believed, and of two such walls only
+/// that one. What one sees through stays soft, and so do the leaves of a tree whose trunk is meant.
+#[test]
+fn what_an_author_says_goes_before_the_name_of_a_material() {
+    let mut b = PackBuilder::new("named", [-250.0, 0.0, -250.0, 250.0, 60.0, 250.0]);
+    for (name, alpha) in [("waterfall rock", Alpha::Opaque), ("frosted glass", Alpha::Blend), ("leaves", Alpha::Opaque)] {
+        let look = Material { name: name.into(), alpha, ..b.json.materials[0].clone() };
+        b.json.materials.push(look);
+    }
+    let walls = [("meant", 1, Kind::Static, true), ("forgotten", 1, Kind::Static, false), ("pane", 2, Kind::Static, true), ("crown", 3, Kind::Tree, true)];
+    for (i, (name, material, kind, marked)) in walls.into_iter().enumerate() {
+        let x = i as f32 * 20.0;
+        let pos = [[x, 0.0, 0.0], [x + 8.0, 0.0, 0.0], [x + 8.0, 5.0, 0.0], [x, 5.0, 0.0]];
+        let mesh = b.mesh(name, &pos, &[[0, 1, 2], [0, 2, 3]], &[[1.0; 4]; 4]);
+        let instances = Some(b.json.instances.len());
+        b.place(mesh, material, kind, &[IDENTITY]);
+        if marked {
+            b.json.colliders.push(Collider { mesh, instances, surface: "rock".into(), mover: None, always: false, on_foot: false });
+        }
+    }
+    let bytes = b.finish();
+    let pack = Pack::read(&bytes).expect("a good pack");
+    let (src, sets) = (scene::sources(&pack).expect("shapes"), scene::sets(&pack).expect("placements"));
+    let mut holds: Vec<_> = solid::drawn(&pack, &src, &sets, None).expect("drawn").iter().map(|t| pack.json.meshes[t.2].name.as_str()).collect();
+    holds.dedup();
+    assert_eq!(holds, ["meant"]);
+}
+
 /// Moss on a roof stands as still as the roof, and yet nobody is held up or shut in by it, but where the author
 /// made the place solid. Mossgate had two pits of it that nobody got out of.
 #[test]

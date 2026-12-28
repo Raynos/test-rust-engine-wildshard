@@ -21,26 +21,19 @@
 // A tab's engine doesn't say where it has somebody. So this looks for it in the engine's own memory: a place is two whole numbers, the cell, and three
 // metres in it, and what follows is read by how far it is from there.
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { names, SIGHTS } from './names.ts';
+import { names } from './names.ts';
 import { Chrome, sleep } from '../flight/src/chrome.ts';
 import { heldByParent, takeTurn } from '../flight/src/steps.ts';
-type V = [number, number, number];
-interface Zone { cell: [number, number]; flat: [V, V]; water?: V; way?: V; sea?: true; crate?: V; more?: V[]; lift?: { name: string; at: V; period: number; stops: [number, number][]; top: number; apart: V; long: number } }
-const ZONES: Record<string, Zone> = {
-  village: { cell: [0, 0], flat: [[111, -1.906, -58], [92, -.836, -39]] },
-  'sky-reach': { cell: [0, 1], flat: [[48, 1.055, 94], [29, .742, 75]], lift: { name: 'mover-191', at: [-29.651, 2.84, 20.319], period: 285.35, stops: [[9, 16], [151.7, 158.6]], top: 1.1, apart: [1.6, 0, 0], long: 24 } },
-  nalati: { cell: [1, 0], flat: [[-57, -.492, 224], [-76, -1.484, 205]] },
-  brasscap: { cell: [-1, 1], flat: [[-134, 1.742, -95], [-115, 2.648, -114]], crate: [62, -229.64, 208.9], lift: { name: 'the Long Drop', at: [8, .482, -63], period: 48.81, stops: [[0, 8]], top: 0, apart: [0, 0, .75], long: 24 } },
-  'pine-hollow': { cell: [0, -1], flat: [[48, 2.594, -230], [67, 3.633, -211]], water: [38, .562, 142], way: [31, 3, 160], lift: { name: 'whisper-lift', at: [64.746, 4.89, -50.17], period: 49.96, stops: [[43, 49.5]], top: 0, apart: [0, 0, 1], long: 22 } },
-  mossgate: { cell: [1, -1], flat: [[42, 2.961, -111], [61, 2.094, -130]], water: [0, -15.82, 2], way: [0, -16.2, 5], lift: { name: 'root-lift', at: [-36.5, -13.833, 5.5], period: 34, stops: [[10, 17]], top: 0, apart: [0, 0, 1.2], long: 14 } },
-  'signal-dunes': { cell: [-1, 0], flat: [[41, -11.305, 14], [60, -10.258, -5]] },
-  cratefall: { cell: [-1, -1], flat: [[24, .594, 41], [43, 1.305, 60]], lift: { name: 'course-lift', at: [-78.9, 8, 99.6], period: 7.5, stops: [], top: 0, apart: [1.1, 0, 0], long: 16 } },
-  driftwood: { cell: [1, 1], flat: [[-146, 1.094, 223], [-127, .031, 242]], water: [37, -2.602, 187], way: [18, -1.6, 205], sea: true, crate: [-65.6, 2.4, 100.2], more: [[-65.5, 3.3, 100.2]], lift: { name: 'the Grinning Gull', at: [60.13, -1.3, -143.3], period: 82.65, stops: [[39.5, 39.6]], top: 6, apart: [0, 0, 1.3], long: 16 } },
-};
+import { cellOf, stands, type Tabs, type V } from '../world/src/stands.ts';
+import { lying } from '../pages/names.ts';
+type Zone = Tabs & { cell: [number, number] };
 const zones = process.argv[2]!.split(','), fault = process.argv[3] ?? '', { PAGE, DATA, SERVER, OUT, TURN } = process.env as Record<string, string>;
+const STANDS = stands(), WORLD = readFileSync(lying(DATA!, 'world.wsworld'));
+for (const z of zones) if (!STANDS[z]?.tabs) { console.log(`zones/${z}/stands.json doesn't say where two tabs meet`); process.exit(2); }
+const ZONES: Record<string, Zone> = Object.fromEntries(zones.map((z) => [z, { ...STANDS[z]!.tabs!, cell: cellOf(WORLD, z) }]));
 const SOFT = !!process.env.SOFT; // software drawing, off the card: only to try the script
 if (!SOFT && !heldByParent(TURN)) for (let said = ''; ;) { const o = takeTurn(TURN!, undefined, 'timing'); if (!o) break; if (o.other !== said) console.log(new Date().toTimeString().slice(0, 8), 'waiting for', (said = o.other).slice(0, 60)); await sleep(1000); }
 const t0 = Date.now(), T = () => ((Date.now() - t0) / 1000).toFixed(1).padStart(6), say = (...a: unknown[]) => console.log(T(), ...a.map((x) => typeof x === 'string' ? x : JSON.stringify(x)));
@@ -478,7 +471,7 @@ try {
   await usable();
   for (const zone of zones) {
     const z = ZONES[zone]!; say(`---- ${zone}`);
-    for (const [what, step] of [...process.env.ONLY === 'names' ? [['names', async () => SIGHTS[zone] ? names(zone, z.cell, a, b, SIGHTS[zone], dir, fault, say, is) : is(zone, 'names', null)]] as const : [], ...process.env.ONLY === 'sooner' ? [['sooner', () => sooner(zone, z, a, b)]] as const : [], ...process.env.ONLY?.split(',').includes('lean') ? [['lean', () => lean(zone, z, a, b)]] as const : [], ...process.env.ONLY === 'crest' ? [['crest', () => crest(zone, z, a, b)]] as const : [], ...process.env.ONLY === 'landing' ? [['landing', async () => { await landing(zone, z, a, b); await landing(zone, z, b, a); }]] as const : [], ['on foot', () => onFoot(zone, z, a, b)], ['in the water', () => inWater(zone, z, a, b)], ['on a lift', () => onLift(zone, z, a, b)], ['later', async () => third(zone, z, a, b, await withCrates(zone, z, a, b))]] as const) if (!process.env.ONLY || process.env.ONLY.split(',').includes(what))
+    for (const [what, step] of [...process.env.ONLY === 'names' ? [['names', async () => STANDS[zone]!.sights ? names(zone, z.cell, a, b, STANDS[zone]!.sights!, dir, fault, say, is) : is(zone, 'names', null)]] as const : [], ...process.env.ONLY === 'sooner' ? [['sooner', () => sooner(zone, z, a, b)]] as const : [], ...process.env.ONLY?.split(',').includes('lean') ? [['lean', () => lean(zone, z, a, b)]] as const : [], ...process.env.ONLY === 'crest' ? [['crest', () => crest(zone, z, a, b)]] as const : [], ...process.env.ONLY === 'landing' ? [['landing', async () => { await landing(zone, z, a, b); await landing(zone, z, b, a); }]] as const : [], ['on foot', () => onFoot(zone, z, a, b)], ['in the water', () => inWater(zone, z, a, b)], ['on a lift', () => onLift(zone, z, a, b)], ['later', async () => third(zone, z, a, b, await withCrates(zone, z, a, b))]] as const) if (!process.env.ONLY || process.env.ONLY.split(',').includes(what))
       try { await step(); } catch (e) { is(zone, what, false, `broke off: ${String(e).slice(0, 250)}`); }
     const s = await stats(); is(zone, 'the server believed every word', s.refused === 0, { refused: s.refused, leaps: s.leaps, people: s.people });
   }

@@ -10,7 +10,7 @@ use net::Name;
 use crate::camera::WorldPos;
 use crate::others::{MOST, Other};
 use crate::params::Choice;
-use crate::steeds::{KINDS, Steed};
+use crate::steeds::{self, Steed};
 use crate::who::Who;
 
 /// Metres from the middle within which their rounds are.
@@ -67,7 +67,7 @@ impl MadeUp {
         feet: WorldPos,
         dt: f32,
         ground: impl Fn(WorldPos, f32) -> Option<f32>,
-    ) -> &[Other] {
+    ) {
         let many = many.min(MOST);
         let middle = *self.middle.get_or_insert(feet);
         self.grounds.resize(many, [0.0, 0.0, OVER]);
@@ -97,6 +97,10 @@ impl MadeUp {
             self.all.push(o);
         }
         self.turn = (self.turn + LOOK) % many.max(1);
+    }
+
+    /// All of them, as `go` put them last.
+    pub fn all(&self) -> &[Other] {
         &self.all
     }
 }
@@ -104,11 +108,12 @@ impl MadeUp {
 /// Everybody has another mount and another pace than the one before.
 fn rider(id: u32, middle: WorldPos, time: f32) -> Other {
     let i = id as usize - 1;
-    let steed = Steed::numbered(i % KINDS);
+    let kinds = steeds::kinds();
+    let steed = Steed::numbered(i % kinds);
     let mount = steed.map(|s| s.mount);
     let paces = mount.and_then(|m| m.paces).unwrap_or_default();
     // They stand, walk, and so on up to a gallop.
-    let pace = [0.0, paces[0], paces[1], paces[2], paces[3]][(i / KINDS + i) % 5];
+    let pace = [0.0, paces[0], paces[1], paces[2], paces[3]][(i / kinds + i) % 5];
     let wide = 3.0 + pace * 1.2;
     let angle = dice(id, 6) * TAU + time * pace / wide;
     let (sin, cos) = angle.sin_cos();
@@ -213,7 +218,8 @@ mod tests {
         let dt = 1.0 / 60.0;
         let mut before: Vec<Other> = Vec::new();
         for frame in 0..600 {
-            let now = crowd.go((200, 9), middle, dt, ground).to_vec();
+            crowd.go((200, 9), middle, dt, ground);
+            let now = crowd.all().to_vec();
             assert_eq!(now.len(), 200);
             for (a, b) in before.iter().zip(&now) {
                 assert_eq!(a.id, b.id);
@@ -227,10 +233,12 @@ mod tests {
             before = now;
         }
         assert!(before.iter().filter(|o| o.ride.is_some()).count() > 5);
-        assert!(crowd.go((0, 0), middle, dt, ground).is_empty());
+        crowd.go((0, 0), middle, dt, ground);
+        assert!(crowd.all().is_empty());
         assert!(before.iter().all(|o| o.name.is_none()));
         crowd.are_called();
-        let named = crowd.go((200, 9), middle, dt, ground);
+        crowd.go((200, 9), middle, dt, ground);
+        let named = crowd.all();
         let differ = |i: usize| named[i].name.is_some() && named[i].name != named[i / 2].name;
         assert!((1..200).all(differ));
     }

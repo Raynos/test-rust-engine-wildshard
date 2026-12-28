@@ -19,8 +19,8 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-/** Where a computer is weighed and timed: places of tools/still/places.json. */
-export const PLACES = { start: 'where the world begins', wood: "Pine Hollow's wood", 'city-market': "Nine Dragon City's market" } as const;
+/** Where a computer is weighed and timed: `start` and views of zones, tools/world/src/stands.ts. */
+export const PLACES = { start: 'where the world begins', 'pine-hollow-wood': "Pine Hollow's wood", 'nine-dragon-v2-market': "Nine Dragon City's market" } as const;
 export type Place = keyof typeof PLACES;
 
 /**

@@ -22,6 +22,7 @@ import { createServer, type AddressInfo } from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { takeTurn } from '../flight/src/steps.ts';
+import { KINDS, kindAt } from './kinds.ts';
 import { temporary } from '../flight/src/temp.ts';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -58,7 +59,7 @@ function world(kinds: string[], side: number): Buffer {
     [stride, from, rows].forEach((n, k) => head.writeUInt32LE(n as number, 132 + i * 32 + k * 4));
   });
   kinds.forEach((k, i) => names.write(k, i * 128 + 40));
-  for (let i = 0; i < side * side; i++) cells.writeUInt32LE((i + 2 * Math.floor(i / side) + 6) % kinds.length, i * 64);
+  for (let i = 0; i < side * side; i++) cells.writeUInt32LE(kindAt(i, side, kinds.length), i * 64);
   return Buffer.concat([head, names, cells]);
 }
 
@@ -97,10 +98,9 @@ if (!card) {
   writeFileSync(join(page, 'worker.js'), 'postMessage({ here: true });\n');
   writeFileSync(join(data, 'village.wshard'), Buffer.alloc(5_000_000));   // only its size is asked for
   writeFileSync(join(data, 'world.traits'), 'world 1\nhome village\nhero spirit\nhero rook\n');
-  const zones = ['village', 'sky-reach', 'nalati', 'brasscap', 'pine-hollow', 'mossgate', 'signal-dunes', 'cratefall', 'driftwood'];
-  writeFileSync(join(data, 'world.wsworld'), world(zones, 9));
+  writeFileSync(join(data, 'world.wsworld'), world(KINDS, 9));
   // The colours, roads and heights on the menu's map, as the program tables puts them together.
-  writeFileSync(join(data, 'world.map'), zones.map((z) => `zone ${z}\n${readFileSync(join(root, 'zones', z, 'map.txt'), 'utf8')}`).join(''));
+  writeFileSync(join(data, 'world.map'), KINDS.map((z) => `zone ${z}\n${readFileSync(join(root, 'zones', z, 'map.txt'), 'utf8')}`).join(''));
   cpSync(join(root, 'tools/world/world.head'), join(data, 'world.traits'));   // whom one can be there: the menu reads it
 }
 /** A port that nobody uses just now. */
@@ -231,9 +231,9 @@ async function standIn(v: Visit) {
   let loads = 0;
   p.on('request', (q: any) => { if (q.isNavigationRequest() && q.frame() === p.mainFrame()) loads++; });
   await p.goto(base);
-  await v.until(`crossOriginIsolated && document.querySelectorAll('#menu .card').length === 9`, 15_000);
+  await v.until(`crossOriginIsolated && document.querySelectorAll('#menu .card').length === ${KINDS.length}`, 15_000);
   const [isolated, cards] = await p.evaluate(`[crossOriginIsolated, document.querySelectorAll('#menu .card').length]`);
-  v.say('first visit', [...(isolated ? [] : ['no shared memory']), ...(cards === 9 ? [] : [`${cards} of 9 zones`]), ...(loads <= 2 ? [] : [`${loads} loads`])]);
+  v.say('first visit', [...(isolated ? [] : ['no shared memory']), ...(cards === KINDS.length ? [] : [`${cards} of ${KINDS.length} zones`]), ...(loads <= 2 ? [] : [`${loads} loads`])]);
   await v.check('menu', ['#menu .mark', '#menu .come', '#menu .card[aria-pressed=true]'], ENTRIES);
   for (const name of ['Controls', 'Settings']) {
     await p.locator('#menu .item', { hasText: name })[v.phone ? 'tap' : 'click']();
@@ -258,7 +258,7 @@ async function standIn(v: Visit) {
   await p.evaluate('window.ready()');
   v.say('flies by itself', (await v.until(`${MODE} === 'flying' && !document.getElementById('loading')`, 5000)) ? [] : [`it is ${await p.evaluate(MODE)}`]);
   const place: string = await p.evaluate('JSON.stringify(window.menuWorld.place())');
-  v.say('where the player is', place === '{"cell":[0,0],"x":10,"y":2,"z":20,"kind":"village","walking":false}' ? [] : [place]);
+  v.say('where the player is', place === JSON.stringify({ cell: [0, 0], x: 10, y: 2, z: 20, kind: KINDS[kindAt(40)], walking: false }) ? [] : [place]);
   await p.evaluate(`window.loadingScreen.port.postMessage({ step: 'too_much', value: { stopped: true, came: 1434e6, needed: 717e6, text: '' } })`);
   await v.until(`document.getElementById('paused')`, 3000);
   await v.check('downloading is paused', ['#paused p'], ['#paused button']);
@@ -309,7 +309,7 @@ async function noStorage({ p, say, until, errors }: Visit) {
   let loads = 0;
   p.on('request', (q: any) => { if (q.isNavigationRequest() && q.frame() === p.mainFrame()) loads++; });
   await p.goto(base);
-  const there = await until(`crossOriginIsolated && document.querySelectorAll('#menu .card').length === 9`, 10_000);
+  const there = await until(`crossOriginIsolated && document.querySelectorAll('#menu .card').length === ${KINDS.length}`, 10_000);
   await sleep(1000);
   say('storage refused', [...(there ? [] : ['no menu with shared memory']), ...(loads === 2 ? [] : [`${loads} loads, not 2`]), ...errors]);
 }
@@ -345,7 +345,7 @@ async function waits(v: Visit, base: string) {
   const { p } = v;
   const comes = (share: number, left: number | null) => p.evaluate(`window.comes(${JSON.stringify({ share, early: false, ready: false, got: share * 687e6, total: 687e6, left })})`);
   await p.goto(base);
-  await v.until(`crossOriginIsolated && window.comes && document.querySelectorAll('#menu .card').length === 9`, 15_000);
+  await v.until(`crossOriginIsolated && window.comes && document.querySelectorAll('#menu .card').length === ${KINDS.length}`, 15_000);
   await comes(0.31, 48);
   await v.until(`/31%/.test(document.querySelector('#menu .come').textContent)`, 3000);
   await v.check('menu, 31% here', ['#menu .mark', '#menu .come', '#menu .card[aria-pressed=true]'], ENTRIES);

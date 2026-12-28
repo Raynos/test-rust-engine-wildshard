@@ -28,6 +28,8 @@ export default defineZone({ slug: 'mossgate', name: 'Mossgate', seed: 2026, sour
   zone.grade((c) => roomGrade(c));
   // As the room has it: shadows that the sun throws live, and the dark corners of its last step, fitted to its own formula.
   zone.view([-60, 22.32, 110], -0.838, -0.1932); zone.music(115.2);
+  // The room has no pieces of wall: the land's own shader paints big jointed blocks wherever it is steep, by place and slope alone.
+  zone.cliffs({ rock: 'ground' });
   zone.underfoot('ground');
   zone.hero('lamplighter'); zone.look({ sunShadows: true, frame: { dark: .037, from: .3 } });
   const earth = surface(ground, land.textures as any);
@@ -61,7 +63,7 @@ export default defineZone({ slug: 'mossgate', name: 'Mossgate', seed: 2026, sour
   zone.spawn([3, H.h(3, 236) - UP + .1, 236], 0);
   // Boars to ride: beside the road near each border, and one by the village's south gap. [name, x, z, facing]
   const spots = [['south', 4.5, 224, 0], ['north', -4.5, -224, Math.PI], ['east', 224, 4.5, Math.PI / 2], ['west', -224, -4.5, -Math.PI / 2], ['middle', -6, 41, .5]] as const;
-  for (const [name, x, z, facing] of spots) { const craft = new Group(); craft.add(boar()); zone.ride(`boar ${name}`, { kind: 'animal', at: [x, H.h(x, z) - UP, z], facing, cruise: 25, boost: 40, craft }); }
+  for (const [name, x, z, facing] of spots) { const craft = new Group(); craft.add(boar()); zone.ride(`boar ${name}`, { kind: 'animal', at: [x, H.h(x, z) - UP, z], facing, craft }); }
   if (process.env.MOSSGATE_TELL) { console.table(report); console.table(lifted); }
 
   /** What the room's people stand on and walk into, as hidden shapes: boxes, posts and slopes. */

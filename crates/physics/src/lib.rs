@@ -42,4 +42,4 @@ mod tumble;
 mod wind;
 pub use tumble::{Lie, Loose, Pusher, Shown, Strewn, Told, Tumble};
 pub use water::Water;
-pub use wind::{AtHome, Door, Winds};
+pub use wind::{AtHome, Door, SKY, Winds};

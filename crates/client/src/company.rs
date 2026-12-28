@@ -16,7 +16,8 @@ use crate::feet::Feet;
 use crate::hero::{BAKED, EASE, SUN};
 use crate::others::Other;
 use crate::stable::Stable;
-use crate::steeds::{KINDS, Steed};
+use crate::steeds::{self, Steed};
+use hero::MOUNTS;
 use crate::under::Moments;
 use crate::who::Who;
 use crate::world::World;
@@ -28,14 +29,14 @@ pub struct Company {
     people: Others,
     stable: Stable,
     /// Whose mount stands at each place, by kind.
-    mounted: [[bool; PLACES]; KINDS],
+    mounted: [[bool; PLACES]; MOUNTS],
     /// The painter that is on its way, and whose: a seat, or after all of them a kind of mount.
     comes: Option<(usize, Inbox)>,
     /// Whose seat each is, by seat as all that follows, and whether their crowd can't be had.
     seated: [Option<Who>; SEATS],
     failed: [bool; SEATS],
     /// Mounts of this kind can't be had as a crowd.
-    no_herd: [bool; KINDS],
+    no_herd: [bool; MOUNTS],
     /// For each place of the nearest: who stood there in the last frame. 0: nobody.
     stood: [[u32; PLACES]; SEATS],
     /// How much sun gets to each place, and whether anything solid is on the way to it.
@@ -125,7 +126,7 @@ impl Company {
                 if other.is_none() {
                     self.people.in_the_dark();
                 }
-                let parts = Parts::new(&r.gpu, &r.pools, hero, other);
+                let parts = Parts::new(&r.gpu, &r.pools, hero, steeds::kinds(), other);
                 self.comes = Some((k, on_its_way(parts)));
                 return None;
             }
@@ -153,8 +154,9 @@ impl Company {
 
     /// The same for the mounts that aren't near, once those that are near are there.
     fn make_herds(&mut self, r: &mut Renderer) {
-        r.herds.resize_with(KINDS, || None);
-        for k in (0..KINDS).filter(|&k| !self.no_herd[k]) {
+        let kinds = steeds::kinds();
+        r.herds.resize_with(kinds, || None);
+        for k in (0..kinds).filter(|&k| !self.no_herd[k]) {
             if !Stable::has(r, k) {
                 r.herds[k] = None;
                 continue;
@@ -164,7 +166,7 @@ impl Company {
                 let Some(other) = r.crowds.iter().chain(&r.herds).flatten().next() else {
                     return;
                 };
-                let parts = Parts::new(&r.gpu, &r.pools, &r.steeds[k][0], Some(other));
+                let parts = Parts::new(&r.gpu, &r.pools, &r.steeds[k][0], kinds, Some(other));
                 self.comes = Some((SEATS + k, on_its_way(parts)));
                 return;
             };
@@ -216,7 +218,7 @@ impl Company {
         self.sit(seated);
         let wrong = self.make(r).or_else(|| self.stable.go(r, others, dt));
         Self::teach(r);
-        let ready: [bool; KINDS] = std::array::from_fn(|k| Stable::has(r, k));
+        let ready: [bool; MOUNTS] = std::array::from_fn(|k| Stable::has(r, k));
         let Renderer {
             crowds,
             others: near,
@@ -232,9 +234,9 @@ impl Company {
             let all = crowds.iter().flatten().filter_map(CrowdPainter::library);
             all.into_iter().all(|l| l.seated(k))
         };
-        let known: [bool; KINDS] = std::array::from_fn(knows);
+        let known: [bool; MOUNTS] = std::array::from_fn(knows);
         let mut herd = herds.iter_mut();
-        let mut herds: [Option<Herd>; KINDS] = std::array::from_fn(|k| {
+        let mut herds: [Option<Herd>; MOUNTS] = std::array::from_fn(|k| {
             let own = herd.next().and_then(Option::as_mut).filter(|_| known[k]);
             let far = own.and_then(CrowdPainter::herd);
             Some(Herd {
@@ -264,6 +266,7 @@ impl Company {
             |cell| world.hero_of(cell),
             |at| world.light_at(at).0,
             sea,
+            |cell| feet.wind_of(world.kind_at(cell)?),
             dt,
             takes,
         );
@@ -328,7 +331,7 @@ impl Company {
                 });
             }
         });
-        let mut here = [[false; PLACES]; KINDS];
+        let mut here = [[false; PLACES]; MOUNTS];
         people.mounts(|place, m| {
             let Some(painter) = steeds.get_mut(m.kind).and_then(|s| s.get_mut(place)) else {
                 return;

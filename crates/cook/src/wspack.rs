@@ -43,6 +43,7 @@ words! {
     Side { Front, Double, }
     Alpha { Opaque, Mask, Blend, Add, }
     Screen { Refract, Mirror, }
+    Meanwhile { Nothing, Whole, }
     Wrap { Repeat, Clamp, }
     MoverKind { Track, Switch, Craft, }
     Ease { Linear, Smooth, }
@@ -81,6 +82,9 @@ json! {
         budget: Option<Budget>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         open: Option<Vec<MeantOpen>>,
+        /// What its cliffs wear beside the roads. Only `tools/world` reads it, and takes it out where it lays the roads.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cliffs: Option<serde_json::Value>,
     }
     /// Where the zone's shape is meant to be open at the line where the road ring begins, such as at a water or a gate:
     /// `west`, `east`, `north` or `south`, from where to where along it, and what for.
@@ -194,6 +198,9 @@ json! {
         /// False if it wears its own shader even where Low graphics paint the rest. `surface` only.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         painted: Option<bool>,
+        /// What is cut out: what stands there until its shader is ready. `surface` only.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        meanwhile: Option<Meanwhile>,
         /// False if it gets the whole sun, whatever stands before it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         takes_shade: Option<bool>,
@@ -871,6 +878,7 @@ impl PackBuilder {
                 ground: 0.0,
                 budget: None,
                 open: None,
+                cliffs: None,
             },
             meshes: vec![],
             materials: vec![Material {
@@ -881,6 +889,7 @@ impl PackBuilder {
                 screen: None,
                 fog: None,
                 painted: None,
+                meanwhile: None,
                 takes_shade: None,
                 own_light: None,
                 standard: Some(Standard {

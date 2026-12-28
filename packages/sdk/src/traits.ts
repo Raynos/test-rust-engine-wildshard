@@ -2,6 +2,7 @@
 // the zone's, `name.traits`, so a zone needn't be cooked again for it. What the lines mean is said at `Traits::read` in crates/client/src/traits.rs.
 import type { FieldOptions } from './author.ts';
 import { ZoneError } from './errors.ts';
+import { MOUNTS, ownMount, type OwnMount } from './winds.ts';
 
 /** How the engine finishes a zone's light and picture. Left out, all of it is off, and nothing is dimmed or added. */
 export interface LookOptions {
@@ -9,7 +10,8 @@ export interface LookOptions {
    *  share of the sky that they see, and by the light off the ground on top of it. Left out, the share of open sky dims both. It holds for
    *  the zone itself, under the open sky; its other spaces, such as caves, keep the usual one. */
   shade?: 'undimmed' | 'sky';
-  /** For shaders of the zone's own: this part of the sky's light, 0 to 1, comes back to what stands in the shade. */
+  /** For shaders of the zone's own: this part of the sky's light, 0 to 1, comes back to what stands in the shade. It and `shade` say the same thing in two
+   *  ways, so a zone says one of them. */
   back?: number;
   /** The sun's shadows are drawn live, and not only as the cook stored them at the corners of triangles. */
   sunShadows?: boolean;
@@ -26,7 +28,7 @@ export interface LookOptions {
   glowFrom?: number;
   /** A lens that opens in the dark and closes in the light, all over the picture, while the camera is in the zone: for a room that has one.
    *  `exposure` is what the room multiplies its light by before it measures, as far as `zone.exposure` hasn't got it; `key` the brightness it
-   *  would like to see; `share` how much of the way there it goes; `most` how many stops it opens or closes at most. */
+   *  would like to see; `share` how much of the way there it goes; `most` how many stops it opens or closes at most, up to 3.75. */
   lens?: { exposure: number; key: number; share: number; most: number };
   /** How strong a wide, soft glow round bright things is, on top of `zone.glow`. */
   wideGlow?: number;
@@ -46,10 +48,11 @@ export interface LookOptions {
 
 /** How the menu shows a zone. */
 export interface MenuOptions { /** Its card says that this is an early version. */ early?: boolean; /** `false`: no card. The zone stays in the world and on the map. */ card?: boolean;
-  /** For a zone that is too much for phones: `false` if none may choose it, or the sizes of memory that carry it, as the engine calls them. Its card stays and says that it needs a computer. */
-  phones?: false | readonly PhonePools[] }
-/** What the engine gives a phone by its memory: `iphone`, `phone` on Android, and after a page that didn't fit `tiny`. */
-export type PhonePools = 'iphone' | 'phone' | 'tiny';
+  /** For a zone that is too much for phones: `none` of them may choose it, or `most`, all but those where the page ended before and so begins with
+   *  the least memory. No browser says how much a phone has. On the others its card stays and says that it needs a computer. */
+  phones?: 'all' | 'most' | 'none' }
+/** What the engine calls the sizes of memory of the phones that a zone names, `share.rs` in crates/client. The smallest, `tiny`, is in neither. */
+const PHONES = { most: 'iphone phone', none: 'none' } as const;
 
 /** Who lives in a zone. */
 export interface HeroOptions { /** What the menu calls them. Left out, their name with a capital letter. */ called?: string }
@@ -60,18 +63,29 @@ const SHADES = { undimmed: 1, sky: 2 } as const;
 /** `shade`: how much light each model and field loses in shade, `name.shade`. `hides`: copies that say up to where their shader hides them. */
 export type Needed = 'shade' | 'hides';
 const NEEDED: readonly Needed[] = ['shade', 'hides'];
+/** Names of bodies that the page has itself: a file `name.wshero` of a zone's own would take the place of one that everybody has. */
+export const TAKEN: readonly string[] = [...MOUNTS, 'moves', 'spirit'];
+
 export class Traits {
   private readonly looks = new Map<string, string[]>();
   private lives: string | undefined;
   /** What people call the zone, as the menu shows it. */
   called = '';
+  private readonly mounts: string[] = [];
+  /** See `Zone.mount`. */
+  mount(name: string, own: OwnMount): void {
+    const lines = ownMount(name, own);
+    if (TAKEN.includes(name)) throw new ZoneError(`zone.mount('${name}')`, 'the page has a file of this name that every zone uses', 'give yours another name');
+    this.mounts.push(...lines);
+  }
   /** See `Zone.hero`. */
   hero(name: string, options: HeroOptions = {}): void {
     const who = `zone.hero('${name}')`, called = options.called ?? name.split('-').map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
     if (this.lives) throw new ZoneError(who, 'the zone has a hero already', 'a zone has one');
     if (!/^[a-z][a-z0-9-]*$/.test(name)) throw new ZoneError(who, 'it is the name of a file', 'use small letters, digits and dashes');
     if (name === 'spirit') throw new ZoneError(who, 'the spirit is on the roads and in every zone without a hero', 'leave the line out');
-    if (!called.trim() || /[\n\t]/.test(called)) throw new ZoneError(who, `it is called '${called}'`, 'give one line of text');
+    if (TAKEN.includes(name)) throw new ZoneError(who, 'the page has a body of this name that every zone uses', 'give yours another name');
+    if (!called.trim() || /[\0-\x1f\x7f\u2028\u2029]/.test(called)) throw new ZoneError(who, `it is called '${called}'`, 'give one line of text');
     this.lives = `hero ${name} ${called.trim()}`;
   }
   private readonly said = new Map<string, string>();
@@ -94,9 +108,9 @@ export class Traits {
   menu({ early = false, card = true, phones }: MenuOptions): void {
     if (early && !card) throw new ZoneError('zone.menu()', 'it is early and has no card', 'only a card can say that a zone is early: leave one of the two out');
     if (phones !== undefined && !card) throw new ZoneError('zone.menu()', 'it says which phones carry it and has no card', 'only a card can say that: leave one of the two out');
-    if (phones && !phones.length) throw new ZoneError('zone.menu()', 'phones is an empty list', 'write `phones: false` if no phone may choose the zone');
+    if (phones !== undefined && phones !== 'all' && !Object.hasOwn(PHONES, phones)) throw new ZoneError('zone.menu()', `phones is ${JSON.stringify(phones)}`, "it is 'all', 'most' or 'none'");
     if (!card || early) this.once('zone.menu()', 'menu', card ? 'early' : 'none');
-    if (phones !== undefined) this.once('zone.menu()', 'phones', phones ? [...new Set(phones)].join(' ') : 'none');
+    if (phones !== undefined && phones !== 'all') this.once('zone.menu()', 'phones', PHONES[phones]);
   }
   /** See `Zone.inside`. */
   inside(words: string): void {
@@ -133,24 +147,28 @@ export class Traits {
       return n;
     };
     const o = options;
+    // A trial lies on top of the zone's own look, so there a "no" and a 0 count too. In its own they are as if nothing were said.
+    const least = (n: number): number => isTrial ? 0 : n;
+    const yes = (what: string, on: boolean | undefined): void => { if (on || (isTrial && on === false)) put(what, on ? 1 : 0); };
     if (o.shade !== undefined) {
       if (!(o.shade in SHADES)) throw new ZoneError(who, `shade is '${o.shade}'`, `choose one of ${Object.keys(SHADES).join(', ')}`);
       put('shade', SHADES[o.shade]);
     }
     if (o.back !== undefined) {
+      if (o.shade !== undefined) throw new ZoneError(who, 'it says shade and back', 'both are about light in the shade, and `shade` alone would count under the open sky: say one of them');
       if (o.back === 1) throw new ZoneError(who, 'back is 1', "say shade: 'undimmed' if nothing may dim the light");
       put('back', within('back', o.back, 0, 1));
     }
-    if (o.sunShadows) put('shadows', 1);
-    if (o.crowns !== undefined) put('crowns', within('crowns', o.crowns, .001, .999));
+    yes('shadows', o.sunShadows);
+    if (o.crowns !== undefined) put('crowns', within('crowns', o.crowns, least(.001), .999));
     if (o.frame) put('frame', within('frame.dark', o.frame.dark, 0, 1), within('frame.from', o.frame.from, 0, 1));
-    if (o.evenGlow) put('even', 1);
-    if (o.tall) {
-      if (!o.sunShadows) throw new ZoneError(who, 'tall is said without sunShadows', 'it is about the live shadows: say both, or neither');
-      put('tall', 1);
+    yes('even', o.evenGlow);
+    if (o.tall !== undefined) {
+      if (o.tall && !o.sunShadows) throw new ZoneError(who, 'tall is said without sunShadows', 'it is about the live shadows: say both, or neither');
+      yes('tall', o.tall);
     }
-    if (o.glowFrom !== undefined) put('glow_from', within('glowFrom', o.glowFrom, .001, 100));
-    if (o.lens) put('lens', within('lens.exposure', o.lens.exposure, .001, 100), within('lens.key', o.lens.key, .001, 10), within('lens.share', o.lens.share, .001, 1), within('lens.most', o.lens.most, .001, 10));
+    if (o.glowFrom !== undefined) put('glow_from', within('glowFrom', o.glowFrom, least(.001), 100));
+    if (o.lens) put('lens', within('lens.exposure', o.lens.exposure, .001, 100), within('lens.key', o.lens.key, .001, 10), within('lens.share', o.lens.share, .001, 1), within('lens.most', o.lens.most, .001, 3.75));
     if (o.wideGlow !== undefined) put('wide', within('wideGlow', o.wideGlow, 0, 10));
     if (o.outside !== undefined) put('outside', within('outside', o.outside, .01, 1));
     if (o.shafts !== undefined) put('shafts', within('shafts', o.shafts, 0, 4));
@@ -185,5 +203,5 @@ export class Traits {
     });
   }
   /** The text of `name.traits`. A zone with nothing to say has one too: without it nobody would know whether it was ever written. */
-  text(seed = 0, fields: readonly { name: string; options: FieldOptions }[] = []): string { return ['traits 1', ...(this.called ? [`called ${this.called}`] : []), ...(this.lives ? [this.lives] : []), ...this.said.values(), ...(this.under.size ? [`underfoot ${[...this.under].sort().join(' ')}`] : []), ...[...this.looks.values()].flat(), ...(this.must.size ? [`must ${[...this.must].sort().join(' ')}`] : []), ...this.fields(seed, fields), ''].join('\n'); }
+  text(seed = 0, fields: readonly { name: string; options: FieldOptions }[] = []): string { return ['traits 1', ...(this.called ? [`called ${this.called}`] : []), ...(this.lives ? [this.lives] : []), ...this.mounts, ...this.said.values(), ...(this.under.size ? [`underfoot ${[...this.under].sort().join(' ')}`] : []), ...[...this.looks.values()].flat(), ...(this.must.size ? [`must ${[...this.must].sort().join(' ')}`] : []), ...this.fields(seed, fields), ''].join('\n'); }
 }

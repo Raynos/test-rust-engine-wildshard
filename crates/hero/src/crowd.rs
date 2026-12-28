@@ -31,7 +31,7 @@ const HANDS: [Wave; 2] = [
 const UP: u32 = HANDS.len() as u32;
 /// Kinds of mounts that a body can be seen on at the most, and how it sits on each: at rest and at full speed, and
 /// then each of these with a raised hand.
-pub const MOUNTS: usize = 8;
+pub const MOUNTS: usize = 30;
 const SITS: u32 = 2 + 2 * UP;
 
 /// Where a clip lies in the library.
@@ -55,13 +55,16 @@ pub struct Library {
     /// The clip that somebody stands in, and after all clips the two moments of it with a raised hand.
     idle: Option<usize>,
     len: u32,
+    kinds: usize,
     /// By kind of mount: from its seat back to its feet, when the moments on it were worked out. The last moments of
     /// all are for these.
     saddles: [Option<Affine3A>; MOUNTS],
 }
 
 impl Library {
-    pub fn new(hero: &Hero) -> Self {
+    /// `kinds`: so many kinds of mounts there are, `MOUNTS` at most.
+    pub fn new(hero: &Hero, kinds: usize) -> Self {
+        let kinds = kinds.min(MOUNTS);
         let plain = |name: &str| hero.clip(name).filter(|&c| !hero.clips[c].added);
         let (idle, ride) = (plain("idle"), plain("ride"));
         let mut len = 0;
@@ -94,7 +97,8 @@ impl Library {
             shelves,
             under: under.collect(),
             idle,
-            len: len + UP + MOUNTS as u32 * SITS,
+            len: len + UP + kinds as u32 * SITS,
+            kinds,
             saddles: [None; MOUNTS],
         }
     }
@@ -154,7 +158,7 @@ impl Library {
     }
     /// The first moment on a mount of this kind.
     fn sits_at(&self, kind: usize) -> u32 {
-        self.len - (MOUNTS - kind) as u32 * SITS
+        self.len - (self.kinds - kind) as u32 * SITS
     }
     /// Works out how somebody sits on a mount of this kind, which stands like that. Returns the number of the first
     /// such moment. From then on a `Walker` can be seen on one.

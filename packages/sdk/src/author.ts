@@ -7,11 +7,11 @@ import { linear } from './colour.ts';
 import type { LooseOptions, LooseRule } from './loose.ts';
 import { Water } from './water.ts';
 import { Traits, type HeroOptions, type LookOptions, type MenuOptions, type Needed } from './traits.ts';
-import { Winds, type MountName, type MountPlace } from './winds.ts';
+import { isKnownMount, MOUNTS, Winds, type MountName, type MountPlace, type OwnMount } from './winds.ts';
 import { ZoneError } from './errors.ts';
 import type { Grade } from './grade.ts';
 import type { Motion, Point } from './movers.ts';
-import type { Box, Far, Gate, Kind, Ride, SunOffset, Vec3 } from './pack.ts';
+import type { Box, Cliffs, Far, Gate, Kind, Ride, SunOffset, Vec3 } from './pack.ts';
 import { Noise, Random } from './random.ts';
 import { cutGrid, layGround, Road, withRoads, type RoadOptions } from './road.ts';
 import { LiveValue, type SurfaceMaterial } from './shader.ts';
@@ -147,9 +147,10 @@ export interface ScatterOptions { kind?: Kind; far?: Far; solid?: SolidOptions }
 export interface SpaceOptions { /** Its bounds; worked out from its contents if left out. */ box?: Box; exposure?: number; halo?: ColorRepresentation; /** Bloom: how strongly light brighter than white glows, 0 to 1. */ glow?: number; /** The last colour step. */ grade?: Grade; /** See `Space.mist`. */ mist?: readonly [metres: number, share: number]; /** See `Space.faceLight`. */ faceLight?: boolean }
 export type OpeningOptions = { from: string; to: string } & ({ quad: readonly Point[] } | { at: Point; size: readonly [number, number]; /** Radians, as rotation.y. */ facing?: number });
 export interface RideOptions {
-  kind: Ride['kind']; at: Point; facing?: number; cruise?: number; boost?: number;
+  /** How it is ridden, which the engine knows. A `'board'` only lies there to look at: whoever has one brings it along. */
+  kind: Ride['kind']; at: Point; facing?: number;
   /** What it looks like, built round its own origin and looking to -z. */
-  craft?: Object3D;
+  craft: Object3D;
 }
 export interface RouteOptions { from: Gate; to: Gate; width: number; points: readonly Point[] }
 
@@ -180,7 +181,7 @@ export interface FieldOptions {
   /** Metres up to which all plants stand, before they thin out towards `reach`: an eighth of it, if left out. Where a graphics card has little room, as on
    *  phones, it is always that, unless `onPhones` says otherwise. */
   whole?: number;
-  /** The same two on phones, where every kind of plant costs its search, however few stand: `reach`, up to the field's own, and with 0 it isn't there at all;
+  /** The same two on phones and on computers whose graphics card has as little room, where every kind of plant costs its search, however few stand: `reach`, up to the field's own, and with 0 it isn't there at all;
    *  `whole`, an eighth of that reach if left out. Low graphics keep a third of `whole`. */
   onPhones?: { reach?: number; whole?: number };
   /** The cook makes coarser and coarser shapes of a plant for further off. This many of them, with the finest, still look like the whole plant, and no others are drawn. All, if left out. */
@@ -396,6 +397,8 @@ export class Zone extends Space {
   readonly lives: LiveValue[] = [];
   readonly spawns: { pos: Vec3; facing: number }[] = [];
   readonly rides: { name: string; options: RideOptions }[] = [];
+  /** See `cliffs`. */
+  cliffWear?: Cliffs;
   readonly routes: { name: string; options: RouteOptions }[] = [];
   /** Air that carries somebody, and ground without a way on. `wshard winds` writes it into a file of its own, without a cook. */
   readonly winds = new Winds();
@@ -432,15 +435,22 @@ export class Zone extends Space {
   /** Something to ride, waiting for anyone. */
   ride(name: string, options: RideOptions): void {
     const at = place(`the ride '${name}'`, options.at);
-    if (options.craft) {
-      options.craft.position.set(...at);
-      options.craft.rotation.set(0, options.facing ?? 0, 0);
-      this.mover(name, options.craft, { kind: 'craft' });
-    }
+    if (!options.craft) throw new ZoneError(`the ride '${name}'`, 'it has no craft, so nobody could see it or get on', 'give its shape: craft: new Group()');
+    options.craft.position.set(...at);
+    options.craft.rotation.set(0, options.facing ?? 0, 0);
+    this.mover(name, options.craft, { kind: 'craft' });
     this.rides.push({ name, options });
   }
-  /** A mount of the zone's own, which H calls where it can come. The first that fits comes; without any, nothing does. `wshard winds` writes it, without a cook. */
-  mount(name: MountName, options: { where: readonly MountPlace[] }): void { this.winds.mount(name, options.where); }
+  /** A mount of the zone's own, which H calls where it can come. The first that fits comes; without any, nothing does. `wshard winds` writes it, without a cook.
+   *  One that the engine doesn't know says with `own` which of those it is like and what is different. Its body is the file `name.wshero` beside the zone's, as a hero's is, and
+   *  `wshard traits` writes what it says. */
+  mount(name: MountName, options: { where: readonly MountPlace[] }): void;
+  mount(name: string, options: { where: readonly MountPlace[]; own: OwnMount }): void;
+  mount(name: string, { where, own }: { where: readonly MountPlace[]; own?: OwnMount }): void {
+    if (own) this.traits.mount(name, own);
+    else if (!isKnownMount(name)) throw new ZoneError(`zone.mount('${name}')`, 'the engine knows no such mount', `choose from ${MOUNTS.join(', ')}, or say with \`own\` which of them it is like`);
+    this.winds.mount(name, where);
+  }
   /** Who lives in the zone: one is them here, unless one chose somebody else. Their body is the file `name.wshero` beside the zone's. Without a hero one stays the spirit.
    *  `wshard traits` writes it, without a cook. */
   hero(name: string, options?: HeroOptions): void { this.traits.hero(name, options); }
@@ -451,14 +461,22 @@ export class Zone extends Space {
   menu(options: MenuOptions): void { this.traits.menu(options); }
   /** The zone has music of its own, `music-<zone>.m4a`: a loop of so many seconds, as `tools/music` says it. */
   music(seconds: number): void { this.traits.music(seconds); }
-  /** The shaders that the ground wears, by name. The low graphics paint everything plainly but these, and make one picture of these floors: one stands
-   *  on the ground and sees it from a metre and a half. `wshard check` says if a shader sounds like ground and isn't named. */
+  /** What the cliffs wear that the road ring cuts into the zone's land: the name of one of its own materials, and its own pieces of wall. Without it they are plain
+   *  rock. Names are those of the zone's materials and meshes, without the folders before them. */
+  cliffs(wear: Cliffs): void {
+    if (this.cliffWear) throw new ZoneError('zone.cliffs()', 'it was said twice', 'say all of it in one call');
+    if (!wear.rock && (wear.colour || wear.extra || wear.wall || wear.tuft)) throw new ZoneError('zone.cliffs()', 'it names no rock', 'give the name of a material of the zone with `rock`');
+    this.cliffWear = wear;
+  }
+  /** The shaders that the ground wears, by name. The low graphics paint everything plainly, and for these floors they make one picture of what the shader
+   *  draws and lay it there in its place: one stands on the ground and sees it from a metre and a half. `wshard check` says if a shader sounds like ground and isn't named. */
   underfoot(...shaders: string[]): void { this.traits.underfoot(...shaders); }
-  /** How one says that somebody is there: "in the village". Without it, "in" and the zone's name. */
+  /** How one says that somebody is there: "on the island". Without it, "in" and the zone's name. */
   inside(words: string): void { this.traits.inside(words); }
   /** How the engine finishes the zone's light and picture: shade, live shadows of the sun, dark corners, glow. `wshard traits` writes it, without a cook. */
   look(options: LookOptions): void { this.traits.look(options, false); }
-  /** The same for what isn't decided yet: it shows only with `?looks=1` in the page's address, instead of what `look` says of it. */
+  /** The same for what isn't decided yet: it shows only with `?looks=1` in the page's address, instead of what `look` says of it. There a `false` and a 0 switch off
+   *  what `look` has. `?looks=2` adds the live shadows and the even glow, to see them without writing anything. */
   tryLook(options: LookOptions): void { this.traits.look(options, true); }
   /** What this zone's files must hold. Without it a zone would go online too bright or too costly, and nothing would say so: `tables` and `prepare.ts` stop then. */
   mustHave(...what: Needed[]): void { this.traits.mustHave(...what); }
@@ -498,8 +516,15 @@ export interface ZoneIdentity {
   open?: { side: 'west' | 'east' | 'north' | 'south'; from: number; to: number; why: string }[];
 }
 export interface ZoneDefinition { identity: ZoneIdentity; build: (zone: Zone) => void | Promise<void> }
+/** Letters of a slug at most. */
+export const SLUG = 32;
+/** What the page calls its own files: the world's, and the music of the roads. */
+const NO_SLUGS: readonly string[] = ['world', 'roads'];
 export function defineZone(identity: ZoneIdentity, build: ZoneDefinition['build']): ZoneDefinition {
   if (!/^[a-z][a-z0-9-]*$/.test(identity.slug)) throw new ZoneError(`zone '${identity.slug}'`, 'its slug is not usable as a file name', 'use small letters, digits and dashes, starting with a letter');
+  if (identity.slug.length > SLUG) throw new ZoneError(`zone '${identity.slug}'`, `its slug has ${identity.slug.length} letters, and ${SLUG} is the most`, 'give a shorter one; its name may stay long');
+  if (NO_SLUGS.includes(identity.slug)) throw new ZoneError(`zone '${identity.slug}'`, 'the page has files of this name that belong to no zone', 'give it another one');
+  if (identity.name !== undefined && (!identity.name.trim() || /[\0-\x1f\x7f\u2028\u2029]/.test(identity.name))) throw new ZoneError(`zone '${identity.slug}'`, `its name is ${JSON.stringify(identity.name)}`, 'give one line of text, or leave the name out');
   const b = identity.budget, between = (v: number | undefined, low: number, high: number): boolean => v === undefined || (Number.isInteger(v) && v >= low && v <= high);
   if (b && !(between(b.groups, 8, 12) && between(b.steps, 1200, 1600) && b.why?.trim())) throw new ZoneError(`zone '${identity.slug}'`, `its budget is ${JSON.stringify(b)}`, "give groups from 8 to 12, steps from 1200 to 1600, and why: what it needs them for");
   for (const o of identity.open ?? []) if (!(o.from < o.to && o.from >= -250 && o.to <= 250 && o.why?.trim())) throw new ZoneError(`zone '${identity.slug}'`, `it is open at ${JSON.stringify(o)}`, 'give from and to in metres along the side, from -250 to 250, the smaller one first, and why: what is there');

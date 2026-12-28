@@ -135,6 +135,12 @@ test('a sky is a material with settings and textures, and what makes no sense fo
   await refuses((zone) => zone.sky({ ...grey, shader: surface(dome, { stars: paint(2, 2, () => [1, 2, 3]) }, { alpha: 'blend' }) }), /outside sky/, /alpha 'blend'/);
 });
 
+test('what is cut out can say what stands there until its shader is ready', async () => {
+  const own = wgsl({ name: 'own', code: body('own') });
+  const open = await build((zone) => zone.add(box('a', surface(own, {}, { alpha: 'mask', meanwhile: 'whole' })), box('b', surface(own, {}, { alpha: 'mask' }))));
+  assert.deepEqual(open.pack.materials.map((m) => m.meanwhile ?? 'left out'), ['whole', 'left out']);
+  assert.throws(() => surface(own, {}, { meanwhile: 'nothing' }), /nothing is cut out of it/);
+});
 test('a shader can say that it is never painted', async () => {
   const own = wgsl({ name: 'own', code: body('own') });
   const open = await build((zone) => zone.add(box('a', surface(own, {}, { painted: false })), box('b', surface(own, {}, {}))));
@@ -170,4 +176,13 @@ test('a zone says where its land is meant to be open at the line, with a reason'
   assert.deepEqual((await build(() => {}, {}, undefined, { open: [river] })).pack.zone.open, [{ ...river, why: 'the river' }]);
   for (const open of [undefined, []]) assert.equal((await build(() => {}, {}, undefined, { open })).pack.zone.open, undefined);
   for (const wrong of [{ why: ' ' }, { from: 32, to: 20 }, { to: 251 }, { from: -251 }]) assert.throws(() => defineZone({ slug: 'test', open: [{ ...river, ...wrong }] }, () => {}), /it is open at/);
+});
+
+test('a zone says what its cliffs wear beside the roads, once and with a rock', async () => {
+  const wear = { rock: 'slate', colour: [0, 0, 0, 1] as [number, number, number, number], extra: { aTone: [0.5] } };
+  const open = await build((zone) => { zone.add(box('a', new THREE.MeshStandardMaterial())); zone.cliffs(wear); });
+  assert.deepEqual(open.pack.zone.cliffs, wear);
+  assert.equal((await build((zone) => zone.add(box('a', new THREE.MeshStandardMaterial())))).pack.zone.cliffs, undefined);
+  await refuses((zone) => { zone.cliffs(wear); zone.cliffs(wear); }, /zone\.cliffs/, /twice/);
+  await refuses((zone) => zone.cliffs({ tuft: 'grass' }), /zone\.cliffs/, /names no rock/);
 });

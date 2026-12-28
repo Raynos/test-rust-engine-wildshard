@@ -30,10 +30,12 @@ use client::numbers;
 use client::pieces::{PACKS, Pieces};
 use client::plants::Needs;
 use client::pushed;
+use client::steeds;
 use client::traits::{Told, Traits};
-use client::zone::{Body, Zone, check_all};
+use client::zone::{Body, Head, Zone, check_all};
 use format::Shard;
 use format::field::Fields;
+use format::solid::{SHAPES, Solid, SolidPage};
 use gpu::rows::PoolSizes;
 use ruzstd::encoding::CompressionLevel;
 
@@ -47,16 +49,75 @@ const MOST_KEPT: usize = 10_000_000;
 /// stays with it. The exception goes once a front is read in parts.
 const HEAVY: [usize; 2] = [64_000_000, 16_000_000];
 
+/// Metres round a player in which a page keeps solid pages, as `AROUND` in `feet.rs`, and how many a zone may have there. The page has room
+/// for 1,696 in all, a neighbour's too. With more it would load the same ones again and again.
+const SOLID_ROUND: f32 = 150.0;
+const MOST_SOLID: usize = 1_600;
+
+/// The most solid pages that are wanted at once in a zone, and where: looked at every 25 m, and every 50 upwards.
+fn most_solid(solid: &Solid) -> (usize, [f32; 3]) {
+    let of = |p: &SolidPage| (p.kind != SHAPES).then_some((p.min, p.max));
+    let boxes: Vec<_> = solid.pages.iter().enumerate().filter_map(|(i, p)| Some((i, p, of(p)?))).collect();
+    let steps = |half: i32, step: usize| (-half..=half).step_by(step).map(|m| m as f32);
+    let places = steps(275, 25).flat_map(|x| steps(300, 50).flat_map(move |y| steps(275, 25).map(move |z| [x, y, z])));
+    let mut wanted = vec![0; solid.pages.len()];
+    let mut most = (0, [0.0; 3]);
+    for (n, at) in (1..).zip(places) {
+        let mut count = 0;
+        for (i, page, (min, max)) in &boxes {
+            let far: f32 = (0..3).map(|k| (at[k] - at[k].clamp(min[k], max[k])).powi(2)).sum();
+            if far > SOLID_ROUND * SOLID_ROUND {
+                continue;
+            }
+            for page in std::iter::once(*i).chain(solid.needs(page).iter().map(|&p| p as usize)) {
+                count += (wanted[page] != n) as usize;
+                wanted[page] = n;
+            }
+        }
+        if count > most.0 {
+            most = (count, at);
+        }
+    }
+    most
+}
+
+/// Whether all that is solid round a player fits into the page's memory, wherever they stand.
+fn check_solid(name: &str, bytes: &[u8]) -> Result<(), String> {
+    if bytes.is_empty() {
+        return Ok(());
+    }
+    let (most, [x, y, z]) = most_solid(&Solid::trusted(bytes).map_err(|e| e.to_string())?);
+    println!("{name}: at most {most} solid pages round a player");
+    if most > MOST_SOLID {
+        return Err(format!("too many solid shapes: {most} pages within {SOLID_ROUND} m of {x}, {y}, {z}, and {MOST_SOLID} are the most"));
+    }
+    Ok(())
+}
+
 /// The plainer file of the zone in this file.
 fn plainer(path: &Path) -> PathBuf {
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default();
     path.with_file_name(format!("lean_{name}"))
 }
 
-/// The most that the zone in this file may take to open, and what may stay. An empty plainer file is none.
-fn limits(path: &Path) -> [usize; 2] {
-    let is_there = std::fs::metadata(plainer(path)).is_ok_and(|m| m.len() > 0);
-    if is_there { HEAVY } else { [MOST_OPENING, MOST_KEPT] }
+/// The most that the zone in this file may take to open, and what may stay. A plainer file only counts if it opens, and if it is of the
+/// same zone: `head_of` for both.
+fn limits(path: &Path, head_of: impl Fn(&Path) -> Option<Head>) -> [usize; 2] {
+    let is_same = |a: Head, b: Head| {
+        let [a, b] = [a, b].map(|h| [h.ground, h.spawn[0], h.spawn[1], h.spawn[2]]);
+        a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1.0)
+    };
+    let its_own = plainer(path).exists().then(|| Some(is_same(head_of(&plainer(path))?, head_of(path)?))).flatten();
+    if its_own == Some(true) { HEAVY } else { [MOST_OPENING, MOST_KEPT] }
+}
+
+/// What a page knows of the zone in this file once it is open, or nothing if it doesn't open.
+fn head_of(path: &Path) -> Option<Head> {
+    let file = File::open(path).ok()?;
+    let size = file.metadata().ok()?.len();
+    let tables = std::fs::read(path.with_extension("tables")).ok();
+    let (_, facts, _) = Zone::open(Box::new(OnDisk(RefCell::new(file), size)), tables.as_deref()).ok()?;
+    Some(facts.head)
 }
 
 /// Counts the bytes in use.
@@ -146,6 +207,7 @@ fn check_memory(name: &str, taken: &mut Vec<[usize; 2]>) -> Result<u32, String> 
     let most = MOST.load(Relaxed) - before;
     let kept = NOW.load(Relaxed) - before;
     let known = zone.bytes() as usize + size_of_val(&pieces.list[..]);
+    let solid = zone.solid(0)?;
     drop((zone, pieces));
     taken.push([most, kept]);
 
@@ -159,7 +221,8 @@ fn check_memory(name: &str, taken: &mut Vec<[usize; 2]>) -> Result<u32, String> 
     if known > kept || known < kept / 10 * 9 {
         return Err(format!("`Zone::bytes` says {:.1} MB", mb(known)));
     }
-    let [opening, keeps] = limits(path);
+    check_solid(name, &solid)?;
+    let [opening, keeps] = limits(path, head_of);
     if most > opening || kept > keeps {
         let mut why = format!(
             "too much of a loader's memory: {:.0} MB to open and {:.0} to keep are the most",
@@ -191,7 +254,8 @@ fn say_all(zones: &[[usize; 2]]) {
     );
 }
 
-fn brief_of(path: &Path, hash: [u8; 32]) -> Result<Brief, String> {
+/// And how many of its tiles hold numbers.
+fn brief_of(path: &Path, hash: [u8; 32]) -> Result<(Brief, u32), String> {
     let file = File::open(path).map_err(|e| e.to_string())?;
     let size = file.metadata().map_err(|e| e.to_string())?.len();
     let tables = std::fs::read(path.with_extension("tables")).ok();
@@ -207,7 +271,8 @@ fn brief_of(path: &Path, hash: [u8; 32]) -> Result<Brief, String> {
         let each = engine / codes.len();
         return Err(format!("the engine's own text in a shader is {each} bytes long: raise needs::ENGINE_TEXT"));
     }
-    Ok(Brief::of(hash, &facts))
+    let numbers = (0..facts.head.tiles).filter(|&t| facts.holds_numbers(t)).count() as u32;
+    Ok((Brief::of(hash, &facts), numbers))
 }
 
 /// Writes or checks `name.kinds` for a world.
@@ -215,17 +280,23 @@ fn write_kinds(name: &str, only_check: bool) -> Result<(), String> {
     let path = Path::new(name);
     let file = std::fs::read(path).map_err(|e| e.to_string())?;
     let (files, layout) = layout::from_world(&file)?;
-    let mut all = Vec::new();
+    let (mut all, mut numbers) = (Vec::new(), Vec::new());
     for f in &files {
         let hash = f.hash.ok_or("a zone without a hash")?;
         let zone = path.with_file_name(format!("{}.wshard", f.name));
-        all.push(brief_of(&zone, hash).map_err(|e| format!("{}: {e}", zone.display()))?);
+        let (brief, tiles) = brief_of(&zone, hash).map_err(|e| format!("{}: {e}", zone.display()))?;
+        all.push(brief);
+        numbers.push(tiles);
     }
     let needs: Vec<_> = all.iter().map(|b| b.needs).collect();
     let names: Vec<&str> = files.iter().map(|f| f.name.as_str()).collect();
     let corners = fits::corners(&layout, &needs, &names);
     corners.warnings.iter().for_each(|w| println!("WARNING: {w}"));
     if let Some(said) = corners.refused {
+        return Err(said);
+    }
+    let whole: Vec<bool> = all.iter().map(|b| b.whole > 0).collect();
+    if let Some(said) = fits::wholes(&layout, &whole, &names) {
         return Err(said);
     }
     // The page would say so only when somebody opens it, or leave out what has no room.
@@ -240,9 +311,9 @@ fn write_kinds(name: &str, only_check: bool) -> Result<(), String> {
         ));
     }
     let briefs: Vec<&Brief> = all.iter().collect();
-    for sizes in [PoolSizes::LAPTOP, PoolSizes::SMALL, PoolSizes::IPHONE] {
-        fits::rows(&layout, &briefs, &sizes)?;
-    }
+    fits::rows_of_all(&layout, &briefs)?.iter().for_each(|w| println!("WARNING: {w}"));
+    let crowds = [fits::nearly_all_parts(&layout, &briefs), fits::numbers_at_corners(&layout, &numbers, &names, PoolSizes::LAPTOP.numbers)];
+    crowds.iter().flatten().for_each(|w| println!("WARNING: {w}"));
     let (out, to) = (brief::to_bytes(&all), path.with_extension("kinds"));
     if std::fs::read(&to).is_ok_and(|old| old == out) {
         println!("{}: still right", to.display());
@@ -270,6 +341,13 @@ const TEXTS: [(&str, Fault); 5] = [
     ("map", |t| fault_of_map(t)),
 ];
 
+/// The line of a zone's text, if there is one, that would begin another zone's once all are in one file. What a word means
+/// that nobody knows is no fault, so each reader would pass it.
+fn speaks_for_another(text: &str) -> Option<String> {
+    let line = text.lines().find(|l| l.split_whitespace().next() == Some("zone"))?;
+    Some(format!("`{}` would begin the text of another zone", line.trim()))
+}
+
 /// What a zone is from above, as `tools/map/pictures.ts` writes it. Only the page's map and the app's read it.
 fn fault_of_map(text: &str) -> Option<String> {
     if text.lines().next() != Some("map 1") {
@@ -282,7 +360,7 @@ fn fault_of_map(text: &str) -> Option<String> {
 
 /// The head of `world.traits`: where people meet, and whom one can be, each with a place that stays. It is written by hand
 /// in `world.head` beside the world file. Heroes of zones that aren't in there come last, by their names, so that
-/// the order of the zones changes nothing.
+/// the order of the zones changes nothing. The same for the mounts that zones bring.
 fn head(world: &Path, zones: &[&str]) -> Result<String, String> {
     let from = world.with_extension("head");
     let said = std::fs::read_to_string(&from).unwrap_or_else(|_| {
@@ -301,30 +379,62 @@ fn head(world: &Path, zones: &[&str]) -> Result<String, String> {
     if let Some(home) = told.home.as_ref().filter(|h| !zones.contains(&&h[..])) {
         return Err(odd(format!("people meet in {home}, and the world has no such zone")));
     }
-    let mut lives: Vec<(String, &str)> = Vec::new();
+    // What lives in the zones, and what they ride: a name, the zone, and whether it is a mount.
+    let mut lives: Vec<(String, &str, bool)> = Vec::new();
+    let mut called: Vec<(String, &str)> = Vec::new();
     for zone in zones {
-        let own = std::fs::read_to_string(world.with_file_name(format!("{zone}.traits")));
-        // What is wrong with it is said where all of it is read.
-        let Some(hero) = own.ok().and_then(|t| Traits::read(&t).ok()?.hero) else { continue };
-        if let Some((_, other)) = lives.iter().find(|l| l.0 == hero.name) {
-            return Err(format!("{zone} and {other} both have a hero called {}: their files would be one", hero.name));
+        let text = |end: &str| std::fs::read_to_string(world.with_file_name(format!("{zone}.{end}"))).ok();
+        // What is wrong with them is said where all of them is read.
+        let own = text("traits").and_then(|t| Traits::read(&t).ok()).unwrap_or_default();
+        let hero = own.hero.map(|h| (h.name, false));
+        for (name, rides) in hero.into_iter().chain(own.mounts.into_iter().map(|m| (m.name, true))) {
+            if let Some((_, other, _)) = lives.iter().find(|l| l.0 == name) {
+                return Err(format!("{zone} and {other} both bring {name}.wshero: give one of them another name"));
+            }
+            lives.push((name, zone, rides));
         }
-        lives.push((hero.name, zone));
+        let winds = text("winds").and_then(|t| touch::Winds::read(&t).ok());
+        called.extend(winds.iter().flat_map(|w| w.mounts()).map(|m| (m.name.clone(), *zone)));
     }
-    let mut new: Vec<String> = lives.into_iter().map(|l| l.0).filter(|n| !all.contains(n)).collect();
-    new.sort();
-    if !new.is_empty() {
-        println!("not in {}, so they come last: {}", from.display(), new.join(" "));
+    let mut mounts = told.mounts;
+    if let Some(twice) = mounts.iter().enumerate().find(|(i, m)| mounts[..*i].contains(m) || all.contains(m)) {
+        return Err(odd(format!("{} is in it twice", twice.1)));
     }
-    all.extend(new);
-    if all.len() > net::heroes::MOST_HEROES {
-        return Err(odd(format!("{} heroes, and {} are the most", all.len(), net::heroes::MOST_HEROES)));
+    if let Some(known) = mounts.iter().find(|m| steeds::is_known(m)) {
+        return Err(odd(format!("every page has a {known} already: take the line out")));
+    }
+    let brings = |name: &str| lives.iter().any(|l| l.2 && l.0 == name);
+    if let Some((name, zone)) = called.iter().find(|c| !steeds::is_known(&c.0) && !brings(&c.0)) {
+        return Err(format!("{zone} calls for a {name}, and no zone brings one: its zone.mount() has to say what it is like"));
+    }
+    for (all, what, most) in [(&mut all, false, net::heroes::MOST_HEROES), (&mut mounts, true, net::heroes::MOST_MOUNTS)] {
+        let mut new: Vec<String> = lives.iter().filter(|l| l.2 == what && !all.contains(&l.0)).map(|l| l.0.clone()).collect();
+        new.sort();
+        if !new.is_empty() {
+            println!("not in {}, so they come last: {}", from.display(), new.join(" "));
+        }
+        all.extend(new);
+        if all.len() > most {
+            return Err(odd(format!("{} {}, and {most} are the most", all.len(), if what { "mounts" } else { "heroes" })));
+        }
     }
     let home = told.home.map_or(String::new(), |h| format!("home {h}\n"));
     // What only the page's scripts read, as how long the music of the roads is.
-    let rest = |l: &&str| !["world", "home", "hero", "zone"].contains(&l.split(' ').next().unwrap_or_default());
+    let rest = |l: &&str| !["world", "home", "hero", "mount", "zone"].contains(&l.split(' ').next().unwrap_or_default());
     let rest: String = said.lines().skip(1).filter(rest).filter(|l| !l.trim().is_empty()).map(|l| format!("{l}\n")).collect();
-    Ok(format!("world 1\n{home}{rest}{}", all.iter().map(|h| format!("hero {h}\n")).collect::<String>()))
+    let lines = |what: &str, all: &[String]| all.iter().map(|h| format!("{what} {h}\n")).collect::<String>();
+    Ok(format!("world 1\n{home}{rest}{}{}", lines("hero", &all), lines("mount", &mounts)))
+}
+
+/// The engine begins in the middle of the world, and the menu in the zone that `home` names. So that one has to stand there.
+fn begins_at_home(head: &str, middle: Option<&str>) -> Result<(), String> {
+    match (Told::read(head)?.home, middle) {
+        (Some(home), Some(middle)) if home != middle => {
+            Err(format!("people meet in {home}, and in the middle of the world, where one begins, stands {middle}: say that one in world.head, or lay the world out again"))
+        }
+        (Some(home), None) => Err(format!("people meet in {home}, and no zone stands in the middle of the world, where one begins")),
+        _ => Ok(()),
+    }
 }
 
 /// Writes or checks `name.traits`, `name.winds`, `name.water`, `name.carries` or `name.map` for a world: those of all its zones that have any, each with its
@@ -335,9 +445,11 @@ fn write_texts(name: &str, (what, fault): (&str, Fault), only_check: bool) -> Re
     let to = path.with_extension(what);
     let mut out = String::new();
     let mut silent = Vec::new();
-    let zones = layout::from_world(&file)?.0;
+    let (zones, places) = layout::from_world(&file)?;
     if what == "traits" {
         out = head(path, &zones.iter().map(|f| &f.name[..]).collect::<Vec<_>>())?;
+        let middle = places.places.iter().find(|p| p.cell == [0, 0]);
+        begins_at_home(&out, middle.map(|p| &zones[p.kind as usize].name[..]))?;
     }
     for f in zones {
         let from = |end: &str| path.with_file_name(format!("{}.{end}", f.name));
@@ -350,8 +462,11 @@ fn write_texts(name: &str, (what, fault): (&str, Fault), only_check: bool) -> Re
             continue;
         }
         let own = own.unwrap_or_else(|| "winds 1\n".into());
-        if let Some(e) = fault(&own) {
+        if let Some(e) = speaks_for_another(&own).or_else(|| fault(&own)) {
             return Err(said(what, e));
+        }
+        if let Some(e) = loose.as_deref().and_then(speaks_for_another) {
+            return Err(said("loose", e));
         }
         out += &format!("zone {}\n{own}", f.name);
         if let Some(text) = loose {
@@ -559,19 +674,84 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_head_has_a_number_for_every_mount_that_a_zone_brings() {
+        let folder = std::env::temp_dir().join(format!("wshard-mounts-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let put = |name: &str, text: &str| std::fs::write(folder.join(name), text).unwrap();
+        let head = || head(&folder.join("world.wsworld"), &["mill", "shore"]);
+        put("world.head", "world 1\nhome mill\nhero spirit\nmount zebra\n");
+        put("mill.traits", "traits 1\nhero miller Miller\nmount dragon like ship\n");
+        put("mill.winds", "winds 1\nmount dragon 0 0 0 1\nmount horse 1 0 0 0\n");
+        put("shore.traits", "traits 1\nmount zebra like horse\n");
+        assert_eq!(head().unwrap(), "world 1\nhome mill\nhero spirit\nhero miller\nmount zebra\nmount dragon\n");
+        put("shore.winds", "winds 1\nmount unicorn 1 0 0 0\n");
+        assert!(head().unwrap_err().contains("shore calls for a unicorn, and no zone brings one"));
+        put("shore.winds", "winds 1\n");
+        put("shore.traits", "traits 1\nmount dragon like boat\n");
+        assert!(head().unwrap_err().contains("both bring dragon.wshero"));
+        put("shore.traits", "traits 1\nmount miller like boat\n");
+        assert!(head().unwrap_err().contains("both bring miller.wshero"));
+        put("world.head", "world 1\nhome mill\nhero spirit\nmount horse\n");
+        assert!(head().is_err());
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn a_zone_with_more_solid_pages_than_fit_round_a_player_is_refused() {
+        use bytemuck::Zeroable;
+        use format::solid::{SolidHead, VERSION};
+        // Boxes of one metre in one place, and as many again 400 m off: nobody has both round them.
+        let of = |there: u32, off: u32| {
+            let box_at = |x: f32| SolidPage { min: [x, 0.0, 0.0], max: [x + 1.0, 1.0, 1.0], ..Zeroable::zeroed() };
+            let pages: Vec<SolidPage> = (0..there + off).map(|i| box_at(if i < there { -200.0 } else { 200.0 })).collect();
+            let head = SolidHead { version: VERSION, pages: pages.len() as u32, ..Zeroable::zeroed() };
+            [bytemuck::bytes_of(&head), bytemuck::cast_slice(&pages)].concat()
+        };
+        let most = MOST_SOLID as u32;
+        assert_eq!(check_solid("mill", &[]), Ok(()), "none at all");
+        assert_eq!(check_solid("mill", &of(most, most)), Ok(()));
+        assert!(check_solid("mill", &of(1, most + 1)).unwrap_err().contains("too many solid shapes: 1601 pages"));
+    }
+
+    #[test]
+    fn one_begins_where_people_meet() {
+        let of = |head: &str, middle| begins_at_home(head, middle);
+        assert_eq!(of("world 1\nhome mill\nhero spirit\n", Some("mill")), Ok(()));
+        assert_eq!(of("world 1\nhero spirit\n", Some("mill")), Ok(()), "nobody meets anywhere");
+        assert!(of("world 1\nhome mill\nhero spirit\n", Some("shore")).unwrap_err().contains("stands shore"));
+        assert!(of("world 1\nhome mill\nhero spirit\n", None).is_err());
+    }
+
+    #[test]
+    fn no_text_of_a_zone_begins_another_ones() {
+        let of = |text: &str| speaks_for_another(text).is_some();
+        assert!(of("winds 1\nblast x 1 2 3 4 5 6 7 8\nzone mill\nwinds 1\n") && of("map 1\n\tzone  mill"));
+        assert!(!of("winds 1\nblast zone 1 2 3 4 5 6 7 8\nzones 3\n") && !of(""));
+    }
+
+    #[test]
     fn a_zone_may_take_more_only_beside_its_plainer_file() {
         let folder = std::env::temp_dir().join(format!("tables-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
-        let of = |name: &str| limits(&folder.join(name));
+        // A stand-in for the zone files: the first letter is where the zone begins, and no letter is no zone.
+        let head = |path: &Path| {
+            let first = f32::from(*std::fs::read(path).ok()?.first()?);
+            Some(Head { spawn: [first, 0.0, 0.0], ..Default::default() })
+        };
+        let of = |name: &str| limits(&folder.join(name), head);
+        for name in ["town.wshard", "town-quarter.wshard", "old-town.wshard"] {
+            std::fs::write(folder.join(name), "town").unwrap();
+        }
         let usual = [MOST_OPENING, MOST_KEPT];
         assert_eq!([of("town.wshard"), of("lean_town.wshard"), of("town-quarter.wshard")], [usual; 3]);
         let plainer = folder.join("lean_town.wshard");
         std::fs::write(&plainer, "").unwrap();
         assert_eq!(of("town.wshard"), usual, "an empty file is none");
-        std::fs::write(&plainer, "WSHARD").unwrap();
+        std::fs::write(&plainer, "mill").unwrap();
+        assert_eq!(of("town.wshard"), usual, "the plainer file of another zone");
+        std::fs::write(&plainer, "town, but plainer").unwrap();
         assert_eq!(of("town.wshard"), [64_000_000, 16_000_000]);
         assert_eq!([of("lean_town.wshard"), of("town-quarter.wshard"), of("old-town.wshard")], [usual; 3]);
-        std::fs::remove_file(plainer).unwrap();
-        std::fs::remove_dir(folder).unwrap();
+        std::fs::remove_dir_all(folder).unwrap();
     }
 }

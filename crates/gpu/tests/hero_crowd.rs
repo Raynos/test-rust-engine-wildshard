@@ -19,6 +19,8 @@ const LIGHT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 const SAMPLES: u32 = 4;
 const DT: f32 = 1.0 / 60.0;
+/// Mounts that somebody can be seen on.
+const KINDS: usize = 8;
 
 fn morning() -> ZoneRow {
     ZoneRow {
@@ -331,7 +333,7 @@ fn shoot(scene: &Scene, groups: &[Group]) -> Option<(Vec<[u8; 4]>, [f32; 2])> {
     let mut all: Vec<Draw> = Vec::new();
     let mut works = Vec::new();
     for g in groups {
-        let library = Library::new(g.hero);
+        let library = Library::new(g.hero, KINDS);
         let mut moments = Vec::new();
         library.fill(g.hero, 0..library.len(), &mut moments);
         let kind = buffer(bytemuck::bytes_of(&CrowdKind::new(g.hero)), uniform);
@@ -635,7 +637,7 @@ fn covers(p: &[[u8; 4]]) -> usize {
 #[test]
 fn one_of_a_crowd_is_where_the_near_one_would_be() {
     let hero = Hero::read(POST).unwrap();
-    let library = Library::new(&hero);
+    let library = Library::new(&hero, KINDS);
     let at = Vec3::new(0.4, -1.0, -8.0);
     let motion = Motion {
         velocity: Vec3::new(3.0, 0.0, 1.0),
@@ -689,7 +691,7 @@ fn one_of_a_crowd_is_where_the_near_one_would_be() {
 #[test]
 fn past_the_border_of_a_hazy_zone_a_crowd_is_sky() {
     let hero = Hero::read(POST).unwrap();
-    let library = Library::new(&hero);
+    let library = Library::new(&hero, KINDS);
     let motion = Motion {
         on_ground: true,
         ..Default::default()
@@ -731,7 +733,7 @@ fn in_a_crowd_too_one_body_turns_into_another() {
     let lit = Hero::read(POST).unwrap();
     let mut spirit = lit.clone();
     spirit.paints.iter_mut().for_each(|p| p.spirit = 1);
-    let library = Library::new(&lit);
+    let library = Library::new(&lit, KINDS);
     let w = walked(
         &lit,
         &library,
@@ -787,7 +789,7 @@ fn in_a_crowd_too_one_body_turns_into_another() {
 #[test]
 fn a_soft_spot_is_under_the_feet() {
     let hero = Hero::read(POST).unwrap();
-    let library = Library::new(&hero);
+    let library = Library::new(&hero, KINDS);
     let w = walked(
         &hero,
         &library,
@@ -837,7 +839,7 @@ fn a_soft_spot_is_under_the_feet() {
 #[test]
 fn a_crowd_has_room_for_all_and_no_more() {
     let hero = Hero::read(POST).unwrap();
-    let library = Library::new(&hero);
+    let library = Library::new(&hero, KINDS);
     let w = walked(&hero, &library, Motion::default(), 1, 0.0);
     let mut crowd = Crowd::default();
     for i in 0..ROWS as u32 {
@@ -866,7 +868,7 @@ fn look() {
     let files =
         ["rook", "spirit"].map(|n| (read(&format!("{n}.wshero")), read(&format!("{n}.rgba"))));
     let heroes = [&files[0].0, &files[1].0].map(|f| Hero::read(f).unwrap());
-    let libraries = heroes.each_ref().map(Library::new);
+    let libraries = heroes.each_ref().map(|h| Library::new(h, KINDS));
     // A row for each level: near enough to look at, so nobody is as near as this in a game.
     let mut crowds = [Crowd::default(), Crowd::default()];
     let ride = |bank| {
@@ -942,7 +944,7 @@ fn look_at_the_steps() {
     let files =
         ["rook", "spirit"].map(|n| (read(&format!("{n}.wshero")), read(&format!("{n}.rgba"))));
     let heroes = [&files[0].0, &files[1].0].map(|f| Hero::read(f).unwrap());
-    let libraries = heroes.each_ref().map(Library::new);
+    let libraries = heroes.each_ref().map(|h| Library::new(h, KINDS));
     for (metres, heavy) in [(32.0, 0), (75.0, 1)] {
         let mut crowds = [Crowd::default(), Crowd::default()];
         for i in 0..12 {
@@ -1001,12 +1003,12 @@ fn look_at_the_steps() {
 #[test]
 fn the_moments_come_one_after_the_other_and_fill_their_room() {
     let hero = Hero::read(POST).unwrap();
-    let mut filling = gpu::crowd::Filling::new(&hero);
+    let mut filling = gpu::crowd::Filling::new(&hero, KINDS);
     let mut there = 0;
     while let Some((at, some)) = filling.next(&hero) {
         assert_eq!(at, there);
         there += some.len();
     }
     assert!(filling.whole());
-    assert_eq!(there, Library::new(&hero).len() * hero.bones.len());
+    assert_eq!(there, Library::new(&hero, KINDS).len() * hero.bones.len());
 }

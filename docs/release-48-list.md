@@ -4,7 +4,7 @@
 
 - [ ] **Mossgate's wood has a pepper of black dots.** On beams, round posts, roofs of boards and the lanterns' little
   roofs, close by and in the middle distance, single dots are far darker than their neighbours. Release 45 has them too.
-  Seen on 26 December in the far and the near view of `tools/still/places.json`, at 3456 x 2234.
+  Seen on 26 December in the far and the near view of `zones/<zone>/stands.json`, at 3456 x 2234.
   - Where: `wood` in `zones/mossgate/shaders/things.ts`. It chooses planks and seams by the place of a point along
     directions that it makes from the normal, measured from the middle of the zone. So the last digits of the normal
     count. With a normal in half floats 0.7 % of the dots in the far view change, with a whole one none.

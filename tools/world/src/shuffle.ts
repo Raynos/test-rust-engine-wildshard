@@ -7,11 +7,12 @@ export const TRAILER = [
   ['signal-dunes', 'village', 'nalati'],
   ['brasscap', 'sky-reach', 'driftwood'],
 ] as const;
-/** The first demo's nine kinds: eight rooms and Nine Dragon. The village stands once, in the middle. */
-export const NINE = ['pine-hollow', 'cratefall', 'signal-dunes', 'brasscap', 'sky-reach', 'driftwood', 'nalati', 'mossgate', 'nine-dragon'] as const;
 
-export interface Wish { size: number; seed: number; middle: string; kinds: readonly string[]; /** Put the trailer's eight round the middle. */ trailer: boolean }
-export interface Grid { size: number; /** Row by row from the north-west; numbers into `names`. */ cells: number[]; names: string[]; notes: string[]; touching: number; repeats: number; seed: number }
+export interface Wish { size: number; seed: number; middle: string; kinds: readonly string[]; /** Put the trailer's eight round the middle. */ trailer: boolean;
+  /** How many shaders of its own a kind has, as `cook check` says. Where four zones meet they share `CORNER`, and a world that asks for more anywhere is refused. */ own?: Readonly<Record<string, number>> }
+export interface Grid { size: number; /** Row by row from the north-west; numbers into `names`. */ cells: number[]; names: string[]; notes: string[]; touching: number; repeats: number; /** Corners whose zones have more shaders of their own than fit. */ crowded: number; seed: number }
+/** So many shaders of zones' own have room where four zones meet: `most_of(SHADERS)` in crates/format/src/limits.rs. */
+export const CORNER = 74;
 
 /** Numbers from 0 to 1 that are the same on every machine. */
 export function randomFrom(seed: number): () => number {
@@ -33,11 +34,22 @@ export function repeats(cells: readonly number[], size: number): number {
   return n;
 }
 
+/** How many corners ask for more than `CORNER`. `own` by kind. */
+export function crowded(cells: readonly number[], size: number, own: readonly number[]): number {
+  let n = 0;
+  for (let z = 0; z + 1 < size; z++) for (let x = 0; x + 1 < size; x++) { const i = z * size + x; if (sum([cells[i]!, cells[i + 1]!, cells[i + size]!, cells[i + size + 1]!], own) > CORNER) n++; }
+  return n;
+}
+/** What these kinds have together. Each counts once, and a cell that is still empty has none. */
+const sum = (kinds: readonly number[], own: readonly number[]): number => [...new Set(kinds)].reduce((s, k) => s + (own[k] ?? 0), 0);
+
 /** Rings outwards from what is fixed, the tightest cell first, the least used kind first. null if it gets stuck. */
-function grow(size: number, fixed: ReadonlyMap<number, number>, kinds: readonly number[], next: () => number): number[] | null {
+function grow(size: number, fixed: ReadonlyMap<number, number>, kinds: readonly number[], next: () => number, own: readonly number[]): number[] | null {
   const mid = (size - 1) / 2, cells = new Array<number>(size * size).fill(-1), count = new Map(kinds.map((k) => [k, 0]));
   for (const [i, k] of fixed) { cells[i] = k; if (count.has(k)) count.set(k, count.get(k)! + 1); }
-  const free = (i: number): number[] => { const x = i % size, z = (i - x) / size, used = new Set<number>(); for (const [dx, dz] of AROUND) { const X = x + dx, Z = z + dz; if (X >= 0 && X < size && Z >= 0 && Z < size) used.add(cells[Z * size + X]); } return kinds.filter((k) => !used.has(k)); };
+  // Of the four corners round a cell each has three others beside it.
+  const fits = (i: number, k: number): boolean => { if (!own[k]) return true; const x = i % size, z = (i - x) / size, at = (X: number, Z: number): number => (X >= 0 && X < size && Z >= 0 && Z < size ? cells[Z * size + X]! : -1); return [[-1, -1], [1, -1], [-1, 1], [1, 1]].every(([dx, dz]) => sum([k, at(x + dx!, z), at(x, z + dz!), at(x + dx!, z + dz!)], own) <= CORNER); };
+  const free = (i: number): number[] => { const x = i % size, z = (i - x) / size, used = new Set<number>(); for (const [dx, dz] of AROUND) { const X = x + dx, Z = z + dz; if (X >= 0 && X < size && Z >= 0 && Z < size) used.add(cells[Z * size + X]); } return kinds.filter((k) => !used.has(k) && fits(i, k)); };
   for (let r = 0; r <= mid; r++) {
     const left = new Set<number>();
     for (let z = mid - r; z <= mid + r; z++) for (let x = mid - r; x <= mid + r; x++) if (Math.max(Math.abs(x - mid), Math.abs(z - mid)) === r && cells[z * size + x] < 0) left.add(z * size + x);
@@ -73,20 +85,20 @@ function few(size: number, middle: number, kinds: readonly number[], next: () =>
   return cells;
 }
 
-export function make({ size, seed, middle, kinds, trailer }: Wish): Grid {
+export function make({ size, seed, middle, kinds, trailer, own: wish = {} }: Wish): Grid {
   if (!Number.isInteger(size) || size < 1 || size % 2 === 0 || size > 1001) throw new Error(`The grid must be an odd number of cells wide, and ${size} is not`);
   if (kinds.length === 0 || new Set(kinds).size !== kinds.length) throw new Error('Name each kind of zone once, and at least one');
-  const names = [middle, ...kinds.filter((k) => k !== middle)], pool = kinds.map((k) => names.indexOf(k)), mid = (size - 1) / 2, notes: string[] = [], fixed = new Map([[mid * size + mid, 0]]);
+  const names = [middle, ...kinds.filter((k) => k !== middle)], pool = kinds.map((k) => names.indexOf(k)), mid = (size - 1) / 2, notes: string[] = [], fixed = new Map([[mid * size + mid, 0]]), own = names.map((n) => wish[n] ?? 0);
   if (trailer && size >= 3) {
     const missing: string[] = [];
     TRAILER.forEach((row, z) => row.forEach((name, x) => { if (x === 1 && z === 1) return; const k = names.indexOf(name); if (k < 0) missing.push(name); else fixed.set((mid + z - 1) * size + mid + x - 1, k); }));
     if (missing.length) notes.push(`The trailer's map is not complete: ${missing.join(', ')} ${missing.length > 1 ? 'are' : 'is'} not in the list. Shuffled zones stand there.`);
   }
-  let best: { cells: number[]; bad: number; again: number; seed: number } | undefined;
-  const take = (cells: number[], at: number): boolean => { const bad = touching(cells, size), again = repeats(cells, size); if (!best || bad < best.bad || (bad === best.bad && again < best.again)) best = { cells, bad, again, seed: at }; return bad === 0 && again === 0; };
+  let best: { cells: number[]; full: number; bad: number; again: number; seed: number } | undefined;
+  const take = (cells: number[], at: number): boolean => { const full = crowded(cells, size, own), bad = touching(cells, size), again = repeats(cells, size); if (!best || full < best.full || (full === best.full && (bad < best.bad || (bad === best.bad && again < best.again)))) best = { cells, full, bad, again, seed: at }; return full === 0 && bad === 0 && again === 0; };
   if (pool.length > 4) {
     const tries = size > 27 ? 60 : 400;
-    for (let i = 0; i < tries; i++) { const cells = grow(size, fixed, pool, randomFrom(seed + i * 7919)); if (cells && take(cells, seed + i * 7919)) break; }
+    for (let i = 0; i < tries; i++) { const cells = grow(size, fixed, pool, randomFrom(seed + i * 7919), own); if (cells && take(cells, seed + i * 7919)) break; }
   }
   // The middle may be one of the four, or stand apart from them: then its own cell is the only odd one out.
   if (!best && pool.length >= 4) {
@@ -96,8 +108,9 @@ export function make({ size, seed, middle, kinds, trailer }: Wish): Grid {
     if (base.length < pool.length) notes.push(`Only four of the ${pool.length} kinds are used: no way to fit them all was found.`);
   }
   if (!best) for (let i = 0; i < 20; i++) if (take(few(size, 0, pool, randomFrom(seed + i * 7919)), seed + i * 7919)) break;
-  const { cells, bad, again, seed: used } = best!;
+  const { cells, full, bad, again, seed: used } = best!;
+  if (full) notes.push(`At ${full} corners the zones have more than ${CORNER} shaders of their own together, and the world would be refused: ${names.map((n, k) => [n, own[k]!] as const).filter(([, n]) => n > CORNER / 4).sort((a, b) => b[1] - a[1]).map(([n, k]) => `${n} ${k}`).join(', ')}. Four of ${Math.floor(CORNER / 4)} always fit.`);
   if (bad) notes.push(`${bad} pairs of neighbours are the same kind. ${pool.length < 4 ? `At least four kinds are needed to keep them apart, and there ${pool.length === 1 ? 'is one' : `are ${pool.length}`}.` : 'No better fit was found.'}`);
   if (again) notes.push(`${again} of the ${(size - 2) ** 2} blocks of 3 x 3 have come before. ${pool.length} kinds are too few to avoid it at this size.`);
-  return { size, cells, names, notes, touching: bad, repeats: again, seed: used };
+  return { size, cells, names, notes, touching: bad, repeats: again, crowded: full, seed: used };
 }

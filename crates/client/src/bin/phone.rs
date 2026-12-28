@@ -3,7 +3,7 @@
 //! `phone <folder with world.wsworld, world.kinds and the .tables> [--pages N] [--tiles N] [--rows R]
 //! [--aspect A] [--turn SECONDS] [--mb-s N] [--behind HALVINGS]
 //! [--behind-most HALVINGS] [--behind-in-flight HALVINGS] [--swift SHARE] [--fill SHARE] [--far-first SHARE] [--lead SECONDS] [--least-pace M_PER_S] [--finest METRES] [--alone HALVINGS] [--worn 0|1|2] [--quick] [--zones A,B] [--holds]
-//! [--longer TIMES] [--pools large|middle|small|phone|iphone|tiny]`
+//! [--pools large|middle|small|phone|iphone|tiny]`
 //!
 //! `--pools` has the lists of that size too, not only its pages and tiles, and is `small` if not said. The names are the page's own.
 //! With `large`, a computer's last pages come only near a kind that needs them, as in the page, and stay. With `--fill` or
@@ -14,6 +14,9 @@
 //!
 //! `--rests [--card PART] [--zones A,B]` does something else: at each kind's start it comes to rest in seven ways, and prints the
 //! detail and what is missing 10 s later. The card's count is then PART of what the streamer reckons with, 0.25 if not said.
+//!
+//! `--arrives [--zones A,B] [--more ...]`: jumps from far off to each kind's start and to the places of `--more`, as in `--rests`, and prints the detail
+//! 1 to 30 s after that, and how full the page store is. Then it jumps along the places of `--more`, 3 s at each.
 //!
 //! `--pace [--fps N] [--slice US] [--slow TIMES] [--rows R] [--zones A,B] [--trace]` flies: at each kind's start it settles, flies
 //! 20 s at 40 m/s and 60 m up, and then jumps to the next kind. It prints how long the choice of pages took for each picture, what
@@ -43,7 +46,8 @@
 //! `--tiles-fit [--zones A,B] [--on large|iphone] [--also tiles=8192]` is for a new cook: do its textures fit into the pools of the
 //! page as it is? It looks from 33 places of each kind, there and after half a turn, and flies into it along x and along z at 30 and
 //! at 100 m/s, once as a computer at 3456 x 2234 and once as an iPhone in low graphics. Where more is asked for at once than the pool
-//! allows, textures get less sharp. Then it says so and ends with 1. Takes four threads. `--on`: only that one. Phones may get
+//! allows, textures get less sharp. Then it says so and ends with 1. From nine tenths of the pool on it warns, TIGHT: the ten zones of
+//! December 2026 came to 3,986 of the 4,352 that low graphics have. Takes four threads. `--on`: only that one. Phones may get
 //! plainer files than computers, and then each needs its own world. `--also` puts more options of the page behind its address.
 //!
 //! For each kind it takes the place nearest to the middle and the one among the heaviest neighbours, stands
@@ -86,6 +90,8 @@ mod native {
     const FRAME: f64 = 1.0 / 60.0;
     /// `--tiles-fit`: from here on nobody sees that a texture is less sharp than asked for.
     const SHARP: f32 = 0.995;
+    /// `--tiles-fit` warns from this share of the pool on.
+    const TIGHT: f32 = 0.9;
     /// So many pictures after somebody has asked, a computer's late pages are there: 201 MiB, 8 in each, and the card's two answers.
     const LATE_PICTURES: u32 = 30;
     /// Pages for plants, which the page keeps for itself: `seated::PLANT_SLOTS`.
@@ -334,14 +340,15 @@ mod native {
         /// `Params::worn` is 2: no near pages. The page has them for the few groups that its zones' own shaders draw.
         no_near: bool,
         late: Option<LatePages>,
+        /// The cell that was looked round last, and whether a very large kind was near yet or `--far-first` says how detail gives way.
+        seen: Option<[i32; 2]>,
+        is_settled: bool,
     }
 
     /// The pages of a computer that come only near a kind that needs them, as in the page: `Pools::grow`. Then they stay.
     struct LatePages {
-        /// `Config::page_limit` and `Config::far_first` once they are there.
-        then: (u32, f32),
-        /// The cell that was looked round last.
-        seen: Option<[i32; 2]>,
+        /// `Config::page_limit` once they are there.
+        then: u32,
         /// How many pictures the card still needs, as soon as somebody has asked.
         left: Option<u32>,
     }
@@ -365,9 +372,9 @@ mod native {
             // Who tries another share of the pages, or shares detail out otherwise, has all pages from the start.
             let tried = tries.fill.is_some() || tries.far_first.is_some();
             let (closed, is_late) = sizes.first_piece(f64::MAX, f64::MAX, !tried);
-            let late = is_late.then_some(LatePages { then: (config.page_limit, config.far_first), seen: None, left: None });
+            let late = is_late.then_some(LatePages { then: config.page_limit, left: None });
             if is_late {
-                (config.pages_closed, config.page_limit, config.far_first) = (closed, steering::page_limit(sizes, world.shapes(), closed), steering::far_first(sizes, closed));
+                (config.pages_closed, config.page_limit) = (closed, steering::page_limit(sizes, world.shapes(), closed));
             }
             if let Some(f) = tries.far_first {
                 config.far_first = f;
@@ -416,22 +423,31 @@ mod native {
                 card: None,
                 no_near: tries.worn > 1,
                 late,
+                seen: None,
+                is_settled: tries.far_first.is_some(),
             })
         }
 
-        /// As `client::world` does it: a kind in the 5 x 5 asks, and the card clears a bit of them in each picture.
+        /// As `client::world` does it: from a very large kind in the 5 x 5 on all detail gives way alike. It asks for the late pages, and
+        /// the card clears a bit of them in each picture.
         fn open_pages(&mut self, cell: [i32; 2]) {
-            let Some(late) = &mut self.late else { return };
-            if late.left.is_none() && late.seen.replace(cell) != Some(cell) {
+            if self.seen.replace(cell) != Some(cell) {
                 let world = self.world;
                 let round = (-AROUND..=AROUND).flat_map(|x| (-AROUND..=AROUND).map(move |z| [cell[0] + x, cell[1] + z]));
-                let asks = round.filter_map(|c| world.kind_at(c)).any(|k| steering::wants_all_pages(&world.briefs[k].needs));
-                late.left = asks.then_some(LATE_PICTURES);
+                if round.filter_map(|c| world.kind_at(c)).any(|k| steering::wants_all_pages(&world.briefs[k].needs)) {
+                    if !std::mem::replace(&mut self.is_settled, true) {
+                        self.brain.gives_way(steering::far_first(true));
+                    }
+                    if let Some(late) = &mut self.late {
+                        late.left.get_or_insert(LATE_PICTURES);
+                    }
+                }
             }
+            let Some(late) = &mut self.late else { return };
             match &mut late.left {
                 None => {}
                 Some(0) => {
-                    self.brain.open_pages(late.then.0, late.then.1);
+                    self.brain.open_pages(late.then);
                     self.late = None;
                 }
                 Some(n) => *n -= 1,
@@ -815,8 +831,8 @@ mod native {
     }
 
     /// `--tiles-fit`: see above. What one kind needs of the pools of one screen: a line to print, and the least part of a texture's
-    /// distance at which it was still as sharp as asked for.
-    fn tiles_fit(world: &World, name: &str, query: &str, [rows, aspect]: [f32; 2], kind: usize) -> Result<(String, f32), String> {
+    /// distance at which it was still as sharp as asked for, and the share of the pool that was needed.
+    fn tiles_fit(world: &World, name: &str, query: &str, [rows, aspect]: [f32; 2], kind: usize) -> Result<(String, f32, f32), String> {
         let params = Params::on_page(query, false, "")?;
         let share = Share::named(name).ok_or("no such share")?;
         let (sizes, swift) = (params.sizes(share), params.swift_on(share));
@@ -865,12 +881,13 @@ mod native {
             }
         }
         let limit = steering::config(&sizes, world.shapes(), 1.0, (0.8, true));
+        let share = most.0 as f32 / sizes.tiles as f32;
         let line = format!(
             "{} {name:7} {:13} | tiles {:5} of {:5} | sharp {:.3} | pages {:5} of {:5} | detail {:.3} | most tiles {}",
-            if least[0] < SHARP { "BLURS" } else { "fits " },
+            if least[0] < SHARP { "BLURS" } else if share > TIGHT { "TIGHT" } else { "fits " },
             world.names[kind], most.0, limit.tile_limit, least[0], most.1, limit.page_limit, least[1], most.2
         );
-        Ok((line, least[0]))
+        Ok((line, least[0], share))
     }
 
     /// `--tiles-rest`: whoever arrives anew at a place and stays there. How many tiles are wanted with room for all of them, whose
@@ -998,22 +1015,27 @@ mod native {
         if jobs.is_empty() {
             return Err("nothing to look at: --on is large or iphone, --zones are names of this world".into());
         }
-        let (next, blurs) = (AtomicUsize::new(0), AtomicUsize::new(0));
+        let (next, blurs, tight) = (AtomicUsize::new(0), AtomicUsize::new(0), AtomicUsize::new(0));
         std::thread::scope(|scope| {
             let work = || -> Result<(), String> {
                 while let Some(&((name, query, shape), kind)) = jobs.get(next.fetch_add(1, Relaxed)) {
-                    let (line, sharp) = tiles_fit(world, name, query, *shape, kind)?;
+                    let (line, sharp, share) = tiles_fit(world, name, query, *shape, kind)?;
                     println!("{line}");
                     blurs.fetch_add(usize::from(sharp < SHARP), Relaxed);
+                    tight.fetch_add(usize::from(sharp >= SHARP && share > TIGHT), Relaxed);
                 }
                 Ok(())
             };
             let all: Vec<_> = (0..4).map(|_| scope.spawn(work)).collect();
             all.into_iter().try_for_each(|w| w.join().map_err(|_| "a thread broke off".to_string())?)
         })?;
-        match blurs.into_inner() {
-            0 => Ok(()),
-            n => Err(format!("{n} of {} ask for more texture tiles at once than the pool allows", jobs.len())),
+        match (tight.into_inner(), blurs.into_inner()) {
+            (0, 0) => Ok(()),
+            (n, 0) => {
+                println!("WARNING: {n} of {} need more than nine tenths of the texture tiles that there are. The next zone may blur", jobs.len());
+                Ok(())
+            }
+            (_, n) => Err(format!("{n} of {} ask for more texture tiles at once than the pool allows", jobs.len())),
         }
     }
 
@@ -1126,9 +1148,6 @@ mod native {
             let n = text(name).map(|_| num(name, 0.0)).transpose()?;
             Ok(n.map(|n| n as f32))
         };
-        if let Some(n) = given("--longer")? {
-            stream::shaders::LONGER.store(n.to_bits(), std::sync::atomic::Ordering::Relaxed);
-        }
         let tries = Tries {
             behind: given("--behind")?,
             behind_most: given("--behind-most")?,
@@ -1216,7 +1235,7 @@ mod native {
         println!(
             "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|"
         );
-        if args.iter().any(|a| a == "--rests") {
+        if args.iter().any(|a| a == "--rests" || a == "--arrives") {
             let (card, only) = (num("--card", 0.25)? as f32, text("--zones"));
             for kind in 0..world.names.len() {
                 let name = &world.names[kind];
@@ -1234,6 +1253,31 @@ mod native {
                     if zone == name {
                         places.push(("more".into(), WorldPos { cell: [cx as i32, cz as i32], m: [x as f32, y as f32, z as f32] }, yaw as f32));
                     }
+                }
+                if args.iter().any(|a| a == "--arrives") {
+                    let mut t = Try::new(&world, &sizes, [rows, aspect], mb_s, tries)?;
+                    let away = WorldPos { cell: [1, 1], m: [-62.0, 4.5, 122.0] };
+                    // Each place from far off, and then one after the other.
+                    for (along, stays) in [(false, vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 15.0, 20.0, 30.0]), (true, vec![1.0, 2.0, 3.0])] {
+                        for (place, at, yaw) in &places {
+                            if !along {
+                                t = Try::new(&world, &sizes, [rows, aspect], mb_s, tries)?;
+                                t.settle(away, dir(0.49, -0.015), 30.0, true);
+                            }
+                            t.frame(*at, dir(*yaw, 0.0), true);
+                            let from = t.now;
+                            let told = stays.iter().map(|&s| {
+                                while t.now - from < s {
+                                    t.frame(*at, dir(*yaw, 0.0), false);
+                                }
+                                let (off, px) = check::off(&t.brain, WRONG_PX);
+                                format!("{s} s {:.3} ({:.2}; {off} off, {px:.0} px)", t.brain.stats.quality, t.brain.stats.full[0])
+                            });
+                            let told = told.collect::<Vec<_>>().join(", ");
+                            println!("{} {name} {place} {:?} {:.0?}: {told}", if along { "ALONG" } else { "ARRIVES" }, at.cell, at.m);
+                        }
+                    }
+                    continue;
                 }
                 for (place, at, yaw) in places {
                     println!("PLACE {name} {place} {:?} {:?} {yaw}", at.cell, at.m);

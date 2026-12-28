@@ -93,6 +93,10 @@
 #menu .card b { position: absolute; z-index: 1; left: 12px; right: 8px; bottom: 9px; text-align: left; font: 700 clamp(12px, .95vw, 16px)/1.05 var(--wide); letter-spacing: .05em; text-transform: uppercase; }
 #menu .card small { position: absolute; z-index: 1; left: 16px; bottom: 11px; opacity: 0; white-space: nowrap; color: var(--dim); }
 #menu .card:focus-visible::after { box-shadow: inset 0 0 0 2px var(--cyan), inset 0 0 0 5px rgba(7, 20, 32, .7); }
+/* More than twelve keep the width that they have when there are twelve, and one scrolls to the others. Phones have widths of their own below. */
+#menu :where(.many).cards { overflow: auto hidden; overscroll-behavior: contain; scrollbar-width: none; }
+#menu :where(.many) .card { --one: calc((100% - 88px) / 13.7); flex: none; width: var(--one); transition: width .32s cubic-bezier(.2, .8, .2, 1); }
+#menu :where(.many) .card[aria-pressed=true] { width: calc(var(--one) * 2.7); }
 #menu footer { flex: none; display: flex; justify-content: space-between; gap: 20px; margin-top: 12px; font-size: 10.5px; color: var(--dim); }
 
 /* Without the page: behind the loading screen's back, and while a zone comes behind its picture. */
@@ -243,10 +247,10 @@
   #menu .zones[hidden] { display: none; }
   #menu .zones h2 { margin-bottom: 6px; text-shadow: 0 1px 8px rgba(3, 8, 15, .95); }
   #menu .cards { flex: 1; min-height: 0; height: auto; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: minmax(52px, 1fr); gap: 5px; overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: none; }
-  #menu .card { transition: none; }
+  #menu .card { width: auto; transition: none; }
   #menu .card img { left: 0; width: 100%; transform: none; }
   #menu .card b { left: 8px; right: 4px; bottom: 6px; font-size: clamp(11px, 1.7vw, 14px); letter-spacing: .02em; }
-  #menu .card[aria-pressed=true] { grid-column: span 2; }
+  #menu .card[aria-pressed=true] { grid-column: span 2; width: auto; }
   #menu .card[aria-pressed=true] b { left: 10px; bottom: 21px; font-size: clamp(15px, 2.4vw, 21px); }
   #menu .card[aria-pressed=true] small { left: 10px; bottom: 5px; font-size: 10.5px; }
   #menu .sheet { position: fixed; inset: var(--top) var(--right) max(12px, env(safe-area-inset-bottom)) var(--left); width: auto; max-height: none; padding: 6px 16px 12px; background: rgba(6, 10, 18, .98); z-index: 2; }

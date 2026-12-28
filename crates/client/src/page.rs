@@ -45,7 +45,6 @@ struct Page {
     window: Window,
     shared: Shared,
     query: String,
-    seed: RefCell<String>,
     card: RefCell<String>,
     /// What the browser says about the machine, a line for each fact.
     machine: RefCell<String>,
@@ -367,7 +366,6 @@ impl Page {
             jobs: &jobs,
             texts: &[
                 ("query", self.query.clone()),
-                ("seed", self.seed.borrow().clone()),
                 ("card", self.card.borrow().clone()),
                 ("machine", self.machine.borrow().clone()),
                 ("pools", self.pools.borrow().clone()),
@@ -929,7 +927,11 @@ async fn goes_fresh(window: Window) {
     }
 }
 
+/// `phone.js` has decided it for the whole page. Only a page without it is asked here.
 fn is_phone(window: &Window) -> bool {
+    if let Some(said) = get(&get(window, "graphics"), "phone").as_bool() {
+        return said;
+    }
     let navigator = window.navigator();
     crate::params::is_phone(&navigator.user_agent().unwrap_or_default(), navigator.max_touch_points())
 }
@@ -1314,7 +1316,6 @@ pub fn start() -> Result<(), JsValue> {
     let page = Rc::new(Page {
         shared: shared.clone(),
         query: query.clone(),
-        seed: RefCell::default(),
         card: RefCell::default(),
         machine: RefCell::default(),
         pools: RefCell::default(),
@@ -1480,7 +1481,6 @@ pub fn start() -> Result<(), JsValue> {
             p.again(&why, AGAIN_SLOW_MS);
         }
         for (name, place) in [
-            ("seed", &p.seed),
             ("card", &p.card),
             ("machine", &p.machine),
             ("pools", &p.pools),

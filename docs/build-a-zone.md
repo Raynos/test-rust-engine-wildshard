@@ -74,7 +74,7 @@ npx wshard hand-in mill
 
 It checks, builds and cooks, and writes `out/mill-hand-in.tgz`. **That one file is what you send;** whoever takes it checks
 it again, cooks the zone anew from the pack in it, and runs nothing from it. It holds no source and no names of your
-folders. If something is wrong, it says what, and makes nothing. People can't be handed in yet: the zone goes without them.
+folders. If something is wrong, it says what, and makes nothing. Who lives there comes along, with their voices.
 
 ## Limits
 
@@ -83,7 +83,9 @@ folders. If something is wrong, it says what, and makes nothing. People can't be
 | from the middle to any side | 281.25 m; the zone's own square ends at 250 m |
 | the cooked zone, `.wshard` | 80 MB; it warns from 40 on, and 24 is the aim |
 | the pack, `.wspack` | 800 MB |
-| music, and each hero | 3 MB |
+| music, each hero, and all voices together | 3 MB |
+| who lives there, and the same for phones | 5 and 6 MB |
+| things that can be pushed over | 64 |
 | pictures: card, wide, above | 120, 300 and 200 KB |
 | lamps, with all rooms together | 255 |
 

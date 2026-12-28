@@ -36,7 +36,7 @@ pages, so shard files take the same path.
 
 ## Address options
 
-`http://127.0.0.1:8200/?mode=compile&rate=8&secs=30`
+`http://127.0.0.1:8200/?mode=scene&secs=30`
 
 A name or value the page doesn't know is an error, so a typing mistake can't spoil a run. But if none of
 the names is ours, they are ignored: others hang theirs on a shared link, as `?fbclid=…`. No report
@@ -44,11 +44,7 @@ repeats what they say.
 
 | Option          | Default  | What it does                                   |
 |-----------------|----------|------------------------------------------------|
-| `mode`          | `scene`  | `compile` keeps new shader groups arriving     |
-| `rate`          | 8        | New groups a second; 0 is as fast as possible  |
 | `secs`          | 0        | Seconds to measure; 0 never ends               |
-| `warmup`        | 2, or 0  | Seconds to settle first; 0 with a real zone    |
-| `cam`           | `auto`   | `free` starts with the camera in your hands    |
 | `overlay`       | 1        | 0 hides the numbers                            |
 | `loading`       | 1        | 0: no loading screen                           |
 | `menu`          | 1        | 0: no main menu. Off by itself for test tools  |
@@ -89,10 +85,6 @@ repeats what they say.
 | `density`       | 0        | pixels drawn for one of the page's own, never  |
 |                 |          | more than the screen has; 0: all that it has.  |
 |                 |          | `scale` in the address goes before it          |
-| `slice`         | 0        | microseconds of a laptop's core that the choice|
-|                 |          | of pages may take of a picture. 0: 3 ms of the |
-|                 |          | machine's own, but as long as it likes where   |
-|                 |          | 100 pictures a second are drawn                |
 | `lead`          | 1        | seconds at top speed that things are asked for |
 |                 |          | before they are needed. Near the ground top    |
 |                 |          | speed is 100 m/s, however slowly one goes;     |
@@ -115,12 +107,8 @@ repeats what they say.
 | `bench`         |          | 180: flies three minutes by itself, and shows  |
 |                 |          | what it measured. Any number: the page keeps   |
 |                 |          | its last 131,072 frames and not 16,384         |
-| `stop`          | 0        | to find out what costs what: 1 only clears the |
-|                 |          | picture, 2 chooses pages too and draws nothing |
 | `reads`         | 1        | the card's counts are read once in so many     |
 |                 |          | pictures                                       |
-| `blades`        | 0        | so many pixels wide are blades of grass at     |
-|                 |          | least; 1 in the low graphics                   |
 | `edges`         | 0        | 1 smooths the stairs of edges in the last      |
 |                 |          | step. For `aa=1`, and low graphics have it     |
 | `shared`        | 0        | with `low`: 1 lets what is cut out of a        |
@@ -131,9 +119,6 @@ repeats what they say.
 |                 |          | graphics in Safari on phones and tablets. If   |
 |                 |          | it is set, those of a zone without a seat are  |
 |                 |          | dropped                                        |
-| `litter`        | 0        | megabytes of garbage left whenever shaders     |
-|                 |          | were made or dropped, so that the browser      |
-|                 |          | clears up. A trial                             |
 | `painted`       | 0        | 1: the painted look also close by; of zones'   |
 |                 |          | own shaders only skies and what is cut out of  |
 |                 |          | a picture, as leaves are. 2: the ground's too  |
@@ -182,11 +167,7 @@ repeats what they say.
 | `pipelines`     | 48       | Draw lists, each with its own group            |
 | `shaders`       | 8        | Shaders in a group                             |
 | `ops`           | 150      | Rough length of each made-up shader            |
-| `props`         | 2100     | Clusters of trees, rocks and towers in a zone  |
 | `cap`           | 192      | Most pipelines kept, 48 to 192                 |
-| `swap`          | 1        | 0 compiles new groups but never shows them     |
-| `cold`          | 0        | 1 makes the first 48 groups new as well        |
-| `seed`          | random   | Seed of the new groups; the results name it    |
 | `makers`        | 0        | so many helpers make every pipeline first, on  |
 |                 |          | cards of their own; 1 in Safari on phones and  |
 |                 |          | tablets. For tests: 6, all helpers fail; 7,    |
@@ -867,7 +848,7 @@ interface Results1 {
 ```
 
 `flags` adds up: 1 a compile was started, 2 one finished, 4 a hidden first draw, 8 a group
-became ready, 16 the frame was skipped, 32 a group was first shown, 64 the world's last picture
+became ready, 16 the frame was skipped, 64 the world's last picture
 was moved (`between`). `gpu_ms` is -1 in `series` until the card has answered, and for good unless
 its clock runs: see `clock`. The page keeps the last 16,384 frames, two minutes at 120 a second, and
 as many compiles. With `bench` in the address it keeps 131,072 frames, which take 26 MB.

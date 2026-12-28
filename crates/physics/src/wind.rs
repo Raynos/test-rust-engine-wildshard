@@ -106,6 +106,9 @@ struct Blast {
     round: Option<Vec3>,
 }
 
+/// Metres of the lowest and the highest that anybody can be. The others hear of no place beyond: `net::state::HIGHEST`.
+pub const SKY: [f32; 2] = [-295.0, 580.0];
+
 /// The winds of one zone. All places are the zone's own.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Winds {
@@ -118,6 +121,10 @@ pub struct Winds {
     hard: Vec<(Vec3, f32, f32)>,
     /// A fall ends at this height.
     deep: Option<f32>,
+    /// The way that the wind goes in sails, along X and Z, 1 long.
+    blows: Option<[f32; 2]>,
+    /// Between these heights somebody can fly.
+    air: Option<[f32; 2]>,
     /// The bottom of a shaft through rock, its top and how wide it is.
     dark: Vec<(Vec3, f32, f32)>,
     /// What can be climbed hand over hand. It isn't air, but it comes in the same file.
@@ -160,6 +167,8 @@ impl Winds {
     /// - `hard name x y z radius high`: ground that is hard to get away from. Whoever falls there is put back, and
     ///   whoever gets there by a jump, by gliding or with the wind is not
     /// - `deep name y`: a fall ends here
+    /// - `wind name x z`: the way that the wind goes in the sails of boats. Without it that is [`crate::BOAT`]'s
+    /// - `air name low high`: between these heights ships fly. Without it those are [`crate::SHIP`]'s
     /// - `dark name x y z top radius`: rock that a wind carries people through. The picture goes dark there
     /// - `ladder name x y z x y z nx nz half`: its foot and its head, the way out of it, half its width
     /// - `wall name ...`, the same: a wall that can be climbed, along it too
@@ -205,6 +214,13 @@ impl Winds {
                 ("lost", 5) => all.lost.push((at(0), n[3], n[4])),
                 ("hard", 5) => all.hard.push((at(0), n[3], n[4])),
                 ("deep", 1) => all.deep = Some(n[0]),
+                ("wind", 2) if n[0].hypot(n[1]) > 0.01 => {
+                    let long = n[0].hypot(n[1]);
+                    all.blows = Some([n[0] / long, n[1] / long]);
+                }
+                ("air", 2) if SKY[0] <= n[0] && n[0] < n[1] && n[1] <= SKY[1] => {
+                    all.air = Some([n[0], n[1]]);
+                }
                 ("dark", 5) => all.dark.push((at(0), n[3], n[4])),
                 ("ladder" | "wall", 9) => {
                     all.faces.push(Face::read(&n, what == "wall").ok_or_else(odd)?);
@@ -221,7 +237,7 @@ impl Winds {
                     comes: [n[0], n[1], n[2], n[3]].map(|n| n != 0.0),
                 }),
                 ("stream" | "lift" | "blast" | "lost" | "hard" | "deep" | "dark" | "mount", _)
-                | ("ladder" | "wall" | "door", _) => return Err(odd()),
+                | ("ladder" | "wall" | "door" | "wind" | "air", _) => return Err(odd()),
                 _ => {}
             }
         }
@@ -247,6 +263,15 @@ impl Winds {
 
     pub fn mounts(&self) -> &[AtHome] {
         &self.mounts
+    }
+
+    /// The way that the wind goes in sails, if the zone has its own.
+    pub fn blows(&self) -> Option<[f32; 2]> {
+        self.blows
+    }
+    /// Between which heights ships fly, if the zone says so.
+    pub fn air(&self) -> Option<[f32; 2]> {
+        self.air
     }
 
     /// So many streams, lifts and blasts.
@@ -439,6 +464,15 @@ impl Air {
                 p.y > foot.y && p.y < *top && (p - *foot).with_y(0.0).length() < *wide
             })
         })
+    }
+    /// The way that the wind goes in sails there, if that zone has its own.
+    pub fn blows(&self, near: &[Near], at: Vec3) -> Option<[f32; 2]> {
+        self.under(near, at)?.0.blows
+    }
+    /// Between which heights somebody flies there, if that zone says so.
+    pub fn heights(&self, near: &[Near], at: Vec3) -> Option<[f32; 2]> {
+        let (w, p) = self.under(near, at)?;
+        Some(w.air?.map(|y| y + at.y - p.y))
     }
     /// Whether falls end at some depth in the zone there.
     pub fn has_deep(&self, near: &[Near], at: Vec3) -> bool {

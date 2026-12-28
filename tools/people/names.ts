@@ -10,9 +10,9 @@
 //
 // The places were found by `crates/physics/examples/sights.rs` in release 40's files; all are the eyes of whoever stands there.
 import { spawnSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
+import type { Sights, V } from '../world/src/stands.ts';
 
-type V = [number, number, number];
 /** What this needs of a tab. */
 interface Tab {
   name: string; size: { width: number; height: number };
@@ -23,10 +23,6 @@ interface Tab {
   now(): Promise<{ at: V; cell: [number, number]; way: number; others: number }>;
   shot(zone: string, text: string): Promise<string>;
 }
-/** Of each up to four, the next one if somebody can't stand at the first. Glowfen has no wall of that size. */
-export interface Sights { open: V[][]; wall: V[][] }
-
-export const SIGHTS: Record<string, Sights> = JSON.parse(readFileSync(new URL('./names.places.json', import.meta.url), 'utf8'));
 const EYES = 1.7, OVER = 2.05, NAMES = ['Marigold Vex', 'Tobit Quill'] as const;
 /** Pixels round where the name's lower edge is: to each side, over it and under it. */
 const BOX = { side: 150, over: 42, under: 6 };

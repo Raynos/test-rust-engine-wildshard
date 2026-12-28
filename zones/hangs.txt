@@ -1,0 +1,4 @@
+# Known: whoever falls from so high onto such a place hangs in the air there, under a rock that is open from above.
+# zone, x, z, metres high. `drops_in_zones` in crates/client asks. A place that isn't here is a fault.
+driftwood 127.0 182.8 60
+sky-reach 0.0 0.0 200

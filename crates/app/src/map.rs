@@ -239,9 +239,10 @@ impl Small {
                     let [dx, dz] = turned(turn, at);
                     to([x + dx, z + dz])
                 };
-                let wide = ((facts(kind).wide * 0.6 * k) as f32).max(1.4) + more;
-                let own = facts(kind).roads.iter().map(|r| &r[..]);
-                for road in own.chain(GATES.iter().map(|g| &g[..])) {
+                let f = facts(kind);
+                let own = f.roads.iter().flat_map(|(wide, lines)| lines.iter().map(|l| (*wide, &l[..])));
+                for (wide, road) in own.chain(GATES.iter().map(|g| (f.wide, &g[..]))) {
+                    let wide = ((wide * 0.6 * k) as f32).max(1.4) + more;
                     for two in road.windows(2) {
                         disc.stroke(put(two[0]), put(two[1]), wide, colour);
                     }
@@ -746,17 +747,17 @@ fn paint(
                     continue;
                 };
                 let f = facts(kind);
-                let own = Stroke::new((f.wide as f32 * 0.6 * k).max(1.4) + more, colour);
                 let turn = -i32::from(lands.turn_at(c));
-                let put = |r: &[[f64; 2]]| {
+                let put = |wide: f64, r: &[[f64; 2]]| {
                     let one = |to: &[f64; 2]| {
                         let [x, z] = turned(turn, *to);
                         at([f64::from(c[0]) * CELL + x, f64::from(c[1]) * CELL + z])
                     };
+                    let own = Stroke::new((wide as f32 * 0.6 * k).max(1.4) + more, colour);
                     p.line(r.iter().map(one).collect(), own);
                 };
-                f.roads.iter().for_each(|r| put(r));
-                GATES.iter().for_each(|g| put(g));
+                f.roads.iter().for_each(|(wide, lines)| lines.iter().for_each(|l| put(*wide, l)));
+                GATES.iter().for_each(|g| put(f.wide, g));
             }
             net(wide + more, colour);
             let round = (ROUND as f32 * k).max(wide * 0.8) + more / 2.0;

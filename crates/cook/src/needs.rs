@@ -3,31 +3,10 @@
 
 use crate::wspack::Result;
 use format::field::{Fields, TILE};
+use format::limits::LIMITS;
 use format::types::group_flags;
 use format::{NONE, Shard};
 use rustc_hash::FxHashSet;
-
-/// In the order of `ZoneHead::needs`.
-pub const NAMES: [&str; 14] = [
-    "materials",
-    "spaces",
-    "lamps",
-    "live values",
-    "words about textures",
-    "bytes that stay in main memory",
-    "fields of plants",
-    "shapes of plants",
-    "pages of plants",
-    "blocks of field maps",
-    "shaders of its own",
-    "skies of its own",
-    "models",
-    "shapes of parts of models",
-];
-/// How many there are for all seats. A zone may take a ninth, so that 3 x 3 can always sit, or a quarter
-/// of what only the nearest four get. Parts of models as on phones, which have half as many.
-const BUDGET: [u32; 14] = [8192, 4096, 8192, 680, 131_072, 32 << 20, 128, 2048, 128, 832, 80, 12, 65_536, gpu::rows::PARTS_SEATED[1]];
-const QUARTER: std::ops::RangeInclusive<usize> = 6..=11;
 
 /// Samples of a field map that one block on the card adds: it shares its last row and column with the next.
 const BLOCK: [u32; 2] = [127, 63];
@@ -102,11 +81,28 @@ pub fn needs(s: &Shard) -> Result<[u32; 14]> {
     .map(|n| n as u32))
 }
 
-/// A line for each thing that a zone needs too much of.
+/// What helps, in the order of `LIMITS`.
+const CURES: [&str; 14] = [
+    "let things share a material",
+    "join rooms that have the same light",
+    "join lamps that hang close together",
+    "put several into one",
+    "use fewer or smaller textures",
+    "use fewer materials, movers and shaders, and coarser field maps",
+    "let one field have several shapes, up to four",
+    "let fields share their plants",
+    "give plants fewer triangles",
+    "make the maps coarser or smaller",
+    "let materials share a shader that they give different numbers",
+    "let rooms share a sky",
+    "merge small ones",
+    "use copies, or fewer triangles in them",
+];
+
+/// A line for each thing that a zone needs too much of. Only a warning: lighter zones can make up for it.
 pub fn over(needs: &[u32; 14]) -> Vec<String> {
-    let share = |i: usize| BUDGET[i] / if QUARTER.contains(&i) { 4 } else { 9 };
-    let over = (0..BUDGET.len()).filter(|&i| needs[i] > share(i));
-    over.map(|i| format!("{} {}, where a zone may have {}", needs[i], NAMES[i], share(i))).collect()
+    let over = LIMITS.iter().zip(needs).zip(CURES).filter(|((l, n), _)| **n > l.share());
+    over.map(|((l, n), cure)| format!("{n} {}, where a zone may have {}: {cure}", l.name, l.share())).collect()
 }
 
 #[cfg(test)]
@@ -123,9 +119,13 @@ mod tests {
     fn what_is_over_its_share_is_named() {
         let mut n = [0; 14];
         assert!(over(&n).is_empty());
-        (n[9], n[0]) = (208, 910);
+        (n[9], n[0]) = (190, 834);
         assert!(over(&n).is_empty());
-        (n[9], n[0]) = (209, 911);
+        (n[9], n[0]) = (191, 835);
         assert_eq!(over(&n).len(), 2);
+        // One list says it, so nothing is warned of twice, or at two numbers.
+        let models = |n| over(&std::array::from_fn(|i| if i == 12 { n } else { 0 }));
+        assert!(models(3_000).is_empty());
+        assert_eq!(models(7_300), ["7300 models, where a zone may have 6675: merge small ones"]);
     }
 }

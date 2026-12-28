@@ -108,8 +108,6 @@ pub mod flag {
     pub const READY: u32 = 8;
     /// Nothing was drawn because the graphics card was too far behind.
     pub const SKIPPED: u32 = 16;
-    /// A new pipeline was drawn on screen for the first time.
-    pub const FIRST_USE: u32 = 32;
     /// The world's last picture was moved, with everybody drawn anew: `Params::between`.
     pub const MOVED: u32 = 64;
 }
@@ -347,9 +345,9 @@ pub enum Now {
     EyeZ,
     /// 1: on top of the water, 2: under it.
     Swims,
-    /// 1: the board; else `Steed::told`.
+    /// 1: the board; else `Mount::number`.
     Mount,
-    /// What H would bring here: `Steed::told`. 0: this place has none. -1: nobody knows yet.
+    /// What H would bring here: `Mount::number`. 0: this place has none. -1: nobody knows yet.
     Steed,
     /// Metres that the waves lift the hero as drawn, or what the hero rides.
     Lifted,

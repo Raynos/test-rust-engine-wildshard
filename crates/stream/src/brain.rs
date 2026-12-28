@@ -1155,7 +1155,7 @@ impl Brain {
             whole_to: 0.0,
             places,
             closed: vec![0; zones.len()],
-            arrive: crate::arrive::Arrive::new(zones.len()),
+            arrive: crate::arrive::Arrive::new(zones.len(), cfg.page_slots),
             zones,
             warnings,
             cam: WorldPos::default(),
@@ -1237,11 +1237,15 @@ impl Brain {
         Ok(())
     }
 
-    /// The slots that were closed are there. From now on so many pages may be needed at once, and the far parts give way so much
-    /// before the near ones: [`Config::page_limit`] and [`Config::far_first`]. Detail comes back as it always does where there is room.
-    pub fn open_pages(&mut self, page_limit: u32, far_first: f32) {
+    /// The slots that were closed are there. From now on so many pages may be needed at once: [`Config::page_limit`]. Detail comes back as
+    /// it always does where there is room.
+    pub fn open_pages(&mut self, page_limit: u32) {
         self.pages.slots.open();
         (self.cfg.pages_closed, self.cfg.page_limit) = (0, page_limit);
+    }
+
+    /// From now on the far parts give way so much before the near ones: [`Config::far_first`].
+    pub fn gives_way(&mut self, far_first: f32) {
         if self.cfg.far_first != far_first {
             self.cfg.far_first = far_first;
             self.share_anew();

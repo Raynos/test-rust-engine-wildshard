@@ -87,7 +87,7 @@ const TOGETHER: f32 = 4.0;
 /// that would leave the lonely ones to the very end, so there the most urgent one goes first.
 const CHOICE: usize = 300;
 /// Metres at which a metre of error is wanted away. As in the streamer.
-const REACH: f32 = 1_000.0;
+pub const REACH: f32 = 1_000.0;
 /// Metres a second that the flight ahead is planned for, at least.
 const SPEED: f32 = 100.0;
 /// Zones that stand at most so many cells away, to each side, are loaded ahead and no others: the

@@ -15,6 +15,11 @@ use crate::pos::{V3, WorldPos, dot, len};
 /// Halvings to begin at in a kind that is too large and that nobody knows yet. That is nearly the end of the ladder: from there
 /// it takes a second or two to grow to a thirtieth of all distances, and falls nowhere.
 const LOW: f32 = 6.0;
+/// The same with a computer's whole store of so many pages. In the city, the largest kind there is, it rests at 2.8 at the start on
+/// the largest canvas and finer everywhere else, so nothing falls from here. At `LOW` it stood there at a 36th of its
+/// distances for ten seconds, with a sixth to a third of the store in use.
+const LOW_IN_A_LARGE_STORE: f32 = 3.0;
+const LARGE_STORE: u32 = 60_000;
 /// So many seconds after a jump nothing is decided about growing: next to nothing has been asked for by then.
 const SETTLES_S: f64 = 0.5;
 /// A need that differs by no larger share than this is the same. It has to be the same for so many seconds before detail grows.
@@ -46,6 +51,8 @@ struct Held {
 }
 
 pub(crate) struct Arrive {
+    /// The halvings to begin at where nobody has rested yet.
+    low: f32,
     /// By kind: it doesn't fit at full detail.
     large: Vec<bool>,
     held: Vec<Held>,
@@ -67,8 +74,9 @@ pub(crate) struct Arrive {
 }
 
 impl Arrive {
-    pub fn new(kinds: usize) -> Self {
-        Self { large: vec![false; kinds], held: Vec::with_capacity(RESTS), oldest: 0, grows: false, goes_on: false, began: 0.0, at: 0.0, needed: 0, same_since: 0.0, decided: 0.0 }
+    pub fn new(kinds: usize, page_slots: u32) -> Self {
+        let low = if page_slots >= LARGE_STORE { LOW_IN_A_LARGE_STORE } else { LOW };
+        Self { low, large: vec![false; kinds], held: Vec::with_capacity(RESTS), oldest: 0, grows: false, goes_on: false, began: 0.0, at: 0.0, needed: 0, same_since: 0.0, decided: 0.0 }
     }
 
     fn remember(&mut self, new: Held) {
@@ -91,7 +99,7 @@ impl Arrive {
         }
         let of_kind = || self.held.iter().filter(|h| h.kind == kind);
         let here = of_kind().filter(|h| len(h.at.rel(at)) <= NEAR_BY && dot(h.dir, dir) > SAME_WAY).map(|h| h.down);
-        let lowest = || of_kind().map(|h| h.down).reduce(f32::max).map_or(LOW, |d| (d + LOWER).min(LOW.max(d)));
+        let lowest = || of_kind().map(|h| h.down).reduce(f32::max).map_or(self.low, |d| (d + LOWER).min(self.low.max(d)));
         Some(here.reduce(f32::max).map_or_else(lowest, |d| if d > 0.0 { d + A_LITTLE } else { 0.0 }))
     }
 }
@@ -170,8 +178,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_large_store_begins_finer_and_no_other_does() {
+        let begins = |pages: u32| {
+            let mut a = Arrive::new(1, pages);
+            a.large[0] = true;
+            a.begins(&WorldPos::new(0, 0, [0.0; 3]), [1.0, 0.0, 0.0], 0)
+        };
+        assert_eq!([6_820, 49_152, 62_000].map(begins), [Some(LOW), Some(LOW), Some(LOW_IN_A_LARGE_STORE)]);
+    }
+
+    #[test]
     fn a_known_place_begins_as_it_rested_and_an_unknown_one_lower() {
-        let mut a = Arrive::new(2);
+        let mut a = Arrive::new(2, LARGE_STORE - 1);
         let at = |x: f32| WorldPos::new(0, 0, [x, 0.0, 0.0]);
         let (ahead, back) = ([1.0, 0.0, 0.0], [-1.0, 0.0, 0.0]);
         assert_eq!(a.begins(&at(0.0), ahead, 0), None, "nobody said that it doesn't fit");

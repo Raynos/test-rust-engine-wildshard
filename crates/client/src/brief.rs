@@ -31,6 +31,8 @@ pub struct Brief {
     pub jobs: u32,
     /// Tables of final colours.
     pub grades: u32,
+    /// Tiles of the picture that lies whole on the card, `Facts::whole`, or 0.
+    pub whole: u32,
 }
 
 /// Changes with the code that makes these numbers, as `Links` has it for the tables.
@@ -50,6 +52,7 @@ impl Brief {
             movers: f.movers.len() as u32,
             jobs: f.jobs.len() as u32,
             grades: (f.grades.len() / GRADE_WORDS) as u32,
+            whole: f.whole().map_or(0, |w| w.count()),
         }
     }
 }

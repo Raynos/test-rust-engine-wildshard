@@ -118,7 +118,8 @@ impl Page {
         while self.lines[1].front().is_some_and(|m| m.0 <= ms) {
             let m = self.lines[1].pop_front().unwrap().1;
             self.hear_news(&m);
-            if let Some(things) = Things::read(&m) {
+            // What it hears of the cells beside its own isn't looked at here.
+            if let Some(things) = Things::read(&m).filter(|t| t.cell == self.cell) {
                 self.bytes += m.len();
                 if self.yard.is_none() && !things.is_all {
                     assert!(self.begun > 0);

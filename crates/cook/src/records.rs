@@ -253,6 +253,7 @@ pub fn fill(
             r.kind = 1;
             r.shader = shaders[s.shader];
             r.flags |= (m.painted == Some(false)) as u32 * material_flags::NEVER_PAINTED;
+            r.flags |= m.meanwhile.map_or(0, |w| material_flags::MEANWHILE[w as usize]);
             for (i, v) in s.params.iter().enumerate() {
                 r.params[i / 4][i % 4] = *v;
             }

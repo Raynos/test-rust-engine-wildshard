@@ -2,6 +2,7 @@
 //! this only keeps that word within what a body and a board can do.
 
 use net::State;
+use net::state::{HIGHEST, LOWEST};
 
 /// Metres a second that a word may tell of: a board does 40 level, a fall 60, and the blasts among floating islands throw
 /// one 43.5 level and 46 up.
@@ -19,9 +20,37 @@ const FREE: f32 = 3.0;
 /// Another place at once is right too: whoever fell out of the world is put back, and whoever flew steps out
 /// anywhere. But only this often, in seconds.
 const LEAPS_S: f32 = 3.0;
-/// The world's half width in cells, and the heights in it.
-const HALF: i32 = 40;
-const HEIGHTS: [f32; 2] = [-299.0, 355.0];
+/// Metres over the highest of a world, where somebody may be who jumps there or whom a wind has thrown.
+const OVER: f32 = 50.0;
+
+/// Where somebody can be in a world.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Reach {
+    /// Its half width in cells.
+    half: i32,
+    heights: [f32; 2],
+}
+impl Default for Reach {
+    /// While no world is open, and in every world that isn't wider or higher.
+    fn default() -> Self {
+        Self {
+            half: 40,
+            heights: [LOWEST + 1.0, 355.0],
+        }
+    }
+}
+impl Reach {
+    /// `half`: cells from the middle to the world's edge. `top`: metres of the highest that one of its zones has.
+    pub fn of(half: i32, top: f32) -> Self {
+        let Self { half: least, heights: [low, high] } = Self::default();
+        // What the message can't tell looks like its end.
+        let high = (top + OVER).max(high).min(HIGHEST - 1.0);
+        Self {
+            half: half.max(least),
+            heights: [low, high],
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Verdict {
@@ -51,15 +80,15 @@ impl Check {
     }
 
     /// `dt`: seconds on our own clock since the last word. The other's clock could say anything.
-    pub fn go(&mut self, was: Option<&State>, is: &State, dt: f32) -> Verdict {
+    pub fn go(&mut self, reach: Reach, was: Option<&State>, is: &State, dt: f32) -> Verdict {
         let dt = dt.clamp(0.0, 60.0);
         for (left, speed) in self.left.iter_mut().zip(SPEEDS) {
             *left = (*left + speed * SPARE * dt).min(speed * SAVED_S + FREE);
         }
         self.leap_in = (self.leap_in - dt).max(0.0);
         let [x, y, z] = is.velocity;
-        let is_there = is.cell.iter().all(|c| c.abs() <= HALF)
-            && (HEIGHTS[0]..HEIGHTS[1]).contains(&is.feet[1])
+        let is_there = is.cell.iter().all(|c| c.abs() <= reach.half)
+            && (reach.heights[0]..reach.heights[1]).contains(&is.feet[1])
             && x.hypot(z) <= LEVEL
             && (-DOWN..UP).contains(&y);
         if !is_there {
@@ -102,7 +131,7 @@ mod tests {
         while t < seconds {
             t += every;
             let is = at(speed[0] * t, speed[1] * t);
-            let v = c.go(Some(&was), &is, every);
+            let v = c.go(Reach::default(), Some(&was), &is, every);
             n[v as usize] += 1;
             if v != Verdict::Refused {
                 was = is;
@@ -124,9 +153,11 @@ mod tests {
         let mut c = Check::new();
         let was = at(0.0, 0.0);
         // Nothing for 0.6 s, and then all of it within a moment.
-        assert_eq!(c.go(Some(&was), &at(2.0, 0.0), 0.6), Verdict::Right);
+        let all = Reach::default();
+        assert_eq!(c.go(all, Some(&was), &at(2.0, 0.0), 0.6), Verdict::Right);
         for i in 1..12 {
             let v = c.go(
+                all,
                 Some(&at(i as f32 * 2.0, 0.0)),
                 &at(i as f32 * 2.0 + 2.0, 0.0),
                 0.0,
@@ -143,6 +174,20 @@ mod tests {
     }
 
     #[test]
+    fn who_climbs_a_zone_that_is_high_is_believed() {
+        let climbs = |reach, y| Check::new().go(reach, Some(&at(0.0, y - 5.0)), &at(0.0, y), 1.0);
+        let high = Reach::of(9, 420.0);
+        assert_eq!([climbs(high, 400.0), climbs(high, 465.0), climbs(high, 500.0)], [Verdict::Right, Verdict::Right, Verdict::Refused]);
+        // A low world lets nobody up less than before, and no world up to where the message ends.
+        assert_eq!(Reach::of(9, 50.0), Reach::default());
+        assert_eq!([climbs(Reach::of(9, 9e3), 580.0), climbs(Reach::of(9, 9e3), 9e3)], [Verdict::Right, Verdict::Refused]);
+        // And one that is wide reaches further than 40 cells.
+        let far = State { cell: [60, 0], ..at(0.0, 0.0) };
+        let goes = |half| Check::new().go(Reach::of(half, 0.0), Some(&far), &far, 1.0);
+        assert_eq!([goes(9), goes(60)], [Verdict::Refused, Verdict::Right]);
+    }
+
+    #[test]
     fn nobody_is_out_of_the_world_or_as_fast_as_they_like() {
         let was = at(0.0, 0.0);
         let far = State {
@@ -153,11 +198,12 @@ mod tests {
             velocity: [60.0, 0.0, 0.0],
             ..State::default()
         };
+        let all = Reach::default();
         for is in [far, fast, at(0.0, 355.2)] {
-            assert_eq!(Check::new().go(Some(&was), &is, 1.0), Verdict::Refused);
+            assert_eq!(Check::new().go(all, Some(&was), &is, 1.0), Verdict::Refused);
         }
         assert_eq!(
-            Check::new().go(None, &was, 0.0),
+            Check::new().go(all, None, &was, 0.0),
             Verdict::Leap,
             "the first word"
         );

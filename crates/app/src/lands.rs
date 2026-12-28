@@ -7,8 +7,9 @@ use std::f64::consts::{PI, TAU};
 use std::sync::{PoisonError, RwLock};
 
 use client::flight::Pose;
+use client::traits::{Card, Told};
 
-pub const CELL: f64 = 562.5;
+pub const CELL: f64 = format::GROUND_CELL as f64;
 pub const HALF: f64 = CELL / 2.0;
 /// A zone's square on the map is cut into so many each way.
 const TOPS: usize = 32;
@@ -30,40 +31,22 @@ struct Known {
 }
 #[derive(Default)]
 struct Zone {
-    spot: Option<Spot>,
     called: Option<String>,
-    inside: Option<String>,
-    music: Option<f64>,
-    /// How the menu shows it, if not like any other: `early`, or `none` for no card.
-    menu: Option<String>,
+    card: Card,
     facts: Option<Facts>,
 }
 impl Known {
     fn read(traits: &str, map: &str) -> Known {
-        let mut known = Known::default();
-        for line in traits.split("\nzone ").next().unwrap_or_default().lines() {
-            match line.split_once(' ') {
-                Some(("home", name)) => known.home = name.trim().into(),
-                Some(("music", rest)) => known.roads = rest.strip_prefix("roads ").and_then(|s| s.parse().ok()),
-                _ => {}
-            }
-        }
-        for (name, lines) in parts(traits) {
-            let zone = known.zones.entry(name.into()).or_default();
-            for (what, rest) in lines.lines().filter_map(|l| l.split_once(' ')) {
-                match what {
-                    "view" => {
-                        let numbers = rest.split(' ').map_while(|n| n.parse().ok()).collect::<Vec<f64>>();
-                        zone.spot = numbers.try_into().ok();
-                    }
-                    "called" => zone.called = Some(rest.into()),
-                    "inside" => zone.inside = Some(rest.into()),
-                    "music" => zone.music = rest.parse().ok(),
-                    "menu" => zone.menu = Some(rest.into()),
-                    _ => {}
-                }
-            }
-        }
+        // The engine reads the same text, and a world whose text it can't read doesn't open.
+        let told = Told::read(traits).unwrap_or_else(|e| {
+            eprintln!("what the zones say of themselves: {e}");
+            Told::default()
+        });
+        let zones = told.zones.into_iter().map(|(name, own)| {
+            let called = (!own.called.is_empty()).then_some(own.called);
+            (name, Zone { called, card: own.card, facts: None })
+        });
+        let mut known = Known { home: told.home.unwrap_or_default(), roads: told.roads, zones: zones.collect() };
         for (name, lines) in parts(map).filter(|p| p.1.starts_with("map 1\n")) {
             known.zones.entry(name.into()).or_default().facts = Some(Facts::read(lines));
         }
@@ -105,11 +88,11 @@ pub fn home() -> &'static str {
 /// Seconds of a zone's loop of music, with the zone's name.
 pub fn loop_in(kind: &str) -> Option<(&'static str, f64)> {
     let (name, zone) = known().zones.get_key_value(kind)?;
-    Some((name, zone.music?))
+    Some((name, zone.card.music?))
 }
 #[cfg(test)]
 pub fn with_music() -> Vec<&'static str> {
-    let all = known().zones.iter().filter(|z| z.1.music.is_some());
+    let all = known().zones.iter().filter(|z| z.1.card.music.is_some());
     let mut all: Vec<&str> = all.map(|z| &z.0[..]).collect();
     all.sort_unstable();
     all
@@ -118,18 +101,21 @@ pub fn loop_of_roads() -> Option<f64> {
     known().roads
 }
 fn spot_of(kind: &str) -> Option<Spot> {
-    zone(kind)?.spot
+    zone(kind)?.card.view
 }
 /// For a zone that has none.
 const ELSEWHERE: Spot = [0.0, 150.0, 265.0, 0.0, -0.38];
+
+/// How wide in metres, and its lines.
+pub type Road = (f64, Vec<Vec<[f64; 2]>>);
 
 /// A zone from above.
 #[derive(Default)]
 pub struct Facts {
     pub colour: [u8; 3],
-    /// How wide its roads are, in metres, and their lines.
+    /// How wide its roads are in the mean, in metres. As wide are the ways in from the roads between zones.
     pub wide: f64,
-    pub roads: Vec<Vec<[f64; 2]>>,
+    pub roads: Vec<Road>,
     low: f64,
     step: f64,
     tops: String,
@@ -144,10 +130,17 @@ impl Facts {
         let number = |name: &str| text(name).parse().unwrap_or(0.0);
         let colour = u32::from_str_radix(text("colour").trim_start_matches('#'), 16);
         let [_, r, g, b] = colour.unwrap_or(0x4a_5a_60).to_be_bytes();
+        let wide = number("wide");
+        // A line `road` for each width. A map without them has one for all, as in web/map.js.
+        let own = lines.lines().filter_map(|l| l.strip_prefix("road ")?.split_once(' '));
+        let mut roads: Vec<Road> = own.filter_map(|(wide, path)| Some((wide.parse().ok()?, lines_of(path)))).collect();
+        if roads.is_empty() {
+            roads.push((wide, lines_of(text("roads"))));
+        }
         Facts {
             colour: [r, g, b],
-            wide: number("wide"),
-            roads: lines_of(text("roads")),
+            wide,
+            roads,
             low: number("low"),
             step: number("step"),
             tops: text("tops").into(),
@@ -196,7 +189,7 @@ pub fn name_of(kind: &str) -> String {
     kind.split('-').map(word).collect::<Vec<_>>().join(" ")
 }
 pub fn inside(kind: &str) -> String {
-    let own = zone(kind).and_then(|z| z.inside.clone());
+    let own = zone(kind).and_then(|z| z.card.inside.clone());
     own.unwrap_or_else(|| format!("in {}", name_of(kind)))
 }
 /// Whether its card says that the zone isn't finished.
@@ -204,7 +197,7 @@ pub fn is_early(kind: &str) -> bool {
     in_menu(kind) == Some("early")
 }
 fn in_menu(kind: &str) -> Option<&'static str> {
-    zone(kind)?.menu.as_deref()
+    zone(kind)?.card.menu.as_deref()
 }
 
 pub type Cell = [i32; 2];
@@ -585,27 +578,43 @@ pub mod tests {
 
     #[test]
     fn what_the_zones_say_is_understood() {
-        let whole = |z: &&Zone| z.spot.is_some() && z.music.is_some() && z.facts.is_some();
-        assert_eq!(known().zones.values().filter(whole).count(), 10);
-        assert_eq!(spot_of("signal-dunes"), Some([-32.0, -4.0, 50.0, -0.484, -0.116]));
+        // Each zone in zones/, however many there are. One without a map has not been built yet, and one may have no music.
+        let built = || known().zones.iter().filter(|z| z.1.facts.is_some());
+        assert!(built().count() > 1 && with_music().len() > 1);
+        assert_eq!(built().filter(|z| z.1.card.view.is_none()).map(|z| &z.0[..]).collect::<Vec<_>>(), [""; 0]);
         for (kind, f) in known().zones.iter().filter_map(|(k, z)| Some((k, z.facts.as_ref()?))) {
             assert_eq!(f.tops.len(), TOPS * TOPS, "{kind}");
             assert_eq!(f.stands.len(), TOPS * TOPS * 2, "{kind}");
             // No road may run in from the next zone, as in a city on a rock. Then there are none, and not half of one.
             // Through Glowfen's shallow water nothing is built or trodden: `zones/glowfen/roads.txt`.
-            let roads = f.wide > 0.0 && f.roads.len() >= 2 || f.wide == 0.0 && f.roads.is_empty();
+            let lines = || f.roads.iter().flat_map(|r| &r.1);
+            let roads = f.wide > 0.0 && lines().count() >= 2 || f.wide == 0.0 && lines().count() == 0;
             assert!(roads && f.step > 0.0, "{kind}");
         }
-        assert_eq!(facts("brasscap").colour, [0x9c, 0x5d, 0x4a]);
-        assert_eq!(facts("brasscap").roads[0][0], [-22.0, -204.0]);
         assert_eq!(facts("nobody knows it").colour, [0x4a, 0x5a, 0x60]);
-        assert_eq!((home(), &inside("village")[..], &inside("sky-reach")[..]), ("village", "in the village", "in Sky Reach"));
-        let one = Known::read("world 1\nhome a\nzone a\ntraits 1\ncalled An A\n", "zone a\nmap 1\ncolour #010203\n");
+        assert_eq!(inside("nobody-knows it"), "in Nobody Knows it");
+        let one = Known::read(
+            "world 1\nhome a\nmusic roads 90.5\nzone a\ntraits 1\ncalled An A\nview 1 -2 3 0.5 -0.1\ninside on the A\nmusic 61.25\n",
+            "zone a\nmap 1\ncolour #010203\nwide 4\nroads M0 0L9 9\n",
+        );
         assert_eq!(one.zones["a"].called.as_deref(), Some("An A"));
-        assert_eq!(one.zones["a"].menu, None);
+        assert_eq!(one.zones["a"].card.menu, None);
         let early = Known::read("zone a\ntraits 1\nmenu early\n", "");
-        assert_eq!(early.zones["a"].menu.as_deref(), Some("early"));
+        assert_eq!(early.zones["a"].card.menu.as_deref(), Some("early"));
         assert_eq!(one.zones["a"].facts.as_ref().map(|f| f.colour), Some([1, 2, 3]));
+        assert_eq!((&one.home[..], one.roads), ("a", Some(90.5)));
+        let card = &one.zones["a"].card;
+        assert_eq!((card.view, card.inside.as_deref(), card.music), (Some([1.0, -2.0, 3.0, 0.5, -0.1]), Some("on the A"), Some(61.25)));
+    }
+
+    #[test]
+    fn each_road_is_as_wide_as_the_zone_says() {
+        let roads = |lines: &str| Facts::read(lines).roads;
+        // From before the lines `road`: one width for all.
+        assert_eq!(roads("map 1\nwide 4\nroads M0 0L9 9M1 1L2 2\n"), [(4.0, vec![vec![[0.0, 0.0], [9.0, 9.0]], vec![[1.0, 1.0], [2.0, 2.0]]])]);
+        // And with them, `roads` says the same once more, so it isn't drawn twice.
+        let own = "map 1\nwide 4\nroads M0 0L9 9M1 1L2 2\nroad 8 M0 0L9 9\nroad 3 M1 1L2 2\n";
+        assert_eq!(roads(own), [(8.0, vec![vec![[0.0, 0.0], [9.0, 9.0]]]), (3.0, vec![vec![[1.0, 1.0], [2.0, 2.0]]])]);
     }
 
     #[test]

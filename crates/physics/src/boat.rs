@@ -11,8 +11,9 @@ use glam::Vec3;
 use rapier3d::control::{CharacterLength::Absolute, KinematicCharacterController};
 use std::f32::consts::TAU;
 
-/// The Sandpiper of Driftwood.
+/// A small sailing boat, which floats.
 pub static BOAT: Mount = Mount {
+    number: 6,
     // With all sails, and without.
     fastest: 16.2,
     off_road: 13.0,
@@ -37,7 +38,7 @@ pub static BOAT: Mount = Mount {
         above: 0.55,
         spars: &[],
     }),
-    // The way that the wind's streaks go on Driftwood's water (`zones/driftwood/shaders/water.ts`).
+    // The way that the wind's streaks go on the water of the zone that she comes from.
     sails: Some(Sails {
         blows: [0.8, 0.6],
         left: 0.55,
@@ -164,18 +165,15 @@ impl Hull {
 }
 
 impl Sails {
-    /// The part of its speed that is left on the way that `yaw` faces.
-    pub(crate) fn part(&self, yaw: f32) -> f32 {
-        let along = way_of(yaw).dot(self.wind());
+    /// The part of its speed that is left on the way that `yaw` faces, in this wind.
+    pub(crate) fn part(&self, yaw: f32, wind: [f32; 2]) -> f32 {
+        let along = way_of(yaw).dot(Vec3::new(wind[0], 0.0, wind[1]));
         let t = ((along + 1.0) / 1.2).clamp(0.0, 1.0);
         self.left + (1.0 - self.left) * t * t * (3.0 - 2.0 * t)
     }
-    fn wind(&self) -> Vec3 {
-        Vec3::new(self.blows[0], 0.0, self.blows[1])
-    }
     /// Where the sail stands `dt` seconds later: 1 is out to the left, -1 to the right.
-    pub fn over(&self, now: f32, yaw: f32, dt: f32) -> f32 {
-        let left = Vec3::new(yaw.cos(), 0.0, -yaw.sin()).dot(self.wind());
+    pub fn over(now: f32, yaw: f32, wind: [f32; 2], dt: f32) -> f32 {
+        let left = Vec3::new(yaw.cos(), 0.0, -yaw.sin()).dot(Vec3::new(wind[0], 0.0, wind[1]));
         // Straight before the wind, or into it, it stays where it is.
         let to = if left.abs() < 0.12 && now != 0.0 {
             now
@@ -248,7 +246,10 @@ impl Rider {
                 })?;
             let at = at.with_y(high + on.hovers);
             let mut boat = Rider::on(on, at, Vec3::ZERO, apart(0.0, bow));
-            boat.sail = on.sails.map_or(0.0, |s| s.over(0.0, boat.yaw, 1.0));
+            if let Some(sails) = on.sails {
+                boat.wind = touch.air.blows(near, at).unwrap_or(sails.blows);
+                boat.sail = Sails::over(0.0, boat.yaw, boat.wind, 1.0);
+            }
             Some(boat)
         };
         (0..=(COMES / 2.0) as u32).find_map(|ring| {
@@ -337,8 +338,8 @@ impl Rider {
     fn settle(&mut self, high: f32, pushed: bool) {
         self.at.y = high + self.mount().hovers;
         self.rides = true;
-        if let Some(sails) = self.mount().sails {
-            self.sail = sails.over(self.sail, self.yaw, STEP);
+        if self.mount().sails.is_some() {
+            self.sail = Sails::over(self.sail, self.yaw, self.wind, STEP);
         }
         self.keep_on(pushed);
     }

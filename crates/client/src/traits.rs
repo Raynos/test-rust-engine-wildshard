@@ -5,6 +5,7 @@
 
 use crate::looks::Looks;
 use crate::plants::Needs;
+use crate::steeds::Own;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Traits {
@@ -19,6 +20,36 @@ pub struct Traits {
     pub underfoot: Vec<String>,
     /// What its files must hold, since without it nothing on the screen would say what is wrong. Only tools ask.
     pub must: Vec<String>,
+    /// The mounts that it brings.
+    pub mounts: Vec<Own>,
+    pub card: Card,
+}
+
+/// What a menu and a map say of a zone. The engine asks for none of it, and what can't be read isn't there.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Card {
+    /// A good place to be: metres in the zone, then the way one looks there.
+    pub view: Option<[f64; 5]>,
+    /// Where one is there, as in "on the island".
+    pub inside: Option<String>,
+    /// Seconds of its loop of music.
+    pub music: Option<f64>,
+    /// How the menu shows it, if not like any other: `early`, or `none` for no card.
+    pub menu: Option<String>,
+}
+impl Card {
+    /// Whether the line was one of these.
+    fn read(&mut self, what: &str, rest: &[&str]) -> bool {
+        let all = rest.join(" ");
+        match what {
+            "view" => self.view = rest.iter().map_while(|n| n.parse().ok()).collect::<Vec<f64>>().try_into().ok(),
+            "inside" => self.inside = Some(all),
+            "music" => self.music = all.parse().ok(),
+            "menu" => self.menu = Some(all),
+            _ => return false,
+        }
+        true
+    }
 }
 
 /// The hero of a zone: their file is `name.wshero`.
@@ -34,8 +65,12 @@ pub struct Lives {
 pub struct Told {
     /// `net::heroes::names`: the places in here are what pages tell each other.
     pub heroes: Vec<String>,
+    /// `net::heroes::mounts`, and the same goes for their places.
+    pub mounts: Vec<String>,
     /// The zone where people meet.
     pub home: Option<String>,
+    /// Seconds of the loop of music for the roads.
+    pub roads: Option<f64>,
     pub zones: Vec<(String, Traits)>,
 }
 
@@ -49,10 +84,12 @@ impl Traits {
     /// - `called What People Say`, `hero name What The Menu Says`
     /// - `field seed name` and then any of `whole metres`, `phone_reach metres`, `phone_whole metres`, `shapes count`,
     ///   `dark hexadecimal`: see `Needs`
-    /// - `menu early` or `menu none`: only the menus ask, `web/menu.js` and `lands.rs` in crates/app
+    /// - `menu early` or `menu none`, `view x y z yaw pitch`, `inside words`, `music seconds`: see `Card`. Only the menus and maps ask,
+    ///   `web/menu.js` and `lands.rs` in crates/app
     /// - `phones none`, or `phones iphone phone`, the pools of phones that carry it: only `web/menu.js` asks
     /// - `underfoot shader shader`: see `underfoot`
     /// - `must shade hides`: see `must`
+    /// - `mount name like horse`, and then `mount name word numbers` for what is different: see `Own::hears`
     /// - `trial ...`: one of these that shows only with `?looks=1`
     pub fn read(text: &str) -> Result<Traits, String> {
         let mut lines = text.lines();
@@ -60,8 +97,12 @@ impl Traits {
             return Err("it doesn't begin with `traits 1`".into());
         }
         let mut all = Traits::default();
+        let mut trials = Vec::new();
         for line in lines {
             let mut words: Vec<&str> = line.split_whitespace().collect();
+            if words.first() == Some(&"zone") {
+                return Err(format!("`{}` would begin the text of another zone", line.trim()));
+            }
             let is_trial = words.first() == Some(&"trial");
             if is_trial {
                 words.remove(0);
@@ -85,33 +126,48 @@ impl Traits {
                     all.fields.push(own.ok_or_else(|| format!("odd line: {line}"))?);
                     continue;
                 }
+                ("mount", [name, says @ ..]) => {
+                    Own::hears(&mut all.mounts, name, says).map_err(|e| format!("odd line: {line}: {e}"))?;
+                    continue;
+                }
                 ("hero", [name, text @ ..]) => {
                     all.hero = Some(Lives { name: name.to_string(), text: text.join(" ") });
                     continue;
                 }
                 _ => {}
             }
-            let to = if is_trial { &mut all.looks.trial } else { &mut all.looks.own };
-            to.read(what, rest).ok_or_else(|| format!("odd line: {line}"))?;
+            if is_trial {
+                trials.push((line, words));
+                continue;
+            }
+            if all.card.read(what, rest) {
+                continue;
+            }
+            all.looks.own.read(what, rest).ok_or_else(|| format!("odd line: {line}"))?;
+        }
+        // On top of all that is its own, wherever that stands.
+        all.looks.trial = all.looks.own;
+        for (line, words) in trials {
+            all.looks.trial.read(words[0], &words[1..]).ok_or_else(|| format!("odd line: {line}"))?;
         }
         Ok(all)
     }
-
 }
 
 impl Told {
     /// Those of all zones in one file: `zone name` before each, and then its own text. A world has a head before them,
     /// see `net::heroes`; single zones have none.
     pub fn read(text: &str) -> Result<Told, String> {
-        let heroes = net::heroes::names(text).into_iter().map(String::from).collect();
+        let [heroes, mounts] = [net::heroes::names(text), net::heroes::mounts(text)].map(|l| l.into_iter().map(String::from).collect());
         let home = net::heroes::home(text).map(String::from);
         let at = if text.starts_with("zone ") { Some(0) } else { text.find("\nzone ").map(|at| at + 1) };
         let head = &text[..at.unwrap_or(text.len())];
+        let roads = head.lines().find_map(|l| l.strip_prefix("music roads ")?.trim().parse().ok());
         if !head.trim().is_empty() && head.lines().next() != Some("world 1") {
             return Err("it doesn't begin with `world 1` or a zone".into());
         }
         let Some(first) = at.and_then(|at| text[at..].strip_prefix("zone ")) else {
-            return Ok(Told { heroes, home, zones: Vec::new() });
+            return Ok(Told { heroes, mounts, home, roads, zones: Vec::new() });
         };
         let one = |part: &str| {
             let (name, own) = part.split_once('\n').unwrap_or((part, ""));
@@ -120,7 +176,7 @@ impl Told {
             Ok((name, own))
         };
         let zones = first.split("\nzone ").map(one).collect::<Result<_, String>>()?;
-        Ok(Told { heroes, home, zones })
+        Ok(Told { heroes, mounts, home, roads, zones })
     }
 }
 
@@ -144,7 +200,9 @@ mod tests {
         let lens = Some(Lens { exposure: 1.0, key: 0.057, share: 0.516, most: 1.5 });
         let own = Look { shade: 2.0, back: 0.75, shadows: true, tall: true, glow_from: 3.432, lens, crowns: 0.8, even: true, wide: 1.4, outside: 0.45, shafts: 1.3, below: true, evening: 0.4, frame: [0.246, 0.0] };
         assert_eq!(looks.own, own);
-        assert_eq!(looks.trial, Look { frame: [0.18, 0.3], ..Look::default() });
+        assert_eq!(looks.trial, Look { frame: [0.18, 0.3], ..own });
+        let off = Traits::read("traits 1\ntrial wide 0\ntrial lens 0\nwide 1.4\nlens 1 0.057 0.516 1.5\n").unwrap().looks;
+        assert_eq!((off.own.wide, off.trial), (1.4, Look::default()), "a trial can switch something off");
     }
 
     #[test]
@@ -162,19 +220,27 @@ mod tests {
     fn a_zone_says_what_its_ground_wears() {
         let said = Traits::read("traits 1\nunderfoot mill_ground bog\n").unwrap();
         assert_eq!(said.underfoot, ["mill_ground", "bog"]);
-        // What the page alone reads spoils nothing here.
+        // What only menus and maps ask for changes nothing else, and an odd one there spoils nothing.
+        let card = Card { view: Some([1.0, 2.0, 3.0, 0.5, -0.1]), inside: Some("in the mill".into()), music: Some(120.0), menu: None };
         let more = "traits 1\nview 1 2 3 0.5 -0.1\nmusic 120\ninside in the mill\n";
-        assert_eq!(Traits::read(more), Ok(Traits::default()));
+        assert_eq!(Traits::read(more), Ok(Traits { card, ..Traits::default() }));
+        assert_eq!(Traits::read("traits 1\nview 1 2\nmusic loud\n"), Ok(Traits::default()));
     }
 
     #[test]
     fn a_word_of_a_later_version_spoils_nothing_and_an_odd_number_does() {
         let said = "traits 1\nsinging loud 7\n\ntrial dancing\nback 0.5\n";
         assert_eq!(Traits::read(said).unwrap().looks.own.back, 0.5);
-        for odd in ["back", "back x", "back 1 2", "frame 1", "shade NaN", "outside 0", "outside 1.5", "lens 1 0.057", "lens 1 0 1 1", "glow_from 0", "evening 0", "evening 2"] {
+        for odd in ["back", "back x", "back 1 2", "frame 1", "shade NaN", "outside 0", "outside 1.5", "lens 1 0.057", "lens 1 0 1 1", "glow_from -1", "evening 0.01", "evening 2"] {
             assert!(Traits::read(&format!("traits 1\n{odd}\n")).is_err(), "{odd}");
         }
         assert!(Traits::read("winds 1\n").is_err());
+        // Every other word that nobody knows is left out. This one would speak for a neighbour once all are one text.
+        for zone in ["zone village", " zone  village", "zone\tvillage"] {
+            let said = Traits::read(&format!("traits 1\ncalled Mill\n{zone}\ntraits 1\nshade 2\n"));
+            assert!(said.unwrap_err().contains("another zone"), "{zone}");
+        }
+        assert_eq!(Traits::read("traits 1\ncalled The Zone\n").unwrap().called, "The Zone");
     }
 
     #[test]

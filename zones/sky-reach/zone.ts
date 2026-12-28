@@ -57,6 +57,7 @@ export default defineZone({ slug: 'sky-reach', name: 'Sky Reach', seed: 4177, so
   zone.grade((light) => tone.srgb(tone.aces(roomGrade(light))));
   // The dark corners of the room's last step, fitted to its own formula. Not decided yet: only with ?looks=1.
   zone.view([-20, 45, 150], 0.278, -0.255); zone.music(91.4285625);
+  zone.cliffs({ clouds: 'ground' });
   zone.underfoot('ground');
   zone.hero('windrider'); zone.tryLook({ frame: { dark: .118, from: .3 } });
   zone.look({ below: true });   // The sea of cloud under the islands is its own.
@@ -76,7 +77,7 @@ const moves = <T extends Object3D>(o: T): T => { o.userData.moves = true; return
 /** The free boats: src/boats.ts says where they wait. */
 function rides(zone: Zone, built: RoomZone): void {
   const craft = new Group(); craft.name = 'boats'; zone.add(craft);
-  for (const { berth: b, craft: boat } of boats(built)) { craft.add(boat); zone.ride(b.name, { kind: 'flyer', at: [b.x, b.y - ROAD, b.z], facing: b.facing, cruise: 25, boost: 40, craft: boat }); }
+  for (const { berth: b, craft: boat } of boats(built)) { craft.add(boat); zone.ride(b.name, { kind: 'flyer', at: [b.x, b.y - ROAD, b.z], facing: b.facing, craft: boat }); }
 }
 
 /**

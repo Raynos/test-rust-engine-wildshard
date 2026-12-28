@@ -4,10 +4,10 @@
 //! All its memory is taken at the start and is the same for one person and for 1,024. Whoever reads too
 //! slowly misses what was old by then, and nobody waits for them.
 
-use crate::check::{Check, Verdict};
+use crate::check::{Check, Reach, Verdict};
 use crate::live::RESTARTS;
 use crate::wire::{Gone, Wire};
-use crate::yards::{CELLS, Knows, Walks, Yards};
+use crate::yards::{self, CELLS, Knows, Walks, Yards};
 use net::say::Writer;
 use net::state::{OLDEST, Packed};
 use net::{
@@ -185,6 +185,14 @@ fn list(cell: [i32; 2]) -> usize {
     ((cell[0] & 7) | (cell[1] & 7) << 3) as usize
 }
 
+/// What a room goes by when it hears somebody.
+#[derive(Clone, Copy)]
+struct Here {
+    bot_key: Option<[u8; 16]>,
+    heroes: u32,
+    reach: Reach,
+}
+
 impl Slot {
     fn empty() -> Slot {
         Slot {
@@ -224,10 +232,10 @@ impl Slot {
         wire: &mut dyn Wire,
         said: &[u8],
         now: u32,
-        bot_key: Option<[u8; 16]>,
-        heroes: u32,
+        here: Here,
         stats: &mut Stats,
     ) -> bool {
+        let Here { bot_key, heroes, reach } = here;
         let quiet = now.wrapping_sub(self.spoke);
         if !self.has_said_hello {
             let Some(hello) = Hello::read(said) else {
@@ -302,7 +310,7 @@ impl Slot {
             self.checked = now;
             let verdict = self
                 .check
-                .go(was.as_ref().map(|k| &k.state), &mine.state, dt);
+                .go(reach, was.as_ref().map(|k| &k.state), &mine.state, dt);
             match verdict {
                 Verdict::Right => {}
                 Verdict::Leap => stats.leaps += u64::from(was.is_some()),
@@ -446,6 +454,11 @@ impl Room {
 
     fn hear(&mut self, now: u32) {
         let mut said = [0; 128];
+        let here = Here {
+            bot_key: self.bot_key,
+            heroes: self.heroes,
+            reach: self.yards.as_ref().map(|y| y.reach).unwrap_or_default(),
+        };
         self.going.retain_mut(|(wire, since)| {
             let more = (0..HEARS).try_for_each(|_| wire.hear(&mut said).map(drop));
             more.is_ok() && now.wrapping_sub(*since) < GOES_MS
@@ -464,8 +477,7 @@ impl Room {
                             &mut **wire,
                             &said[..len],
                             now,
-                            self.bot_key,
-                            self.heroes,
+                            here,
                             &mut self.stats,
                         )
                     }
@@ -530,14 +542,11 @@ impl Room {
             return Ok(());
         }
         let yours = slot.time.map_or(0, |t| t.0);
-        for (knows, cell) in slot
-            .knows
-            .iter_mut()
-            .zip(yards.around(k.state.cell, k.state.feet))
-        {
-            let Some(cell) = cell else {
-                *knows = None;
-                continue;
+        let cells = yards.around(k.state.cell, k.state.feet);
+        yards::keep(&mut slot.knows, &cells);
+        for cell in cells.into_iter().flatten() {
+            let Some(knows) = yards::place_of(&mut slot.knows, cell) else {
+                break;
             };
             if !wire.is_free()? {
                 break;

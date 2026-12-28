@@ -33,6 +33,7 @@ use crate::closing::{Closing, Next, ROOM};
 use crate::desk::Key;
 use crate::fetcher::{Fetcher, eye_in, pieces_out, refusal, says, tells};
 use crate::front::{self, Start, Way};
+use crate::hands::Hands;
 use crate::jobs::{Jobs, Ready};
 use crate::kept::{FRONT, Keeper, Kept, Reader, TABLES, sealed, unsealed};
 use crate::layout::{self, KindFile, Layout};
@@ -1271,6 +1272,8 @@ pub struct Loader {
     /// have ended the first one does it all (see `rest`), and gives it back when they are there again.
     shares: Cell<usize>,
     others: Cell<u32>,
+    /// The fetcher's, in the first loader.
+    hands: RefCell<Option<Rc<Hands>>>,
 }
 
 impl Loader {
@@ -1389,6 +1392,8 @@ impl Loader {
                 // The fetcher has said so in the console, once. The streamer asks again and again.
                 lost.iter().for_each(|ask| self.refuse(ask));
             }
+            // It may have died since that was said.
+            tells::BACK if self.hands.borrow().as_ref().is_some_and(|h| h.has_ended(n(1))) => {}
             tells::BACK => self.gives_back(n(1)),
             tells::STOPPED => STOPPED.with(|s| shut(s, n(1) == 1)),
             tells::PAUSED => PAUSED.with(|p| shut(p, n(1) == 1)),
@@ -1556,6 +1561,13 @@ impl Loader {
     fn does_all(&self, open: &[u32]) {
         self.others.set(0);
         self.jobs.others_ended();
+        self.knows(open);
+    }
+
+    /// Loader `share` has died, and this one has its kinds until another one is there in its place.
+    fn does_for(&self, share: usize, open: &[u32]) {
+        self.others.set(self.others.get() & !(1 << share));
+        self.jobs.one_ended(share);
         self.knows(open);
     }
 
@@ -2339,11 +2351,9 @@ async fn open(
 /// What `near_out` makes says which zones stay open whatever happens. `[turn, ticket]` says that nobody waits
 /// for that answer any more; it may still come.
 ///
-/// `instead` says why another worker is gone, if this one takes over from it. The first worker then gets
-/// `{line, share, open}`: see `Fetcher::replaced`.
-///
 /// The others may end when there is little to do (`rest`). `{may_rest: true}` asks the first one whether they can,
-/// and `{may_rest}` is its answer. `{ended: open}` says that they have. `{line, share}` brings the way to one that
+/// and `{may_rest}` is its answer. `{ended: open}` says that they have, and `{gone, open, why}` that one has died:
+/// the first one does its work then. `{line, share}` brings the way to one that
 /// starts again. Once it is there it gets `{known: open}` from the page, before any question: it has its kinds back,
 /// opens those of the list without a word, and tells the fetcher (`says::HERE`).
 ///
@@ -2407,11 +2417,9 @@ pub async fn start(data: &JsValue) {
         tended: Cell::default(),
         shares: Cell::new(1),
         others: Cell::default(),
+        hands: RefCell::default(),
     });
     LINE.set(Some(loader.line.clone()));
-    if let Some(why) = get(data, "instead").as_string() {
-        loader.steps.tell("replaced", why.into());
-    }
     let l = loader.clone();
     // The list of files may come before anybody waits for it, so it is waited for first.
     let files = Promise::new(&mut |go, _| drop(loader.files.borrow_mut().replace(go)));
@@ -2424,6 +2432,7 @@ pub async fn start(data: &JsValue) {
             return;
         }
     };
+    loader.hands.replace(fetcher.as_ref().map(|f| f.hands.clone()));
     let (l, first) = (loader.clone(), loader.clone());
     let save = Closure::<dyn FnMut()>::new(move || l.tend()).into_js_value();
     let _ =
@@ -2474,12 +2483,13 @@ pub async fn start(data: &JsValue) {
         } else if let Some(open) = list("ended") {
             loader.does_all(&open);
             fetcher.does_all(&open);
+        } else if let Some(gone) = number("gone") {
+            let open = list("open").unwrap_or_default();
+            loader.does_for(gone, &open);
+            fetcher.does_for(gone, &open);
+            loader.steps.tell("replaced", said("why"));
         } else if let Some(share) = number("share") {
-            let line = said("line").unchecked_into();
-            match list("open") {
-                Some(open) => fetcher.replaced(share, line, &open),
-                None => fetcher.has_way(share, line),
-            }
+            fetcher.has_way(share, said("line").unchecked_into());
         }
     });
     scope.set_onmessage(Some(on_message.as_ref().unchecked_ref()));
