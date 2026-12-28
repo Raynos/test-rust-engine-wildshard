@@ -109,6 +109,8 @@ for (const n of ['winds', 'water', 'carries', 'ways', 'grain'].map((e) => `${wor
 if (existsSync(join(data, `${world}.folk`))) {
   names.push(`${world}.folk`);
   for (const [zone, ...has] of readFileSync(join(data, `${world}.folk`), 'utf8').split('\n').map((l) => l.trim().split(/\s+/)).filter(([zone]) => zone)) {
+    // (a line of somebody who calls: their zone has one of its own, and the calls lie in its voices)
+    if (has[0] === 'call') continue;
     if (!existsSync(join(data, `${zone}.wslife`))) throw new Error(`${world}.folk names ${zone}, and there is no ${zone}.wslife: make it with \`wshard life\`, or take the name out`);
     names.push(`${zone}.wslife`);
     // Phones get a small file of their own. Without the word nobody is there on a phone, and it asks for nothing.

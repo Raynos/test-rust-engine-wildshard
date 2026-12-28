@@ -71,6 +71,8 @@
   // ---- speaking ---------------------------------------------------------------------------------
 
   let sound = null, all = null, source = null;
+  /** Who calls out now, how often that was heard, and how often `say` was asked: a call that has to wait for its samples isn't begun in a talk. */
+  let caller = null, called = 0, turns = 0;
   /** What is said now, since when, and whether it is heard. */
   let line = { name: "", since: 0, began: 0, none: false, waits: false };
   /** How often the net has kept a voice: from the first line of a talk, from a later one, and how often a press waited. */
@@ -95,6 +97,14 @@
     source.onended = null;
     source.disconnect();
     source = null;
+  }
+  /** At once, but without a click. */
+  function quieten() {
+    if (!caller) return;
+    const { from, loud } = caller;
+    caller = null;
+    loud.gain.setTargetAtTime(0, sound.currentTime, 0.06);
+    try { from.stop(sound.currentTime + 0.3); } catch { /* never began */ }
   }
   async function begin() {
     const mine = line;
@@ -132,10 +142,36 @@
     /** That line is on now. Nothing: nobody speaks, or what they say has no recording. */
     say(name) {
       hush();
+      quieten();
+      turns += 1;
       line = { name: name ?? "", since: performance.now(), began: 0, none: false, waits: false };
       if (!name) return;
       wake();
       void begin();
+    },
+    /** From the engine: somebody calls out, that loud, so far on the right (-1 to 1), and up to that tone. Only once the page may sound. */
+    async call({ call, gain, side, tone }) {
+      const mine = turns, asked = performance.now();
+      const may = () => sound?.state === "running" && volume > 0 && mine === turns && !line.name && !document.hidden;
+      if (!may() || !packed.has(call)) return;
+      try {
+        const samples = await opened(call);
+        if (!may() || performance.now() - asked > LATE_MS) return;
+        quieten();
+        const buffer = sound.createBuffer(1, samples.length, RATE);
+        buffer.copyToChannel(samples, 0);
+        const from = Object.assign(sound.createBufferSource(), { buffer });
+        const dull = Object.assign(sound.createBiquadFilter(), { type: "lowpass" }), aside = sound.createStereoPanner(), loud = sound.createGain();
+        dull.frequency.value = tone;
+        aside.pan.value = side;
+        loud.gain.value = gain;
+        from.connect(dull).connect(aside).connect(loud).connect(all);
+        const now = { name: call, from, loud };
+        from.onended = () => { loud.disconnect(); if (caller === now) caller = null; };
+        from.start();
+        caller = now;
+        called += 1;
+      } catch { /* nobody misses it */ }
     },
     /** From talk.js. `none`: the net has kept the voice of the line that is on. `waits`: a press waits for the next. */
     lacks({ none, waits, first }) {
@@ -147,11 +183,11 @@
     volume(to) {
       if (to === undefined) return volume;
       volume = Math.min(1, Math.max(0, Number(to) || 0));
-      if (!(volume > 0)) hush();
+      if (!(volume > 0)) { hush(); quieten(); }
       if (all) all.gain.value = volume ** 2;
       return volume;
     },
-    now: () => ({ able, line: line.name, waited: line.began ? line.began - line.since : null, sounds: !!source, state: sound?.state ?? "none", here: [...packed.keys()], open: [...open.keys()], failed: [...failed], without: { ...without }, volume }),
+    now: () => ({ able, line: line.name, waited: line.began ? line.began - line.since : null, sounds: !!source, calls: caller?.name ?? "", called, state: sound?.state ?? "none", here: [...packed.keys()], open: [...open.keys()], failed: [...failed], without: { ...without }, volume }),
     /** For tests: the samples as they would be heard. */
     samples: (name) => opened(name),
   };

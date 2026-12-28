@@ -161,6 +161,17 @@ mod tests {
     }
 
     #[test]
+    fn the_streamers_lists_follow_the_pages() {
+        let lists = |pages| {
+            let c = config(&PoolSizes { pages, ..PoolSizes::PHONE }, 0, 1.0, (0.0, true));
+            [c.nodes, c.kid_chunks, c.tex_chunks]
+        };
+        // A larger pool than usual needs no longer ones, and phones have a quarter whatever their pages.
+        assert_eq!([PoolSizes::LAPTOP.pages, USUAL_PAGES].map(lists), [[73_728, 98_304, 98_304]; 2]);
+        assert_eq!([PoolSizes::IPHONE.pages, 8_192, PoolSizes::TINY.pages].map(lists), [[18_432, 24_576, 24_576]; 3]);
+    }
+
+    #[test]
     fn a_computer_sees_as_far_with_1080_rows_as_with_the_largest_canvas() {
         let laptop = PoolSizes::LAPTOP.rows();
         assert_eq!(rows(1080.0, laptop), 1964.0);

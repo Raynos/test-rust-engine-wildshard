@@ -1619,7 +1619,9 @@ impl App {
             _ => None,
         };
         self.cast.hear(with, presses, dt);
-        if let Some(l) = self.cast.sounds(self.reach.at()) {
+        let call = self.cast.calls();
+        let (call, line) = call.map_or((None, None), |(c, l)| (Some(c), l));
+        for l in self.cast.sounds(self.reach.at()).into_iter().chain(line) {
             let packets = js_sys::Uint8Array::from(&l.packets[..]);
             let _ = self.scope.post_message(&obj(&[
                 ("voice", l.name.into()),
@@ -1627,6 +1629,14 @@ impl App {
                 ("samples", l.samples.into()),
                 ("lengths", js_sys::Uint32Array::from(&l.lengths[..]).into()),
                 ("packets", packets.into()),
+            ]));
+        }
+        if let Some(c) = call {
+            let _ = self.scope.post_message(&obj(&[
+                ("call", c.sound.into()),
+                ("gain", c.gain.into()),
+                ("side", c.side.into()),
+                ("tone", c.tone.into()),
             ]));
         }
         while let Some((name, text)) = self.cast.says() {

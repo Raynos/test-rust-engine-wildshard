@@ -19,15 +19,41 @@ const FAR_FROM = 14, REACH = 3.4, PAIRS = 2.25;
 const FAMILY = 65535, MOST = 24000;
 /** What Maren calls the gun of somebody who carries none. */
 const UNARMED = 'kit';
-/** Their questions fit any day; those of the others belong to a step of the story. The room lets one ask them only then, or at his board. */
-const ASKED = new Set(['huntmaster']);
+/**
+ * What one can ask on any day: the scene of the room's `repliesFor` ('' for what fits every scene) and the question. Those that are
+ * left out need a step of the story: a seal in one's hand, a cart to ride, a thief's letter. Two at a time, as the room shows them.
+ */
+const ASKED: Record<string, [scene: string, asks: string][]> = {
+  warden: [['mq9_king/home/warden', 'Who took the dawn watch?'], ['mq9_king/home/warden', 'Is there a bed for me?'], ['', 'Who came back?'], ['', 'I’ll take the road.']],
+  huntmaster: [['', 'What sign do I want?'], ['', 'Leave the mark to me.']],
+  miller: [['', 'Is the wheel safe?']],
+  sawyer: [['mq3_barrow/back/sawyer', 'Can you rebuild the mill?']],
+  ranger: [['', 'Which trail is older?'], ['', 'I can read the sign.']],
+  jory: [['', 'Stay off the bridge.']],
+  thane: [['', 'How many are below?'], ['', 'I’ll go down.']],
+  smith: [['', 'What does the metal tell you?']],
+  cartmaster: [['', 'Which rail runs true?'], ['mq5_seal/carts/cartmaster', 'Can you hear trouble ahead?'], ['mq5_seal/carts/cartmaster', 'Which lever is the brake?']],
+  delver: [['', 'How deep?'], ['', 'I’ll listen first.'], ['mq8_seed/torvi/delver', 'Who were the other three?'], ['mq8_seed/torvi/delver', 'Do you count the journey down?']],
+  lifttender: [['', 'Will the rope hold?'], ['', 'I’ll wait for your hand.'], ['mq7_silverbough/call/lifttender', 'Where should I stand?']],
+  speaker: [['', 'Can the tree feel it?'], ['mq7_silverbough/speaker/speaker', 'When did the King fall silent?'], ['mq7_silverbough/speaker/speaker', 'Why wait a season?']],
+  archivist: [['', 'Is there a record?'], ['', 'Tell me what was lost.'], ['mq7_silverbough/archive/archivist', 'Where do the songs agree?']],
+};
+/** What they say in a scene of the room that holds on any day after it, behind their everyday lines. */
+const ALSO: Record<string, string[]> = {
+  warden: ['Welcome home.', 'Dwarves at the market, elves on the lift. My lodge has never been so crowded.'],
+  miller: ['Listen to that. The whole valley sounds right again.'],
+  sawyer: ['Ever wonder why there’s an iron ring in that pine above the mill?'],
+  thane: ['The forge is singing. I\'d forgotten what that sounds like.'],
+  cartmaster: ['If you see a cart go by with a trout in it, send it back.'],
+  delver: ['See these empty hooks? I used to hang the tags here at the end of a shift.'],
+};
 
 const imports = `
 export { Avatar } from './src/game/avatar';
 export { buildGear } from './src/chars/gear';
 export { NPC_LOOKS, LIFE_LOOKS, MAREN, varyLook, buildPerson } from './src/chars/person';
 export { NPCS } from './src/game/data/npcs';
-export { REPLIES } from './src/game/data/replies';
+export { repliesFor } from './src/game/data/replies';
 export { HUBS, TACK_STAND, lodgeHunterSpots } from './src/game/life/hubs';
 export { CREWS, shiftAt, shiftDuration, memberAt, report } from './src/game/life/parties';
 export { HUNTERS } from './src/game/life/roster';
@@ -99,10 +125,15 @@ async function make(room: Room, folder: string, _: Ground, pack: OpenPack): Prom
   let mute = 0;
   folk.forEach(({ n }, i) => {
     const b = bodies[i]!, day = plans.get(n.id)!, page = (who: string, text: string): Pick<Page, 'says' | 'sound' | 'by'> => { const sound = spoken(who, text); if (!sound) mute++; return { says: text.replace('{dryGear}', UNARMED), ...(sound ? { sound } : {}), ...(who === 'You' ? { by: 'You' } : {}) }; };
-    const many = n.barks.length, asks = ASKED.has(n.id) ? (room.REPLIES[n.id] as [string, string][]) : [];
+    // What stands in the lists above is the room's own, word for word, and recorded there.
+    const own = (who: string, text: string): string => { if (!spoken(who, text)) throw new Error(`${n.id}: that game has no recording of ${who}: ${text}`); return text; };
+    const lines = [...n.barks, ...(ALSO[n.id] ?? []).map((t) => own(n.name, t))], many = lines.length;
+    const asks = (ASKED[n.id] ?? []).map(([scene, q]) => { const pair = (room.repliesFor(scene, n.id) as [string, string][]).find(([w]) => w === q); if (!pair) throw new Error(`${n.id}: nobody asks there: ${q}`); return [own('You', q), own(n.name, pair[1])] as const; });
     // At every visit the next of their lines, and then from the first again.
-    const says: Page[] = n.barks.map((t, k): Page => ({ ...page(n.name, t), next: -1, ...(many > 1 ? { when: [['times', '=', k, many]] } : {}) }));
-    asks.forEach(([q, a]) => { const at = says.length; says.push({ ...page('You', q), next: at + 1 }, { ...page(n.name, a), next: -1 }); for (const p of says.slice(0, many)) (p.answers ??= []).push({ says: q, next: at }); });
+    const says: Page[] = lines.map((t, k): Page => ({ ...page(n.name, t), next: -1, ...(many > 1 ? { when: [['times', '=', k, many]] } : {}) }));
+    const answers = asks.map(([q, a]) => { const at = says.length; says.push({ ...page('You', q), next: at + 1 }, { ...page(n.name, a), next: -1 }); return { says: q, next: at }; });
+    // The next two at every visit, and after the last the first again.
+    if (answers.length) says.slice(0, many).forEach((p, k) => { p.answers = [...new Set([0, 1].map((o) => answers[(k * 2 + o) % answers.length]!))]; });
     actors.push(person({ id: n.id, name: n.name, role: n.title, form: b.form, look: b.look, plan: day.plan, ahead: day.ahead, talks: b.stage.move('speak'), says, manner: { reach: REACH, notices: 6, leaves: 6, eyes: b.eyes, hint: b.tall + 0.25 } }));
   });
   for (const f of ['tanner', 'sorrel', 'quartermaster']) { const n = folk.find((o) => o.n.id === f)?.n; if (n && !n.barks.some((t) => spoken(n.name, t))) left.push(`${n.name}: that game has no recording of what they say, so it is text`); }

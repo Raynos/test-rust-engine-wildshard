@@ -206,6 +206,13 @@ impl Voices {
             _ => Voice::Fails,
         }
     }
+    /// The page has that recording, or can get it now.
+    pub fn has(&self, sound: &str) -> bool {
+        let Stage::Here(head, all) = &self.stage else {
+            return false;
+        };
+        head.find(sound).is_some_and(|n| matches!(all[n].kept, Kept::Here(_) | Kept::Sent))
+    }
     /// Changes when more is here.
     pub fn came(&self) -> u32 {
         self.came

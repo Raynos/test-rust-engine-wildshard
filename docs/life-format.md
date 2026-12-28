@@ -24,6 +24,11 @@ would, and compiles the zone's shading together with the engine's.
 `world.folk` beside the world lists the zones that have such a file, one name in each line, with `voice` behind it if there is a `.wsvoice` too,
 and `phones` if there is a `.wslite` (section 6).
 
+Whoever calls out without being asked, such as somebody who sells something, has a line of their own there: the zone, `call`, the place in
+metres of the zone, and the recordings that they take in turn, `harbour call 12.5 0 -3 fish-1 fish-2`. The recordings lie in the zone's
+`.wsvoice` too: `cook voice` takes their names behind its own. One calls at a time, every 4.5 to 11 s, the nearer the likelier and the
+louder, nobody from more than 48 m, never the same one twice while there is another, and nobody while the player talks with somebody.
+
 ## 2. The five things in the SDK
 
 ```ts
@@ -171,7 +176,7 @@ A line's packets go to the page before it is wanted: when E could be pressed at 
 
 `wshard voice <zone> --from <folder>` makes it, beside the `.wslife` that is there. The folder has one Ogg Opus file a line,
 called as the line's page calls it. A page without a file stays text and
-is named. No recording goes into git: a zone keeps a list with source and licence, as `zones/brasscap/people/voices.md`.
+is named. The recordings lie in the zone's `people/voices`, with a list of source and licence beside them, as `zones/brasscap/people/voices.md`.
 
 ## 6. The `.wslite` file, for phones
 
