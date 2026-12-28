@@ -28,9 +28,15 @@ function filesOf(dist: string): Record<string, string> {
   return Object.fromEntries(names.filter((n) => /\.(js|css|wasm|webp)$/.test(n) && n !== 'isolate.js').sort().map((n) => [n, hashOf(readFileSync(join(dist, n)))]));
 }
 
-/** Which zones the world has, the bytes of each one's file, and which one stands in each cell, so that neither the
- *  menu nor the loading screen has to ask for that. A letter for each cell, row after row: the zone's number with 36 digits, or a dot for none. */
-function zonesOf(sent: Buffer, data: string): { names: string[]; sizes: number[]; cells: string; turns?: number[]; traits?: string } | null {
+/** Page and server that both are ours: on GitHub Pages nobody meets anybody, so its menu leads to where they do. Empty: no such line in the menu. */
+const OTHERS = process.env.OTHERS ?? 'https://rust-engine-test.wildshard.io/';
+/** Who asks us to slow down when they do: the page can't know whose server it comes from. */
+const HOST = 'GitHub';
+
+/** The zones of a world file: their names, the row that the file has of each, which one stands in each cell or -1, and the cells' quarter turns. */
+export interface InWorld { names: string[]; rows: Buffer[]; stands: number[]; turns: number[] }
+/** Reads a world file, packed or not. Null if it is none. */
+export function inWorld(sent: Buffer): InWorld | null {
   // `prepare.ts` packs it.
   const file = sent.length > 4 && sent.readUInt32LE(0) === 0xfd2fb528 ? zstdDecompressSync(sent) : sent;
   if (file.toString('latin1', 0, 8) !== 'WSWORLD1') return null;
@@ -61,7 +67,7 @@ export function online(dist: string, data: string): Record<string, string> {
   const begin = readdirSync(data).filter((n) => /^begin\..*\.bin$/.test(n)).map((n) => `data/${n}`);
   if (begin.length > 1) throw new Error(`${data} has ${begin.length} begin files, and only one can be the right one: ${begin.join(' ')}`);
   // The page knows the file by its name before it asks, so it can see on its disk whether it has it already.
-  const heads = `${CHARSET}\n<meta name="made" content="${names(data)}">${begin.length ? `\n<meta name="begin" content="${begin[0]}">` : ''}`;
+  const heads = `${CHARSET}\n<meta name="made" content="${names(data)}">${begin.length ? `\n<meta name="begin" content="${begin[0]}">` : ''}\n<meta name="host" content="${HOST}">${OTHERS ? `\n<meta name="others" content="${OTHERS}">` : ''}`;
   once(html, CHARSET, 'index.html');
   const all = today(data), named = (n: string) => all.get(n) ?? n;
   const world = lying(data, 'world.wsworld'), zones = existsSync(world) ? zonesOf(readFileSync(world), data) : null;

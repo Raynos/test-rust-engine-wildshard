@@ -266,7 +266,8 @@
   let slower = null;
   /** Nobody can do anything about it, and nothing is wrong with the loaders. */
   const rests = () => much?.stopped || slower;
-  const HOST = /(^|\.)github\.io$/.test(location.hostname) ? "GitHub" : "The server";
+  /** Whose server it is, if the page was told. */
+  const HOST = document.querySelector("meta[name=host]")?.content || "The server";
   /** One can fly, says the drawing worker, and whether all is sharp. */
   let fit = false, sharp = false, fitAt = 0;
   /** Nothing is left to wait for: all of the world is here, and the first view is sharp, also what it shows of zones further out: those open

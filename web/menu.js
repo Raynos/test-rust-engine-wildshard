@@ -330,10 +330,12 @@
     noclip.setAttribute("aria-pressed", String(!off && !walking));
   }
 
-  // Real people meet on the page that the people's server hands out itself. It lets no other page in, so GitHub's leads there.
-  const withOthers = item("Play with others", null, () => location.assign("https://rust-engine-test.wildshard.io/"));
+  // Real people meet on the page that the people's server hands out itself. It lets no other page in, so any other leads there if it was told where
+  // that is: `tools/pages/online.ts`.
+  const others = document.querySelector("meta[name=others]")?.content ?? "";
+  const withOthers = item("Play with others", null, () => location.assign(others));
   withOthers.classList.add("others");
-  withOthers.hidden = !location.hostname.endsWith(".github.io");
+  withOthers.hidden = !others || new URL(others, location.href).origin === location.origin;
   set(items["Play with others"].fact, "online");
   // The list stands on its lower edge, so whatever comes or goes below PLAY would push it from under a finger: on a phone "Fly by itself"
   // came to where PLAY had been. So all below PLAY is there from the start, grey while it can't be pressed.
