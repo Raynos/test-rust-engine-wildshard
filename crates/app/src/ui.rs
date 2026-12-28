@@ -28,10 +28,10 @@ use crate::talk::Talk;
 
 /// One picture fades into the next.
 const SWAP: Duration = Duration::from_millis(450);
-/// The still picture waits so long at most for the engine's own to be right.
-const COVER_MOST: Duration = Duration::from_millis(2500);
-/// And so long if the ground there has yet to come.
-const GROUND_MOST: Duration = Duration::from_secs(12);
+/// The still picture stays until the engine's own is all there and sharp. What never gets so holds nobody longer than this.
+const COVER_MOST: Duration = Duration::from_secs(30);
+/// If the ground there has yet to come, it says so after this.
+const GROUND_NOTE: Duration = Duration::from_millis(2500);
 /// A new engine may take longer.
 const START_MOST: Duration = Duration::from_secs(120);
 const NOTE: Duration = Duration::from_millis(1600);
@@ -887,14 +887,13 @@ impl Front {
             Step::Come => {
                 let can = s.is(Now::CanFly);
                 let is_there = match a.pose {
-                    Some(_) => s.heard.is_done(a.id) || (a.lacks && can),
+                    Some(_) => s.heard.is_done(a.id),
                     None => can && s.engine.now(Now::Frames) > 0.0,
                 };
                 // The engine takes a moment to see that the ground there is missing.
                 a.lacks |= !can;
                 let most = match a.pose {
                     None => START_MOST,
-                    Some(_) if a.lacks => GROUND_MOST,
                     Some(_) => COVER_MOST,
                 };
                 if is_there || since >= most {
@@ -911,8 +910,8 @@ impl Front {
                         s.engine.play(self.tour, &f.poses, f.laps, f.seconds);
                     }
                     (a.step, a.since) = (Step::Uncover, now);
-                } else if a.lacks && since >= COVER_MOST && self.note.is_none() {
-                    self.say("The ground here is still arriving.", now + GROUND_MOST);
+                } else if a.lacks && since >= GROUND_NOTE && self.note.is_none() {
+                    self.say("The ground here is still arriving.", now + COVER_MOST);
                 }
             }
             Step::Uncover if since >= SWAP => {
