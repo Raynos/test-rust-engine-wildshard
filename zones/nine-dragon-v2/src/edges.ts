@@ -120,10 +120,17 @@ const GORGE: typeof STEPS = [
   ['south', [-219, -249, -11.5], [-45, -249, -11.5]],
   ['south', [45, -249, -11.5], [216, -249, -11.5]],
 ];
+/** The same outline for the inside, as stretches [side, along, along, foot, foot, top, top]: from the level where the cell's own walls end (heaven.ts, `DEEP`) up to the land's top.
+ * The rock of the border looks out, and so do the banks of the road: from the deep one saw through both of them, to the undersides of the neighbours. */
+export function inside(foot: number): [side: Side, a: number, b: number, lowA: number, lowB: number, highA: number, highB: number][] {
+  return ROUND.flatMap(([side, ...line]) => line.slice(1).flatMap((b, i) => { const a = line[i]!, low = a[1] === UNDER ? UNDER : foot; return Math.min(a[2], b[2]) <= 0 ? [] : [[side, a[0], b[0], low, low, a[2] - .1, b[2] - .1] as [Side, number, number, number, number, number, number]]; }));
+}
 /** m: how far behind the border a piece stands, so that it never lies in one plane with the ring's own cliff, and how far it goes on to its sides and down */
 const BEHIND = .3, MORE = .3, /** the lowest part of the way over a gate */ UNDER = 28;
 /** What stays open, for the cook: its reader takes any other opening for a fault. */
 export const GATES = (['west', 'east'] as const).map((side) => ({ side, from: -5, to: 5, why: 'a road goes into the city there, under a way 28 m up' }));
+/** A beam across the western tunnel's outer mouth. The evening sun stands due west there, 6.5 degrees high: under the full 6 m it shone 50 m through the rock, onto the floor of the station's hall and the feet of its walls. Under the beam its light ends in the tunnel, 6 m before the hall. */
+export const BEAM = { x: [-249.9, -249.1], y: [5.05, 6.1], z: [-4.45, 3.45] } as const;
 /** Corners and normals of all pieces, three corners to a face, heights from the zone's own ground. */
 export function pieces(): { pos: number[]; nrm: number[] } {
   const pos: number[] = [], nrm: number[] = [];
@@ -138,10 +145,21 @@ export function pieces(): { pos: number[]; nrm: number[] } {
     const wide = side === 'east' || side === 'west', sign = side === 'east' || side === 'south' ? 1 : -1, d = sign * 250.005, at = (p: number[], k: 1 | 2): number[] => (wide ? [d, p[k]!, p[0]!] : [p[0]!, p[k]!, d]);
     for (let i = 1; i < line.length; i++) { const [l, r] = (wide === sign > 0) ? [line[i]!, line[i - 1]!] : [line[i - 1]!, line[i]!]; for (const [p, h] of [[l, 1], [r, 1], [r, 2], [l, 1], [r, 2], [l, 2]] as const) { pos.push(...at(p, h)); nrm.push(...(wide ? [sign, 0, 0] : [0, 0, sign])); } }
   }
+  const { x, y, z } = BEAM, quad = (n: number[], ...c: number[][]): void => { for (const i of [0, 1, 2, 0, 2, 3]) { pos.push(...c[i]!); nrm.push(...n); } };
+  quad([-1, 0, 0], [x[0], y[0], z[0]], [x[0], y[0], z[1]], [x[0], y[1], z[1]], [x[0], y[1], z[0]]);
+  quad([1, 0, 0], [x[1], y[0], z[1]], [x[1], y[0], z[0]], [x[1], y[1], z[0]], [x[1], y[1], z[1]]);
+  quad([0, -1, 0], [x[0], y[0], z[0]], [x[1], y[0], z[0]], [x[1], y[0], z[1]], [x[0], y[0], z[1]]);
   return { pos, nrm };
 }
+/** Splits faces until no side is longer than `most` m: far off a face shows what its corners say, and the walls here are up to 110 m wide. A side is halved by both faces it belongs to, so no crack opens. */
+export function finer(given: { pos: readonly number[]; nrm: readonly number[] }, most: number): { pos: number[]; nrm: number[] } {
+  const pos: number[] = [], nrm: number[] = [], split = (c: number[][], n: readonly number[]): void => {
+    const long = c.map((p, i) => Math.hypot(...p.map((v, k) => v - c[(i + 1) % 3]![k]!))), i = long.indexOf(Math.max(...long)); if (long[i]! <= most) { pos.push(...c.flat()); nrm.push(...n, ...n, ...n); return; }
+    const a = c[i]!, b = c[(i + 1) % 3]!, d = c[(i + 2) % 3]!, mid = a.map((v, k) => (v + b[k]!) / 2); split([a, mid, d], n); split([mid, b, d], n); };
+  for (let i = 0; i < given.pos.length; i += 9) split([0, 3, 6].map((k) => given.pos.slice(i + k, i + k + 3)), given.nrm.slice(i, i + 3)); return { pos, nrm };
+}
 export function edges(into: Group, material: Material): void {
-  const { pos, nrm } = pieces(); for (let i = 1; i < pos.length; i += 3) pos[i]! += MIDDLE;
+  const { pos, nrm } = finer(pieces(), 36); for (let i = 1; i < pos.length; i += 3) pos[i]! += MIDDLE;
   const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3)); g.setAttribute('normal', new BufferAttribute(new Float32Array(nrm), 3)); g.setIndex(pos.flatMap((_, i) => (i % 3 ? [] : [i / 3])));
   const mesh = new Mesh(g, material); mesh.name = 'land edges'; into.add(mesh);
 }

@@ -1,5 +1,5 @@
 // The plain city behind and between the districts: its boxes without the faces that nobody can see, its land, and its water.
-import { edges } from './edges.ts';
+import { edges, inside } from './edges.ts';
 import { castsShadow, far, throwsShade } from '@engine2/sdk';
 import { BufferAttribute, BufferGeometry, Matrix4, Mesh, Quaternion, Vector3, Group, type Material } from 'three';
 import { Bin, WIDE } from './bin.ts';
@@ -14,6 +14,7 @@ import { ways } from './ways.ts';
 
 export const PLAIN = ['aKind', 'aAcross', 'aUp', 'aOwn'] as const;
 export type Part = 'home' | 'sign' | 'block' | 'land' | 'water';
+export type Goes = (till: number) => Record<Part, Material>;
 const BLOCK = 125, MIDDLE = 250;
 /** axis, side, and the corners as seen from outside */
 const FACES = ([[0, 1], [0, -1], [1, 1], [1, -1], [2, 1], [2, -1]] as const).map(([axis, sign]) => {
@@ -41,9 +42,13 @@ const LEAVES = [[.5, 240], [1, 320], [1.4, 400], [1.8, 480], [2.4, 620], [3, 760
 /** m: what stays longer is no copy of its own: past that each would cost as much as eight in one mesh */
 const COPIES = 400;
 export const leavesAt = (size: readonly number[]): number => { const broad = [...size].sort((a, b) => a - b)[1]!; return LEAVES.find(([m]) => broad < m)?.[1] ?? 0; };
+/** m: past this no painted part stays. In V2 they are gone by 112 m, and there a ledge 100 m long left at once, 2,400 dots wide: here each stays as long as anything of its thickness */
+const LONGEST = 480;
 /** m: V2 draws a painted part (`near`) only in the cells round the eye, 64 m on and up to 112 m behind, by where its own middle lies, and never in its far picture (its src/far/far.ts, `showsFar`). Its painters' own things end at 170 and its signs at 320, and are not among these boxes. */
 const PAINTED = 112, SIGNS = 320, /** m: such parts are one body in cubes of this; what is longer is by itself, for its middle says when it goes */ CLOSE = 32;
-export const endsAt = (city: City, b: Solid): number => (!b.near ? leavesAt([b.hx * 2, b.hy * 2, b.hz * 2]) : b.nth !== undefined && city.kind(b) === 'sign' ? SIGNS : PAINTED);
+export const endsAt = (city: City, b: Solid): number => { const own = leavesAt([b.hx * 2, b.hy * 2, b.hz * 2]); return !b.near ? own : isSign(city, b) ? SIGNS : Math.max(PAINTED, Math.min(own || LONGEST, LONGEST)); };
+/** a sign a painter put up */
+const isSign = (city: City, b: Solid): boolean => b.nth !== undefined && city.kind(b) === 'sign';
 export const stays = (size: readonly number[]): boolean => !leavesAt(size);
 /** Stairs: 66,000 of the city's boxes are steps, in 4,400 flights. Under each flight lies a ramp, through the inner corners of its steps, so that nobody sees it from near; the steps leave, and it stays. */
 export function flights(all: readonly Solid[], isStep: (s: Solid) => boolean): { steps: Set<Solid>; ramps: Solid[] } {
@@ -65,14 +70,16 @@ const partOf = (b: Solid): Part => { const kind = b.paint?.as ?? 0, surface = ki
 const isCopy = (city: City, b: Solid): boolean => { const ends = endsAt(city, b); return partOf(b) === 'block' && !b.hull && isSimple([b.hx * 2, b.hy * 2, b.hz * 2]) && ends > 0 && ends <= COPIES && Math.abs(b.x) < 249 && Math.abs(b.z) < 249; };
 /** hangs, and gives way */
 const CLOTH: ReadonlySet<string> = new Set(['washing', 'pennant', 'cloth', 'porch cloth']);
-/** The plain city's boxes that are solid in the room, and that no solid drawing here has: its copies, and those in whose place the room's own things are drawn. Not the steps of a flight: people walk on its ramp.
+/** Thin or small, and holds nobody: a bicycle is six bars. Solid in the room, but half of all boxes of its copies, and 2 MB in the file: people pass through them here. */
+const SLIGHT: ReadonlySet<string> = new Set(['bicycle', 'pipe', 'cage', 'table', 'bracket', 'sign', 'awning', 'step edge', 'cornice', 'strut', 'wash rod', 'shelf', 'tube', 'light strip', 'lit panel', 'lantern', 'other']);
+/** The plain city's boxes that are solid in the room, and that no solid drawing here has: its copies, and those in whose place the room's own things are drawn. Not the steps of a flight: people walk on its ramp. `all`: what is slight as well.
  * (The city for phones doesn't draw most of the copies: its file mustn't hold their boxes either, or people walk against what they don't see.) */
-export function besides(city: City): Solid[] {
-  const all = [...city.solids, ...ways()], kind = (b: Solid): string => (b.nth === undefined ? '' : city.kind(b)), { steps } = flights(boxesOf(city), (b) => kind(b) === 'step');
-  return all.filter((b) => !b.hull && !steps.has(b) && !CLOTH.has(kind(b)) && (DRAWN.has(kind(b)) || isCopy(city, b)));
+export function besides(city: City, all = false): Solid[] {
+  const boxes = [...city.solids, ...ways()], kind = (b: Solid): string => (b.nth === undefined ? '' : city.kind(b)), { steps } = flights(boxesOf(city), (b) => kind(b) === 'step');
+  return boxes.filter((b) => !b.hull && !steps.has(b) && !CLOTH.has(kind(b)) && (all || !SLIGHT.has(kind(b))) && (DRAWN.has(kind(b)) || isCopy(city, b)));
 }
 /** Boxes as walls, boards and blocks, without the faces that nobody can see. `as`: how their meshes' names begin */
-function lay(city: City, some: readonly Solid[], into: Group, materials: Record<Part, Material>, boxes: Boxes, as: '' | 'far '): Record<string, number> {
+function lay(city: City, some: readonly Solid[], into: Group, materials: Record<Part, Material>, /** what is gone by so many metres */ goes: Goes, boxes: Boxes, as: '' | 'far '): Record<string, number> {
   const { steps, ramps } = flights(some, (b) => b.nth !== undefined && city.kind(b) === 'step'), all = [...(as ? some.filter((b) => !steps.has(b)) : some), ...ramps], stairs = new Set(ramps), told: Record<string, number> = { boxes: all.length, faces: 0, hidden: 0, ramps: ramps.length };
   const paints = city.palette.map((v) => [v >> 16, (v >> 8) & 255, v & 255].map((x) => Math.min(.85, (x / 255) ** 2 * 1.2))), blocks = new Map<string, { part: Part; bin: Bin }>(), p = new Vector3(), n = new Vector3(), q = new Quaternion(), P = [0, 1, 2, 3].map(() => new Vector3());
   const small: Simple[] = [], spin = new Matrix4(), grow = new Matrix4();
@@ -102,21 +109,22 @@ function lay(city: City, some: readonly Solid[], into: Group, materials: Record<
         if (part === 'sign') {
           const right = side ? -c[2] * f.sign : c[0] * (f.axis === 2 ? f.sign : 1), wide = (side ? b.hz : b.hx) * 2, high = b.hy * 2, board = surface === 4, flat = f.axis === 1;
           d[o + 11] = flat || right < 0 ? 0 : board ? 1 : wide; d[o + 12] = flat ? -1 : c[1] < 0 ? 0 : board ? 1 : high; d[o + 13] = board ? own % 64 : own;
-          if (board) d[o + 9] = (flat || Math.min(wide, high) < .3 ? 0 : Math.min(31, Math.round(Math.max(wide / high, high / wide) * 6)) + (high > wide ? 32 : 0)) * 4 / 255;
+          const bare = flat || Math.min(wide, high) < .3; if (board) { d[o + 9] = (bare ? 0 : Math.min(31, Math.round(Math.max(wide / high, high / wide) * 6)) + (high > wide ? 32 : 0)) * 4 / 255; if (bare) d[o + 10] = kind + 16; }
         }
       }
     }
   });
   const things = new Group(), stood = put(small, things, () => materials.block, `${as}city small`, 1, Infinity, (size) => { const m = leavesAt(size); return m && (m === 240 ? Math.min(goesTill(size), m) : m); }); told.small = stood.copies; told['small kinds'] = stood.kinds; if (as) { throwsShade(things, false); castsShadow(things, false); } into.add(things);
-  for (const [id, { part, bin }] of blocks) { const g = bin.geometry(PLAIN); if (!g.index!.count) continue; const mesh = new Mesh(g, materials[part]), till = +(/till (\d+)/.exec(id)?.[1] ?? 0); mesh.name = as ? id : `city ${id}`; if (as) { throwsShade(mesh, false); castsShadow(mesh, false); } if (till) far(mesh, 'none', { thin: Math.round(till * .78), gone: till, from: 'own middle', /* (it fits one page, and so do its coarser steps, a page each: two of them are enough) */ ...(g.index!.count / 3 <= 800 ? { rounder: 8 as const } : {}) }); into.add(mesh); told[part] = (told[part] ?? 0) + g.index!.count / 3; }
+  for (const [id, { part, bin }] of blocks) { const g = bin.geometry(PLAIN); if (!g.index!.count) continue; const till = +(/till (\d+)/.exec(id)?.[1] ?? 0), mesh = new Mesh(g, (till ? goes(till) : materials)[part]); mesh.name = as ? id : `city ${id}`; if (as) { throwsShade(mesh, false); castsShadow(mesh, false); } g.computeBoundingBox(); /* (by then every dot of it is gone: the way to its middle is longer than to its nearest corner) */ const left = Math.ceil(till + g.boundingBox!.getSize(new Vector3()).length() / 2);
+    if (till) far(mesh, 'none', { thin: left, gone: Math.ceil(left / .79), from: 'own middle', /* (it fits one page, and so do its coarser steps, a page each: two of them are enough) */ ...(g.index!.count / 3 <= 800 ? { rounder: 8 as const } : {}) }); into.add(mesh); told[part] = (told[part] ?? 0) + g.index!.count / 3; }
   return told;
 }
 /** m: thinner than this both ways, a box is no longer there once the districts are plain (the room's far cells: src/look/far, THIN) */
 const THIN = .24;
 /** What stands in for a district from afar: the boxes that its own things take the place of. They come in dot by dot from 118 to 138 m (shaders/common.ts, `comes`), and the district leaves behind them. (Not its painted parts: nobody sees those from there.) */
-export function standIns(city: City, into: Group, materials: Record<Part, Material>): Record<string, number> {
+export function standIns(city: City, into: Group, materials: Record<Part, Material>, goes: Goes): Record<string, number> {
   const boxes = new Boxes(); stand(city, boxes); for (const b of city.under) if (!b.hull) boxes.add(b.x, b.y, b.z, [b.hx, b.hy, b.hz], waysOf(b.rot));
-  return lay(city, city.under.filter((b) => (!b.near || endsAt(city, b) > PAINTED) && [b.hx, b.hy, b.hz].filter((h) => h * 2 >= THIN).length > 1), into, materials, boxes, 'far ');
+  return lay(city, city.under.filter((b) => (!b.near || isSign(city, b)) && [b.hx, b.hy, b.hz].filter((h) => h * 2 >= THIN).length > 1), into, materials, goes, boxes, 'far ');
 }
 /** What closes the city's cell from below and from the sides, for whoever looks in from another zone: src/heaven.ts, `DEEP`. */
 export function deep(into: Group, materials: Record<Part, Material>): void {
@@ -126,10 +134,15 @@ export function deep(into: Group, materials: Record<Part, Material>): void {
     const a = at(i), b = at(i + 1); for (let k = 0; k < n; k++) face([[a, y, at(k)], [a, y, at(k + 1)], [b, y, at(k + 1)], [b, y, at(k)]], [0, 1, 0]);
     for (const k of [0, 1]) { const l = high[k]!, h = high[k + 1]!; face([[a, l, -side], [b, l, -side], [b, h, -side], [a, h, -side]], [0, 0, 1]); face([[b, l, side], [a, l, side], [a, h, side], [b, h, side]], [0, 0, -1]); face([[-side, l, b], [-side, l, a], [-side, h, a], [-side, h, b]], [1, 0, 0]); face([[side, l, a], [side, l, b], [side, h, b], [side, h, a]], [-1, 0, 0]); }
   }
+  // (and on from there, inside the rock of the border, as high as that stands)
+  for (const [s, a, b, la, lb, ha, hb] of inside(top - .2)) {
+    const out = s === 'east' || s === 'south' ? 1 : -1, wide = s === 'east' || s === 'west', p = (along: number, h: number): V => (wide ? [out * side, h, along] : [along, h, out * side]), q: V[] = [p(a, la), p(b, lb), p(b, hb), p(a, ha)];
+    face(wide === out > 0 ? q : [q[1]!, q[0]!, q[3]!, q[2]!], wide ? [-out, 0, 0] : [0, 0, -out]);
+  }
   const mesh = new Mesh(bin.geometry(PLAIN), materials.block); mesh.name = 'deep'; throwsShade(mesh, false); castsShadow(mesh, false); into.add(mesh);
 }
-export function plain(city: City, into: Group, materials: Record<Part, Material>, boxes: Boxes): Record<string, number> {
-  const told = lay(city, [...boxesOf(city), ...ways()], into, materials, boxes, '');
+export function plain(city: City, into: Group, materials: Record<Part, Material>, goes: Goes, boxes: Boxes): Record<string, number> {
+  const told = lay(city, [...boxesOf(city), ...ways()], into, materials, goes, boxes, '');
   // ---- the land ----
   const tris: number[][][] = [], land = city.land; if (land.mesh) land.mesh((t: number[][]) => tris.push(t)); else room.landTris(land, (t: number[][]) => tris.push(t));
   const known = new Map<string, number>(), pos: number[] = [], index: number[] = []; for (const t of tris) for (const v of t) { const w = v.map((x, a) => Math.round((a === 1 ? x : Math.max(-250, Math.min(250, x))) * 1024) / 1024), k = w.join(); let i = known.get(k); if (i === undefined) { known.set(k, (i = pos.length / 3)); pos.push(...w); } index.push(i); }

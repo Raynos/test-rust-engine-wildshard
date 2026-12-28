@@ -141,6 +141,13 @@ test('what is cut out can say what stands there until its shader is ready', asyn
   assert.deepEqual(open.pack.materials.map((m) => m.meanwhile ?? 'left out'), ['whole', 'left out']);
   assert.throws(() => surface(own, {}, { meanwhile: 'nothing' }), /nothing is cut out of it/);
 });
+test('a shader can say which of its extra numbers name a kind', () => {
+  const own = { name: 'own', code: body('own'), extra: ['aCode', 'aTop'] };
+  assert.deepEqual(wgsl({ ...own, kinds: ['aCode'] }).module.kinds, ['aCode']);
+  assert.equal('kinds' in wgsl(own).module, false);
+  assert.throws(() => wgsl({ ...own, kinds: ['aFoot'] }), /'aFoot' in kinds/);
+});
+
 test('a shader can say that it is never painted', async () => {
   const own = wgsl({ name: 'own', code: body('own') });
   const open = await build((zone) => zone.add(box('a', surface(own, {}, { painted: false })), box('b', surface(own, {}, {}))));

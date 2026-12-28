@@ -75,7 +75,7 @@ export interface Material {
   /** `surface` only: it keeps its picture far away. See `SurfaceOptions`. */ far?: { look: string; turns: number[] };
 }
 export interface ShaderModule {
-  name: string; wgsl: string; hash: string; nodes: number; textures: number; maxOffset: number; usesExtra: string[]; animated: boolean;
+  name: string; wgsl: string; hash: string; nodes: number; textures: number; maxOffset: number; usesExtra: string[]; /** Those of them that name a kind: see `WgslOptions`. */ kinds?: string[]; animated: boolean;
 }
 export interface Texture { name: string; w: number; h: number; layers: number; srgb: boolean; wrap: 'repeat' | 'clamp'; rgba: Ref; /** Numbers in one channel, kept without loss. */ exact?: true; /** An exact one that lies whole on the card while the zone is near, four texels to one. */ whole?: true; /** Read by place, at full size alone: see `placed` in texture.ts. */ placed?: { reach: number; squares: Ref; missing?: [number, number, number, number] } }
 export interface SunOffset { normal: number; along: number }

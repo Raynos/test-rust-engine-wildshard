@@ -22,18 +22,21 @@ export const CELLS = { cell: 4, n: 128, across: 16, low: [-256, 0, -256], off: 2
 /** what the districts' pictures hold at most, and how their lamps count where the cells have them (the room: `gain` in src/look/light/light.ts) */
 export const OWN = { back: 3, far: 192, gain: .4 } as const;
 /** The districts' lamps one by one. Lists by places of `side` m (`places` a side of the city, `across` levels in a row of their picture), `row` names in a row and `most` for a place (the room lets itself have 24 in 4 m); `before`: m before a place from which its lamps' metres count;
- * `reach` and `bright`: the most there is; `wide` lamps in a row of their table and `maps` of their pictures; `eyes` places a side for how far from an eye they are reckoned at all; `least`: what adds less than this share of the light anywhere in a place is left out */
-export const LAMPS = { side: 7, places: 74, across: 9, row: 480, most: 32, before: 28, cell: 2.5, steps: 28, reach: 32, bright: 512, wide: 120, maps: 85, eyes: 64, least: .02 } as const;
+ * `fine`: a list says where a lamp hangs in steps of so many metres, and the table how far on from there; `reach` and `bright`: the most there is; `wide` lamps in a row of their table and `maps` of their pictures; `eyes` places a side for how far from an eye they are reckoned at all; `least`: what adds less than this share of the light anywhere in a place is left out */
+export const LAMPS = { side: 7, places: 74, across: 9, row: 480, most: 32, before: 28, cell: 2.5, fine: .3125, steps: 28, reach: 32, bright: 512, wide: 120, maps: 85, eyes: 64, least: .02 } as const;
 /** Where the lamps' numbers lie in the one picture that is always whole on the card (src/air.ts puts it together), in its texels of four numbers: the list of each place, two to a texel; how far the lamps reach from an eye, by layers; behind the last of
  *  those the lamps themselves, two texels one under the other; what each lamp sees, four lamps to a square; and from row $rows on the names in the lists, two texels each again */
-export const SHEET = { wide: 2040, lists: { wide: Math.ceil(LAMPS.places / 2), across: 55, y: 0 }, eyes: { across: 31, y: 148 }, lamps: { x: 128, wide: 1856, y: 148 + 128 }, maps: { across: 85, y: 148 + 192 }, names: 1920 } as const;
+export const SHEET = { wide: 2040, lists: { wide: Math.ceil(LAMPS.places / 2), across: 55, y: 0 }, eyes: { across: 31, y: 148 }, lamps: { x: 128, wide: 1856, y: 148 + 128 }, maps: { across: 85, y: 148 + 192 }, names: 1920,
+  /** which of the lamps that lie in the Night Market's floor reach a square of it: squares of `side` m from `low` on (x, z), `many` of them, three texels of bits each. Right of the last lists */
+  lying: { x: 1024, y: 74, side: 8, low: [-76, 36], many: [21, 18], reach: 26 } } as const;
 
 const n = (v: number): string => { const s = String(+v.toPrecision(6)); return /[.e]/.test(s) ? s : `${s}.0`; };
 export const f = n;
 export const v3 = (v: readonly number[]): string => `vec3f(${v.map(n).join(', ')})`;
 export const SUN = v3(DIR);
 
-const LOW = v3([BRICK.low[0], BRICK.low[1] - MIDDLE, BRICK.low[2]]), P = LAMPS.places, E = LAMPS.eyes;
+/** from the zone's own middle to the city's low corner, and back: a place counted from there is never below 0 */
+const UP = [-BRICK.low[0], MIDDLE - BRICK.low[1], -BRICK.low[2]], P = LAMPS.places, E = LAMPS.eyes, /** m: half a step of `fine` through its corners, and a bit */ SPARE = LAMPS.fine * .87 + .01;
 const PIECES = {
   /** Light at a place. The districts' lies in bricks: two looks at where its brick lies, and two into it. Where none was kept that is brick 0: no lamps, half the sky */
   air: `
@@ -49,7 +52,7 @@ fn @number(at: vec2f, size: vec2f) -> f32 { let a = (at + .5) / size; let s = ws
 fn @cell(start: vec2f, k: f32, tall: f32) -> vec2f { let s = step(4.0, k); return (start + vec2f(k - 4.0 * s, s) * 8.0) / vec2f(${n(BRICK.wide * 32)}, tall); }
 fn @two(o: WsOnce, q: @Spot) -> vec4f { return mix(@one(o, q.lo), @one(o, q.hi), q.t); }
 fn @spot(tall: f32, p: vec3f) -> @Spot {
-  let g = clamp((p - ${LOW}) * .5 - .5, vec3f(0.0), vec3f(254.99));
+  let g = clamp((p + ${v3(UP)}) * .5 - .5, vec3f(0.0), vec3f(254.99));
   let place = floor(g / ${n(BRICK.side - 1)});
   let no = @number((@in_rows(place.y, ${n(BRICK.across)}) * ${n(BRICK.n)} + place.xz) * vec2f(2.0, 1.0), vec2f(${n(BRICK.across * BRICK.n * 2)}, ${n(Math.ceil(BRICK.n / BRICK.across) * BRICK.n)}));
   let r = g - place * ${n(BRICK.side - 1)};
@@ -78,7 +81,7 @@ fn @way(o: WsOnce, q: @Spot, k: f32) -> f32 { let by = vec2f(1.0, ${n(1 / 3)}); 
 // for where the eye is: how far from it lamps are reckoned one by one, and how far the last of the lines lies that lamps draw in the Night Market's floor. Nothing while the lamps' numbers aren't on the card
 fn @eyes(m: MaterialRow, eye: vec3f) -> vec2f {
   if (!ws_whole(m, $lamps)) { return vec2f(0.0); }
-  let g = clamp((eye - ${LOW}) * ${n(E / 512)} - .5, vec3f(0.0), vec3f(${n(E - 1.01)}));
+  let g = clamp((eye + ${v3(UP)}) * ${n(E / 512)} - .5, vec3f(0.0), vec3f(${n(E - 1.01)}));
   let k = floor(g.y);
   let s = ws_whole_between(m, $lamps, @in_rows(k, ${n(SHEET.eyes.across)}) * ${n(E)} + g.xz + vec2f(.5, ${n(SHEET.eyes.y + .5)}));
   return mix(s.xz, s.yw, g.y - k);
@@ -118,27 +121,32 @@ fn @glints(gives: vec3f, way: vec3f, nl: f32, n: vec3f, v: vec3f) -> f32 {
   return .96 * (1.0 - white);
 }
 fn @near(m: MaterialRow, p: vec3f, n: vec3f, eye: vec3f, ends: f32, thin: bool) -> vec3f {
-  let place = floor(clamp(p + n * .5 - ${LOW}, vec3f(0.0), vec3f(511.9)) / ${n(LAMPS.side)});
+  let g = clamp(p + n * .5 + ${v3(UP)}, vec3f(0.0), vec3f(511.9)) / ${n(LAMPS.side)};
+  let place = floor(g);
   let pair = ws_whole_at(m, $lamps, @in_rows(place.y, ${n(SHEET.lists.across)}) * vec2f(${n(SHEET.lists.wide)}, ${n(P)}) + vec2f(floor(place.x * .5), place.z));
   let first = round(dot(select(pair.zw, pair.xy, fract(place.x * .5) < .25), vec2f(255.0, 65280.0)));
   var sum = vec3f(0.0);
   if (first < .5) { return sum; }
   let start = @in_rows((first - 1.0) * 4.0, ${n(SHEET.names)}) * vec2f(1.0, 2.0) + vec2f(0.0, $rows);
   let v = normalize(eye - p);
-  let corner = floor((floor(place * ${n(LAMPS.side)}) - ${n(LAMPS.before)}) / ${n(LAMPS.cell)}) - 1.0;
-  for (var i = 0.0; i < ${n(LAMPS.most)}; i += 1.0) {
+  let corner = (floor((place * ${n(LAMPS.side)} - ${n(LAMPS.before)}) / ${n(LAMPS.cell)}) - 1.0) * ${n(LAMPS.cell)} - ${v3(UP.map((v) => v - LAMPS.fine / 2))};
+  // (first in a list stand eight texels, one for each eighth of the place: whose bit is set there reaches into it)
+  let eighth = floor((g - place) * 2.0);
+  var left = pack4x8unorm(ws_whole_at(m, $lamps, start + vec2f(eighth.x * 2.0 + eighth.z, eighth.y)));
+  while (left != 0u) {
+    let i = f32(firstTrailingBit(left)) + 4.0;
+    left &= left - 1u;
     let a = ws_whole_at(m, $lamps, start + vec2f(i, 0.0));
-    if (a.x < .008) { break; }
-    let cell = (corner + round(a.rgb * ${n(LAMPS.steps)})) * ${n(LAMPS.cell)} + ${LOW};
-    let about = cell + ${n(LAMPS.cell / 2)} - p;
-    let most = a.a * ${n(LAMPS.reach)} + ${n(LAMPS.cell * .87 + .4)};
-    let side = dot(about, n);
-    if (dot(about, about) > most * most) { continue; }
-    if (!thin && side < -${n(LAMPS.cell * .87)}) { continue; }
+    // where the lamp hangs, up to ${LAMPS.fine / 2} m each way: enough to leave out nearly all that give nothing before anything more is read
+    let hangs = corner + a.rgb * ${n(LAMPS.fine * 255)};
+    let about = hangs - p;
+    let most = a.a * ${n(LAMPS.reach)} + ${n(SPARE)};
+    if (dot(about, about) > most * most || distance(hangs, eye) > ends + ${n(SPARE)}) { continue; }
+    if (!thin && dot(about, n) < -${n(SPARE)}) { continue; }
     let q = round(dot(ws_whole_at(m, $lamps, start + vec2f(i, 1.0)).xy, vec2f(255.0, 65280.0)));
     let where_ = @in_rows(q, ${n(SHEET.lamps.wide)}) * vec2f(1.0, 2.0) + vec2f(${n(SHEET.lamps.x)}, ${n(SHEET.lamps.y)});
     let c = ws_whole_at(m, $lamps, where_);
-    let lamp = cell + c.rgb * ${n(LAMPS.cell)};
+    let lamp = hangs + (c.rgb - .5) * ${n(LAMPS.fine)};
     let to = lamp - p;
     let dd = dot(to, to);
     let reach = c.a * ${n(LAMPS.reach)};
@@ -159,15 +167,17 @@ fn @near(m: MaterialRow, p: vec3f, n: vec3f, eye: vec3f, ends: f32, thin: bool) 
 }
 fn @lit(m: MaterialRow, p: vec3f, n: vec3f, eye: vec3f, sun: f32, thin: bool) -> vec3f {
   let up = n.y * .5 + .5;
-  let ends = @ends(m, eye);
   let away = distance(p, eye);
+  // (the cook asks from 400 m for the colour that a surface wears from where this shader ends on, 40 m where detail is short. There every lamp counts one by one, as it does from close by: the cells hold little of a lamp right over a wall, and the wall went dark)
+  let ends = select(@ends(m, eye), 1e6, away > 399.0);
   @take(m);
   let q = @spot($high, p + n * 1.2);
   let a = @two(@kept[1], q);
   let from_ = ws_once(m, $way, 0u);
   let way = vec3f(@way(from_, q, 0.0), @way(from_, q, 1.0), @way(from_, q, 2.0));
   let long = clamp(length(way), .001, 1.0);
-  let shape = mix(.55, max(dot(n, way) / long * .75 + .25, 0.0) * 1.3 + .06, long);
+  let to_ = dot(n, way);
+  let shape = mix(.55, max(to_ / long * .75 + .25, 0.0) * 1.3 + .06, long);
   var rest = smoothstep(ends * .7, ends, away);
   var lamps = vec3f(0.0);
   @behind = vec3f(0.0);
@@ -176,7 +186,7 @@ fn @lit(m: MaterialRow, p: vec3f, n: vec3f, eye: vec3f, sun: f32, thin: bool) ->
   var far = vec3f(0.0);
   if (rest > 0.0) { let l = @two(@kept[2], q); far = l.rgb * l.rgb * (${n(OWN.far * OWN.gain)} * rest * shape); }
   let pale = mix(${v3(DISTRICT.ground)}, ${v3(DISTRICT.sky)}, up) * (a.a + ${n(DISTRICT.least)});
-  let half = a.rgb * a.rgb * (mix(1.0, shape, .7) * ${n(DISTRICT.thrown * OWN.back)} + ${v3(DISTRICT.round.map((v) => v * OWN.back))} * max(dot(n, way) * 2.0 + 1.0, 0.0));
+  let half = a.rgb * a.rgb * (mix(1.0, shape, .7) * ${n(DISTRICT.thrown * OWN.back)} + ${v3(DISTRICT.round.map((v) => v * OWN.back))} * max(to_ * 2.0 + 1.0, 0.0));
   @comes = far + half + pale;
   // (its cells say whether the sun gets there at all, and past its shadow picture they are all it has. They are asked close to the face, as the room does at the face itself: over a floor that a low sun grazes they say twice as much a step higher)
   var at_sun = 0.0;
@@ -239,12 +249,14 @@ fn @falls(air: vec4f, n: vec3f, sun: f32) -> vec3f {
   /** A number from two. */
   odd: `
 fn @odd(v: vec2f) -> f32 { return fract(sin(dot(v, vec2f(12.9898, 78.233))) * 43758.5453); }`,
-  /** What stands in for a district comes in dot by dot, before the district leaves: 1 where it is there. */
+  /** What stands in for a district comes in dot by dot, before the district leaves ($stands 1). What the plain city lets go goes the same way ($stands: m by which it is gone; below 0 it comes in as well), each dot by its own distance: many boxes are one body, and the engine lets that go by
+   *  drawing it together to its middle, so beams 60 m long flew through the air. 1 where it is there. */
   comes: `
 fn @comes(p: PixelIn, m: MaterialRow) -> f32 {
-  if ($stands < .5) { return 1.0; }
-  let q = floor(p.px);
-  return step(fract(52.9829189 * fract(dot(q, vec2f(.06711056, .00583715)))) * .998 + .001, smoothstep(118.0, 138.0, p.dist));
+  if ($stands == 0.0) { return 1.0; }
+  let by = abs($stands);
+  let there = min(smoothstep(118.0, 138.0, p.dist) + step(2.0, $stands), saturate((by - p.dist) * 5.0 / by) + step(by, 2.0));
+  return step(fract(52.9829189 * fract(dot(p.px, vec2f(.06711056, .00583715)))), there);   // (never exactly 0 at the middle of a dot)
 }
 fn @ends(s: Surface, p: PixelIn, m: MaterialRow) -> Surface { return Surface(s.color, @comes(p, m), s.nrm, s.rough, s.glow, s.metal, s.lit); }`,
   /** Finished light. The haze is the engine's. */
