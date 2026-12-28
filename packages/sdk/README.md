@@ -106,6 +106,8 @@ export default defineZone({ slug: 'pine-watch', name: 'Pine Watch', seed: 7 }, (
 | `zone.winds.hard(name, { at, ... })` | The same, but who jumps there stays |
 | `zone.winds.dark(name, { at, top, radius })` | Rock on a wind's way: black |
 | `zone.winds.deep(y)` | A fall ends at this height |
+| `zone.winds.wind(x, z)` | The way that the wind goes in sails |
+| `zone.winds.air(low, high)` | Between these heights ships fly |
 | `zone.loose(/crate/, { shape, kg })` | Things to push over, by shape name |
 | `zone.water.add({ high, bed, low?, past? })` | Water to swim in |
 | `zone.winds.ladder(name, { foot, ... })` | A ladder, up and down |

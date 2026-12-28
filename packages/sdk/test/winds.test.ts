@@ -20,6 +20,16 @@ test('winds and lost ground become lines of text, and a zone without them says n
   ]);
 });
 
+test('a zone has a wind for sails and heights for ships of its own', () => {
+  const zone = new Zone('high', 1);
+  zone.winds.wind(3, 4); zone.winds.air(-224, 560);
+  assert.deepEqual(zone.winds.text()?.trimEnd().split('\n'), ['winds 1', 'wind here 0.6 0.8', 'air here -224 560']);
+  assert.throws(() => zone.winds.wind(1, 0), /already one with this name/);
+  assert.throws(() => zone.winds.wind(0, 0), /give the way that it goes/);
+  assert.throws(() => zone.winds.air(9, 9), /lower height first/);
+  assert.throws(() => zone.winds.air(0, 900), /stay between -295 and 580/);
+});
+
 test('a zone names its own mounts and where they come', () => {
   const zone = new Zone('shore', 1);
   zone.mount('boat', { where: ['water', 'land'] }); zone.mount('manta', { where: ['under'] });

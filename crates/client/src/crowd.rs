@@ -155,6 +155,8 @@ struct One {
     /// Metres that the waves lift them, swimming or in their boat: the same waves, so nobody jumps who gets in or out.
     lift: Lift,
     floats: f32,
+    /// The way that the wind goes in their sail, where that zone has its own.
+    wind: Option<[f32; 2]>,
     /// Metres from the eye with the usual lens, and pixels from head to foot.
     off: f32,
     pixels: f32,
@@ -211,7 +213,7 @@ impl One {
             face: Vec3::Y,
         };
         let rides = (o.steed).map(|_| (o.ride.unwrap_or(still), o.at));
-        let trim = self.under.trim(steed.mount, o.yaw, dt);
+        let trim = self.under.trim(steed.mount, o.yaw, self.wind, dt);
         self.under.nod(o.velocity, dt);
         (self.under).go(
             herd.map(|h| h.hero),
@@ -328,6 +330,7 @@ impl Others {
     /// Goes on for `dt` seconds and fills the crowds. `herds`: the mounts that are here, by kind. `takes`: seconds in which one body turns into another.
     /// `sea`: how far the drawn water is over the still one round a swimmer who has that place among the nearest. Every
     /// page has its own waves, so nobody sends theirs: each lays everybody on its own.
+    /// `wind`: the way that it goes in sails in a cell, where that zone has its own.
     #[allow(clippy::too_many_arguments)]
     pub fn go(
         &mut self,
@@ -338,6 +341,7 @@ impl Others {
         hero_of: impl Fn([i32; 2]) -> Option<Who>,
         space_of: impl Fn(WorldPos) -> u32,
         sea: impl Fn(&Other, usize) -> Option<f32>,
+        wind: impl Fn([i32; 2]) -> Option<[f32; 2]>,
         dt: f32,
         takes: f32,
     ) {
@@ -370,6 +374,7 @@ impl Others {
                 _ => None,
             };
             one.floats = one.lift.go(off, dt);
+            one.wind = o.steed.and_then(|_| wind(o.at.cell));
             one.under.on_waves(one.floats, &one.lift);
             o.at = o.at.moved(Vec3::Y * one.floats);
             one.now = Some(o);
@@ -603,6 +608,7 @@ impl Others {
                     under: Under::default(),
                     lift: Lift::default(),
                     floats: 0.0,
+                    wind: None,
                     off: 0.0,
                     pixels: 0.0,
                 });
@@ -861,6 +867,7 @@ mod tests {
                     east,
                     |_| 0,
                     |_, _| None,
+                    |_| None,
                     DT,
                     TAKES,
                 );
@@ -912,6 +919,7 @@ mod tests {
                     |_| None,
                     |_| 0,
                     |_, _| None,
+                    |_| None,
                     DT,
                     TAKES,
                 );
@@ -1045,6 +1053,7 @@ mod tests {
                     east,
                     |_| 0,
                     |_, _| None,
+                    |_| None,
                     DT,
                     TAKES,
                 );
@@ -1083,6 +1092,7 @@ mod tests {
                     |_| None,
                     |_| 0,
                     |_, _| None,
+                    |_| None,
                     DT,
                     TAKES,
                 );
@@ -1168,6 +1178,7 @@ mod tests {
                     |_| None,
                     |_| 0,
                     sea,
+                    |_| None,
                     DT,
                     TAKES,
                 );
@@ -1217,7 +1228,7 @@ mod tests {
                     far: None,
                 });
                 let (herds, sea) = (&mut herds, |_: &Other, _: usize| Some(HIGH));
-                (t.people).go(&all, sight(), kinds, herds, |_| None, |_| 0, sea, DT, TAKES);
+                (t.people).go(&all, sight(), kinds, herds, |_| None, |_| 0, sea, |_| None, DT, TAKES);
                 for one in &t.people.all {
                     let (high, i) = (one.now.unwrap().at.pos.y, one.id as usize);
                     most = most.max((high - was[i].unwrap_or(high)).abs());
@@ -1296,6 +1307,7 @@ mod tests {
                     |_| None,
                     |_| 0,
                     |_, _| None,
+                    |_| None,
                     DT,
                     TAKES,
                 );
@@ -1411,6 +1423,7 @@ mod tests {
                     |_| None,
                     |_| 0,
                     |_, _| None,
+                    |_| None,
                     DT,
                     TAKES,
                 );

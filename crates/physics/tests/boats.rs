@@ -4,7 +4,7 @@ mod made;
 
 use glam::Vec3;
 use made::{HERE, Rng, Tri, block, land};
-use physics::{BOAT, Body, EYES, Rider, TALL, Touch, Water, Wish};
+use physics::{BOAT, Body, EYES, Rider, TALL, Touch, Water, Winds, Wish};
 use std::f32::consts::PI;
 
 const DT: f32 = 1.0 / 60.0;
@@ -93,6 +93,28 @@ fn sails_with_the_wind_and_slower_against_it() {
             assert!(r.rides() && r.ground().y.abs() < 1e-3);
         }
         assert!((most - fast).abs() < 0.3, "{way} {run}: {most}");
+    }
+}
+
+#[test]
+fn in_a_zone_with_a_wind_of_its_own_it_is_fastest_with_that_one() {
+    let mut t = zone();
+    t.put_winds(HERE[0].zone, Winds::read("winds 1\nwind here 0 2\n").expect("a wind"));
+    let mut fast = [Vec3::Z, Vec3::new(0.8, 0.0, 0.6), -Vec3::Z].map(|way| {
+        let from = Vec3::new(70., 0., -30.) - way * 35.0;
+        let mut r = at_sea(&t, from.x, from.z, way.x.atan2(way.z));
+        go(&t, &mut r, way, false, 4.0);
+        r.velocity().length()
+    });
+    assert!((fast[0] - 13.0).abs() < 0.3 && (fast[2] - 13.0 * 0.55).abs() < 0.3, "{fast:?}");
+    fast.reverse();
+    assert!(fast.is_sorted(), "{fast:?}");
+    // Its sail stands to the left when the wind comes from the right.
+    let mut r = at_sea(&t, 120., 20., -PI / 2.0);
+    go(&t, &mut r, -Vec3::X, false, 2.0);
+    assert_eq!(r.riding().sail, 1.0);
+    for odd in ["wind here 0 0", "wind here 1", "air here 9 9", "air here 5", "air here 0 900"] {
+        assert!(Winds::read(&format!("winds 1\n{odd}\n")).is_err(), "{odd}");
     }
 }
 

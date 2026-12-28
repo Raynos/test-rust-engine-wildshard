@@ -2,6 +2,7 @@
 // `name.winds`, so a zone needn't be cooked again for it. What the lines mean is said at `Winds::read` in crates/physics/src/wind.rs.
 import { ZoneError } from './errors.ts';
 import { triple } from './author.ts';
+import { HEIGHTS } from './fits-world.ts';
 import type { Point } from './movers.ts';
 
 /** Carries somebody along a line. On foot one gets in with a jump or a fall, on the hoverboard always. */
@@ -176,6 +177,18 @@ export class Winds {
   }
   /** A fall ends at this height, and whoever fell is back where they came from. Without it that is 5 m below the lowest solid thing. */
   deep(y: number): void { this.add('deep', 'here', [y]); }
+  /** The way that the wind goes in the sails of boats, along x and z. Without it that is `[0.8, 0.6]`. */
+  wind(x: number, z: number): void {
+    const long = Math.hypot(x, z);
+    if (!(long > 0)) throw new ZoneError('zone.winds.wind', `it goes to ${x}, ${z}`, 'give the way that it goes, along x and z');
+    this.add('wind', 'here', [x / long, z / long]);
+  }
+  /** Between these heights ships fly over the zone. Without it that is from -224 to 230: a zone with a higher tower gives more. */
+  air(low: number, high: number): void {
+    if (!(low < high)) throw new ZoneError('zone.winds.air', `it goes from ${low} to ${high}`, 'give the lower height first');
+    if (low < HEIGHTS[0] || high > HEIGHTS[1]) throw new ZoneError('zone.winds.air', `it goes from ${low} to ${high}`, `stay between ${HEIGHTS[0]} and ${HEIGHTS[1]}: the others hear of no place beyond`);
+    this.add('air', 'here', [low, high]);
+  }
   /** Rock that a wind carries people through: the picture is black while they are in it. */
   dark(name: string, o: DarkOptions): void {
     const at = triple(o.at); this.above('dark', name, { radius: o.radius, height: o.top - at[1] });

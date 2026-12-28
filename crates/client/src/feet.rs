@@ -226,6 +226,15 @@ const KEPT: usize = 128;
 /// Seconds of waiting that nobody needs to be told of.
 const SHORT: f32 = 0.3;
 
+/// See `Feet::own`.
+struct Own {
+    zone: u32,
+    /// The mounts that are at home there.
+    mounts: Vec<AtHome>,
+    /// The way that its wind goes in sails.
+    blows: Option<[f32; 2]>,
+}
+
 #[derive(Default)]
 pub struct Feet {
     /// 32 MB, made when it is first needed and kept from then on.
@@ -254,8 +263,8 @@ pub struct Feet {
     looks: f32,
     /// The time last set.
     clock: f64,
-    /// The mounts that are at home in a kind of zone.
-    own: Vec<(u32, Vec<AtHome>)>,
+    /// What the winds of a kind of zone say that somebody asks for outside of a walk.
+    own: Vec<Own>,
     /// What was called finds no water or no room here any more.
     strands: bool,
     /// Seconds that they have held down where their mount lets them through the sea's lower end.
@@ -524,8 +533,9 @@ impl Feet {
 
     /// The winds of a kind of zone, which stay from then on. Only once `idle` was false.
     pub fn put_winds(&mut self, zone: u32, winds: Winds) {
-        self.own.retain(|o| o.0 != zone);
-        self.own.push((zone, winds.mounts().to_vec()));
+        self.own.retain(|o| o.zone != zone);
+        let (mounts, blows) = (winds.mounts().to_vec(), winds.blows());
+        self.own.push(Own { zone, mounts, blows });
         if let Some(touch) = &mut self.touch {
             touch.put_winds(zone, winds);
         }
@@ -533,8 +543,12 @@ impl Feet {
 
     /// The mounts of a kind of zone's own, known once its winds have come.
     pub fn own_mounts(&self, zone: u32) -> &[AtHome] {
-        let own = self.own.iter().find(|o| o.0 == zone);
-        own.map_or(&[], |o| &o.1)
+        let own = self.own.iter().find(|o| o.zone == zone);
+        own.map_or(&[], |o| &o.mounts)
+    }
+    /// The way that its wind goes in sails, if it has its own.
+    pub fn wind_of(&self, zone: u32) -> Option<[f32; 2]> {
+        self.own.iter().find(|o| o.zone == zone)?.blows
     }
 
     /// The same for things that can be pushed over.

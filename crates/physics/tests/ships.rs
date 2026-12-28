@@ -128,6 +128,18 @@ fn keeps_between_the_clouds_and_the_end_of_the_sky() {
     let mut r = call(&t, Vec3::new(0., 210., 0.), Vec3::ZERO).expect("a ship");
     go(&t, &mut r, holds, 20.0);
     assert!((225.0..=230.5).contains(&r.feet().y), "{}", r.feet());
+
+    // A zone says how far up its own air goes, and down.
+    let mut t = zone();
+    t.put_winds(HERE[0].zone, Winds::read("winds 1\nair here 40 560\n").expect("its air"));
+    go(&t, &mut r, holds, 60.0);
+    assert!((555.0..=560.5).contains(&r.feet().y), "{}", r.feet());
+    let sinks = Wish {
+        up: -1.0,
+        ..level(Vec3::ZERO)
+    };
+    go(&t, &mut r, sinks, 90.0);
+    assert!((39.5..=45.0).contains(&r.feet().y), "{}", r.feet());
 }
 
 /// One page with somebody who left the helm, or never had it, and the ship that goes on without them.

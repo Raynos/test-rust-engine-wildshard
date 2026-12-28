@@ -146,7 +146,7 @@ pub struct Spar {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Sails {
-    /// The way that the wind goes, along X and Z, 1 long.
+    /// The way that the wind goes, along X and Z, 1 long, where a zone doesn't say.
     pub blows: [f32; 2],
     /// The part of the greatest speed that is left dead against it.
     pub left: f32,
@@ -279,6 +279,8 @@ pub struct Rider {
     wedged: f32,
     hangs: Vec3,
     pub(crate) sail: f32,
+    /// The way that the wind goes in it where it is.
+    pub(crate) wind: [f32; 2],
     /// Which way a boat faced at the two places of `trail`.
     pub(crate) faced: [f32; 2],
     /// See `keep_in`.
@@ -355,6 +357,7 @@ impl Rider {
             wedged: 0.0,
             hangs: feet,
             sail: 0.0,
+            wind: on.sails.map_or([0.0; 2], |s| s.blows),
             faced: [0.0; 2],
             ends: [Vec3::NEG_INFINITY, Vec3::INFINITY],
             drops: Drops::default(),
@@ -518,6 +521,9 @@ impl Rider {
         } else {
             touch
         };
+        if let Some(sails) = self.on.sails {
+            self.wind = touch.air.blows(near, self.at).unwrap_or(sails.blows);
+        }
         self.carried.wants = wish.way;
         self.carried.leads = (self.velocity * STEP + wish.way * 0.1).with_y(0.0);
         if let Some(by) =
@@ -686,7 +692,7 @@ impl Rider {
         } else {
             self.on.off_road
         };
-        let top = self.on.sails.map_or(top, |s| top * s.part(self.yaw));
+        let top = self.on.sails.map_or(top, |s| top * s.part(self.yaw, self.wind));
         // Uphill it gets slower. Downhill it doesn't get faster.
         let climb = (-self.face.dot(ahead) / self.face.y.max(0.2)).max(0.0) / HALVES;
         let top = top / (1.0 + climb * climb);

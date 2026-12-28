@@ -196,7 +196,7 @@ impl Rider {
         let held = (wish.up + f32::from(u8::from(wish.holds))).clamp(-1.0, 1.0);
         let speed = self.velocity.with_y(0.0).length();
         let lift = speed * looks.clamp(-STEEPEST, STEEPEST) + flies.lifts * held;
-        let [low, high] = flies.between;
+        let [low, high] = touch.air.heights(near, start).unwrap_or(flies.between);
         let left = if lift > 0.0 {
             high - start.y
         } else {

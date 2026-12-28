@@ -266,6 +266,7 @@ impl Company {
             |cell| world.hero_of(cell),
             |at| world.light_at(at).0,
             sea,
+            |cell| feet.wind_of(world.kind_at(cell)?),
             dt,
             takes,
         );
