@@ -1482,8 +1482,9 @@ impl App {
                 clock: self.clock,
                 dt,
             };
-            let calm = w.unsettled() == 0;
-            if let Some(why) = self.cast.go(r, &self.params, w, looks, calm, &mut self.reach) {
+            let zone = w.name_at(here.cell).unwrap_or_default();
+            let is_due = self.cast.due.is(zone, w.unsettled() == 0, self.camera.velocity().length(), dt);
+            if let Some(why) = self.cast.go(r, &self.params, w, looks, is_due, &mut self.reach) {
                 tell(&self.scope, "warning", &why);
             }
         }
