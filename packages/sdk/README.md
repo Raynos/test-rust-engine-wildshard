@@ -200,8 +200,11 @@ zone.part('pond', (part) => part.add(pond));
 `far(object, 'none')`. On a group they cover everything inside. A kind is `'static'`, `'plant'`, `'tree'` or
 `'rock'`; there is none for water. `shape` is `'mesh'`, `'box'`
 or `'none'`, and `solid` works on hidden objects too. **But the cook makes solid what is drawn**,
-not these shapes: they serve the checks here and trunks of trees. It leaves out water, glass, leaves,
-what is seen through, and the pieces that their shader really moves. For a floor that must hold all the same, such as a
+not these shapes: they serve the checks here and trunks of trees. It leaves out what is seen through, plants,
+the pieces that their shader really moves, and whatever has one of these words in its material's name: glass,
+water, river, waterfall, foam, fire, flame, smoke, steam, mist, fog, cloud, leaf, leaves, foliage. A wall of
+"waterfall rock" holds people only if you say `solid(wall)`: that goes before the word, and `wshard hand-in`
+lists all that is soft by such a word alone. For a floor that must hold all the same, such as a
 bridge of light, say `solid(object, { always: true })`: then this very shape holds people, from the
 side it faces. The cook warns of floors that you made solid and that people fall through.
 
@@ -215,8 +218,7 @@ part.add(solid(wall, { onFoot: true }));
 ```
 
 `solid(object, false)` is for what people go through, however whole it looks: the lower end of a sea,
-a curtain of water. The cook still takes it from the word water in a material's name too, with a warning.
-That ends once every zone says it itself.
+a curtain of water.
 
 `throwsShade(object, false)` is for a solid sheet that light comes through, such
 as the sea seen from below: it is lit, but it darkens nothing. `takesShade(object, false)` is the other

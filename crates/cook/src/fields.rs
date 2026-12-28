@@ -58,6 +58,7 @@ pub fn fields(
                 shade: false,
                 casts: f.casts.unwrap_or(true),
                 soft: false,
+                firm: false,
                 full_sun: false,
                 own_light: false,
                 hidden: false,

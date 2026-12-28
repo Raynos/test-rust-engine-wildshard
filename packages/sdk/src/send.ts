@@ -8,6 +8,7 @@ import { fitsWorld } from './fits-world.ts';
 import { bareWebp, BESIDE, foldersIn, FORM, MADE_LATER, openHandIn, PICTURES, refusedName, writeHandIn } from './hand-in.ts';
 import { HOME, isPacked, program } from './kit.ts';
 import { limits, warnings } from './limits.ts';
+import { softNotes } from './soft.ts';
 import { readPack } from './read.ts';
 import { findZone, repoRoot } from './run.ts';
 
@@ -25,7 +26,7 @@ export async function handIn(target: string, { check, build }: { check: () => nu
 
   const open = readPack(made), { slug } = open.pack.zone, at = (ending: string): string => join(out, `${slug}.${ending}`);
   const faults: string[] = [], notes: string[] = [], files = new Map<string, Uint8Array>();
-  const { faults: unfit, notes: said } = fitsWorld(open); faults.push(...unfit); notes.push(...said);
+  const { faults: unfit, notes: said } = fitsWorld(open); faults.push(...unfit); notes.push(...said, ...softNotes(open));
 
   // Beside the pack: all that this form knows, and nothing is left out without a word.
   for (const e of BESIDE) if (existsSync(at(e))) files.set(`${slug}.${e}`, readFileSync(at(e)));
