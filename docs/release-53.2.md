@@ -1,6 +1,6 @@
 # Release 53.2
 
-Built and checked on 28 December 2026, not yet online.
+Online since 28 December 2026, 16:46.
 
 What two reviewers of the engine's code found, 53 of their 58 findings, on top of [release 53.1](release-53.1.md). Most of it shows only to whoever builds
 a zone.
@@ -39,14 +39,18 @@ a zone.
 
 - **The city's railings and balustrades can still be walked through, and Sky Reach has no people yet.** Both are ready. Together they make the download
   about 10 MB heavier, and that is for Jake to say
+- **While one stands still, the sky whale and the freighter change their detail every few seconds,** up to 82 shapes at once, by about 2 pixels each. The
+  first-visit test is red for it in Chrome. Nothing is loading then and nothing is missing. 53 and 53.1 do the same: what 53.1's notes call shapes that
+  change after PLAY is nearly all this. The cure is the engine's and still to come
+- **After a jump into Nine Dragon City the paving of the Night Market stays dark for some 20 seconds** before the lanterns' light reaches it, as in 53.1
 - What stands under "Known" in [release 53.1](release-53.1.md) stands here too
 
 ## How it was checked
 
 As Jake wished on 28 December: five minutes before the release, the rest is mended forward.
 
-- A real first visit in Chrome and in Safari's engine, two players who see each other, and one look into each of the ten zones. What they said is
-  added here before the release
+- A real first visit in Chrome and in Safari's engine, two players who see each other, and one look into each of the ten zones. Two players: green. The
+  ten zones: green. The first visit: green in Safari's engine, red in Chrome for the changing shapes under "Known" and nothing else
 - Every file of the world by its sum, all tables by this page's own tools, and that page, engine, world and server belong together
 
 ## Not run before the release
