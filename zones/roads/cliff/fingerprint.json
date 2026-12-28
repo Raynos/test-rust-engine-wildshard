@@ -1,0 +1,22 @@
+{
+  "light": {
+    "outside": [4.54, 1.03, 0.79]
+  },
+  "lamps": {},
+  "ways": {
+    "spawns": [1]
+  },
+  "solids": {
+    "cliff, rock": [1, 1887]
+  },
+  "movers": {},
+  "water": {},
+  "textures": {},
+  "plants": {},
+  "materials": {
+    "cliff": [3200]
+  },
+  "meshes": {
+    "cliff": [3200, 1]
+  }
+}

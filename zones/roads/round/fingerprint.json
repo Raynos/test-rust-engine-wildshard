@@ -1,0 +1,45 @@
+{
+  "light": {
+    "outside": [4.54, 1.03, 0.79]
+  },
+  "lamps": {},
+  "ways": {
+    "spawns": [1]
+  },
+  "solids": {
+    "island, grass": [1, 107],
+    "lamp foot, metal": [4, 4.43],
+    "lamp post, metal": [4, 11.2],
+    "ring, asphalt": [1, 1678],
+    "verge north-east, grass": [1, 530],
+    "verge north-west, grass": [1, 530],
+    "verge south-east, grass": [1, 530],
+    "verge south-west, grass": [1, 530]
+  },
+  "movers": {},
+  "water": {},
+  "textures": {},
+  "plants": {},
+  "materials": {
+    "asphalt, round": [772],
+    "island": [32],
+    "lamp head": [48],
+    "lamp light": [48],
+    "lamp steel": [528],
+    "verge, round": [796]
+  },
+  "meshes": {
+    "island": [32, 1],
+    "kerb": [640, 1],
+    "lamp arm": [336, 4],
+    "lamp foot": [128, 4],
+    "lamp head": [48, 4],
+    "lamp pane": [48, 4],
+    "lamp post": [64, 4],
+    "ring": [132, 1],
+    "verge north-east": [199, 1],
+    "verge north-west": [199, 1],
+    "verge south-east": [199, 1],
+    "verge south-west": [199, 1]
+  }
+}
