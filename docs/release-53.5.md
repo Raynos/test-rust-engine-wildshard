@@ -31,7 +31,7 @@ Driftwood, Nalati and Pine Hollow anew, and walls that have their colours sooner
 - **At one spot in Driftwood's Deep a rock spire and a patch of ground behind it are missing on phones.** Seen in a phone's form, where memory is nearly full; the
   cure comes with release 55. The volcano's cut side is still a plain sand-coloured wall
 - **The city's railings and balustrades can still be walked through.** They come with the new city
-- **On an iPhone 13 the page goes up to 983 MB, and falls under 30 FPS for some seconds.** Measured on 53.4; a cure is being worked on for release 54
+- **On an iPhone 13 the page goes up to 983 MB, and falls under 30 pictures a second for some seconds.** Measured on 53.4; the cure comes with release 54
 - What stands under "Known" in [release 53.4](release-53.4.md) stands here too, but for the black sky at the gate
 
 ## How it was checked
@@ -39,12 +39,13 @@ Driftwood, Nalati and Pine Hollow anew, and walls that have their colours sooner
 As Jake wished on 28 December: five minutes before the release, the rest is mended forward.
 
 - A real first visit in Chrome and in Safari's engine, two players who see each other, and one look into each of the ten zones. All three
-  were green at 18:09: in after 26 seconds in Chrome and in Safari's engine, at 60 and 58 FPS, no file refused, and all ten zones looked at
-- Journeys by the menu into the city, Pine Hollow and the Village, on a computer and in a phone's form
+  were green on 28 December at 18:09, on the first run, and the ten pictures were looked at
+- The download by its sums: 2.3 MB less than 53.4, for computers (729.0 MB) and for phones (578.1 MB)
 - Every file of the world by its sum, all tables by this page's own tools, and that page, engine, world and server belong together
 
 ## Not run before the release
 
+- Journeys by the menu weren't through when the release was handed over
 - Prices against 53.4, long walks, the page in every browser and size, who comes back after 53.4, the Mac app
 - The whole Rust round on exactly this state
 - A real iPhone with exactly these files
