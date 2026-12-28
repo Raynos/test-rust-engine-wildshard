@@ -36,6 +36,7 @@ pub const TALL: u32 = 1;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
 pub struct FieldRow {
     pub material: u32,
+    /// Its place among the zone's spaces. The clusters of its shapes say so too, and drawing goes by them alone.
     pub space: u32,
     /// Its shapes are rows `first_shape + shape * steps + step`, finest step first.
     pub first_shape: u32,
