@@ -4,7 +4,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, write
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
-import { beside, MARKS, marksIn, oldZones, strangers } from '../src/old.ts';
+import { beside, MARKS, marksIn, oldZones, overdue, strangers } from '../src/old.ts';
 import { LIST, roomOf, travels, zonesIn, type Room } from '../src/rooms.ts';
 import { leftovers } from '../src/ready.ts';
 
@@ -110,6 +110,16 @@ test('a marked zone with another file than the marked one is refused', () => {
     writeFileSync(join(data, 'mill.wshard'), 'a new cook'); assert.match(strangers(data, marks)[0]!, /is another file/);
     assert.deepEqual(strangers(data, {}), [], 'nobody is marked');
   } finally { rmSync(data, { recursive: true, force: true }); }
+});
+
+test('a mark ends with its release, and no later one goes out with it', () => {
+  const marks = { mill: { until: '53.1', from: HASH, file: SUM } };
+  assert.deepEqual(overdue(marks, 53, 52.1), []);
+  assert.match(overdue(marks, 53.1, 53)[0]!, /mill is marked as old until 53.1, and this is 53.1/);
+  assert.equal(overdue(marks, 54, 53).length, 1);
+  // Nobody says which release it is: then the one that is online tells it, one release later.
+  assert.deepEqual(overdue(marks, undefined, 53), []); assert.equal(overdue(marks, undefined, 53.1).length, 1);
+  assert.deepEqual(overdue({}, 60, 59), []);
 });
 
 test('the marks that stand now are whole, and the world here has the marked files', () => {

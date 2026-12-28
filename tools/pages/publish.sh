@@ -35,6 +35,7 @@
 # Only Jake's own word lets a worse one through: --jake='2026-12-28 <his sentence, word for word>', with --notes, the release's notes, where it is
 # written with all that got worse. No helper and no lead fills that in by themselves.
 # With --no-card none of this is looked at, so then nothing can be uploaded, only tried.
+# RELEASE=53.1 in front says which release this is: then no zone goes out that is marked as old until then (tools/world/src/old.ts).
 # `tools/whole` compares each zone's file with its source: rooms, movers, places, walks.
 # `asked.ts` looks whether all is there that the page may ask for.
 # `lean.ts` looks whether phones get the plainer file of each zone that is too much for them, and whether any file is empty.
@@ -73,7 +74,7 @@ cp -R "$dist" "$work/page"
 web=$work/commit/web
 # A zone that goes out in an older state (tools/world/old-zones.json) has to be exactly the file that was marked, with its old pictures.
 old_zones() { REPO=$root node --no-warnings "$work/commit/tools/world/src/old.ts" "$@"; }
-old_zones check "$data" || { echo "Not uploaded: a zone is marked as old, and its file isn't the marked one. Which one stands above."; exit 1; }
+old_zones check "$data" ${RELEASE:-} || { echo "Not uploaded: a zone is marked as old, and its file isn't the marked one, or its time is over. Which one stands above."; exit 1; }
 old_zones lay "$work/old-zones" > /dev/null
 "$web/zones.sh" "$web" "$work/commit"/zones/*/ "$work/old-zones"/*/ ${MORE_ZONES:-}
 python3 "$web/one-worker.py" "$work/page/client.js" "$web/worker.js" "$work/worker.js"
