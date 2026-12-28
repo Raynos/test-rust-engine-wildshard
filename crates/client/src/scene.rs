@@ -6,7 +6,7 @@ use bytemuck::Zeroable;
 use format::point::{encode_channel, encode_glow, encode_normal};
 use format::{Cluster, PAGE_SIZE, PageHeader, Point, page_kind};
 use glam::{DVec2, Mat3, Vec3};
-use gpu::rows::{CELL_METRES, InstanceRow, MaterialRow, NONE, PlacedRow, ZoneRow};
+use gpu::rows::{CELL_METRES, InstanceRow, MaterialRow, NONE, PlacedRow, ZoneRow, number_clusters, whole_page};
 
 use crate::shadergen::Rng;
 
@@ -199,7 +199,7 @@ impl<S: Sink> Pages<'_, S> {
             source: NONE,
             ..Zeroable::zeroed()
         });
-        PlacedRow::cluster_word(self.slot, CLUSTERS_AT as u32, index)
+        PlacedRow::cluster_word(whole_page(self.slot), index)
     }
 
     fn flush(&mut self) {
@@ -228,6 +228,7 @@ impl<S: Sink> Pages<'_, S> {
         put(CLUSTERS_AT, bytemuck::cast_slice(&self.clusters));
         put(points_at, bytemuck::cast_slice(&self.points));
         put(triangles_at, bytemuck::cast_slice(&self.triangles));
+        number_clusters(bytemuck::cast_slice_mut(&mut page));
         self.sink.page(self.slot, &page);
         self.slot += 1;
         self.clusters.clear();

@@ -2,6 +2,7 @@
 //! `wgsl/world.wgsl` has the same records; a test checks that the sizes agree.
 
 use bytemuck::{Pod, Zeroable};
+use format::{NearPoint, PageHeader, page_kind};
 use glam::{Mat4, Quat, Vec3, Vec4};
 
 use crate::sun::STRIPS;
@@ -350,10 +351,9 @@ impl PlacedRow {
         row | 0xffff << 16
     }
 
-    /// The word where cluster `index` of the page in `slot` starts. `cluster_offset` comes
-    /// from the page's header.
-    pub fn cluster_word(slot: u32, cluster_offset: u32, index: u32) -> u32 {
-        slot * (PAGE_BYTES / 4) + cluster_offset / 4 + index * 16
+    /// The word where cluster `index` of the page that starts at `piece` starts.
+    pub fn cluster_word(piece: u32, index: u32) -> u32 {
+        piece * (PIECE_BYTES / 4) + 16 + index * 16
     }
 
     /// Add this to `bits` for a material with `screen: "mirror"`.
@@ -408,7 +408,7 @@ pub struct EntryRow(pub [u32; 4]);
 
 impl EntryRow {
     /// An entry that draws nothing.
-    pub const NOTHING: EntryRow = EntryRow([0xffff, 0, 0, 0]);
+    pub const NOTHING: EntryRow = EntryRow([NONE, 0, 0, 0]);
 }
 
 /// What the cut needs to know about one placed zone. All of them are row numbers.
@@ -477,9 +477,43 @@ pub struct PartShape {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
 pub struct PartRow {
-    pub slot_morph: u32,
+    pub page_morph: u32,
     pub hidden: u32,
     pub frame: u32,
+}
+
+/// Pages take whole pieces of so many bytes, side by side. Where a page lies is counted in them.
+pub const PIECE_BYTES: u32 = 2_048;
+/// The first piece of a page that has 16 KiB for itself.
+pub const fn whole_page(number: u32) -> u32 {
+    number * (PAGE_BYTES / PIECE_BYTES)
+}
+/// Byte of a page's header with where its near page lies, counted from 1. 0: it has none, `MISSING` + 1: it isn't here.
+pub const NEAR_AT: u32 = 56;
+
+/// Writes into each cluster of a page its number there, so that the card finds the page's start from any of them. The first
+/// point, 10 bits, the first triangle, 12, and the number, 10, then share the word of the first two.
+pub fn number_clusters(page: &mut [u32]) {
+    let head: &PageHeader = bytemuck::from_bytes(bytemuck::cast_slice(&page[..16]));
+    if head.kind != page_kind::GEOMETRY {
+        return;
+    }
+    debug_assert_eq!(head.cluster_offset, 64);
+    for i in 0..head.cluster_count as usize {
+        let w = &mut page[16 + i * 16 + 11];
+        *w = (*w & 1023) | (*w >> 16 & 4095) << 10 | (i as u32) << 22;
+    }
+}
+
+/// How many KiB of a page hold something, from its header. A page of copies counts as full: the card takes its start from the
+/// place of any copy.
+pub fn page_kib(head: &PageHeader) -> u8 {
+    let end = match head.kind {
+        page_kind::GEOMETRY => head.triangle_offset as usize + head.triangle_count as usize * 4,
+        page_kind::NEAR => head.point_offset as usize + head.point_count as usize * size_of::<NearPoint>(),
+        _ => PAGE_BYTES as usize,
+    };
+    end.div_ceil(1024).clamp(1, 16) as u8
 }
 
 /// What a page is for: word 8 of its header, written when it is loaded. Words 9 to 13 are the
@@ -552,6 +586,8 @@ pub struct Setup {
     pub makers: u32,
     /// For tests: what the card has and we do as if it hadn't.
     pub lacks: Lacks,
+    /// For tests: the pages on the card can be read back, `Pools::reader`.
+    pub reads: bool,
     /// For tests: as if the card had never seen a shader of ours, another time for each number but 0. See `fresh.js`.
     pub fresh: u32,
     /// A phone's page has just come back from a sleep. Then a refused device is asked for again too, not only a missing card.
@@ -872,7 +908,7 @@ impl PoolSizes {
 
     /// Every buffer that is made at the start and never grows, with its rows and the bytes of each. `Pools::new` takes its
     /// sizes from here and from nowhere else, and `MARKS` says what they may come to.
-    pub fn buffers(&self) -> [Room; 32] {
+    pub fn buffers(&self) -> [Room; 31] {
         let room = |name, rows, each: usize| Room { name, rows, each: each as u32 };
         let steps = STEP_BYTES as usize;
         // Smaller sizes have no trunks that hide.
@@ -880,7 +916,6 @@ impl PoolSizes {
         let trunks = if large { 2 * HIDE_SLOTS as u32 * HIDE_ROOM as u32 } else { 0 };
         [
             room("pages", self.pages, PAGE_BYTES as usize),
-            room("near pages", self.pages, 4),
             room("indices", self.indices, 4),
             room("model parts", self.parts, size_of::<PartRow>()),
             room("fields", self.field_words, 4),
@@ -1656,5 +1691,32 @@ pub(crate) mod tests {
             }
         }
         assert!(unknown.is_empty(), "no budget for {unknown:#?}");
+    }
+
+    #[test]
+    fn a_cluster_knows_its_number() {
+        let head = PageHeader { kind: page_kind::GEOMETRY, cluster_offset: 64, cluster_count: 200, ..Zeroable::zeroed() };
+        let mut page = vec![0u32; PAGE_BYTES as usize / 4];
+        page[..16].copy_from_slice(bytemuck::cast_slice(bytemuck::bytes_of(&head)));
+        for i in 0..200 {
+            page[16 + i * 16 + 11] = (i as u32 * 4) | (4095 - i as u32) << 16;
+        }
+        number_clusters(&mut page);
+        // The same as `ws_page_of` and `ws_cluster` do.
+        for i in 0..200usize {
+            let at = PlacedRow::cluster_word(0, i as u32) as usize;
+            let w = page[at + 11];
+            assert_eq!(at - 16 - (w >> 22) as usize * 16, 0);
+            assert_eq!((w & 1023, w >> 10 & 4095), (i as u32 * 4, 4095 - i as u32));
+        }
+        let text = include_str!("wgsl/world.wgsl");
+        for part in ["at - 16u - (w11 >> 22u) * 16u", "w11 & 1023u", "((w11 >> 10u) & 4095u)", "at - 16u - (ws_pages[at + 11u] >> 22u) * 16u"] {
+            assert!(text.contains(part), "{part}");
+        }
+        assert!(text.contains(&format!("const PIECE_WORDS = {}u;", PIECE_BYTES / 4)));
+        // An entry without a page says so in the word where the others have its place.
+        assert_eq!(EntryRow::NOTHING.0[0], NONE);
+        assert!(include_str!("wgsl/cut_pages.wgsl").contains("piece == NONE"));
+        assert!(text.contains(&format!("ws_pages[page + {}u] - 1u", NEAR_AT / 4)));
     }
 }

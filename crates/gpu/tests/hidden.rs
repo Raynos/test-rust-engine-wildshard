@@ -89,7 +89,7 @@ fn keeps(flats: &[Flat], on: bool, first: bool) -> Option<(Vec<bool>, [u32; 2])>
         c[..4].copy_from_slice(&[middle, 0.0, -flat.depth, radius].map(f32::to_bits));
         c[4..7].copy_from_slice(&[-(flat.from as f32), 0.0, -flat.depth].map(f32::to_bits));
         c[10] = 127 << 24;
-        c[11] = first as u32;
+        c[11] = first as u32 | (i as u32) << 22;
         c[12] = 16 | 10 << 8;
         for k in 0..17 {
             let metres = match k {

@@ -3,10 +3,13 @@
 // waits for the CPU, and none tests a copy's single clusters: cull.wgsl does that.
 
 // One page the streamer says is drawn: stream::DrawEntry.
-struct Entry { slot_morph: u32, cell_space: u32, hidden: u32, kind: u32 }
+// `page`: where it lies, in pieces of 2 KiB, or NONE. `kind`: 0-7 the kind, 8-15 far pages, 16-31 how far it has slid.
+struct Entry { page: u32, cell_space: u32, hidden: u32, kind: u32 }
 // One page of a model's group, in one placed zone: news from `main`, true only while `frame` is
 // this frame. What is the same in all zones of a kind is in the tables: `ws_part_error`.
-struct PartRow { slot_morph: u32, hidden: u32, frame: u32 }
+// `page_morph` has the lower 16 bits of its page, `frame` the other 3 at the top.
+struct PartRow { page_morph: u32, hidden: u32, frame: u32 }
+const PART_FRAMES = 0x1fffffffu;
 // One copy of a model: where its record and its run are, what carries it, and its zone's row
 // in the cells table with the weight of the batch << 16.
 struct Spot { record: u32, run: u32, carrier: u32, cell_morph: u32 }
@@ -92,7 +95,6 @@ const IN_ORDER = 2048u;   // of them
 // The corner of the last neighbour is 1,600 m away. Near by the rings are narrow.
 fn ws_ring(far: f32) -> u32 { return min(u32(sqrt(far) * 1.6), RINGS - 1u); }
 
-const NO_SLOT = 0xffffu;
 const BAKED = 0xffffu;
 const DOUBLE_SIDED = 1u;
 const BLENDED = 16u;

@@ -17,8 +17,8 @@ use gpu::renderer::{DrawList, Renderer};
 use gpu::rows::{
     CELL_METRES, CellRow, EntryRow, FIELD_BLOCK_ROWS, FIELD_BLOCK_WORDS, FIELD_BLOCKS_AT,
     FIELD_ROWS, FieldJob, InstanceRow, LampRow, Looks, MaterialRow, Mist, ModelRow,
-    NONE, PAGE_BYTES, PageUse, PlacedRow, PlantShapeRow, SHUT_SPACES, SKIES, SkyView,
-    TILE_BYTES, ZoneRow,
+    NEAR_AT, NONE, PAGE_BYTES, PageUse, PlacedRow, PlantShapeRow, SHUT_SPACES, SKIES, SkyView,
+    TILE_BYTES, ZoneRow, number_clusters, whole_page,
 };
 use gpu::scheduler::{Handle, State};
 use gpu::timers::GpuSample;
@@ -356,6 +356,12 @@ pub struct World {
     view: bool,
     /// `Params::own`.
     own_most: Option<u32>,
+    /// `Params::pieces`.
+    pieces: bool,
+    /// For tests, by slot: the KiB of its page, their sum, and what its header should say of its near page. Else empty.
+    sums: Vec<(u8, u32, Option<u32>)>,
+    /// The first of the pages that never leave, counted in whole ones: they have the end of the pool.
+    first_shape: u32,
     /// `Params::swift`, and whether one flies that fast: from `SWIFT[1]` metres a second on, until it is less than `SWIFT[0]`.
     /// Whoever knows the pools sets it.
     pub swift: f32,
@@ -440,7 +446,8 @@ fn stream_pos(p: WorldPos) -> stream::WorldPos {
 
 /// Blocks have their own cell rows, after those of the zones: 3 x 3 ones, then 9 x 9 ones.
 /// There a block is a far record like any other.
-fn entry_row(e: &DrawEntry, places: u32, threes: u32, blocks: u32) -> EntryRow {
+/// `page`: where its page lies.
+fn entry_row(e: &DrawEntry, page: u32, places: u32, threes: u32, blocks: u32) -> EntryRow {
     let (cell, kind) = match e.kind {
         BLOCK_RECORD => (places + e.cell as u32, ZONE_RECORD),
         SUPER_RECORD => (places + threes + e.cell as u32, ZONE_RECORD),
@@ -450,10 +457,10 @@ fn entry_row(e: &DrawEntry, places: u32, threes: u32, blocks: u32) -> EntryRow {
         return EntryRow::NOTHING; // a world with no cooked blocks
     }
     EntryRow([
-        e.slot as u32 | (e.morph as u32) << 16,
+        page,
         cell | (e.space as u32) << 16 | (e.shader as u32) << 24,
         e.hidden,
-        kind as u32 | (e.far_pages as u32) << 8,
+        kind as u32 | (e.far_pages as u32) << 8 | (e.morph as u32) << 16,
     ])
 }
 
@@ -653,7 +660,7 @@ impl World {
             zones_of[p.kind as usize].push(i as u32);
         }
         let shapes = shape_slots(&layout, kinds.len());
-        let mut brain = new_brain(&source, r, shapes, p.detail, (p.back, p.view), (p.lead, p.behind), p.own)?;
+        let mut brain = new_brain(&source, r, shapes, p.detail, (p.back, p.view), (p.lead, p.behind), p.own, p.pieces > 0)?;
         shut_out(&mut brain, &kinds);
         brain.mist_over(p.mist / 100.0, far_errors(&layout));
         let entries = brain.entries().len();
@@ -749,6 +756,9 @@ impl World {
             lead: p.lead,
             behind: p.behind,
             own_most: p.own,
+            pieces: p.pieces > 0,
+            sums: vec![(0, 0, None); if p.pieces > 1 { brain.cfg.page_slots as usize } else { 0 }],
+            first_shape: r.pools.sizes.pages.saturating_sub(shapes),
             swift: 1.0,
             is_swift: false,
             slides_until: 0.0,
@@ -908,7 +918,8 @@ impl World {
         self.map_inbox.borrow_mut().clear();
         let shapes = shape_slots(&self.layout, self.kinds.len());
         let ahead = (self.lead, self.behind);
-        self.brain = new_brain(&self.source, r, shapes, self.detail, (self.back, self.view), ahead, self.own_most)?;
+        self.brain = new_brain(&self.source, r, shapes, self.detail, (self.back, self.view), ahead, self.own_most, self.pieces)?;
+        self.first_shape = r.pools.sizes.pages.saturating_sub(shapes);
         shut_out(&mut self.brain, &self.kinds);
         // Whoever flies already has seen it all.
         let mist = if self.fit_here { 0.0 } else { self.mist };
@@ -951,15 +962,14 @@ impl World {
         self.block_counts = self.counts();
         self.check_room(r)?;
         let pools = &r.pools;
-        pools.write_near_pages(0, &vec![NONE; pools.sizes.pages as usize]);
-        let first_shape = self.brain.cfg.page_slots;
+        let first_shape = self.first_shape;
         let of = self.kinds.len() + 1;
         for (i, k) in self.kinds.iter().enumerate() {
             // The same shape either way.
             let far = self.layout.far.get(i).filter(|_| !k.is_open);
             let page = far.map(record_page).transpose()?;
             let page = page.as_ref().unwrap_or(&k.facts.record);
-            pools.write_page(first_shape + i as u32, bytemuck::cast_slice(page));
+            pools.write_page(whole_page(first_shape + i as u32), bytemuck::cast_slice(page));
             r.lot(&k.name, i + 1, of, i + 2 == of).await?;
         }
         self.shared = [self.mean_space(3.0), self.mean_space(9.0)];
@@ -978,19 +988,19 @@ impl World {
         }
         let shape = first_shape + self.kinds.len() as u32;
         for (i, b) in self.layout.blocks.iter().enumerate() {
-            pools.write_page(shape + i as u32, bytemuck::cast_slice(&b.page));
+            pools.write_page(whole_page(shape + i as u32), bytemuck::cast_slice(&b.page));
             r.lot("world", of - 1, of, false).await?;
             cells.push(CellRow {
                 instance: places + i as u32,
                 spaces: self.shared_space(),
-                record: shape + i as u32,
+                record: whole_page(shape + i as u32),
                 cell: b.cell,
                 ..Default::default()
             });
         }
         pools.write_cells(0, &cells);
         let entries = self.brain.entries().iter();
-        let entries = entries.map(|e| entry_row(e, places, threes, blocks));
+        let entries = entries.map(|e| entry_row(e, entry_page(&self.brain, e), places, threes, blocks));
         pools.write_entries(0, &entries.collect::<Vec<_>>());
         let mut tables = 0;
         for k in &mut self.kinds {
@@ -1206,7 +1216,7 @@ impl World {
     fn lists(&mut self, r: &mut Renderer) -> Result<(), String> {
         r.pools.write_baked_lists(self.tables.baked());
         let warm = PlacedRow {
-            cluster: PlacedRow::cluster_word(self.brain.cfg.page_slots, 64, 0),
+            cluster: PlacedRow::cluster_word(whole_page(self.first_shape), 0),
             material: PlacedRow::material(0),
             ..Default::default()
         };
@@ -1563,6 +1573,13 @@ impl World {
         self.brain.cfg.behind_in_flight = behind.unwrap_or(self.behind);
     }
 
+    /// For tests: every page that the streamer has on the card, for `right_pages::check`.
+    #[cfg(target_arch = "wasm32")]
+    pub fn should_lie(&self) -> Vec<crate::right_pages::Should> {
+        let all = (0..).zip(&self.sums).filter(|(_, s)| s.0 > 0);
+        all.map(|(slot, &(kib, sum, near))| crate::right_pages::Should { slot, at: page_at(&self.brain, slot), kib, sum, near }).collect()
+    }
+
     /// The worst that came late is counted from now on.
     pub fn forget_late(&mut self) {
         self.brain.stats.late_px = 0.0;
@@ -1916,8 +1933,15 @@ impl World {
                 }
             } else {
                 let from = PAGES_AT as u32 + c.part as u32 * PAGE_BYTES;
-                r.pools.write_page_from(c.slot as u32, made.bytes(), from);
                 let stamp = made.stamp(c.part as u32);
+                // Only what it has: next to it lies another page.
+                r.pools.write_page_from(page_at(&self.brain, c.slot), made.bytes(), from, stamp.kib as u32 * 1024);
+                #[cfg(target_arch = "wasm32")]
+                if let Some(s) = self.sums.get_mut(c.slot as usize) {
+                    let mut words = vec![0u32; stamp.kib as usize * 256];
+                    made.bytes().subarray(from, from + stamp.kib as u32 * 1024).copy_to(bytemuck::cast_slice_mut(&mut words));
+                    *s = (stamp.kib, crate::right_pages::sum(&words), None);
+                }
                 self.page_part[c.slot as usize] = match stamp.what {
                     w if w == PageUse::Model as u32 => stamp.part,
                     w if w == PageUse::Copies as u32 => COPIES,
@@ -1936,8 +1960,9 @@ impl World {
         drop(copies);
         self.budget.copied(self.brain.copies().len() as u32, copied - began);
         for (slot, byte, words) in self.pushed.due() {
-            r.pools.write_in_page(slot, byte, words);
-            r.pools.write_in_page(slot, WIDE_AT, &[WIDE.to_bits()]);
+            let at = page_at(&self.brain, slot as u16);
+            r.pools.write_in_page(at, byte, words);
+            r.pools.write_in_page(at, WIDE_AT, &[WIDE.to_bits()]);
         }
         parts.was(part::PAGES, now_ms());
         let seats = [FILE, PLANTS].map(|rung| self.tables.sits(rung).len() as u32);
@@ -1974,8 +1999,15 @@ impl World {
             }
         }
         for n in self.brain.near_changes() {
-            r.pools
-                .write_near_pages(n.slot as u32, &[near_page(n.near)]);
+            // The page may have gone again since.
+            let at = page_at(&self.brain, n.slot);
+            if at != NONE {
+                let near = near_page(&self.brain, n.near);
+                r.pools.write_in_page(at, NEAR_AT, &[near]);
+                if let Some(s) = self.sums.get_mut(n.slot as usize) {
+                    s.2 = Some(near);
+                }
+            }
         }
         parts.was(part::TABLES, now_ms());
         self.send_entries(r);
@@ -2215,7 +2247,8 @@ impl World {
                         Some(own) => h.near_only_for(own),
                         None => h,
                     };
-                    brain.arrived_with(ticket, Some(h.record()), h.coarser())
+                    let sizes: Vec<u8> = (0..made.pages()).map(|i| made.stamp(i).kib).collect();
+                    brain.arrived_sized(ticket, Some(h.record()), h.coarser(), &sizes);
                 }
             });
             self.came.hold(ticket, made);
@@ -2292,7 +2325,7 @@ impl World {
             let rows = self.brain.entries()[range].iter();
             self.rows.clear();
             self.rows
-                .extend(rows.map(|e| entry_row(e, places, threes, blocks)));
+                .extend(rows.map(|e| entry_row(e, entry_page(&self.brain, e), places, threes, blocks)));
             r.pools.write_entries(first, &self.rows);
             left = &left[n..];
         }
@@ -2707,12 +2740,30 @@ fn keep_open(r: &Renderer) -> u32 {
 }
 
 /// The scheduler's name for a shader group.
-/// What the card's table says about a page's near page: its slot, that it has none, or that it lacks it.
-fn near_page(near: u16) -> u32 {
+/// What a page's header says about its near page: see `NEAR_AT`.
+fn near_page(brain: &Brain, near: u16) -> u32 {
     match near {
-        NO_SLOT => NONE,
-        stream::NEAR_LACKS => gpu::rows::MISSING,
-        slot => slot as u32,
+        NO_SLOT => 0,
+        stream::NEAR_LACKS => gpu::rows::MISSING + 1,
+        slot => page_at(brain, slot) + 1,
+    }
+}
+
+/// Where the page of an entry lies. Far records have theirs in the row of their cell.
+fn entry_page(brain: &Brain, e: &DrawEntry) -> u32 {
+    match e.kind {
+        PAGE => page_at(brain, e.slot),
+        _ if e.slot == NO_SLOT => NONE,
+        _ => 0,
+    }
+}
+
+/// The piece where the page in this slot of the streamer starts, or NONE.
+fn page_at(brain: &Brain, slot: u16) -> u32 {
+    match brain.page_places() {
+        _ if slot == NO_SLOT => NONE,
+        [] => whole_page(slot as u32),
+        places => places[slot as usize],
     }
 }
 
@@ -2736,6 +2787,7 @@ fn new_brain(
     (back, view): (f32, bool),
     (lead, behind): (f32, f32),
     own: Option<u32>,
+    pieces: bool,
 ) -> Result<Brain, String> {
     let sizes = r.pools.sizes;
     let mut config = steering::config(&sizes, shapes, detail, (back, view));
@@ -2746,10 +2798,19 @@ fn new_brain(
     (config.lead_s, config.tile_lead_s) = (config.lead_s * lead, config.tile_lead_s * lead);
     config.behind_in_flight = behind;
     config.budgets = needs::budgets(own, &sizes);
-    let limit = config.page_limit;
+    let rooms = [config.page_slots, config.page_limit];
+    if pieces {
+        // A page in pieces takes 9 to 13 KiB in the mean. Slots are only numbers, so there are more than ever fit.
+        config.page_slots = (rooms[0] * 2).min(65_000);
+        // What isn't there yet is closed by its place, in `place_pages`.
+        (config.page_limit, config.pages_closed) = (config.page_slots, 0);
+    }
     let mut brain = Brain::new(config, source)?;
+    if pieces {
+        brain.place_pages(rooms[0], rooms[1], closed)?;
+    }
     for kind in 0..source.contents() {
-        brain.is_too_large(kind, steering::is_too_large(&source.needs(kind), limit));
+        brain.is_too_large(kind, steering::is_too_large(&source.needs(kind), rooms[1]));
     }
     set_picture(&mut brain, r.size(), sizes.rows(), 1.0);
     if brain.entries().len() > sizes.entries as usize {

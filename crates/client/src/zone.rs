@@ -21,7 +21,7 @@ use format::{
     MAX_CLUSTER_TRIANGLES, Mover, NONE, PAGE_SIZE, PageEntry, PageHeader, PageLimits, Point, Shard,
     Space, Tables, TextureMip, U64, cluster_flags, material_flags, page_kind, tag,
 };
-use gpu::rows::{LampRow, MaterialRow, ModelRow, PageUse, PartShape, PlacedRow, SKIP, ZoneRow};
+use gpu::rows::{LampRow, MaterialRow, ModelRow, PageUse, PartShape, PlacedRow, SKIP, ZoneRow, number_clusters};
 use gpu::wgsl::{self, GROUP_SIZE, Variant, ZoneShader};
 use stream::meta::{MAX_PAGES, MAX_PARENTS, MAX_TEX};
 use stream::nearest::Stands;
@@ -779,6 +779,7 @@ pub(crate) fn patch(page: &mut [u32], around: &Around, part: u32, wears: &mut We
             c.group = around.kid_parts[c.source as usize];
         }
     }
+    number_clusters(page);
     Ok(())
 }
 
@@ -1357,7 +1358,9 @@ fn far_page(
         return Err("a far shape is too big for a page".into());
     }
     page.resize(PAGE_SIZE, 0);
-    Ok(words(&page))
+    let mut page = words(&page);
+    number_clusters(&mut page);
+    Ok(page)
 }
 
 #[cfg(test)]

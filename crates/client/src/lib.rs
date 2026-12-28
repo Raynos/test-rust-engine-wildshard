@@ -78,6 +78,8 @@ pub mod ready;
 pub mod reach;
 pub mod reads;
 pub mod report;
+#[cfg(target_arch = "wasm32")]
+mod right_pages;
 pub mod rooms;
 pub mod scene;
 pub mod seat_rows;

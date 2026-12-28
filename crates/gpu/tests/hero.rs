@@ -615,7 +615,7 @@ fn squares(levels: &[(f32, u8)], water: Option<f32>) -> (Vec<u32>, Vec<SeenRow>)
             page[at + i] = f32::to_bits(*v);
         }
         page[at + 7] = 4; // steps of 1/16 m
-        page[at + 11] = (n as u32 * 4) | (n as u32 * 2) << 16;
+        page[at + 11] = (n as u32 * 4) | (n as u32 * 2) << 10 | (n as u32 + 3) << 22;
         page[at + 12] = 2 << 8;
         // Every second one lights itself, as the ground of some zones does: it is ground all the same.
         page[at + 15] = if n % 2 == 1 { format::types::cluster_flags::UNLIT } else { 0 };
@@ -795,7 +795,6 @@ fn ground_light_with(
         let world = [
             (0, frame.clone()),
             (1, page.clone()),
-            (2, buffer(&[255; 16], B::STORAGE)),
             (3, seen.clone()),
             (4, copy.clone()),
             (5, buffer(bytemuck::cast_slice(&[morning(); 2]), B::STORAGE)),

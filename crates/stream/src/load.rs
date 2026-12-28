@@ -1078,11 +1078,14 @@ impl Brain {
         for h in [0, TILE] {
             let limit = if h == 0 { self.cfg.page_limit } else { self.cfg.tile_limit };
             let low = (limit / 64).clamp(MAX_PAGES as u32 * 2, 256);
+            // A page found no run of pieces: something old goes, however much is free in all.
+            let lie = if h == 0 { self.pages.slots.blocks.as_mut().and_then(|b| b.lie.as_mut()) } else { None };
+            let mut more = lie.map_or(0, |l| if std::mem::take(&mut l.tight) { 4u32 } else { 0 });
             for _ in 0..256 {
                 let p = self.pool(h);
                 let ready = (p.slots.free() + p.slots.waiting()) as u32;
                 let short = p.needed + p.spare > limit || ready < p.promised + low || (h == 0 && self.lists_short())
-                    || p.slots.blocks.as_ref().is_some_and(|b| b.short());
+                    || p.slots.blocks.as_ref().is_some_and(|b| b.short()) || more > 0;
                 if !short {
                     break;
                 }
@@ -1094,6 +1097,7 @@ impl Brain {
                 let drawn = if h == 0 && !self.is_near(id) { p.assets[id as usize].drawn } else { self.frame - 1 };
                 self.pool_mut(h).unpark(id);
                 self.unload(id | h, Some(drawn));
+                more = more.saturating_sub(1);
             }
         }
     }
@@ -1262,22 +1266,28 @@ impl Brain {
             let Some(h) = self.held.iter().copied().min_by(|&a, &b| self.rank(a).total_cmp(&self.rank(b))) else { return };
             let mut last = false;
             while room > 0 && !last {
-                let mut slot = NO_SLOT;
-                if !self.asset(h).whole {
+                let a = self.asset(h);
+                let (ticket, part) = (a.ticket, a.copied);
+                let (mut slot, mut at) = (NO_SLOT, NONE);
+                // Pictures that are always whole take no place in the pool.
+                if !a.whole {
+                    if self.pool(h).slots.free() == 0 { return }
+                    if h & TILE == 0 && let Some(b) = &mut self.pages.slots.blocks {
+                        let Some(place) = b.place(ticket as usize, part as usize) else { return };
+                        at = place;
+                    }
                     let Some(free) = self.pool_mut(h).slots.take() else { return };
                     self.pool_mut(h).promised -= 1;
                     slot = free;
                 }
                 let a = self.asset_mut(h);
-                let part = a.copied;
                 a.slots[usize::from(part)] = slot;
                 a.copied += 1;
                 last = a.copied == a.n;
-                let ticket = a.ticket;
                 // The entire group was funded before send. The reservation now
                 // belongs to this slot until cancellation or its GPU fence.
                 if h & TILE == 0 && let Some(b) = &mut self.pages.slots.blocks {
-                    b.copied(ticket as usize, part as usize, slot);
+                    b.copied(ticket as usize, part as usize, slot, at);
                 }
                 self.copies.push(CopyIn { ticket: self.number(ticket), tiles: h & TILE != 0, part, slot, last });
                 room -= 1;

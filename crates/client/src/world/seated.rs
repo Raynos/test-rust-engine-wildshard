@@ -918,7 +918,7 @@ impl World {
             movers: room.map_or(NONE, |r| r.poses.first),
             lamps: tables.map_or(0, |t| t.lamps),
             lamp_count: tables.map_or(0, |_| k.facts.lamps.len() as u32),
-            record: self.brain.cfg.page_slots + kind,
+            record: whole_page(self.first_shape + kind),
             cell: self.layout.places[place].cell,
             late: self.late.get(place).map_or(0, |l| l.0),
             came: self.late.get(place).map_or(0.0, |l| l.1),
@@ -1258,7 +1258,7 @@ fn write_field(pools: &Pools, f: &Facts, p: &Plants, i: usize, share: f32) {
 /// Everything about a kind's plants but the fields themselves and their maps.
 fn write_plants(pools: &Pools, f: &Facts, p: &Plants) {
     let shapes = f.plant_shapes.iter().map(|s| PlantShapeRow {
-        cluster: PlacedRow::cluster_word(p.pages + s.page, 64, s.first_cluster as u32),
+        cluster: PlacedRow::cluster_word(whole_page(p.pages + s.page), s.first_cluster as u32),
         clusters: s.clusters.min(255) as u8,
         blades: (plants::blade(&f.plant_pages, s) * 2_000.0).round().min(255.0) as u8,
         lean: s.lean.map(|l| (l * 127.0) as i8),
@@ -1267,11 +1267,12 @@ fn write_plants(pools: &Pools, f: &Facts, p: &Plants) {
     });
     pools.write_plant_shapes(p.shapes, &shapes.collect::<Vec<_>>());
     for (i, page) in f.plant_pages.as_chunks::<PAGE_WORDS>().0.iter().enumerate() {
-        let slot = p.pages + i as u32;
-        pools.write_page(slot, bytemuck::cast_slice(page));
+        let (at, mut page) = (whole_page(p.pages + i as u32), *page);
+        number_clusters(&mut page);
         if i % 2 == 0 {
-            pools.write_near_pages(slot, &[slot + 1]);
+            page[NEAR_AT as usize / 4] = at + whole_page(1) + 1;
         }
+        pools.write_page(at, bytemuck::cast_slice(&page));
     }
 }
 

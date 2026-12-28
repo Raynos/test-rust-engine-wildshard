@@ -1245,8 +1245,14 @@ impl Brain {
     /// The slots that were closed are there. From now on so many pages may be needed at once: [`Config::page_limit`]. Detail comes back as
     /// it always does where there is room.
     pub fn open_pages(&mut self, page_limit: u32) {
-        self.pages.slots.open();
-        (self.cfg.pages_closed, self.cfg.page_limit) = (0, page_limit);
+        match &mut self.pages.slots.blocks {
+            Some(b) if b.lie.is_some() => b.open(self.cfg.pages_closed, page_limit),
+            _ => {
+                self.pages.slots.open();
+                self.cfg.page_limit = page_limit;
+            }
+        }
+        self.cfg.pages_closed = 0;
     }
 
     /// From now on the far parts give way so much before the near ones: [`Config::far_first`].
@@ -1262,6 +1268,36 @@ impl Brain {
     pub fn open_tiles(&mut self, tile_limit: u32) {
         self.tiles.slots.open();
         (self.cfg.tiles_closed, self.cfg.tile_limit) = (0, tile_limit);
+    }
+
+    /// The same for a card on which each page takes only its pieces, see [`crate::pieces`]: so many times 16 KiB in all,
+    /// and so many of them may be needed at once. The first `closed` of them aren't there until `open_pages`; slots are only
+    /// numbers here, so none of those is closed.
+    pub fn place_pages(&mut self, rooms: u32, needed: u32, closed: u32) -> Result<(), String> {
+        use crate::blocks::Blocks;
+        if self.frame != 0 || self.pages.slots.blocks.is_some() { return Err("page budget already active".into()); }
+        let s = &mut self.pages.slots;
+        if s.closed() > 0 { return Err("rooms are closed here, not slots".into()); }
+        let (fixed, needed) = (s.taken() as u32, needed.min(rooms.saturating_sub(closed)));
+        if needed <= fixed + MAX_PAGES as u32 { return Err("no room for a group behind fixed pages".into()); }
+        s.blocks = Some(Blocks::with_places(s.all(), [rooms, needed], fixed, closed));
+        self.cfg.pages_closed = closed;
+        Ok(())
+    }
+    /// By slot: the first piece of its page, or NONE. Empty if every slot has its own 16 KiB.
+    pub fn page_places(&self) -> &[u32] {
+        self.pages.slots.blocks.as_ref().and_then(|b| b.lie.as_ref()).map_or(&[], |l| &l.at)
+    }
+    /// How the free room lies: rooms by their longest free run of pieces, pieces free in all, and how often a page
+    /// had to wait because no run was long enough.
+    pub fn page_gaps(&self) -> Option<([usize; 9], u32, u32)> {
+        let l = self.pages.slots.blocks.as_ref()?.lie.as_ref()?;
+        Some((l.pieces.runs(), l.pieces.free_pieces(), l.waits))
+    }
+
+    /// Slots that hold a page or wait for the card.
+    pub fn pages_held(&self) -> usize {
+        self.pages.slots.all() - self.pages.slots.free()
     }
 
     /// Consume before uploading any copies of the current frame.

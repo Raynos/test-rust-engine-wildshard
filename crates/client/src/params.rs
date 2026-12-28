@@ -178,6 +178,9 @@ pub struct Params {
     /// Where all of the zones' own shaders are made: what only those read comes no further off than they draw. `apart=0` loads it as
     /// far off as it would show.
     pub apart: bool,
+    /// 0: each page on the card takes 16 KiB. 1: only as many pieces of 2 KiB as it needs. 2: the same, and what lies there can
+    /// be checked, see `right_pages`.
+    pub pieces: u32,
     /// When the pages are full, what lies outside the view gives way first: `Config::view_first`.
     /// With `view=0` everything around gives way together.
     pub view: bool,
@@ -303,6 +306,7 @@ impl Default for Params {
             between: 0,
             worn: 0,
             apart: true,
+            pieces: 0,
             view: true,
             low: false,
             phone: false,
@@ -546,6 +550,7 @@ impl Params {
             "shown" => self.shown = between(value, 0.5, 100.0)?,
             "worn" => self.worn = between(value, 0, 2)?,
             "apart" => self.apart = on()?,
+            "pieces" => self.pieces = between(value, 0, 2)?,
             "loaders" => self.loaders = Some(between(value, 1, 4)?),
             "rests" => self.rests = Some(between(value, 0.0, 3_600.0)?),
             "ahead" => self.ahead = between(value, 1, 4)?,

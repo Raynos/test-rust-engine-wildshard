@@ -309,6 +309,9 @@ impl Page {
         }
         let n = |name| get(data, name).as_f64().unwrap_or(0.0);
         let mut value = JsValue::UNDEFINED;
+        if !get(data, "pages").is_undefined() {
+            value = data.clone();
+        }
         if let Some(finished) = get(data, "finished").as_bool() {
             let mut errors = self.gpu_errors.borrow().clone();
             let lost = self.lost.borrow();
@@ -1177,6 +1180,10 @@ fn publish(page: &Rc<Page>) {
     });
     set(&api, "testMode", mode.as_ref());
     mode.forget();
+    let p = page.clone();
+    let check = Closure::<dyn Fn() -> JsValue>::new(move || p.ask(String::new(), &[("checkPages", true.into())]));
+    set(&api, "checkPages", check.as_ref());
+    check.forget();
     let p = page.clone();
     let progress = Closure::<dyn FnMut() -> JsValue>::new(move || {
         let n = |n| JsValue::from(p.shared.get(n));

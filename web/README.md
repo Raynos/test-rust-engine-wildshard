@@ -119,6 +119,10 @@ repeats what they say.
 |                 |          | graphics in Safari on phones and tablets. If   |
 |                 |          | it is set, those of a zone without a seat are  |
 |                 |          | dropped                                        |
+| `pieces`        | 0        | 1: a page of shapes takes only as many pieces  |
+|                 |          | of 2 KiB on the card as it needs, and not 16   |
+|                 |          | KiB each. A trial. 2: the same, and what lies  |
+|                 |          | there can be checked: `engine2.checkPages()`   |
 | `painted`       | 0        | 1: the painted look also close by; of zones'   |
 |                 |          | own shaders only skies and what is cut out of  |
 |                 |          | a picture, as leaves are. 2: the ground's too  |
@@ -653,6 +657,8 @@ short(on: boolean): void             // on: no list of keys and no details, only
 stands(): number                     // seconds in flight without a picture, 0 while they come
 reopens(): boolean                   // the graphics card is opened anew, or was and hasn't drawn since
 line?: Int32Array                    // how the line to the others stands, see `web/live.js` and docs/network.md
+checkPages(): Promise<{ pages: number, wrong: number, first: string }> // with `pieces=2`, at rest: is every page on
+                                     // the card where a cluster looks for it, and whole?
 mouseSpeed(factor: number): void     // 1 is usual, 0.05 to 10
 callMe?(name: string): string | undefined // what others read over one's head: what the rules leave of it.
                                      // Only there on a page from this computer

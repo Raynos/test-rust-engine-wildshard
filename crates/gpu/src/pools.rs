@@ -55,7 +55,6 @@ pub struct Pools {
     says: Rc<Cell<Option<bool>>>,
     /// The other piece.
     pub(crate) pages_on: Option<GpuBuffer>,
-    near_pages: GpuBuffer,
     pub(crate) placed: GpuBuffer,
     pub(crate) seen: GpuBuffer,
     pub(crate) entries: GpuBuffer,
@@ -294,13 +293,44 @@ fn numbers_of(gpu: &Gpu, label: &str, size: [u32; 3]) -> Result<(GpuTexture, JsV
     Ok((texture, view))
 }
 
+/// Reads pages back from the card.
+pub struct Reader {
+    device: web_sys::GpuDevice,
+    queue: web_sys::GpuQueue,
+    from: GpuBuffer,
+    more: Option<GpuBuffer>,
+    /// So many pages lie in `from`, if there is `more`.
+    first: u32,
+    pages: u32,
+}
+impl Reader {
+    /// The words of `count` times 16 KiB from page `first` on, or fewer at the end of a buffer.
+    pub async fn read(&self, first: u32, count: u32) -> Result<Vec<u32>, String> {
+        let (from, at, end) = match &self.more {
+            Some(more) if first >= self.first => (more, first - self.first, self.pages - self.first),
+            Some(_) => (&self.from, first, self.first),
+            None => (&self.from, first, self.pages),
+        };
+        let bytes = count.min(end - at) * PAGE_BYTES;
+        let d = obj(&[("size", bytes.into()), ("usage", (MAP_READ | COPY_DST).into())]);
+        let to = self.device.create_buffer(d.unchecked_ref()).map_err(|e| message(&e))?;
+        let encoder = self.device.create_command_encoder();
+        encoder.copy_buffer_to_buffer_with_f64_and_u32_and_u32(from, at as f64 * PAGE_BYTES as f64, &to, 0, bytes).map_err(|e| message(&e))?;
+        self.queue.submit(&[encoder.finish()]);
+        wasm_bindgen_futures::JsFuture::from(to.map_async(1)).await.map_err(|e| message(&e))?;
+        let range = to.get_mapped_range().map_err(|e| message(&e))?;
+        let words = js_sys::Uint32Array::new(&range).to_vec();
+        to.destroy();
+        Ok(words)
+    }
+}
+
 impl Pools {
     /// What a group's vertex stage reads, by its place in the group of the world.
     pub(crate) fn vertex_parts(&self) -> Vec<(u32, &GpuBuffer)> {
         let all = [
             (0, &self.frame),
             (PAGES, &self.ground.mark),
-            (2, &self.near_pages),
             (3, &self.seen),
             (4, &self.instances),
             (5, &self.zones),
@@ -323,8 +353,9 @@ impl Pools {
         let all = sizes.room("pages");
         let (first_piece, is_late) = gpu.first_piece;
         let first = if first_piece > 0 { first_piece } else { all.rows };
-        let pages = Room { rows: if is_late { 1 } else { first }, ..all }.make(gpu, STORAGE | COPY_DST)?;
-        let more = || Room { name: "more pages", rows: all.rows - first, ..all }.make(gpu, STORAGE | COPY_DST);
+        let reads = if gpu.setup.reads { COPY_SRC } else { 0 };
+        let pages = Room { rows: if is_late { 1 } else { first }, ..all }.make(gpu, STORAGE | COPY_DST | reads)?;
+        let more = || Room { name: "more pages", rows: all.rows - first, ..all }.make(gpu, STORAGE | COPY_DST | reads);
         let pages_on = (first_piece > 0).then(more).transpose()?;
         let whole = |b: &GpuBuffer| JsValue::from(obj(&[("buffer", b.into())]));
         let ground = Ground {
@@ -332,7 +363,6 @@ impl Pools {
             holders: Holders::new(Later { pages: whole(&pages), tiles: [JsValue::NULL, JsValue::NULL] }),
             mark: buffer(gpu, "where the pages go", 4, COPY_DST)?,
         };
-        let near_pages = store("near pages", 0)?;
         let placed = store("placed", 0)?;
         let seen = store("seen", 0)?;
         let entries = store("cut", 0)?;
@@ -368,7 +398,6 @@ impl Pools {
             gpu,
             &[
                 ("pages", &pages),
-                ("near pages", &near_pages),
                 ("clusters to draw", &placed),
                 ("clusters in view", &seen),
                 ("cut", &entries),
@@ -435,7 +464,6 @@ impl Pools {
         let mut world_parts = vec![
                 (0, whole(&frame)),
                 (PAGES, whole(&ground.mark)),
-                (2, whole(&near_pages)),
                 (3, whole(&seen)),
                 (4, whole(&instances)),
                 (5, whole(&zones)),
@@ -508,7 +536,6 @@ impl Pools {
             comes: None,
             says: Rc::default(),
             pages_on,
-            near_pages,
             placed,
             seen,
             entries,
@@ -745,17 +772,17 @@ impl Pools {
 
     /// Copies one whole page into a slot. Allowed during a frame; the caller keeps to the
     /// limit of 32 a frame.
-    pub fn write_page(&self, slot: u32, page: &[u8]) {
-        assert!(self.has_page(slot) && page.len() == PAGE_BYTES as usize);
+    pub fn write_page(&self, piece: u32, page: &[u8]) {
+        assert!(self.has(piece, PAGE_BYTES) && page.len() == PAGE_BYTES as usize);
         self.count(page.len());
-        let (to, at) = self.page_at(slot);
+        let (to, at) = self.page_at(piece);
         let _ = self.queue.write_buffer_with_f64_and_u8_slice(to, at, page);
     }
 
     /// Writes a few words into a page that is there already.
-    pub fn write_in_page(&self, slot: u32, byte: u32, words: &[u32]) {
-        assert!(self.has_page(slot) && byte as usize + words.len() * 4 <= PAGE_BYTES as usize);
-        let (to, at) = self.page_at(slot);
+    pub fn write_in_page(&self, piece: u32, byte: u32, words: &[u32]) {
+        assert!(self.has(piece, 4) && byte as usize + words.len() * 4 <= PAGE_BYTES as usize);
+        let (to, at) = self.page_at(piece);
         self.count(words.len() * 4);
         let bytes = bytemuck::cast_slice(words);
         let _ = self
@@ -815,9 +842,6 @@ impl Pools {
     }
 
     /// Says which slot holds the NEAR page of each geometry page, or `NONE`.
-    pub fn write_near_pages(&self, first: u32, slots: &[u32]) {
-        self.write(&self.near_pages, first, slots);
-    }
     pub fn write_placed(&self, first: u32, rows: &[PlacedRow]) {
         self.write(&self.placed, first, rows);
     }
@@ -904,13 +928,13 @@ impl Pools {
     }
 
     /// Copies one page, from byte `at` of what a loader has made, straight to the graphics card.
-    pub fn write_page_from(&self, slot: u32, from: &crate::js::Made, at: u32) {
-        assert!(self.has_page(slot));
-        self.count(PAGE_BYTES as usize);
-        let (to, byte) = self.page_at(slot);
+    pub fn write_page_from(&self, piece: u32, from: &crate::js::Made, at: u32, bytes: u32) {
+        assert!(self.has(piece, bytes));
+        self.count(bytes as usize);
+        let (to, byte) = self.page_at(piece);
         self.queue
             .unchecked_ref::<crate::js::FrameQueue>()
-            .write_part(to, byte, from, at, PAGE_BYTES);
+            .write_part(to, byte, from, at, bytes);
     }
 
     /// The pages lie in two buffers.
@@ -923,8 +947,9 @@ impl Pools {
         if self.late.is_open() { 0 } else { self.first_piece }
     }
 
-    fn has_page(&self, slot: u32) -> bool {
-        (self.first_page()..self.sizes.pages).contains(&slot)
+    /// So many bytes from this piece on are there.
+    fn has(&self, piece: u32, bytes: u32) -> bool {
+        piece >= whole_page(self.first_page()) && piece as u64 * PIECE_BYTES as u64 + bytes as u64 <= self.sizes.pages as u64 * PAGE_BYTES as u64
     }
 
     /// Somebody near needs all pages that these sizes have. Does something the first time only, and nothing where all are there.
@@ -935,7 +960,7 @@ impl Pools {
         }
         gpu.watch_room();
         let bytes = u64::from(self.first_piece) * u64::from(PAGE_BYTES);
-        self.comes = buffer(gpu, "pages that came later", bytes, STORAGE | COPY_DST).ok();
+        self.comes = buffer(gpu, "pages that came later", bytes, STORAGE | COPY_DST | if gpu.setup.reads { COPY_SRC } else { 0 }).ok();
         // At once, so that nothing else falls into its scope. The answer comes when it likes.
         let (made, answer, says) = (self.comes.is_some() && !gpu.setup.refuses, gpu.room_said(), self.says.clone());
         spawn_local(async move { says.set(Some(answer.await && made)) });
@@ -1069,12 +1094,18 @@ impl Pools {
     }
 
     /// The buffer a page lies in, and from which byte on.
-    fn page_at(&self, slot: u32) -> (&GpuBuffer, f64) {
-        let (to, slot) = match &self.pages_on {
-            Some(on) if slot >= self.first_piece => (on, slot - self.first_piece),
-            _ => (&self.pages, slot),
+    fn page_at(&self, piece: u32) -> (&GpuBuffer, f64) {
+        let (to, piece) = match &self.pages_on {
+            Some(on) if piece >= whole_page(self.first_piece) => (on, piece - whole_page(self.first_piece)),
+            _ => (&self.pages, piece),
         };
-        (to, slot as f64 * PAGE_BYTES as f64)
+        (to, piece as f64 * PIECE_BYTES as f64)
+    }
+
+    /// For tests, with `Setup::reads`.
+    pub fn reader(&self, gpu: &Gpu) -> Option<Reader> {
+        let (from, more) = (self.pages.clone(), self.pages_on.clone());
+        gpu.setup.reads.then(|| Reader { first: self.first_piece, device: gpu.device.clone(), queue: gpu.queue.clone(), from, more, pages: self.sizes.pages })
     }
 
     /// How the cut starts each frame: with nothing, or with `placed` clusters.
@@ -1096,7 +1127,6 @@ impl Pools {
         for b in [
             &self.frame,
             &self.pages,
-            &self.near_pages,
             &self.placed,
             &self.seen,
             &self.entries,

@@ -11,8 +11,8 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   if (id.x >= ws_frame.counts.y) { return; }
   let e = ws_entries[id.x];
   let kind = e.kind & 0xffu;
-  var slot = e.slot_morph & 0xffffu;
-  var morph = e.slot_morph >> 16u;
+  var piece = e.page;
+  var morph = e.kind >> 16u;
   let row = e.cell_space & 0xffffu;
   let cell = ws_cell_row(row);
   // Only zones that take their sun from the shadow picture throw shadows into it. A neighbour's mountain would darken
@@ -23,17 +23,17 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let rank = ws_rank(cell.cell, false);
   // A zone whose ground has to go shows its far shape instead.
   let instead = end != 0u && rank >= end && (cell.open & 1u) == 1u;
-  if (kind > 1u || (slot == NO_SLOT && !(instead && kind == 1u))) { return; }
+  if (kind > 1u || (piece == NONE && !(instead && kind == 1u))) { return; }
   let test = u32(ws_frame.cut.w);      // `FrameView::test`
   if (test > 3u) {
     let away = abs(cell.cell - ws_frame.cam_cell.xy);
     if (max(away.x, away.y) > i32(test >> 2u)) { return; }
   }
   if (kind == 1u) {        // the zone's far record, which nothing slides into yet
-    slot = cell.record;
+    piece = cell.record;
     morph = 65535u;
   }
-  let page = slot * PAGE_WORDS;
+  let page = piece * PIECE_WORDS;
   let what = ws_pages[page + 8u];
   if ((test & select(2u, 1u, what == USE_SHAPE)) != 0u) { return; }
   if (what != USE_SHAPE && cell.parts == 0xffffffffu) { return; }   // no room for its models
@@ -41,9 +41,9 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   if (what == USE_MODEL) {
     if (ws_pages[page + 9u] >= cell.part_count) { return; }
     let part = cell.parts + ws_pages[page + 9u];
-    ws_parts[part].slot_morph = slot | (morph << 16u);
+    ws_parts[part].page_morph = (piece & 0xffffu) | (morph << 16u);
     ws_parts[part].hidden = e.hidden;
-    ws_parts[part].frame = ws_frame.counts.x;
+    ws_parts[part].frame = (ws_frame.counts.x & PART_FRAMES) | ((piece >> 16u) << 29u);
     return;
   }
   let counts = ws_pages[page + 3u] >> 16u;        // clusters, or runs of copies

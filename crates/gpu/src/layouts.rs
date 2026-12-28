@@ -78,13 +78,12 @@ fn with_pages(stage: u32, parts: &[Kind], in_two: bool) -> Layout {
 
 /// What the world is drawn with. `floors`: with `Setup::floors`.
 ///
-/// Of storage buffers each stage has 7. The hero's corners read one more, and no card must have more than 8, or 9 where the
-/// pages lie in two.
+/// Of storage buffers each stage has 6, or 7 where the pages lie in two. The hero's corners read one more, and no card must have
+/// more than 8.
 fn world(in_two: bool, floors: bool) -> Layout {
     let mut parts = vec![
         (0, BOTH, Uniform),
         (1, VERTEX, Reads),
-        (2, VERTEX, Reads),
         (3, BOTH, Reads),
         (4, BOTH, Reads),
         (5, BOTH, Reads),
@@ -182,8 +181,7 @@ impl Painter {
             ],
             Painter::HeroLight => vec![with_pages(COMPUTE, &[Reads, Reads, Reads, Writes, Writes, Uniform, Writes], in_two)],
             Painter::Heave => {
-                // What moves the world's corners. With `Found` that makes eight, and no card must have more. Pages in two
-                // buffers make nine.
+                // What moves the world's corners. With `Found` that makes seven, or eight with pages in two buffers. No card must have more.
                 let mut world = world(in_two, false);
                 world.parts.retain(|p| p.1 & VERTEX != 0);
                 world.parts.iter_mut().for_each(|p| p.1 = COMPUTE);
@@ -437,6 +435,21 @@ mod tests {
             missing.extend(lacks(&name, &code, painter, |entry| painter.groups(entry, in_two)));
         }
         assert!(missing.is_empty(), "{}", missing.join("\n"));
+    }
+
+    /// `Pools` puts together the world's group by hand. When a buffer went out of the shaders and out of there but not out of the
+    /// layout, every browser refused the group and nothing was drawn, while all other tests stayed green.
+    #[test]
+    fn the_worlds_layout_has_nothing_that_no_shader_names() {
+        for floors in [false, true] {
+            let mut named = std::collections::BTreeSet::new();
+            for (_, code, painter, _) in everything().into_iter().filter(|e| matches!(e.2, Painter::World | Painter::Hero | Painter::Floors)) {
+                let module = naga::front::wgsl::parse_str(&code).unwrap_or_else(|e| panic!("{painter:?}: {}", e.emit_to_string(&code)));
+                named.extend(module.global_variables.iter().filter_map(|(_, v)| v.binding.as_ref()).filter(|b| b.group == 0).map(|b| b.binding));
+            }
+            let idle: Vec<u32> = world(true, floors).parts.iter().map(|p| p.0).filter(|n| !named.contains(n)).collect();
+            assert!(idle.is_empty(), "no shader names {idle:?}, floors: {floors}");
+        }
     }
 
     /// Pages that come later go into every group that has any, and change nothing else. A crowd's has none: the first page with a

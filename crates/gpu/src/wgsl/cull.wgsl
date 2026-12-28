@@ -26,7 +26,7 @@ fn ws_baked_list(flags: u32) -> u32 {
 
 // The number of a cluster in its file, and of the copy.
 fn ws_name(at: u32, seed: f32) -> u32 {
-  let page = at & ~(PAGE_WORDS - 1u);
+  let page = ws_page_of(at);
   return ws_pages[page + 1u] * 261u + (at - page) / 16u + u32(fract(seed) * 65536.0) * 4099u;
 }
 
@@ -42,7 +42,7 @@ fn ws_tie(at: u32, material: u32, seed: f32) -> u32 {
 // By this a cluster of a copy has its place in its list: see order.wgsl. The same in every picture, wherever its page
 // and its copy lie on the card.
 fn ws_key(at: u32, inst: InstanceRow) -> u32 {
-  let page = at & ~(PAGE_WORDS - 1u);
+  let page = ws_page_of(at);
   let home = inst.cell & vec2i(0xffff);
   let parts = vec4u(ws_pages[page + 1u] * 1024u + (at - page) / 16u, bitcast<u32>(fract(inst.seed)),
                     bitcast<u32>(home.x | (home.y << 16u)), inst.space & 0xffffu);
