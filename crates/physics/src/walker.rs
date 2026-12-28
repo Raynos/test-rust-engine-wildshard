@@ -112,6 +112,11 @@ const MISSES: u8 = 12;
 const CRUMBS_BACK: usize = 3;
 /// Such a look may take a few steps. Whoever is so many metres from where it began by then is asked about anew.
 const MOVED: f32 = 0.1;
+/// Steps on the way out in which somebody stands still at most, in all, while it is asked whether it has shut. That is a quarter of
+/// a second. Then they have their keys again.
+const STANDS_STILL: u8 = 30;
+/// Cosine of a turn from one step to the next that only another key makes, and no turn of the head.
+const OTHER_KEY: f32 = 0.87;
 /// Led out so often within so many metres, and held again, nothing leads out of there.
 const LEADS: u8 = 3;
 const NEAR: f32 = 8.0;
@@ -189,6 +194,8 @@ struct Bound {
     looked: u8,
     misses: u8,
     asks: Option<Asks>,
+    /// The way they came, as far as it is known to be open.
+    back: Option<Back>,
     /// What is asked for them now, and what came of it.
     quest: Option<Quest>,
     found: Found,
@@ -207,6 +214,27 @@ struct Asks {
     there: bool,
 }
 
+/// Whether the way they came is still open, asked crumb by crumb.
+#[derive(Clone, Copy, Debug)]
+struct Back {
+    /// Where they were as it began, and how many crumbs there were then, up to which one.
+    from: Vec3,
+    crumbs: (u8, Vec3),
+    /// So many of them, from the last one on, can be reached.
+    open: u8,
+    question: Option<Question>,
+}
+
+/// What becomes of somebody on the way out while something seems to stand in it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Leg {
+    Goes,
+    /// They stand still until it is known.
+    Waits,
+    /// They have their keys again.
+    Ends,
+}
+
 /// On the way out.
 #[derive(Clone, Copy, Debug)]
 struct Led {
@@ -218,6 +246,11 @@ struct Led {
     speed: f32,
     /// It is the way they came.
     back: bool,
+    /// Whether this leg is still open, once something seemed to stand in it.
+    question: Option<Question>,
+    /// So many steps they have stood still for that, on all legs, and the way they pressed in the last of them.
+    waited: u8,
+    presses: Option<Vec3>,
 }
 
 /// The way they came, without its loops.
@@ -469,6 +502,28 @@ fn step_up(touch: Here, own: &Body, from: Vec3, level: Vec3) -> Option<Vec3> {
 }
 
 impl Led {
+    fn new(way: Way, from: Vec3, next: u8, back: bool) -> Led {
+        Led { way, from, next, speed: 0.0, back, question: None, waited: 0, presses: None }
+    }
+
+    /// `open`: whether the leg is, if that is known by now. Nobody stands still for longer than `STANDS_STILL`, nor for a single
+    /// step after they press another key.
+    fn goes_on(&mut self, open: Option<bool>, wish: Wish) -> Leg {
+        if let Some(open) = open {
+            self.presses = None;
+            return if open { Leg::Goes } else { Leg::Ends };
+        }
+        let way = wish.way.with_y(0.0).normalize_or_zero();
+        let before = self.presses.replace(way).unwrap_or(way);
+        let other = wish.jump || way != Vec3::ZERO && way.dot(before) < OTHER_KEY;
+        if other || self.waited >= STANDS_STILL {
+            return Leg::Ends;
+        }
+        self.waited += 1;
+        self.speed = 0.0;
+        Leg::Waits
+    }
+
     /// Up something it goes hand over hand.
     fn climbing(&self, feet: Vec3, heads: Vec3) -> Option<Climbing> {
         let left = &self.way.feet[usize::from(self.next)..usize::from(self.way.count)];
@@ -642,8 +697,9 @@ impl Walker {
         self.blown.shift(by);
         self.climb.shift(by);
         self.carried.shift(by);
-        self.bound = Bound { post: self.bound.post - by, quest: None, found: Found::Looks, asks: None, ..self.bound };
+        self.bound = Bound { post: self.bound.post - by, quest: None, found: Found::Looks, asks: None, back: None, ..self.bound };
         if let Some(l) = &mut self.led {
+            l.question = None;
             l.way.feet.iter_mut().for_each(|p| *p -= by);
             l.from -= by;
         }
@@ -897,7 +953,7 @@ impl Walker {
     }
 
     fn stride(&mut self, touch: Here, near: &[Near], wish: Wish) {
-        if self.is_led(touch, near) {
+        if self.is_led(touch, near, wish) {
             return;
         }
         let from = self.feet;
@@ -906,7 +962,7 @@ impl Walker {
     }
 
     /// A step of the way out, if it is on one.
-    fn is_led(&mut self, touch: Here, near: &[Near]) -> bool {
+    fn is_led(&mut self, touch: Here, near: &[Near], wish: Wish) -> bool {
         let Some(mut led) = self.led.take() else {
             return false;
         };
@@ -917,11 +973,25 @@ impl Walker {
         led.speed = (led.speed + LED_HASTE * STEP).min(most);
         let leg = left.clamp_length_max(led.speed * STEP);
         // Something else came in between, or they were pushed off it. The leg is asked for in one piece, as the way was
-        // looked for: whoever comes out of a rock has sides of it in them on the way.
-        let is_shut = |from: Vec3, leg: Vec3| touch.sweep(near, &PASSES, middle(from), leg).is_some();
-        if !led.back && is_shut(self.feet, leg) && is_shut(led.from, to - led.from) {
-            self.bound = Bound { post: self.feet, ..Bound::default() };
-            return false;
+        // looked for: whoever comes out of a rock has sides of it in them on the way. That may take a few steps the first time.
+        // After that only what moves is asked again.
+        if !led.back && touch.sweep(near, &PASSES, middle(self.feet), leg).is_some() {
+            let mut question = led.question.unwrap_or(Question::new(middle(led.from), middle(to)));
+            let open = question.go(touch, near, &PASSES);
+            led.question = Some(question);
+            match led.goes_on(open, wish) {
+                Leg::Goes => {}
+                Leg::Waits => {
+                    (self.velocity, self.ground) = (Vec3::ZERO, Some(Vec3::Y));
+                    self.bound = Bound { post: self.feet, ..Bound::default() };
+                    self.led = Some(led);
+                    return true;
+                }
+                Leg::Ends => {
+                    self.bound = Bound { post: self.feet, ..Bound::default() };
+                    return false;
+                }
+            }
         }
         self.feet += leg;
         (self.velocity, self.ground, self.pit) = (leg / STEP, Some(Vec3::Y), None);
@@ -930,6 +1000,7 @@ impl Walker {
         if left.length() < 0.005 {
             led.from = to;
             led.next += 1;
+            led.question = None;
         }
         self.bound = Bound { post: self.feet, ..Bound::default() };
         if led.next < led.way.count {
@@ -1079,13 +1150,7 @@ impl Walker {
         if leads_past(touch, near, &[self.feet, to]) {
             return;
         }
-        self.led = Some(Led {
-            way,
-            from: self.feet,
-            next: asks.place,
-            speed: 0.0,
-            back: false,
-        });
+        self.led = Some(Led::new(way, self.feet, asks.place, false));
         self.leaves();
         self.climb = Climb::default();
         self.counts.led += 1;
@@ -1096,7 +1161,7 @@ impl Walker {
     }
 
     /// Nothing leads out: back the way they came, as far as it is still open. They may have come in through a surface
-    /// that stops nobody from behind.
+    /// that stops nobody from behind. One question in each step, while they go on pressing.
     fn goes_back(&mut self, touch: Here, near: &[Near], surely: bool, room: bool) {
         // They began in there, or were put there.
         let within = self.crumbs.whole && self.crumbs.all().first().is_none_or(|p| p.distance(self.feet) < STAYS);
@@ -1113,14 +1178,29 @@ impl Walker {
             }
             return;
         }
+        let crumbs = self.crumbs;
+        let marks = (crumbs.count, crumbs.all().last().copied().unwrap_or(self.feet));
+        let begun = self.bound.back.take();
+        let begun = begun.filter(|b| b.crumbs == marks && b.from.distance(self.feet) < MOVED);
+        let mut back = begun.unwrap_or(Back { from: self.feet, crumbs: marks, open: 0, question: None });
         let mut way = Way { feet: [Vec3::ZERO; LEGS], count: 0 };
-        let (mut at, mut long) = (self.feet, 0.0);
-        for to in self.crumbs.all().iter().rev() {
-            if long > BACK && (!room || at.distance(self.feet) > NEAR) {
+        let (mut at, mut long) = (back.from, 0.0);
+        for to in crumbs.all().iter().rev() {
+            if long > BACK && (!room || at.distance(back.from) > NEAR) {
                 break;
             }
-            // It has shut behind them.
-            if touch.sweep(near, &THIN, middle(*to), at - *to).is_some() || leads_past(touch, near, &[at, *to]) {
+            if way.count == back.open {
+                if back.question.is_none() && leads_past(touch, near, &[at, *to]) {
+                    return;
+                }
+                let mut question = back.question.take().unwrap_or(Question::new(middle(*to), middle(at)));
+                match question.go(touch, near, &THIN) {
+                    // It has shut behind them.
+                    Some(false) => return,
+                    Some(true) => back.open += 1,
+                    None => back.question = Some(question),
+                }
+                self.bound.back = Some(back);
                 return;
             }
             long += at.distance(*to);
@@ -1130,7 +1210,7 @@ impl Walker {
         }
         // Out of a room, and not about in it.
         if at.distance(self.feet) > if room { NEAR } else { 1.0 } {
-            self.led = Some(Led { way, from: self.feet, next: 0, speed: 0.0, back: true });
+            self.led = Some(Led::new(way, self.feet, 0, true));
             self.leaves();
             self.climb = Climb::default();
             self.counts.freed += 1;
@@ -1213,8 +1293,8 @@ impl Walker {
         if found != known {
             return;
         }
-        // Not in every step, and never much in one.
-        if self.bound.looked == 0 {
+        // Not in every step, and never much in one. What has begun goes on.
+        if self.bound.looked == 0 && self.bound.back.is_none() {
             self.bound.waits += STEP;
             if self.bound.waits < SETS_OUT {
                 return;
@@ -1670,5 +1750,115 @@ impl Walker {
             None
         };
         self.velocity = velocity;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::made::{self, HERE, block, floor, land};
+
+    fn v(x: f32, y: f32, z: f32) -> Vec3 {
+        Vec3::new(x, y, z)
+    }
+    fn way(list: &[Vec3]) -> Way {
+        let mut way = Way { feet: [Vec3::ZERO; LEGS], count: list.len() as u8 };
+        way.feet[..list.len()].copy_from_slice(list);
+        way
+    }
+    /// Somebody who stands there.
+    fn stands(feet: Vec3) -> Walker {
+        let mut w = Walker::new(feet + Vec3::Y * EYES, Vec3::ZERO);
+        w.ground = Some(Vec3::Y);
+        w
+    }
+    fn presses(way: Vec3) -> Wish {
+        Wish { way, ..Wish::default() }
+    }
+    fn led() -> Led {
+        Led::new(way(&[Vec3::X, Vec3::X * 2.0]), Vec3::ZERO, 0, false)
+    }
+
+    #[test]
+    fn nobody_stands_still_for_longer_than_a_quarter_of_a_second() {
+        let mut led = led();
+        // On two legs, with an answer in between: it counts in all.
+        let mut waits = |n: u8| (0..n).all(|_| led.goes_on(None, presses(Vec3::X)) == Leg::Waits);
+        assert!(waits(12));
+        assert_eq!(led.goes_on(Some(true), presses(Vec3::X)), Leg::Goes);
+        assert!((12..STANDS_STILL).all(|_| led.goes_on(None, presses(Vec3::X)) == Leg::Waits));
+        assert_eq!(led.goes_on(None, presses(Vec3::X)), Leg::Ends);
+        assert!(f32::from(STANDS_STILL) * STEP < 0.26);
+    }
+
+    #[test]
+    fn another_key_ends_it_at_once() {
+        let turned = |by: f32| Quat::from_rotation_y(by) * Vec3::X;
+        let pressed = [presses(turned(std::f32::consts::FRAC_PI_4)), presses(Vec3::NEG_X), Wish { jump: true, ..presses(Vec3::X) }];
+        for other in pressed {
+            let mut led = led();
+            assert_eq!([led.goes_on(None, presses(Vec3::X)), led.goes_on(None, other)], [Leg::Waits, Leg::Ends]);
+        }
+        // Whoever let go of all keys and presses one again too. To let go, or to look about, ends nothing.
+        let mut led = led();
+        assert_eq!([led.goes_on(None, presses(Vec3::ZERO)), led.goes_on(None, presses(Vec3::X))], [Leg::Waits, Leg::Ends]);
+        let mut led = self::led();
+        for i in 0..20 {
+            assert_eq!(led.goes_on(None, presses(turned(i as f32 * 0.1))), Leg::Waits, "{i}");
+        }
+        assert_eq!(led.goes_on(None, presses(Vec3::ZERO)), Leg::Waits);
+    }
+
+    #[test]
+    fn a_leg_that_shuts_lets_go_of_them() {
+        let list = [floor(0.0), block(v(1.0, -0.5, -3.0), v(1.3, 4.0, 3.0))].concat();
+        let t = land(&list, false);
+        let mut w = stands(v(0.0, 0.0, 0.0));
+        w.led = Some(Led::new(way(&[v(3.0, 0.0, 0.0)]), w.feet, 0, false));
+        let steps = (0..240).take_while(|_| w.is_led(t.here(), &HERE, presses(Vec3::X))).count();
+        assert!(steps < 240 && w.led.is_none(), "{steps}");
+        assert!(w.feet.x < 1.0 - RADIUS + 0.02, "through the wall: {}", w.feet);
+    }
+
+    /// A lane whose one side is nothing but edges that they all but touch.
+    fn lane(across: bool) -> Touch {
+        let mut list = made::slats(0.9, 400);
+        list.extend(floor(0.0));
+        if across {
+            list.extend(block(v(-3.0, -0.5, 0.4), v(3.0, 4.0, 0.6)));
+        }
+        land(&list, true)
+    }
+
+    #[test]
+    fn past_many_edges_they_get_through() {
+        let (t, x) = (lane(false), made::beside_slats(PASSES.radius));
+        let mut w = stands(v(x, 0.0, -1.5));
+        w.led = Some(Led::new(way(&[v(x, 0.0, 1.5)]), w.feet, 0, false));
+        let steps = (0..600).take_while(|_| w.is_led(t.here(), &HERE, presses(Vec3::Z))).count();
+        assert!(steps < 600 && w.led.is_none() && w.feet.z > 1.49, "{steps}: {}", w.feet);
+    }
+
+    #[test]
+    fn the_way_back_is_asked_crumb_by_crumb() {
+        for across in [false, true] {
+            let (t, x) = (lane(across), made::beside_slats(THIN.radius));
+            let mut w = stands(v(x, 0.0, 1.5));
+            for k in 0..7 {
+                w.crumbs.feet[k] = v(x, 0.0, -1.5 + 0.5 * k as f32);
+            }
+            w.crumbs.count = 7;
+            let steps = (1..200).find(|_| {
+                w.goes_back(t.here(), &HERE, false, false);
+                w.led.is_some() || w.bound.back.is_none()
+            });
+            let steps = steps.expect("an end");
+            // One crumb in a step at most, and a wall across the way lets nobody through.
+            if across {
+                assert!(w.led.is_none() && w.counts.freed == 0, "led through a wall");
+            } else {
+                assert!(steps > 6 && w.led.is_some_and(|l| l.back && l.way.count >= 6), "{steps}: {:?}", w.led);
+            }
+        }
     }
 }

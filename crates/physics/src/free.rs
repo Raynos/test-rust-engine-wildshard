@@ -77,7 +77,7 @@ const FAR: u32 = 2_000;
 /// A line of 150 m.
 const RAY: u32 = 270;
 /// A triangle in the page that a cell lies in, and one near a body.
-const PASSED: u32 = 14;
+pub(crate) const PASSED: u32 = 14;
 pub(crate) const NEXT_TO: u32 = 2;
 const WAITS: u32 = 240;
 
