@@ -27,7 +27,7 @@ export default defineZone({ slug: 'mossgate', name: 'Mossgate', seed: 2026, sour
   zone.halo(colour(DAY.fogSun));
   zone.grade((c) => roomGrade(c));
   // As the room has it: shadows that the sun throws live, and the dark corners of its last step, fitted to its own formula.
-  zone.view([-14, -8, 52], -1.004, -0.096); zone.music(115.2);
+  zone.view([-60, 22.32, 110], -0.838, -0.1932); zone.music(115.2);
   zone.underfoot('ground');
   zone.hero('lamplighter'); zone.look({ sunShadows: true, frame: { dark: .037, from: .3 } });
   const earth = surface(ground, land.textures as any);

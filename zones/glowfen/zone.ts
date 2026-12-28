@@ -24,7 +24,7 @@ export default defineZone({
   zone.halo('#1b2a4a');
   zone.exposure(1.15);
   zone.glow(0.9);
-  zone.view([-36, 1.4, -14], 0.464, 0.045); zone.music(120);
+  zone.view([13, 2.2, 63], 0.35, -0.08); zone.music(120);
   zone.underfoot('fen_floor');
   // The room's glow is an UnrealBloomPass at strength 0.9 and radius 0.55. The engine's own glow stands for its two narrow sizes, this for the other three.
   zone.look({ wideGlow: 1.4 });
