@@ -1,19 +1,16 @@
 # Pine Hollow's recorded lines
 
-The 62 recordings that its people use. None is in this repo, and none is
-online yet. Nobody has listened to them yet.
+The 62 recordings that its people use lie in `voices/`. They come with one of
+the next releases; until then people speak in text only.
 
 **Source, the same for each file:** the game Pine Hollow, `public/voice/`,
 commit `80e4013`, under the same names. They came into that game with commit
 `492379e` (26 December 2026). The words are the game's own.
 
-**Tool and licence: not known, so these files must not go online yet.** All
-that the game writes about them is one sentence in its `docs/AUDIO.md`: "The
-374 clips produced with Sound". It names no maker, no model, no address and no
-terms, and the files carry no note but that of the program that packed them.
-Read on 27 December 2026. Whoever made them has to say with what. Until then
-people speak in text only, which needs nothing: a page without its recording is
-shown all the same.
+**Tool:** the game's own `docs/AUDIO.md` says "The 374 clips produced with
+Sound". By that name Codex has a tool which also makes speech, so they are most
+likely from there and machine-made; the files themselves carry no note of it.
+The game's owner has cleared them for use here (28 December 2026).
 
 **Changed here:** from MP3 to Opus, one channel, 48 kHz, about 32 kbit/s.
 
