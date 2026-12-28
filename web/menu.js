@@ -890,7 +890,8 @@
       const at = [...box.querySelectorAll("button")].indexOf(document.activeElement);
       box.replaceChildren(all,
         one("Pixel density", "density", [["1×", 1], ["1.25×", 1.25], ["1.5×", 1.5], ["2×", 2]]),
-        one("Shadows", "sun", onOff),
+        // The sun throws none on a phone, whatever is picked: `sunless` in `draw.rs`.
+        ...(was.phone ? [] : [one("Shadows", "sun", onOff)]),
         one("Bloom", "bloom", onOff),
         // A phone's sizes of memory have one sample a pixel, whatever is picked: `share.rs`.
         ...(was.phone ? [] : [one("Smooth edges", "aa", onOff)]),
