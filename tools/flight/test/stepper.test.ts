@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import vm from "node:vm";
-import { HOOK } from "../src/stepper.ts";
+import { HOOK, LOUD, QUIET } from "../src/stepper.ts";
 
 /** The hook in a make-believe worker, with an engine that asks for pieces and notes when they come. */
 function engine() {
@@ -60,4 +60,15 @@ test("without a delivery pieces come at once, and letting go hands over what was
   s.release();
   s.hold();                                    // or the make-believe engine flies for ever
   assert.deepEqual(seen.map(([t]) => t), [1, 2]);
+});
+
+test("while the clock is held the page counts as hidden, so it doesn't load itself anew, and afterwards it tells the truth again", () => {
+  class Document { get hidden() { return false; } }
+  const page: any = { document: new Document(), Object };
+  const hidden = () => vm.runInNewContext("document.hidden", page);
+  // Held twice in a row, and let go without having been held: neither may stop a flight.
+  for (const [say, is] of [[LOUD, false], [QUIET, true], [QUIET, true], [LOUD, false], [LOUD, false]] as const) {
+    vm.runInNewContext(say, page);
+    assert.equal(hidden(), is);
+  }
 });

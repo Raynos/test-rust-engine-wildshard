@@ -98,6 +98,12 @@ export const HOOK = `(() => {
   }));
 })()`;
 
+// The page looks whether pictures come (crates/client/src/asleep.rs): after 3 s without one it asks for one more, after 20 s it loads itself
+// anew. On a busy Mac a step takes that long. A hidden page is left alone, so it counts as hidden while the clock is held. It only looks that
+// up; without an event nothing else changes.
+export const QUIET = `void Object.defineProperty(document, "hidden", { configurable: true, get: () => true })`;
+export const LOUD = `void delete document.hidden`;
+
 export class Stepper {
   #chrome: Chrome;
   #worker: string;
@@ -121,10 +127,16 @@ export class Stepper {
     return run(this.#chrome, this.#worker, "(() => { const s = self.__steps, came = s.came; s.came = []; return { came, coming: s.asks.reduce((n, a) => n + (a.bytes ?? 0), 0), clock: s.clock }; })()");
   }
 
-  async hold() { await run(this.#chrome, this.#worker, "self.__steps.hold()"); }
+  async hold() {
+    await this.#chrome.evaluate(QUIET);
+    await run(this.#chrome, this.#worker, "self.__steps.hold()");
+  }
 
   /** The engine flies by its own clock again, as after `attach`. */
-  async release() { await run(this.#chrome, this.#worker, "self.__steps.release()"); }
+  async release() {
+    await run(this.#chrome, this.#worker, "self.__steps.release()");
+    await this.#chrome.evaluate(LOUD);
+  }
 
   /** Sends the engine a message, and waits until it has it: a step goes another way, and could overtake it. */
   async deliver(send: () => Promise<unknown>) {
