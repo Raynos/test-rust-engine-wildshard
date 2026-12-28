@@ -1116,10 +1116,7 @@ impl World {
         let place = self.place_at.get(&at.cell).map_or(self.here, |&p| p as usize);
         let n = self.layout.places[place].kind as usize;
         let kind = &self.kinds[n];
-        let own = kind.at.spaces().and_then(|first| {
-            let n = crate::looks::space_round(&kind.spaces, at.pos);
-            Some((first + n as u32, kind.spaces.get(n)?.sun_dir))
-        });
+        let own = kind.at.spaces().and_then(|first| crate::looks::open_light(first, &kind.spaces));
         // The same as the land there has.
         let shut = || Some((self.shut_space(n)?, kind.brief.space.sun_dir));
         let shared = (self.shared_space(), self.shared[0].sun_dir);
