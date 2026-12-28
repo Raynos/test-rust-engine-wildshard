@@ -629,7 +629,7 @@ impl PoolSizes {
         models: 98_304,
         part_shapes: 147_456,
         lamps: 12_288,
-        // `POSES` for what moves, and the rest for copies and plants, 20 MiB. The Village's meadow asks for 184,481 at once.
+        // `POSES` for what moves, and the rest for copies and plants, 20 MiB. The largest meadow asks for 184,481 at once.
         instances: 393_216,
         // Every kind whose file is open has its spaces here, and the picture of its ground in the table.
         // The last two are the light of 3 x 3 and of 9 x 9 zones, and before them `SHUT_SPACES` rows.
