@@ -3,6 +3,7 @@
 // With "plants": true a picture counts as wrong when no field of plants grows there: a zone can stand without its fields and look at rest.
 // SHOTS holds [{ "name": "walk", "poses": [[0,0,-1,150,50,150,0.785,-0.15], ...] }]. Q_new='&trunks=0' goes behind the address of `new`, SIZE_new=3456x2234 is its picture's size.
 // `at` in a path is the second at which its time stands, for what goes a round: a train, a lift.
+// What the page or the card calls an error on the way counts as wrong too, with the zone it was said in: a picture can look whole all the same.
 // FRESH=1 loads the page anew for every path: after other views some zones don't come out as on a fresh page. PORT is Chrome's, for runs side by side.
 import { type ChildProcess, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -20,10 +21,17 @@ const chrome = spawn(CHROME, ['--headless=new', '--mute-audio', '--use-mock-keyc
 try {
   let l: any[] = []; for (let i = 0; i < 200 && !l.length; i++) { try { l = await (await fetch(`http://127.0.0.1:${readFileSync(join(prof, 'DevToolsActivePort'), 'utf8').split('\n')[0]}/json`)).json() as any[]; } catch { /* not yet */ } await sleep(100); }
   const ws = new WebSocket(l.find((t) => t.type === 'page').webSocketDebuggerUrl); await new Promise((r) => (ws.onopen = r));
-  let id = 0; const wait = new Map<number, (m: any) => void>(); ws.onmessage = (e) => { const m = JSON.parse(String(e.data)); wait.get(m.id)?.(m); wait.delete(m.id); };
+  let id = 0; const wait = new Map<number, (m: any) => void>(); let place = ''; const heard = new Set<string>();
+  const hear = (what: string) => { const said = `${place}: ${what.slice(0, 300)}`; if (!heard.has(said)) { heard.add(said); bad++; if (heard.size <= 40) console.log(`ERROR ${said}`); } };
+  ws.onmessage = (e) => {
+    const m = JSON.parse(String(e.data)); if (m.id) { wait.get(m.id)?.(m); wait.delete(m.id); return; }
+    if (m.method === 'Runtime.exceptionThrown') hear(m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text);
+    else if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') hear(m.params.args.map((a: any) => a.value ?? a.description ?? '').join(' '));
+    else if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error') hear(`${m.params.entry.text} ${m.params.entry.url ?? ''}`);
+  };
   const send = (method: string, params = {}): Promise<any> => new Promise((r) => { wait.set(++id, r); ws.send(JSON.stringify({ id, method, params })); });
   const ev = async (expression: string): Promise<any> => { const m = await Promise.race([send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }), sleep(20_000)]) as any; if (m?.result?.exceptionDetails) throw new Error(m.result.exceptionDetails.exception?.description ?? 'fault'); return m?.result?.result?.value; };
-  await send('Page.enable');
+  await send('Page.enable'); await send('Runtime.enable'); await send('Log.enable');
   for (const side of sides) {
     const [name, rest] = side.split('=') as [string, string], [W, H] = sizeOf(name); await send('Emulation.setDeviceMetricsOverride', { width: W / 2, height: H / 2, deviceScaleFactor: 2, mobile: false });
     const [page, data] = rest.split(':') as [string, string];
@@ -32,6 +40,7 @@ try {
     let until = Date.now() + 60_000; const late = async <T>(then: T) => { await sleep(Math.max(0, until - Date.now())); return then; };
     const at = (await Promise.race([late(''), new Promise<string>((up) => { server.stdout!.once('data', (d) => up(String(d).split('\n')[0]!.trim())); server.once('error', () => up('')); server.once('exit', () => up('')); })])).replace(/\/$/, '');
     if (!at) throw new Error(`${name}: the server ${SERVER} doesn't run`);
+    place = `${name}, opening`;
     const open = async (): Promise<void> => {
       until = Date.now() + 60_000;
     await send('Page.navigate', { url: `${at}/?menu=0&world=world&ms=0&view=1&w=${W}&h=${H}&clock=1${process.env['Q_' + name] ?? ''}` });
@@ -55,7 +64,7 @@ try {
     for (const [k, s] of shots.entries()) {
       if (k && process.env.FRESH) await open();
       if (s.at !== undefined) await ev(`void engine2.testMode({ size: 1, still: true, stillAt: ${s.at} })`);
-      let rough = 0, lost = 0, blocks = 0; const tri: string[] = [];
+      place = `${name} ${s.name}`; let rough = 0, lost = 0, blocks = 0; const tri: string[] = [];
       for (const [i, p] of s.poses.entries()) {
         if (p) await ev(`void engine2.pose(${JSON.stringify(p)})`); if (!await calm(i ? 5 : 17, i ? 40 : 170)) rough++; // the first of a walk stands for 2 s, the others for 0.6
         if (s.plants) { for (let n = 0; n < 200 && !JSON.parse(await ev('JSON.stringify(engine2.results(true))')).stream.plant_blocks; n++) await sleep(100); await calm(5, 40); } // fields come after the first picture
