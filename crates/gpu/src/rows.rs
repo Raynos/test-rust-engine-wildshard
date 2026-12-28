@@ -601,6 +601,9 @@ pub struct Card {
     pub apple: bool,
 }
 
+/// The most that zones, blocks and movers take of the instances, however large the list is.
+const POSES: u32 = 131_072;
+
 impl PoolSizes {
     pub fn table_words(&self) -> u32 {
         TABLE_SHAPES + self.part_shapes * (size_of::<PartShape>() / 4) as u32
@@ -626,7 +629,8 @@ impl PoolSizes {
         models: 98_304,
         part_shapes: 147_456,
         lamps: 12_288,
-        instances: 262_144,
+        // `POSES` for what moves, and the rest for copies and plants, 20 MiB. The Village's meadow asks for 184,481 at once.
+        instances: 393_216,
         // Every kind whose file is open has its spaces here, and the picture of its ground in the table.
         // The last two are the light of 3 x 3 and of 9 x 9 zones, and before them `SHUT_SPACES` rows.
         spaces: 6_146 + SHUT_SPACES,
@@ -653,6 +657,7 @@ impl PoolSizes {
         pages: 24_000,
         tiles: 8_192,
         numbers: 256,
+        instances: 262_144,
         indices: 14 * 1024 * 1024,
         // The maps of plants round the camera only: 244 blocks at most in the ten zones.
         field_words: FIELD_MAPS + 288 * FIELD_BLOCK_WORDS,
@@ -691,6 +696,11 @@ impl PoolSizes {
     /// detail for all of them the land would fall to a few percent, which looks like lumps.
     pub fn rows(&self) -> f32 {
         self.pages as f32 / 25.0
+    }
+
+    /// Rows of the instances that zones, blocks and the poses of movers may take at most. What is left is for copies and plants.
+    pub fn poses(&self) -> u32 {
+        (self.instances / 2).min(POSES)
     }
 
     /// Triangles in view. The index buffer holds a few more.
@@ -1149,5 +1159,24 @@ pub(crate) mod tests {
         assert!(p.pages as u64 * PAGE_BYTES as u64 <= 1_016 << 20);
         assert_eq!(p.tiles as u64 * TILE_BYTES as u64, 208 << 20);
         assert!(p.bytes() <= 1_532 << 20, "{} bytes", p.bytes());
+    }
+
+    /// What finds no room among the copies is simply not drawn, and plants come last: the Village lost up to 41,465 of its far
+    /// blades so. The card counted 184,481 copies and plants there (bed70 in tools/flight/trailer.json, 1,920 x 1,080, with
+    /// those that something hid), the most that any place of the ten zones was seen to ask for.
+    #[test]
+    fn all_plants_of_the_largest_meadow_find_room() {
+        const ASKED: u32 = 184_481;
+        for p in [PoolSizes::LAPTOP, PoolSizes::MIDDLE] {
+            let room = p.instances - p.poses();
+            assert!(room >= ASKED / 4 * 5, "room for {room} copies and plants, and a quarter more than {ASKED} is wanted");
+            assert!(p.instances as usize * size_of::<InstanceRow>() <= 128 << 20, "more than a card binds at once by default");
+        }
+        // Phones have what they had.
+        assert_eq!([PoolSizes::SMALL, PoolSizes::PHONE, PoolSizes::IPHONE, PoolSizes::TINY].map(|p| [p.instances, p.poses()]), [[262_144, 131_072], [131_072, 65_536], [131_072, 65_536], [131_072, 65_536]]);
+        // Both shaders that take rows begin after the poses and ask the list itself for its length.
+        for code in [include_str!("wgsl/grow.wgsl"), include_str!("wgsl/cut_copies.wgsl")] {
+            assert!(code.contains("let mine = ws_frame.counts.z + atomicAdd(&ws_chores_next.instances, 1u);") && code.contains("if (mine >= arrayLength(&ws_instances))"));
+        }
     }
 }

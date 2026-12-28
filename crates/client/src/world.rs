@@ -1026,7 +1026,7 @@ impl World {
             first: stills,
             len: all
                 .sum::<u32>()
-                .min((sizes.instances / 2).saturating_sub(stills)),
+                .min(sizes.poses().saturating_sub(stills)),
         };
         let all = Rows {
             first: 0,
