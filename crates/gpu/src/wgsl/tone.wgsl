@@ -38,20 +38,48 @@ fn ws_final(light: vec3f, place: u32) -> vec3f {
   return select(1.055 * pow(c, vec3f(1.0 / 2.4)) - 0.055, c * 12.92, c <= vec3f(0.0031308));
 }
 
+// How much of the sky's look the pixel has beside its own: what a zone's haze has turned into sky. Nearly always 0.
+var<private> ws_behind: f32 = 0.0;
+fn ws_mixed(alpha: f32) -> u32 {
+  ws_behind = ws_mixed_sky(alpha);
+  return ws_mixed_own(alpha);
+}
 // The look of a pixel. On an edge between two spaces, that of a pixel beside it.
 fn ws_look(at: vec2i, here: f32) -> u32 {
   var look = ws_look_of(here);
-//@SAMPLES
   if (look < LOOKS) { return look; }
+//@SAMPLES
   let last = vec2i(ws_looks[PICTURE].xy) - 1;
   const beside = array(vec2i(-1, 0), vec2i(1, 0), vec2i(0, -1), vec2i(0, 1));
-  for (var i = 0u; i < 4u; i++) {
-    look = ws_look_of(textureLoad(ws_light, clamp(at + beside[i], vec2i(0), last), 0).a);
-    if (look < LOOKS) { return look; }
+  // An average of other looks may lie where the mixed ones are, but hardly beside one that says the same.
+  if (ws_is_mixed(here)) {
+    for (var i = 0u; i < 4u; i++) {
+      let a = textureLoad(ws_light, clamp(at + beside[i], vec2i(0), last), 0).a;
+      if (ws_is_mixed(a) && ws_mixed_own(a) == ws_mixed_own(here)) { return ws_mixed(here); }
+    }
   }
+  for (var i = 0u; i < 4u; i++) {
+    let a = textureLoad(ws_light, clamp(at + beside[i], vec2i(0), last), 0).a;
+    look = ws_look_of(a);
+    if (look < LOOKS) { return look; }
+    if (ws_is_mixed(a)) { return ws_mixed(a); }
+  }
+  if (here < 0.0) { return u32(ws_looks[SKY_LOOK].w); }
   look = ws_nearest_look(here);
 //@FIRST
+  if (ws_is_mixed(here)) { return ws_mixed(here); }
   return min(look, LOOKS - 1u);
+}
+
+// The final colours of a look, or of those of all skies by their shares.
+fn ws_shown(light: vec3f, look: u32) -> vec3f {
+  if (look != SKY_LOOK) { return ws_final(light, u32(ws_looks[look].x)); }
+  var srgb = vec3f(0.0);
+  for (var i = LOOKS; i < LOOKS + 4u; i++) {
+    let one = ws_looks[i];
+    if (one.y > 0.0) { srgb += ws_final(light, u32(one.x)) * one.y; }
+  }
+  return srgb;
 }
 
 //@LATER
@@ -170,15 +198,8 @@ fn ws_edged(at: vec2i) -> vec3f {
   // The upper byte of x: how much of the glow is still missing, while it comes in.
   let glow = textureSampleLevel(ws_glow, ws_linear, uv, 0.0).rgb * (1.0 - f32(ws_test.x >> 24u) / 255.0);
   let look = ws_look(vec2i(p), seen.a);
-  var srgb = vec3f(0.0);
-  if (look == SKY_LOOK) {
-    for (var i = LOOKS; i < LOOKS + 4u; i++) {
-      let one = ws_looks[i];
-      if (one.y > 0.0) { srgb += ws_final(light + glow, u32(one.x)) * one.y; }
-    }
-  } else {
-    srgb = ws_final(light + glow, u32(ws_looks[look].x));
-  }
+  var srgb = ws_shown(light + glow, look);
+  if (ws_behind > 0.0) { srgb = mix(srgb, ws_shown(light + glow, u32(ws_looks[SKY_LOOK].w)), ws_behind); }
   // Darker towards the corners, as the zone's original is: `Looks::frame`.
   let dark = ws_looks[LOOKS].zw;
   let out = at.xy / vec2f(textureDimensions(ws_light)) * 2.0 - 1.0;

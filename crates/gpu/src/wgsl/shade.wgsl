@@ -278,10 +278,20 @@ fn ws_beyond(color: vec3f, p: PixelIn, z: ZoneRow) -> vec3f {
   // Whoever calls this multiplies by the exposure of its own zone afterwards. Haze and sky have theirs already.
   return color * (1.0 - ws_gone) + (hazy + shown) / max(z.sun_col.w, 1e-6);
 }
-// The code of a solid pixel's look, for its alpha, after `ws_fog` or `ws_beyond`. Two looks can't be mixed in one pixel, so
-// each has one of them. What is all but gone has the sky's throughout: single pixels of the other shine out of a night.
+// The code of a solid pixel's look, for its alpha, after `ws_fog` or `ws_beyond`. What is all but gone has the sky's
+// throughout. In between the last step mixes both looks, by the share that looks.wgsl reads out of a number below zero.
+// The grain only spreads what a 31st leaves over.
 fn ws_look_here(at: vec2f, z: ZoneRow) -> f32 {
-  return select(z.sky_ground.w, ws_frame.blend.z, ws_gone > min(ws_grain(at), 0.97));
+  let own = z.sky_ground.w;
+  let sky = ws_frame.blend.z;
+  if (ws_gone <= 0.0 || own == sky) { return own; }
+  if (ws_gone > 0.97) { return sky; }
+  let share = u32(ws_gone * 31.0 + ws_grain(at));
+  if (share == 0u) { return own; }
+  // The binary digits of the look's number stand there in base 5: `Looks::code_of`.
+  let code = u32(own);
+  let number = code % 5u + code / 5u % 5u * 2u + code / 25u % 5u * 4u + code / 125u % 5u * 8u + code / 625u * 16u;
+  return -2048.0 - 2.0 * f32(number * 32u + share);
 }
 fn ws_fog(color: vec3f, p: PixelIn, z: ZoneRow) -> vec3f {
   let depth = z.fog.w * max(0.0, p.air - z.sun_dir.w);

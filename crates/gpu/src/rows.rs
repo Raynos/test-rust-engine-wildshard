@@ -156,7 +156,8 @@ const SKY_LOOK: usize = LOOKS - 1;
 /// leaves the code of its space's look in the light picture's alpha.
 #[derive(Clone, Debug)]
 pub struct Looks {
-    /// Place, strength and code, as looks.wgsl has them. Then place and share of each sky.
+    /// Place, strength and code, as looks.wgsl has them. Then place and share of each sky. The last number of `SKY_LOOK`'s row
+    /// says which row is the sky's now: a pixel half gone into haze is shown in both looks.
     pub rows: [[f32; 4]; LOOKS + SKIES],
     used: usize,
 }
@@ -194,6 +195,8 @@ impl Looks {
     /// The code for the skies the camera sees, from the code and the share of each.
     pub fn sky(&mut self, skies: [(f32, f32); SKIES]) -> f32 {
         if skies[1].1 <= 0.0 {
+            let own = self.rows[..self.used].iter().position(|r| r[2] == skies[0].0);
+            self.rows[SKY_LOOK][3] = own.unwrap_or_default() as f32;
             return skies[0].0;
         }
         let mut glow = 0.0;
@@ -204,8 +207,13 @@ impl Looks {
             glow += own_glow * share;
         }
         let code = Self::code_of(SKY_LOOK as u32);
-        self.rows[SKY_LOOK] = [0.0, glow, code, 0.0];
+        self.rows[SKY_LOOK] = [0.0, glow, code, SKY_LOOK as f32];
         code
+    }
+
+    /// The number of the sky's look: the card must hear of another one.
+    pub fn sky_row(&self) -> f32 {
+        self.rows[SKY_LOOK][3]
     }
 
     /// The picture gets darker towards its corners: by how much there, and from where on, from 0 in the middle to 1
@@ -1096,7 +1104,9 @@ pub(crate) mod tests {
             looks.sky([(code, 1.0), (0.0, 0.0), (0.0, 0.0), (0.0, 0.0)]),
             code
         );
+        assert_eq!(looks.rows[looks.sky_row() as usize][2], code);
         let both = looks.sky([(code, 0.75), (first, 0.25), (0.0, 0.0), (0.0, 0.0)]);
+        assert_eq!((looks.sky_row(), looks.rows[SKY_LOOK][2]), (SKY_LOOK as f32, both));
         assert!(both != code && both != first);
         assert_eq!(looks.rows[LOOKS][..2], [4.0, 0.75]);
         assert_eq!(looks.rows[LOOKS + 1][..2], [3.0, 0.25]);
