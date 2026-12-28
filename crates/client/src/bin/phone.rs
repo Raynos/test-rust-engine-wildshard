@@ -43,7 +43,8 @@
 //! `--tiles-fit [--zones A,B] [--on large|iphone] [--also tiles=8192]` is for a new cook: do its textures fit into the pools of the
 //! page as it is? It looks from 33 places of each kind, there and after half a turn, and flies into it along x and along z at 30 and
 //! at 100 m/s, once as a computer at 3456 x 2234 and once as an iPhone in low graphics. Where more is asked for at once than the pool
-//! allows, textures get less sharp. Then it says so and ends with 1. Takes four threads. `--on`: only that one. Phones may get
+//! allows, textures get less sharp. Then it says so and ends with 1. From nine tenths of the pool on it warns, TIGHT: the ten zones of
+//! December 2026 came to 3,986 of the 4,352 that low graphics have. Takes four threads. `--on`: only that one. Phones may get
 //! plainer files than computers, and then each needs its own world. `--also` puts more options of the page behind its address.
 //!
 //! For each kind it takes the place nearest to the middle and the one among the heaviest neighbours, stands
@@ -86,6 +87,8 @@ mod native {
     const FRAME: f64 = 1.0 / 60.0;
     /// `--tiles-fit`: from here on nobody sees that a texture is less sharp than asked for.
     const SHARP: f32 = 0.995;
+    /// `--tiles-fit` warns from this share of the pool on.
+    const TIGHT: f32 = 0.9;
     /// So many pictures after somebody has asked, a computer's late pages are there: 201 MiB, 8 in each, and the card's two answers.
     const LATE_PICTURES: u32 = 30;
     /// Pages for plants, which the page keeps for itself: `seated::PLANT_SLOTS`.
@@ -825,8 +828,8 @@ mod native {
     }
 
     /// `--tiles-fit`: see above. What one kind needs of the pools of one screen: a line to print, and the least part of a texture's
-    /// distance at which it was still as sharp as asked for.
-    fn tiles_fit(world: &World, name: &str, query: &str, [rows, aspect]: [f32; 2], kind: usize) -> Result<(String, f32), String> {
+    /// distance at which it was still as sharp as asked for, and the share of the pool that was needed.
+    fn tiles_fit(world: &World, name: &str, query: &str, [rows, aspect]: [f32; 2], kind: usize) -> Result<(String, f32, f32), String> {
         let params = Params::on_page(query, false, "")?;
         let share = Share::named(name).ok_or("no such share")?;
         let (sizes, swift) = (params.sizes(share), params.swift_on(share));
@@ -875,12 +878,13 @@ mod native {
             }
         }
         let limit = steering::config(&sizes, world.shapes(), 1.0, (0.8, true));
+        let share = most.0 as f32 / sizes.tiles as f32;
         let line = format!(
             "{} {name:7} {:13} | tiles {:5} of {:5} | sharp {:.3} | pages {:5} of {:5} | detail {:.3} | most tiles {}",
-            if least[0] < SHARP { "BLURS" } else { "fits " },
+            if least[0] < SHARP { "BLURS" } else if share > TIGHT { "TIGHT" } else { "fits " },
             world.names[kind], most.0, limit.tile_limit, least[0], most.1, limit.page_limit, least[1], most.2
         );
-        Ok((line, least[0]))
+        Ok((line, least[0], share))
     }
 
     /// `--tiles-rest`: whoever arrives anew at a place and stays there. How many tiles are wanted with room for all of them, whose
@@ -1008,22 +1012,27 @@ mod native {
         if jobs.is_empty() {
             return Err("nothing to look at: --on is large or iphone, --zones are names of this world".into());
         }
-        let (next, blurs) = (AtomicUsize::new(0), AtomicUsize::new(0));
+        let (next, blurs, tight) = (AtomicUsize::new(0), AtomicUsize::new(0), AtomicUsize::new(0));
         std::thread::scope(|scope| {
             let work = || -> Result<(), String> {
                 while let Some(&((name, query, shape), kind)) = jobs.get(next.fetch_add(1, Relaxed)) {
-                    let (line, sharp) = tiles_fit(world, name, query, *shape, kind)?;
+                    let (line, sharp, share) = tiles_fit(world, name, query, *shape, kind)?;
                     println!("{line}");
                     blurs.fetch_add(usize::from(sharp < SHARP), Relaxed);
+                    tight.fetch_add(usize::from(sharp >= SHARP && share > TIGHT), Relaxed);
                 }
                 Ok(())
             };
             let all: Vec<_> = (0..4).map(|_| scope.spawn(work)).collect();
             all.into_iter().try_for_each(|w| w.join().map_err(|_| "a thread broke off".to_string())?)
         })?;
-        match blurs.into_inner() {
-            0 => Ok(()),
-            n => Err(format!("{n} of {} ask for more texture tiles at once than the pool allows", jobs.len())),
+        match (tight.into_inner(), blurs.into_inner()) {
+            (0, 0) => Ok(()),
+            (n, 0) => {
+                println!("WARNING: {n} of {} need more than nine tenths of the texture tiles that there are. The next zone may blur", jobs.len());
+                Ok(())
+            }
+            (_, n) => Err(format!("{n} of {} ask for more texture tiles at once than the pool allows", jobs.len())),
         }
     }
 
