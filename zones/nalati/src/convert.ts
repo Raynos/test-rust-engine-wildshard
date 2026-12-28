@@ -27,7 +27,9 @@ const LEAVES: Record<string, { gone: number; thin: number }> = {
 /** Up to where the room draws the full tree (world/flora.ts `stand`): past that it has crossed cards with the tree's own side view, here `far trees`. That view has a trunk and
  *  boughs painted in, so a card inside a full tree shows as brown boards. The shader hides the cards as far as the full tree stands, and each tree changes over by itself.
  *  With less detail on, the engine runs no zone's shaders past 27 m or more, and there the cards show inside the tree. The cook closes them to four triangles, so they never leave. */
-const TO: Record<string, number> = { spruce: 95, poplar: 90, elm: 150 }, whole = (tree: string): { shown: number; thin: number; gone: number } => { void TO[tree]; return { shown: 24, thin: 180, gone: 430 }; };   // as before N1: without the engine's `from`, nearer ones leave gaps
+// A far card stays away while its full tree stands there anyway, which goes one by one from 180 m on. The room changes over at 95, 90 and 150 m. An elm's cards come at 100 here: with full lists of copies
+// the engine draws all distances in, and down to six tenths of them no tree is bare for that (counted for each tree, 5 to 200 m, in High and Low).
+const TO: Record<string, number> = { spruce: 95, poplar: 90, elm: 100 }, whole = (tree: string): { shown: number; thin: number; gone: number } => ({ shown: TO[tree.split('-')[0]!]!, thin: 180, gone: 430 });
 /** The same for the walls and the scree (world/cliffs.ts: `midIn`), whose far build is the room's own. */
 const WALL = { shown: 24, thin: 250, gone: 500 }, ROCK = { thin: 130, gone: 300 }, ROCK_LAST = { thin: 600, gone: 1100 };
 const HALF = 250, f32 = (n: number): Float32Array => new Float32Array(n);
@@ -325,7 +327,8 @@ function meadowPlants(zone: Zone, maps: Meadow, material: (s: Shader, settings?:
     const LOW = tall ? .3 : .1, HIGH = tall ? 1.7 : 1, m = material(plants.grass, { kind: tall ? 2 : 1, from: ring.from }, { side: 'double' });
     zone.field(`${ring.name}${tall ? 'tall grass' : 'grass'}`, [0, 1, 2, 3].map(() => clump(ring, tall ? 1 : .42, tall, m)), {
       // (the far ring's tall grass has a map each 2 m, as the seed stalks below)
-      perM2: ring.perM2, whole: ring.whole, reach: ring.reach, size: [LOW, HIGH], step: tall && ring.from ? 2 : 1, upright: .7, tint,
+      // (of the cook's coarser clumps the last is one small triangle: a fifth of the far ring got it before its 48 m)
+      perM2: ring.perM2, whole: ring.whole, ...(ring.from ? { shapes: 2 } : {}), reach: ring.reach, size: [LOW, HIGH], step: tall && ring.from ? 2 : 1, upright: .7, tint,
       density: (x, z) => (maps.cover(x, z) - .19) / .3 * (tall ? share(x, z) : 1 - share(x, z)), tall: (x, z) => (maps.tall(x, z) - LOW) / (HIGH - LOW),
     });
   }
