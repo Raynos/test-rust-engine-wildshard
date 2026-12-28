@@ -126,6 +126,12 @@ pub struct Costs {
     pub full: Vec<crate::fulls::Full>,
 }
 
+/// The two lists of [`Costs`] that say where everything stands.
+pub struct Listed<'a> {
+    pub groups: &'a [GroupCost],
+    pub clumps: &'a [Clump],
+}
+
 pub(crate) type Rows = [[f32; 4]; 3];
 pub(crate) const STILL: Rows = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]];
 
@@ -384,6 +390,16 @@ impl Costs {
             c.mark();
             c
         })
+    }
+
+    /// The groups and clumps in those words, without a copy. None unless each group's clumps and each clump's curve are there.
+    pub fn listed(words: &[u32]) -> Option<Listed<'_>> {
+        let [groups, clumps, curves, _rises, rest @ ..] = words else { return None };
+        let (a, rest) = rest.split_at_checked(*groups as usize * size_of::<GroupCost>() / 4)?;
+        let (b, _) = rest.split_at_checked(*clumps as usize * size_of::<Clump>() / 4)?;
+        let (groups, clumps): (&[GroupCost], &[Clump]) = (bytemuck::cast_slice(a), bytemuck::cast_slice(b));
+        let good = groups.iter().all(|g| g.first_clump as usize + usize::from(g.clumps) <= clumps.len()) && clumps.iter().all(|c| c.curve < *curves);
+        good.then_some(Listed { groups, clumps })
     }
 
     /// Does everything point at something that is there?

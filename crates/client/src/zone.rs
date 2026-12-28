@@ -494,8 +494,8 @@ impl Zone {
         facts.field_blocks = links.field_blocks.clone();
         facts.costs = costs;
         breathe();
-        let costs = Costs::from_words(&facts.costs);
-        facts.stands = costs.map_or(Vec::new(), |c| Stands::of(&shard, &c, &|m, s| path(&shard, m, s)).to_words());
+        let costs = Costs::listed(&facts.costs);
+        facts.stands = costs.map_or(Vec::new(), |c| Stands::of_lists(&shard, &c, &|m, s| path(&shard, m, s)).to_words());
         breathe();
         let limits = PageLimits {
             groups: shard.tables.groups.len() as u32,
