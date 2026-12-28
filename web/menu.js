@@ -12,8 +12,8 @@
   /** The one world, `data/world.wsworld`, which the engine opens by itself. */
   const WORLD = "world";
   const POLL_MS = 200, SWAP_MS = 450, STEERS_MOST_MS = 30_000;
-  /** A place that something of never comes holds nobody longer than this after the last of it came, as with PLAY. */
-  const LAST_MS = 30_000;
+  /** The picture of a journey stays no longer than this if there is ground to stand on. Without that no longer than the second after the last of it came. */
+  const TRIP_MOST_MS = 10_000, LAST_MS = 30_000;
   /** So near by one goes without a picture in between: all of it is here already. That way takes no longer than the second number. */
   const NEAR_M = 100, NEAR_MOST_MS = 2500, CELL_M = 562.5;
   /** `engine2.progress().way`. The third, 1, flies but stops at solid things. */
@@ -438,26 +438,27 @@
     if (other || !art.firstChild) void show();
   }
 
-  /** Sends the camera to a place and waits until all is there and sharp, by PLAY's own count: `there` in `loading.js`. `near`: never long, since
-   *  somebody looks on. */
+  /** Sends the camera to a place and waits until what stands there within 100 m is sharp, which the engine says: `World::has_street`. `near`: never long,
+   *  since somebody looks on. */
   async function stand(pose, near = false) {
     atStart = false;
     const mine = turn, loading = window.loadingScreen, began = performance.now();
-    let stands = false, was = "", news = began, most = 0;
-    loading?.goes?.();
+    let was = -1, news = began, most = 0;
+    if (!near) engine().unseen?.(true);
     const settled = engine().pose(pose).then(() => true, () => true);
     while (mine === turn && mode !== "gone") {
-      stands ||= await Promise.race([settled, sleep(50).then(() => false)]);
-      const { left, ready } = loading?.there?.() ?? { left: 0, ready: true }, now = performance.now();
-      if (stands && ready || near && now - began > NEAR_MOST_MS) break;
-      if (was !== (was = `${left} ${stands}`)) news = now;
+      if (await Promise.race([settled, sleep(50)])) break;
+      const left = loading?.left?.() ?? 0, now = performance.now(), took = now - began;
+      if (took > (near ? NEAR_MOST_MS : TRIP_MOST_MS) && (near || (engine().canFly?.() ?? true))) break;
+      if (was !== (was = left)) news = now;
       if (now - news > LAST_MS) break;
       most = Math.max(most, left);
       tripBar.hidden = !left;
       tripFill.style.transform = `scaleX(${most ? 1 - left / most : 0})`;
       set(tripLeft, left ? `${Math.max(1, Math.round(left / 1e6))} MB to come` : "");
-      if (stands) await sleep(50);
     }
+    // Whoever has gone elsewhere meanwhile has a picture of their own up.
+    if (mine === turn) engine().unseen?.(false);
   }
   /** Nothing to wait for: the engine drew this view before it let anybody fly. */
   const homeAlready = (kind) => atStart && isHome(kind) && isHome(here().kind);
@@ -480,6 +481,7 @@
 
   function setMode(next) {
     mode = root.dataset.mode = next;
+    if (next !== "arriving") engine()?.unseen?.(false);
     const open = next === "title" || next === "paused";
     root.hidden = ["flying", "touring", "measuring", "map"].includes(next);
     page.inert = !open;

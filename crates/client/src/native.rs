@@ -418,6 +418,11 @@ impl Engine {
             .store(In::MouseSpeed, (times * 100.0).round().max(1.0) as i32);
     }
 
+    /// A still picture lies over the engine's own: no hand moves the camera, all loads at full width, and `go` is done once the street stands.
+    pub fn unseen(&self, is: bool) {
+        self.shared.store(In::Unseen, is as i32);
+    }
+
     /// What others read over one's head from now on. Returns what the rules leave of it, or nothing if
     /// nobody may be called that.
     pub fn call_me(&self, name: &str) -> Option<String> {

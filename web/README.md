@@ -383,10 +383,11 @@ nothing is loaded for it.
 - **Behind it** stands a still picture until the engine has drawn the same view. Then that view
   drifts slowly, and Play lets go of the camera where it is.
 - **On the way to another place,** from the map, a card or after a reload elsewhere, that zone's picture and name
-  stay until all is there and sharp, by the same count as Play's: nothing missing around, nothing more that
-  the picture asks for, and it stands still. A bar shows what is still to come. The camera hears no keys
-  meanwhile. What never comes holds nobody longer than 30 s after the last of it came. Within 100 m there is no
-  picture in between. `tools/pages/trip.test.ts` tries it.
+  stay until all within 100 m is there and sharp. What lies further off gets sharp in flight. After 10 s the
+  picture goes anyway if there is ground to stand on, and what is missing is coarse for a while. Without ground
+  it waits on, but no longer than 30 s after the last byte. A bar shows what is still to come. The camera hears no
+  hand meanwhile, and all loads at full width. Within 100 m there is no picture in between.
+  `tools/pages/trip.test.ts` tries it.
 
 **Test tools never meet it.** It stays away with `menu=0`, and without that wherever
 `navigator.webdriver` is true, as in every Chrome with a debugging port. `menu=1` shows it there too.
@@ -665,6 +666,8 @@ line?: Int32Array                    // how the line to the others stands, see `
 checkPages(): Promise<{ pages: number, wrong: number, first: string }> // with `pieces=2`, at rest: is every page on
                                      // the card where a cluster looks for it, and whole?
 mouseSpeed(factor: number): void     // 1 is usual, 0.05 to 10
+unseen(is: boolean): void            // a still picture lies over the canvas: no hand moves the camera, all loads at
+                                     // full width, and pose() is done once all within 100 m is sharp
 callMe?(name: string): string | undefined // what others read over one's head: what the rules leave of it.
                                      // Only there on a page from this computer
 hero(who?: "auto" | "none" | name): string // whom one sees from behind on foot; "auto": the

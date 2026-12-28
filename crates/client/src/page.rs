@@ -1082,6 +1082,10 @@ fn publish(page: &Rc<Page>) {
     });
     set(&api, "mouseSpeed", speed.as_ref());
     speed.forget();
+    let p = page.clone();
+    let unseen = Closure::<dyn FnMut(bool)>::new(move |is: bool| p.shared.store(In::Unseen, is as i32));
+    set(&api, "unseen", unseen.as_ref());
+    unseen.forget();
     // What others read over one's head. Where nobody is looked for, it isn't there.
     let host = page.window.location().hostname();
     if host.is_ok_and(|h: String| crate::people::may_ask(&h)) {
