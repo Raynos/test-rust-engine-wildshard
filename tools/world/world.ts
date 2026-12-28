@@ -56,12 +56,12 @@ function coloursFrom(shard: string | undefined, space: Pack['spaces'][number]): 
   return plain;
 }
 
-/** A pack that was built before the last change to its zone or to the SDK may lack what the code says today. */
+/** A pack that was built before the last change to its zone or to the SDK may lack what the code says today. Where our tools stand isn't in it. */
 function sayStale(from: string, slug: string): void {
   const folders = [`zones/${slug}`, 'packages/sdk/src'], built = statSync(from).mtimeMs / 1000;
   if (!existsSync(join(ROOT, folders[0]))) { console.log(`  No folder ${folders[0]}, so nobody knows whether this pack is up to date.`); return; }
   const git = (...args: string[]): string => execFileSync('git', ['-C', ROOT, ...args], { encoding: 'utf8' }).trim();
-  const newer = folders.flatMap((f) => { const [at, id, what] = git('log', '-1', '--format=%ct%x09%h%x09%s', '--', f).split('\t'); return Number(at) > built ? [`${f}: ${id} ${what}`] : []; });
+  const newer = folders.flatMap((f) => { const [at, id, what] = git('log', '-1', '--format=%ct%x09%h%x09%s', '--', f, ':!*/stands.json').split('\t'); return Number(at) > built ? [`${f}: ${id} ${what}`] : []; });
   if (newer.length) console.log(`\n  !!! THIS PACK IS STALE: ${from} is older than\n${newer.map((n) => `  !!!   ${n}`).join('\n')}\n  !!! Build it again first, or the cook gets what the zone was, not what it is.\n`);
   const open = git('status', '--porcelain', '--', ...folders); if (open) console.log(`  Not committed yet in ${folders.join(' or ')}:\n    ${open.split('\n').join('\n    ')}`);
 }

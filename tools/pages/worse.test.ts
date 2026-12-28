@@ -35,7 +35,7 @@ test('each number stops the release by itself, in each place', () => {
     assert.equal(end, 1, `${place} ${JSON.stringify(change)}\n${said}`); assert.equal(said.match(/^WORSE/gm)?.length, 1, said); assert.ok(said.includes(PLACES[place]), said);
   }
   for (const change of [{ computer: 2 }, { phone: 2 }, { total: 2 }] as Change[]) assert.equal(run(measured('start', change)).end, 1, JSON.stringify(change));
-  assert.equal(run(measured('wood', { card: -300, page: -100, clocks: -3, computer: -50 })).end, 0);
+  assert.equal(run(measured('pine-hollow-wood', { card: -300, page: -100, clocks: -3, computer: -50 })).end, 0);
 });
 
 test('one run that strays by 168 MB neither stops a release nor hides what is worse', () => {
@@ -56,7 +56,7 @@ test('what was really measured: 52 and 53 would have been stopped, 51.3 and 52.1
 });
 
 test('a number that is not there is a no, whatever is missing', () => {
-  for (const file of ['weight-start.json', 'weight-wood.json', 'weight-city-market.json', 'price-wood.json', 'download.json']) {
+  for (const file of ['weight-start.json', 'weight-pine-hollow-wood.json', 'weight-nine-dragon-v2-market.json', 'price-pine-hollow-wood.json', 'download.json']) {
     const folder = measured('start'); writeFileSync(join(folder, file), '');
     const { end, said } = run(folder);
     assert.equal(end, 2, `${file}\n${said}`); assert.match(said, /MISSING/);
@@ -77,7 +77,7 @@ test('the iPhone may be absent, but then it is said, and what is there has to be
 });
 
 test("only Jake's sentence with its day lets a worse release through, and it goes into the notes", () => {
-  const folder = measured('wood', { card: 200 }), notes = join(folder, 'release.md'), said = 'yes the wood may cost two hundred more';
+  const folder = measured('pine-hollow-wood', { card: 200 }), notes = join(folder, 'release.md'), said = 'yes the wood may cost two hundred more';
   writeFileSync(notes, '# Release 99\n\nText.\n\n## Known\n\n- x\n');
   const yes = run(folder, `--jake=${today()} ${said}`, `--notes=${notes}`, '--was=98');
   assert.equal(yes.end, 0, yes.said); assert.ok(yes.said.includes(`BY JAKE'S WORD, ${today()}: "${said}"`), yes.said);

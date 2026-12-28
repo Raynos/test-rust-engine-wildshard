@@ -4,7 +4,7 @@
 //
 // Both open in turns, old new new old old new, each in a Chrome of its own without a window, on the real graphics card, when nobody
 // else has it. All do the same: open the world, stay at the place with the picture's scale held, and are weighed 20 s after
-// all is here. The place is one of tools/still/places.json, or `start`, where the world begins.
+// all is here. The place is `<zone>-<view>` as in tools/world/src/stands.ts, or `start`, where the world begins.
 //
 // The whole of it can't be judged, since what the card keeps of the triangles' corners swings by hundreds of MB from one run of
 // a page to the next. So that lot is told by its size and only shown, and judged by what makes it: the bytes that a corner hands
@@ -22,8 +22,9 @@ import { loadavg } from 'node:os';
 import { join } from 'node:path';
 import { Chrome, SHARP, sleep } from '../flight/src/chrome.ts';
 import { takeTurn } from '../flight/src/steps.ts';
+import { poseOf } from '../world/src/stands.ts';
 import { misfits, strangeKinds, withoutTables } from './fits.ts';
-import { madeOf } from './names.ts';
+import { lying, madeOf } from './names.ts';
 import { plain } from './plain.ts';
 import { atRest, type Stream } from '../still/rest.ts';
 
@@ -102,8 +103,8 @@ async function weigh(url: string, pose: number[] | null): Promise<{ weight: Weig
 if (import.meta.main) {
   const words = process.argv.slice(2), of = (name: string) => words.find((w) => w.startsWith(`--${name}=`))?.slice(name.length + 3), [now, old, data, before = data] = words.filter((w) => !w.startsWith('--'));
   if (!now || !old || !data) throw new Error('Usage: weight.ts <new page> <page online now> <shard files> [<shard files of the page online>] [--place=<place>] [--out=<file>]');
-  const place = of('place') ?? 'start', pose = place === 'start' ? null : (JSON.parse(readFileSync(join(import.meta.dirname, '../still/places.json'), 'utf8')) as Record<string, number[]>)[place];
-  if (pose === undefined) throw new Error(`${place} isn't in tools/still/places.json`);
+  // Each page's own world says where the zone stands.
+  const place = of('place') ?? 'start', poseIn = (files: string) => (place === 'start' ? null : poseOf(place, readFileSync(lying(files, 'world.wsworld')))), poses = { new: poseIn(data), old: poseIn(before) };
   const sides = { new: [now, data], old: [old, before] } as const, strange = [...new Set(Object.values(sides).flatMap(([page, files]) => [strangeKinds(page, files), ...misfits(files, madeOf(page) || undefined), ...withoutTables(page, files)]))].filter(Boolean);
   if (strange.length) { console.log(`NOT WEIGHED: ${strange.join('\n')}`); process.exit(2); }
   for (let said = ''; ;) {
@@ -116,7 +117,7 @@ if (import.meta.main) {
   for (const which of ['old', 'new', 'new', 'old', 'old', 'new'] as const) {
     const site = await plain(...sides[which]);
     try {
-      const w = await weigh(site.url, pose), mb = (n: number) => `${n.toFixed(0)} MB`;
+      const w = await weigh(site.url, poses[which]), mb = (n: number) => `${n.toFixed(0)} MB`;
       runs[which].push(w.weight);
       console.log(`${which}: graphics without corners ${mb(w.weight.card)}, page ${mb(w.weight.page)}, corners reckoned ${mb(w.weight.handed)} (${w.bytes} bytes, ${(w.triangles / 1e6).toFixed(2)} M triangles); not judged: corners ${mb(w.corners)}, finished pictures ${mb(w.pictures)}; load ${loadavg()[0]!.toFixed(0)}`);
     } finally { site.close(); }

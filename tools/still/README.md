@@ -12,7 +12,7 @@ writes the good loads of each place there, for `tools/pages/worse.ts`.
 cd tools/still
 
 # The price: old new new old old new, each a load of its own.
-OLD=<page>:<data> NEW=<page>:<data> node price.ts wood,village-far <folder>
+OLD=<page>:<data> NEW=<page>:<data> node price.ts pine-hollow-wood,village-far <folder>
 
 # Do the pictures it took look the same?
 python3 steady.py <folder> wood
@@ -50,7 +50,8 @@ node keeps.ts judge <folder> new      # GREEN, or RED with the distances that sh
 `stills.ts` shares the card with up to two other pictures, `price.ts` has it alone: both wait for their turn in `out/flight/running`. In a
 second worktree set `RUNNING` to the first one's file, or two measure at once.
 
-`places.json` has the places: zone's cell and floor, camera, turn, tilt.
+A place is `<zone>-<view>`: `zones/<zone>/stands.json` has the views (camera, turn, tilt), and the
+world that is loaded says in which cell the zone stands.
 
 ## How to read it
 

@@ -1,5 +1,5 @@
 // What a standing picture costs the graphics card, old against new by turns: old new new old old new, each a load of its own.
-//   OLD=page:data NEW=page:data node price.ts wood,village-far FOLDER
+//   OLD=page:data NEW=page:data node price.ts pine-hollow-wood,village-far FOLDER
 // In millions of the card's clocks (M), which don't change with its speed: 12.4 M are 8.3 ms at 1.49 GHz. README.md says how to read it.
 import { type ChildProcess, spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -10,11 +10,12 @@ import { atRest } from './rest.ts';
 import { family, used, watch } from '../flight/src/others.ts';
 import { heldByParent, takeTurn } from '../flight/src/steps.ts';
 import { plain } from '../pages/plain.ts';
+import { lying } from '../pages/names.ts';
+import { poseOf } from '../world/src/stands.ts';
 const ROOT = resolve(import.meta.dirname, '../..'), RUN = process.env.RUNNING ?? join(ROOT, 'out/flight/running'), CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const [places, out] = process.argv.slice(2), sleep = (ms: number) => new Promise((r) => setTimeout(r, ms)), now = () => new Date().toTimeString().slice(0, 8);
 if (!places || !out || !process.env.OLD || !process.env.NEW) { console.log('OLD=page:data NEW=page:data node price.ts PLACE,PLACE FOLDER, see README.md'); process.exit(2); }
-const LIMIT = Number(process.env.LIMIT ?? 290), POSE = JSON.parse(readFileSync(join(import.meta.dirname, 'places.json'), 'utf8')) as Record<string, number[]>, NAMES = places.split(',');
-for (const n of NAMES) if (!POSE[n]) { console.log(`${n} isn't in places.json`); process.exit(2); }
+const LIMIT = Number(process.env.LIMIT ?? 290), NAMES = places.split(',');
 mkdirSync(out, { recursive: true });
 if (!heldByParent(RUN) && !heldByParent(RUN, process.ppid)) for (let said = ''; ;) { const o = takeTurn(RUN, undefined, 'timing'); if (!o) break; if (o.other !== said) console.log(now(), 'waiting for', (said = o.other).slice(0, 110)); await sleep(1000); }
 const t0 = Date.now(), running = new Set<ChildProcess>(); process.on('exit', () => { for (const c of running) c.kill('SIGKILL'); }); for (const s of ['SIGINT', 'SIGTERM'] as const) process.on(s, () => process.exit(143));
@@ -22,6 +23,8 @@ setTimeout(() => { console.log('OVER TIME'); process.exit(1); }, LIMIT * 1000).u
 console.log(now(), `begins, load ${loadavg()[0]!.toFixed(1)}`);
 // OLD and NEW: "folder of the page:folder of the world's data". Order: old new new old old new, each a load of its own.
 const SIDES: Record<string, string[]> = { old: process.env.OLD!.split(':'), new: process.env.NEW!.split(':') }, address: Record<string, string> = {};
+// Each side's own world says where a zone stands.
+const POSES = Object.fromEntries(['old', 'new'].map((n) => { const world = readFileSync(lying(SIDES[n]![1]!, 'world.wsworld')); return [n, Object.fromEntries(NAMES.map((name) => [name, poseOf(name, world)]))]; })) as Record<string, Record<string, number[]>>;
 for (const n of ['old', 'new']) address[n] = (await plain(SIDES[n]![0]!, SIDES[n]![1]!)).url;
 const others = await watch(), card = clock(); await card.lap();
 const prof = mkdtempSync(join(tmpdir(), 'passes-')), port = 9400 + Math.floor(Math.random() * 400);
@@ -46,7 +49,7 @@ try {
     if (Date.now() - t0 > Number(process.env.LAST ?? 240) * 1000) { console.log('no time for another load'); break; }
     await send('Page.navigate', { url: `${address[n]}?menu=0&world=world&ms=0&view=1&w=${W}&h=${H}&clock=1${process.env['Q_' + n.toUpperCase()] ?? ''}` });
     let state = ''; for (let i = 0; i < 400; i++) { await sleep(100); state = await ev('window.engine2?.state()').catch(() => ''); if (state === 'running' || state === 'error') break; } if (state !== 'running') throw new Error(`${n} does not run: ${state}`);
-    await ev('engine2.overlay(false)'); await ev('void engine2.testMode({ size: 1, still: true })'); for (const name of NAMES) { await ev(`void engine2.pose(${JSON.stringify(POSE[name])})`);
+    await ev('engine2.overlay(false)'); await ev('void engine2.testMode({ size: 1, still: true })'); for (const name of NAMES) { await ev(`void engine2.pose(${JSON.stringify(POSES[n]![name])})`);
     const { rests, detail, seconds } = await atRest(async () => (await look()).stream);
     console.log(`${name} ${n} at rest after ${seconds.toFixed(0)} s, detail ${detail}`); if (!rests) { restless.add(`${name} ${nth}`); console.log(name, n, 'NOT AT REST'); }
     for (const [mode, test] of [['as it is', {}]] as [string, object][]) {

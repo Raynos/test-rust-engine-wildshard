@@ -14,7 +14,7 @@ import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import type { AddressInfo } from 'node:net';
 import { extname, join } from 'node:path';
-import { lettersOf } from './online.ts';
+import { KINDS, ZONES } from './kinds.ts';
 
 const root = join(import.meta.dirname, '../..'), WEB = join(root, 'web'), words = process.argv.slice(2), at = words.indexOf('--out');
 const out = at < 0 ? join(root, 'out/thumbs') : words.splice(at, 2)[1]!, sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -27,11 +27,6 @@ mkdirSync(out, { recursive: true });
 // ---- what is served ----------------------------------------------------------------------------
 
 const TYPES: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.webp': 'image/webp', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
-const KINDS = ['village', 'sky-reach', 'nalati', 'brasscap', 'pine-hollow', 'mossgate', 'signal-dunes', 'cratefall', 'driftwood'];
-/** Two more a row: with as many kinds as cells in a row each column would be one kind. The village stands in the middle. */
-const kindAt = (i: number): number => (i + 2 * Math.floor(i / 9) + 6) % KINDS.length;
-/** The world's cells, as `online.ts` writes them into the page: nine times nine, the village in the middle. */
-const ZONES = JSON.stringify({ names: KINDS, sizes: KINDS.map(() => 1e6), cells: lettersOf([...Array(81)].map((_, i) => kindAt(i))) });
 /** In place of the engine: `is` is what one does, and the keys change it as they do in the engine. */
 const STAND_IN = `export default async () => {};
 export const page_main = () => {
@@ -87,17 +82,19 @@ const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
 
 // ---- what is looked at -------------------------------------------------------------------------
 
+/** Some zone's picture: only something to lay the buttons on. */
+const land = (n: number) => `menu/${KINDS[n % KINDS.length]}-wide.webp`;
 /** What one does, the buttons that belong to it, and a picture for the photo. */
 const STATES: [string, object, string[], string][] = [
   ['on foot', { walking: true, way: 2, steed: 'horse' }, ['FLY', 'JUMP', 'RIDE'], 'loading-tall.webp'],
-  ['on foot, no mount here', { walking: true, way: 2, steed: '' }, ['BOARD', 'FLY', 'JUMP'], 'menu/mossgate-wide.webp'],
-  ['on foot, somebody near', { walking: true, way: 2, steed: 'horse', offers: 'Talk' }, ['FLY', 'JUMP', 'TALK'], 'menu/brasscap-wide.webp'],
-  ['flying', { way: 1 }, ['DOWN', 'LAND', 'UP'], 'menu/sky-reach-wide.webp'],
-  ['riding', { walking: true, riding: true, way: 2, mount: 2, rides: 'jumps' }, ['GET OFF', 'JUMP'], 'menu/nalati-wide.webp'],
-  ['on the ship', { walking: true, riding: true, way: 2, mount: 7, rides: 'rises' }, ['DOWN', 'GET OFF', 'UP'], 'menu/sky-reach-wide.webp'],
-  ['in the boat', { walking: true, riding: true, way: 2, mount: 6, rides: 'goes' }, ['GET OFF'], 'menu/driftwood-wide.webp'],
-  ['swimming', { walking: true, way: 2, swims: 1, steed: 'boat' }, ['DOWN', 'RIDE', 'UP'], 'menu/driftwood-wide.webp'],
-  ['under water, no mount', { walking: true, way: 2, swims: 2, steed: '' }, ['DOWN', 'UP'], 'menu/driftwood-wide.webp'],
+  ['on foot, no mount here', { walking: true, way: 2, steed: '' }, ['BOARD', 'FLY', 'JUMP'], land(0)],
+  ['on foot, somebody near', { walking: true, way: 2, steed: 'horse', offers: 'Talk' }, ['FLY', 'JUMP', 'TALK'], land(1)],
+  ['flying', { way: 1 }, ['DOWN', 'LAND', 'UP'], land(2)],
+  ['riding', { walking: true, riding: true, way: 2, mount: 2, rides: 'jumps' }, ['GET OFF', 'JUMP'], land(3)],
+  ['on the ship', { walking: true, riding: true, way: 2, mount: 7, rides: 'rises' }, ['DOWN', 'GET OFF', 'UP'], land(2)],
+  ['in the boat', { walking: true, riding: true, way: 2, mount: 6, rides: 'goes' }, ['GET OFF'], land(4)],
+  ['swimming', { walking: true, way: 2, swims: 1, steed: 'boat' }, ['DOWN', 'RIDE', 'UP'], land(4)],
+  ['under water, no mount', { walking: true, way: 2, swims: 2, steed: '' }, ['DOWN', 'UP'], land(4)],
 ];
 const NOTHING = { walking: false, riding: false, way: 0, mount: 0, swims: 0, rides: '', steed: 'horse', offers: null };
 
@@ -138,7 +135,7 @@ async function visit(engine: string, [width, height]: readonly [number, number])
     /** The word stands on a button that takes a press: a new one is deaf for a moment. */
     const press = async (word: string) => { await button(word).waitFor({ timeout: 5000 }); await sleep(450); await button(word).tap({ timeout: 5000 }); await sleep(350); };
     await p.goto(base);
-    await until(`document.querySelectorAll('#menu .card').length === 9 && document.getElementById('menu').hasAttribute('data-flies')`);
+    await until(`document.querySelectorAll('#menu .card').length === ${KINDS.length} && document.getElementById('menu').hasAttribute('data-flies')`);
     same('two fingers may only scroll the menu', await p.evaluate(`[getComputedStyle(document.body).touchAction, 'playing' in document.documentElement.dataset]`), ['pan-x pan-y', false]);
     const cdp = engine === 'chromium' ? await context.newCDPSession(p) : null, touch = (type: string, ...points: number[][]) => cdp!.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
     const scale = () => p.evaluate('visualViewport.scale');
