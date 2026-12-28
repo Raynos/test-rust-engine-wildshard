@@ -51,7 +51,8 @@ fn closed_pages_are_used_only_once_they_are_open() {
     assert!(was < 0.5, "it has to be too small for all, but detail is {was}");
     assert_eq!(rig.brain.cfg.far_first, 0.75, "the far parts give way first as long as there is so little room");
     // Every distance changes with that, in the middle of a flight: whoever sleeps on would be found by `check`.
-    rig.brain.open_pages(SLOTS / 100 * 92, 0.0);
+    rig.brain.gives_way(0.0);
+    rig.brain.open_pages(SLOTS / 100 * 92);
     assert_eq!(rig.brain.cfg.far_first, 0.0);
     let after = fly(&mut rig, 60);
     assert!(u32::from(after) < CLOSED, "nothing uses the new pages");

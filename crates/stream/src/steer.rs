@@ -2234,7 +2234,8 @@ mod tests {
                 (s.quality, s.pages_needed, crate::check::off(&rig.brain, 0.5))
             };
             let was = rest(&mut rig, 30);
-            rig.brain.open_pages(limit, 0.0);
+            rig.brain.gives_way(0.0);
+            rig.brain.open_pages(limit);
             let now = rest(&mut rig, 20);
             rig.brain.wake(true, true);
             let woken = rest(&mut rig, 20);

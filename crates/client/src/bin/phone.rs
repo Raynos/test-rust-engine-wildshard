@@ -334,14 +334,15 @@ mod native {
         /// `Params::worn` is 2: no near pages. The page has them for the few groups that its zones' own shaders draw.
         no_near: bool,
         late: Option<LatePages>,
+        /// The cell that was looked round last, and whether a very large kind was near yet or `--far-first` says how detail gives way.
+        seen: Option<[i32; 2]>,
+        is_settled: bool,
     }
 
     /// The pages of a computer that come only near a kind that needs them, as in the page: `Pools::grow`. Then they stay.
     struct LatePages {
-        /// `Config::page_limit` and `Config::far_first` once they are there.
-        then: (u32, f32),
-        /// The cell that was looked round last.
-        seen: Option<[i32; 2]>,
+        /// `Config::page_limit` once they are there.
+        then: u32,
         /// How many pictures the card still needs, as soon as somebody has asked.
         left: Option<u32>,
     }
@@ -365,9 +366,9 @@ mod native {
             // Who tries another share of the pages, or shares detail out otherwise, has all pages from the start.
             let tried = tries.fill.is_some() || tries.far_first.is_some();
             let (closed, is_late) = sizes.first_piece(f64::MAX, f64::MAX, !tried);
-            let late = is_late.then_some(LatePages { then: (config.page_limit, config.far_first), seen: None, left: None });
+            let late = is_late.then_some(LatePages { then: config.page_limit, left: None });
             if is_late {
-                (config.pages_closed, config.page_limit, config.far_first) = (closed, steering::page_limit(sizes, world.shapes(), closed), steering::far_first(sizes, closed));
+                (config.pages_closed, config.page_limit) = (closed, steering::page_limit(sizes, world.shapes(), closed));
             }
             if let Some(f) = tries.far_first {
                 config.far_first = f;
@@ -416,22 +417,31 @@ mod native {
                 card: None,
                 no_near: tries.worn > 1,
                 late,
+                seen: None,
+                is_settled: tries.far_first.is_some(),
             })
         }
 
-        /// As `client::world` does it: a kind in the 5 x 5 asks, and the card clears a bit of them in each picture.
+        /// As `client::world` does it: from a very large kind in the 5 x 5 on all detail gives way alike. It asks for the late pages, and
+        /// the card clears a bit of them in each picture.
         fn open_pages(&mut self, cell: [i32; 2]) {
-            let Some(late) = &mut self.late else { return };
-            if late.left.is_none() && late.seen.replace(cell) != Some(cell) {
+            if self.seen.replace(cell) != Some(cell) {
                 let world = self.world;
                 let round = (-AROUND..=AROUND).flat_map(|x| (-AROUND..=AROUND).map(move |z| [cell[0] + x, cell[1] + z]));
-                let asks = round.filter_map(|c| world.kind_at(c)).any(|k| steering::wants_all_pages(&world.briefs[k].needs));
-                late.left = asks.then_some(LATE_PICTURES);
+                if round.filter_map(|c| world.kind_at(c)).any(|k| steering::wants_all_pages(&world.briefs[k].needs)) {
+                    if !std::mem::replace(&mut self.is_settled, true) {
+                        self.brain.gives_way(steering::far_first(true));
+                    }
+                    if let Some(late) = &mut self.late {
+                        late.left.get_or_insert(LATE_PICTURES);
+                    }
+                }
             }
+            let Some(late) = &mut self.late else { return };
             match &mut late.left {
                 None => {}
                 Some(0) => {
-                    self.brain.open_pages(late.then.0, late.then.1);
+                    self.brain.open_pages(late.then);
                     self.late = None;
                 }
                 Some(n) => *n -= 1,

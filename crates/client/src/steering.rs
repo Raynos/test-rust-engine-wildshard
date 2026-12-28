@@ -26,9 +26,10 @@ pub fn page_limit(sizes: &PoolSizes, shapes: u32, closed: u32) -> u32 {
 }
 
 /// `Config::far_first`. In a city everything is finer than the half metre from which far detail gives way first, so houses 100 m away kept
-/// 84 % of their distance while the land lost 94 %, and it never came to rest. With more pages open than usual all give way alike.
-pub fn far_first(sizes: &PoolSizes, closed: u32) -> f32 {
-    if sizes.pages - closed > USUAL_PAGES { 0.0 } else { Config::laptop().far_first }
+/// 84 % of their distance while the land lost 94 %, and it never came to rest. Once so large a kind was near, `wants_all_pages`, all give way
+/// alike, on every card.
+pub fn far_first(is_large_near: bool) -> f32 {
+    if is_large_near { 0.0 } else { Config::laptop().far_first }
 }
 
 /// A kind with more shapes of models than this needs all pages that a computer can have, `gpu::late`. Of the ordinary ones the
@@ -60,7 +61,7 @@ pub fn config(sizes: &PoolSizes, shapes: u32, detail: f32, (back, view): (f32, b
         limit_px: usual.limit_px / detail,
         back_px_per_s: back,
         view_first: view,
-        far_first: far_first(sizes, 0),
+        far_first: far_first(false),
         // Without it mountains stay cones after a turn. But in a phone's pool what comes back during a turn takes the room
         // of something else: models among floating islands lost 15 % of their distance. So there it waits until the camera rests, and
         // takes only what is free. The middle pool fills to 85 % like the large one, and has that room.
@@ -144,7 +145,6 @@ mod tests {
         assert_eq!([(&usual, 0), (&large, 0)].map(|(s, closed)| page_limit(s, 0, closed)), [41_779, 57_040]);
         let c = config(&large, 40, 1.0, (0.0, true));
         assert_eq!((c.page_slots, c.pages_closed, c.page_limit), (61_960, 0, page_limit(&large, 40, 0)));
-        assert_eq!([(&usual, 0), (&large, closed), (&large, 0)].map(|(s, closed)| far_first(s, closed)), [0.75, 0.75, 0.0]);
         // All that may be on its way at once fits beside it, and what is kept free.
         assert!(large.pages - page_limit(&large, 0, 0) > 2 * (c.ring_pages + 256));
         // The others keep theirs.
@@ -162,14 +162,11 @@ mod tests {
     }
 
     #[test]
-    fn more_pages_than_usual_leave_fewer_idle_and_all_detail_gives_way_alike() {
-        let of = |sizes: PoolSizes, pages| {
-            let c = config(&PoolSizes { pages, ..sizes }, 0, 1.0, (0.0, true));
-            (c.page_limit, c.far_first)
-        };
-        assert_eq!([49_152, 62_000].map(|n| of(PoolSizes::LAPTOP, n)), [(41_779, 0.75), (57_040, 0.0)]);
-        // The others keep theirs.
-        assert_eq!([PoolSizes::MIDDLE, PoolSizes::SMALL, PoolSizes::IPHONE].map(|s| of(s, s.pages).1), [0.75; 3]);
+    fn how_detail_gives_way_hangs_on_the_zones_and_not_on_the_card() {
+        let few = PoolSizes { pages: 49_152, ..PoolSizes::LAPTOP };
+        let all = [few, PoolSizes::LAPTOP, PoolSizes::MIDDLE, PoolSizes::SMALL, PoolSizes::IPHONE];
+        assert_eq!(all.map(|s| config(&s, 0, 1.0, (0.0, true)).far_first), [0.75; 5]);
+        assert_eq!([false, true].map(far_first), [0.75, 0.0]);
     }
 
     #[test]

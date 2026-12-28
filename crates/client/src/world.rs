@@ -872,7 +872,7 @@ impl World {
         }
         if self.brain.cfg.pages_closed > 0 && r.pools.first_page() == 0 {
             let shapes = shape_slots(&self.layout, self.kinds.len());
-            self.brain.open_pages(steering::page_limit(&r.pools.sizes, shapes, 0), steering::far_first(&r.pools.sizes, 0));
+            self.brain.open_pages(steering::page_limit(&r.pools.sizes, shapes, 0));
         }
     }
 
@@ -885,7 +885,10 @@ impl World {
                 continue;
             };
             let kind = self.layout.places[place as usize].kind;
-            self.wants_pages |= steering::wants_all_pages(&self.source.needs[kind as usize]);
+            if steering::wants_all_pages(&self.source.needs[kind as usize]) {
+                self.wants_pages = true;
+                self.brain.gives_way(steering::far_first(true));
+            }
             if !std::mem::replace(&mut self.was_near[kind as usize], true) {
                 self.brain.may_come(kind);
             }
@@ -2744,8 +2747,7 @@ fn new_brain(
     let sizes = r.pools.sizes;
     let mut config = steering::config(&sizes, shapes, detail, (back, view));
     let closed = r.pools.first_page();
-    (config.pages_closed, config.page_limit, config.far_first) = (closed, steering::page_limit(&sizes, shapes, closed), steering::far_first(&sizes, closed));
-    config.slice_ns = slice * 1000;
+    (config.pages_closed, config.page_limit) = (closed, steering::page_limit(&sizes, shapes, closed));
     (config.lead_s, config.tile_lead_s) = (config.lead_s * lead, config.tile_lead_s * lead);
     config.behind_in_flight = behind;
     config.budgets = needs::budgets(own, &sizes);
