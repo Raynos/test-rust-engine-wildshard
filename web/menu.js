@@ -273,12 +273,13 @@
     return [0, ...(number < 0 ? [0, 0] : nearest(from)[number]), ...(spotOf(kind) ?? ELSEWHERE)];
   }
 
-  /** A slow way to the side and back with the eye on the same place, for ever. */
+  /** A slow way to the side and back with the eye on the same place, for ever. Below the ground's height one stands between walls and people, and PLAY
+   *  lets go of the camera where it is: there it only looks to the sides. */
   function drift(pose) {
     const [, cx, cz, x, y, z, yaw, pitch] = pose, poses = [];
     for (let i = 0; i <= DRIFT_STEPS; i++) {
-      const swing = Math.sin((i / DRIFT_STEPS) * 2 * Math.PI), aside = swing * DRIFT_M;
-      poses.push([(i / DRIFT_STEPS) * DRIFT_S, cx, cz, x + Math.cos(yaw) * aside, y, z - Math.sin(yaw) * aside, yaw + swing * 0.035, pitch]);
+      const swing = Math.sin((i / DRIFT_STEPS) * 2 * Math.PI), deep = y < 0, aside = deep ? 0 : swing * DRIFT_M;
+      poses.push([(i / DRIFT_STEPS) * DRIFT_S, cx, cz, x + Math.cos(yaw) * aside, y, z - Math.sin(yaw) * aside, yaw + swing * (deep ? 0.12 : 0.035), pitch]);
     }
     return { name: "menu", poses, laps: 1e6, lapSeconds: DRIFT_S };
   }

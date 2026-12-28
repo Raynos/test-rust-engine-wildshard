@@ -103,8 +103,9 @@ export default defineZone({ slug: 'nine-dragon-v2', name: 'Nine Dragon City', se
   if (process.env.NINE_SOLID) for (const o of [...world.children]) if (!/^(solid |land|water|city|mid|once rock)/.test(o.name)) world.remove(o);
   // (not to the south: an awning's post stands 40 cm off there)
   zone.spawn([-9.68, .2, 124.1], .56);
-  // Whoever comes by the menu or the map stands at the start too: on the street, as high as the four gates. (V2's own title picture is taken 11 m up, [14.13, 10.76, 142.1], .5585, -.0977, and on foot one fell from there onto the roofs.)
-  zone.view([-9.68, 1.94, 124.1], .56, 0);
+  // Whoever comes by the menu or the map stands on the Night Market, where the card's picture was taken: at eye height, right of the red pillar, before the
+  // sign and the stalls. (Not at the start's gate, where there is only paving, and not where V2's title picture was taken, 11 m up behind a roof.)
+  zone.view([-3.4, -22.35, 117.5], -3.0045, .0307);
   // The one switch for its card in the menu. When the city is finished this line goes; { card: false } takes the card away. Then `wshard traits` and `tables`, no cook.
   // On phones its card says that it needs a computer. `phones: 'most'` opens it there, once one has carried it: docs/low.md.
   zone.menu({ early: true, phones: 'none' });
