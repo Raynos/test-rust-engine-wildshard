@@ -39,6 +39,7 @@ everywhere. On top of [51.3](release-51.3.md).
 - **Brasscap,** high up on the southern rim, 155 m above the ground: a dip of 19 cm. No sky shows through
 - **Pine Hollow's wood costs the graphics card 27 % more than in 51.3:** 16.5 million clocks a picture and not 12.9, for 8.4 million triangles and
   not 6.7. The wood holds more than before. On a MacBook with an M-chip that is about 87 pictures a second at the dearest place we know
+- **Brasscap's street costs 20 % more:** 10.8 million clocks a picture and not 9.0, about 130 pictures a second on the same computer
 - **The map in the game** no longer draws the roads inside the nine new zones as lines. The pictures from above show the paths. Comes back with 52.1
 - **Brasscap's train:** a loose crate doesn't stay on its fourth car. On all other cars and lifts it does
 - **Driftwood:** the windows of Nana's hut shine bright red in high graphics. The net of light on the sea ends in straight steps at the lower
