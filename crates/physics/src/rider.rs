@@ -70,6 +70,8 @@ const LOST: f32 = 5.0;
 /// What one rides, in numbers.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Mount {
+    /// By which pages know it, `State::rides`: 1 is the board. It stays the same for ever.
+    pub number: u8,
     /// Metres a second at most: on a road, and anywhere else.
     pub fastest: f32,
     pub off_road: f32,
@@ -158,6 +160,8 @@ pub struct Flies {
     pub between: [f32; 2],
     /// Its bow goes up by so many radians for each metre a second that it rises, and by so many at most.
     pub bows: [f32; 2],
+    /// It hovers where its rider leaves it, and others stand on its deck.
+    pub deck: bool,
 }
 
 impl Mount {
@@ -167,7 +171,7 @@ impl Mount {
     }
     /// It hovers where they leave it, and others stand on its deck.
     pub fn has_deck(&self) -> bool {
-        self.flies.is_some() && self.water != OnWater::Under
+        self.flies.is_some_and(|f| f.deck)
     }
     fn wades(&self) -> Option<f32> {
         match self.water {
@@ -178,6 +182,7 @@ impl Mount {
 }
 
 pub static BOARD: Mount = Mount {
+    number: 1,
     fastest: FASTEST,
     off_road: 20.0,
     speeds_up: 13.0,

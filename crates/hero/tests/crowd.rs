@@ -9,6 +9,8 @@ use hero::{
 };
 
 const DT: f32 = 1.0 / 60.0;
+/// Mounts that somebody can be seen on.
+const KINDS: usize = 8;
 const POST: &[u8] = include_bytes!("post.wshero");
 
 fn heroes() -> Vec<Hero> {
@@ -90,7 +92,7 @@ fn whoever_rides_far_off_sits_as_the_near_one() {
     let mounts = ["horse", "camel", "boar", "elk", "boat", "ship"];
     for (kind, name) in mounts.into_iter().enumerate() {
         let mount = files::read(name);
-        let own = Library::new(&mount);
+        let own = Library::new(&mount, KINDS);
         let mut all = Vec::new();
         own.fill(&mount, 0..own.len(), &mut all);
         let seats: Vec<_> = (all.chunks(mount.bones.len()))
@@ -102,7 +104,7 @@ fn whoever_rides_far_off_sits_as_the_near_one() {
             if hero.joint(hero::Joint::ThighLeft).is_none() {
                 continue;
             }
-            let mut library = Library::new(&hero);
+            let mut library = Library::new(&hero, KINDS);
             let mut all = Vec::new();
             library.fill(&hero, 0..library.len(), &mut all);
             let mut sits = Vec::new();
@@ -180,7 +182,7 @@ fn whoever_rides_far_off_sits_as_the_near_one() {
 #[test]
 fn a_body_in_a_crowd_stands_as_the_near_one() {
     for hero in heroes() {
-        let library = Library::new(&hero);
+        let library = Library::new(&hero, KINDS);
         let mut all = Vec::new();
         library.fill(&hero, 0..library.len(), &mut all);
         assert_eq!(all.len(), library.len() * hero.bones.len());

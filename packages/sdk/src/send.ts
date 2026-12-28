@@ -53,6 +53,7 @@ export async function handIn(target: string, { check, build }: { check: () => nu
     if (from) files.set(path, readFileSync(from)); else notes.push(`${path} was looked for in ${places.map((p) => relative(root, p)).join(' and ')}, because ${what}`);
   };
   for (const [, name] of traits.matchAll(/^hero (\S+)/gm)) has(`${name}.wshero`, [join(out, 'heroes', `${name}.wshero`), join(out, `${name}.wshero`), join(folder, 'heroes', `${name}.wshero`)], `the zone says zone.hero('${name}')`);
+  for (const [, name] of traits.matchAll(/^mount (\S+) like /gm)) has(`${name}.wshero`, [join(out, 'heroes', `${name}.wshero`), join(out, `${name}.wshero`), join(folder, 'heroes', `${name}.wshero`)], `the zone says zone.mount('${name}') with numbers of its own`);
   if (/^music /m.test(traits)) {
     const name = `music-${slug}.m4a`;
     has(name, [join(folder, name), join(out, name), join(out, 'music', name)], 'the zone says zone.music(...)');

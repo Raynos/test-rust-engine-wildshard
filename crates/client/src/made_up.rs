@@ -10,7 +10,7 @@ use net::Name;
 use crate::camera::WorldPos;
 use crate::others::{MOST, Other};
 use crate::params::Choice;
-use crate::steeds::{KINDS, Steed};
+use crate::steeds::{self, Steed};
 use crate::who::Who;
 
 /// Metres from the middle within which their rounds are.
@@ -104,11 +104,12 @@ impl MadeUp {
 /// Everybody has another mount and another pace than the one before.
 fn rider(id: u32, middle: WorldPos, time: f32) -> Other {
     let i = id as usize - 1;
-    let steed = Steed::numbered(i % KINDS);
+    let kinds = steeds::kinds();
+    let steed = Steed::numbered(i % kinds);
     let mount = steed.map(|s| s.mount);
     let paces = mount.and_then(|m| m.paces).unwrap_or_default();
     // They stand, walk, and so on up to a gallop.
-    let pace = [0.0, paces[0], paces[1], paces[2], paces[3]][(i / KINDS + i) % 5];
+    let pace = [0.0, paces[0], paces[1], paces[2], paces[3]][(i / kinds + i) % 5];
     let wide = 3.0 + pace * 1.2;
     let angle = dice(id, 6) * TAU + time * pace / wide;
     let (sin, cos) = angle.sin_cos();

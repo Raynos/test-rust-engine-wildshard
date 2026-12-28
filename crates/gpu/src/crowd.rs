@@ -328,9 +328,10 @@ pub struct Filling {
     some: Vec<hero::Matrix>,
 }
 impl Filling {
-    pub fn new(hero: &Hero) -> Self {
+    /// `kinds`: of so many mounts somebody can be seen on.
+    pub fn new(hero: &Hero, kinds: usize) -> Self {
         Self {
-            library: Library::new(hero),
+            library: Library::new(hero, kinds),
             seats: Vec::new(),
             done: 0,
             some: Vec::with_capacity(A_FRAME * hero.bones.len()),
@@ -430,6 +431,7 @@ mod card {
     pub struct Parts {
         make: Maker,
         kind: Rc<Kind>,
+        mounts: usize,
         world: [GpuBuffer; 5],
         drawn_in: GpuBindGroupLayout,
         pages_on: Option<GpuBuffer>,
@@ -439,11 +441,12 @@ mod card {
     }
 
     impl Parts {
-        /// `other`: the crowd of any other kind, if one is there. All keep everybody's light in one place.
+        /// `mounts`: so many kinds of those there are. `other`: the crowd of any other kind, if one is there. All keep everybody's light in one place.
         pub fn new(
             gpu: &Gpu,
             pools: &Pools,
             like: &HeroPainter,
+            mounts: usize,
             other: Option<&CrowdPainter>,
         ) -> Result<Self, String> {
             let kind = like.kind().clone();
@@ -452,7 +455,7 @@ mod card {
                 buffer(gpu, name, bytes, usage | COPY_DST)
             };
             let bones = kind.hero.bones.len() * size_of::<hero::Matrix>();
-            let moments = Library::new(&kind.hero).len() * bones;
+            let moments = Library::new(&kind.hero, mounts).len() * bones;
             let what = CrowdKind::new(&kind.hero);
             let what = bytemuck::bytes_of(&what);
             let lights = match other {
@@ -475,6 +478,7 @@ mod card {
             Ok(Self {
                 make: Maker::new(gpu),
                 kind,
+                mounts,
                 world: pools.for_a_crowd(),
                 drawn_in: pools.crowd_layout.clone(),
                 pages_on: pools.pages_on.clone(),
@@ -491,6 +495,7 @@ mod card {
             let Parts {
                 make: t,
                 kind,
+                mounts,
                 world:
                     [
                         frame,
@@ -608,7 +613,7 @@ mod card {
             let (solid, spot) = (any().unchecked_into(), any().unchecked_into());
             let light = spirit.then(|| [any().unchecked_into(), any().unchecked_into()]);
             Ok(Self {
-                filling: Filling::new(&kind.hero),
+                filling: Filling::new(&kind.hero, mounts),
                 kind,
                 crowd: Crowd::default(),
                 order: Vec::with_capacity(ORDERS),

@@ -51,7 +51,87 @@ export interface DoorOptions {
 export interface DarkOptions { at: Point; top: number; radius: number }
 
 /** The mounts that the engine knows, by the names of their files in `packages/sdk/heroes/`. */
-export type MountName = 'horse' | 'camel' | 'boar' | 'elk' | 'boat' | 'ship' | 'manta';
+export const MOUNTS = ['horse', 'camel', 'boar', 'elk', 'boat', 'ship', 'manta'] as const;
+export type MountName = typeof MOUNTS[number];
+/** What lies across the hull of a mount or along it: a wing, a mast laid down. Half its length to the side and along, how thick it is, and where its middle is. */
+export interface MountSpar { across: number; along: number; radius: number; above: number; ahead: number }
+/** What is different in a mount of the zone's own from the one that it is like. Metres, seconds and radians. What isn't said stays as it is there. */
+export interface OwnMount {
+  /** One that the engine knows. It says what the mount can do: a horse runs and jumps, a boat floats, a ship flies, a manta dives. */
+  like: MountName;
+  /** Metres a second at most: on a road, with all sails or with Shift, and otherwise. The board has 40, and nothing is faster. */
+  speed?: readonly [number, number];
+  /** Metres a second, each second: speeding up, letting go (at rest, and more for each metre a second), against the way it goes, back on slower ground, and where the ground isn't loaded yet. */
+  speedsUp?: number; coasts?: readonly [number, number]; brakes?: number; easesOff?: number; stops?: number;
+  /** Radians a second that it turns, slow and at full speed. */
+  turns?: readonly [number, number];
+  /** Parts of a slip to the side that go each second. */
+  grips?: number;
+  /** From the ground up to its rider's soles. */
+  hovers?: number;
+  /** Metres a second upwards. 7.6 is a leap of 1.3 m. */
+  jump?: number;
+  /** It reaches so far ahead of its rider. */
+  nose?: number;
+  /** The speeds of its four paces, where its feet don't slide in the clips of its body. */
+  paces?: readonly [number, number, number, number];
+  /** It goes so deep into water. */
+  wades?: number;
+  /** A capsule that lies along it, `long` from its middle to that of either end and with its middle `above` the ground, and what else of it is solid. */
+  hull?: { long: number; radius: number; above: number; spars?: readonly MountSpar[] };
+  /** What flies or dives: metres a second up or down for a key, and how far its bow goes up for each metre a second that it rises, and at most. */
+  lifts?: number; bows?: readonly [number, number];
+  /** The camera looks so much higher than at somebody on foot, and is as far off as on a board at this part of its speed: slow, and what full speed adds. */
+  higher?: number; farther?: readonly [number, number];
+  /** It leans so far into the sharpest curve at full speed, and away from the wind in its sail. */
+  lean?: number; heel?: number;
+  /** All of it and its rider is within so many metres of the ground under it. */
+  round?: number;
+  /** What of it is higher than so many metres over its feet never hides its rider. */
+  clears?: number;
+}
+/** How each of these is called in the file, how many numbers it has, and between which they lie: the same list as in crates/client/src/steeds.rs. */
+export const MOUNT_SAYS: Record<Exclude<keyof OwnMount, 'like' | 'hull'> | 'hull' | 'spar', readonly [string, number, number, number]> = {
+  speed: ['speed', 2, 1, 40], speedsUp: ['speeds_up', 1, .5, 40], coasts: ['coasts', 2, 0, 20], brakes: ['brakes', 1, 1, 60], easesOff: ['eases_off', 1, 1, 60], stops: ['stops', 1, 1, 60],
+  turns: ['turns', 2, .1, 8], grips: ['grips', 1, .5, 20], hovers: ['hovers', 1, .1, 3], jump: ['jump', 1, 0, 14], nose: ['nose', 1, .3, 6], paces: ['paces', 4, .5, 40], wades: ['wades', 1, .2, 2],
+  hull: ['hull', 3, .1, 6], spar: ['spar', 5, -6, 6], lifts: ['lifts', 1, 1, 30], bows: ['bows', 2, 0, 1.5], higher: ['higher', 1, 0, 6], farther: ['farther', 2, 0, 4],
+  lean: ['lean', 1, 0, 1], heel: ['heel', 1, 0, 1], round: ['round', 1, 1, 14], clears: ['clears', 1, 0, 6],
+};
+/** What only some of them have. */
+const LEGS: readonly MountName[] = ['horse', 'camel', 'boar', 'elk'], HULLS: readonly MountName[] = ['boat', 'ship', 'manta'], RISE: readonly MountName[] = ['ship', 'manta'];
+const ONLY: Partial<Record<keyof typeof MOUNT_SAYS, readonly MountName[]>> = { paces: LEGS, wades: LEGS, jump: LEGS, hull: HULLS, lifts: RISE, bows: RISE };
+export const isKnownMount = (name: string): name is MountName => (MOUNTS as readonly string[]).includes(name);
+
+/** The lines for the zone's traits that say what a mount of its own is like. */
+export function ownMount(name: string, own: OwnMount): string[] {
+  const who = `zone.mount('${name}')`, lines = [`mount ${name} like ${own.like}`];
+  if (!/^[a-z][a-z0-9-]*$/.test(name)) throw new ZoneError(who, 'it is the name of a file', 'use small letters, digits and dashes');
+  if (isKnownMount(name)) throw new ZoneError(who, 'the engine has one of this name, and yours says what it is like', 'give yours another name, or leave `own` out');
+  if (!isKnownMount(own.like)) throw new ZoneError(who, `it is like '${own.like as string}'`, `choose from ${MOUNTS.join(', ')}`);
+  const put = (key: keyof typeof MOUNT_SAYS, given: readonly number[]): void => {
+    const [word, many, least, most] = MOUNT_SAYS[key], only = ONLY[key];
+    if (only && !only.includes(own.like)) throw new ZoneError(who, `it says ${key}, and a ${own.like} has none`, `that is for one like ${only.join(', ')}`);
+    if (given.length !== many || !given.every((n) => n >= least && n <= most)) throw new ZoneError(who, `its ${key} is ${given.join(', ')}`, `give ${many === 1 ? 'a number' : `${many} numbers`} from ${least} to ${most}`);
+    lines.push(`mount ${name} ${word} ${given.join(' ')}`);
+  };
+  for (const key of Object.keys(MOUNT_SAYS) as (keyof typeof MOUNT_SAYS)[]) {
+    if (key === 'hull' || key === 'spar') continue;
+    const said = own[key];
+    if (said !== undefined) put(key, typeof said === 'number' ? [said] : said);
+  }
+  if (own.speed && own.speed[1] > own.speed[0]) throw new ZoneError(who, `its speed is ${own.speed.join(', ')}`, 'give the greatest one first');
+  if (own.paces?.some((p, i, all) => i && p < all[i - 1]!)) throw new ZoneError(who, `its paces are ${own.paces.join(', ')}`, 'give them from slow to fast');
+  if (own.hull) {
+    const { long, radius, above, spars = [] } = own.hull;
+    put('hull', [long, radius, above]);
+    if (spars.length > 6) throw new ZoneError(who, `its hull has ${spars.length} spars`, 'give 6 at most');
+    for (const s of spars) {
+      if (s.across < 0 || s.along < 0 || !(s.radius >= .05)) throw new ZoneError(who, `a spar of its hull is ${s.across} by ${s.along}, ${s.radius} thick`, 'give lengths from 0 on and a radius from 0.05 on');
+      put('spar', [s.across, s.along, s.radius, s.above, s.ahead]);
+    }
+  }
+  return lines;
+}
 const PLACES = ['land', 'water', 'under', 'air'] as const;
 /** Where a mount comes to whoever calls it: on land, on top of water, under it, high in the air. */
 export type MountPlace = typeof PLACES[number];
@@ -116,7 +196,7 @@ export class Winds {
     this.add(what, name, [...foot, ...head, o.out[0] / long, o.out[1] / long, width / 2]);
   }
   /** See `Zone.mount`. */
-  mount(name: MountName, where: readonly MountPlace[]): void {
+  mount(name: string, where: readonly MountPlace[]): void {
     if (!where.length) throw new ZoneError(`mount '${name}'`, 'it comes nowhere', `say where: ${PLACES.join(', ')}`);
     this.add('mount', name, PLACES.map((p) => +where.includes(p)));
   }

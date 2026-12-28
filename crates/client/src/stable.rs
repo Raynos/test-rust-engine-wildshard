@@ -6,7 +6,7 @@ use gpu::renderer::Renderer;
 use crate::crowd::PLACES;
 use crate::hero::Body;
 use crate::others::Other;
-use crate::steeds::{KINDS, Steed};
+use crate::steeds::{self, Steed};
 
 /// Seconds without a rider after which a kind leaves the card.
 const FORGETS: f32 = 60.0;
@@ -21,12 +21,13 @@ struct Stall {
 }
 
 #[derive(Default)]
-pub struct Stable([Stall; KINDS]);
+pub struct Stable(Vec<Stall>);
 
 impl Stable {
     /// The next step towards having those that are ridden. Returns what went wrong, once.
     pub fn go(&mut self, r: &mut Renderer, others: &[Other], dt: f32) -> Option<String> {
         let ridden = |k| (others.iter()).any(|o| o.steed.is_some_and(|s| s.number() == k));
+        self.0.resize_with(steeds::kinds(), Stall::default);
         for (k, stall) in self.0.iter_mut().enumerate() {
             stall.idle = if ridden(k) { 0.0 } else { stall.idle + dt };
             let here = r.steeds.get(k).is_some_and(|s| !s.is_empty());
@@ -41,7 +42,7 @@ impl Stable {
             if rests || stall.failed || Self::has(r, k) {
                 continue;
             }
-            r.steeds.resize_with(KINDS, Vec::new);
+            r.steeds.resize_with(crate::steeds::kinds(), Vec::new);
             if let Some(first) = r.steeds[k].first() {
                 // Each of the nearest may have one of them.
                 match first.another(&r.gpu, &r.pools) {

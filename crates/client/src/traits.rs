@@ -5,6 +5,7 @@
 
 use crate::looks::Looks;
 use crate::plants::Needs;
+use crate::steeds::Own;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Traits {
@@ -19,6 +20,8 @@ pub struct Traits {
     pub underfoot: Vec<String>,
     /// What its files must hold, since without it nothing on the screen would say what is wrong. Only tools ask.
     pub must: Vec<String>,
+    /// The mounts that it brings.
+    pub mounts: Vec<Own>,
 }
 
 /// The hero of a zone: their file is `name.wshero`.
@@ -34,6 +37,8 @@ pub struct Lives {
 pub struct Told {
     /// `net::heroes::names`: the places in here are what pages tell each other.
     pub heroes: Vec<String>,
+    /// `net::heroes::mounts`, and the same goes for their places.
+    pub mounts: Vec<String>,
     /// The zone where people meet.
     pub home: Option<String>,
     pub zones: Vec<(String, Traits)>,
@@ -53,6 +58,7 @@ impl Traits {
     /// - `phones none`, or `phones iphone phone`, the pools of phones that carry it: only `web/menu.js` asks
     /// - `underfoot shader shader`: see `underfoot`
     /// - `must shade hides`: see `must`
+    /// - `mount name like horse`, and then `mount name word numbers` for what is different: see `Own::hears`
     /// - `trial ...`: one of these that shows only with `?looks=1`
     pub fn read(text: &str) -> Result<Traits, String> {
         let mut lines = text.lines();
@@ -88,6 +94,10 @@ impl Traits {
                     all.fields.push(own.ok_or_else(|| format!("odd line: {line}"))?);
                     continue;
                 }
+                ("mount", [name, says @ ..]) => {
+                    Own::hears(&mut all.mounts, name, says).map_err(|e| format!("odd line: {line}: {e}"))?;
+                    continue;
+                }
                 ("hero", [name, text @ ..]) => {
                     all.hero = Some(Lives { name: name.to_string(), text: text.join(" ") });
                     continue;
@@ -106,7 +116,7 @@ impl Told {
     /// Those of all zones in one file: `zone name` before each, and then its own text. A world has a head before them,
     /// see `net::heroes`; single zones have none.
     pub fn read(text: &str) -> Result<Told, String> {
-        let heroes = net::heroes::names(text).into_iter().map(String::from).collect();
+        let [heroes, mounts] = [net::heroes::names(text), net::heroes::mounts(text)].map(|l| l.into_iter().map(String::from).collect());
         let home = net::heroes::home(text).map(String::from);
         let at = if text.starts_with("zone ") { Some(0) } else { text.find("\nzone ").map(|at| at + 1) };
         let head = &text[..at.unwrap_or(text.len())];
@@ -114,7 +124,7 @@ impl Told {
             return Err("it doesn't begin with `world 1` or a zone".into());
         }
         let Some(first) = at.and_then(|at| text[at..].strip_prefix("zone ")) else {
-            return Ok(Told { heroes, home, zones: Vec::new() });
+            return Ok(Told { heroes, mounts, home, zones: Vec::new() });
         };
         let one = |part: &str| {
             let (name, own) = part.split_once('\n').unwrap_or((part, ""));
@@ -123,7 +133,7 @@ impl Told {
             Ok((name, own))
         };
         let zones = first.split("\nzone ").map(one).collect::<Result<_, String>>()?;
-        Ok(Told { heroes, home, zones })
+        Ok(Told { heroes, mounts, home, zones })
     }
 }
 

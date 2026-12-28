@@ -2,6 +2,7 @@
 // the zone's, `name.traits`, so a zone needn't be cooked again for it. What the lines mean is said at `Traits::read` in crates/client/src/traits.rs.
 import type { FieldOptions } from './author.ts';
 import { ZoneError } from './errors.ts';
+import { ownMount, type OwnMount } from './winds.ts';
 
 /** How the engine finishes a zone's light and picture. Left out, all of it is off, and nothing is dimmed or added. */
 export interface LookOptions {
@@ -65,6 +66,9 @@ export class Traits {
   private lives: string | undefined;
   /** What people call the zone, as the menu shows it. */
   called = '';
+  private readonly mounts: string[] = [];
+  /** See `Zone.mount`. */
+  mount(name: string, own: OwnMount): void { this.mounts.push(...ownMount(name, own)); }
   /** See `Zone.hero`. */
   hero(name: string, options: HeroOptions = {}): void {
     const who = `zone.hero('${name}')`, called = options.called ?? name.split('-').map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
@@ -185,5 +189,5 @@ export class Traits {
     });
   }
   /** The text of `name.traits`. A zone with nothing to say has one too: without it nobody would know whether it was ever written. */
-  text(seed = 0, fields: readonly { name: string; options: FieldOptions }[] = []): string { return ['traits 1', ...(this.called ? [`called ${this.called}`] : []), ...(this.lives ? [this.lives] : []), ...this.said.values(), ...(this.under.size ? [`underfoot ${[...this.under].sort().join(' ')}`] : []), ...[...this.looks.values()].flat(), ...(this.must.size ? [`must ${[...this.must].sort().join(' ')}`] : []), ...this.fields(seed, fields), ''].join('\n'); }
+  text(seed = 0, fields: readonly { name: string; options: FieldOptions }[] = []): string { return ['traits 1', ...(this.called ? [`called ${this.called}`] : []), ...(this.lives ? [this.lives] : []), ...this.mounts, ...this.said.values(), ...(this.under.size ? [`underfoot ${[...this.under].sort().join(' ')}`] : []), ...[...this.looks.values()].flat(), ...(this.must.size ? [`must ${[...this.must].sort().join(' ')}`] : []), ...this.fields(seed, fields), ''].join('\n'); }
 }

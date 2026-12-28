@@ -13,6 +13,7 @@ use std::f32::consts::TAU;
 
 /// The Sandpiper of Driftwood.
 pub static BOAT: Mount = Mount {
+    number: 6,
     // With all sails, and without.
     fastest: 16.2,
     off_road: 13.0,

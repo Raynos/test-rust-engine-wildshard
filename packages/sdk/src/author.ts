@@ -7,7 +7,7 @@ import { linear } from './colour.ts';
 import type { LooseOptions, LooseRule } from './loose.ts';
 import { Water } from './water.ts';
 import { Traits, type HeroOptions, type LookOptions, type MenuOptions, type Needed } from './traits.ts';
-import { Winds, type MountName, type MountPlace } from './winds.ts';
+import { isKnownMount, MOUNTS, Winds, type MountName, type MountPlace, type OwnMount } from './winds.ts';
 import { ZoneError } from './errors.ts';
 import type { Grade } from './grade.ts';
 import type { Motion, Point } from './movers.ts';
@@ -439,8 +439,16 @@ export class Zone extends Space {
     }
     this.rides.push({ name, options });
   }
-  /** A mount of the zone's own, which H calls where it can come. The first that fits comes; without any, nothing does. `wshard winds` writes it, without a cook. */
-  mount(name: MountName, options: { where: readonly MountPlace[] }): void { this.winds.mount(name, options.where); }
+  /** A mount of the zone's own, which H calls where it can come. The first that fits comes; without any, nothing does. `wshard winds` writes it, without a cook.
+   *  One that the engine doesn't know says with `own` which of those it is like and what is different. Its body is the file `name.wshero` beside the zone's, as a hero's is, and
+   *  `wshard traits` writes what it says. */
+  mount(name: MountName, options: { where: readonly MountPlace[] }): void;
+  mount(name: string, options: { where: readonly MountPlace[]; own: OwnMount }): void;
+  mount(name: string, { where, own }: { where: readonly MountPlace[]; own?: OwnMount }): void {
+    if (own) this.traits.mount(name, own);
+    else if (!isKnownMount(name)) throw new ZoneError(`zone.mount('${name}')`, 'the engine knows no such mount', `choose from ${MOUNTS.join(', ')}, or say with \`own\` which of them it is like`);
+    this.winds.mount(name, where);
+  }
   /** Who lives in the zone: one is them here, unless one chose somebody else. Their body is the file `name.wshero` beside the zone's. Without a hero one stays the spirit.
    *  `wshard traits` writes it, without a cook. */
   hero(name: string, options?: HeroOptions): void { this.traits.hero(name, options); }

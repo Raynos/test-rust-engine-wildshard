@@ -5,6 +5,7 @@ use crate::rider::{Mount, OnWater};
 
 /// The horse.
 pub static HORSE: Mount = Mount {
+    number: 2,
     // Grass is as good to him as a road.
     fastest: 14.8,
     off_road: 14.8,
@@ -33,6 +34,7 @@ pub static HORSE: Mount = Mount {
 
 /// The camel: slower than the horse, and wide in its curves.
 pub static CAMEL: Mount = Mount {
+    number: 3,
     fastest: 11.5,
     off_road: 11.5,
     speeds_up: 5.4,
@@ -58,6 +60,7 @@ pub static CAMEL: Mount = Mount {
 
 /// The boar: quick off the mark, quick round a corner, and he leaps like no other.
 pub static BOAR: Mount = Mount {
+    number: 4,
     fastest: 16.5,
     off_road: 16.5,
     speeds_up: 10.0,
@@ -84,6 +87,7 @@ pub static BOAR: Mount = Mount {
 
 /// The canopy elk: no faster than a horse's canter, but he turns on the spot and clears a high gate.
 pub static ELK: Mount = Mount {
+    number: 5,
     fastest: 9.5,
     off_road: 9.5,
     speeds_up: 5.8,

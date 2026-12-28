@@ -47,7 +47,8 @@ impl List {
             let (text, home) = own.map_or((&name[..], ""), |(h, called)| (&h.text, called));
             all.push(Known { name: keep(name), text: keep(text), home: keep(home) });
         }
-        List(all, net::heroes::print(told.heroes.iter().map(String::as_str)))
+        let [heroes, mounts] = [&told.heroes, &told.mounts].map(|l| l.iter().map(String::as_str));
+        List(all, net::heroes::print(heroes, mounts))
     }
     /// For the menu: name, text and zone, a line for each.
     fn lines(&self) -> String {
@@ -60,8 +61,9 @@ fn read<T>(f: impl Fn(&List) -> T) -> T {
     f(&LIST.read().unwrap_or_else(PoisonError::into_inner))
 }
 
-/// The world's traits have come.
+/// The world's traits have come: whom one can be there, and what one can ride.
 pub fn meet(told: &Told) {
+    crate::steeds::meet(told);
     *LIST.write().unwrap_or_else(PoisonError::into_inner) = List::of(told);
 }
 
@@ -164,7 +166,7 @@ mod tests {
         let list = List::of(&Told::read(WORLD).unwrap());
         let lines = "spirit\tSpirit\t\nsmith\tSmith\tForge\ngone\tgone\t\nelf\tWood Elf\tThe Wood";
         assert_eq!(list.lines(), lines);
-        assert_eq!(list.1, net::heroes::print(net::heroes::names(WORLD)));
+        assert_eq!(list.1, net::heroes::print_of(WORLD));
         assert_eq!(List::of(&Told::default()), List(vec![SPIRIT], 0));
         // Whoever isn't in the head comes last, and a page of single zones has only those.
         let zones = &WORLD[WORLD.find("zone ").unwrap()..];

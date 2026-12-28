@@ -110,7 +110,7 @@ export default defineZone({ slug: 'pine-watch', name: 'Pine Watch', seed: 7 }, (
 | `zone.water.add({ high, bed, low?, past? })` | Water to swim in |
 | `zone.winds.ladder(name, { foot, ... })` | A ladder, up and down |
 | `zone.winds.wall(name, { foot, ... })` | A wall to climb, sideways too |
-| `zone.mount(name, { where })` | What H calls here, such as a horse |
+| `zone.mount(name, { where })` | What H calls here, such as a horse. With `own` it is one that you bring |
 | `zone.random(name)`, `zone.noise(name)` | Seeded chance, see below |
 | `zone.swapMaterials((m, object) => ...)` | Replace materials in one place |
 | `zone.loss(text)` | Record something the port left out |

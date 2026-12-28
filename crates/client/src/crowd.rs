@@ -15,7 +15,8 @@ use crate::change::{Place, Worn};
 use crate::floats::Lift;
 use crate::others::{MOST, Other};
 use crate::params::Choice;
-use crate::steeds::{KINDS, LIKE_A_HORSE, Steed};
+use crate::steeds::{LIKE_A_HORSE, Steed};
+use hero::MOUNTS;
 use crate::under::{Moments, Seen, Under};
 use crate::who::Who;
 
@@ -186,7 +187,7 @@ impl One {
     fn mount(
         &mut self,
         o: &Other,
-        herds: &[Option<Herd>; KINDS],
+        herds: &[Option<Herd>; MOUNTS],
         motion: Motion,
         dt: f32,
     ) -> Option<Saddle> {
@@ -333,7 +334,7 @@ impl Others {
         others: &[Other],
         sight: Sight,
         kinds: &mut [Option<Kind>; SEATS],
-        herds: &mut [Option<Herd>; KINDS],
+        herds: &mut [Option<Herd>; MOUNTS],
         hero_of: impl Fn([i32; 2]) -> Option<Who>,
         space_of: impl Fn(WorldPos) -> u32,
         sea: impl Fn(&Other, usize) -> Option<f32>,
@@ -677,7 +678,7 @@ impl One {
         &mut self,
         rank: usize,
         near: &mut [Spot; PLACES],
-        herds: &[Option<Herd>; KINDS],
+        herds: &[Option<Herd>; MOUNTS],
         dt: f32,
     ) {
         if let Some((next, there)) = &mut self.next {
@@ -726,7 +727,7 @@ impl One {
         &mut self,
         o: &Other,
         kinds: &[Option<Kind>; SEATS],
-        herds: &[Option<Herd>; KINDS],
+        herds: &[Option<Herd>; MOUNTS],
         near: &mut [Spot; PLACES],
         dt: f32,
     ) {
@@ -833,7 +834,7 @@ mod tests {
         fn new() -> Self {
             let hero = Hero::read(POST).unwrap();
             Self {
-                library: Library::new(&hero),
+                library: Library::new(&hero, 8),
                 hero,
                 crowds: Default::default(),
                 people: Others::default(),
@@ -884,7 +885,7 @@ mod tests {
     #[test]
     fn whoever_is_new_comes_as_themselves_or_a_little_later_as_the_spirit() {
         let hero = Hero::read(POST).unwrap();
-        let library = Library::new(&hero);
+        let library = Library::new(&hero, 8);
         // The seconds after which their hero is here, and who is seen after so many frames.
         let seen = |comes: f32, frames: usize| {
             let (mut people, mut crowds) =
@@ -1209,7 +1210,7 @@ mod tests {
                     crowd,
                 };
                 let kinds = &mut [Some(kind(Who::SPIRIT, a)), Some(kind(Who::ROOK, b)), None];
-                let mut herds: [Option<Herd>; KINDS] = Default::default();
+                let mut herds: [Option<Herd>; MOUNTS] = Default::default();
                 herds[2] = Some(Herd {
                     hero: &boat,
                     water: [Some(HIGH); PLACES],
@@ -1270,7 +1271,7 @@ mod tests {
         let horse = &horse();
         // How much of a mount is there and how fast it goes, and whether anybody sits, after so many frames.
         let mut t = Two::new();
-        let mut after = |other: Other, steeds: &[Option<&Hero>; KINDS], frames: usize| {
+        let mut after = |other: Other, steeds: &[Option<&Hero>; MOUNTS], frames: usize| {
             for _ in 0..frames {
                 let [a, b] = &mut t.crowds;
                 let kind = |who, crowd| Kind {
@@ -1321,7 +1322,7 @@ mod tests {
             steed: Steed::numbered(0),
             ..person(1, Vec3::new(0.0, 0.0, -40.0))
         };
-        let mut steeds = [None; KINDS];
+        let mut steeds = [None; MOUNTS];
         assert_eq!(
             after(rider, &steeds, 30),
             (None, false),
@@ -1360,7 +1361,7 @@ mod tests {
     #[test]
     fn far_off_the_mounts_are_a_crowd_too() {
         let horse = horse();
-        let mut filling = gpu::crowd::Filling::new(&horse);
+        let mut filling = gpu::crowd::Filling::new(&horse, 8);
         while filling.next(&horse).is_some() {}
         assert_eq!(filling.seats.len(), filling.library.len());
         let mut t = Two::new();
@@ -1395,7 +1396,7 @@ mod tests {
                     library: &filling.library,
                     seats: &filling.seats,
                 };
-                let mut herds: [Option<Herd>; KINDS] = Default::default();
+                let mut herds: [Option<Herd>; MOUNTS] = Default::default();
                 herds[0] = Some(Herd {
                     hero: &horse,
                     water: [None; PLACES],

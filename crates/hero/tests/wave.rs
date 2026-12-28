@@ -8,6 +8,8 @@ use hero::{
 };
 
 const DT: f32 = 1.0 / 60.0;
+/// Mounts that somebody can be seen on.
+const KINDS: usize = 8;
 
 fn heroes() -> impl Iterator<Item = Hero> {
     ["rook", "spirit", "castaway"].into_iter().map(files::read)
@@ -121,7 +123,7 @@ fn a_wave_far_off_is_the_wave_nearby() {
     let mount = files::read("horse");
     let saddle = Saddle::of(&mount, &Pose::idle(&mount), Quat::IDENTITY, 0.0, 0.0);
     for hero in heroes() {
-        let mut library = Library::new(&hero);
+        let mut library = Library::new(&hero, KINDS);
         let mut all = Vec::new();
         library.fill(&hero, 0..library.len(), &mut all);
         if let Some(saddle) = &saddle {
@@ -181,7 +183,7 @@ fn a_wave_far_off_is_the_wave_nearby() {
 #[test]
 fn nobody_waves_without_being_asked() {
     for hero in heroes() {
-        let library = Library::new(&hero);
+        let library = Library::new(&hero, KINDS);
         let mut walker = Walker::new(Steps::new(&hero, 0.0));
         for _ in 0..60 {
             let r = walker.go(&hero, &library, stands(), DT);

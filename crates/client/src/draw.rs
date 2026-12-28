@@ -849,7 +849,7 @@ impl App {
         let spot = self.feet.spot(at).unwrap_or(Spot::Land);
         let ahead = self.camera.yaw + std::f32::consts::PI;
         let can = |s: &Steed| self.feet.can_have(s.mount, ahead);
-        Steed::of(own, spot, can).map_or(0.0, |s| s.told.into())
+        Steed::of(own, spot, can).map_or(0.0, |s| s.mount.number.into())
     }
 
     /// Who is seen on foot. Whoever rides wants to see it, so then there is always somebody.
@@ -1909,7 +1909,7 @@ impl App {
         let swims = self.feet.swims().map_or(0, |under| 1 + u32::from(under));
         self.put(Now::Swims, swims.into());
         let mount = self.feet.mounted();
-        let mount = mount.map_or(0, |m| Steed::on(m).map_or(1, |s| s.told));
+        let mount = mount.map_or(0, |m| m.number);
         self.put(Now::Mount, mount.into());
         // Only whoever is on foot can call one by a button. Water for a boat is looked for further round, so not in each frame.
         if self.walking && self.rows.is_multiple_of(32) {

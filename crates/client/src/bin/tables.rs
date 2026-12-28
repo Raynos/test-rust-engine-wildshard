@@ -30,6 +30,7 @@ use client::numbers;
 use client::pieces::{PACKS, Pieces};
 use client::plants::Needs;
 use client::pushed;
+use client::steeds;
 use client::traits::{Told, Traits};
 use client::zone::{Body, Zone, check_all};
 use format::Shard;
@@ -287,7 +288,7 @@ fn fault_of_map(text: &str) -> Option<String> {
 
 /// The head of `world.traits`: where people meet, and whom one can be, each with a place that stays. It is written by hand
 /// in `world.head` beside the world file. Heroes of zones that aren't in there come last, by their names, so that
-/// the order of the zones changes nothing.
+/// the order of the zones changes nothing. The same for the mounts that zones bring.
 fn head(world: &Path, zones: &[&str]) -> Result<String, String> {
     let from = world.with_extension("head");
     let said = std::fs::read_to_string(&from).unwrap_or_else(|_| {
@@ -306,30 +307,51 @@ fn head(world: &Path, zones: &[&str]) -> Result<String, String> {
     if let Some(home) = told.home.as_ref().filter(|h| !zones.contains(&&h[..])) {
         return Err(odd(format!("people meet in {home}, and the world has no such zone")));
     }
-    let mut lives: Vec<(String, &str)> = Vec::new();
+    // What lives in the zones, and what they ride: a name, the zone, and whether it is a mount.
+    let mut lives: Vec<(String, &str, bool)> = Vec::new();
+    let mut called: Vec<(String, &str)> = Vec::new();
     for zone in zones {
-        let own = std::fs::read_to_string(world.with_file_name(format!("{zone}.traits")));
-        // What is wrong with it is said where all of it is read.
-        let Some(hero) = own.ok().and_then(|t| Traits::read(&t).ok()?.hero) else { continue };
-        if let Some((_, other)) = lives.iter().find(|l| l.0 == hero.name) {
-            return Err(format!("{zone} and {other} both have a hero called {}: their files would be one", hero.name));
+        let text = |end: &str| std::fs::read_to_string(world.with_file_name(format!("{zone}.{end}"))).ok();
+        // What is wrong with them is said where all of them is read.
+        let own = text("traits").and_then(|t| Traits::read(&t).ok()).unwrap_or_default();
+        let hero = own.hero.map(|h| (h.name, false));
+        for (name, rides) in hero.into_iter().chain(own.mounts.into_iter().map(|m| (m.name, true))) {
+            if let Some((_, other, _)) = lives.iter().find(|l| l.0 == name) {
+                return Err(format!("{zone} and {other} both bring {name}.wshero: give one of them another name"));
+            }
+            lives.push((name, zone, rides));
         }
-        lives.push((hero.name, zone));
+        let winds = text("winds").and_then(|t| touch::Winds::read(&t).ok());
+        called.extend(winds.iter().flat_map(|w| w.mounts()).map(|m| (m.name.clone(), *zone)));
     }
-    let mut new: Vec<String> = lives.into_iter().map(|l| l.0).filter(|n| !all.contains(n)).collect();
-    new.sort();
-    if !new.is_empty() {
-        println!("not in {}, so they come last: {}", from.display(), new.join(" "));
+    let mut mounts = told.mounts;
+    if let Some(twice) = mounts.iter().enumerate().find(|(i, m)| mounts[..*i].contains(m) || all.contains(m)) {
+        return Err(odd(format!("{} is in it twice", twice.1)));
     }
-    all.extend(new);
-    if all.len() > net::heroes::MOST_HEROES {
-        return Err(odd(format!("{} heroes, and {} are the most", all.len(), net::heroes::MOST_HEROES)));
+    if let Some(known) = mounts.iter().find(|m| steeds::is_known(m)) {
+        return Err(odd(format!("every page has a {known} already: take the line out")));
+    }
+    let brings = |name: &str| lives.iter().any(|l| l.2 && l.0 == name);
+    if let Some((name, zone)) = called.iter().find(|c| !steeds::is_known(&c.0) && !brings(&c.0)) {
+        return Err(format!("{zone} calls for a {name}, and no zone brings one: its zone.mount() has to say what it is like"));
+    }
+    for (all, what, most) in [(&mut all, false, net::heroes::MOST_HEROES), (&mut mounts, true, net::heroes::MOST_MOUNTS)] {
+        let mut new: Vec<String> = lives.iter().filter(|l| l.2 == what && !all.contains(&l.0)).map(|l| l.0.clone()).collect();
+        new.sort();
+        if !new.is_empty() {
+            println!("not in {}, so they come last: {}", from.display(), new.join(" "));
+        }
+        all.extend(new);
+        if all.len() > most {
+            return Err(odd(format!("{} {}, and {most} are the most", all.len(), if what { "mounts" } else { "heroes" })));
+        }
     }
     let home = told.home.map_or(String::new(), |h| format!("home {h}\n"));
     // What only the page's scripts read, as how long the music of the roads is.
-    let rest = |l: &&str| !["world", "home", "hero", "zone"].contains(&l.split(' ').next().unwrap_or_default());
+    let rest = |l: &&str| !["world", "home", "hero", "mount", "zone"].contains(&l.split(' ').next().unwrap_or_default());
     let rest: String = said.lines().skip(1).filter(rest).filter(|l| !l.trim().is_empty()).map(|l| format!("{l}\n")).collect();
-    Ok(format!("world 1\n{home}{rest}{}", all.iter().map(|h| format!("hero {h}\n")).collect::<String>()))
+    let lines = |what: &str, all: &[String]| all.iter().map(|h| format!("{what} {h}\n")).collect::<String>();
+    Ok(format!("world 1\n{home}{rest}{}{}", lines("hero", &all), lines("mount", &mounts)))
 }
 
 /// Writes or checks `name.traits`, `name.winds`, `name.water`, `name.carries` or `name.map` for a world: those of all its zones that have any, each with its
@@ -565,6 +587,29 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_head_has_a_number_for_every_mount_that_a_zone_brings() {
+        let folder = std::env::temp_dir().join(format!("wshard-mounts-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let put = |name: &str, text: &str| std::fs::write(folder.join(name), text).unwrap();
+        let head = || head(&folder.join("world.wsworld"), &["mill", "shore"]);
+        put("world.head", "world 1\nhome mill\nhero spirit\nmount zebra\n");
+        put("mill.traits", "traits 1\nhero miller Miller\nmount dragon like ship\n");
+        put("mill.winds", "winds 1\nmount dragon 0 0 0 1\nmount horse 1 0 0 0\n");
+        put("shore.traits", "traits 1\nmount zebra like horse\n");
+        assert_eq!(head().unwrap(), "world 1\nhome mill\nhero spirit\nhero miller\nmount zebra\nmount dragon\n");
+        put("shore.winds", "winds 1\nmount unicorn 1 0 0 0\n");
+        assert!(head().unwrap_err().contains("shore calls for a unicorn, and no zone brings one"));
+        put("shore.winds", "winds 1\n");
+        put("shore.traits", "traits 1\nmount dragon like boat\n");
+        assert!(head().unwrap_err().contains("both bring dragon.wshero"));
+        put("shore.traits", "traits 1\nmount miller like boat\n");
+        assert!(head().unwrap_err().contains("both bring miller.wshero"));
+        put("world.head", "world 1\nhome mill\nhero spirit\nmount horse\n");
+        assert!(head().is_err());
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
 
     #[test]
     fn no_text_of_a_zone_begins_another_ones() {

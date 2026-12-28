@@ -347,9 +347,9 @@ pub enum Now {
     EyeZ,
     /// 1: on top of the water, 2: under it.
     Swims,
-    /// 1: the board; else `Steed::told`.
+    /// 1: the board; else `Mount::number`.
     Mount,
-    /// What H would bring here: `Steed::told`. 0: this place has none. -1: nobody knows yet.
+    /// What H would bring here: `Mount::number`. 0: this place has none. -1: nobody knows yet.
     Steed,
     /// Metres that the waves lift the hero as drawn, or what the hero rides.
     Lifted,

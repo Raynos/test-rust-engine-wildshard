@@ -99,7 +99,7 @@ const WORLD: &str = "world";
 fn heroes(data: &Path) -> u32 {
     let file = format!("{WORLD}.traits");
     match std::fs::read(data.join(&file)) {
-        Ok(text) => net::heroes::print(net::heroes::names(&String::from_utf8_lossy(&text))),
+        Ok(text) => net::heroes::print_of(&String::from_utf8_lossy(&text)),
         Err(e) => {
             println!("{file}: {e}. So pages with different heroes may see each other as somebody else.");
             0

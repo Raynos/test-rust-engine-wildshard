@@ -108,6 +108,7 @@ pub enum Stance {
     Waves,
 }
 impl Stance {
+    /// Three bits tell of them, so there is room for one more.
     const ALL: [Stance; 7] = [
         Stance::Plain,
         Stance::Again,
@@ -154,7 +155,7 @@ pub struct State {
     /// On a board: it hovers over something.
     pub on_ground: bool,
     pub stance: Stance,
-    /// What they ride, 1 to 15, and 0 on foot. Only the pages know what that means.
+    /// What they ride, 1 to `heroes::MOST_RIDES`, and 0 on foot. Only the pages know what that means.
     pub rides: u8,
     /// Who one wants to be, 0 to `MOST_HEROES`: 0 is whoever the zone has, and else 1 + the place in the world's list
     /// (`crate::heroes`). Only the pages know what that means.
@@ -247,8 +248,8 @@ impl State {
         }
         b.put(angle(s.yaw), 9);
         b.put(s.on_ground.into(), 1);
-        b.put(s.stance as u32, 4);
-        b.put(s.rides.into(), 4);
+        b.put(s.stance as u32, 3);
+        b.put(s.rides.into(), 5);
         // Its other seven bits are in the last byte.
         b.put(s.choice.into(), 4);
         b.put(age_out(age), 6);
@@ -302,8 +303,8 @@ impl State {
         let velocity = [0; 3].map(|_| b.signed(11) / SPEEDS);
         let yaw = b.signed(9) / 512.0 * TAU;
         let on_ground = b.take(1) == 1;
-        let stance = Stance::told(b.take(4));
-        let (rides, choice) = (b.take(4) as u8, b.take(4) as u16);
+        let stance = Stance::told(b.take(3));
+        let (rides, choice) = (b.take(5) as u8, b.take(4) as u16);
         let choice = choice | u16::from(from.bytes[SHORT - 1] >> 1) << 4;
         let age = age_in(b.take(6));
         let mut b = Bits(from.bytes[16].into(), 0);
@@ -383,7 +384,7 @@ mod tests {
                 bank: r.upto(1.0),
                 low: r.next(),
                 on_ground: i % 2 == 0,
-                rides: (i / 5 % 16) as u8,
+                rides: (i / 5 % 32) as u8,
                 stance: Stance::told(i / 7 % 6),
                 deck: (i % 4 == 0).then(|| Deck {
                     number: (i * 13) as u16,

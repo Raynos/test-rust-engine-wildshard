@@ -9,6 +9,7 @@ use std::f32::consts::TAU;
 
 /// A manta.
 pub static MANTA: Mount = Mount {
+    number: 8,
     fastest: 24.0,
     off_road: 15.0,
     speeds_up: 16.0,
@@ -45,6 +46,7 @@ pub static MANTA: Mount = Mount {
         lifts: 12.0,
         between: [f32::NEG_INFINITY, f32::INFINITY],
         bows: [0.055, 1.0],
+        deck: false,
     }),
 };
 

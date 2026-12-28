@@ -11,6 +11,7 @@ use std::f32::consts::TAU;
 
 /// The windskiff, with its game's own numbers.
 pub static SHIP: Mount = Mount {
+    number: 7,
     // With the fans open, and without.
     fastest: 27.3,
     off_road: 21.0,
@@ -66,6 +67,7 @@ pub static SHIP: Mount = Mount {
         lifts: 10.0,
         between: [-224.0, 230.0],
         bows: [0.022, 0.3],
+        deck: true,
     }),
 };
 
