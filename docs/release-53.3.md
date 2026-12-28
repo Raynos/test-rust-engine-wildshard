@@ -1,6 +1,6 @@
 # Release 53.3
 
-Built and checked on 28 December 2026, not yet online.
+Online since 28 December 2026, 17:04.
 
 Less memory on computers and a better start in the city, on top of [release 53.2](release-53.2.md).
 
