@@ -1,6 +1,6 @@
 # Release 53.5
 
-Built and checked on 28 December 2026, not yet online.
+Online since 28 December 2026, 18:34.
 
 Driftwood, Nalati and Pine Hollow anew, and walls that have their colours sooner, on top of [release 53.4](release-53.4.md).
 
@@ -38,13 +38,14 @@ Driftwood, Nalati and Pine Hollow anew, and walls that have their colours sooner
 
 As Jake wished on 28 December: five minutes before the release, the rest is mended forward.
 
-- A real first visit in Chrome and in Safari's engine, two players who see each other, and one look into each of the ten zones. What they said is
-  added here before the release
-- Journeys by the menu into the city, Pine Hollow and the Village, on a computer and in a phone's form
+- A real first visit in Chrome and in Safari's engine, two players who see each other, and one look into each of the ten zones. All three
+  were green on 28 December at 18:09, on the first run, and the ten pictures were looked at
+- The download by its sums: 2.3 MB less than 53.4, for computers (729.0 MB) and for phones (578.1 MB)
 - Every file of the world by its sum, all tables by this page's own tools, and that page, engine, world and server belong together
 
 ## Not run before the release
 
+- Journeys by the menu weren't through when the release was handed over
 - Prices against 53.4, long walks, the page in every browser and size, who comes back after 53.4, the Mac app
 - The whole Rust round on exactly this state
 - A real iPhone with exactly these files
