@@ -88,7 +88,7 @@ test('a phone tells what went wrong, whatever that was', async (t) => {
       assert.equal(of('died').length, 1);
     });
     await t.test('ended in flight', async () => {
-      await chrome.evaluate('loadingScreen({ ready: true, sharp: true }); 1');
+      await chrome.evaluate('loadingScreen.port.postMessage({ step: "rest", value: { missing: 0, total: 0, zones: [] } }); loadingScreen({ ready: true, sharp: true }); 1');
       await marked(true);
       await ends();
       await opens();
@@ -98,7 +98,7 @@ test('a phone tells what went wrong, whatever that was', async (t) => {
     });
     await t.test('ended in flight: the report has what the last minute was like', async () => {
       await chrome.evaluate(`loadingScreen.counts = () => ({ frames: performance.now() * .03, sentBytes: performance.now() * 2000, wasmBytes: 61e6, cardWait: 35 });
-        loadingScreen({ ready: true, sharp: true }); setTimeout(() => dispatchEvent(new Event("resize")), 3000); 1`);
+        loadingScreen.port.postMessage({ step: "rest", value: { missing: 0, total: 0, zones: [] } }); loadingScreen({ ready: true, sharp: true }); setTimeout(() => dispatchEvent(new Event("resize")), 3000); 1`);
       await until(() => chrome.evaluate<boolean>('(JSON.parse(localStorage.getItem("loading-last"))?.text ?? "").includes("the last minute")'), 'no row was written down');
       await ends();
       await opens();

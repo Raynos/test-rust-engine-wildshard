@@ -993,17 +993,80 @@ pub fn results(f: &Facts) -> String {
     j.text
 }
 
-/// How the camera moves, and what the keys would change: for the numbers in the corner.
+/// What one can do on the mount with this number: "rises" and sinks, "jumps", or "goes" and no more. "" without one.
+pub fn ride_word(told: u8) -> &'static str {
+    match crate::steeds::Steed::told(told).map(|s| s.mount) {
+        _ if told == 0 => "",
+        Some(m) if m.flies.is_some() || m.water == touch::OnWater::Under => "rises",
+        Some(m) if m.water == touch::OnWater::Floats => "goes",
+        _ => "jumps",
+    }
+}
+
+/// Which key does what just now, two and two beside each other. The menu's list in `web/menu.js` says more about each.
+fn keys(now: &impl Fn(Now) -> f64) -> Vec<(&'static str, &'static str)> {
+    const LOOK: (&str, &str) = ("Mouse", "look, after a click");
+    const ENDS: [(&str, &str); 2] = [("M", "map"), ("Esc", "menu")];
+    let mut keys = match now(Now::Way) as u32 {
+        way @ (0 | 1) => vec![
+            ("W A S D", "fly"),
+            LOOK,
+            ("Q  E", "down, up"),
+            ("Wheel", "how fast"),
+            ("Shift", "faster"),
+            ("N", if way == 0 { "noclip off" } else { "noclip on" }),
+            ("F", "walk"),
+            ("H", "ride"),
+            ("B", "hoverboard"),
+            ("P", "camera flies alone"),
+        ],
+        _ if now(Now::Rides) == 1.0 => {
+            let (on_mount, does) = (now(Now::Horse) == 1.0, ride_word(now(Now::Mount) as u8));
+            let mut keys = vec![("W A S D", "ride"), LOOK];
+            match does {
+                "rises" => keys.extend([("Space", "up"), ("Q", "down")]),
+                "goes" => {}
+                _ => keys.push(("Space", "jump")),
+            }
+            if on_mount {
+                keys.push(("Shift", "faster"));
+            }
+            keys.extend([(if on_mount { "H" } else { "B" }, "get off"), ("F", "fly"), ("V", "wave")]);
+            keys
+        }
+        _ if now(Now::Swims) > 0.0 => vec![
+            ("W A S D", "swim"),
+            LOOK,
+            ("Space", "up, out of it"),
+            ("Q", "dive"),
+            ("H", "ride"),
+            ("F", "fly"),
+        ],
+        _ => vec![
+            ("W A S D", "walk"),
+            LOOK,
+            ("Shift", "run"),
+            ("Space", "jump, held: glide"),
+            ("E", "talk"),
+            ("V", "wave"),
+            ("H", "ride"),
+            ("B", "hoverboard"),
+            ("F", "fly"),
+        ],
+    };
+    keys.extend(ENDS);
+    keys
+}
+
+/// How the player moves, and what each key does: for the numbers in the corner.
 pub fn moves(now: impl Fn(Now) -> f64) -> String {
     let way = now(Now::Way) as u32;
-    let keys = match way {
-        0 => "noclip on    N off, F walk, B hoverboard, H ride",
-        1 => "noclip off   N on, F walk, B hoverboard, H ride",
-        _ if now(Now::Horse) == 1.0 => "riding       H off, F fly, Shift faster, Space jump",
-        _ if now(Now::Rides) == 1.0 => "riding       B walk, F fly, Space jump",
-        _ => {
-            "walking      F fly, B hoverboard, H ride, Shift run, Space jump, twice and held: glide"
-        }
+    let how = match way {
+        0 => "flying, noclip on",
+        1 => "flying, noclip off",
+        _ if now(Now::Rides) == 1.0 => "riding",
+        _ if now(Now::Swims) > 0.0 => "swimming",
+        _ => "walking",
     };
     let solid = match now(Now::SolidHere) as u32 {
         _ if now(Now::WalkRefused) == 1.0 => "no walking here: this zone has no solid shapes yet",
@@ -1012,7 +1075,7 @@ pub fn moves(now: impl Fn(Now) -> f64) -> String {
         1 if way != 0 => "this zone has no solid shapes yet",
         _ => "",
     };
-    let mut text = format!("moves   {keys}");
+    let mut text = format!("moves   {how}");
     if !solid.is_empty() {
         text = format!("{text}\n        {solid}");
     }
@@ -1020,6 +1083,10 @@ pub fn moves(now: impl Fn(Now) -> f64) -> String {
     if missed + held > 0.0 {
         text =
             format!("{text}\n        late: passed {missed:.0} solid pages, held {held:.0} steps");
+    }
+    for pair in keys(&now).chunks(2) {
+        let line: String = pair.iter().map(|(key, does)| format!("{key:<8}{does:<21}")).collect();
+        text = format!("{text}\n{}", line.trim_end());
     }
     text
 }
@@ -1037,6 +1104,28 @@ mod tests {
             row
         };
         times.iter().map(row).collect()
+    }
+
+    #[test]
+    fn the_corner_says_what_each_key_does_just_now() {
+        let of = |is: &'static [(Now, f64)]| {
+            moves(move |n| is.iter().find(|(m, _)| *m as u32 == n as u32).map_or(0.0, |(_, v)| *v))
+        };
+        let flying = of(&[]);
+        assert!(flying.contains("noclip on\n") && flying.contains("N       noclip off"), "{flying}");
+        let walking = of(&[(Now::Way, 2.0)]);
+        assert!(walking.contains("E       talk") && walking.contains("held: glide"), "{walking}");
+        let board = of(&[(Now::Way, 2.0), (Now::Rides, 1.0), (Now::Mount, 1.0)]);
+        assert!(board.contains("B       get off") && board.contains("Space   jump"), "{board}");
+        let horse = of(&[(Now::Way, 2.0), (Now::Rides, 1.0), (Now::Horse, 1.0)]);
+        assert!(horse.contains("H       get off") && !horse.contains("B       "), "{horse}");
+        let swims = of(&[(Now::Way, 2.0), (Now::Swims, 1.0)]);
+        assert!(swims.contains("Q       dive"), "{swims}");
+        // The panel in the corner is so wide, and has room for so many lines beside the twelve of the numbers.
+        for text in [flying, walking, board, horse, swims] {
+            assert!(text.lines().all(|l| l.chars().count() <= 58) && text.lines().count() <= 8, "{text}");
+            assert!(text.contains("M       map") && text.contains("Esc     menu"), "{text}");
+        }
     }
 
     #[test]

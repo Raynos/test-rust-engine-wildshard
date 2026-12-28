@@ -73,7 +73,7 @@ try {
   p.on('framenavigated', () => { loads++; });
   const fresh = 1 + Math.floor(Math.random() * 9998);
   await p.goto(`${s.url}?low=1&menu=1&fresh=${fresh}${given('also') ? `&${given('also')}` : ''}`, { waitUntil: 'commit' });
-  const began = Date.now(), at = () => (Date.now() - began) / 1000, flies = 'window.engine2?.canFly?.() === true && ((now) => !!now && (now.enough || now.early))(window.loadingScreen?.progress?.())';
+  const began = Date.now(), at = () => (Date.now() - began) / 1000, flies = 'window.engine2?.canFly?.() === true && ((now) => !!now && (now.ready || now.early))(window.loadingScreen?.progress?.())';
   let flew = 0, woke = 0, screen: string[] = [];
   const near = 'JSON.stringify([window.engine2?.canFly?.(), ((p) => p && { near: p.near, got: Math.round(p.got / 1e6), prepares: p.prepares, on: p.parts.filter((x) => x.state === "on").map((x) => x.name).join() })(window.loadingScreen?.progress?.())])';
   const text = 'document.querySelector("#loading")?.innerText.replace(/\\s+/g, " ").slice(0, 260)';

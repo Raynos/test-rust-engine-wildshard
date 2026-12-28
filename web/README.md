@@ -373,17 +373,10 @@ nothing is loaded for it.
 - **Play** (or Enter) flies at once when all of the world is there. Before that it only takes the
   menu away, so the loading screen shows, and that one leaves by itself.
 - **PLAY never moves,** nor anything below it: the list stands on its lower edge, so an entry that came later pushed PLAY up from under
-  a finger. What can't be pressed yet is there in grey, the cards' room is kept, and "Fly early" comes and goes above PLAY.
+  a finger. What can't be pressed yet is there in grey, and the cards' room is kept.
   `tools/pages/steady.test.ts` looks at every picture of the page until one can fly.
-- **Fly early** doesn't wait for the download; the world gets sharper in flight. It opens once
-  nothing in the picture is more than 13.6 pixels wrong, and nothing that a turn may show more than 27. A kind
-  that isn't open yet shows its far shape; that counts too if it is within 150 m, and so do its own shaders, or if
-  the shape is wrong by more than 7.5% of the picture's height (`SHOWN` in world.rs). Until then it says how much of the first view is still to
-  come, if the loader counts that (`near`). It isn't offered once all is downloaded or on the disk:
-  then nothing is left to wait for but the first picture.
-- **On a phone in low graphics** there is no second button. Nobody there waits for 380 MB: PLAY and the benchmark are
-  ready when Fly early would be, the loading screen leaves by itself then, and what is said beside PLAY is about the
-  first view only. The rest comes in flight, with a line in the corner (`light` and `enough` in `loading.js`).
+- **Nobody goes in early,** on any device: PLAY waits until all of the world is here and the first view is sharp. A part of
+  that view may be broken for good, so what is only not sharp yet holds nobody longer than 30 s (`enough` in `loading.js`).
 - **A time** is only said while something comes: after 5 s without anything new there is none, or it would grow.
 - **Fly by itself** and **Benchmark** are `benchmark.js`: a calm way over all kinds of zone that any
   key ends, and one minute that ends in a report to copy.
@@ -489,8 +482,8 @@ With `stopped` true nothing comes any more, and a panel over the menu, the loadi
 flight says "Downloading is paused to save your data". **Keep going** (or K) answers `"more"` on the
 port, and the loader lets one more world's size come before it asks again. **Close** (or X) leaves a
 small button. In flight the mouse is locked and can't click, so the buttons name their keys. One can
-fly on through what is here: "Fly early" opens even if the first view isn't
-complete. While it is paused the page never loads itself again.
+fly on through what is here: the loading screen then has a button "Play", the only
+way in before all is here. While it is paused the page never loads itself again.
 
 **What breaks off is one zone's.** Every step on the port carries its `zone`. The words and "Try now" name
 the zones that wait, and only what comes of a zone ends its own. While anything comes, the page doesn't
@@ -532,8 +525,7 @@ a new tab after such a clearing nobody knows. Once the first zone is whole the p
 (`navigator.storage.persist()`), but not Firefox, which would ask the player.
 
 It leaves when all is there (`engine2.ready`, and nothing left to download), in one step, and takes
-itself out of the page. It never comes back while flying. "Fly early" stands on it as on the menu:
-then the download goes on at full speed, and a line in the corner says how much is still to come. On
+itself out of the page. It never comes back while flying. On
 the next visit everything is on disk. Test tools needn't wait for any of it: `engine2.ready` still
 turns true with the first settled picture. While the screen is there, keys and wheel don't move the
 camera.
@@ -670,8 +662,8 @@ state(): "loading" | "running" | "done" | "error" | "restarting"
 // that the card has no pause and its time says what the work is.
 results(brief?: boolean): Results1   // any time; true leaves out `series` and `jobs`
 reset(): void                        // settle and measure again
-overlay(on: boolean): void           // the numbers in the corner
-short(on: boolean): void             // only frames a second, the longest frame, and there and back to the server
+overlay(on: boolean): void           // the keys and numbers in the corner
+short(on: boolean): void             // on: no list of keys and no details, only frames a second, the longest frame, and there and back to the server
 stands(): number                     // seconds in flight without a picture, 0 while they come
 reopens(): boolean                   // the graphics card is opened anew, or was and hasn't drawn since
 line?: Int32Array                    // how the line to the others stands, see `web/live.js` and docs/network.md

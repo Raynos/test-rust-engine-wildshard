@@ -62,7 +62,7 @@ export const page_main = () => {
     g.drawImage(img, (view.width - img.width * k) / 2, (view.height - img.height * k) / 2, img.width * k, img.height * k);
   };
   document.getElementById("version").textContent = "page 194668ba · engine 194668ba · 27 Dec 10:21";
-  window.loadingScreen({ ready: "yes" });
+  window.loadingScreen({ ready: "yes", sharp: true });
 };
 `;
 /** Where a file of the page lies: the menu's pictures are in the zones' own folders, and `web/zones.sh` gives them these names. */
@@ -137,7 +137,7 @@ async function visit(engine: string, [width, height]: readonly [number, number])
     /** The word stands on a button that takes a press: a new one is deaf for a moment. */
     const press = async (word: string) => { await button(word).waitFor({ timeout: 5000 }); await sleep(450); await button(word).tap({ timeout: 5000 }); await sleep(350); };
     await p.goto(base);
-    await until(`document.querySelectorAll('#menu .card').length === 10 && document.getElementById('menu').hasAttribute('data-flies')`);
+    await until(`document.querySelectorAll('#menu .card').length === 9 && document.getElementById('menu').hasAttribute('data-flies')`);
     same('two fingers may only scroll the menu', await p.evaluate(`[getComputedStyle(document.body).touchAction, 'playing' in document.documentElement.dataset]`), ['pan-x pan-y', false]);
     const cdp = engine === 'chromium' ? await context.newCDPSession(p) : null, touch = (type: string, ...points: number[][]) => cdp!.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
     const scale = () => p.evaluate('visualViewport.scale');

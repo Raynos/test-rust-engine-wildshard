@@ -107,8 +107,8 @@ past the first demo: ten kinds of zone in the whole 81 x 81 grid, where you fly,
 climb, glide, swim, ride and sail. It needs an Apple-chip Mac and an up-to-date Chrome.
 Windows PCs and Intel Macs may come in since release 47, but nobody has tried it on a
 real one yet: [docs/try-on-a-pc.md](docs/try-on-a-pc.md).
-"Fly early" comes a few seconds after the start on a fast line; all ten zones with music
-and heroes are about 440 MB, and the page keeps them for the next visit. W, A, S, D fly,
+The world starts once all of it is here: the zones with music and heroes are about
+440 MB, and the page keeps them for the next visit. W, A, S, D fly,
 Q is down, E is up, the wheel changes speed, F walks, M is the map. The menu has the
 rest.
 

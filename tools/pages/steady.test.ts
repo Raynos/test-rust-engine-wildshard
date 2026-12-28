@@ -40,7 +40,7 @@ export const page_main = () => {
   window.engine2 = { state: () => (flies ? "running" : "loading"), canFly: () => flies, overlay() {}, stop() {}, mouseSpeed() {}, play: () => new Promise(() => {}), pose: async () => {}, push() {},
     place: () => ({ x: 10, y: 2, z: 20, cell: [0, 0], heading: 0, walking: false, riding: false, mount: 0, swims: 0, people: 1 }), progress: () => ({ cell: [0, 0], at: [10, 2, 20], way: 0 }), results: () => ({ view_to: { pose: [0, 0, 0, 0, 2, 0, 0, 0] } }) };
   window.comes = (now) => { const { progress } = window.loadingScreen; window.loadingScreen.progress = () => ({ ...progress(), ...(progress().ready ? {} : now) }); };
-  window.ready = () => { flies = true; window.loadingScreen({ ready: "yes" }); };
+  window.ready = () => { flies = true; window.loadingScreen({ ready: "yes", sharp: true }); };
 };`;
 /** In every picture of the page: where PLAY and all else in the list stands, and how. Whatever changed is kept. */
 const WATCHES = `Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => false });
@@ -89,8 +89,8 @@ for (const engine of ['chromium', 'webkit']) for (const [width, height, how] of 
       const pressable = await p.evaluate(`[...document.querySelectorAll('#menu .item:not(:disabled)')].filter((e) => e.checkVisibility()).map((e) => e.querySelector('b').textContent).join()`);
       go();
       await until('window.comes && window.benchmark');
-      const two = `document.querySelector('#menu .early').checkVisibility()`, seen: boolean[] = [];
-      for (const now of [{ share: 0.05 }, { share: 0.12, near: 'The first view: 3 of 12 MB, about 20 s, and some words more than one line holds' }, { share: 0.31, early: true, left: 48 }]) {
+      const two = `!!document.querySelector('.early')`, seen: boolean[] = [];
+      for (const now of [{ share: 0.05 }, { share: 0.12, near: 'The first view: 3 of 12 MB, about 20 s, and some words more than one line holds' }, { share: 0.31, left: 48 }]) {
         await p.evaluate(`window.comes(${JSON.stringify({ early: false, ready: false, got: now.share * 687e6, total: 687e6, left: null, ...now })})`);
         await sleep(400);
         seen.push(await p.evaluate(two));
@@ -103,8 +103,8 @@ for (const engine of ['chromium', 'webkit']) for (const [width, height, how] of 
       assert.deepEqual(Object.keys(stood).sort(), ['Benchmark', 'Controls', 'Fly by itself', 'Settings', 'cards', 'come', 'play', 'zones'], 'not all of it was there');
       assert.equal(pressable, 'Controls,Settings', 'what can be pressed before anything is here');
       assert.equal(await p.evaluate(`[...document.querySelectorAll('#menu .item')].filter((e) => e.disabled).length`), 0, 'what is still shut at the end');
-      assert.equal(seen[2], !phone || how === 'phone, High', '"Fly early" is there, but on a phone in low graphics');
-      assert.equal(await p.evaluate(`document.querySelectorAll('#menu .card').length`), 10, 'the cards');
+      assert.deepEqual(seen, [false, false, false], 'there is a way in before all of it is here');
+      assert.equal(await p.evaluate(`document.querySelectorAll('#menu .card').length`), KINDS.length, 'the cards');
       const top = await p.evaluate(`[document.querySelector('#menu .mark').getBoundingClientRect().bottom, document.querySelector('#menu .play').getBoundingClientRect().top]`);
       assert.ok(top[0] <= top[1], `PLAY at ${top[1]} lies on the title, which ends at ${top[0]}`);
     } finally { await browser.close(); }

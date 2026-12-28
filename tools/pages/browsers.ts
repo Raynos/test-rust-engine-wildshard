@@ -82,7 +82,7 @@ export const page_main = () => {
     screen.progress = () => ({ ...progress(), ...(progress().ready ? {} : now) });
     screen.begin = () => { if (now.early && !progress().ready) { document.getElementById("loading").remove(); flies = true; } return !!now.early || progress().ready; };
   };
-  window.ready = () => { flies = true; window.loadingScreen({ ready: "yes" }); };
+  window.ready = () => { flies = true; window.loadingScreen({ ready: "yes", sharp: true }); };
   if (fault) setTimeout(() => window.loadingScreen.fail(fault), 300);
 };
 `;
@@ -231,9 +231,9 @@ async function standIn(v: Visit) {
   let loads = 0;
   p.on('request', (q: any) => { if (q.isNavigationRequest() && q.frame() === p.mainFrame()) loads++; });
   await p.goto(base);
-  await v.until(`crossOriginIsolated && document.querySelectorAll('#menu .card').length === 10`, 15_000);
+  await v.until(`crossOriginIsolated && document.querySelectorAll('#menu .card').length === 9`, 15_000);
   const [isolated, cards] = await p.evaluate(`[crossOriginIsolated, document.querySelectorAll('#menu .card').length]`);
-  v.say('first visit', [...(isolated ? [] : ['no shared memory']), ...(cards === 10 ? [] : [`${cards} of 10 zones`]), ...(loads <= 2 ? [] : [`${loads} loads`])]);
+  v.say('first visit', [...(isolated ? [] : ['no shared memory']), ...(cards === 9 ? [] : [`${cards} of 9 zones`]), ...(loads <= 2 ? [] : [`${loads} loads`])]);
   await v.check('menu', ['#menu .mark', '#menu .come', '#menu .card[aria-pressed=true]'], ENTRIES);
   for (const name of ['Controls', 'Settings']) {
     await p.locator('#menu .item', { hasText: name })[v.phone ? 'tap' : 'click']();
@@ -309,7 +309,7 @@ async function noStorage({ p, say, until, errors }: Visit) {
   let loads = 0;
   p.on('request', (q: any) => { if (q.isNavigationRequest() && q.frame() === p.mainFrame()) loads++; });
   await p.goto(base);
-  const there = await until(`crossOriginIsolated && document.querySelectorAll('#menu .card').length === 10`, 10_000);
+  const there = await until(`crossOriginIsolated && document.querySelectorAll('#menu .card').length === 9`, 10_000);
   await sleep(1000);
   say('storage refused', [...(there ? [] : ['no menu with shared memory']), ...(loads === 2 ? [] : [`${loads} loads, not 2`]), ...errors]);
 }
@@ -340,99 +340,27 @@ async function line({ p, say, until }: Visit) {
   say('a broken line goes on by itself', wrong);
 }
 
-/** A phone in low graphics: PLAY and the benchmark wait for the first view only. There is no second button, and no word of how much the world has. */
-async function firstView(v: Visit) {
-  const { p } = v, tap = (pick: string) => p.locator(pick)[v.phone ? 'tap' : 'click'](), come = `document.querySelector('#menu .come').textContent`;
-  const says = (step: string, value: unknown) => p.evaluate(`window.loadingScreen.port.postMessage(${JSON.stringify({ step, value })})`);
-  const near = (done: number) => says('near', { done, total: 12e6 });
-  const open = async () => {
-    await p.goto(base);
-    await v.until(`crossOriginIsolated && window.comes && document.querySelectorAll('#menu .card').length === 10`, 15_000);
-    await says('parts', null);
-    await near(3e6);
-  };
-  const shut = `[...document.querySelectorAll('#menu .item')].filter((b) => b.disabled).map((b) => b.textContent).join()`;
-  await open();
-  await v.until(`/25%/.test(${come})`, 3000);
-  await v.check('menu, a quarter of the first view', ['#menu .mark', '#menu .come', '#menu .card[aria-pressed=true]'], ENTRIES);
-  // One can fly, but not all of the first view is here.
-  await p.evaluate('window.ready()');
-  await sleep(500);
-  const nav: string = await p.evaluate(`document.querySelector('#menu nav').innerText`), wrong: string[] = [];
-  if (/\d of \d+ MB|everything|min left/.test(nav)) wrong.push(`it speaks of the whole world: ${nav.replace(/\s+/g, ' ')}`);
-  if (await p.evaluate(`document.querySelector('#menu .early').checkVisibility()`)) wrong.push('there is a second button');
-  if (await p.evaluate(`'flies' in document.getElementById('menu').dataset`)) wrong.push('it is ready before the first view is here');
-  v.say('before the first view', wrong);
-  await near(12e6);
-  const ready = await v.until(`'flies' in document.getElementById('menu').dataset && !document.getElementById('loading') && !(${shut})`, 3000);
-  v.say('with the first view PLAY and the benchmark are ready', ready ? [] : [`still shut: ${await p.evaluate(shut)}; ${await p.evaluate(come)}`]);
-  await v.check('menu, the first view is here', ['#menu .mark', '#menu .come', '#menu .card[aria-pressed=true]'], ENTRIES);
-  await tap('#menu .play');
-  v.say('PLAY with the first view', (await v.until(`${MODE} === 'flying'`, 5000)) ? [] : [`it is ${await p.evaluate(MODE)}`]);
-  // The rest goes on, and a line in the corner says so. Its time is said only while something comes.
-  const corner = `(document.getElementById('sharpening')?.textContent ?? '')`;
-  for (let i = 0; i < 12; i++) {
-    await says('rest', { missing: 370e6 - i * 1e6, total: 380e6, rate: 2e6, zones: [370e6 - i * 1e6, 380e6] });
-    await sleep(500);
-  }
-  const flows: string = await p.evaluate(corner);
-  await sleep(5500);
-  const stands: string = await p.evaluate(corner);
-  v.say('the rest in the corner', [...(/359 MB to go, .*(min|s\b)/.test(flows) ? [] : [`while it comes: "${flows}"`]), ...(/359 MB to go$/.test(stands.trim()) ? [] : [`5 s after the last of it: "${stands}"`])]);
-  await fly(v);
-  // Pressed too soon, PLAY goes on by itself.
-  await open();
-  await tap('#menu .play');
-  await sleep(400);
-  const waits = await p.evaluate(MODE);
-  await v.check('loading screen before the first view', ['#loading .mark'], []);
-  await p.evaluate('window.ready()');
-  await near(12e6);
-  const flew = await v.until(`${MODE} === 'flying' && !document.getElementById('loading')`, 5000);
-  v.say('PLAY pressed too soon starts by itself', [...(waits === 'waiting' ? [] : [`after PLAY it is ${waits}`]), ...(flew ? [] : [`then it is ${await p.evaluate(MODE)}`])]);
-  v.say('the first view, no errors', v.errors.splice(0));
-}
-
-/** "Fly early": there as soon as every zone is in simple form, and PLAY still waits for all of it. */
-async function early(v: Visit, base: string) {
-  const { p } = v, EARLY = '#menu .early', shown = `document.querySelector('${EARLY}').checkVisibility()`;
-  const comes = (share: number, now: boolean, left: number | null) => p.evaluate(`window.comes(${JSON.stringify({ share, early: now, ready: false, got: share * 687e6, total: 687e6, left })})`);
+/** PLAY waits for all of the world, on every device, and there is no way in before. */
+async function waits(v: Visit, base: string) {
+  const { p } = v;
+  const comes = (share: number, left: number | null) => p.evaluate(`window.comes(${JSON.stringify({ share, early: false, ready: false, got: share * 687e6, total: 687e6, left })})`);
   await p.goto(base);
-  await v.until(`crossOriginIsolated && window.comes && document.querySelectorAll('#menu .card').length === 10`, 15_000);
-  await comes(0.12, false, 64);
-  await v.until(`/12%/.test(document.querySelector('#menu .come').textContent)`, 3000);
-  await v.check('menu, 12% here', ['#menu .mark', '#menu .come', '#menu .card[aria-pressed=true]'], ENTRIES);
-  if (await p.evaluate(shown)) v.say('Fly early', ['it is offered before there is anything to fly in']);
-  await comes(0.31, true, 48);
-  await v.until(shown, 3000);
-  await v.check('menu, one can fly early', ['#menu .mark', '#menu .come', '#menu .card[aria-pressed=true]'], [...ENTRIES, EARLY]);
-  // PLAY waits for everything, also now.
+  await v.until(`crossOriginIsolated && window.comes && document.querySelectorAll('#menu .card').length === 9`, 15_000);
+  await comes(0.31, 48);
+  await v.until(`/31%/.test(document.querySelector('#menu .come').textContent)`, 3000);
+  await v.check('menu, 31% here', ['#menu .mark', '#menu .come', '#menu .card[aria-pressed=true]'], ENTRIES);
   await p.locator('#menu .play')[v.phone ? 'tap' : 'click']();
   await sleep(600);
-  const waits = await p.evaluate(MODE);
-  // The loading screen's own button asks the menu.
+  const early = await p.evaluate(MODE), button = await p.evaluate(`!!document.querySelector('.early')`);
   await p.evaluate('window.menu.fly()');
-  const flew = await v.until(`${MODE} === 'flying' && !document.getElementById('loading')`, 5000);
-  v.say('PLAY waits for all, Fly early does not', [...(waits === 'waiting' ? [] : [`after PLAY it is ${waits}`]), ...(flew ? [] : [`after Fly early it is ${await p.evaluate(MODE)}`])]);
-  await fly(v);
-  await v.check('pause, while the rest comes', ['#menu .mark'], ['#menu .play', '#menu .item:not(:disabled)']);
-  const held = await p.evaluate(`[...document.querySelectorAll('#menu .item')].filter((b) => b.disabled).map((b) => b.textContent)`);
-  if (held.length !== 1 || !/Benchmark/.test(held[0])) v.say('the pause', [`waiting for the rest: ${JSON.stringify(held)}, not only the benchmark`]);
+  await sleep(400);
+  const still = await p.evaluate(MODE);
+  v.say('PLAY waits for all of it', [...(early === 'waiting' && still === 'waiting' ? [] : [`with 31% it is ${early}, then ${still}`]), ...(button ? ['there is a button to go in before'] : [])]);
   await p.evaluate('window.ready()');
-  v.say('the rest arrives in the pause', (await v.until(`${MODE} === 'paused' && ![...document.querySelectorAll('#menu .item')].some((b) => b.disabled)`, 3000)) ? [] : [`it is ${await p.evaluate(MODE)}`]);
-  // Straight from the title, by key where there are keys.
-  await p.goto(base);
-  await v.until('window.comes', 8000);
-  await comes(0.31, true, null);
-  await v.until(shown, 3000);
-  if (v.phone) await p.locator(EARLY).tap();
-  else {
-    await p.locator('#menu .play').focus();
-    await p.keyboard.press('ArrowUp');
-    await p.keyboard.press('Enter');
-  }
-  v.say('Fly early from the title', (await v.until(`${MODE} === 'flying'`, 5000)) ? [] : [`it is ${await p.evaluate(MODE)}`]);
-  v.say('Fly early, no errors', v.errors.splice(0));
+  v.say('then it starts by itself', (await v.until(`${MODE} === 'flying' && !document.getElementById('loading')`, 5000)) ? [] : [`it is ${await p.evaluate(MODE)}`]);
+  await fly(v);
+  await v.check('pause', ['#menu .mark'], ['#menu .play', '#menu .item:not(:disabled)']);
+  v.say('waiting, no errors', v.errors.splice(0));
 }
 
 async function real(v: Visit) {
@@ -475,10 +403,7 @@ try {
     if (card && engine === 'webkit') await visit('safari-private', engine, SIZES[0]!, real);
     for (const one of card ? SIZES.filter(([n]) => n !== 'small phone upright') : SIZES) await visit(name, engine, one, card ? real : async (v) => {
       await standIn(v);
-      // On a phone that is so in high graphics only.
-      const light = await v.p.evaluate('window.loadingScreen.progress().light');
-      if (light) await firstView(v);
-      await early(v, base + (light ? '?low=0' : ''));
+      await waits(v, base);
     }, '', card);
     if (card || (size && !size.includes('402x714'))) continue;
     await visit(name, engine, ['phone upright', 402, 714], noStorage, NO_STORAGE);

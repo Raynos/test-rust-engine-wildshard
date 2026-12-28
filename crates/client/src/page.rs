@@ -444,7 +444,7 @@ impl Page {
             ("swims", now(Now::Swims).into()),
             ("mount", now(Now::Mount).into()),
             // What the buttons on a phone go by: whether what is ridden goes up and down, or jumps, and what would come.
-            ("rides", ride_word(now(Now::Mount) as u8).into()),
+            ("rides", report::ride_word(now(Now::Mount) as u8).into()),
             ("steed", {
                 let n = now(Now::Steed);
                 (n >= 0.0).then(|| crate::steeds::Steed::told(n as u8).map_or("", |s| s.name)).into()
@@ -454,7 +454,7 @@ impl Page {
         .into()
     }
 
-    /// How the camera moves, and what the keys would change.
+    /// How the player moves, and what each key does.
     fn moves(&self) -> String {
         report::moves(|n| self.shared.get(n))
     }
@@ -588,7 +588,7 @@ impl Page {
         };
         format!(
             "{state}   {:.0} x {:.0}\n\
-             fps     {:6.1}   worst {worst:5.1} ms in 5 s\n\
+             FPS     {:6.1}   worst {worst:5.1} ms in 5 s\n\
              gpu     {gpu}\n\
              cpu     {:6.2} ms   p99 {:5.2}\n\
              drawn   {:6.2} M triangles{of}\n\
@@ -634,16 +634,6 @@ fn listen<E: wasm_bindgen::convert::FromWasmAbi + 'static>(
     let f = Closure::<dyn FnMut(E)>::new(f);
     let _ = target.add_event_listener_with_callback(name, f.as_ref().unchecked_ref());
     f.forget(); // lives as long as the page
-}
-
-/// What one can do on the mount with this number: "rises" and sinks, "jumps", or "goes" and no more. "" without one.
-fn ride_word(told: u8) -> &'static str {
-    match crate::steeds::Steed::told(told).map(|s| s.mount) {
-        _ if told == 0 => "",
-        Some(m) if m.flies.is_some() || m.water == touch::OnWater::Under => "rises",
-        Some(m) if m.water == touch::OnWater::Floats => "goes",
-        _ => "jumps",
-    }
 }
 
 fn key_bit(code: &str) -> i32 {
@@ -958,8 +948,9 @@ struct Panel {
 }
 
 impl Panel {
-    /// Room for 14 lines; the dark ground ends below the last one.
-    const SIZE: [f64; 2] = [440.0, 248.0];
+    /// Room for 22 lines: twelve of numbers, eight of how one moves and the keys, two of what is late. The dark ground
+    /// ends below the last one.
+    const SIZE: [f64; 2] = [440.0, 384.0];
     const EDGE: f64 = 8.0;
 
     fn new(window: &Window) -> Result<Panel, JsValue> {
