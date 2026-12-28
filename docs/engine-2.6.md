@@ -143,6 +143,19 @@ in the table below are estimates of each objective, half-done work included, so 
 
 **Beside all of these runs [the memory plan](memory-plan.md).** Its steps ride with whichever release they are ready for.
 
+## Jake's wishes after playing release 53 (28 December)
+
+They go before everything else in the order above, and as much of them as is ready goes into 53.1.
+
+1. **One sky for the whole world.** The engine draws it. A zone may tint it a little, slowly over its border. No land, towers or
+   mountains in any sky. Zones keep their own light and haze. Sky Reach's sea of clouds below stays.
+2. **Nobody goes in early.** PLAY waits until all of the world is here and the first view is sharp, on every device.
+3. **Keys and details at the top left** on computers, as the panel was before release 51, with what each key does just now.
+4. **Nine Dragon City:** no pop-in; arrival on the main street, which is level with the neighbours, and never over the roofs; a hero
+   of its own instead of the spirit.
+5. **Collisions:** stair railings, fences and thin walls are solid, in the city first. Then a walk through the city and three other
+   zones lists what else is wrong, and the engine's own faults are cured before single places.
+
 ## After 2.6: all that is still open from Engine 2 and 2.5
 
 **Since the evening of 27 December all of this has a plan of its own: [Engine 2.7](engine-2.7.md),** with the friendly people (step 5), the

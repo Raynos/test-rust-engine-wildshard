@@ -1,7 +1,8 @@
 # Driftwood's recorded lines
 
-The 74 recordings that its people use. None is in this repo, and none is
-online yet. Nobody has listened to them yet.
+The 74 recordings that its people use. They lie in
+`voices` beside this file and are online since release 52. Nobody has listened
+to all of them yet.
 
 **Source, the same for each file:** the game Driftwood, `public/voice/`, commit
 `933c8428`; there a line's name has dots where it has `_` here. Spoken by Fish
