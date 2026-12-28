@@ -171,7 +171,7 @@ A line's packets go to the page before it is wanted: when E could be pressed at 
 
 `wshard voice <zone> --from <folder>` makes it, beside the `.wslife` that is there. The folder has one Ogg Opus file a line,
 called as the line's page calls it. A page without a file stays text and
-is named. No recording goes into git: a zone keeps a list with source and licence, as `zones/brasscap/people/voices.md`.
+is named. The recordings lie in the zone's `people/voices`, with a list of source and licence beside them, as `zones/brasscap/people/voices.md`.
 
 ## 6. The `.wslite` file, for phones
 
