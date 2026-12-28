@@ -3,7 +3,7 @@ import type { Room } from './build-room.ts';
 
 /** Metres a side of the squares the rock is sorted into, and how deep in the rock a point has to lie. */
 const CELL = 2, DEEP = .03;
-/** So near the zone's edge nothing is left out, in metres: the ring's own check asks there what stands behind a floor that ends at the line (tools/world/src/below.ts). */
+/** So near the zone's edge nothing is left out, in metres: there the ring and its checks ask what is solid (tools/world/src/below.ts). */
 const LINE = 16, WIDE = 500;
 /**
  * Says of a triangle, by its corners in the room's metres, whether all of it lies in the rock. The rock is a skin. From a point inside it, the
