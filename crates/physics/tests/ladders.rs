@@ -41,6 +41,17 @@ fn tower(marks: &str, more: Vec<Tri>) -> Touch {
 const LADDER: &str = "ladder a 2.9 0 0 2.9 8 0 -1 0 0.4";
 const WALL: &str = "wall a 3 0 0 3 8 0 -1 0 3";
 
+/// The same wall, 76 m wide: whoever comes back to it at a slant doesn't come out beside it.
+fn wide_wall() -> Touch {
+    let block = block(Vec3::new(3.0, -1.0, -40.0), Vec3::new(30.0, 8.0, 40.0));
+    let mut t = land(&[floor(0.0), block].concat(), false);
+    t.put_winds(
+        HERE[0].zone,
+        Winds::read("winds 1\nwall a 3 0 0 3 8 0 -1 0 38").expect("a list"),
+    );
+    t
+}
+
 /// Rungs, as many ladders have them, each a solid bar.
 fn rungs() -> Vec<Tri> {
     (1..26)
@@ -701,12 +712,7 @@ fn over_the_top_of_a_wall_nobody_goes_down_the_next_one_with_the_key_still_held(
 /// that points down it.
 #[test]
 fn whoever_turns_round_on_top_of_a_wall_climbs_down_it() {
-    let block = block(Vec3::new(3.0, -1.0, -40.0), Vec3::new(30.0, 8.0, 40.0));
-    let mut t = land(&[floor(0.0), block].concat(), false);
-    t.put_winds(
-        HERE[0].zone,
-        Winds::read("winds 1\nwall a 3 0 0 3 8 0 -1 0 38").expect("a list"),
-    );
+    let t = wide_wall();
     // Degrees a second, or all in one step, and seconds before they begin.
     for turns in [60.0f32, 90.0, 180.0, 360.0, 1e6] {
         for waits in [0.0f32, 0.1, 0.5, 1.5] {
@@ -760,7 +766,7 @@ fn whoever_turns_round_on_top_of_a_wall_climbs_down_it() {
 /// Whoever turns round on top of a wall and goes straight back climbs down it, with no moment without a key between.
 #[test]
 fn up_a_wall_and_straight_back_down_it() {
-    let t = tower(WALL, vec![]);
+    let t = wide_wall();
     for degrees in [0.0f32, 30.0, -30.0] {
         for waits in [0, 6, 90] {
             let mut w = on(Vec3::new(2.2, 0.0, 0.0));
