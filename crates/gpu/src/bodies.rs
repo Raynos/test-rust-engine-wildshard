@@ -329,7 +329,7 @@ mod card {
     use crate::js::{list, message, obj, set};
     use crate::layouts::Painter;
     use crate::pipelines::{blend_add, depth_state};
-    use crate::device::Blocks;
+    use format::zone::Blocks;
     use crate::pools::{COPY_DST, Pools, STORAGE, UNIFORM, buffer};
     use js_sys::Object;
     use std::rc::Rc;
@@ -346,7 +346,7 @@ mod card {
     const COVER: [u32; 2] = [1024, 512];
     const COVERS: &str = "r8unorm";
     /// The numbers of a corner: `BodyCorner` in bodies.wgsl.
-    const CORNER: [(&str, u32); 7] = [
+    const FIELDS: [(&str, u32); 7] = [
         ("uint16x4", 0),
         ("snorm16x2", 8),
         ("float16x2", 12),
@@ -611,7 +611,7 @@ mod card {
             let looks_layout = t.layout(&draws.group("", on, 2))?;
 
             let parts: Vec<Object> = (0u32..)
-                .zip(CORNER)
+                .zip(FIELDS)
                 .map(|(i, (format, at))| {
                     obj(&[
                         ("shaderLocation", i.into()),
@@ -621,7 +621,7 @@ mod card {
                 })
                 .collect();
             let corner = obj(&[
-                ("arrayStride", (format::life::CORNER as u32).into()),
+                ("arrayStride", (CORNER as u32).into()),
                 ("attributes", all(&parts)),
             ]);
             let [name_solid, name_sun, name_under, name_shade] = names(&code);
