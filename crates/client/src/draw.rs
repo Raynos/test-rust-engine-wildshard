@@ -245,7 +245,7 @@ fn setup_of(p: &Params, taken: &Taken, has_world: bool) -> Setup {
         between: p.between > 1,
         passes: p.passes > 0 && taken.has_room_for_passes(),
         lacks: p.lacks,
-        reads: p.pieces > 1,
+        reads: p.in_pieces() > 1,
         fresh: p.fresh,
         sunless: p.phone,
         low: p.low,

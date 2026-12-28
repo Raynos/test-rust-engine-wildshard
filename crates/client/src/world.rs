@@ -660,7 +660,7 @@ impl World {
             zones_of[p.kind as usize].push(i as u32);
         }
         let shapes = shape_slots(&layout, kinds.len());
-        let mut brain = new_brain(&source, r, shapes, p.detail, (p.back, p.view), (p.lead, p.behind), p.own, p.pieces > 0)?;
+        let mut brain = new_brain(&source, r, shapes, p.detail, (p.back, p.view), (p.lead, p.behind), p.own, p.in_pieces() > 0)?;
         shut_out(&mut brain, &kinds);
         brain.mist_over(p.mist / 100.0, far_errors(&layout));
         let entries = brain.entries().len();
@@ -756,8 +756,8 @@ impl World {
             lead: p.lead,
             behind: p.behind,
             own_most: p.own,
-            pieces: p.pieces > 0,
-            sums: vec![(0, 0, None); if p.pieces > 1 { brain.cfg.page_slots as usize } else { 0 }],
+            pieces: p.in_pieces() > 0,
+            sums: vec![(0, 0, None); if p.in_pieces() > 1 { brain.cfg.page_slots as usize } else { 0 }],
             first_shape: r.pools.sizes.pages.saturating_sub(shapes),
             swift: 1.0,
             is_swift: false,
