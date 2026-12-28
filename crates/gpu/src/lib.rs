@@ -46,6 +46,8 @@ mod floors;
 #[cfg(any(target_arch = "wasm32", feature = "native"))]
 pub mod gently;
 #[cfg(any(target_arch = "wasm32", feature = "native"))]
+pub(crate) mod heaven;
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
 pub(crate) mod heaves;
 #[cfg(any(target_arch = "wasm32", feature = "native"))]
 pub mod js;

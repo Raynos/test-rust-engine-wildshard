@@ -46,6 +46,8 @@ pub struct Look {
     pub outside: f32,
     /// How strong the shafts of sun are, `rays` in shafts.wgsl; 0 is none.
     pub shafts: f32,
+    /// Below the horizon it shows what its own sky's shader paints there, a sea of cloud. Above it all zones have the world's sky.
+    pub below: bool,
 }
 
 impl Look {
@@ -59,6 +61,7 @@ impl Look {
             "wide" => [self.wide] = numbers(rest)?,
             "glow_from" => [self.glow_from] = numbers(rest).filter(|[n]| *n > 0.0)?,
             "tall" => self.tall = numbers(rest)? != [0.0],
+            "below" => self.below = numbers(rest)? != [0.0],
             "lens" => {
                 let [exposure, key, share, most] = numbers(rest).filter(|n: &[f32; 4]| n.iter().all(|n| *n > 0.0))?;
                 self.lens = Some(Lens { exposure, key, share, most });
@@ -125,6 +128,7 @@ impl Looks {
             lens: trial.lens.or(own.lens),
             outside: or(trial.outside, own.outside),
             shafts: or(trial.shafts, own.shafts),
+            below: trial.below || own.below,
         }
     }
 
@@ -152,6 +156,11 @@ impl Looks {
     /// Whether a zone has shadows from the picture however high one flies.
     pub fn stands_high(&self) -> bool {
         self.now(ALL.load(Relaxed)).tall
+    }
+
+    /// Whether a zone's own sky is seen below the horizon.
+    pub fn shows_below(&self) -> bool {
+        self.now(ALL.load(Relaxed)).below
     }
 
     /// From where on light glows whole in a zone, or 0: `Looks::code_from` in crates/gpu.

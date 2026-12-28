@@ -990,8 +990,9 @@ impl Kind {
             }
             let kept = |k: usize| f.keeps.get(k).zip(self.at.tables).map_or(0.0, |(&m, t)| (t.materials + m + 1) as f32);
             [row.light[2], row.light[3]] = [kept(0), kept(1)];
-            // Mirrors only know the first space's sky shader.
-            let known = sky != NONE && sky == f.skies[0];
+            // In mirrors of the first space stands the world's sky, and its haze reads the pictures of its own.
+            // One like the sea shows its own colours there: the world's sky is far above it.
+            let known = sky != NONE && sky == f.skies[0] && i == 0;
             row.amb_down[3] = self.at.tables.map_or(0.0, |t| {
                 ZoneRow::own(t.live, known.then_some(t.materials + s.sky_material))
             });
@@ -1141,7 +1142,8 @@ impl Kind {
         };
         self.own = own;
         let shares = |job| r.shares_cuts && self.is_cut_by_picture(job);
-        let made: Vec<_> = (0..self.jobs.len()).map(|i| self.rung_of(i) == rung && own.has(&self.facts, i) && !shares(i)).collect();
+        let sees = self.shows_own_sky();
+        let made: Vec<_> = (0..self.jobs.len()).map(|i| self.rung_of(i) == rung && own.has(&self.facts, i) && !shares(i) && (sees || self.facts.jobs[i].kind != SKY)).collect();
         let jobs = self.facts.jobs.iter().zip(&self.codes).enumerate();
         for (i, (job, code)) in jobs.filter(|j| made[j.0]) {
             let hash = content(job);
@@ -1162,8 +1164,27 @@ impl Kind {
         }
     }
 
-    /// What there is of its own sky. Whole is one whose shader is made, or will never be, with its coarse clouds.
+    /// Whether anything of its own sky is ever seen: below the horizon, or all of it in a space like the sea.
+    pub(super) fn shows_own_sky(&self) -> bool {
+        self.traits.looks.shows_below() || crate::reads::seas(&self.facts)
+    }
+
+    pub(super) fn paints_sky(&self) -> crate::reads::OwnSky {
+        crate::reads::OwnSky::of(&self.facts, self.traits.looks.shows_below())
+    }
+
+    /// How much of its own sky one sees who is in this of its spaces: 1 what is below the horizon, -1 everything, 0 nothing.
+    pub(super) fn sky_from(&self, space: u32) -> f32 {
+        let same = space > 0 && self.facts.skies.get(space as usize).is_some_and(|&j| j != NONE && Some(&j) == self.facts.skies.first());
+        if same { -1.0 } else { f32::from(self.traits.looks.shows_below()) }
+    }
+
+    /// What there is of its own sky. Whole is one whose shader is made, or will never be, with its coarse clouds, and one that nobody
+    /// ever sees.
     pub(super) fn own_sky(&self, r: &Renderer, has_tile: impl Fn(u32) -> bool) -> Own {
+        if !self.traits.looks.shows_below() {
+            return Own::Whole;
+        }
         let job = self.sky_job();
         let comes = job.is_some_and(|h| !matches!(r.pipelines.state(h), State::Ready | State::Dropped));
         match self.sky().filter(|_| !comes) {

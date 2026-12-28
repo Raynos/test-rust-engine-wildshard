@@ -2,7 +2,7 @@
 //! Not in `needs.rs`: what is written there goes into the tables' fingerprint, and this changes no table.
 
 use crate::needs::Shaders;
-use crate::zone::{FAR, Facts, Wears, wear};
+use crate::zone::{FAR, FAR_HAZED, Facts, Wears, wear};
 use gpu::rows::PlacedRow;
 use gpu::wgsl::{Alpha, Variant};
 
@@ -11,6 +11,40 @@ const TILE_SIDE: u32 = 120;
 /// A sky's step with more texels than that on its longer side is only for whoever is under it. Smaller ones may be no sky at all: a
 /// zone's haze reads its pictures from the sky's row, from however far off, and one of them has 272.
 const SKY_SHARP: u32 = 1024;
+
+/// Has it spaces whose sky is the first one's shader, as the sea has? In there one sees all of it, and else nowhere anything.
+pub fn seas(f: &Facts) -> bool {
+    f.skies.iter().skip(1).any(|&j| j != format::NONE && Some(&j) == f.skies.first())
+}
+
+/// How much of its own sky a zone still paints: the rest is the world's, and its pictures are loaded for nobody.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OwnSky {
+    None,
+    /// Its haze reads small pictures from the sky's row, and what is seen in the sea needs no sharp ones.
+    Small,
+    All,
+}
+
+impl OwnSky {
+    pub fn of(f: &Facts, below: bool) -> OwnSky {
+        let hazes = f.jobs.iter().any(|j| j.kind == FAR_HAZED);
+        match (below, hazes || seas(f)) {
+            (true, _) => OwnSky::All,
+            (_, true) => OwnSky::Small,
+            _ => OwnSky::None,
+        }
+    }
+
+    /// Is this step of one of its pictures loaded? `most` is the longest side of the whole picture.
+    fn takes(self, seas: bool, most: u32, side: u32) -> bool {
+        match self {
+            OwnSky::All => true,
+            OwnSky::Small => side <= SKY_SHARP && (seas || most <= SKY_SHARP),
+            OwnSky::None => false,
+        }
+    }
+}
 
 impl Shaders {
     /// The materials that a shader of the zone's own draws.
@@ -34,7 +68,7 @@ impl Shaders {
     /// ground, 16 for what plants wait for, 32 for what is read at any distance or by who knows whom: what is cut out has the holes
     /// of its picture everywhere, and in the sun's picture too. 64 beside the 1: a sky so sharp that one has to be under it.
     /// 0: loaded for nobody.
-    pub fn tiles_read(self, f: &Facts) -> Vec<u8> {
+    pub fn tiles_read(self, f: &Facts, sky: OwnSky) -> Vec<u8> {
         let mut read = vec![0u8; f.head.tiles as usize];
         let mut mark = |material: usize, why: u8| {
             let Some(m) = f.materials.get(material) else { return };
@@ -52,7 +86,6 @@ impl Shaders {
         let cut_out = |&m: &usize| Variant::from_bits(f.jobs[f.looks[m].job as usize].kind as u8).alpha == Alpha::Mask;
         self.draws(f).for_each(|m| mark(m, 2));
         self.draws(f).filter(cut_out).for_each(|m| mark(m, 32));
-        f.spaces.iter().for_each(|s| mark(s.sky_material as usize, 1));
         // Where that look isn't made, all of it wears the painted one from afar too: `Zone::show_far`.
         if f.jobs
             .iter()
@@ -64,14 +97,22 @@ impl Shaders {
             let far = |m: &usize| f.looks[*m].bits & (PlacedRow::KEEPS[0] | PlacedRow::KEEPS[1]) != 0;
             (0..f.looks.len()).filter(far).for_each(|m| mark(m, 4));
         }
+        let mut unseen = Vec::new();
         for m in f.spaces.iter().filter_map(|s| f.materials.get(s.sky_material as usize)) {
             for t in m.textures.iter().filter_map(|&t| f.textures.get(t as usize)) {
                 for &[first, wide, _, size] in f.mips.iter().skip(t[0] as usize).take((t[1] & 0xffff) as usize) {
                     let (across, high) = (size & 0xffff, size >> 16);
                     let tiles = first as usize..(first + wide * high.div_ceil(TILE_SIDE).max(1)) as usize;
-                    if across.max(high) > SKY_SHARP && let Some(r) = read.get_mut(tiles) {
-                        r.iter_mut().for_each(|r| *r |= 64);
-                    }
+                    let Some(r) = read.get_mut(tiles.clone()) else { continue };
+                    let why = if !sky.takes(seas(f), (t[3] & 0xffff).max(t[3] >> 16), across.max(high)) {
+                        unseen.push(tiles);
+                        0
+                    } else if across.max(high) > SKY_SHARP {
+                        1 | 64
+                    } else {
+                        1
+                    };
+                    r.iter_mut().for_each(|r| *r |= why);
                 }
             }
         }
@@ -90,7 +131,10 @@ impl Shaders {
         }
         if self == Shaders::All {
             // Here nothing is left out, only told apart: what no shader above reads is loaded as if this list weren't there.
-            read.iter_mut().filter(|r| **r == 0).for_each(|r| *r = 32);
+            // But of a sky that nobody sees it is known.
+            let mut nobody = vec![false; read.len()];
+            unseen.into_iter().for_each(|tiles| nobody[tiles].fill(true));
+            read.iter_mut().zip(nobody).filter(|(r, nobody)| **r == 0 && !nobody).for_each(|(r, _)| *r = 32);
         }
         read
     }
@@ -141,29 +185,29 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            Shaders::Few.tiles_read(&f),
+            Shaders::Few.tiles_read(&f, OwnSky::All),
             [0, 2 | 32, 1],
             "low graphics paint the cliff at any distance"
         );
-        let of = |painted: u32| Shaders::of(true, painted).tiles_read(&f)[0];
+        let of = |painted: u32| Shaders::of(true, painted).tiles_read(&f, OwnSky::All)[0];
         assert_eq!(
             [0, 1, 2, 3, 4].map(of),
             [2 | 4, 0, 0, 0, 0],
             "with all shaders it has its picture near and far"
         );
         assert_eq!(
-            Shaders::of(false, 0).tiles_read(&f)[0],
+            Shaders::of(false, 0).tiles_read(&f, OwnSky::All)[0],
             0,
             "a card that was lost over them gets none"
         );
         // Whoever never paints the cliff wants its picture close by, and still not from afar.
         f.never_painted = vec![0];
-        assert_eq!(Shaders::Few.tiles_read(&f), [2, 2 | 32, 1]);
+        assert_eq!(Shaders::Few.tiles_read(&f, OwnSky::All), [2, 2 | 32, 1]);
         // Another cliff that shares the look from afar wears its own picture there.
         f.looks[1] = Look { job: 0, variant: 0, bits: PlacedRow::KEEPS[0] };
-        assert_eq!(Shaders::All.tiles_read(&f), [2 | 4, 2 | 4, 1]);
+        assert_eq!(Shaders::All.tiles_read(&f, OwnSky::All), [2 | 4, 2 | 4, 1]);
         // With all shaders the leaf's holes are read at any distance, and so is what nobody is known to read.
         f.looks[1] = look(NONE, 0);
-        assert_eq!(Shaders::All.tiles_read(&f), [2 | 4, 32, 1]);
+        assert_eq!(Shaders::All.tiles_read(&f, OwnSky::All), [2 | 4, 32, 1]);
     }
 }

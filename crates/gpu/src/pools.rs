@@ -191,6 +191,8 @@ const SUN_PICTURE: u32 = 15;
 const NUMBERS: u32 = 17;
 /// `ws_whole_picture` there.
 const WHOLE: u32 = 22;
+/// `ws_clouds` in `wgsl/heaven.wgsl`.
+const CLOUDS: u32 = 23;
 /// Texels that a tile adds to its picture on a side, and those round them.
 const TILE_ADDS: u32 = 120;
 const TILE_RIM: u32 = 4;
@@ -422,6 +424,7 @@ impl Pools {
                 (16, nearer.into()),
                 (NUMBERS, no_numbers),
                 (WHOLE, empty_picture.clone()),
+                (CLOUDS, empty_picture.clone()),
         ];
         if let Some(f) = &floors {
             world_parts.extend([(FLOORS, f.view.clone()), (GRAINS[0], f.grain_view.clone()), (GRAINS[1], f.again.clone())]);
@@ -534,6 +537,13 @@ impl Pools {
     /// Shaders see this picture of the sky from now on, or none.
     pub(crate) fn show_sky(&mut self, sky: Option<JsValue>) {
         self.show(0, sky);
+    }
+
+    /// The clouds of the world's sky, once for all.
+    pub(crate) fn show_clouds(&mut self, clouds: JsValue) {
+        self.world_parts.iter_mut().filter(|p| p.0 == CLOUDS).for_each(|p| p.1 = clouds.clone());
+        self.world_plain = with_pictures(&self.ground, &self.world_layout, &self.world_parts, &self.empty_views);
+        self.show(0, None);
     }
 
     /// The same for the shadow picture.

@@ -446,7 +446,7 @@ impl Renderer {
         manager: impl FnOnce(&Gpu, &GpuPipelineLayout) -> PipelineManager,
     ) -> Result<Renderer, String> {
         crate::js::step("card", gpu.name.as_str().into());
-        let pools = match Pools::new(&gpu, sizes).await {
+        let mut pools = match Pools::new(&gpu, sizes).await {
             Ok(pools) => pools,
             Err(e) => {
                 // Gives back what did fit, so that smaller ones can be tried.
@@ -456,6 +456,8 @@ impl Renderer {
         };
         crate::js::step("memory", (sizes.bytes() as f64).into());
         let engine = Engine::new(&gpu, &pools, &mut making, bloom).await?;
+        let clouds = crate::heaven::clouds(&gpu).await?;
+        pools.show_clouds(clouds.create_view().map_err(|e| message(&e))?.into());
         let timers = Timers::new(&gpu, sizes.draw_lists)?;
         canvas.set_width(width);
         canvas.set_height(height);
@@ -1529,31 +1531,27 @@ impl Renderer {
             }
             let ready = own.and_then(|h| self.pipelines.draw_with(h, frame));
             *missing += (own.is_some() && ready.is_none()) as u32;
-            *to = ready.or(self.engine.sky.get()).cloned();
+            *to = ready.cloned();
         }
         skies
     }
 
-    /// Each covers so much of those before it that in the end all have their share.
+    /// The world's one sky, and over it what zones have of their own there. Each covers so much of those before it that in the end
+    /// all have their share: `cover_of`.
     fn lay_skies(
-        whole: &GpuColorDict,
+        engine: &Engine,
         pass: &web_sys::GpuRenderPassEncoder,
         skies: &[Option<GpuRenderPipeline>; SKIES],
         view: &View,
     ) {
-        let mut sum = 0.0;
-        for (i, (sky, s)) in skies.iter().zip(&view.skies).enumerate() {
-            let Some(sky) = sky else { break };
-            sum += s.share;
-            let k = (s.share / sum) as f64;
-            let new;
-            let blend = if i == 0 {
-                whole
-            } else {
-                new = GpuColorDict::new(k, k, k, k);
-                &new
-            };
-            let _ = pass.set_blend_constant_with_gpu_color_dict(blend);
+        let Some(world) = engine.sky.get() else { return };
+        let _ = pass.set_blend_constant_with_gpu_color_dict(&engine.whole);
+        pass.set_pipeline(world);
+        pass.draw(3);
+        for (i, k) in crate::rows::cover_of(view).into_iter().enumerate() {
+            let Some(sky) = skies[i].as_ref().filter(|_| k != 0.0) else { continue };
+            let k = f64::from(k.abs());
+            let _ = pass.set_blend_constant_with_gpu_color_dict(&GpuColorDict::new(k, k, k, k));
             pass.set_pipeline(sky);
             pass.draw_with_instance_count_and_first_vertex_and_first_instance(3, 1, 0, i as u32);
         }
@@ -1600,7 +1598,7 @@ impl Renderer {
             return;
         };
         pass.set_bind_group(0, Some(&*self.pools.world_plain.now()));
-        Self::lay_skies(&self.engine.whole, &pass, &skies, view);
+        Self::lay_skies(&self.engine, &pass, &skies, view);
         pass.end();
     }
 
@@ -1640,7 +1638,7 @@ impl Renderer {
                     main.set_pipeline(small);
                     main.draw(3);
                 }
-                None if with(part::SKY) => Self::lay_skies(&self.engine.whole, &main, &skies, view),
+                None if with(part::SKY) => Self::lay_skies(&self.engine, &main, &skies, view),
                 None => {}
             }
             if people {

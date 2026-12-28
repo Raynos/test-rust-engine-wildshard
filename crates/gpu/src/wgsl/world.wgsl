@@ -41,6 +41,10 @@ struct Frame {
   haze_warm: array<vec4f, 4>,   // `ZoneRow::sun_fog`
   haze_sun: array<vec4f, 4>,    // to the sun; w = the least that shows through
   haze_low: array<vec4f, 4>,    // of the fog in the valleys: its density at y 0, and metres up in which it thins to 37%
+  // The world's one sky, heaven.wgsl. 0: zenith; seconds that the wind has blown. 1: horizon; how soon the haze over it ends. 2: horizon towards
+  // the sun. 3: to the sun. 4: its glow; its disc. 5 and 6: sunlight and skylight on clouds. 7: haze; how much of it lies right on the horizon.
+  // 8: haze towards the sun; its power. 9: of each of `skies` how much its zone's own sky covers, 0 to 1 only below the horizon, under 0 everywhere.
+  heaven: array<vec4f, 10>,
 }
 struct ZoneRow {
   sun_dir: vec4f, sun_col: vec4f, sky_zenith: vec4f, sky_horizon: vec4f,

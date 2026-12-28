@@ -1,6 +1,7 @@
 const HOLE = vec4f(60000.0, 0.0, 60000.0, 0.0);   // the tone pass turns this into magenta
 
-// Drawn once for each sky the camera sees; the pipeline's blend mixes them by their shares.
+// The world's one sky, and over it, where a zone has something of its own to show there, what that zone's shader paints: the pipeline's
+// blend mixes them by their shares.
 struct SkyVarying {
   @builtin(position) clip: vec4f,
   @location(0) dir: vec3f,
@@ -28,5 +29,5 @@ struct SkyVarying {
   }
 //@SKY
   if (ws_frame.cam_cell.z != 0) { return vec4f(0.0, 0.0, 0.0, 1.0); }
-  return vec4f(light * z.sun_col.w, ws_frame.blend.z);
+  return shown;
 }

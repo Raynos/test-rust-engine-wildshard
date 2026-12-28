@@ -1,9 +1,10 @@
-//! Whose sky the camera sees. In the middle of a zone it is that zone's own. Over the road strip
-//! between two zones one blends into the other, by where the camera is, so it stands still when
-//! the camera does. Only what surrounds the camera blends; every zone's land keeps its light.
+//! Which zones the camera is in, and how much of each. The sky itself is one for the whole world, `heaven.rs`; by these shares goes what
+//! belongs to the camera and not to a place: the haze past a border, dark corners, the lens, and what two zones have of their own
+//! below the horizon or in the sea. In the middle of a zone it is all that zone's. Over the road strip between two zones one blends
+//! into the other, by where the camera is, so it stands still when the camera does.
 //!
-//! A sky is what one sees most of, so none comes in before it is whole: its shader and its coarse clouds.
-//! Until then the neighbour's stays, and then goes over softly.
+//! What a zone shows there itself comes in only once it is whole: its shader and its coarse pictures. Until then the neighbour's stays,
+//! and then it goes over softly. All other zones are whole at once.
 
 use gpu::rows::CELL_METRES;
 
@@ -53,14 +54,19 @@ pub struct Skies {
 }
 
 /// How much of the neighbour beyond the nearer edge belongs to a place, from 0 to a half.
-fn across(at: f32) -> f32 {
-    let t = ((at.abs() - STARTS) / (CELL_METRES - 2.0 * STARTS)).clamp(0.0, 0.5);
+fn across(at: f32, starts: f32) -> f32 {
+    let t = ((at.abs() - starts) / (CELL_METRES - 2.0 * starts)).clamp(0.0, 0.5);
     t * t * (3.0 - 2.0 * t)
 }
 
+/// The places round the camera and the share of each where the blend starts so many metres from a zone's centre: `heaven.rs`.
+pub fn shares_from(starts: f32, cell: [i32; 2], at: [f32; 2], is_zone: impl Fn([i32; 2]) -> bool) -> [([i32; 2], f32); 4] {
+    wanted(cell, at, starts, is_zone).map(|s| (s.cell, s.share))
+}
+
 /// What belongs to a place. At a corner four zones meet.
-fn wanted(cell: [i32; 2], at: [f32; 2], is_zone: impl Fn([i32; 2]) -> bool) -> [Sky; 4] {
-    let [x, z] = at.map(across);
+fn wanted(cell: [i32; 2], at: [f32; 2], starts: f32, is_zone: impl Fn([i32; 2]) -> bool) -> [Sky; 4] {
+    let [x, z] = at.map(|v| across(v, starts));
     let [to_x, to_z] = at.map(|v| if v < 0.0 { -1 } else { 1 });
     let mut out = [
         (0, 0, (1.0 - x) * (1.0 - z)),
@@ -79,18 +85,6 @@ fn wanted(cell: [i32; 2], at: [f32; 2], is_zone: impl Fn([i32; 2]) -> bool) -> [
         }
     }
     whole(out)
-}
-
-/// How much light each sky gives, so that halfway from day to night also looks like halfway:
-/// the eye sees a tenth of the light as far more than a tenth. `light` is how bright each is.
-pub fn shares_of_light(shares: [f32; 4], light: [f32; 4]) -> [f32; 4] {
-    let most = light.into_iter().fold(1e-6, f32::max);
-    let mut out = shares;
-    for (o, l) in out.iter_mut().zip(light) {
-        *o *= (l / most).max(1e-3).powf(-0.25);
-    }
-    let sum: f32 = out.iter().sum();
-    out.map(|o| o / sum)
 }
 
 fn whole(mut skies: [Sky; 4]) -> [Sky; 4] {
@@ -145,7 +139,7 @@ impl Skies {
         own: impl Fn([i32; 2]) -> Own,
         dt: Option<f32>,
     ) -> bool {
-        let mut wanted = wanted(cell, at, is_zone);
+        let mut wanted = wanted(cell, at, STARTS, is_zone);
         let lacks = |s: &Sky| s.share > 0.0 && own(s.cell) != Own::Whole;
         self.waited = match wanted.iter().any(lacks) {
             true => self.waited + dt.unwrap_or(0.0),
@@ -352,16 +346,6 @@ mod tests {
         }
         let (a, b) = (at([0, 0], 270.0, 0.0), at([1, 0], -270.0, 0.0));
         assert!((share(&a, [0, 0]) - share(&b, [1, 0])).abs() < 1e-5);
-    }
-
-    #[test]
-    fn halfway_to_the_night_looks_like_halfway() {
-        let [day, night, ..] = shares_of_light([0.5, 0.5, 0.0, 0.0], [1.0, 0.01, 0.0, 0.0]);
-        let seen = (day + night * 0.01).sqrt(); // about what the eye makes of it
-        assert!((0.45..0.6).contains(&seen), "{seen}");
-        assert!((day + night - 1.0).abs() < 1e-5);
-        let alone = shares_of_light([1.0, 0.0, 0.0, 0.0], [0.01, 0.0, 0.0, 0.0]);
-        assert_eq!(alone, [1.0, 0.0, 0.0, 0.0]);
     }
 
     #[test]

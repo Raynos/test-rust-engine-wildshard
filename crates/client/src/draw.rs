@@ -1587,8 +1587,9 @@ impl App {
                 Default::default(),
             ],
             0.0,
+            Default::default(),
         );
-        let (skies, sky_look) = world.as_deref().map_or(one, World::skies);
+        let (skies, sky_look, heaven) = world.as_deref().map_or(one, World::skies);
         let detail_from = self.detail_from.map_or(Vec3::ZERO, |eye| eye.from(here));
         // Somewhere else, or a view from the side of the last one: more than 3 degrees in a frame.
         let looks = turn * Vec3::NEG_Z;
@@ -1641,6 +1642,7 @@ impl App {
             near: NEAR,
             skies,
             sky_look,
+            heaven,
             mist: world.as_deref().and_then(World::mist),
             time: self.shown_time as f32,
             blend: (far * 160.0 / 240.0, far),

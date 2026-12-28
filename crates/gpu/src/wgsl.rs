@@ -18,6 +18,7 @@ const ENTRY: &str = include_str!("wgsl/entry.wgsl");
 const HELPERS: &str = include_str!("../../../packages/shader/prelude/helpers.wgsl");
 const SKY: &str = include_str!("wgsl/sky.wgsl");
 const SMALL_SKY: &str = include_str!("wgsl/small_sky.wgsl");
+const HEAVEN: &str = include_str!("wgsl/heaven.wgsl");
 const FLOOR: &str = include_str!("wgsl/floor.wgsl");
 const CUT: &str = include_str!("wgsl/cut.wgsl");
 const CELL_TABLE: &str = include_str!("wgsl/cells.wgsl");
@@ -479,17 +480,24 @@ fn hole(shaders: &[ZoneShader]) -> String {
     out
 }
 
-/// The sky: the engine's own gradient, or a zone's sky shader.
+/// The world's one sky, or what a zone's own shader still paints over it: all below the horizon, or, in a space like the sea, everything.
+/// There the pixel has the look of that space, as far as its sky covers the world's: `ws_look_here` in shade.wgsl says how that is written.
 pub fn sky(shader: Option<&ZoneShader>) -> String {
     let body = match shader {
-        None => "  let light = ws_space_sky(d, z);\n".to_string(),
+        None => "  let shown = vec4f(ws_heaven(d, length(across) + length(down)), ws_frame.blend.z);\n".to_string(),
         Some(s) => format!(
-            "  let m = ws_materials[u32(own.y)];\n  \
+            "  let part = ws_frame.heaven[9][v.which & 3u];\n  \
+             let over = select(smoothstep(0.03, -0.02, d.y), 1.0, part < 0.0);\n  \
+             let world = ws_heaven(d, length(across) + length(down));\n  \
+             if (over <= 0.0) {{ return vec4f(world, ws_frame.blend.z); }}\n  \
+             let m = ws_materials[u32(own.y)];\n  \
              let eye = ws_frame.cam_pos.xyz - vec3f(own.z, 0.0, own.w);\n  \
              let p = PixelIn(eye, d, vec2f(0.0), vec4f(1.0), vec4f(0.0), -d, 1e6, 1.0, 1.0, \
              ws_frame.cam_pos.w, 0.0, vec2f(0.0), vec2f(0.0), \
              across, down, vec3f(0.0), true, v.clip.xy, 1e6);\n  \
-             let s = surface_{}(p, m, z);\n  let light = s.color + s.glow;\n",
+             let s = surface_{}(p, m, z);\n  \
+             ws_gone = 1.0 - over * abs(part);\n  \
+             let shown = vec4f(mix(world, (s.color + s.glow) * z.sun_col.w, over), ws_look_here(v.clip.xy, z));\n",
             s.name
         ),
     };
@@ -607,21 +615,12 @@ fn uses_screen(shaders: &[ZoneShader]) -> bool {
     shaders.iter().any(|s| s.wgsl.contains("ws_screen"))
 }
 
-/// What a mirror shows where it has no picture: `sky`, or the engine's gradient.
+/// What a mirror shows where it has no picture: the world's sky, or in a space without one its gradient.
 fn far_sky(sky: Option<&ZoneShader>) -> String {
     let mut far = "fn ws_far_sky(d: vec3f, z: ZoneRow) -> vec3f {\n".to_string();
-    if let Some(s) = sky {
-        // A sky's derivatives only pick a mip. A mirror's are rough anyway, so a fixed size does.
-        write!(
-            far,
-            "  let sky = ws_own(z).y;\n  if (sky > 0u) {{\n    let m = ws_materials[sky - 1u];\n    \
-             let p = PixelIn(ws_frame.cam_pos.xyz, d, vec2f(0.0), vec4f(1.0), vec4f(0.0), -d, 1e6, \
-             1.0, 1.0, ws_frame.cam_pos.w, 0.0, vec2f(0.0), vec2f(0.0), vec3f(0.002), \
-             vec3f(0.002), vec3f(0.0), true, vec2f(0.0), 1e6);\n    \
-             let s = surface_{}(p, m, z);\n    return s.color + s.glow;\n  }}\n",
-            s.name
-        )
-        .unwrap();
+    if sky.is_some() {
+        // A mirror is rough anyway, so a fixed size does. Whoever shows it multiplies by the exposure of its own zone.
+        far.push_str("  if (ws_own(z).y > 0u) { return ws_heaven(d, 0.004) / max(z.sun_col.w, 1e-6); }\n");
     }
     far.push_str("  return ws_space_sky(d, z);\n}\n");
     far
@@ -666,10 +665,10 @@ fn join(shaders: &[ZoneShader], sky: Option<&ZoneShader>, entry: &str) -> String
     out.push_str(HELPERS);
     out.push_str(SHADE);
     let screen = uses_screen(shaders);
-    // A sky's text comes in with the mirrors and with its haze, so it counts too.
+    // A sky's text comes in with its haze, so it counts too.
     for (name, text) in [("ws_whole", WHOLE), ("ws_once", ONCE)] {
         let reads = |s: &ZoneShader| s.wgsl.contains(name);
-        if shaders.iter().any(reads) || (screen || hazes(sky, shaders)) && sky.is_some_and(reads) {
+        if shaders.iter().any(reads) || hazes(sky, shaders) && sky.is_some_and(reads) {
             out.push_str(text);
         }
     }
@@ -679,11 +678,12 @@ fn join(shaders: &[ZoneShader], sky: Option<&ZoneShader>, entry: &str) -> String
     if let Some(s) = sky.filter(|_| hazes(sky, shaders)) {
         // It comes with all of its group, and every pipeline of the zone takes it: so only what it needs. The marks of low
         // graphics are comments, which `needed` leaves out, so a text that has any goes in whole.
-        let roots: Vec<_> = ["haze", "surface"][..1 + screen as usize].iter().map(|w| format!("{w}_{}", s.name)).collect();
+        let roots = [format!("haze_{}", s.name)];
         let text = tables(&s.wgsl);
         out.push_str(&if text.contains(MARKS[0]) { text } else { crate::parts::needed(&text, &roots).join("\n") });
-    } else if screen {
-        out.push_str(&sky.map_or(String::new(), |s| tables(&s.wgsl)));
+    }
+    if screen || entry.contains("ws_heaven(") {
+        out.push_str(HEAVEN);
     }
     if screen {
         out.push('\n');

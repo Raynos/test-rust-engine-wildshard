@@ -61,7 +61,11 @@ pub struct FrameRow {
     pub haze_warm: [[f32; 4]; SKIES],
     pub haze_sun: [[f32; 4]; SKIES],
     pub haze_low: [[f32; 4]; SKIES],
+    pub heaven: Heaven,
 }
+
+/// The world's one sky, as heaven.wgsl reads it. The client works it out.
+pub type Heaven = [[f32; 4]; 10];
 
 /// Light and air of one space. The spare `w`s are given in architecture.md section 5.
 #[repr(C)]
@@ -217,26 +221,10 @@ impl Looks {
         near.map_or(0.0, |r| r[2])
     }
 
-    /// The code for the skies the camera sees, from the code and the share of each.
-    pub fn sky(&mut self, skies: [(f32, f32); SKIES]) -> f32 {
-        if skies[1].1 <= 0.0 {
-            let own = self.rows[..self.used].iter().position(|r| r[2] == skies[0].0);
-            self.rows[SKY_LOOK][3] = own.unwrap_or_default() as f32;
-            return skies[0].0;
-        }
-        let (mut glow, mut from) = (0.0, 0.0);
-        for (i, (code, share)) in skies.into_iter().enumerate() {
-            let own = self.rows[..self.used].iter().find(|r| r[2] == code);
-            let [place, own_glow, _, own_from] = own.copied().unwrap_or_default();
-            if i == 0 {
-                from = own_from;
-            }
-            self.rows[LOOKS + i][..2].copy_from_slice(&[place, share]);
-            glow += own_glow * share;
-        }
-        let code = Self::code_of(SKY_LOOK as u32);
-        self.rows[LOOKS + 1][3] = from;
-        self.rows[SKY_LOOK] = [0.0, glow, code, SKY_LOOK as f32];
+    /// The look of the world's sky from now on. The rows behind the table stay for the camera's numbers. Gives the code again.
+    pub fn sky(&mut self, code: f32) -> f32 {
+        let own = self.rows[..self.used].iter().position(|r| r[2] == code);
+        self.rows[SKY_LOOK][3] = own.unwrap_or_default() as f32;
         code
     }
 
@@ -884,6 +872,20 @@ pub struct SkyView {
     pub row: ZoneRow,
 }
 
+/// How much of what lies below it each zone's own sky covers, one after the other, so that in the end all of them have their share, and
+/// the world's sky the rest. The last row of `View::heaven` says of each: 1 it shows below the horizon, -1 everywhere, 0 nowhere.
+pub fn cover_of(view: &View) -> [f32; SKIES] {
+    let shows = view.heaven[9];
+    let mut below = 1.0;
+    let mut out = [0.0; SKIES];
+    for i in (0..SKIES).rev().filter(|&i| shows[i] != 0.0) {
+        let share = view.skies[i].share.clamp(0.0, 1.0);
+        out[i] = shows[i] * if below > 1e-4 { (share / below).min(1.0) } else { 0.0 };
+        below -= share;
+    }
+    out
+}
+
 /// What waits in front of the sky until it has its right shape.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Mist {
@@ -909,6 +911,8 @@ pub struct View {
     pub skies: [SkyView; SKIES],
     /// The code of their look, from [`Looks::sky`].
     pub sky_look: f32,
+    /// The world's one sky: see `Heaven`. Its last row is the renderer's.
+    pub heaven: Heaven,
     /// None if there is none anywhere.
     pub mist: Option<Mist>,
     /// Seconds.
@@ -1097,7 +1101,9 @@ impl View {
             haze_warm: [[0.0; 4]; SKIES],
             haze_sun: [[0.0; 4]; SKIES],
             haze_low: [[0.0; 4]; SKIES],
+            heaven: self.heaven,
         };
+        row.heaven[9] = cover_of(self);
         row.hazes(&self.skies);
         row
     }
@@ -1167,6 +1173,7 @@ pub(crate) mod tests {
             near: 0.1,
             skies: Default::default(),
             sky_look: 0.0,
+            heaven: Default::default(),
             mist: None,
             time: 0.0,
             blend: (160.0, 240.0),
@@ -1367,26 +1374,17 @@ pub(crate) mod tests {
         let (plain, high) = (more.code(1, 0.5), more.code_from(1, 0.5, 3.0));
         assert!(plain != high && more.code_from(1, 0.5, 3.0) == high && more.code(1, 0.5) == plain);
         assert_eq!((more.rows[0][3], more.rows[1][3]), (0.0, 3.0));
-        // One sky has its space's own look; two have one of their own.
-        assert_eq!(
-            looks.sky([(code, 1.0), (0.0, 0.0), (0.0, 0.0), (0.0, 0.0)]),
-            code
-        );
+        // The world's sky has a look like any other, and says which.
+        assert_eq!(looks.sky(code), code);
         assert_eq!(looks.rows[looks.sky_row() as usize][2], code);
-        let both = looks.sky([(code, 0.75), (first, 0.25), (0.0, 0.0), (0.0, 0.0)]);
-        assert_eq!((looks.sky_row(), looks.rows[SKY_LOOK][2]), (SKY_LOOK as f32, both));
-        assert!(both != code && both != first);
-        assert_eq!(looks.rows[LOOKS][..2], [4.0, 0.75]);
-        assert_eq!(looks.rows[LOOKS + 1][..2], [3.0, 0.25]);
         // The dark frame of two zones, by their shares. One without any only makes the other's weaker.
         let none = ([0.0; 2], 0.0);
         assert!(looks.frame([([0.4, 0.2], 0.75), ([0.0, 0.0], 0.25), none, none]));
         assert!((looks.rows[LOOKS][2] - 0.3).abs() < 1e-6 && (looks.rows[LOOKS][3] - 0.2).abs() < 1e-6);
-        assert_eq!(looks.rows[LOOKS][..2], [4.0, 0.75]);
         assert!(!looks.frame([([0.4, 0.2], 0.75), ([0.0, 0.0], 0.25), none, none]));
         // The wide glow stands beside them, and neither writes over the other.
         assert!(looks.wide() == 0.0 && looks.set_wide(0.5) && !looks.set_wide(0.5));
-        looks.sky([(code, 0.75), (code, 0.25), (0.0, 0.0), (0.0, 0.0)]);
+        looks.sky(code);
         assert!(looks.wide() == 0.5 && (looks.rows[LOOKS][3] - 0.2).abs() < 1e-6);
     }
 

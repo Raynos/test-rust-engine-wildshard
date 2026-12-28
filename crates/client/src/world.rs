@@ -62,7 +62,8 @@ use crate::ready::{self, Made};
 use crate::report::{Parts, part};
 use crate::floors::{self, Floors, Worn};
 use crate::rooms::{News, Room, Rooms, Rows, Took, Want};
-use crate::skies::{Own, Skies, Sky, shares_of_light};
+use crate::heaven::{self, Air};
+use crate::skies::{Own, Skies, Sky};
 use crate::steering;
 use crate::steps::group_name;
 use crate::waiting::{Call, REACH, Taken};
@@ -398,6 +399,10 @@ pub struct World {
     shared: [ZoneRow; 2],
     first_shared: u32,
     skies: Skies,
+    /// The world's one sky, what the renderer gets of it, and its look.
+    heaven: heaven::Sky,
+    heaven_row: gpu::rows::Heaven,
+    heaven_look: f32,
     floors: Floors,
     /// What the renderer gets of them.
     sky_views: [SkyView; SKIES],
@@ -674,6 +679,9 @@ impl World {
             shared: Default::default(),
             first_shared: r.pools.sizes.spaces - 2,
             skies: Skies::new(p.low),
+            heaven: Default::default(),
+            heaven_row: Default::default(),
+            heaven_look: 0.0,
             floors: Floors::new(p),
             sky_views: Default::default(),
             to_sun: None,
@@ -798,10 +806,15 @@ impl World {
     fn only_read(&mut self, kind: usize) {
         let k = &self.kinds[kind];
         if self.worn > 0 && self.own_shaders != Shaders::All && k.is_open {
-            self.brain.read_only(kind as u32, self.own_shaders.tiles_read(&k.facts));
+            self.brain.read_only(kind as u32, self.own_shaders.tiles_read(&k.facts, k.paints_sky()));
             self.kinds[kind].wears_own = (self.worn > 1).then(|| self.own_shaders.wears_own(&self.kinds[kind].facts));
-        } else if self.apart && self.own_shaders == Shaders::All && k.is_open {
-            self.brain.read_only(kind as u32, Shaders::All.tiles_read(&k.facts));
+        } else if self.own_shaders == Shaders::All && k.is_open {
+            let mut reads = Shaders::All.tiles_read(&k.facts, k.paints_sky());
+            if !self.apart {
+                // Nothing told apart, only what is loaded for nobody.
+                reads.iter_mut().filter(|r| **r != 0).for_each(|r| *r = 32);
+            }
+            self.brain.read_only(kind as u32, reads);
         }
     }
 
@@ -1035,6 +1048,7 @@ impl World {
             row.sky_ground[3] = looks.code(0, row.sky_ground[3]);
         }
         r.pools.write_spaces(first, &shared);
+        self.heaven_look = looks.code(0, heaven::GLOWS);
         // Not in the order in which their files came, or the same place could look different in every opening.
         let mut open = self.tables.sits(FILE).to_vec();
         open.sort_unstable();
@@ -1345,7 +1359,7 @@ impl World {
     }
 
     /// Moves the skies to where the camera is and gives them to the renderer.
-    fn move_skies(&mut self, r: &mut Renderer, at: WorldPos, dt: Option<f32>) {
+    fn move_skies(&mut self, r: &mut Renderer, at: WorldPos, dt: Option<f32>, time: f32) {
         self.keep_skies(r);
         if r.comes_softly() {
             for i in 0..self.tables.sits(SHADERS).len() {
@@ -1374,14 +1388,23 @@ impl World {
         {
             self.busy_at = self.last_time;
         }
-        let in_hall = kind_of(here).is_some_and(|n| crate::looks::space_round(&self.kinds[n as usize].facts.spaces, at.pos) > 0);
+        let space = kind_of(here).map_or(0, |n| crate::looks::space_round(&self.kinds[n as usize].facts.spaces, at.pos));
+        let in_hall = space > 0;
         let step = dt.filter(|_| !self.jumped).map_or(1.0, |dt| dt.min(1.0));
         self.open = (self.open + if in_hall { -step } else { step }).clamp(0.0, 1.0);
         let first_shared = self.shared_space();
-        let (mut shaders, mut looks) = ([None; SKIES], [(0.0, 0.0); SKIES]);
+        let air = |cell| {
+            let k = &self.kinds[kind_of(cell)? as usize];
+            let row = k.spaces.first().copied().unwrap_or_else(|| space_row(&k.brief.space, &k.brief.head.bounds));
+            let table = k.facts.spaces.first().and_then(|s| s.grade.checked_sub(1)).map(|t| t as usize * GRADE_WORDS);
+            // The same light as in its middle, however dark it is from outside.
+            let row = ZoneRow { sun_col: [row.sun_col[0], row.sun_col[1], row.sun_col[2], k.brief.space.sun_col[3]], ..row };
+            Some(Air::of(&row, table.and_then(|at| k.facts.grades.get(at..at + GRADE_WORDS))))
+        };
+        self.heaven_row = self.heaven.step(here, inside, air, dt.filter(|_| !self.jumped), time);
+        let mut shaders = [None; SKIES];
         self.sky_views = Default::default();
         (self.to_sun, self.sun_share, self.stands_high, self.shafts) = (None, 0.0, false, None);
-        let mut light = [0.0; SKIES];
         let mut frames = [([0.0; 2], 0.0); SKIES];
         let mut wide = 0.0;
         let mut lenses = [(None, 0.0); SKIES];
@@ -1403,13 +1426,11 @@ impl World {
                 beyond: beyond_of(&k.brief, s.share),
                 row: Default::default(),
             };
-            shaders[i] = own.and_then(|_| k.sky_job());
+            let from = k.sky_from(if s.cell == here { space } else { 0 });
+            shaders[i] = own.filter(|_| from != 0.0).and_then(|_| k.sky_job());
+            self.heaven_row[9][i] = if shaders[i].is_some() { from } else { 0.0 };
             let shut = shut.map(|_| space_row(&k.brief.space, &k.brief.head.bounds));
             let other = shut.as_ref().unwrap_or(&self.shared[0]);
-            let look = match k.spaces.first() {
-                Some(row) => row.sky_ground[3],
-                None => self.looks.code_from(0, other.sky_ground[3], k.traits.looks.glow_from()),
-            };
             let row = k.spaces.first().unwrap_or(other);
             self.sky_views[i].row = *row;
             if takes_shadows(k.traits.looks.light_of(0)) && s.share > self.sun_share {
@@ -1419,37 +1440,29 @@ impl World {
             }
             let strength = shafts_at(k.traits.looks.shafts(), s.share) * self.open;
             if strength > 0.0 {
-                let [x, y, z, _] = row.sun_dir;
-                self.shafts = Some(([x, y, z].into(), strength));
+                self.shafts = self.heaven.sun().map(|sun| (sun, strength));
             }
-            looks[i] = (look, s.share);
             let frame = if self.frames { k.traits.looks.frame() } else { [0.0; 2] };
             frames[i] = (frame, s.share);
             wide += k.traits.looks.wide() * s.share;
             lenses[i] = (k.traits.looks.lens(), s.share);
-            let both = [row.sky_zenith, row.sky_horizon].map(|c| c[0] + 2.0 * c[1] + c[2]);
-            light[i] = (both[0] + both[1]) * row.sun_col[3];
-        }
-        let shares = shares_of_light(self.sky_views.map(|s| s.share), light);
-        for (view, share) in self.sky_views.iter_mut().zip(shares) {
-            view.share = share;
         }
         self.move_seen(r);
         r.set_skies(shaders);
         let before = self.looks.sky_row();
-        self.sky_look = self.looks.sky(looks);
+        self.sky_look = self.looks.sky(self.heaven_look);
         let turned = self.looks.sky_row() != before;
         let framed = self.looks.frame(frames);
         let widened = self.looks.set_wide(wide);
         let other_lens = self.looks.set_lens(lenses);
-        if turned || framed || widened || other_lens || looks[1].1 > 0.0 {
+        if turned || framed || widened || other_lens {
             r.write_looks(&self.looks);
         }
     }
 
     /// The skies the camera sees, and the code of their look.
-    pub fn skies(&self) -> ([SkyView; SKIES], f32) {
-        (self.sky_views, self.sky_look)
+    pub fn skies(&self) -> ([SkyView; SKIES], f32, gpu::rows::Heaven) {
+        (self.sky_views, self.sky_look, self.heaven_row)
     }
 
     /// Whether that zone stands as high as one flies: then it has the picture's shadows at any height.
@@ -1749,7 +1762,7 @@ impl World {
         }
         self.move_things(r, clock);
         let known = !self.still && self.skies.shown[0].share > 0.0;
-        self.move_skies(r, at, known.then_some(dt.clamp(0.0, 0.1)));
+        self.move_skies(r, at, known.then_some(dt.clamp(0.0, 0.1)), time as f32);
         if early {
             self.rest = Some(step);
         } else {

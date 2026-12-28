@@ -179,7 +179,7 @@ mod native {
                         by_model[c.curve as usize].push((m, at, c.radius));
                     }
                     riders = shard.tables.groups.iter().map(|g| by_model[usize::from(g.model)].clone()).collect();
-                    read = [client::needs::Shaders::Few, client::needs::Shaders::All].map(|s| s.tiles_read(&facts));
+                    read = [client::needs::Shaders::Few, client::needs::Shaders::All].map(|s| s.tiles_read(&facts, client::reads::OwnSky::of(&facts, false)));
                 }
                 let ups = Ups::of(&links, groups);
                 names.push(name);
