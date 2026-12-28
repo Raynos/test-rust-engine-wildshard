@@ -1,6 +1,6 @@
 # Release 52.1
 
-Built and checked on 28 December 2026, not yet online.
+Online since 28 December 2026, 02:07.
 
 One fault of [release 52](release-52.md) mended, for phones and tablets. Engine, world, zones, heroes and music are those of 52, byte for byte,
 so nobody loads any of them again. Players of 52 and 52.1 meet on the same server.
