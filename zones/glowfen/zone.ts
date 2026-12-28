@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { defineZone, surface } from '@engine2/sdk';
 import { boards, caps, glows, jetty, lanterns, mangroves, materials, motes, pads, raft, shrine, water } from './parts/fen.ts';
 import { FEN, SPAWN } from './parts/land.ts';
-import { floor, MIST, MOON_DIRECTION, SKY, sky } from './shaders/index.ts';
+import { floor, FROM_OUTSIDE, MIST, MOON_DIRECTION, SKY, sky } from './shaders/index.ts';
 
 export default defineZone({
   slug: 'glowfen', name: 'Glowfen', seed: 1,
@@ -19,7 +19,7 @@ export default defineZone({
   // The room also lights things with a picture of its sky, at 0.35. These are what a matt face gets of it, looking up and down: a sum over the whole sky.
   zone.ambient(new THREE.Color(0.0044, 0.008, 0.0232), new THREE.Color(0.0034, 0.0069, 0.0166), 1);
   // The room's mist, 120 m high, so that an eye far above the trees looks through as much of it as in the room. In the room there is nothing past
-  // the border: here the neighbours sink into the same mist, and into the night sky behind it. Land and water have the mist in their shaders.
+  // the border: here the neighbours sink into the same mist, and into the night sky behind it. From outside and from above things come out of it again: `outside` in the shaders.
   zone.fog({ colour: MIST.colour, density: MIST.density, height: 120, beyond: 1 });
   zone.halo('#1b2a4a');
   zone.exposure(1.15);
@@ -32,7 +32,7 @@ export default defineZone({
   zone.tryLook({ shade: 'undimmed' });
 
   // By this name the ring of roads knows that its verges want the same mist: tools/world/src/ring.ts.
-  zone.ground(FEN.height, { step: 2.5, colour: FEN.colour, material: surface(floor, {}, { name: 'land-and-verges', fog: false }), surface: 'mud' });
+  zone.ground(FEN.height, { step: 2.5, colour: FEN.colour, material: surface(floor, {}, { name: 'land-and-verges', far: FROM_OUTSIDE.fen }), surface: 'mud' });
   zone.part('water', water);
   zone.part('mangroves', (part) => mangroves(part, M, land));
   caps(zone, M, land);
