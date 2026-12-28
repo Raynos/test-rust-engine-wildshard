@@ -1,6 +1,6 @@
 // Goes red `pausesIn` when a loader asks too soon? With the real server of `line.ts`, which refuses, and no browser.
 //   node --test tools/pages/pauses.test.ts
-// With ASKED=out/early/chrome-asked.json it judges all of a visit that `early.ts --refuse` has saved, too.
+// With ASKED=out/visit/chrome-asked.json it judges all of a visit that `visit.ts --refuse` has saved, too.
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:http2';

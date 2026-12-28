@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { handedOn, heavier, ledger, lots, meant } from './weight.ts';
+import { handedOn, ledger, lots } from './weight.ts';
 
 test('the graphics process is told apart by the size of its pieces', () => {
   const row = (pages: number, dirty: number, kind: string) => `  1a2b000 -  3c4d000 [SM]   ${pages}  ${dirty}  0  0  ${kind}\n`;
@@ -24,18 +24,4 @@ test('the bytes of a corner come from the engine\'s own shader', () => {
   assert.equal(handedOn(code.replace('alias Half4 = vec4f;', 'alias Half4 = vec4<f16>;')), 80);
   assert.equal(handedOn('struct A { @builtin(position) p: vec4f, @location(0) a: vec4<f16>, @location(1) b: u32 }\n@vertex fn vs(@builtin(vertex_index) index: u32) -> A {'), 28);
   assert.equal(handedOn('@vertex fn vs(@builtin(vertex_index) i: u32) -> Sky {'), 0);
-});
-test('chance passes, and more than chance does not', () => {
-  // Six runs of release 45 on 26 December 2026.
-  const card = [2367, 2375, 2369, 2365, 2363, 2381], page = [582, 611, 588, 585, 578, 593], runs = card.map((c, i) => ({ card: c, page: page[i]!, handed: 1190 + i }));
-  for (const a of runs) for (const b of runs) assert.deepEqual(heavier([a, a], [b, b]), []);
-  const more = (k: 'card' | 'page' | 'handed', by: number) => heavier(runs, runs.map((r) => ({ ...r, [k]: r[k] + by })));
-  assert.equal(more('card', 60).length, 1);
-  assert.equal(more('page', 105).length, 1);
-  assert.equal(more('handed', 66).length, 1);
-  assert.deepEqual(more('card', -500), []);
-});
-test('who wants a heavier page says how much and why', () => {
-  assert.deepEqual(meant('150 a second sun picture'), { most: 150, why: 'a second sun picture' });
-  for (const said of ['', '150', '0 a second sun picture', 'a second sun picture', '150 ok', '150 - - -']) assert.throws(() => meant(said), /reason in words/);
 });

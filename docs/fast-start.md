@@ -47,7 +47,7 @@ picture begins with the player's own zone, and each other zone goes to the card 
 that one a frame. Eight at once until the first flight is planned, not built.
 
 **One moment.** *Play:* everything in the 5 x 5 cells round the player is on this computer, and the picture is
-sharp. Nobody gets in before that, except where the download has stopped.
+sharp. Nobody gets in before that, except where the download has stopped. `tools/pages/visit.ts` holds that.
 
 **The next visit** finds the service worker, so it loads once, and reads the zones from disk. The world and
 the fronts are read as soon as the loaders run.

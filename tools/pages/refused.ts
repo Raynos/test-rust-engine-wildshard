@@ -43,7 +43,7 @@ const rules = (): Rule[] => ([
 /** `says`: only what one sees of it. The menu lies over the loading screen, whose text is there all the same. */
 const LOOK = `(() => {
   const seen = (pick) => { const e = document.querySelector(pick); return e?.checkVisibility({ visibilityProperty: true, opacityProperty: true }) ? e.innerText.replace(/\\s+/g, " ").trim() : ""; };
-  const how = window.loadingScreen?.progress?.() ?? {}, button = document.querySelector("#menu .early");
+  const how = window.loadingScreen?.progress?.() ?? {}, button = document.querySelector("#menu .play");
   const flies = document.getElementById("menu")?.dataset.mode === "flying";
   return { says: seen("#slower") || (flies ? seen("#sharpening") : seen("#menu") ? seen("#menu .come") : seen("#loading")), all: document.body?.innerText.replace(/\\s+/g, " ").trim().slice(0, 3000) ?? "", isolated: self.crossOriginIsolated, cards: document.querySelectorAll("#menu .card").length,
     button: !!button && !button.disabled && button.checkVisibility(), ready: !!how.ready, frames: window.engine2?.progress?.()?.frames ?? 0, mode: document.getElementById("menu")?.dataset.mode ?? "" };
@@ -81,9 +81,9 @@ async function visit(name: string, engine: string): Promise<string[]> {
       return false;
     };
     const pressed = async () => {
-      if (!(await until(200, (l) => l.button || l.ready))) return void wrong.push(`one can't fly 200 s later. It says: ${last?.all.slice(0, 400)}`);
+      if (!(await until(300, (l) => l.ready))) return void wrong.push(`all isn't here 300 s later. It says: ${last?.all.slice(0, 400)}`);
       if (!last!.button) return;
-      await p.locator('#menu .early').click({ timeout: 5000 });
+      await p.locator('#menu .play').click({ timeout: 5000 });
       const before = (await until(15, (l) => l.mode === 'flying')) ? last!.frames : Infinity;
       await sleep(2000);
       if (!((await look())?.frames as number > before)) wrong.push('it was pressed, and nobody flies');

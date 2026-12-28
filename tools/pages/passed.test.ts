@@ -17,13 +17,13 @@ let n = 0;
 beforeEach(() => {
   at = join(work, String(n++));
   for (const name of ['chrome', 'steps', 'card', 'cdp']) put(`commit/tools/flight/src/${name}.ts`, name);
-  for (const name of ['early.ts', 'line.ts', 'waterfall.ts', 'line.test.ts']) put(`commit/tools/pages/${name}`, name);
+  for (const name of ['visit.ts', 'line.ts', 'waterfall.ts', 'line.test.ts']) put(`commit/tools/pages/${name}`, name);
   for (const name of SCREENS) if (!existsSync(join(at, 'commit/tools', name))) put(`commit/tools/${name}`, name);
   put('page/index.html', 'build a'); put('page/client_bg.wasm', 'engine'); put('page/menu/map.webp', 'map'); put('index', 'build');
   put('data/village.wshard', 'a village'); put('data/a name with spaces.wshero', 'horse'); put('browsers.sums', 'Chrome 1');
 });
 /** Runs a check that passes or fails, as publish.sh does, and says whether it was really run. */
-const check = (world = 'world', does = 'true', name = 'early', before = 'true') => {
+const check = (world = 'world', does = 'true', name = 'visit', before = 'true') => {
   const ran = join(at, 'ran'); rmSync(ran, { force: true });
   const r = spawnSync('/bin/bash', ['-c', `set -euo pipefail; . "${import.meta.dirname}/passed.sh"; cd "${at}"; passed=$PWD/out/passed.txt
     things commit page index data "$1" . || { echo "no sums"; exit 9; }
@@ -55,7 +55,7 @@ test('another world is another check, and one check never passes for another', (
   check();
   assert.equal(check('all').ran, true);
   assert.equal(check('world', 'true', 'alone').ran, true);
-  assert.equal(check('world', 'true', 'earl').ran, true);
+  assert.equal(check('world', 'true', 'visi').ran, true);
 });
 
 test('the name of the build and the start\'s own check change nothing', () => {
@@ -95,7 +95,7 @@ test('what failed runs again, and its end is passed on', () => {
 // `once` had a `was` of its own, and the checks saw that one, empty, in place of the folder of the page online now.
 test('a check sees the variables of publish.sh and none of those of `once`', () => {
   for (const name of ['was', 'name', 'mark', 'file', 'files']) {
-    const r = check('world', `[ "\${${name}:-}" = outside ]`, 'early', `${name}=outside; rm -rf out`);
+    const r = check('world', `[ "\${${name}:-}" = outside ]`, 'visit', `${name}=outside; rm -rf out`);
     assert.deepEqual([r.ran, r.code], [true, 0], `${name}: ${r.said}`);
   }
 });

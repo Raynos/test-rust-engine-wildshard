@@ -34,7 +34,7 @@ pictures a second. All at 2938 x 1670 on an M5 Max.
 - **The Mac app isn't smooth either.** Its ten minutes in full screen, 2992 x 1876, missed 2,301 beats of 74,102, 3.1%. In the
   slowest corner it takes 5.14 ms of the card and Chrome 4.65, both at 2560 x 1600 (section 2, "The Mac app").
 - **The download is too big.** The ten zone files have 390.7 MB in 44.1 and about 2 MB more in 45 and 46, whose files are the same. The goal is 240. A first
-  visit doesn't wait for all of it: "Fly early" comes within 6 s at 50 Mbit/s.
+  visit waits for all of it, and since 53.1 nothing lets one in before.
 - **The phone:** 49 brings low graphics for it. Trials of them flew on an iPhone 13; the release itself was only tried at a phone's
   size on a Mac, and no Android phone has drawn it ([docs/low.md](docs/low.md)). Standing still after a jump, 15 of 29,184
   views have land that is too coarse, all in Sky Reach (counted, not filmed). After stopping in full flight it is 8 of 96
@@ -158,7 +158,8 @@ and then it doesn't quit either: two threads each waited for a lock that the oth
    app, because that was only tried when the page was frozen. `publish.sh` stops at it too.
 3. Write `docs/release-NN.md`. Its numbers have to be measured on the final files.
 4. `web/build.sh`, make the tables with that build, then `publish.sh ... --try`. It runs all checks in three browsers and
-   uploads nothing. It wants turns at the graphics card.
+   uploads nothing. It wants turns at the graphics card. If it says WORSE, make the release lighter, or ask Jake: nobody
+   else may write `--jake`. What was measured stays in `out/worse`, so a second try doesn't measure the same again.
 5. The same without `--try`. It fills the release `online-demo` and starts the workflow that puts the page online.
 
 **To go back to the release before:** `tools/pages/go-back.sh online-44.1 --try`, then without `--try`. It compares every sum with
@@ -396,7 +397,9 @@ and the page takes about 1.3 GB beside it. The goal of 22 December was 1.5 GB fo
   (`Varying` in `entry.wgsl`), and Apple's chips keep them until the picture is done. Handing on two numbers would take
   about a tenth by calculation. An early try with 48 to 50 bytes took 113 to 868 MB less in five of six places.
 - **Not split up yet:** 1.0 GB of other graphics memory, and the page's own 1.3 GB.
-- No release was ever stopped for its weight. From 46 on each is weighed, and none may be heavier than the last.
+- Until 53 no release was ever stopped for its weight. Each was weighed, and each time a new limit let it through. Now
+  `publish.sh` says no by itself if a release is worse than the one online in memory, download or cost of a picture, at three
+  places; a missing number is a no too. Only Jake's own sentence opens it (`--jake`, `--notes`), and it goes into the notes.
 
 ### 3.13 Pictures that hold numbers
 

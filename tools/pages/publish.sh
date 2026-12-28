@@ -1,7 +1,7 @@
 #!/bin/bash
 # Puts a built page and a world online with GitHub Pages. Only files that changed are uploaded.
 #
-#   tools/pages/publish.sh [built page] [shard files] [world] [--try] [--people] [--server] [--no-card] [--heavier='<MB> <why>'] [--gate=<program>] [--old=<folder>]     (default: dist out all)
+#   tools/pages/publish.sh [built page] [shard files] [world] [--try] [--people] [--server] [--no-card] [--phone=<file>] [--jake='<day> <sentence>' --notes=<file>] [--was=<release online>] [--gate=<program>] [--old=<folder>]     (default: dist out all)
 #
 # A page that was built for a server where people see each other (docs/people.md) only goes up with --people.
 # If its code or its list of heroes isn't the one of the page online, the server of now would turn it away (docs/network.md): then it
@@ -24,11 +24,17 @@
 # (tools/pages/browsers.ts says more). `twice.ts` lets each browser repeat once, stops at what goes wrong both
 # times, and knows the known faults. `loads.ts` counts how often the page loads itself. `back.ts` comes back
 # to it: after the browser's cache has run out, and from the page that is online now. `waterfall.ts` sees that
-# the start doesn't get worse. `early.ts` opens the finished page with the real engine, in Chrome and in Safari's
-# engine, and presses "Fly early": it needs the graphics card, and waits for its turn there.
-# `alone.ts` opens every zone alone and in the world, on the card too. `weight.ts` weighs the memory of the page that is online
-# now and of this one in turns, and says no if this one is heavier. All three are left out with --no-card.
-# A release that is heavier on purpose needs --heavier with the megabytes and the reason in words, and prints both.
+# the start doesn't get worse. `visit.ts` opens the finished page with the real engine, in Chrome and in Safari's
+# engine, presses PLAY at once and waits like everybody: nothing may let one in before all of the world is here, and then
+# no shape of the first view may change. It needs the graphics card, and waits for its turn there.
+# `alone.ts` opens every zone alone and in the world, on the card too.
+#
+# NO RELEASE GOES UP THAT IS WORSE THAN THE ONE ONLINE in what players notice: memory, download, or what a picture costs the graphics card.
+# `weight.ts` and `tools/still/price.ts` measure both pages in turns at three places, `download.ts` reckons what they load, and `worse.ts` says
+# no by itself: also when a number is missing. What somebody measured on a real iPhone comes in with --phone.
+# Only Jake's own word lets a worse one through: --jake='2026-12-28 <his sentence, word for word>', with --notes, the release's notes, where it is
+# written with all that got worse. No helper and no lead fills that in by themselves.
+# With --no-card none of this is looked at, so then nothing can be uploaded, only tried.
 # `tools/whole` compares each zone's file with its source: rooms, movers, places, walks.
 # `asked.ts` looks whether all is there that the page may ask for.
 # `lean.ts` looks whether phones get the plainer file of each zone that is too much for them, and whether any file is empty.
@@ -40,16 +46,17 @@
 # iPhone have. It takes some minutes and four threads, so it runs alone and before all others.
 #
 # What these have passed with exactly the same page, data, tools and browsers, they aren't put through again (passed.sh): the browsers,
-# the source, the app, the textures, who comes back, "Fly early", every zone alone. The start counts for an hour, and only for the same commit. Delete out/passed.txt to have all of them run.
+# the source, the app, the textures, who comes back, a first visit, every zone alone. What was weighed and timed stays in out/worse. The start counts for an hour, and only for the same commit. Delete out/passed.txt to have all of them run.
 # All of it in braces: bash reads a script while it runs, and somebody may change this one meanwhile.
 {
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 root=$PWD
-try= people= newserver= card=1 gate= old= heavier= rest=()
-for word in "$@"; do if [ "$word" = --try ]; then try=1; elif [ "$word" = --people ]; then people=1; elif [ "$word" = --server ]; then newserver=1; elif [ "$word" = --no-card ]; then card=; elif [ "${word#--heavier=}" != "$word" ]; then heavier=${word#--heavier=}; elif [ "${word#--gate=}" != "$word" ]; then gate=${word#--gate=}; elif [ "${word#--old=}" != "$word" ]; then old=${word#--old=}; else rest+=("$word"); fi; done
+try= people= newserver= card=1 gate= old= phone= jake= notes= named= rest=()
+for word in "$@"; do if [ "$word" = --try ]; then try=1; elif [ "$word" = --people ]; then people=1; elif [ "$word" = --server ]; then newserver=1; elif [ "$word" = --no-card ]; then card=; elif [ "${word#--heavier}" != "$word" ]; then echo "--heavier is gone: only Jake's own word lets a heavier release through, see --jake in the head of this file."; exit 1; elif [ "${word#--phone=}" != "$word" ]; then phone=${word#--phone=}; elif [ "${word#--jake=}" != "$word" ]; then jake=${word#--jake=}; elif [ "${word#--notes=}" != "$word" ]; then notes=${word#--notes=}; elif [ "${word#--was=}" != "$word" ]; then named=${word#--was=}; elif [ "${word#--gate=}" != "$word" ]; then gate=${word#--gate=}; elif [ "${word#--old=}" != "$word" ]; then old=${word#--old=}; else rest+=("$word"); fi; done
 set -- ${rest[@]+"${rest[@]}"}
-if [ -n "$heavier" ] && ! [[ $heavier =~ ^[1-9][0-9]*\ +[^\ ]+\ +[^\ ]+\ +[^\ ] ]]; then echo "--heavier wants the megabytes and then the reason in words."; exit 1; fi
+if [ -n "$jake" ] && { [ -z "$notes" ] || [ ! -f "$notes" ]; }; then echo "--jake wants --notes=<the release's notes>: what Jake said goes into them."; exit 1; fi
+if [ -z "$try$card" ]; then echo "Not uploaded: with --no-card nobody knows whether this release is heavier or slower than the one online. It can only be tried that way."; exit 1; fi
 full() { case "$1" in /*) echo "$1" ;; *) echo "$root/$1" ;; esac; }
 dist=$(full "${1:-dist}") data=$(full "${2:-out}") world=${3:-all}
 tag=online-demo
@@ -301,19 +308,19 @@ comes_back() {
   }
 }
 on_the_card() {
-  # A first visit as a person has it: the button has to come, and the world has to go on after it.
+  # A first visit as a person has it: PLAY waits until all is here, and then the world stands there finished.
   if [ -z "$card" ]; then
-    echo "NOT LOOKED AT: whether \"Fly early\" comes and works with the real engine, every zone alone and in the world, and whether the page got heavier (--no-card)."
+    echo "NOT LOOKED AT: a first visit with the real engine, every zone alone and in the world, and whether the page got heavier (--no-card)."
     return
   fi
-  once early "${all[@]}" -- first_visit
+  once visit "${all[@]}" -- first_visit
   once alone "${all[@]}" -- every_zone
-  if [ -n "$was" ]; then echo "allowed: ${heavier:-nothing}" > "$work/allowed.sums"; once weight "${all[@]}" "$work/online.sums" "$work/allowed.sums" -- no_heavier; else echo "NOT LOOKED AT: whether the page got heavier. Nothing is online to weigh it against."; fi
+  if [ -n "$was" ]; then no_worse; else echo "NOT LOOKED AT: whether the page got worse. Nothing is online to compare it with."; fi
 }
 first_visit() {
-  node "$work/commit/tools/pages/early.ts" "$work/site" "$work/data" --turn "$root/out/flight/running" || {
-    mkdir -p out/early && cp -R "$work/commit/out/early/." out/early/ || true
-    echo "Not uploaded: a first visit goes wrong. The page's own words stand above, the pictures are in out/early."
+  node "$work/commit/tools/pages/visit.ts" "$work/site" "$work/data" --turn "$root/out/flight/running" || {
+    mkdir -p out/visit && cp -R "$work/commit/out/visit/." out/visit/ || true
+    echo "Not uploaded: a first visit goes wrong. The page's own words stand above, the pictures are in out/visit."
     exit 1
   }
 }
@@ -324,9 +331,29 @@ every_zone() {
     exit 1
   }
 }
-no_heavier() {
-  REPO=$root node "$work/commit/tools/pages/weight.ts" "$work/site" "$was" "$work/data" "$work/was/data" ${heavier:+--heavier "$heavier"} || {
-    echo "Not uploaded: the page got heavier, or couldn't be weighed. Which of the two stands above."
+# Both pages in turns, one turn at the card for each place and tool, so that others get theirs in between. What was measured for exactly these
+# two pages is kept in out/worse, also when a later place fails.
+no_worse() {
+  local place kept said=() files=("$work/page.sums" "$work/data.sums" "$work/tools.sums" "$work/online.sums")
+  kept=$root/out/worse/$({ cat "${files[@]}" && cd "$work/commit/tools" && shasum -a 256 still/price.ts still/clock.ts still/clock.c still/rest.ts still/places.json flight/src/others.ts; } | shasum -a 256 | cut -c1-16)
+  mkdir -p "$kept"
+  node "$work/commit/tools/pages/download.ts" "$was" "$work/was/data" "$work/site" "$work/data" "$kept/download.json" || true
+  # All in the card's line at once, or each would begin to wait only when the one before it is through. They still take their turns one by one.
+  # A price may take 800 s: the city needs 50 s to come to rest, so its six loads took 441 s on 28 December, and one or two that somebody disturbed
+  # have to be made up for. A load begins in the first 680.
+  for place in start wood city-market; do
+    [ -s "$kept/weight-$place.json" ] || { REPO=$root node "$work/commit/tools/pages/weight.ts" "$work/site" "$was" "$work/data" "$work/was/data" --place=$place --out="$kept/weight-$place.json" >> "$work/weight-$place.txt" 2>&1 || true; } &
+    [ -s "$kept/price-$place.json" ] || { LIMIT=800 LAST=680 JSON_OUT=$kept RUNNING=$root/out/flight/running OLD=$was:$work/was/data NEW=$work/site:$work/data node --no-warnings "$work/commit/tools/still/price.ts" "$place" "$work/price-$place" >> "$work/price-$place.txt" 2>&1 || true; } &
+  done
+  wait
+  for place in start wood city-market; do cat "$work/weight-$place.txt" "$work/price-$place.txt" 2>/dev/null || true; done
+  [ -z "$phone" ] || said+=("--phone=$phone")
+  [ -z "$jake" ] || said+=("--jake=$jake")
+  [ -z "$named" ] || said+=("--was=$named")
+  # Nothing is written into the notes by a mere trial.
+  [ -z "$jake" ] || [ -n "$try" ] || said+=("--notes=$notes")
+  node "$work/commit/tools/pages/worse.ts" "$kept" ${said[@]+"${said[@]}"} || {
+    echo "Not uploaded: worse than the release online, or not measured. Which of the two stands above. The numbers are in $kept."
     exit 1
   }
 }
