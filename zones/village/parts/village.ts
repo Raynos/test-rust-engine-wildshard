@@ -153,7 +153,8 @@ export function village(zone: Zone): void {
 
   // Sheep stand still, in two poses. Hens peck, in four colours.
   const beast = (name: string, g: BufferGeometry, material: Material, places: typeof HENS[number]): void => { g.name = name; copies(name, new Mesh(g, material), places.map(([x, z, turn, size]) => ({ x, z, turn, size }))); };
-  [0xb8763a, 0xeae0cc, 0x5a3a2a, 0xc98a4a].forEach((c, i) => beast(`hen ${i}`, pecks(hen(rng('hen' + i), hex(c))), pecking, HENS[i]));
+  // A hen's shader goes by the place where she stands, and only a copy has one: so few light things would become part of the zone's shape. `far` keeps them copies.
+  [0xb8763a, 0xeae0cc, 0x5a3a2a, 0xc98a4a].forEach((c, i) => { const g = pecks(hen(rng('hen' + i), hex(c))); g.name = `hen ${i}`; copies(g.name, far(new Mesh(g, pecking), 'none'), HENS[i].map(([x, z, turn, size]) => ({ x, z, turn, size }))); });
   [sheep(rng('ewe'), true), sheep(rng('ram'), false)].forEach((g: BufferGeometry, i) => { g.deleteAttribute('extra'); beast(`sheep ${i}`, g, plain, SHEEP[i]); });
 
   // The windmill on its knoll; its sails turn once in eleven seconds.
