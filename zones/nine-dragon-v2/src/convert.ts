@@ -5,6 +5,7 @@ import { Color, InstancedMesh, Matrix4, Mesh, Vector3, type BufferGeometry, type
 import { castsShadow, far, foliage, stems, throwsShade, type LeafRow, type StemRow } from '@engine2/sdk';
 import { Bin, WIDE } from './bin.ts';
 import { bySize, sorted } from './little.ts';
+import { gates } from './gates.ts';
 import { blockGoes, GOODS, goneFor, NARROW, thinGoes } from './leaves.ts';
 import { isOpen, type Dressed, type Piece } from './dressed.ts';
 import { forms, rowOf, stemOf } from './foliage.ts';
@@ -280,7 +281,7 @@ export function convert(from: Dressed, into: Group, materials: Record<Stuff, Mat
       }
     }
     for (const [name, parts] of [[`once ${id}`, large], [`little ${id}`, small]] as const) {
-      if (!parts.length) continue; const mesh = new Mesh(parts.length > 1 ? mergeGeometries(parts) : parts[0]!, materials[id.includes(LINED) ? 'paved' : stuff]); mesh.name = stays ? `always ${name}` : name; into.add(mesh);
+      if (!parts.length) continue; const mesh = new Mesh(parts.length > 1 ? mergeGeometries(parts) : parts[0]!, materials[id.includes(LINED) ? 'paved' : stuff]); mesh.name = stays ? `always ${name}` : name; into.add(mesh); if (stuff === 'rock') mesh.geometry = gates(mesh.geometry);
       // (the rock is ground: people stand on it, and it is there at every distance)
       // (its origin is its own middle, set by hand: `stuff` reads the origin, but only for a bar that is a copy, and those lie round theirs)
       if (stuff !== 'rock' && !stays) { const g = mesh.geometry; g.computeBoundingBox(); const mid = g.boundingBox!.getCenter(new Vector3()), { thin, gone } = blockGoes(g.boundingBox!.getSize(new Vector3()).length() / 2, LEAVES.block); g.translate(-mid.x, -mid.y, -mid.z); mesh.position.copy(mid); far(mesh, 'none', { thin, gone, ...(small === parts ? ROUNDER[stuff] : {}) }); } if (small === parts) { throwsShade(mesh, false); castsShadow(mesh, false); }
