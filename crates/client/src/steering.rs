@@ -53,6 +53,8 @@ pub fn config(sizes: &PoolSizes, shapes: u32, detail: f32, (back, view): (f32, b
     // In more tiles than a computer usually has, 8 % are as many on their way as 15 % are there.
     let tiles = if sizes.tiles > USUAL_TILES { 0.92 } else { share };
     let usual = Config::laptop();
+    // The streamer's own lists shrink with the pages, as what fills them does, down to a quarter for phones.
+    let list = |n: u32| (n as u64 * sizes.pages.clamp(USUAL_PAGES / 4, USUAL_PAGES) as u64 / USUAL_PAGES as u64) as u32;
     Config {
         page_slots,
         page_limit: page_limit(sizes, shapes, 0),
@@ -76,7 +78,9 @@ pub fn config(sizes: &PoolSizes, shapes: u32, detail: f32, (back, view): (f32, b
         // The rest is for the zones' records and what comes and goes.
         entries: sizes.entries / 8 * 7,
         // Four runs of texture blocks each, 68 bytes. In the ten zones a group takes one to three.
-        tex_chunks: 98_304,
+        tex_chunks: list(98_304),
+        nodes: list(usual.nodes),
+        kid_chunks: list(usual.kid_chunks),
         seats: SEATS,
         budgets: budgets(None, sizes),
         ..usual
@@ -105,6 +109,17 @@ const FULL_FROM: f32 = 1080.0;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_streamers_lists_follow_the_pages() {
+        let lists = |pages| {
+            let c = config(&PoolSizes { pages, ..PoolSizes::PHONE }, 0, 1.0, (0.0, true));
+            [c.nodes, c.kid_chunks, c.tex_chunks]
+        };
+        // A larger pool than usual needs no longer ones, and phones have a quarter whatever their pages.
+        assert_eq!([PoolSizes::LAPTOP.pages, USUAL_PAGES].map(lists), [[73_728, 98_304, 98_304]; 2]);
+        assert_eq!([PoolSizes::IPHONE.pages, 8_192, PoolSizes::TINY.pages].map(lists), [[18_432, 24_576, 24_576]; 3]);
+    }
 
     #[test]
     fn a_computer_sees_as_far_with_1080_rows_as_with_the_largest_canvas() {
