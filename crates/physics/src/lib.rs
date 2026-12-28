@@ -1,4 +1,9 @@
 //! Rapier queries over streamed solid pages.
+#[cfg(test)]
+extern crate self as physics;
+#[cfg(test)]
+#[path = "../tests/made/mod.rs"]
+mod made;
 mod aboard;
 mod boat;
 mod body;
@@ -15,10 +20,12 @@ mod crowd;
 #[cfg(not(target_arch = "wasm32"))]
 pub use crowd::{Crowd, One};
 mod dispatch;
+mod free;
 mod glide;
 mod horse;
 mod index;
 mod off;
+mod open;
 mod rails;
 mod rider;
 mod scene;

@@ -448,6 +448,21 @@ impl Air {
         let (w, p) = self.under(near, at)?;
         Some((&w.doors, at - p))
     }
+    /// Whether a ladder, a wall that can be climbed or the air leads on from there.
+    pub fn leads_on(&self, near: &[Near], at: Vec3) -> bool {
+        self.under(near, at).is_some_and(|(w, p)| {
+            let line = |s: &Stream| {
+                let wide = Vec3::splat(s.radius);
+                let is_by = |q: &Vec3| q.distance(p) < s.radius + MOUTH;
+                p.cmpge(s.min - wide).all() && p.cmple(s.max + wide).all() && s.line.iter().any(is_by)
+            };
+            let level = |q: Vec3| (p - q).with_y(0.0).length();
+            w.faces.iter().any(|f| f.is_by(p))
+                || w.streams.iter().any(line)
+                || w.lifts.iter().any(|l| level(l.foot) < l.radius + 1.0 && p.y > l.foot.y - 2.0 && p.y < l.top)
+                || w.blasts.iter().any(|b| level(b.from) < BLAST[0] + 1.0 && (p.y - b.from.y).abs() < BLAST[1])
+        })
+    }
     /// Whether nobody gets away from the ground there.
     pub fn is_lost(&self, near: &[Near], at: Vec3) -> bool {
         self.under(near, at).is_some_and(|(w, p)| w.lost.iter().any(|l| is_on(l, p)))

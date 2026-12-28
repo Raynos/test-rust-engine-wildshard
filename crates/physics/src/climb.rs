@@ -13,7 +13,7 @@ use glam::Vec3;
 /// Metres from the feet to an edge that they can get up on: from the ground, and out of the air.
 const LOW: f32 = 0.5;
 const LOW_IN_AIR: f32 = 0.1;
-const HIGH: f32 = 2.2;
+pub(crate) const HIGH: f32 = 2.2;
 /// Cosine of how far aside of the wall they may push: 37 degrees. Anybody else walks along it.
 const STRAIGHT: f32 = 0.8;
 /// They push if they get less than this part of their way.

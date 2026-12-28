@@ -47,6 +47,27 @@ pub fn floor(y: f32) -> Vec<Tri> {
     ]
 }
 
+/// How far a slat stands from 0. Places here lie on a grid of 1/128 m, and so does this one.
+const SLAT: f32 = 0.296875;
+/// Where the middle of somebody so wide goes who grazes all slats, half a millimetre beside them.
+pub fn beside_slats(radius: f32) -> f32 {
+    SLAT - radius - 0.0005
+}
+/// So many slats at the side of a way along Z, from -2 m on and each a centimetre further, `y` high.
+pub fn slats(y: f32, count: u32) -> Vec<Tri> {
+    let x = SLAT;
+    let slat = |k: u32| {
+        let z = k as f32 * 0.01 - 2.0;
+        [
+            [x, y - 0.1, z],
+            [x + 1.0, y + 0.3, z + 0.3],
+            [x + 1.0, y - 0.4, z - 0.3],
+        ]
+        .map(Vec3::from_array)
+    };
+    (0..count).map(slat).collect()
+}
+
 pub fn raw(kind: u32, list: &[Tri], double: bool) -> Vec<u8> {
     raw_of(kind, list, if double { DOUBLE | 2 } else { 2 })
 }
@@ -128,21 +149,21 @@ pub fn road(list: &[Tri]) -> Touch {
     land_of(list, 6)
 }
 fn land_of(list: &[Tri], surface: u8) -> Touch {
-    let all = || list.iter().flatten().copied();
-    let min = all().reduce(Vec3::min).unwrap().to_array();
-    let max = all().reduce(Vec3::max).unwrap().to_array();
-    zone(
-        &[(
-            SolidPage {
+    // As many as one page holds.
+    let pages: Vec<_> = (list.chunks(500))
+        .map(|list| {
+            let all = || list.iter().flatten().copied();
+            let min = all().reduce(Vec3::min).unwrap().to_array();
+            let max = all().reduce(Vec3::max).unwrap().to_array();
+            let page = SolidPage {
                 min,
                 max,
                 ..page(LAND, 0)
-            },
-            raw_of(LAND, list, surface),
-        )],
-        &[],
-        &[],
-    )
+            };
+            (page, raw_of(LAND, list, surface))
+        })
+        .collect();
+    zone(&pages, &[], &[])
 }
 
 pub struct Rng(pub u32);

@@ -486,8 +486,16 @@ fn scrambles_out_of_a_pit_but_only_a_small_one() {
                 w.go(&t, &HERE, way, DT);
                 high = high.max(w.feet().y);
             }
-            assert_eq!(w.feet().y > deep - 0.01, out, "{deep}, way {k}: {w:?}");
-            assert!(out || high < 2.0, "{deep}, way {k}: {high}");
+            assert_eq!(
+                w.feet().y > deep - 0.01 && w.counts.led == 0,
+                out,
+                "{deep}, way {k}: {w:?}"
+            );
+            // Out of the deep one they are led after two seconds.
+            assert!(
+                out || high < 2.0 || w.counts.led == 1,
+                "{deep}, way {k}: {high}"
+            );
         }
     }
 }
@@ -566,12 +574,15 @@ fn a_well_does_not_keep_it_for_good() {
     go(&t, &mut w, walk(Vec3::ZERO), 1.0);
     assert!(w.feet().y < -2.9, "{w:?}");
     let mut secs = 0.0;
-    while w.counts.freed == 0 {
+    while w.counts.freed + w.counts.led == 0
+        || w.feet().y < -0.02
+        || (-0.1..1.6).contains(&w.feet().x)
+    {
         go(&t, &mut w, walk(Vec3::X), DT);
         secs += DT;
-        assert!(secs < 3.0, "{w:?}");
+        assert!(secs < 8.0, "{w:?}");
     }
-    assert!(w.feet().y > -0.1 && w.feet().x < -0.3, "{w:?}");
+    assert!(w.feet().y > -0.1, "{w:?}");
 }
 
 #[test]

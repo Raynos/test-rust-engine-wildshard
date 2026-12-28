@@ -116,7 +116,7 @@ fn no_flyer_and_no_mount_notices_it() {
 
 /// They come down from a hill 3.5 m high into a pit from which no jump leads out, and press on to all sides but back to the
 /// hill for 20 s. An unseen wall of so many metres stands across the pit, its back to the hill. Whether they were put back
-/// up there, and where they are.
+/// or led up there, and where they are.
 fn into_a_pit(high: Option<f32>) -> (u32, Vec3) {
     let b = |x: [f32; 2], y: f32, z: [f32; 2]| block(Vec3::new(x[0], -0.5, z[0]), Vec3::new(x[1], y, z[1]));
     let list = [
@@ -142,16 +142,18 @@ fn into_a_pit(high: Option<f32>) -> (u32, Vec3) {
     for i in 0..50 {
         let (s, c) = (std::f32::consts::FRAC_PI_4 * [2, 3, 4, 5, 6][i % 5] as f32).sin_cos();
         go(&t, &mut w, walk(Vec3::new(c, 0.0, s)), 0.4);
-        if w.counts.freed > 0 {
+        if w.counts.freed + w.counts.led > 0 {
             break;
         }
     }
+    // Whoever is led needs a moment.
+    go(&t, &mut w, walk(Vec3::ZERO), 4.0);
     assert_eq!(w.counts.rescued, 0);
-    (w.counts.freed, w.feet())
+    (w.counts.freed + w.counts.led, w.feet())
 }
 #[test]
 fn nobody_is_put_back_past_it_out_of_a_pit() {
-    // Without it they are put back to where they came from.
+    // Without it they get back to where they came from.
     let (freed, feet) = into_a_pit(None);
     assert!(freed == 1 && feet.x > 0.7 && feet.y > 3.4, "{freed} {feet:?}");
     for high in [0.3, 1.0, 9.0] {
