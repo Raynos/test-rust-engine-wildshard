@@ -153,6 +153,8 @@ export function convert(room: Room, world: Object3D, T: Record<string, Texture>)
     if (!m) made.set(key, (m = surface(s, { ...Object.fromEntries(s.textures.filter((t) => t in T && !(t in settings)).map((t) => [t, T[t]])), ...settings } as any, look as any)));
     return m;
   };
+  /** The rock that stands and slopes keeps its beds far away (`far_` in shaders/land.ts); `turns`: the picture of the beds is 512 m high. */
+  const rockOf = (what: string): SurfaceMaterial => material(land.lands[what], {}, what === 'wall' || what === 'slope' ? { far: { look: 'mesa', turns: { strata: 1 / 512 } } } : {});
   const tell = (what: string, tris: number, copies: number): void => { const r = (report[what] ??= { shapes: 0, copies: 0, stored: 0, placed: 0 }); r.shapes++; r.copies += copies; r.stored += tris; r.placed += tris * copies; };
   /** Whether the mesh at hand throws a shadow in the room, which says so by layers (room/render/shadows.ts), and not at all for low plants, small stones and what stands in the mines. The rock inside
    *  the mines throws one here all the same: it lies under rock that does. */
@@ -182,7 +184,7 @@ export function convert(room: Room, world: Object3D, T: Record<string, Texture>)
   }
   for (const [key, s] of grounds) {
     const [what, deep] = key.split('|'); cutsOf(s.clip().row, s.width, s.index, cuts);
-    const m = (deep ? fading : add)(`${deep ? 'deep ' : ''}${what === 'under' ? 'mine' : 'land'}`, s.geometry(), material(land.lands[what])); if (m) rock.push(m);
+    const m = (deep ? fading : add)(`${deep ? 'deep ' : ''}${what === 'under' ? 'mine' : 'land'}`, s.geometry(), rockOf(what)); if (m) rock.push(m);
   }
   // ---- the cut at the zone's edge. Outside it the room had more rock, so the light there is made up: open sky, and the sun wherever it reaches ----
   for (const side of SIDES) for (const w of walls(side, cuts[side])) {
@@ -191,7 +193,7 @@ export function convert(room: Room, world: Object3D, T: Record<string, Texture>)
     g.setAttribute('color', fill(4, (_, k) => (k === 3 ? 1 : 0))); g.setAttribute('uv', fill(2, () => 0)); g.setAttribute('aTone', fill(1, () => .5)); g.setAttribute('aWest', fill(1, () => 0));
     g.setAttribute('aSky', fill(1, (i) => (w.mouth ? sky(P(i, 0), P(i, 1), P(i, 2)) : .62))); g.setAttribute('aShade', fill(1, (i) => (w.mouth ? shade(P(i, 0), P(i, 1), P(i, 2)) : 0)));
     // The road ring takes a wall of the zone's for a reason to end its own bank there. It passes over what is called a leaf (tools/world/src/solid.ts).
-    const m = add(w.leaf ? 'rock leaf' : w.mouth ? 'canyon mouth' : 'edge', g, material(land.lands.wall)); if (m) rock.push(m);
+    const m = add(w.leaf ? 'rock leaf' : w.mouth ? 'canyon mouth' : 'edge', g, rockOf('wall')); if (m) rock.push(m);
   }
 
   // ---- what stands once: every face its own points, so its normal is its own ----
