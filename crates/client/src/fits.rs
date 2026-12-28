@@ -398,6 +398,27 @@ mod tests {
         assert_eq!(says(PoolSizes::IPHONE), ["105000 parts of models in the 3 x 3 zones from [-1, 0] on, and 90112 fit"]);
     }
 
+    /// Two different cities side by side, each with the 15.2 MB of facts that the one of December 2026 has. The tables stay for a world
+    /// where no such two stand near each other. `two_cities_side_by_side` in crates/stream/tests/seats.rs shows what one sees there.
+    #[test]
+    fn of_two_cities_side_by_side_the_place_is_named() {
+        use crate::needs::{KEPT, TABLES};
+        let mut needs = [Needs::default(); 27];
+        for (kind, n) in needs.iter_mut().enumerate() {
+            n[TABLES][KEPT] = if kind < 2 { 15_200_000 } else { 1_100_000 };
+        }
+        // Two rows of 25 light kinds, and the cities in the row between them, so many cells apart.
+        let world = |apart: i32| {
+            let light = (0..50).map(|i| Place { cell: [i % 25, i / 25 * 2 - 1], kind: 2 + i as u32 % 25 });
+            let cities = [Place { cell: [8, 0], kind: 0 }, Place { cell: [8 + apart, 0], kind: 1 }];
+            Layout { places: light.chain(cities).collect(), ..Default::default() }
+        };
+        let says = |apart| crowded(&world(apart), &needs, &BUDGETS);
+        let said = says(1);
+        assert!(said.len() == 1 && said[0].contains("in the 3 x 3 zones from [7, -1] on"), "{said:?}");
+        assert_eq!(says(3), [""; 0], "three cells apart no nine zones have both");
+    }
+
     #[test]
     fn the_parts_of_all_places_in_view_are_counted() {
         // Up to 5 km it asks for 100 parts, up to 400 m for 900, and a zone without models for none.

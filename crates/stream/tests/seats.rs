@@ -213,6 +213,43 @@ fn a_corner_of_heavy_kinds() {
     assert!(tables.0 >= 8 && tables.1 > 200.0, "{tables:?}");
 }
 
+/// Two different cities that take 15.2 MB of facts each, among 25 light kinds, and room for 33.5. Whoever stands in one of them has its
+/// tables, also on the line between them, and the other is there too, if only from its file. Nothing breaks on the way from one to the other.
+#[test]
+fn two_cities_side_by_side() {
+    let mut world = world_of(27, 6);
+    for (c, z) in world.zones.iter_mut().enumerate() {
+        z.kind.needs[TABLES] = [30, 1, 0, 0, if c < 2 { 15_200 } else { 1_100 }, 0, 0, 0];
+    }
+    // As the kinds come one after another, 0 and 1 are neighbours in every row that has them. One such pair stays.
+    let pair = world.places.windows(2).position(|p| (p[0].content, p[1].content) == (0, 1) && p[0].origin.cell[0].abs() < 4 && p[0].origin.cell[1].abs() < 4);
+    let pair = pair.expect("a pair well inside");
+    let cells = [0, 1].map(|k| world.places[pair + k].origin.cell);
+    for (i, p) in world.places.iter_mut().enumerate() {
+        if p.content < 2 && i != pair && i != pair + 1 {
+            p.content += 2;
+        }
+    }
+    let mut b = Needs::default();
+    b[TABLES] = [1200, 0, 0, 0, 33_554, 0, 0, 0];
+    let mut rig = Rig::new(Config { budgets: b, ..config([200, 24, 12, 96, 24]) }, Net::local(), &world, 3);
+    let at = |city: usize, x: f32| WorldPos::new(cells[city][0], cells[city][1], [x, 5.0, 20.0]);
+    for (city, x) in [(0, 0.0), (0, 275.0), (1, -275.0), (1, 0.0), (0, 0.0)] {
+        rig.settle(at(city, x), 60.0);
+        rig.check().unwrap();
+        check::books(&rig.brain).unwrap();
+        assert!(rig.brain.stands_on_something());
+        let finest = |content| check::steps_near(&rig.brain, at(city, x), content, 0.0..1.0e6).1;
+        let there = [0, 1].map(|c| finest(c).iter().sum::<f32>());
+        println!("in city {city} at {x} m: groups of the two {there:?}, seated {:?}", rig.brain.seated()[TABLES]);
+        assert!(there.iter().all(|n| *n > 0.0), "one of them is gone");
+        assert!(!rig.brain.lacks_seat(city as u32, TABLES) && rig.brain.drawn_from(city as u32, TABLES) > 0, "the city that one stands in has no tables");
+    }
+    let [from, to] = [0, 1].map(|k| cells[k].map(|c| f64::from(c) * f64::from(stream::pos::PITCH)));
+    let stops = (0..=6).map(|i| if i % 2 == 0 { from } else { to }).map(|[x, z]| Stop { at: [x, 25.0, z], cap: 40.0, jump: false });
+    fly(&mut rig, &Flight { name: "from city to city", stops: stops.collect(), laps: 1 }, 6000).unwrap();
+}
+
 /// The place where seats run out must not jump: what is drawn thins out towards it.
 #[test]
 fn a_sharp_turn_moves_the_end_of_the_line_slowly() {
