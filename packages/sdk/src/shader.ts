@@ -28,6 +28,11 @@ export interface WgslOptions {
   textures?: readonly string[];
   /** Extra point data the shader reads as `extra`, in order; at most four numbers together. */
   extra?: readonly string[];
+  /**
+   * Those of `extra` that name a kind, such as the number of the picture to read, where a number between two of them means
+   * something else. The cook then lays no triangle from one kind to another, in any step. It costs triangles where many meet.
+   */
+  kinds?: readonly string[];
   /** The farthest `move_` ever moves a point, in metres. */
   maxOffset?: number;
   /**
@@ -164,8 +169,10 @@ export function wgsl(options: WgslOptions): Shader {
   const module: ShaderModule = {
     name: options.name, wgsl: code, hash: createHash('sha256').update(code).digest('hex'),
     nodes: options.nodes ?? steps(near(options.name, plain)),
-    textures: textures.length, maxOffset: options.maxOffset ?? 0, usesExtra: [...(options.extra ?? [])], animated: /\.time\b|\bws_live\b/.test(plain),
+    textures: textures.length, maxOffset: options.maxOffset ?? 0, usesExtra: [...(options.extra ?? [])], ...(options.kinds?.length ? { kinds: [...options.kinds] } : {}), animated: /\.time\b|\bws_live\b/.test(plain),
   };
+  const lost = options.kinds?.find((k) => !options.extra?.includes(k));
+  if (lost !== undefined) throw new ZoneError(who, `'${lost}' in kinds is no extra point data of its`, 'name only what extra names');
   checkModule(module);
   // (as in crates/cook/src/shader.rs)
   const haze = new RegExp(`\\bfn\\s+haze_${options.name}\\s*\\(`).test(plain) ? steps(near(options.name, plain, [`haze_${options.name}`])) : 0;

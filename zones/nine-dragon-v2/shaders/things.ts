@@ -2,7 +2,7 @@
 import { ATLAS } from '../src/atlas.ts';
 import { CODE, LEAF } from '../src/convert.ts';
 import lying from '../assets/lying.json' with { type: 'json' };
-import { CELLS, f, HOUR, MIDDLE, shader } from './common.ts';
+import { CELLS, f, HOUR, MIDDLE, SHEET, shader, v3 } from './common.ts';
 import { SUN_AT } from './sun.ts';
 import { SCANS } from './scans.ts';
 
@@ -15,7 +15,7 @@ const table = (row: (s: (typeof SCANS)[number]) => readonly number[]): string =>
 /** how brightly the air's light lies in wet ground */
 const STREAK = .04;
 /** the lamps that lie in the Night Market's floor: place, colour, and half their breadth (tools/lying.ts) */
-const LYING_AT = lying.map((v, i) => (i % 7 === 1 ? v - MIDDLE : v)), LYING = { length: lying.length / 7 };
+const LYING_AT = lying.map((v, i) => (i % 7 === 1 ? v - MIDDLE : v)), ON = SHEET.lying;
 /** A dot of a scanned surface, with fifty years on it. 't' runs along it and 'b' up; 'pt' and 'pb' are the ways its picture is counted; 'top' and 'foot_': m from its upper and its lower edge */
 export const SCAN = /* wgsl */ `
 const @LYING = array<f32, ${LYING_AT.length}>(${LYING_AT.map((v) => f(+v.toFixed(4))).join(', ')}); //lines
@@ -25,6 +25,7 @@ const @OWN = ${table((s) => [s.metres, s.grid ? 0 : 1, s.grid ? 0 : s.blotches ?
 fn @own(k: u32) -> vec4f { let i = min(k, 25u) * 4u; return vec4f(@OWN[i], @OWN[i + 1u], @OWN[i + 2u], @OWN[i + 3u]); }
 var<private> @coat: f32; //dry
 var<private> @thin: f32;
+var<private> @boards: f32; //walls
 fn @laid(p: PixelIn, m: MaterialRow, layer: u32, wet: f32, n: vec3f, level: bool, t: vec3f, b: vec3f, pt: vec3f, pb: vec3f, dye: vec3f, dirt: f32, top: f32, foot_: f32, soaked: f32) -> Surface {
   let damp_ = soaked > .5;
   // how soaked it is: stone that is hardly damp is stone (3; the room asks for it by 'stone', on the square alone), other damp paving counts as soaked all over
@@ -83,7 +84,24 @@ fn @laid(p: PixelIn, m: MaterialRow, layer: u32, wet: f32, n: vec3f, level: bool
   if (runs || plain) { streak = ws_tex(m, $streaks, vec2f(on.x * .31 + n1.g * .05, clamp(1.0 - top / mix(1.1, 3.6, n1.r), .002, .998)), vec2f(g * .31, 0.0), vec2f(0.0, g * .4)).r; } //dry
   let foot = exp(-foot_ * 3.2) * (n2.g * 1.3 + .15); //dry
   let low = 1.0 - high;
-  let soot = clamp((streak * 1.15 + foot + damp * .55) * (low * .7 + .65), 0.0, 1.0) * upright * dirt; //dry
+  // (what a wall was made in, seen from across the street: PIECES in the room's scans/material.ts. Boards of cast concrete with a joint and four tie holes, plates of green tin; each has a tone of its own, and dirt runs down from its upper joint) //walls
+  var boards = 1.0; //walls
+  var weeps = 0.0; //walls
+  if (upright * @boards > 0.0) { //walls
+    let size = select(vec2f(1.8, 1.2), vec2f(1.5, 2.4), layer == 13u); //walls
+    let laid = vec2f(on.x, T.y) / size; //walls
+    let q = abs(fract(laid) - .5) * size; //walls
+    let line = max(p.dist * .0011, .012); //walls
+    let rim_ = size * .5 - q; //walls
+    let seam = (1.0 - smoothstep(line, line * 2.2, min(rim_.x, rim_.y))) * (n2.g * .5 + .3); //walls
+    let tie = select(0.0, .75 - .75 * smoothstep(line, line * 2.4, length(q - size * vec2f(.27, .25))), layer != 13u); //walls
+    let die = fract(sin(dot(floor(laid), vec2f(12.9898, 78.233))) * 43758.5453) - .45; //walls
+    let away = @boards * upright; //walls
+    boards = mix(1.0, (die * .62 + 1.0) * (1.0 - max(seam, tie)), away); //walls
+    weeps = exp((fract(laid.y) - 1.0) * size.y * 2.6) * smoothstep(.35, .75, thin) * .75 * away; //walls
+  } //walls
+  let soot = clamp((streak * 1.15 + foot + damp * .55 + weeps) * (low * .7 + .65), 0.0, 1.0) * upright * dirt; //walls
+  let soot = clamp((streak * 1.15 + foot + damp * .55) * (low * .7 + .65), 0.0, 1.0) * upright * dirt; //pole
   let lying = smoothstep(.35, .8, n1.g + low * .35) * f32(level) * dirt * .6;
   let grime = max(soot, lying); //dry
   let grime = lying; //lines
@@ -94,6 +112,7 @@ fn @laid(p: PixelIn, m: MaterialRow, layer: u32, wet: f32, n: vec3f, level: bool
   base = mix(base, mix(vec3f(.05, .018, .01), vec3f(.32, .13, .05), n2.g) * min(grey * 1.5 + .6, 1.3), rust * .9);
   base = mix(base, stain, grime * .86);
   base *= mix(1.0, smoothstep(-.05, .5, high), select(0.0, .72, level));
+  base *= boards; //walls
   base *= 1.0 - wet * mix(.14, .3, n2.b); //lines
   // Water (the room: src/look/near/wet.ts). Down in the city the ground is never quite dry: it stands in hollows some metres wide and in the low parts of the stone. 'soaked': 1 for paving that a district keeps damp, 2 where every slab is soaked and dark
   let least = 1.0 - smoothstep(245.0, 265.0, T.y); //dry
@@ -130,11 +149,12 @@ fn @laid(p: PixelIn, m: MaterialRow, layer: u32, wet: f32, n: vec3f, level: bool
   // (what is half metal keeps the rest of its colour: 25 all metal, and .15 less with each number)
   let metal = select(0.0, 4.75 - f32(layer) * .15, steel); //dry
   // On the plain city's fronts, in that city's light, which lies where the district's does otherwise (zone.ts): what comes from all sides, and what a glossy face gives back of the air along the way it looks
-  if ($city > .5) { //dry
-    let e = 1.0 - max(dot(nn, p.view), 0.0); //dry
-    let mirror = @plain(m, $air, P + reflect(-p.view, nn) * 2.5).rgb * (${f(HOUR.thrown / Math.PI)} * select(wet * .6 * smoothstep(.2, .6, high), .55, steel)); //dry
-    return @end(albedo * @falls(@plain(m, $air, P + nn), nn, p.sun * @sun(m, P, p.nrm, p.dist)) + mirror * mix(select(vec3f(.04), albedo, steel), vec3f(1.0), e * e * e * e * .7), nn); //dry
-  } //dry
+  if ($city > .5) { //either
+    let e = 1.0 - max(dot(nn, p.view), 0.0); //city
+    let mirror = @plain(m, $air, P + reflect(-p.view, nn) * 2.5).rgb * (${f(HOUR.thrown / Math.PI)} * select(wet * .6 * smoothstep(.2, .6, high), .55, steel)); //city
+    return @end(albedo * @falls(@plain(m, $air, P + nn), nn, p.sun * @sun(m, P, p.nrm, p.dist)) + mirror * mix(select(vec3f(.04), albedo, steel), vec3f(1.0), e * e * e * e * .7), nn); //city
+  } //either
+  //only the city's ends here
   @bare = max(metal, .04); //dry
   let flat_ = w0.g * .85 + .15;
   let worn = mix(mix(w0.r, .95, grime * .75), .92, rust);
@@ -164,13 +184,20 @@ fn @laid(p: PixelIn, m: MaterialRow, layer: u32, wet: f32, n: vec3f, level: bool
     let lens = P + p.view * p.dist; //lines
     let last = min(@last(m, lens), 46.0); //lines
     var sum = vec3f(0.0); //lines
-    for (var i = 0u; i < ${LYING.length}u; i++) { //lines
-      let k = i * 7u; //lines
+    // (which of them reach this square of the floor at all stands in the lamps' picture, a bit for each) //lines
+    let square = floor((P.xz - ${`vec2f(${ON.low.map(f).join(', ')})`}) / ${f(ON.side)}); //lines
+    let on = last > 0.0 && all(square >= vec2f(0.0)) && all(square < ${`vec2f(${ON.many.map(f).join(', ')})`}); //lines
+    for (var i = 0u; i < select(0u, 3u, on); i++) { //lines
+     var left = pack4x8unorm(ws_whole_at(m, $lamps, vec2f(square.x * 3.0 + f32(i), square.y) + ${`vec2f(${f(ON.x)}, ${f(ON.y)})`})); //lines
+     while (left != 0u) { //lines
+      let k = (i * 32u + firstTrailingBit(left)) * 7u; //lines
+      left &= left - 1u; //lines
       let at = vec3f(@LYING[k], @LYING[k + 1u], @LYING[k + 2u]); //lines
       let off = distance(at, lens); //lines
+      if (off > last) { continue; } //lines
       let way = at - P; //lines
       let far = max(length(way), .5); //lines
-      if (far > 26.0 || off > last) { continue; } //lines
+      if (far > 26.0) { continue; } //lines
       let half = way / far + p.view; //lines
       let lean = half.xz / max(half.y, .02) - slope; //lines
       let a = (lean.y * to.x - lean.x * to.y) / (soft * .03 + @LYING[k + 6u] / far); //lines
@@ -178,6 +205,7 @@ fn @laid(p: PixelIn, m: MaterialRow, layer: u32, wet: f32, n: vec3f, level: bool
       let along = dot(lean, to) / (soft * .3 + .06); //lines
       let d = a * a + along * along + 1.0; //lines
       sum += vec3f(@LYING[k + 3u], @LYING[k + 4u], @LYING[k + 5u]) * (smoothstep(26.0, 12.0, far) * min((46.0 - off) / 12.0, 1.0) * clamp((last - off) / 4.0 + select(0.0, 1.0, last > 45.9), 0.0, 1.0) / (d * d)); //lines
+     } //lines
     } //lines
     light += sum * (stone * eye * flat_); //lines
     let tilt = (dice - .5) * .045 + bend * .05; //dry
@@ -187,16 +215,28 @@ fn @laid(p: PixelIn, m: MaterialRow, layer: u32, wet: f32, n: vec3f, level: bool
   return @end(light, nn);
 }`;
 /** Everything built of scanned surfaces, of paint or of metal. Its picture lies where it stands. */
-const without = (mark: string, code: string): string => code.split('\n').filter((l) => !l.includes(`//${mark}`)).join('\n');
-const built = (name: 'stuff' | 'bar' | 'paved') => shader({
-  name, district: name === 'paved', uses: ['air', 'lit', 'falls', 'end'], textures: [...(name === 'paved' ? [] : ['suns']), 'colour', 'slope', 'rough', 'noise', 'streaks'], extra: ['aCode', 'aTop', 'aFoot', 'aYaw'],
+const without = (marks: readonly string[], code: string): string => code.split('\n').filter((l) => !marks.some((mark) => l.includes(`//${mark}`))).join('\n');
+/** What each leaves out of the one text above: paving all that is dry, a bar the boards of a wall. A wall is lit either as a district's or as the plain city's, each by a shader of its own (a bar asks), and what only the other needs isn't in it */
+const LEAVES = { stuff: ['lines', 'pole', 'either', 'city'], outer: ['lines', 'pole', 'either'], bar: ['lines', 'walls'], paved: ['dry', 'pole', 'walls', 'either', 'city'] } as const;
+const cut = (name: keyof typeof LEAVES): string => { const all = without(LEAVES[name], SCAN), [first, rest] = all.split("  //only the city's ends here\n"); return name === 'outer' ? `${first}}` : first! + rest!; };
+const built = (name: keyof typeof LEAVES) => shader({
+  name, district: name === 'paved', uses: ['air', 'lit', 'falls', 'end'], textures: [...(name === 'paved' ? [] : ['suns']), 'colour', 'slope', 'rough', 'noise', 'streaks'], extra: ['aCode', 'aTop', 'aFoot', 'aYaw'], kinds: ['aCode'],
   code: /* wgsl */ `${name === 'paved' ? '' : SUN_AT}
-${without(name === 'paved' ? 'dry' : 'lines', SCAN)}
+${cut(name)}
 fn surface_${name}(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 ${name === 'paved' ? `  // (a coarser step of the paving joins corners that are kept differently damp. Between them the number would run through every scan there is, brick and tin across the slabs: so it is always the nearest of the three that the paving has)
   let code = select(select(2130u, 2162u, p.extra.x > -1950.0), 2258u, p.extra.x > -1886.0);` : '  let code = u32(p.extra.x + 4096.5) & 4095u;'}
-  let layer = code & 31u;
+${name === 'stuff' || name === 'outer' ? `  // (some concrete is stained nearly black close by and pale from afar: src/convert.ts, PALE. And from how far off a wall shows the boards it was made in)
+  let turns = (code & 31u) == ${CODE.pale}u;
+  let layer = select(code & 31u, 2u, turns);
+  let afar = smoothstep(16.0, 34.0, p.dist) * f32(turns);
+  @boards = select(smoothstep(3.0, 14.0, p.dist) * f32(layer == 0u || layer == 13u), afar, turns);
+  let wet = mix(f32((code / ${CODE.wet}u) & 3u) / 3.0, .33, afar);
+  let dye = mix(p.col.rgb * 2.0, ${v3([1.16, 1.145, 1.18])}, afar);
+  let dirt = mix(p.col.a, .47, afar);` : `  let layer = code & 31u;
   let wet = f32((code / ${CODE.wet}u) & 3u) / 3.0;
+  let dye = p.col.rgb * 2.0;
+  let dirt = p.col.a;`}
   let n = p.nrm;
   let level = abs(n.y) > .7;
   let round_ = (code & ${CODE.round}u) != 0u;
@@ -224,16 +264,17 @@ ${name === 'paved' ? `  // (a coarser step of the paving joins corners that are 
   if (!round_) { pt = t; pb = b; } else if (turned_) { let was = pt; pt = pb; pb = was; }
   let more = f32(code / ${CODE.more}u);
   let kept_ = level && !round_;
-  let dye = p.col.rgb * 2.0;
-${name === 'paved' ? `  return @laid(p, m, layer, wet, n, level, t, b, pt, pb, dye, p.col.a, p.extra.y, p.extra.z, select(0.0, more, kept_));` : `  // (some paint shines a little by itself, as the room's walls under eaves do: src/look/scans/material.ts, 'own')
+${name === 'paved' ? `  return @laid(p, m, layer, wet, n, level, t, b, pt, pb, dye, dirt, p.extra.y, p.extra.z, select(0.0, more, kept_));` : `  // (some paint shines a little by itself, as the room's walls under eaves do: src/look/scans/material.ts, 'own')
   let faint = select(more, 0.0, kept_);
   // (and only paint that stands upright, is no flat strip, isn't round and hardly shines has the grain and the dirt of plaster: 'coat' there. All other paint is one clean colour)
   @coat = select(smoothstep(.38, .46, p.extra.y + p.extra.z), 0.0, round_ || faint > 2.5 || layer > ${CODE.paint}u);
-  let s = @laid(p, m, layer, wet, n, level, t, b, pt, pb, dye * select(1.0, .15, faint > 2.5 && layer >= ${CODE.paint}u), p.col.a, p.extra.y, p.extra.z, select(0.0, more, kept_));
+  let s = @laid(p, m, layer, wet, n, level, t, b, pt, pb, dye * select(1.0, .15, faint > 2.5 && layer >= ${CODE.paint}u), dirt, p.extra.y, p.extra.z, select(0.0, more, kept_));
   return Surface(s.color + dye * (faint * ${f(BRIGHTEST / 255)}), s.alpha, s.nrm, s.rough, s.glow, s.metal, s.lit);`}
 }`,
 });
 export const stuff = built('stuff');
+/** and the same on the plain city's fronts, in that city's light */
+export const outer = built('outer');
 /** straight bars that stand by the thousand, each as thick as its place asks. They have a shader of their own: who asks where a thing stands can't be joined with others into a block (crates/cook, `Few`), and of the rest there are thousands that stand once or twice */
 export const bar = built('bar');
 /** the Night Market's paving, in which its lamps lie as long lines */
@@ -313,10 +354,13 @@ export const awning = shader({
   name: 'awning', uses: ['air', 'lit', 'falls', 'through', 'end'], textures: ['suns', 'sheet', 'wear', 'creases'], extra: ['aThin', 'aLot'],
   code: /* wgsl */ `${SUN_AT}
 fn surface_awning(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
-  // (2 and more, -2 and less: the plain city's own, src/things/cloth.ts there. Then it says how much of its stall's lamp it gets, below 0 on its inner side, and lot how clean it is, 2, and whether it is striped, 1)
+  // (2 and more, -2 and less: the plain city's own, src/things/cloth.ts there. Then it says how much of its stall's lamp it gets, below 0 for what hangs behind the lamp, 2 more where the lamp shines through to the outside, and lot how clean it is, 2, and whether it is striped, 1)
   let city = abs(p.extra.x) > 1.5;
+  let close = step(3.5, abs(p.extra.x));
+  let behind = city && p.extra.x < 0.0;
   let light = select(p.extra.x, .6, city);
-  let lot = select(p.extra.y, fract(p.uv.y * 0.0 + dot(p.col.rgb, vec3f(9.6, 23.3, 13.5))), city);
+  // (one lot for a whole thing. Its colour won't do: the folds are in that, so the lot ran on from corner to corner and drew the sheet out into lines)
+  let lot = select(p.extra.y, p.seed, city);
   let face = select(-p.nrm, p.nrm, p.front);
   let crease = ws_tex(m, $creases, p.uv * vec2f(3.9, 3.1), p.ddx_uv * vec2f(3.9, 3.1), p.ddy_uv * vec2f(3.9, 3.1)).rgb;
   let slope = (crease.rg - .5) * mix(.32, 1.2, light) * mix(1.0, .35, smoothstep(6.0, 22.0, p.dist));
@@ -341,8 +385,11 @@ fn surface_awning(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let kept = select(1.0, select(.8, .2, p.extra.y > 1.5), city);
   let cloth = mix(mix(paint, grey * vec3f(1.05, 1.0, .92), bleached * kept), vec3f(.6, .54, .43), sewn * .9 * kept) * mix(vec3f(1.0), stains, kept) * worn;
   // (its stall's lamp shines through it: little from above, more from below, and brightest inside)
-  let hangs = select(1.5, select(6.8, .12, p.front), p.extra.x < 0.0);
-  let lamp = select(0.0, (abs(p.extra.x) - 2.0) * mix(hangs, select(.08, 1.8, p.view.y < 0.0), smoothstep(.35, .7, abs(face.y))) * .75, city);
+  let hangs = select(1.5, select(6.8, mix(.12, 3.4, close), p.front), behind);
+  let gets = abs(p.extra.x) - 2.0 - 2.0 * close;
+  let spot = select(gets, gets * gets * .94 + .06, close > .5 && behind && p.front);
+  let lamp = select(0.0, spot * mix(hangs, select(mix(.08, 1.1, close), 1.8, p.view.y < 0.0), smoothstep(.35, .7, abs(face.y))) * mix(.75, .9, close), city);
+  let least = select(vec3f(.05, .04, .03), vec3f(.19, .15, .1) * clamp(aged.rgb / vec3f(.507, .406, .307), vec3f(.2), vec3f(1.2)), behind);
   // little light comes through it, and through heavy canvas less: its weave scatters it, so it is paler and dimmer than the dye, and neither stains nor creases stand hard in it
   let heavy = mix(vec3f(dot(paint, vec3f(.3, .59, .11))), paint, .6) * mix(vec3f(1.0), clamp(aged.rgb / vec3f(.507, .406, .307), vec3f(.5), vec3f(1.2)), .45) * .144;
   let through = mix(select(heavy, cloth * .12, city), cloth * .3, light) * mix(.35, 1.0, p.col.a);
@@ -353,7 +400,7 @@ fn surface_awning(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   var shines = vec3f(0.0);
   if ($city > .5) { light_ = @there(m, p.pos, n, p.sun * @sun(m, p.pos, face, p.dist)); } else { light_ = @lit(m, p.pos, n, p.pos + p.view * p.dist, p.sun, true); shines = @glossy(m, p.pos, n, p.view, vec3f(.04), open); }
   let got = light_ - @comes * ((1.0 - open * @keeps) * ${f(1 / Math.PI)} * step($city, .5));
-  return @end(own * got + through * @behind + @floor(own, n) + shines + (cloth + .04) * vec3f(1.0, .62, .3) * lamp, n);
+  return @end(own * got + through * @behind + @floor(own, n) + shines + (cloth + least) * vec3f(1.0, .62, .3) * lamp, n);
 }`,
 });
 /** The gorge's rock: one painted wall, laid in patches so that it doesn't repeat (the room: src/look/green/cliff.ts). */

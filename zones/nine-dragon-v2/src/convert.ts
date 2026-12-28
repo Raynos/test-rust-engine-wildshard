@@ -4,9 +4,9 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Color, InstancedMesh, Matrix4, Mesh, Vector3, type BufferGeometry, type Group, type Material } from 'three';
 import { castsShadow, far, foliage, stems, throwsShade, type LeafRow, type StemRow } from '@engine2/sdk';
 import { Bin, WIDE } from './bin.ts';
-import { bySize, sorted } from './little.ts';
+import { bunches, bySize, sorted } from './little.ts';
 import { gates } from './gates.ts';
-import { blockGoes, GOODS, goneFor, NARROW, thinGoes } from './leaves.ts';
+import { blockGoes, GOODS, goneFor, NARROW, NEAR, thinGoes } from './leaves.ts';
 import { isOpen, type Dressed, type Piece } from './dressed.ts';
 import { forms, rowOf, stemOf } from './foliage.ts';
 import { Boxes } from './hidden.ts';
@@ -22,7 +22,9 @@ export const PICTURED: ReadonlySet<Stuff> = new Set(['leaf', 'cloth', 'awning', 
 /** Bits over the scan's number (0 to 23; 24 paint, 25 bare metal) in `aCode`. */
 /** How much of a leaf's fourth colour number tells how much of the open air it has; what is over says that it belongs to a round bush */
 export const LEAF = { open: .498 } as const;
-export const CODE = { paint: 24, metal: 25, wet: 32, turned: 128, round: 256, askew: 512, /* two bits: how damp a level face is kept (0 to 3); of all others how brightly they shine by themselves, in 255ths of what a tube gives (0 to 3): a wall under eaves, a lamp's back. It is no light, and no step of a shape is kept for it */ more: 1024 } as const;
+/** The room opens a district only close by: from across the river it shows the plain city's form of these, pale boards of cast concrete, and close by their own, stained nearly black. Ours stand at every distance, so their concrete goes from the one to the other on the way (CODE.pale: shaders/things.ts) */
+const PALE: ReadonlySet<string> = new Set(['temple-stair the western stair']);
+export const CODE = { paint: 24, metal: 25, /** the stained concrete that is pale from afar */ pale: 31, wet: 32, turned: 128, round: 256, askew: 512, /* two bits: how damp a level face is kept (0 to 3); of all others how brightly they shine by themselves, in 255ths of what a tube gives (0 to 3): a wall under eaves, a lamp's back. It is no light, and no step of a shape is kept for it */ more: 1024 } as const;
 /** m: dirt runs down so far from an edge at most, and climbs so far from a foot */
 const TOP = 4, FOOT = 2;
 /** in the name of paving in which lamps lie as long lines: it has a shader of its own */
@@ -62,7 +64,7 @@ function byTurn(t: Thing): Thing[] {
 }
 /** The number of what a triangle is made of and how its picture lies, for the one that stands in `v`, `face`, `e1` and `e2`. */
 function codeOf(p: Piece, c: readonly [number, number, number], round: boolean): { code: number; yaw: number } {
-  const g = p.geometry, C = g.getAttribute('aTint')?.array, S = g.getAttribute('aSurf')?.array, U = g.getAttribute('uv')?.array, level = Math.abs(face.y) > .7, layer = S ? S[c[0] * 4]! : 255, metal = S ? S[c[0] * 4 + 3]! : 0; let yaw = 0, code: number = layer < 24 ? layer : metal > 45 ? CODE.metal + Math.min(5, Math.round((1 - metal / 255) / .15)) : CODE.paint;
+  const g = p.geometry, C = g.getAttribute('aTint')?.array, S = g.getAttribute('aSurf')?.array, U = g.getAttribute('uv')?.array, level = Math.abs(face.y) > .7, layer = S ? S[c[0] * 4]! : 255, metal = S ? S[c[0] * 4 + 3]! : 0; let yaw = 0, code: number = layer === 2 && PALE.has(p.name) ? CODE.pale : layer < 24 ? layer : metal > 45 ? CODE.metal + Math.min(5, Math.round((1 - metal / 255) / .15)) : CODE.paint;
   if (C) code += Math.round(C[c[0] * 4 + 3]! / 85) * CODE.wet;
   code += (level && !round ? p.damp ?? 0 : S ? Math.min(3, S[c[0] * 4 + 2]!) : 0) * CODE.more;
   if (round) code += CODE.round;
@@ -171,8 +173,8 @@ const COARSE: Record<Stuff, readonly [number, number]> = { stuff: [.003, .006], 
 /** triangles: from here on a block of thin things is cut into eight */
 const MUCH = 1500;
 /** Puts up what leaves early: its origin is its middle, and `goes` says when, by how far it reaches from there. */
-function little(name: string, parts: BufferGeometry[], material: Material, into: Group, goes: (reach: number) => { thin: number; gone: number }): void {
-  const g = parts.length > 1 ? mergeGeometries(parts) : parts[0]!, mesh = new Mesh(g, material); g.computeBoundingBox(); const mid = g.boundingBox!.getCenter(new Vector3()), reach = g.boundingBox!.getSize(new Vector3()).length() / 2, { thin, gone } = goes(reach);
+function little(name: string, parts: BufferGeometry[], material: Material, into: Group, goes: (reach: number) => { thin: number; gone: number }, /** it shrinks to its foot, not to its middle */ foot = false): void {
+  const g = parts.length > 1 ? mergeGeometries(parts) : parts[0]!, mesh = new Mesh(g, material); g.computeBoundingBox(); const mid = g.boundingBox!.getCenter(new Vector3()), reach = g.boundingBox!.getSize(new Vector3()).length() / 2, { thin, gone } = goes(reach); if (foot) mid.y = g.boundingBox!.min.y;
   g.translate(-mid.x, -mid.y, -mid.z); mesh.name = name; mesh.position.copy(mid); into.add(mesh); far(mesh, 'none', { gone: Math.ceil(gone), thin: Math.floor(Math.min(thin, Math.ceil(gone) * .8)) }); throwsShade(mesh, false); castsShadow(mesh, false);
 }
 export interface Told { [what: string]: { shapes: number; copies: number; stored: number; placed: number } }
@@ -233,7 +235,7 @@ export function convert(from: Dressed, into: Group, materials: Record<Stuff, Mat
       g.computeBoundingBox(); const size = g.boundingBox!.getSize(new Vector3()), long = Math.max(...copies.map((_, i) => { mesh.getMatrixAt(i, move); const e = move.elements; return Math.max(size.x * Math.hypot(e[0]!, e[1]!, e[2]!), size.y * Math.hypot(e[4]!, e[5]!, e[6]!), size.z * Math.hypot(e[8]!, e[9]!, e[10]!)); }));
       // (and nothing goes while somebody may still stand at it: 30 m past its own reach, as `wshard check` asks)
       const wide = Math.max(...copies.map((_, i) => { mesh.getMatrixAt(i, move); const e = move.elements; return [size.x * Math.hypot(e[0]!, e[1]!, e[2]!), size.y * Math.hypot(e[4]!, e[5]!, e[6]!), size.z * Math.hypot(e[8]!, e[9]!, e[10]!)].sort((a, b) => a - b)[1]!; }));
-      const [starts, least] = p.leaves ?? [LEAVES.copy[0], thinGoes(wide) ?? LEAVES.copy[1]], gone = Math.max(least, Math.ceil(long * .87) + 31), thin = Math.min(starts, Math.floor(gone * .8)); if (long < 20 || p.leaves) far(mesh, 'none', { thin, gone, ...(isPlain(g.index!.count / 3, copies.length) ? { rounder: 4 as const } : ROUNDER[stuff]) }); else far(mesh, 'none', { thin: Math.round(thin + long / 2), gone: Math.round((thin + long / 2) * 1.27) }); if (long < 1.2) { throwsShade(mesh, false); castsShadow(mesh, false); }
+      const [starts, least] = p.leaves ? [Math.max(NEAR[0], p.leaves[0]), Math.max(NEAR[1], p.leaves[1])] : [LEAVES.copy[0], thinGoes(wide) ?? LEAVES.copy[1]], gone = Math.max(least, Math.ceil(long * .87) + 31), thin = Math.min(starts, Math.floor(gone * .8)); if (long < 20 || p.leaves) far(mesh, 'none', { thin, gone, ...(isPlain(g.index!.count / 3, copies.length) ? { rounder: 4 as const } : ROUNDER[stuff]) }); else far(mesh, 'none', { thin: Math.round(thin + long / 2), gone: Math.round((thin + long / 2) * 1.27) }); if (long < 1.2) { throwsShade(mesh, false); castsShadow(mesh, false); }
       mesh.name = `thing ${n} ${stuff}`; into.add(mesh); tell(`copies of ${stuff}`, g.index!.count / 3, copies.length);
     }
   }
@@ -251,7 +253,7 @@ export function convert(from: Dressed, into: Group, materials: Record<Stuff, Mat
     for (let i = 0; i < ix.length; i += 3) {
       if (!mine[i / 3]) continue;
       const j = ix[i]! * 3;
-      put(p, i, (stuff, round) => { const wide = stuff === 'leaf' ? LEAFY : p.goods && !stays ? GOODS.square : BLOCK, id = `${p.goods && !stays ? 'goods of ' : ''}${stuff}${paved(i)} ${Math.floor(P[j]! / wide)} ${Math.floor((P[j + 1]! - MIDDLE) / wide)} ${Math.floor(P[j + 2]! / wide)}`; let b = blocks.get(id); if (!b) blocks.set(id, (b = { stuff, bins: [null, null] })); return (b.bins[round ? 1 : 0] ??= new Bin()); }, leaves, null, from.boxes);
+      put(p, i, (stuff, round) => { const wide = stuff === 'leaf' ? LEAFY : BLOCK, id = p.goods && !stays ? `goods of ${stuff}${paved(i)} ${p.district}` : `${stuff}${paved(i)} ${Math.floor(P[j]! / wide)} ${Math.floor((P[j + 1]! - MIDDLE) / wide)} ${Math.floor(P[j + 2]! / wide)}`; let b = blocks.get(id); if (!b) blocks.set(id, (b = { stuff, bins: [null, null] })); return (b.bins[round ? 1 : 0] ??= new Bin()); }, leaves, null, from.boxes);
     }
   }
   // The small goods first: what is as large as furniture among them goes to the block it stands in, as in the room.
@@ -264,7 +266,8 @@ export function convert(from: Dressed, into: Group, materials: Record<Stuff, Mat
         const l = besides.get(k); if (l) l.push(part); else besides.set(k, [part]); if (!blocks.has(k)) blocks.set(k, { stuff, bins: [null, null] });
       }
     });
-    if (small.length) little(id, small, materials[stuff], into, (r) => ({ thin: GOODS.thin + r, gone: GOODS.gone + r }));
+    // Each by itself and from its foot, or a whole room would be there at once.
+    if (small.length) bunches(small.length > 1 ? mergeGeometries(small) : small[0]!, GOODS.alone, GOODS.with).forEach((g, n) => little(`${id} ${n}`, [g], materials[stuff], into, (r) => ({ thin: GOODS.thin + r, gone: GOODS.gone + r }), true));
   }
   for (const [id, { stuff, bins }] of blocks) {
     const large: BufferGeometry[] = [], small: BufferGeometry[] = []; bins.forEach((bin, round) => {

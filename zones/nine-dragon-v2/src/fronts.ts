@@ -8,6 +8,7 @@ import { lookOf, sorted, type Look } from './builds.ts';
 import { EDGE, shapesOf, type LeafPicture, type Stuff } from './convert.ts';
 import { piecesOf, plainer, type Piece } from './dressed.ts';
 import { hasFronts, room, type City } from './room.ts';
+import { NEAR } from './leaves.ts';
 
 /** a build that fewer copies have goes to the one most like it, and the more triangles it has the more copies it needs; copies for a second form of it, and for each one more; forms at most; m a front's hole is deep here at most */
 const LEAST = 12, HEAVY = 12, MANY = 250, MOST = 3, DEEP = .16;
@@ -17,7 +18,7 @@ const TRIANGLE = 13, COPY = 10;
 const RICH = 60, FEW = 2;
 const NIGHT = { scan: 'plain', tint: [.012, .012, .014] }, FRAME = { scan: 'metal-sheet', tint: [.55, .55, .55], wet: .5, grime: 1 };
 /** m: the copies begin to thin out here, and are gone there. The boxes of src/flats.ts still stand before them then (shaders/front.ts, COMES) */
-const LEAVES = [15.2, 19] as const;
+const LEAVES = NEAR;
 interface Want { is: string; key: string; at: Matrix4; draw: (b: any) => void; size: readonly [number, number]; /** the light behind its glass */ behind?: { lit: number; colour: readonly [number, number, number]; room: number }; seed: number; frame: boolean; /** as the room draws it: its box and its words */ box?: Float32Array; boards?: any[] }
 const half = (v: number): number => Math.round(v * 2.5);
 

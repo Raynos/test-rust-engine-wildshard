@@ -5,6 +5,7 @@ import { castsShadow, far, MOST_PANELS, PANEL_STEPS, panelPoint, panels, panelWa
 import { IS, LAWS, packed, type Says } from '../shaders/front.ts';
 import { bakedFronts } from './baked.ts';
 import { EDGE } from './convert.ts';
+import { inHall } from './gates.ts';
 import { hasFronts, room, type City, type Solid } from './room.ts';
 
 /** m: the widest that a tile of large things and one of small ones gets if it holds enough, and where each is gone. Small is what the room leaves out from some 50 m on: sills, sides, undersides, rods */
@@ -60,6 +61,7 @@ export function flats(city: City, into: Group, materials: { front: Record<Size, 
     ways.forEach((ix, w) => {
       for (let i = 0; i < ix.length; i += 6) {
         const c = [ix[i]!, ix[i + 1]!, ix[i + 2]!, ix[i + 5]!] as const, kind = from.put[c[0] * 4]!, by = from.by, tone = from.tone, a = c[0] * 4, out = c.map((k) => (from.pos[k * 3]! - at[0]!) * sn + (from.pos[k * 3 + 2]! - at[2]!) * cs), flat = Math.max(...out) - Math.min(...out) < 1e-4 && out[0]! < LAID / PANEL_STEPS;
+        if (c.every((k) => inHall(from.pos[k * 3]!, from.pos[k * 3 + 1]!, from.pos[k * 3 + 2]!))) { tell('left out in the hall of the station'); continue; }
         // (a wall that throws no light on itself is the house's own face, which is there already)
         if (kind === IS.wall && out[0]! < .001 && !by[a + 3]) { tell('bare walls left to the houses'); continue; }
         // (first the corner that its picture begins at)
@@ -93,7 +95,7 @@ export function flats(city: City, into: Group, materials: { front: Record<Size, 
     for (const ix of [m.index, m.little] as number[][]) for (let i = 0; i < ix.length; i += 6) { const o = ix[i]! * 4, turn = Math.abs(m.nrm[o + 1]) > 90 ? yaw : yaw + Math.round((Math.atan2(m.nrm[o], m.nrm[o + 2]) - yaw) / (Math.PI / 2)) * Math.PI / 2, half = Math.abs(Math.sin(turn - yaw)) > .7 ? b.hx : b.hz, part = { ...m, index: ix === m.index ? ix.slice(i, i + 6) : [], little: ix === m.index ? [] : ix.slice(i, i + 6) }; takes(part, 'front', [b.x, b.y, b.z], [b.x + Math.sin(turn) * (half + .003), b.y, b.z + Math.cos(turn) * (half + .003)], turn); }
   });
   for (const name of ['front', 'bars'] as const) for (const size of SIZES) for (const [i, list] of tiled(parts.filter((p) => p.name === name && p.size === size), TILE[size]).entries()) {
-    const g = shape(`flat ${name} ${size} ${i}`, list), mesh = new Mesh(g, materials[name][size]); g.computeBoundingBox(); const leaves = SINKS[size][1] + g.boundingBox!.getSize(new Vector3()).length() / 2; mesh.name = g.name;
+    const g = shape(`flat ${name} ${size} ${i}`, list), mesh = new Mesh(g, materials[name][size]); g.computeBoundingBox(); const leaves = SINKS[size][1] + g.boundingBox!.getSize(new Vector3()).length() / 2; mesh.name = g.name; mesh.userData.panels = true;
     // (by then all of it has sunk into its wall: the way to the tile's middle is longer than to its nearest corner)
     far(mesh, 'none', { thin: Math.ceil(leaves), gone: Math.ceil(Math.ceil(leaves) / .79), from: 'own middle' }); throwsShade(mesh, false); castsShadow(mesh, false); into.add(mesh); tell(`triangles ${name} ${size}`, g.index!.count / 3); tell(`meshes ${name} ${size}`); tell(`reach ${name} ${size}`, leaves * leaves * g.index!.count / 3);
   }

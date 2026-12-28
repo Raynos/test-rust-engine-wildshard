@@ -129,6 +129,6 @@ export function band(i: number, part?: readonly [number, number, number, number]
   return { data, w, h };
 }
 /** the three pictures, by the names that shaders/sky.ts has for them */
-export function skies(): Record<'line' | 'down' | 'high', Texture> {
-  const [line, down, high] = BANDS.map((_, i) => { const { data, w, h } = band(i), made = pixels(data, w, h, { name: `sky ${i}` }); made.flipY = false; return made; }) as [Texture, Texture, Texture]; return { line, down, high };
+export function skies(): Record<'line' | 'down' | 'clouds', Texture> {
+  const [line, down, high] = BANDS.map((_, i) => { const { data, w, h } = band(i), made = pixels(data, w, h, { name: `sky ${i}` }); made.flipY = false; return made; }) as [Texture, Texture, Texture]; return { line, down, clouds: high };
 }

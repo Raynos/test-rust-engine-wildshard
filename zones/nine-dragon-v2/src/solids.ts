@@ -5,6 +5,7 @@ import { ConvexGeometry } from 'three/examples/jsm/geometries/ConvexGeometry.js'
 import { solid } from '@engine2/sdk';
 import { MIDDLE } from '../shaders/common.ts';
 import { bare } from './bare.ts';
+import { buried } from './buried.ts';
 import type { Piece } from './dressed.ts';
 
 export interface Box { x: number; y: number; z: number; hx: number; hy: number; hz: number; rot?: { x: number; y: number; z: number; w: number }; /** radians round y, where it has no `rot` */ yaw?: number; /** its corners, from its middle */ hull?: readonly number[];
@@ -21,7 +22,8 @@ const turn = (b: Box): void => { const r = b.rot ?? { x: 0, y: Math.sin((b.yaw ?
 function skin(b: Box): number[] | null {
   const at = Array.from({ length: b.hull!.length / 3 }, (_, i) => new Vector3().fromArray(b.hull as number[], i * 3)), g = new ConvexGeometry(at), a = Array.from(g.getAttribute('position').array); return a.length >= 36 ? a : null;
 }
-export function boxed(all: readonly Box[]): BufferGeometry {
+/** `gone`: by box, the sides that are left out (src/buried.ts) */
+export function boxed(all: readonly Box[], gone?: ReadonlyMap<Box, number>): BufferGeometry {
   const skins: number[] = [], list = all.filter((b) => { const s = b.hull && skin(b); if (!s) return true; turn(b); for (let i = 0; i < s.length; i += 3) { p.fromArray(s, i).applyQuaternion(q); skins.push(inside(p.x + b.x), p.y + b.y, inside(p.z + b.z)); } return false; });
   const first = list.length * 24, pos = new Float32Array(first + skins.length), index = new Uint32Array(list.length * 36 + skins.length / 3); pos.set(skins, first); for (let i = 0; i < skins.length / 3; i++) index[list.length * 36 + i] = first / 3 + i;
   list.forEach((b, n) => {
@@ -29,14 +31,17 @@ export function boxed(all: readonly Box[]): BufferGeometry {
     for (let i = 0; i < 8; i++) { p.set(i & 1 ? h[0]! : -h[0]!, i & 2 ? h[1]! : -h[1]!, i & 4 ? h[2]! : -h[2]!); p.applyQuaternion(q); pos.set([inside(p.x + b.x), p.y + b.y, inside(p.z + b.z)], (n * 8 + i) * 3); }
     SIDES.forEach(([a, c, d, e], s) => index.set([a, c, d, a, d, e].map((i) => i + n * 8), n * 36 + s * 6));
   });
-  const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(pos, 3)); g.setIndex(new BufferAttribute(index, 1)); return g;
+  const kept = gone ? index.filter((_, i) => i >= list.length * 36 || !((gone.get(list[Math.floor(i / 36)]!) ?? 0) >> Math.floor((i % 36) / 6) & 1)) : index;
+  const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(pos, 3)); g.setIndex(new BufferAttribute(kept, 1)); return g;
 }
-export function solids(plain: readonly Box[], list: readonly Box[], pieces: readonly Piece[], world: Group): Record<string, number> {
+export function solids(plain: readonly Box[], list: readonly Box[], pieces: readonly Piece[], world: Group, /** solid as well, in shapes of their own (`solid rails …`), so that a file can be made without them: the others are whole with or without */ rails: readonly Box[] = []): Record<string, number> {
   const told: Record<string, number> = { boxes: 0, edges: 0, little: 0 }, as = [] as BufferGeometry[], quarter = Boolean(process.env.NINE_QUARTER);
   for (const o of world.children) if (DRAWN.test(o.name)) { solid(o, { surface: 'stone' }); if (/^(land|once rock)/.test(o.name)) as.push((o as Mesh).geometry); } else solid(o, false);
   const unseen = (name: string, g: BufferGeometry): void => { g.computeVertexNormals(); const mesh = new Mesh(g, new MeshBasicMaterial({ name: 'unseen' })); mesh.name = `solid ${name}`; mesh.visible = false; world.add(solid(mesh, { surface: 'stone', always: true })); };
-  const held = list.filter((b) => { if (b.edge) { told.edges!++; return false; } if (b.hollow) return false; if (Math.max(b.hx, b.hy, b.hz) * 2 < LITTLE) { told.little!++; return false; } return true; }), here = quarter ? held.filter((b) => b.x >= 0 && b.z >= 0) : held;
-  told.boxes = here.length; const blocks = Map.groupBy(here, (b) => `${Math.floor(b.x / WIDE)} ${Math.floor((b.y - MIDDLE) / WIDE)} ${Math.floor(b.z / WIDE)}`); for (const [id, bs] of blocks) unseen(id, boxed(bs));
+  const stops = (all: readonly Box[]): Box[] => all.filter((b) => { if (b.edge) { told.edges!++; return false; } if (b.hollow) return false; if (Math.max(b.hx, b.hy, b.hz) * 2 < LITTLE) { told.little!++; return false; } return true; }), cut = (all: Box[]): Box[] => (quarter ? all.filter((b) => b.x >= 0 && b.z >= 0) : all), held = stops(list), here = cut(held), more = cut(stops(rails));
+  const lone = buried(here), both = buried([...here, ...more]), sides = (all: readonly Box[], gone: ReadonlyMap<Box, number>): number => all.reduce((s, b) => s + (gone.get(b) ?? 0).toString(2).replaceAll('0', '').length, 0);
+  told.boxes = here.length; told.rails = more.length; told.buried = sides(here, lone) + sides(more, both);
+  for (const [as, some, gone] of [['', here, lone], ['rails ', more, both]] as const) for (const [id, bs] of Map.groupBy(some, (b) => `${Math.floor(b.x / WIDE)} ${Math.floor((b.y - MIDDLE) / WIDE)} ${Math.floor(b.z / WIDE)}`)) { const g = boxed(bs, gone); if (g.index!.count) unseen(as + id, g); }
   const rest = bare([boxed(plain.filter((b) => !b.edge)), boxed(held), ...as], pieces.filter((o) => !/^(leaf|glow|cloth|awning|goods)$/.test(o.skin)).map((o) => o.geometry));
   told['bare m2'] = Math.round(rest.m2); if (rest.geometry) { told['bare triangles'] = rest.geometry.index!.count / 3; unseen('roofs', quarter ? corner(rest.geometry) : rest.geometry); }
   return told;

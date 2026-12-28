@@ -23,7 +23,7 @@ import { tableTops } from '/src/things/tabletop';
 import { sellsAt, shinesThrough } from '/src/things/lamps';
 import { TRADES } from '/src/things/goods';
 import { tentDye } from '/src/things/stall';
-import { OPEN_BACK } from '/src/things/turned';
+import { OPEN_BACK, THIN_BACK } from '/src/things/turned';
 import { Form, RUNS, RUN, car, shaftAt, turns, fills } from '/src/zone/city/painters/lift-cars';
 import { iron, baked } from '/src/zone/open/hooks';
 import { allHooks, hangs, ownHooks } from '/src/zone/hooks';
@@ -52,10 +52,10 @@ const SCAN = named('Scanned surfaces'), CANVAS = named('canvas of the city');
 /** What hangs and stands all over the plain city in place of its boxes: awnings, tarpaulins, stalls, tents, washing, flags, roofs of tin, air boxes, drums, tanks (zone/city/painters/things.ts). Every form the room has is here as it is from close
  *  by; coarser ones are the cook's. Its three parts are things of their own: the cloth in the thing's dye, what is sold with the poles in their own colours, and tin in the thing's paint */
 function wares(parts: Map<string, any[]>, put: (name: string, o: THREE.Object3D, n?: number) => void): void {
-  const all = [...Object.keys(CUTS).flatMap((k) => parts.get(k) ?? []), ...ringThings().filter((p: any) => p.kind !== 'sign'), ...tableTops()] as any[], forms = new Map<string, { kind: string; cut: any; draw: () => any; at: THREE.Matrix4[]; cloth: number[]; tin: number[]; long: number; wide: number; sells?: string }>();
+  const all = [...Object.keys(CUTS).flatMap((k) => parts.get(k) ?? []), ...ringThings().filter((p: any) => p.kind !== 'sign'), ...tableTops()] as any[], forms = new Map<string, { kind: string; cut: any; draw: () => any; at: THREE.Matrix4[]; cloth: number[]; tin: number[]; long: number; wide: number; close: boolean; sells?: string }>();
   for (const p of all) {
-    const [kind, cut] = cutOf(p) as [string, any], long = nearest(cut.l, p.l), wide = nearest(cut.w, p.w), seed = turnOf(p) % (cut.many?.[0] ?? 3), sells = SELLS.has(kind as any) ? sellsAt(p.no, p.kind) : undefined, key = `${kind} ${long} ${wide} ${seed} ${sells ?? ''}`;
-    let f = forms.get(key); if (!f) forms.set(key, (f = { kind, cut, draw: () => cut.form(long, wide, seed, 0, sells), at: [], cloth: [], tin: [], long, wide, ...(sells ? { sells } : {}) }));
+    const [kind, cut] = cutOf(p) as [string, any], long = nearest(cut.l, p.l), wide = nearest(cut.w, p.w), seed = turnOf(p) % (cut.many?.[0] ?? 3), sells = SELLS.has(kind as any) ? sellsAt(p.no, p.kind) : undefined, /* (its lamp hangs close to its canvas, and one sees it from outside too: THROUGH there) */ close = !!sells && (shinesThrough(p.no, p.kind) || (THIN_BACK && p.kind === 'street stall' && OPEN_BACK.has(p.no))), key = `${kind} ${long} ${wide} ${seed} ${sells ?? ''} ${close}`;
+    let f = forms.get(key); if (!f) forms.set(key, (f = { kind, cut, draw: () => cut.form(long, wide, seed, 0, sells), at: [], cloth: [], tin: [], long, wide, close, ...(sells ? { sells } : {}) }));
     // (its place and its colours: `puts` there)
     f.at.push(new THREE.Matrix4().compose(new THREE.Vector3(p.x, p.y, p.z), p.rot ? new THREE.Quaternion(p.rot.x, p.rot.y, p.rot.z, p.rot.w) : new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), p.yaw), new THREE.Vector3(p.l, cut.h ? p.h : 1, THIN.has(kind as any) ? 1 : p.w)));
     const roofs = p.dyes.filter((_: number, i: number) => p.boxes[i]!.paint?.as === 30 && p.boxes[i]!.hy < .1), strong = (hex: number): number => { const c = [hex >> 16, (hex >> 8) & 255, hex & 255]; return Math.max(...c) - Math.min(...c); }, over = roofs.reduce((a: number, b: number) => (strong(b) > strong(a) ? b : a), roofs[0] ?? p.tint), shade = .8 + (p.no * 37) % 41 / 100;
@@ -77,8 +77,8 @@ function wares(parts: Map<string, any[]>, put: (name: string, o: THREE.Object3D,
           else { for (let e = 0; e < 3; e++) tint[i * 4 + e] = byte(base[e]! / 2); surf.set([255, byte(.3), 0, 0], i * 4); }
           if (!sold && how[i * 4 + 2]! <= 127) flat = true;
         } else {
-          // (cloth: its folds in the colour; 2 and more, or -2 and less for one whose inner side the lamp lights, says to shaders/things.ts that it is the city's, and how much of the lamp it gets; then its stripes and how clean it is)
-          for (let e = 0; e < 3; e++) tint[i * 4 + e] = byte(own[e]! * dark * (how[i * 4 + 2]! > 127 ? 1.75 : 1) / 2); tint[i * 4 + 3] = 255; run[i * 2] = (last > .5 ? -1 : 1) * (2 + lamp); run[i * 2 + 1] = (lit[i * 4 + 2]! > 60 ? 1 : 0) + (lit[i * 4 + 3]! > 127 ? 2 : 0);
+          // (cloth: its folds in the colour; 2 and more, or -2 and less for one whose inner side the lamp lights, says to shaders/things.ts that it is the city's, and how much of the lamp it gets, 2 more where that shines through to the outside; then its stripes and how clean it is)
+          for (let e = 0; e < 3; e++) tint[i * 4 + e] = byte(own[e]! * dark * (how[i * 4 + 2]! > 127 ? 1.75 : 1) / 2); tint[i * 4 + 3] = 255; run[i * 2] = (last > .5 ? -1 : 1) * ((f.close ? 4 : 2) + lamp); run[i * 2 + 1] = (lit[i * 4 + 2]! > 60 ? 1 : 0) + (lit[i * 4 + 3]! > 127 ? 2 : 0);
           uv[i * 2] = SHEET[0] + SHEET[1] * st.getX(i); uv[i * 2 + 1] = SHEET[2] + SHEET[3] * st.getY(i);
         }
       }
