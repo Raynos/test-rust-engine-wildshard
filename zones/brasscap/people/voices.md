@@ -1,6 +1,6 @@
 # Brasscap's recorded lines
 
-The 35 recordings that its people use lie in `voices/`.
+The 49 recordings that its people use lie in `voices/`.
 
 **Source, the same for each file:** spoken by Fish Audio Drama 3, on a computer of our own. Each voice was first made by
 VoxCPM2 (OpenBMB) from a description in words, so none is a real person's. The words are the room's own.
@@ -57,40 +57,54 @@ changed stand in `web/credits.txt`.
 
 ## Files
 
-| File       | Who               | Bytes | SHA-256 begins |
-|------------|-------------------|------:|----------------|
-| 71_01.mp3  | larkin            | 48176 | 89b3faa8e053 |
-| 71_02.mp3  | larkin            | 46412 | 7b0b83332222 |
-| 71_04.mp3  | larkin            | 40868 | 64f11112087a |
-| 73_02.mp3  | sam               | 26252 | 1fab9ab3e22d |
-| 73_03.mp3  | sam               | 30536 | 8b3599ceb969 |
-| 85_02.mp3  | sato              | 37592 | f7a1438519a9 |
-| 85_03.mp3  | sato              | 27260 | f761caaee1fd |
-| 104_02.mp3 | dance-2           | 23228 | d7aa7485501f |
-| 104_03.mp3 | dance-3           | 21464 | 6a51c7351b3c |
-| 104_04.mp3 | dance-4           | 20960 | 4a1444b13879 |
-| 104_01.mp3 | claps-2           | 19952 | 6d3a6ba6218e |
-| 104_06.mp3 | claps-3           | 22220 | 3be9c67e5bd3 |
-| 104_09.mp3 | claps-5           | 29024 | 13ab22fe5613 |
-| 104_10.mp3 | claps-6           | 24740 | 9f6bf7fc468e |
-| 104_11.mp3 | claps-7           | 22724 | 00765e719c44 |
-| 104_12.mp3 | comes-her         | 19952 | 11211a43bd8a |
-| 104_13.mp3 | at-the-rail       | 25496 | 58ec16321d1a |
-| 104_34.mp3 | stall-keeper-home | 23732 | 7bd1658c9ad1 |
-| 104_19.mp3 | together-2        | 21212 | 750c515dcece |
-| 104_21.mp3 | to-chapel         | 21212 | 59a3fff7b8aa |
-| 104_22.mp3 | home-1            | 22724 | 6f5a3bc31a48 |
-| 104_23.mp3 | home-2            | 21716 | faf413b13753 |
-| 104_17.mp3 | home-3            | 22976 | 19eab61da03b |
-| 104_29.mp3 | home-4            | 22976 | b3a9eee5eb9c |
-| 104_15.mp3 | home-5            | 29528 | 5e140da517eb |
-| 104_30.mp3 | home-8            | 19196 | b4450c691691 |
-| 104_37.mp3 | home-10           | 33056 | 8c3b6b64d512 |
-| 104_38.mp3 | home-12           | 20204 | a08a1e872f84 |
-| 104_39.mp3 | home-13           | 20708 | 5e05370b10ee |
-| 104_40.mp3 | home-14           | 20204 | e1e02b10743e |
-| 104_47.mp3 | home-16           | 18188 | 53ad665bc8b0 |
-| 104_48.mp3 | home-17           | 23480 | 99ea6a4a2bb2 |
-| 104_44.mp3 | home-18           | 20204 | 06fadd9551ae |
-| 104_33.mp3 | home-21           | 23984 | 45ec32fd2b6d |
-| 104_31.mp3 | home-24           | 17684 | 881fb987f4e5 |
+| File     | Who              | Bytes | SHA-256 begins |
+|----------|------------------|------:|----------------|
+| `104_01` | Nettie Boone     |  8571 | `254b98ea5ec7` |
+| `104_02` | Clara Voss       |  9685 | `e42ea5011ac6` |
+| `104_03` | Will Sorley      | 10839 | `1f1272b38e6f` |
+| `104_04` | Annie Mackay     |  8772 | `3f6096542952` |
+| `104_06` | Josiah Pell      |  9681 | `0b9bd1222afa` |
+| `104_09` | Ruth Ann Tully   | 12060 | `7855a9ad39fc` |
+| `104_10` | Bridget Noonan   |  9990 | `a243c17134fd` |
+| `104_11` | Lupe Arriaga     |  9955 | `133ff744a168` |
+| `104_12` | Hanna Lindqvist  |  8547 | `2484809e06c3` |
+| `104_13` | Hattie Rusk      | 10829 | `3a3f0dd6cb6e` |
+| `104_15` | Patrick Shea     | 13042 | `24c8c39093fc` |
+| `104_17` | Isaac Freeman    |  9942 | `0bbd46d7b452` |
+| `104_19` | Moses Abbott     |  9530 | `0b6b9deb6176` |
+| `104_21` | Abel Greer       |  9216 | `c2a384de00f9` |
+| `104_22` | Ezekiel Marsh    |  9823 | `4bdbb3a7942b` |
+| `104_23` | Tom Ballou       |  9673 | `f345a9790a29` |
+| `104_26` | Wen Li           | 12458 | `3edba383716e` |
+| `104_28` | Sofia Petrakis   |  9768 | `2da1530b32b3` |
+| `104_29` | Dolores Quintana |  9951 | `8ccfa4ae59c0` |
+| `104_30` | Joe Two Rivers   |  8366 | `3fa77622c83d` |
+| `104_31` | Solomon Weiss    |  7508 | `9c009056054a` |
+| `104_33` | Ramon Ibarra     | 10632 | `c78f7cf4a944` |
+| `104_34` | Pearl Jessup     | 11110 | `6d85a65fc97b` |
+| `104_37` | Refugio Salas    | 14176 | `b85b426542c7` |
+| `104_38` | Lin Mei          |  8659 | `ef53113de37e` |
+| `104_39` | Benito Cruz      |  8701 | `8d23d40f93e6` |
+| `104_40` | Elias Good       |  8874 | `e5f6c31577f1` |
+| `104_44` | Daniel Osei      |  8974 | `ac275be9ad2f` |
+| `104_46` | Leander Cobb     | 11875 | `c608b0fb4e07` |
+| `104_47` | Virgil Stokes    |  7967 | `d6e115e9e884` |
+| `104_48` | Amparo Leal      | 10377 | `6a9bae7e73e4` |
+| `71_01`  | Ada Larkin       | 21181 | `cdd0509f445b` |
+| `71_02`  | Ada Larkin       | 23300 | `a105f7e37107` |
+| `71_04`  | Ada Larkin       | 17979 | `c4fe779756a7` |
+| `73_02`  | Sam Reddick      | 11528 | `e2fed31ef587` |
+| `73_03`  | Sam Reddick      | 13391 | `6ad2e87629b4` |
+| `85_02`  | Kenji Sato       | 16466 | `67c4a9bdc568` |
+| `85_03`  | Kenji Sato       | 12221 | `ba2297a5eca1` |
+| `95_10`  | Constance Ivey   | 19876 | `b10d65ab02cf` |
+| `95_11`  | Constance Ivey   | 15245 | `bfee16d7688d` |
+| `95_12`  | Constance Ivey   | 18394 | `5bcc65af4202` |
+| `96_10`  | Lemuel Pike      | 19445 | `81a5c6f9e472` |
+| `97_06`  | Dorothea Quill   | 22046 | `a7364f5e5e28` |
+| `97_07`  | Dorothea Quill   | 21001 | `54faa483bcd6` |
+| `98_06`  | Lottie Bass      | 19712 | `2022dac5b6a7` |
+| `98_11`  | Ned Oakes        | 21078 | `c445a20fd3f4` |
+| `98_16`  | Ansel Rudd       | 20446 | `384803935cd7` |
+| `98_20`  | Joss Lamb        | 23559 | `bf97e7357e76` |
+| `98_24`  | Harriet Coyle    | 22568 | `b640d9cbf328` |

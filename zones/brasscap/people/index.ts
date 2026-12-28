@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import type { Group, Mesh, Object3D, SkinnedMesh } from 'three';
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import { person, readWebp, writeWebp, type Bone, type Corners, type Ground, type Leg, type Life, type LifeRecipe, type Move, type Page, type Pixels, type Place, type Step } from '@engine2/sdk/life';
+import { GUESTS, KEEPERS, POSTS } from './posts.ts';
 
 const STAGE = 4, REST_GRIP = 0.28, WORK_GRIP = 0.72, FPS = 8, WALK = 1.45;
 /** How each of the street's looks walks there: `WALKS` in townlife.ts. */
@@ -40,6 +41,8 @@ export { homeTalk, ownTalk, SMALL_TALK, HOME_TALK, GROWN_TALK } from './src/stor
 export { VOICED } from './src/story/voices';
 export { POIS } from './src/world/pois';
 export { inHand } from './src/game/rpg/in-hand';
+export { TELLERS, DOOR_TALK } from './src/story/door-talk';
+export { STAFF_MARKS } from './src/chars/shopWorkers';
 export { Texture, MeshBasicMaterial } from 'three';`;
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -64,7 +67,7 @@ interface Figure {
 interface Stop { x: number; y: number; z: number; yaw: number; seconds: number; move: number; walks: number; /** The movement begins with the way. */ together?: boolean }
 /** Something that somebody says, and the name of its recording. Empty: nobody has spoken it. */
 interface Line { says: string; sound: string }
-interface Person { id: string; name: string; role: string; figure: number; stops: Stop[]; ahead: number; talks: number; lines: Line[] }
+interface Person { id: string; name: string; role: string; figure: number; stops: Stop[]; ahead: number; talks: number; lines: Line[]; /** What they say, where it isn't one line after another. */ pages?: Page[] }
 
 class Sheet {
   position: number[] = []; normal: number[] = []; uv: number[] = []; bones: number[] = []; weights: number[] = [];
@@ -121,7 +124,7 @@ function things(of: Object3D, root: Object3D): { mesh: Mesh; at: Matrix4 }[] {
 
 async function make(room: Room, folder: string, ground: Ground): Promise<Life> {
   // Every line has a number there, and its recording is named by it. One without a number has no recording.
-  const spoken = [...room.SMALL_TALK, ...room.HOME_TALK, ...room.GROWN_TALK] as string[][], voiced = (says: string): Line => {
+  const spoken = [...room.SMALL_TALK, ...room.HOME_TALK, ...room.GROWN_TALK, ...room.DOOR_TALK] as string[][], voiced = (says: string): Line => {
     const sound = spoken.filter((s) => s[3] === says).map((s) => s[0]!.replace('.', '_')).find((n) => room.VOICED[n]?.text === says) ?? '';
     return { says, sound };
   };
@@ -413,6 +416,52 @@ async function make(room: Room, folder: string, ground: Ground): Promise<Life> {
     if (bad) continue;
     people.push({ id: def.id, name: def.name, role: def.role, figure, stops, ahead: def.phase * stops.reduce((n, o) => n + o.seconds, 0), talks: shared(skirt, d, 'talk'), lines: (def.idle as string[]).map(voiced) });
   }
+
+  // ---- whoever is at a post: the crew of the shops and the street, the three keepers, and their guests
+  const TOWN: Readonly<Record<string, string>> = { 'saloon-bar': 'saloon', 'sheriff-floor': 'sheriff', 'guns-bench': 'guns', 'store-stock': 'store', 'telegraph-bench': 'telegraph' };
+  /** The first time two of their lines, then one more each time, round and round: that game's `speak` (src/game/data/doors.ts). */
+  const teller = (house: string): Pick<Person, 'name' | 'lines' | 'pages'> => {
+    const { name, at } = room.TELLERS[house], lines = (at[STAGE] as [string, string][]).map(([, says]) => voiced(says)), n = lines.length;
+    if (n < 2) return { name, lines };
+    return { name, lines, pages: [{ ...lines[0]!, when: [['times', '=', 0]], next: n + 1 }, ...lines.map((_, r): Page => ({ ...lines[(r + 1) % n]!, when: [['times', '=', r, n]], next: -1 })), { ...lines[1]!, next: -1 }] };
+  };
+  const post = (id: string, [x, y, z, yaw]: readonly number[], who: { figure: number }, does: number, says: Pick<Person, 'name' | 'lines' | 'pages'>, i: number): void => {
+    const h = floor(x!, y!, z!, 0.4, 0.4); if (h === undefined || Math.abs(h - HERE.y - y!) > 0.05) { left.push(`${says.name || id}: the floor of their post isn't in this build of the zone`); return; }
+    people.push({ id, role: '', figure: who.figure, stops: [stop(x!, h, z!, yaw!, 60, does)], ahead: i * 1.7, talks: does, ...says });
+  };
+  /** What each job wears there: src/chars/shopWorkers.ts, `clothes`. And its strokes in a second: src/chars/townWork.ts, `pose`. */
+  const WEARS: Readonly<Record<string, string>> = { wipe: 'townswoman_a', cards: 'townsman_b', hammer: 'miner', saw: 'townsman_a', smoke: 'townsman_b', pump: 'townsman_a', crate: 'townsman_a', paper: 'townswoman_b', sweep: 'townsman_a' };
+  const RATE: Readonly<Record<string, number>> = { hammer: 1.2, smoke: 0.21, paper: 0.26 };
+  for (const [i, [id, job, x, y, z, yaw, top]] of POSTS.entries()) {
+    if (job === 'horse') { left.push(`${id}: they brush a horse, and that one isn't in this build of the zone`); continue; }
+    const look = room.lookFor(WEARS[job]), worn = job === 'sweep' ? { ...look, shirt: 0x588599, coat: 'none', hair: 0x242323 } : job === 'crate' ? { ...look, shirt: 0x9a4935, hat: 'none', hair: 0xc1a177 } : look, seed = 813 + 31 * room.STAFF_MARKS.indexOf(id);
+    const spot = { id, job, position: new Vector3(), facing: 0, surfaceHeight: top, clearance: 1 }, rate = RATE[job] ?? 0.64, wish = { vary: job !== 'sweep' && job !== 'crate' };
+    // Dressed once with nothing, to see what this job has in its hands; and then with it.
+    const foe = new room.Foe(gang, 'town', worn, seed, room.dressed(gang.info, worn, seed, wish)), before = new room.HumanAnim(foe), held: { key: string; mesh: Mesh; bone: number; at: Matrix4 }[] = []; before.workAt(spot);
+    for (const [bone, o] of [[TOOL, before.work.tool], [EXTRA, before.work.extra]] as const) for (const [k, { mesh, at }] of things(o, o).entries()) held.push({ key: `${job} ${bone} ${k}`, mesh, bone, at });
+    const who = wearing(worn, seed, wish, held), { anim, h } = who.d; figures[who.figure]!.tall = 1;
+    const does = record(`${who.skirt} at ${id}`, who.d, Math.max(1, Math.round(4.6 * rate)) / rate, true, () => anim.workAt(spot), { tool: true }); anim.setJob(null); h.root.position.set(0, 0, 0); h.root.rotation.y = 0;
+    post(TOWN[id] ? `keeper-${TOWN[id]}` : id, [x, y, z, yaw], who, does, TOWN[id] ? teller(TOWN[id]!) : { name: '', lines: [] }, i);
+  }
+  // (src/game/extras/rooms.ts, `KEEPERS`)
+  const OWNERS: Readonly<Record<string, { look: object; seed: number }>> = {
+    hotel: { look: { ...room.lookFor('pruitt'), hat: 'none', hair: 0x6a3a26, shirt: 0xe0d2bb, coatCol: 0x5c2f3a, coatTrim: 0xe0d2bb, gunbelt: false }, seed: 131 },
+    bank: { look: { ...room.lookFor('wicks'), hat: 'none', hair: 0x8a8580, specs: true, shirt: 0xe6dcc8, coatCol: 0x39485a }, seed: 57 },
+    assay: { look: { ...room.lookFor('townswoman_a'), skin: 0x8a5634, hair: 0x1c1512, hairStyle: 'bun', specs: true, coatCol: 0x41666a, coatTrim: 0xd8ccb4 }, seed: 88 },
+  };
+  for (const [i, [house, act, ...at]] of KEEPERS.entries()) { const o = OWNERS[house]!, who = wearing(o.look, o.seed, {}); post(`keeper-${house}`, at as number[], who, shared(who.skirt, who.d, act), teller(house), 30 + i); }
+  const COMPANY = ['townsman_a', 'townswoman_a', 'miner', 'townswoman_b', 'townsman_b'];
+  for (const [i, [id, act, ...at]] of GUESTS.entries()) {
+    const who = wearing(room.lookFor(COMPANY[i % COMPANY.length]), 301 + i * 17, { vary: true }), { anim } = who.d;
+    const does = act.startsWith('sit') ? record(`${who.skirt} ${act} on a chair`, who.d, Math.max(2, Math.min(6, room.clipDuration(act) || 3)), true, () => { anim.seat = { y: 0.4725, z: 0 }; anim.play(act); }) : shared(who.skirt, who.d, act); anim.seat = null;
+    post(id, at as number[], who, does, { name: '', lines: [] }, 40 + i);
+  }
+  // What two of them say about their own homecoming is recorded too, and their other line comes first there: here each has both in turn.
+  for (const [id, name] of [['wen', 'Wen Li'], ['bread', 'Sofia Petrakis']] as const) {
+    const p = people.find((o) => o.id === id), more = p && voiced(room.homeTalk(name).text); if (!p || !more) continue; const own = p.lines;
+    p.lines = [...own, more]; p.pages = [{ ...own[0]!, when: [['times', '=', 0, 2]], next: own.length > 1 ? 2 : -1 }, { ...more, next: -1 }, ...own.slice(1).map((l, k): Page => ({ ...l, next: k + 3 < own.length + 1 ? k + 3 : -1 }))];
+  }
+
   const lines = people.flatMap((p) => p.lines), mute = people.filter((p) => !p.lines.length);
   for (const l of left) console.log(`  left out: ${l}`);
   console.log(`  ${lines.length} lines, ${lines.filter((l) => l.sound).length} of them spoken; without a voice: ${lines.filter((l) => !l.sound).map((l) => l.says).join(' | ')}`);
@@ -457,7 +506,7 @@ export function asLife(h: Had): Life {
       ...Array.from({ length: DYES }, (_, k) => (f.hair && f.eyes ? [f.hair.root, f.hair.tip, f.eyes.iris, f.eyes.ring][k] : f.dyes[k]) ?? [1, 1, 1]),
       f.eyes?.at[0] ?? [], f.eyes?.at[1] ?? [], f.skin ?? [], h.locks,
     ]),
-    actors: h.people.map((p) => person({ id: p.id, name: p.name, role: p.role, form: h.figures[p.figure]!.shape, look: p.figure, size: h.figures[p.figure]!.tall, plan: plan(p.stops), ahead: p.ahead, talks: p.talks, says: p.lines.map((l): Page => ({ says: l.says, sound: l.sound })) })),
+    actors: h.people.map((p) => person({ id: p.id, name: p.name, role: p.role, form: h.figures[p.figure]!.shape, look: p.figure, size: h.figures[p.figure]!.tall, plan: plan(p.stops), ahead: p.ahead, talks: p.talks, says: p.pages ?? p.lines.map((l): Page => ({ says: l.says, sound: l.sound })) })),
     // As `talk.css`, `signs.css` and `panels.css` there have it for a wide screen, in the words of `web/talk.js`.
     box: {
       font: 'Georgia, serif', wide: '880 0.81', foot: '0.05', pad: '20 24 14', round: '4', box: '#43251b #170e0b', shade: '0.6', edge: '3 double #b88949', side: '1 solid #edc574',
