@@ -67,6 +67,12 @@ fn run(args: &[String]) -> Result<(), String> {
             println!("{said}");
             write(output, &file)
         }
+        [cmd, input, output] if cmd == "lite" => {
+            let made = cook::lite::lite(&read(input)?)?;
+            println!("{}", made.said);
+            write(output, &made.file)
+        }
+        [cmd, life, lite, same] if cmd == "lite" && same == "same" => cook::lite::belongs(&read(life)?, &read(lite)?),
         [cmd, life, folder, output] if cmd == "voice" => {
             let one = |name: &str| std::fs::read(std::path::Path::new(folder).join(format!("{name}.opus"))).ok();
             let (file, said) = cook::voice::voice(&read(life)?, one)?;

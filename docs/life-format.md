@@ -21,7 +21,8 @@ what it wants of the game's code, and a function that gives a `Life` back. The g
 can stand on comes from the zone's last build. Then `cook life` packs the file, reads it as a page
 would, and compiles the zone's shading together with the engine's.
 
-`world.folk` beside the world lists the zones that have such a file, one name in each line, with `voice` behind it if there is a `.wsvoice` too.
+`world.folk` beside the world lists the zones that have such a file, one name in each line, with `voice` behind it if there is a `.wsvoice` too,
+and `phones` if there is a `.wslite` (section 6).
 
 ## 2. The five things in the SDK
 
@@ -157,8 +158,35 @@ A line's packets go to the page before it is wanted: when E could be pressed at 
 called as the line's page calls it. A page without a file stays text and
 is named. No recording goes into git: a zone keeps a list with source and licence, as `zones/brasscap/people/voices.md`.
 
-## 6. Not here yet
+## 6. The `.wslite` file, for phones
+
+`cook lite <in.wslife> <out.wslite>` makes it from the finished `.wslife` alone, and `wshard life` calls that by itself. It is the
+same container with the magic `WSLITE1` and the same tables, so whoever moves, talks and speaks does just the same. All of it
+takes 5.8 MB of the graphics card at the most (`lite::MOST_ON_CARD`), wherever one goes:
+
+- **Three shapes:** up to 6,000 triangles for a talk, 1,500 near, 300 far. A list of the `.wslife` that fits is taken as it is, the
+  others are made by `crates/cook/src/fewer.rs`.
+- **Far shapes are always on the card,** so nobody is ever missing. The finer ones lie in seats: 2 for the finest and 10 for the
+  middle ones. The nearest have them, whichever way one looks, and E shows only for whoever has theirs.
+- **Movements** keep only as many moments as it takes to be within 6 mm, or 20 mm if there is no room, and a bone is 12 bytes
+  instead of 48.
+- **The picture** is ASTC, half as wide and high or less.
+
+| Tag | Bytes | What |
+| --- | ---: | --- |
+| `HEAD` | 64 | Which `.wslife` it is from, the room of a seat, the picture's size |
+| `SHAP` | 24 | A shape for near or for a talk: where it lies in `FINE` |
+| `FINE` | | Those shapes, each packed by itself |
+
+`FORM` counts its first three levels in `SHAP` and the last in the lists of `BODY`; `PICT` holds blocks. If a zone needs more than
+there is, the cook says how much and makes no file. `cook lite <a.wslife> <b.wslite> same` ends with 1 if the second wasn't made
+from the first. There are no sun shadows of others on phones, only the soft spots.
+
+A phone asks for the file only where `world.folk` has the word `phones` behind the zone's name. Without it nobody is there on
+phones, and nothing is fetched.
+
+## 7. Not here yet
 
 - Voices in the Mac app: it shows the text alone. In the page nobody's mouth moves yet.
-- Levels made for each distance, movements in layers, more than 64 bones, a packed picture.
+- Levels made for each distance, movements in layers, more than 64 bones, a packed picture for computers.
 - Light of a place written down when the file is made. The page still asks the ground for it.

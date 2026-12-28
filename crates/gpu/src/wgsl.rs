@@ -695,6 +695,7 @@ pub fn own() -> Vec<Own> {
     put("shadows of bodies".into(), crate::bodies::code(crate::bodies::PLAIN), Painter::BodiesShade);
     put("under the shadows of bodies".into(), crate::bodies::falls_code(), Painter::BodiesFalls);
     put("steps of the crowd".into(), crate::crowd::steps_code(), Painter::CrowdSteps);
+    put("steps of bodies on phones".into(), crate::bodies::few_steps_code(), Painter::CrowdSteps);
     put("names".into(), crate::names::code(), Painter::Names);
     put("what hides".into(), cover_draw(), Painter::CoverDraw);
     put("trunks that hide".into(), trunks(), Painter::Trunks);

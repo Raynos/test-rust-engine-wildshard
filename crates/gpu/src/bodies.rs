@@ -6,11 +6,17 @@
 //! none of it. Everybody has a soft spot under their feet.
 //!
 //! One zone's life is here at a time, and no file may be larger than `MOST`, so the memory doesn't grow with the world.
+//!
+//! Phones have a file of their own, `format::life::lite`: the picture in the card's own blocks, movements in a quarter of the
+//! room, and of the finer shapes only those of whoever is near, each in a seat. All of it is made at once and never grows.
 
 use crate::crowd::{CrowdKind, CrowdRow, Share};
 use actors::Moment;
 use bytemuck::{Pod, Zeroable};
-use format::life::{BOX, Body, Life, Shown};
+use format::life::lite::{Head, Lite};
+use format::life::{BOX, Body, CORNER, Life, Shown};
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
+use format::life::{LEVELS, List, Look};
 use glam::Vec3;
 
 /// Bodies in the picture at the most.
@@ -80,6 +86,8 @@ pub struct Scene {
     /// Who throws a shadow, and what of them is drawn for it.
     casts: Casts,
     shapes: [Draw; SUNS],
+    /// For phones: what the card calls each moment, `Lite::moments`. Empty: they go by their numbers.
+    moments: Vec<u32>,
 }
 impl Default for Scene {
     fn default() -> Self {
@@ -91,6 +99,7 @@ impl Default for Scene {
             asks: Default::default(),
             casts: Casts::zeroed(),
             shapes: [Draw { form: 0, level: 0 }; SUNS],
+            moments: Vec::new(),
         }
     }
 }
@@ -120,7 +129,7 @@ impl Scene {
         }; 6];
         let many = s.moments.len().min(moments.len());
         for (to, m) in moments.iter_mut().zip(s.moments) {
-            (to.which, to.weight) = (m.which, m.weight);
+            (to.which, to.weight) = (self.moments.get(m.which as usize).copied().unwrap_or(m.which), m.weight);
         }
         let row = CrowdRow::new(&crate::crowd::Stands {
             feet: s.feet,
@@ -189,6 +198,8 @@ pub fn kind(body: &Body) -> CrowdKind {
 pub struct Read {
     pub life: Life,
     pub shown: Shown,
+    /// It is a file for phones.
+    pub lite: Option<Lite>,
 }
 impl Read {
     pub fn new(file: &[u8]) -> Result<Self, String> {
@@ -196,15 +207,86 @@ impl Read {
             return Err(format!("{} bytes of life are too many", file.len()));
         }
         let (life, shown) = Life::read(file).map_err(|e| e.to_string())?;
-        Ok(Self { life, shown })
+        Ok(Self { life, shown, lite: None })
     }
-    /// The triangles of each form's levels.
+    /// A `.wslite`.
+    pub fn lite(file: &[u8]) -> Result<Self, String> {
+        if file.len() > MOST {
+            return Err(format!("{} bytes of life are too many", file.len()));
+        }
+        let (life, shown, lite) = Lite::read(file).map_err(|e| e.to_string())?;
+        Ok(Self { life, shown, lite: Some(lite) })
+    }
+    /// The triangles of each form's levels. Those of a seat aren't there yet.
     #[cfg(any(target_arch = "wasm32", feature = "native"))]
-    fn lists(&self) -> Vec<[format::life::List; format::life::LEVELS]> {
-        let list = |l: u32| self.shown.body.lists[l as usize];
-        self.life.forms.iter().map(|f| f.levels.map(list)).collect()
+    fn lists(&self) -> Vec<[List; LEVELS]> {
+        let here = |level: usize| self.lite.is_none() || level == LEVELS - 1;
+        let list = |f: &format::life::Form, level: usize| match here(level) {
+            true => self.shown.body.lists[f.levels[level] as usize],
+            false => List::default(),
+        };
+        self.life.forms.iter().map(|f| std::array::from_fn(|l| list(f, l))).collect()
     }
 }
+
+/// Buffers of their own, in the order of `rooms`.
+const OWN: usize = 12;
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
+const MOMENTS_AT: usize = 6;
+/// Bytes of each. `many`: corners and indexes, `moments`: bytes of those.
+fn rooms(life: &Life, bones: u32, many: [usize; 2], moments: usize) -> [usize; OWN] {
+    [
+        many[0] * CORNER,
+        many[1] * 2,
+        size_of::<CrowdKind>(),
+        ROWS * size_of::<CrowdRow>(),
+        (ORDERS + ROWS) * 4,
+        size_of::<crate::crowd::Asks>(),
+        moments,
+        ROWS * (bones as usize * 3 + 2) * 16,
+        crate::crowd::KEPT,
+        crate::crowd::FOUND,
+        size_of_val(&life.looks[..]),
+        size_of::<Casts>(),
+    ]
+    .map(|bytes| bytes.max(16).next_multiple_of(16))
+}
+/// Corners and indexes of a phone's file with all its seats. `far`: those that are always there. Indexes are two bytes
+/// each, and the card is written four at a time.
+fn seated(head: &Head, far: [usize; 2]) -> [usize; 2] {
+    [far[0], far[1].next_multiple_of(2)].into_iter().enumerate().fold([0; 2], |mut all, (k, far)| {
+        let seats = head.room.iter().zip(head.seats).map(|(room, seats)| room[k].next_multiple_of(2) as usize * seats as usize);
+        all[k] = far + seats.sum::<usize>();
+        all
+    })
+}
+/// The first corner and index of a seat.
+#[cfg(any(test, target_arch = "wasm32", feature = "native"))]
+fn seat_at(head: &Head, far: [usize; 2], kind: usize, seat: usize) -> [usize; 2] {
+    let before = if kind == format::life::lite::FINE { [seat, 0] } else { [head.seats[0] as usize, seat] };
+    seated(&Head { seats: before.map(|s| s as u32), ..*head }, far)
+}
+/// Bytes that a phone's card holds, but for the movements and the picture. `far`: corners and indexes that are always there.
+pub fn few_on_card(life: &Life, head: &Head, bones: u32, far: (usize, usize)) -> usize {
+    rooms(life, bones, seated(head, [far.0, far.1]), 0).iter().sum()
+}
+/// `crowd::steps_code` for a phone's movements.
+pub fn few_steps_code() -> String {
+    let code = FEW.iter().fold(crate::crowd::steps_code(), |code, [from, to]| code.replacen(from, to, 1));
+    code + include_str!("wgsl/bodies_few.wgsl")
+}
+const FEW: [[&str; 2]; 3] = [
+    ["var<storage, read> crowd_moments: array<vec4f>;", "var<storage, read> few_moments: array<u32>;"],
+    ["let first_of = (moment.x * bones + bone) * 3u;", "let few = few_bone(moment.x, bone);"],
+    [
+        "m.x += crowd_moments[first_of] * weight;
+    m.y += crowd_moments[first_of + 1u] * weight;
+    m.z += crowd_moments[first_of + 2u] * weight;",
+        "m.x += few.x * weight;
+    m.y += few.y * weight;
+    m.z += few.z * weight;",
+    ],
+];
 /// What a zone's own text is compiled into: `Maker::one_by_one` keeps that by its name for whoever comes later, so the text
 /// is in there. The bodies, those in the sun, and their shadows: the depth and the dark.
 #[cfg(any(test, target_arch = "wasm32", feature = "native"))]
@@ -238,7 +320,7 @@ pub use card::{BodyPainter, Parts};
 #[cfg(any(target_arch = "wasm32", feature = "native"))]
 mod card {
     use super::*;
-    use crate::crowd::{FOUND, KEPT};
+    use crate::crowd::FOUND;
     use crate::device::Gpu;
     use crate::gently::Order;
     use crate::hero::{
@@ -247,7 +329,7 @@ mod card {
     use crate::js::{list, message, obj, set};
     use crate::layouts::Painter;
     use crate::pipelines::{blend_add, depth_state};
-    use format::life::{LEVELS, List, Look};
+    use crate::device::Blocks;
     use crate::pools::{COPY_DST, Pools, STORAGE, UNIFORM, buffer};
     use js_sys::Object;
     use std::rc::Rc;
@@ -291,6 +373,8 @@ mod card {
         solid: GpuRenderPipeline,
         spot: GpuRenderPipeline,
         sun: Option<Sun>,
+        /// For phones: the file that the finer shapes come from, and how many corners and indexes there are without them.
+        lite: Option<(Lite, [usize; 2])>,
     }
     /// What draws the sun's shadows.
     struct Sun {
@@ -313,12 +397,10 @@ mod card {
             self.falls_on.destroy();
         }
     }
-    const OWN: usize = 12;
     const CASTS_AT: usize = 11;
     const ROWS_AT: usize = 3;
     const ORDERS_AT: usize = 4;
     const ASKS_AT: usize = 5;
-    const MOMENTS_AT: usize = 6;
     /// The browser would keep them until it tidies up, and that may take minutes.
     impl Drop for BodyPainter {
         fn drop(&mut self) {
@@ -344,6 +426,8 @@ mod card {
         fills: [usize; 2],
         /// What the shadows fall on. None: nobody throws any.
         falls_on: Option<GpuBuffer>,
+        lite: Option<(Lite, [usize; 2])>,
+        blocks: Blocks,
     }
     /// Bytes that go to the card in one frame.
     const AT_ONCE: usize = 1 << 20;
@@ -351,42 +435,32 @@ mod card {
         /// `shadows`: the nearest throw the sun's.
         pub fn new(gpu: &Gpu, pools: &Pools, read: Read, shadows: bool) -> Result<Self, String> {
             let lists = read.lists();
-            let Read { life, shown } = read;
+            let Read { life, shown, lite } = read;
             let body = &shown.body;
-            let empty = |name, bytes: usize, usage| {
-                buffer(
-                    gpu,
-                    name,
-                    bytes.next_multiple_of(16) as u64,
-                    usage | COPY_DST,
-                )
-            };
+            let far = [body.corners.len() / CORNER, body.indexes.len()];
+            let many = lite.as_ref().map_or(far, |l| seated(&l.head, far));
+            let moments = size_of_val(&body.moments[..]) + size_of_val(&body.turns[..]);
+            let rooms = rooms(&life, body.bones, many, moments);
+            let empty = |name, n: usize, usage| buffer(gpu, name, rooms[n] as u64, usage | COPY_DST);
+            let kind = kind(body).few(lite.as_ref().map_or(0, |l| l.head.coarse));
             let full = |name, b: &[u8], usage| filled(gpu, pools, name, b, usage);
             let own = [
-                empty("corners of bodies", body.corners.len(), VERTEX_BUFFER)?,
-                empty(
-                    "indexes of bodies",
-                    size_of_val(&body.indexes[..]),
-                    INDEX_BUFFER,
-                )?,
-                full("kind of bodies", bytemuck::bytes_of(&kind(body)), UNIFORM)?,
-                empty("bodies", ROWS * size_of::<CrowdRow>(), STORAGE)?,
-                empty("order of bodies", (ORDERS + ROWS) * 4, STORAGE)?,
-                empty(
-                    "whose light, of bodies",
-                    size_of::<crate::crowd::Asks>(),
-                    UNIFORM,
-                )?,
-                empty("moments of bodies", size_of_val(&body.moments[..]), STORAGE)?,
-                empty("bones of bodies", ROWS * (body.bones as usize * 3 + 2) * 16, STORAGE)?,
-                empty("light of bodies", KEPT, STORAGE)?,
+                empty("corners of bodies", 0, VERTEX_BUFFER)?,
+                empty("indexes of bodies", 1, INDEX_BUFFER)?,
+                full("kind of bodies", bytemuck::bytes_of(&kind), UNIFORM)?,
+                empty("bodies", 3, STORAGE)?,
+                empty("order of bodies", 4, STORAGE)?,
+                empty("whose light, of bodies", 5, UNIFORM)?,
+                empty("moments of bodies", MOMENTS_AT, STORAGE)?,
+                empty("bones of bodies", 7, STORAGE)?,
+                empty("light of bodies", 8, STORAGE)?,
                 full("ground under bodies", &[255; FOUND], STORAGE)?,
                 full(
                     "looks of bodies",
                     bytemuck::cast_slice::<Look, u8>(&life.looks),
                     STORAGE,
                 )?,
-                empty("shadows of bodies", size_of::<Casts>(), UNIFORM)?,
+                empty("shadows of bodies", CASTS_AT, UNIFORM)?,
             ];
             let room = (size_of_val(&FALLS) + FALLS_ON * 16) as u64;
             let falls_on = || buffer(gpu, "under the shadows of bodies", room, STORAGE | INDIRECT | COPY_DST);
@@ -402,6 +476,8 @@ mod card {
                 pages_on: pools.pages_on.clone(),
                 own,
                 shown,
+                lite: lite.map(|l| (l, far)),
+                blocks: gpu.blocks,
                 fills: [0, 0],
             })
         }
@@ -411,7 +487,8 @@ mod card {
             [
                 (0, &body.corners[..]),
                 (1, bytemuck::cast_slice(&body.indexes)),
-                (MOMENTS_AT, bytemuck::cast_slice(&body.moments)),
+                // One of the two is empty.
+                (MOMENTS_AT, if self.lite.is_some() { bytemuck::cast_slice(&body.turns) } else { bytemuck::cast_slice(&body.moments) }),
             ]
         }
         /// Brings the next piece to the card. True once all is there: then it is time for `BodyPainter::new`.
@@ -439,6 +516,43 @@ mod card {
         }
     }
 
+    /// The picture of a phone's file. Its blocks are ASTC, which every phone reads that has this page; some computer that plays a
+    /// phone reads only BC7.
+    fn blocks_of(t: &Maker, queue: &GpuQueue, head: &Head, astc: Vec<u8>, blocks: Blocks) -> Result<GpuTexture, String> {
+        // Nobody asks for a picture that isn't there, and the layout wants one.
+        let (side, sizes, astc) = if head.sizes == 0 { ([4; 2], 1, vec![0; 16]) } else { (head.picture, head.sizes, astc) };
+        let (format, all) = match blocks {
+            Blocks::Astc => ("astc-4x4-unorm-srgb", astc),
+            Blocks::Bc7 => {
+                let mut to = Vec::new();
+                format::coder::bc7::from_astc(&astc, &mut to).map_err(|e| e.to_string())?;
+                ("bc7-rgba-unorm-srgb", to)
+            }
+        };
+        let d = obj(&[
+            ("label", "picture of bodies".into()),
+            ("size", list(&[&side[0].into(), &side[1].into()])),
+            ("mipLevelCount", sizes.into()),
+            ("format", format.into()),
+            ("usage", (0x2 | 0x4).into()), // COPY_DST | TEXTURE_BINDING
+        ]);
+        let made = t.device.create_texture(d.unchecked_ref()).map_err(|e| message(&e))?;
+        let mut rest = &all[..];
+        for (level, ([w, h], bytes)) in format::life::lite::sizes(side, sizes).enumerate() {
+            let (size, after) = rest.split_at_checked(bytes).ok_or("the picture ends early")?;
+            rest = after;
+            // Whole blocks, also where the size is smaller than one.
+            let [w, h] = [w, h].map(|s| s.next_multiple_of(4));
+            let to = obj(&[("texture", (&made).into()), ("mipLevel", (level as u32).into())]);
+            let rows = obj(&[("bytesPerRow", (w * 4).into()), ("rowsPerImage", (h / 4).into())]);
+            let extent = obj(&[("width", w.into()), ("height", h.into())]);
+            queue
+                .write_texture_with_u8_slice_and_gpu_extent_3d_dict(to.unchecked_ref(), size, rows.unchecked_ref(), extent.unchecked_ref())
+                .map_err(|e| message(&e))?;
+        }
+        Ok(made)
+    }
+
     impl BodyPainter {
         /// Decodes the picture and compiles. It takes some frames, and holds none of them up.
         pub async fn new(parts: Parts) -> Result<Self, String> {
@@ -454,6 +568,8 @@ mod card {
                 own,
                 shown,
                 falls_on,
+                lite,
+                blocks,
                 ..
             } = parts;
             // What is on the card by now needn't be here too.
@@ -535,10 +651,13 @@ mod card {
                         t.start(&d, m)
                     })
                 };
-            let step = |name: &'static str, own| {
+            // The name says which text it is.
+            let bones_of = if lite.is_some() { "crowd_bones of few" } else { "crowd_bones" };
+            let is_few = lite.is_some();
+            let step = |called: &'static str, name: &'static str, own| {
                 let (t, layouts) = (&t, t.layouts(&[&scene.0, own]));
-                Order::new(name, move || {
-                    let m = t.module(&crate::crowd::steps_code());
+                Order::new(called, move || {
+                    let m = t.module(&if is_few && called != name { few_steps_code() } else { crate::crowd::steps_code() });
                     let step = obj(&[("module", (&m).into()), ("entryPoint", name.into())]);
                     let d = obj(&[("layout", layouts), ("compute", step.into())]);
                     let p = t.device.create_compute_pipeline_async(d.unchecked_ref());
@@ -553,9 +672,9 @@ mod card {
             let darkens = obj(&[("format", t.light.into()), ("blend", darkens.into())]);
             let of_all = [&drawn_in, &place.0, &looks_layout];
             let mut jobs = vec![
-                step("crowd_bones", &bones_group.0),
-                step("crowd_find", &light_group.0),
-                step("crowd_keep", &light_group.0),
+                step(bones_of, "crowd_bones", &bones_group.0),
+                step("crowd_find", "crowd_find", &light_group.0),
+                step("crowd_keep", "crowd_keep", &light_group.0),
                 order(
                     &name_solid,
                     &of_all,
@@ -647,16 +766,20 @@ mod card {
                 ("mipmapFilter", "linear".into()),
                 ("maxAnisotropy", 4.into()),
             ]);
-            let sheet = picture((&t.device, &queue), &sheet, &halve, |view| {
-                t.bind(&looks_layout, &[view, smooth.clone()])
-            })
-            .await?;
+            let sheet = match &lite {
+                Some((l, _)) => blocks_of(&t, &queue, &l.head, sheet, blocks)?,
+                None => {
+                    let bind = |view| t.bind(&looks_layout, &[view, smooth.clone()]);
+                    picture((&t.device, &queue), &sheet, &halve, bind).await?
+                }
+            };
             let view: JsValue = sheet.create_view().map_err(|e| message(&e))?.into();
             let seen = t.bind(&looks_layout, &[view, smooth]);
+            let scene_of = Scene { moments: lite.as_ref().map(|_| Lite::moments(&life)).unwrap_or_default(), ..Scene::default() };
             Ok(Self {
                 life,
                 lists,
-                scene: Scene::default(),
+                scene: scene_of,
                 order: Vec::with_capacity(ORDERS + ROWS),
                 sheet,
                 groups: [place.1, seen],
@@ -667,7 +790,30 @@ mod card {
                 spot,
                 sun,
                 own,
+                lite,
             })
+        }
+
+        /// The seats of a phone's file, by kind, and what kind each of its shapes needs. None: all shapes are always here.
+        pub fn seats(&self) -> Option<&Lite> {
+            self.lite.as_ref().map(|l| &l.0)
+        }
+        /// Puts a shape into a seat of its kind. Nobody may be drawn with what was in it, in the picture that comes: those before
+        /// it are on their way to the card already, and it keeps to that order.
+        pub fn bring(&mut self, pools: &Pools, shape: u32, seat: usize) -> Result<(), String> {
+            let Some((lite, far)) = &self.lite else { return Ok(()) };
+            let body = lite.shape(shape).map_err(|e| e.to_string())?;
+            let kind = lite.shapes[shape as usize].kind as usize;
+            let [corner, index] = seat_at(&lite.head, *far, kind, seat);
+            let mut indexes = body.indexes;
+            indexes.resize(indexes.len().next_multiple_of(2), 0);
+            pools.write(&self.own[0], (corner * CORNER) as u32, &body.corners);
+            pools.write(&self.own[1], index as u32, &indexes);
+            let own = List { base: corner as u32, first: index as u32, many: body.lists[0].many };
+            for (f, lists) in self.life.forms.iter().zip(&mut self.lists) {
+                (0..LEVELS - 1).filter(|&l| f.levels[l] == shape).for_each(|l| lists[l] = own);
+            }
+            Ok(())
         }
 
         /// What `scene` says goes to the card.
@@ -789,6 +935,25 @@ mod tests {
     fn a_body_says_how_much_gloss_it_has() {
         assert_eq!(crate::crowd::code().matches(GLOSS[0]).count(), 1);
         assert_eq!(code(PLAIN).matches(GLOSS[1]).count(), 1);
+    }
+    /// The shader for phones is the crowd's own but for where the bones come from.
+    #[test]
+    fn phones_read_bones_of_three_words() {
+        let code = crate::crowd::steps_code();
+        assert!(FEW.iter().all(|f| code.matches(f[0]).count() == 1));
+        let few = few_steps_code();
+        assert!(!few.contains("crowd_moments") && few.matches("few_bone(").count() == 2);
+        naga::front::wgsl::parse_str(&few).unwrap();
+    }
+    #[test]
+    fn seats_lie_side_by_side_behind_what_is_always_there() {
+        let head = Head { room: [[900, 5001], [70, 90]], seats: [2, 3], ..Head::default() };
+        let far = [100, 33];
+        let at = |kind, seat| seat_at(&head, far, kind, seat);
+        assert_eq!([at(0, 0), at(0, 1)], [[100, 34], [1000, 5036]]);
+        assert_eq!([at(1, 0), at(1, 1), at(1, 2)], [[1900, 10038], [1970, 10128], [2040, 10218]]);
+        // The last one ends where the buffers do.
+        assert_eq!(seated(&head, far), [2110, 10308]);
     }
     #[test]
     fn no_more_than_there_is_room_for() {

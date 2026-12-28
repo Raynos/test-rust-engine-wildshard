@@ -8,7 +8,7 @@ import { inEngine, inPage } from './asked.ts';
 import { plain } from './get-world.ts';
 import { asked, called } from './names.ts';
 
-const WORLD = ['wsworld', 'kinds', 'traits', 'map', 'winds', 'water', 'carries', 'ways', 'folk'], ZONE = ['tables', 'floor', 'wslife', 'wsvoice'];
+const WORLD = ['wsworld', 'kinds', 'traits', 'map', 'winds', 'water', 'carries', 'ways', 'folk'], ZONE = ['tables', 'floor', 'wslife', 'wslite', 'wsvoice'];
 
 test('every file but a zone itself is called after what is in it, and gets its plain name back', () => {
   const sum = 'ab'.repeat(32), none = { release: 51, page: '', files: {}, zones: {} };

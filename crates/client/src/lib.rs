@@ -76,6 +76,7 @@ pub mod report;
 pub mod rooms;
 pub mod scene;
 pub mod seat_rows;
+pub mod seats;
 pub mod shadergen;
 pub mod share;
 pub mod shelf;

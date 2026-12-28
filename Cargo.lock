@@ -242,6 +242,7 @@ dependencies = [
  "format",
  "glam 0.34.4",
  "gpu",
+ "image-webp",
  "libc",
  "naga",
  "pollster",

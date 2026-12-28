@@ -1,6 +1,9 @@
 //! Gets whatever lives in a zone to the card and has it talk. `world.folk` beside the world names the zones that have
 //! such a file, a line for each, and `name.wslife` is that file: it comes when one is in the zone and nothing nearer is
 //! waited for. One zone's life is here at a time. A zone with `voice` behind its name has a `name.wsvoice` too.
+//!
+//! Phones get `name.wslite` instead, where the word `phones` stands behind the name. In all other zones nobody is there, and
+//! nothing is asked for: whoever makes the world says so, without another page.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -10,10 +13,11 @@ use gpu::bodies::{BodyPainter, Parts, Read};
 use gpu::renderer::Renderer;
 use wasm_bindgen_futures::spawn_local;
 
-use crate::actors::{Actors, Talk, Voice, Watch};
+use crate::actors::{Actors, Listed, Talk, Voice, Watch};
 use crate::camera::WorldPos;
 use crate::params::Params;
 use crate::reach::{Reach, What};
+use crate::seats::Seats;
 use crate::voices::{Line, Voices};
 use crate::winds::Coming;
 use crate::world::World;
@@ -27,19 +31,6 @@ struct Here {
     voices: Option<Voices>,
     /// For whom lines were last looked up: who talks, who could, and which lines were here.
     heard: (Option<Talk>, Option<What>, u32),
-}
-
-/// A line of `world.folk`.
-struct Listed {
-    zone: String,
-    speaks: bool,
-}
-impl Listed {
-    fn read(line: &str) -> Option<Self> {
-        let mut words = line.split_whitespace();
-        let zone = words.next()?.to_owned();
-        Some(Self { zone, speaks: words.any(|w| w == "voice") })
-    }
 }
 
 fn voice_of(voices: &Option<Voices>, sound: &str) -> Voice {
@@ -91,7 +82,7 @@ impl Cast {
             Ok(text.lines().filter_map(Listed::read).collect())
         };
         Self {
-            on: crate::actors::come_to(on, phone),
+            on,
             phone,
             list: Coming::new("folk", read),
             zones: Vec::new(),
@@ -139,6 +130,7 @@ impl Cast {
             self.cell = eye;
         }
         let is_near = (0..2).all(|i| (eye[i] - self.cell[i]).abs() <= 1);
+        let mut lost = None;
         if let Some(painter) = &mut r.bodies {
             if is_near && lives(self.cell) {
                 actors.step(life, self.cell, &looks, reach, |sound| voice_of(voices, sound));
@@ -147,14 +139,19 @@ impl Cast {
                 }
                 let cell = self.cell;
                 let light = |at| world.light_at(WorldPos::new(cell, at));
-                actors.show(life, &looks, light, !p.low, &mut painter.scene);
+                actors.show(life, &looks, light, !p.low && !self.phone, &mut painter.scene);
+                if let Some(c) = actors.comes() {
+                    let brought = painter.bring(&r.pools, c.shape, c.seat);
+                    actors.came(c, brought.is_ok());
+                    lost = brought.err().map(|why| format!("a shape in {zone}: {why}"));
+                }
             } else {
                 actors.stop();
                 painter.scene.clear();
             }
             painter.write(&r.pools);
         }
-        wrong.or(hoarse)
+        wrong.or(hoarse).or(lost)
     }
 
     /// The next step towards having whatever lives in the zone one is in.
@@ -173,7 +170,8 @@ impl Cast {
                     let parts = inbox.borrow_mut().take()?.and_then(|read| {
                         // Two zones' life never lies on the card together.
                         (r.bodies, self.here) = (None, None);
-                        Parts::new(&r.gpu, &r.pools, read, !p.low)
+                        // The sun's shadows of others are for computers.
+                        Parts::new(&r.gpu, &r.pools, read, !p.low && !self.phone)
                     });
                     parts.map(|p| Some(Stage::Filled(Box::new(p))))
                 }
@@ -197,7 +195,7 @@ impl Cast {
                         heard: Default::default(),
                         zone: name.clone(),
                         life: painter.life.clone(),
-                        actors: Actors::new(&painter.life, self.phone),
+                        actors: Actors::new(&painter.life, self.phone).seated(painter.seats().map(Seats::new)),
                     });
                     self.new_look = true;
                     r.bodies = Some(painter);
@@ -222,13 +220,14 @@ impl Cast {
             };
         }
         let is_here = self.here.as_ref().is_some_and(|h| h.zone == zone);
-        let has_life = self.zones.iter().any(|z| z.zone == zone);
+        let has_life = self.zones.iter().any(|z| z.is_for(zone, self.phone));
         let has_failed = self.failed.iter().any(|n| n == zone);
         if calm && !is_here && has_life && !has_failed {
-            let url = p.beside(zone, "wslife");
+            let phone = self.phone;
+            let url = if phone { p.beside(zone, "wslite") } else { p.beside(zone, "wslife") };
             let read = later(async move {
                 let file = crate::hero::fetch(&url, false).await?;
-                crate::ready::aside(move || Read::new(&file)).await
+                crate::ready::aside(move || if phone { Read::lite(&file) } else { Read::new(&file) }).await
             });
             self.comes = Some((zone.to_owned(), Stage::Fetched(read)));
         }

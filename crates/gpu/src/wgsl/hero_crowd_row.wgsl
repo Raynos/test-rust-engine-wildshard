@@ -19,7 +19,7 @@ struct CrowdKind {
   face: vec4f,      // w = its bone; that of the heart is in `on`
   wheel: vec4f,     // the same for the board's wheel; w = its bone, or below 0
   axle: vec4f,      // which way it lies
-  on: vec4f,        // x = the heart's bone, y = the board's; zw = 0
+  on: vec4f,        // x = the heart's bone, y = the board's; z = metres of a step in a phone's movements; w = 0
   paints: array<vec4f, 64>,
 }
 // As much of HeroRow as the shaders of a body read, but for its long lists.
