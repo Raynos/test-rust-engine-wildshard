@@ -12,7 +12,12 @@ things() {
   { contents "$page" ! -path ./index.html && shasum -a 256 < "$index"; } > "$to/page.sums" || return 1
   { contents "$commit/tools/pages" ! -name waterfall.ts ! -name '*.test.ts' && (cd "$commit/tools/flight/src" && shasum -a 256 chrome.ts steps.ts card.ts cdp.ts) && node --version; } > "$to/tools.sums" || return 1
   { contents "$data" && echo "world $world"; } > "$to/data.sums" || return 1
+  # The browsers' check puts stand-ins in the place of the engine's three files and of the world, so another engine doesn't bring it back.
+  { contents "$page" ! -path ./index.html ! -path ./client.js ! -path ./client_bg.wasm ! -path ./worker.js && shasum -a 256 < "$index" &&
+    (cd "$commit/tools" && shasum -a 256 $SCREENS) && node --version; } > "$to/screens.sums" || return 1
 }
+# All that check is made of, seen from tools/. passed.test.ts knows if one is missing.
+SCREENS="pages/loads.ts pages/twice.ts pages/browsers.ts pages/like.ts pages/fits.ts pages/names.ts pages/online.ts flight/src/chrome.ts flight/src/steps.ts flight/src/temp.ts flight/src/card.ts flight/src/cdp.ts"
 # The browsers, and the system they run on. Without PLAYWRIGHT nobody knows which ones they are: then the file stays empty, and nothing is remembered.
 browsers() {
   [ -n "${PLAYWRIGHT:-}" ] || return 0

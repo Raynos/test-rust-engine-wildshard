@@ -4,6 +4,7 @@
 //
 //   PLAYWRIGHT=/path/to/playwright-core node tools/pages/twice.ts <built page>
 import { spawn } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 /** Faults that somebody has understood, that are online already, and whose cure is on its way. Out with each as soon as
@@ -30,28 +31,39 @@ export function stops(first: Wrong[] | null, second: Wrong[] | null): string[] {
   return [...new Set(second.filter((w) => !known(w) && before.has(w.check)).map((w) => w.check))];
 }
 
+/** The second try looks only at the screens where something was wrong. All of them if one isn't known by its name. */
+export function sizesOf(open: Wrong[]): string {
+  const sizes = open.map((w) => SIZES[w.where.replace(/^\w+, /, '')]);
+  return sizes.every(Boolean) ? [...new Set(sizes)].join(',') : '';
+}
+const SIZES: Record<string, string> = Object.fromEntries([...readFileSync(join(import.meta.dirname, 'browsers.ts'), 'utf8').matchAll(/\['([\w ]+)', (\d+), (\d+)\]/g)].map(([, name, w, h]) => [name!, `${w}x${h}`]));
+
 const page = process.argv[2];
 if (import.meta.main) {
   if (!page) throw new Error('Usage: twice.ts <built page>');
-  const look = (browser: string) => new Promise<Wrong[] | null>((done) => {
+  const look = (browser: string, say: (s: string) => void, sizes = '') => new Promise<Wrong[] | null>((done) => {
     let text = '';
-    const run = spawn(process.execPath, [join(import.meta.dirname, 'browsers.ts'), browser, page], { stdio: ['ignore', 'pipe', 'inherit'] });
-    run.stdout.on('data', (d) => { text += d; process.stdout.write(d); });
+    const run = spawn(process.execPath, [join(import.meta.dirname, 'browsers.ts'), browser, page], { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, SIZE: sizes } });
+    run.stdout.on('data', (d) => { text += d; say(String(d)); });
     run.on('close', (code) => { const w = wrongs(text); done(code && !w.length ? null : w); });
   });
-  let bad = 0;
-  for (const browser of ['chrome', 'safari', 'firefox']) {
-    const first = await look(browser), open = first?.filter((w) => !known(w));
+  // All three side by side, and each one's words together when it is done.
+  const bad = await Promise.all(['chrome', 'safari', 'firefox'].map(async (browser) => {
+    const said: string[] = [], add = (s: string) => { said.push(s); }, line = (s: string) => { said.push(`${s}\n`); };
+    let stop: string[] = [];
+    const first = await look(browser, add), open = first?.filter((w) => !known(w));
     let all = first ?? [];
     if (!open || open.length) {
-      console.log(`AGAIN   ${browser}: ${open ? open.map((w) => `"${w.check}"`).join(', ') : 'it broke off'}`);
-      const second = await look(browser), stop = stops(first, second);
+      line(`AGAIN   ${browser}: ${open ? open.map((w) => `"${w.check}"`).join(', ') : 'it broke off'}`);
+      const second = await look(browser, add, open ? sizesOf(open) : '');
+      stop = stops(first, second);
       all = [...all, ...(second ?? [])];
-      bad += stop.length;
-      for (const s of stop) console.log(`TWICE   ${browser}: ${s}`);
-      if (!stop.length) for (const w of [...(open ?? []), ...second!.filter((x) => !known(x))]) console.log(`ONCE    ${w.where}: ${w.check}: ${w.says.join('; ')}`);
+      for (const s of stop) line(`TWICE   ${browser}: ${s}`);
+      if (!stop.length) for (const w of [...(open ?? []), ...second!.filter((x) => !known(x))]) line(`ONCE    ${w.where}: ${w.check}: ${w.says.join('; ')}`);
     }
-    for (const w of all) { const k = known(w); if (k) console.log(`KNOWN   ${w.where}: ${w.check}: ${k.why}`); }
-  }
-  process.exit(bad ? 1 : 0);
+    for (const w of all) { const k = known(w); if (k) line(`KNOWN   ${w.where}: ${w.check}: ${k.why}`); }
+    process.stdout.write(said.join(''));
+    return stop.length;
+  }));
+  process.exit(bad.some((n) => n) ? 1 : 0);
 }
