@@ -1,20 +1,39 @@
 # What has to be in this zone's cooked file. tools/whole/README.md says how it is read.
+# The room's places, its graded ways and its docks, with the heights of its own ground; then the halls of the Dry Deep and the ways between them.
 space outside
 space sea
 space trench
 space dry deep
 mover the Grinning Gull
-mover manta Driftwood Isle
 mover sailboat Driftwood Isle
-mover manta Emberpeak
-mover sailboat Emberpeak
-mover manta Mossback
-mover sailboat Mossback
-mover manta Port Barnacle
+mover manta Driftwood Isle
 mover sailboat Port Barnacle
-mover manta Stiltwick
+mover manta Port Barnacle
 mover sailboat Stiltwick
-# The room's places, its graded ways and its docks, with the heights of its own ground; then the halls of the Dry Deep and the ways between them.
+mover manta Stiltwick
+mover sailboat Emberpeak
+mover manta Emberpeak
+mover sailboat Mossback
+mover manta Mossback
+mover school 1
+mover school 2
+mover school 3
+mover school 4
+mover school 5
+mover school 6
+mover school 7
+mover school 8
+mover school 9
+mover mantas 1
+mover mantas 2
+mover mantas 3
+mover mantas 4
+mover whale 1
+mover whale 2
+mover whale 3
+mover lamp whale 1
+mover lamp whale 2
+mover lamp whale 3
 place Driftwood Isle | -80,13.55,83 | outside
 place Castaway Camp | -70,2.4,103 | outside
 place Stiltwick | -222,4,-4 | outside
