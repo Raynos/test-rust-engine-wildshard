@@ -125,6 +125,9 @@ async function page(): Promise<void> {
       const { data: shot } = await chrome.send("Page.captureScreenshot", { format: "png" });
       writeFileSync(join(out, `${name}-${n}${tail}.png`), Buffer.from(shot, "base64"));
       console.log(`${name} ${n}${tail}: ${calm < 12 ? "NOT AT REST after 40 s" : "at rest"}, detail ${await chrome.evaluate("engine2.results(true)?.stream?.detail", 8000)}, seats for shaders and tables ${seats}`);
+      // Whether all plants found room. Without these numbers nobody can say later why a meadow looks thin. `full`: how much the lists of this page hold.
+      const told = ["plant_blocks", "plant_blocks_lost", "left_out", "lists_full", "copies_seen", "copies_hidden", "copies_to", "copy_portions", "full"];
+      console.log("   plants:", await chrome.evaluate(`JSON.stringify(Object.fromEntries(${JSON.stringify(told)}.map((k) => [k, engine2.results(true)?.stream?.[k]])))`, 8000));
     } }
     const wrong = chrome.console.filter((l) => l.level !== "warning").slice(0, 5);
     if (wrong.length) console.log("the page said", JSON.stringify(wrong));

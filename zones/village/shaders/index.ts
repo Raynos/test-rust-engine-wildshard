@@ -98,11 +98,11 @@ fn surface_village_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
       col = mix(col, ${vec(THIN.earth)}, open); cover *= 1.0 - open; short *= 1.0 - open;
     }
     col *= mix(1.0, 0.5 + g.r, near);
-    // Where the way ends lies dark soil, in ragged tongues between the blades.
+    // Where the way ends lies dark soil. Over 70 cm of the trailer's own measure the gravel thins out into it, grain by grain.
     let way = k.b + (g.r - 0.5) * 0.5;
-    let on = smoothstep(0.43, 0.6, way);
+    let on = smoothstep(0.05, 0.95, k.b + (g.r - 0.5) * 0.9);
     col = mix(col, ${vec(LAWN.soil)} * (0.5 + g.r), smoothstep(0.08, 0.3, way) * (1.0 - on) * near * 0.85);
-    // The picture has a point every half metre. The trailer's band of gravel ends within a hand's breadth, so its edge is drawn here.
+    // The picture has a point every half metre, too few for grains, so they are drawn here.
     col = mix(col, ${vec(LAWN.gravel)} * (0.5 + g.r), on * (1.0 - smoothstep(0.7, 1.0, k.b)) * near * 0.9);
     col = mix(col, vec3f(0.36, 0.32, 0.265) * (0.6 + 0.7 * g.b), g.g * k.b * near * 0.85);
   }
