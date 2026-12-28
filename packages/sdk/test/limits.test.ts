@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { LAMPS, FIELDS, FILES, limits, SPACES, TABLES, TEXTURE, THINGS, warnings, type HandedIn } from '../src/limits.ts';
+import { LAMPS, FIELDS, FILES, limits, SHADERS, SPACES, TABLES, TEXTURE, THINGS, warnings, type HandedIn } from '../src/limits.ts';
 import { SLUG } from '../src/author.ts';
 import { BESIDE } from '../src/hand-in.ts';
 import type { OpenPack } from '../src/read.ts';
@@ -119,6 +119,7 @@ test('the numbers are the engine\'s own', () => {
   const most = (name: string): number => number(list, new RegExp(`pub const ${name}: Limit = \\w+\\("[^"]+", ([\\d_]+)\\);`));
   const share = (name: string): number => Math.floor(usable(most(name)) / 9);
   assert.deepEqual(TABLES, { materials: share('MATERIALS'), live: share('LIVE') });
+  assert.equal(SHADERS, Math.floor(usable(number(list, /SHADERS: Limit = four\("[^"]+", (\d+)\)/)) / 4));
   assert.equal(FIELDS.blocks, Math.floor(usable(most('MAP_BLOCKS')) / 2));
   assert.ok(LAMPS <= share('LAMPS'));
   assert.ok(FIELDS.many <= most('FIELDS') / 4 && SPACES <= share('SPACES'), 'what an author may have always fits');

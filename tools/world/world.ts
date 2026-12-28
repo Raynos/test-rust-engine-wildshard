@@ -14,15 +14,16 @@
 //     Lists where a floor under the road's height ends at the border in the open. Give it the pack with its roads. `ring` asks it as well.
 //   node tools/world/world.ts layout <layout.json> --size 81 [--seed 81] [--kinds a,b,c] [--middle village] [--packs out]
 //                             [--ending .ringed] [--shards .wshard] [--turn] [--no-trailer]
+//                             [--own a=24,b=20]
 //     The file that `cook world` reads. Zones are looked for as <packs>/<kind><ending>.wspack, to read their gates.
+//     `--own`: how many shaders of its own a zone has, as `cook check` says: those with many are kept from meeting at a corner.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { writePack, type Pack } from '../../packages/sdk/src/pack.ts';
 import { checkPack, openPack, readPack } from '../../packages/sdk/src/read.ts';
 import { build, show, type Kind } from './src/layout.ts';
-import { NINE } from './src/shuffle.ts';
 import { holes, overlaps, sayFaults } from './src/faults.ts';
 import { addRing, gatesOf, landOf, type Colours, type Pieces } from './src/ring.ts';
 import { SIDES } from './src/solid.ts';
@@ -30,7 +31,7 @@ import { overRing, sayOver } from './src/over.ts';
 import { openBelow, sayBelow } from './src/below.ts';
 
 const ROOT = resolve(import.meta.dirname, '../..');
-const words: string[] = [], flags = new Map<string, string>(), alone = new Set(['turn', 'no-trailer', 'anyway']), known = new Set([...alone, 'look', 'shore', 'hollow', 'pieces', 'audit', 'size', 'seed', 'kinds', 'middle', 'packs', 'ending', 'shards']);
+const words: string[] = [], flags = new Map<string, string>(), alone = new Set(['turn', 'no-trailer', 'anyway']), known = new Set([...alone, 'look', 'shore', 'hollow', 'pieces', 'audit', 'size', 'seed', 'kinds', 'middle', 'own', 'packs', 'ending', 'shards']);
 for (let i = 2; i < process.argv.length; i++) {
   const w = process.argv[i], name = w.slice(2);
   if (!w.startsWith('--')) { words.push(w); continue; }
@@ -83,13 +84,15 @@ function ring(from: string, to: string): void {
 }
 
 function layout(to: string): void {
-  const middle = flags.get('middle') ?? 'village', names = flags.get('kinds')?.split(',').filter(Boolean) ?? [...NINE], ending = flags.get('ending') ?? '', packs = flags.get('packs') ?? join(ROOT, 'out'), notes: string[] = [];
+  const middle = flags.get('middle') ?? 'village', ending = flags.get('ending') ?? '', packs = flags.get('packs') ?? join(ROOT, 'out'), notes: string[] = [];
+  // Without a word about it, every zone that is built.
+  const names = flags.get('kinds')?.split(',').filter(Boolean) ?? readdirSync(packs).filter((f) => f.endsWith(`${ending}.wspack`)).map((f) => f.slice(0, -`${ending}.wspack`.length)).filter((z) => z !== middle && existsSync(join(ROOT, 'zones', z, 'zone.ts'))).sort();
   const kinds = [...new Set([middle, ...names])].map((name): Kind => {
     const file = join(packs, `${name}${ending}.wspack`);
     if (!existsSync(file)) { notes.push(`${file} isn't there, so nobody checked the gates of ${name}. It won't be turned.`); return { name, gates: null }; }
     return { name, gates: gatesOf(landOf(readPack(file))) };
   });
-  const world = build({ size: Number(flags.get('size') ?? 81), seed: Number(flags.get('seed') ?? 81), middle, kinds: names, trailer: !flags.has('no-trailer'), turn: flags.has('turn'), shard: (name) => `${name}${flags.get('shards') ?? '.wshard'}` }, kinds);
+  const world = build({ size: Number(flags.get('size') ?? 81), seed: Number(flags.get('seed') ?? 81), middle, kinds: names, trailer: !flags.has('no-trailer'), turn: flags.has('turn'), own: Object.fromEntries((flags.get('own') ?? '').split(',').filter(Boolean).map((w) => { const [z, n] = w.split('='); if (!(Number(n) >= 0)) throw new Error(`--own wants zone=number, and '${w}' isn't that`); return [z!, Number(n)]; })), shard: (name) => `${name}${flags.get('shards') ?? '.wshard'}` }, kinds);
   mkdirSync(dirname(resolve(to)), { recursive: true });
   writeFileSync(`${to}.part`, world.text); renameSync(`${to}.part`, to);
   console.log(show(world));

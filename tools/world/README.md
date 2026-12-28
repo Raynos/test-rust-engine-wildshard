@@ -113,14 +113,18 @@ target-cook/release/cook world out/v2/roads/world-5.json out/v2/roads/world-5.ws
 | --- | --- | --- |
 | `--size` | Cells each way, odd | 81 |
 | `--seed` | Another number, another world | 81 |
-| `--kinds` | Zones to shuffle | The first demo's nine |
+| `--kinds` | Zones to shuffle | All in `--packs` |
 | `--middle` | The zone in the middle | `village` |
 | `--packs`, `--ending` | Where to look at the gates | `out`, none |
 | `--shards` | Ending of the cooked files | `.wshard` |
+| `--own a=24,b=20` | How many shaders of its own a zone has | None |
 | `--turn` | Turn zones by quarter turns | Off |
 | `--no-trailer` | Don't put the trailer's eight round the middle | |
 
 - **No zone touches its own kind,** corners included. That needs four kinds or more.
+- **Zones with many shaders of their own don't meet at a corner,** if `--own` says how many each
+  has. Four zones share 74 there, and `cook world` refuses a world where they ask for more. `cook
+  check` counts them. Up to 18 a zone stands beside any other.
 - **No 3 x 3 block comes twice.** With four kinds only rows or columns of two work, so blocks
   must repeat. The tool prints how many times each rule is broken, and why.
 - **Turns are off** because the page can't draw a turned zone yet. With `--turn`, only zones that
