@@ -54,7 +54,7 @@ wshard life <zone>      people, animals and talks, by the zone's own people/inde
                         out/<slug>.wslife, and .wslite for phones (docs/life-format.md). --room <folder>: the game that they come out of, if they do
 wshard voice <zone> --from <folder>   what they say aloud, for the .wslife that is there: one Ogg Opus file a line, of one
                         channel, called as the line's page calls it: out/<slug>.wsvoice
-wshard moves <folder>   what heroes teach each other, such as swimming, out of the finished ones in out/heroes: moves.wshero
+wshard moves <folder> <hero>=<clip>,<clip>   what heroes teach each other, such as swimming, out of the finished ones in out/heroes: moves.wshero
 
 build, check   --rough            draw shaders that aren't ported yet in grey
 build          --out <file>  --no-cook
@@ -370,7 +370,7 @@ function voice(): number {
 
 /** The movements that heroes teach each other, out of a folder of finished heroes. */
 async function moves(): Promise<number> {
-  const folder = resolve(target), { file, heroes } = (await import('./hero-moves.ts')).movesOf(folder), out = resolve(flags.out ?? join(folder, 'moves.wshero'));
+  const folder = resolve(target), { file, heroes } = (await import('./hero-moves.ts')).movesOf(folder, positionals.slice(2)), out = resolve(flags.out ?? join(folder, 'moves.wshero'));
   writeFileSync(out, file);
   for (const h of heroes) console.log(`  from ${h.name}: ${h.clips.map((c) => c.name).join(', ')}, ${h.bones.length} bones`);
   console.log(`  wrote ${out}, ${thousands(file.length)} bytes, sha256 ${createHash('sha256').update(file).digest('hex').slice(0, 16)}`);
