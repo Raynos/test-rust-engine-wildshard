@@ -35,7 +35,8 @@ try {
       for (const m of g.mobs.list) (m.root ?? m.group ?? m.rig?.root ?? {}).visible = false;
       for (const n of g.npcs?.list ?? []) (n.root ?? n.group ?? n.rig?.root ?? {}).visible = false;
       if (g.player.root) g.player.root.visible = false;
-      scene.traverse((o) => { if (o.isSkinnedMesh) o.visible = false; });
+      // The room cuts the leaves that stand between the camera and its hero, however far the hero is: from an eye of its own that empties every crown in the middle.
+      scene.traverse((o) => { if (o.isSkinnedMesh) o.visible = false; for (const m of [o.material].flat()) { const u = m && g.renderer.gl.properties.get(m)?.uniforms; if (u?.uHero && u.uHeroV) { u.uHero.value = 0; u.uHeroV.value.w = 0; } } });
       draw(scene, camera, dt);
     };
     for (let i = 0; i < 200; i++) e.update(.25, g.camera, g.player.pos, g.renderer);

@@ -30,8 +30,8 @@ const TURF: Partial<Record<PlaceId, Turf>> = {
 };
 const ROWS = PLACES.filter((p) => TURF[p.id]).map((p) => ({ x: p.x, z: p.z, r: p.r * 1.15, turf: TURF[p.id]! }));
 
-/** The room has one in each cell of 1.55 m, as far as 25 m. */
-const PER_M2 = 1 / 1.55 ** 2, REACH = 32, STEP = 1.5;
+/** The room has one in each cell of 1.55 m. They stand whole as far as 19.6 m and are gone at 25.6; a field's last fifth is where it goes. */
+const PER_M2 = 1 / 1.55 ** 2, REACH = 25.6, WHOLE = 20, STEP = 1.5;
 
 function grass(): BufferGeometry {
   const b = new Builder(61);
@@ -99,8 +99,9 @@ export function groundCover(deep: Space, solids: readonly Object3D[], land: (x: 
   ([['sea grass', grass(), .1, [.95, 1.7]], ['pebbles and shells', stones(), 0, [.8, 1.55]], ['lit sprouts', sprouts(), .06, [.8, 1.55]]] as const).forEach(([name, shape, sway, size], k) => {
     // (the room stretches each plant to 0.85 to 1.35 of its height; a field scales evenly, so all take the middle)
     const one = new Mesh(rowsOf(shape.scale(1, 1.1, 1), 'plant', 'deep', kitHigh).geometry(), make(PLANT.deep, { sway, rim: .25 }, { side: 'double' })); one.name = name;
+    // (only the finest shape: the next one of a sprout has lost its bloom, and the next of the shells half its pieces)
     deep.field(name, one, {
-      perM2: PER_M2, reach: REACH, size, step: STEP, casts: false, height: (x, z) => land(x, z) - .03, density: (x, z) => once(x, z)[k], upright: k ? .3 : 1,
+      perM2: PER_M2, reach: REACH, whole: WHOLE, shapes: 1, size, step: STEP, casts: false, height: (x, z) => land(x, z) - .03, density: (x, z) => once(x, z)[k], upright: k ? .3 : 1,
       tint: (x, z) => { const hues = at(x, z).hues[k], i = Math.floor(x / STEP), j = Math.floor(z / STEP), hue = hues[Math.floor(hash2(i, j, 8 + k) * hues.length) % hues.length], light = .88 + hash2(i, j, 9) * .24; return [16, 8, 0].map((s) => { const c = ((hue >> s) & 255) / 255; return Math.min(1, (c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4) * light); }); },
     });
   });

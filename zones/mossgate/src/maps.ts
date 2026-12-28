@@ -1,6 +1,6 @@
 // The ground's pictures, worked out once from the room's own maps with the arithmetic of its ground shader (world/terrainMesh.ts),
 // and what the grass and flower fields ask of a place (render/grass.ts).
-import { pixels } from '@engine2/sdk';
+import { exact, pixels } from '@engine2/sdk';
 import type { Texture } from 'three';
 import { rgb } from '../shaders/common.ts';
 import { G } from './room/render/globals.ts';
@@ -34,7 +34,7 @@ export function reader(t: Texture, wrap: boolean, light = false): Read {
 export function asIs(t: Texture): Texture { t.flipY = false; return t; }
 
 export interface Land {
-  textures: Record<'turf' | 'far' | 'lay' | 'low' | 'earth' | 'noise' | 'marks', Texture>;
+  textures: Record<'turf' | 'far' | 'lay' | 'low' | 'earth' | 'noise' | 'marks' | 'lean' | 'hue' | 'veins', Texture>;
   /** How likely a blade is to stand here, how lush the turf is, and the colour it takes from the ground. */
   grass: (x: number, z: number) => { keep: number; lush: number; /** Where it stands in tussocks. */ clump: number; colour: C };
   /** Meadow flowers: how likely each of the three kinds is, how big they stand, and the colour of each. */
@@ -62,7 +62,6 @@ export function wallsOf(H: Heights, n: number): Float32Array {
 export function landMaps(H: Heights, uniforms: Record<string, { value: any }>, plantMask: Texture): Land {
   const noiseTex = G.uNoiseTex.value as Texture, N = reader(noiseTex, true), biomeAt = reader(uniforms.uBiomeTex.value, false, true), maskAt = reader(uniforms.uMaskTex.value, false), earthAt = reader(uniforms.uEarthTex.value, false, true);
   const marshAt = reader(uniforms.uMarshTex.value, false), copse = reader(G.uCopseTex.value as Texture, false), n = (x: number, z: number, c: number): number => N(x, z)[c], up = { x: 0, y: 1, z: 0 };
-  const DIRT_A = rgb(0x77664d), DIRT_B = rgb(0x968264), COBBLE = rgb(0x9a968a);
 
   const place = (x: number, z: number) => {
     const u = x / 500 + .5, v = z / 500 + .5, biome = biomeAt(u, v), m = maskAt(u, v), y = H.h(x, z); H.normal(x, z, up);
@@ -95,19 +94,10 @@ export function landMaps(H: Heights, uniforms: Record<string, { value: any }>, p
     // (heads the size of a hand, a tenth of the ground: from far off they are a tone over the turf)
     return blend(g, petals, .09 * colony * smooth(8, 28, d) * (1 - .6 * smooth(94, 160, d)) * (1 - smooth(.18, .33, p.slope)) * .89);
   };
-  const earth = (x: number, z: number, p: Place): C => {
-    let d = blend(DIRT_A, DIRT_B, smooth(.3, .7, p.n2) * .6 + p.n3 * .25);
-    d = blend(d, times(COBBLE, .85 + .3 * p.n3), smooth(.55, .62, n(x * .23, z * .23, 2)) * .3 * p.road); d = blend(d, times(d, [1.3, 1, .68]), .75); d = times(d, 1 + .13 * smooth(.87, .98, p.road));
-    const e = earthAt(p.u, p.v); d = blend(d, times(e, Math.min(1.6, Math.max(.55, (d[0] * .3 + d[1] * .5 + d[2] * .2) / .17))), e[3]);
-    const shoulder = 1 - smooth(.57, .98, p.road), worn = smooth(.29, .63, p.n1 * .65 + p.n2 * .35), roots = smooth(.42, .66, p.n3 * .43 + p.n2 * .57);
-    const clay = .81 + .33 * smooth(.34, .64, p.n2 * .7 + p.n1 * .3) - p.wear * (.07 + .24 * worn) - shoulder * (.07 + .11 * roots);
-    d = blend(d, times([d[0] * 1.29 + .035, d[1] * 1.14 + .022, d[2] * .94 + .013], clay), smooth(.25, .91, p.road));
-    return blend(d, blend(times(d, [.82, .72, .75]), times(d, [1.06, .97, .93]), smooth(.42, .64, p.n1 * .44 + p.n2 * .56)), .82 * smooth(.35, .6, p.road));
-  };
 
   const S = 1024, make = (): Uint8Array => new Uint8Array(S * S * 4), near = make(), off = make(), lay = make(), low = make(), soil = make(), walls = wallsOf(H, S);
   for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) {
-    const x = ((i + .5) / S - .5) * 500, z = ((j + .5) / S - .5) * 500, o = (j * S + i) * 4, p = place(x, z), a = turf(x, z, p, 9), b = turf(x, z, p, 130), e = earth(x, z, p), c = copse(p.u, p.v), w = marshAt(p.u, p.v);
+    const x = ((i + .5) / S - .5) * 500, z = ((j + .5) / S - .5) * 500, o = (j * S + i) * 4, p = place(x, z), a = turf(x, z, p, 9), b = turf(x, z, p, 130), e = earthAt(p.u, p.v), c = copse(p.u, p.v), w = marshAt(p.u, p.v);
     near.set([screen(a[0]), screen(a[1]), screen(a[2]), 255], o); off.set([screen(b[0]), screen(b[1]), screen(b[2]), 255], o); soil.set([screen(e[0]), screen(e[1]), screen(e[2]), byte(walls[j * S + i])], o);
     lay.set([byte(p.road), byte(p.mud), byte(c[0]), byte(c[1])], o); low.set([byte(p.wash), byte(w[0]), byte(w[1]), byte(p.n1)], o);
   }
@@ -116,14 +106,21 @@ export function landMaps(H: Heights, uniforms: Record<string, { value: any }>, p
   const half = (data: Uint8Array): Uint8Array => { const h = S / 2, small = new Uint8Array(h * h * 4); for (let j = 0; j < h; j++) for (let i = 0; i < h; i++) for (let c = 0; c < 4; c++) { const o = (j * 2 * S + i * 2) * 4 + c; small[(j * h + i) * 4 + c] = (data[o] + data[o + 4] + data[o + S * 4] + data[o + S * 4 + 4] + 2) >> 2; } return small; };
   // The noise's four channels have nothing to do with each other, more than a block of 4 x 4 texels can hold: flat squares showed on the dam. Twice as large,
   // a block covers half as much of the ground. Every other texel is the old one and those between are the mean, so it looks the same, a quarter of a texel aside: the shaders take that off again (`NOISE_ASIDE`).
-  const small = noiseTex.image as { width: number; height: number }, wide = small.width * 2, tall = small.height * 2, fine = new Uint8Array(wide * tall * 4), raw = reader(noiseTex, true);
+  const small = noiseTex.image as { data: Uint8Array; width: number; height: number }, wide = small.width * 2, tall = small.height * 2, fine = new Uint8Array(wide * tall * 4), raw = reader(noiseTex, true);
   for (let j = 0; j < tall; j++) for (let i = 0; i < wide; i++) raw((i / 2 + .5) / small.width, (j / 2 + .5) / small.height).forEach((v, c) => (fine[(j * wide + i) * 4 + c] = Math.round(v * 255)));
-  // Where the ground's shader strews fallen leaves and flower heads: the room's own masks, a metre a pixel. And how much of a road's colour is its country's.
-  const marks = new Uint8Array(S * S); for (let j = 0; j < S / 2; j++) for (let i = 0; i < S / 2; i++) { const m = maskAt((i + .5) / (S / 2), (j + .5) / (S / 2)); marks.set([byte(m[3]), byte(m[2]), byte(earthAt((i + .5) / (S / 2), (j + .5) / (S / 2))[3]), 255], (j * S / 2 + i) * 4); }
+  // A crack in stone runs where the first channel is within .018 of one half. In a packed picture whole blocks of 4 x 4 are off by more, and the cracks went round them in squares. So it is kept as numbers.
+  const veins = new Uint8Array(small.width * small.height * 4), per = small.data.length / (small.width * small.height);
+  for (let i = 0; i < small.width * small.height; i++) veins.fill(small.data[i * per]!, i * 4, i * 4 + 3).fill(255, i * 4 + 3, i * 4 + 4);
+  // Where the ground's shader strews fallen leaves and flower heads: the room's own masks, a metre a pixel. And how much of a road's colour is its country's, and where wheels have worn it: the ground's shader paints the road from them.
+  const marks = new Uint8Array(S * S); for (let j = 0; j < S / 2; j++) for (let i = 0; i < S / 2; i++) { const m = maskAt((i + .5) / (S / 2), (j + .5) / (S / 2)); marks.set([byte(m[3]), byte(m[2]), byte(earthAt((i + .5) / (S / 2), (j + .5) / (S / 2))[3]), byte((m[0] - .75) * 4)], (j * S / 2 + i) * 4); }
+  // What stands in a field knows its place, but not how the ground lies there: which way it faces (x and z of its normal), and the country's own colour, which a flower's stalk has.
+  const lean = make().slice(0, S * S), hue = make().slice(0, S * S / 4);
+  for (let j = 0; j < S / 2; j++) for (let i = 0; i < S / 2; i++) { H.normal(((i + .5) / (S / 2) - .5) * 500, ((j + .5) / (S / 2) - .5) * 500, up); lean.set([byte(up.x * .5 + .5), byte(up.z * .5 + .5), 0, 255], (j * S / 2 + i) * 4); }
+  for (let j = 0; j < S / 4; j++) for (let i = 0; i < S / 4; i++) { const b = biomeAt((i + .5) / (S / 4), (j + .5) / (S / 4)); hue.set([screen(b[0]), screen(b[1]), screen(b[2]), 255], (j * S / 4 + i) * 4); }
   const plants = reader(plantMask, false);
   const stands = (x: number, z: number): number => { if (Math.max(Math.abs(x), Math.abs(z)) > 249) return 0; for (const [a, b] of [[0, 0], [2.4, 0], [-2.4, 0], [0, 2.4], [0, -2.4]]) if (H.isHole(x + a, z + b)) return 0; return 1; };
   return {
-    textures: { turf: map(near, 'turf near', true), far: map(half(off), 'turf far off', true, S / 2), lay: map(lay, 'what lies where', false), low: map(half(low), 'the lie of the land', false, S / 2), earth: map(soil, 'road earth', true), noise: asIs(pixels(fine, wide, tall, { srgb: false, wrap: 'repeat', name: 'noise' })), marks: map(marks, 'leaves and flower heads', false, S / 2) },
+    textures: { turf: map(near, 'turf near', true), far: map(half(off), 'turf far off', true, S / 2), lay: map(lay, 'what lies where', false), low: map(half(low), 'the lie of the land', false, S / 2), earth: map(soil, 'road earth', true), noise: asIs(pixels(fine, wide, tall, { srgb: false, wrap: 'repeat', name: 'noise' })), marks: map(marks, 'leaves, flower heads and wheels', false, S / 2), veins: exact(asIs(pixels(veins, small.width, small.height, { srgb: false, wrap: 'repeat', name: 'veins' }))), lean: map(lean, 'which way the ground faces', false, S / 2), hue: map(hue, 'colour of the country', true, S / 4) },
     grass: (x, z) => {
       const p = place(x, z), m = plants(p.u, p.v), k = stands(x, z) * (1 - smooth(.25, .6, m[0])) * (1 - smooth(.3, .7, m[1])) * smooth(.6, .72, 1 - p.slope);
       const g = times(p.biome, mix(.84, 1.1, smooth(.44, .56, p.n2 * .75 + p.n1 * .45 - .08)));

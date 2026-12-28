@@ -9,6 +9,7 @@ import type { MeshBuilder } from '../../chars/build.ts';
 import { shade } from '../../chars/build.ts';
 import type { Col } from '../../chars/build.ts';
 import { Rng, hash1 } from '../../core/noise.ts';
+import { soft } from '../../../cuts/soft.ts';
 import { GROUPS_RAIL } from '../../../cuts/solids.ts';
 import type { Dresser } from '../dress.ts';
 import { nameBoard } from './boards.ts';
@@ -183,7 +184,8 @@ function washing(m: MeshBuilder, a: V3, b: V3, seed: number, sag = 0.22): void {
   const yaw = Math.atan2(-dz, dx);
   const n = Math.max(2, Math.round(L / 0.85));
   let prev: V3 = a;
-  for (let i = 1; i <= n; i++) {
+  // (ours: rope and cloth, which nobody bumps into)
+  for (let i = 1; i <= n; i++) soft(m, () => {
     const t = i / n;
     const p: V3 = [a[0] + dx * t, a[1] + (b[1] - a[1]) * t - sag * 4 * t * (1 - t), a[2] + dz * t];
     m.rod(prev, p, 0.012, 0.012, 3, 0x8a7a5a, 0);
@@ -209,7 +211,7 @@ function washing(m: MeshBuilder, a: V3, b: V3, seed: number, sag = 0.22): void {
       m.pop();
     }
     prev = p;
-  }
+  });
 }
 
 /** A stalagmite standing on the frame's floor (faceted, a little crooked). */

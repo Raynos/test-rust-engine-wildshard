@@ -15,29 +15,31 @@ const plain = (c: readonly number[]): Color => new Color(c[0], c[1], c[2]);
 const light = (c: readonly number[]): Color => plain(c).multiplyScalar(Math.PI);
 
 /** In Low all is painted, and our shaders' own veils are gone: these stand for them. Reckoned from them, not yet seen in a picture. */
-const VEIL = { sea: { density: .017, colour: [.08, .49, .57] }, deep: { density: .0045 } } as const;
+const VEIL = { sea: { density: .017, colour: [.08, .49, .57] }, trench: { density: .015, colour: [.018, .05, .2] }, deep: { density: .0045 } } as const;
 
 export default defineZone({ slug: 'driftwood', name: 'Driftwood', seed: 1717, source: source.commit, ground: 0,
   budget: { groups: 9, steps: 1600, why: "the land's cliffs are painted stone by stone from the room's five drawings, on one sheet with sand, turf and quay; and there are three places, air, sea and Deep, with light of their own" } }, async (zone) => {
-  const [{ buildRoom }, { pictures }, { convert, craft, maker, missing }, { skyPicture }, { sail }, { swimming, OPENING }, { SEA_PAST }, { skyLife, rainbow }, { air }, { groundCover }, { glimmer }, { KEEP_RISER }] = await Promise.all([import('./src/build-room.ts'), import('./src/pictures.ts'), import('./src/convert.ts'), import('./src/sky-picture.ts'), import('./src/ways.ts'), import('./src/sea-mesh.ts'), import('./src/beach.ts'), import('./src/sky-life.ts'), import('./src/air.ts'), import('./src/ground-cover.ts'), import('./src/glimmer.ts'), import('./src/ways.ts')]);
+  const [{ buildRoom }, { pictures }, { convert, craft, maker, missing }, { skyPicture }, { sail }, { swimming, OPENING }, { SEA_PAST }, { skyLife, rainbow }, { air }, { groundCover }, { glimmer }, { KEEP_RISER }, { shafts }] = await Promise.all([import('./src/build-room.ts'), import('./src/pictures.ts'), import('./src/convert.ts'), import('./src/sky-picture.ts'), import('./src/ways.ts'), import('./src/sea-mesh.ts'), import('./src/beach.ts'), import('./src/sky-life.ts'), import('./src/air.ts'), import('./src/ground-cover.ts'), import('./src/glimmer.ts'), import('./src/ways.ts'), import('./src/shafts.ts')]);
   const room = await buildRoom(), { T, shore, kitHigh } = await pictures(room); T.panorama = await skyPicture(room.world.env);
   const make = maker(T), dome = surface(sky, { panorama: T.panorama, noise: T.noise, mood: T.mood } as any);
   zone.sun({ towards: DAY.towards, colour: light(DAY.sun) });
   zone.ambient(light(DAY.ambSky), light(DAY.ambGround));
   zone.sky({ zenith: plain(DAY.zenith), horizon: plain(DAY.horizon), ground: plain(DAY.fog), shader: dome });
-  zone.fog({ colour: plain(DAY.fog), density: HAZE.air.density, most: HAZE.air.most });
+  zone.fog({ colour: plain(DAY.fog), density: HAZE.air.density, most: HAZE.air.most, beyond: 1 });
   zone.loose(/^kit\/crate small$/, { shape: 'box', kg: 40 }); zone.loose(/^kit\/barrel small$/, { shape: 'drum', kg: 35 }); zone.loose(/^kit\/sack small$/, { shape: 'box', kg: 30 });
   proveGrade(); zone.exposure(EXPOSURE); zone.glow(.27); zone.halo(plain(DAY.horizon)); zone.grade(shown());
   // The dark corners of the room's last step, fitted to its own formula. Not decided yet: only with ?looks=1.
   zone.view([-62, 4.5, 122], 0.49, -0.015); zone.music(110.76925);
+  // Emberpeak is cut through at the border. Its skin is basalt: metres along the wall and up it, the kind of stone (2, basalt), and each column its own violet grey.
+  zone.cliffs({ rock: 'cliff', flank: true, pillars: { wide: 2.5, colour: [.18, .145, .185], at: 'aRk', stone: 2 } });
   zone.underfoot('land', 'bed', 'floor');
-  zone.hero('castaway'); zone.tryLook({ frame: { dark: .13, from: .15 } });
+  zone.hero('castaway'); zone.look({ sunShadows: true }); zone.tryLook({ frame: { dark: .13, from: .15 } });
   zone.mustHave('shade');
 
   // the sea and the Trench are one water; the Dry Deep under them has air, and a sky of water
-  const wet = (name: string, box: [number, number, number, number, number, number]): Space => zone.space(name, { box, exposure: EXPOSURE, glow: .27, grade: shown() }, (s) => {
+  const wet = (name: 'sea' | 'trench', box: [number, number, number, number, number, number]): Space => zone.space(name, { box, exposure: EXPOSURE, glow: .27, grade: shown() }, (s) => {
     s.sun({ towards: DAY.towards, colour: light(DAY.sun) }); s.ambient(light(DAY.ambSky), light(DAY.ambGround));
-    s.sky({ zenith: plain(WATER.shallow), horizon: plain(HAZE.sea.colour), ground: plain(WATER.deep), shader: dome }); s.fog({ colour: plain(HAZE.sea.colour), density: HAZE.sea.density, most: HAZE.sea.most, veil: { colour: plain(VEIL.sea.colour), density: VEIL.sea.density } });
+    s.sky({ zenith: plain(WATER.shallow), horizon: plain(HAZE.sea.colour), ground: plain(WATER.deep), shader: dome }); s.fog({ colour: plain(HAZE.sea.colour), density: HAZE.sea.density, most: HAZE.sea.most, veil: { colour: plain(VEIL[name].colour), density: VEIL[name].density } });
   });
   // (it goes on to the beach round the room, src/beach.ts)
   const W = 250 + SEA_PAST, sea = wet('sea', [-W, CEIL, -W, W, SEA, W]);
@@ -54,7 +56,7 @@ export default defineZone({ slug: 'driftwood', name: 'Driftwood', seed: 1717, so
   for (const m of solids) solid(m, { surface: 'stone' });
   zone.mover('the Grinning Gull', gull, { ...sail(room.world), samples: 432 });
   const ground = (x: number, z: number): number => room.world.terrain.lowerAt(x, z); skyLife(zone, deep, make); rainbow(deep, ground, make); groundCover(deep, solids, ground, make, kitHigh);
-  glimmer(zone, { sea, trench, deep }, room.ways.travel, KEEP_RISER, make, kitHigh, room.ways.feet);
+  glimmer(zone, { sea, trench, deep }, room.ways.travel, KEEP_RISER, make, kitHigh, room.ways.feet); shafts({ sea, deep }, (x, z) => room.world.terrain.upperRawAt(x, z), make);
   // Boats lie at the room's own docks, bows to the open sea, and a manta waits off each.
   for (const [name, x, z, to] of BOATS) {
     const facing = Math.atan2(x - to[0], z - to[1]), way = Math.hypot(to[0] - x, to[1] - z), out = (m: number): [number, number] => [x + (to[0] - x) / way * m, z + (to[1] - z) / way * m], [mx, mz] = out(14);

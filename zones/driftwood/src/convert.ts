@@ -140,6 +140,10 @@ const SHADED = 1;
 /** The Deep, the Trench and the sheets of the sea go all at once, measured from their space's middle: nobody inside may lose a part of them. The cook leaves
  * wide things whole until just before 500 m. Smaller ones, and the two sheets as wide as the zone, would begin at 87 to 290 m, and the Deep's corner is 363 m from its middle. */
 const together = (where: string, g: BufferGeometry): Leaving => { g.computeBoundingSphere(); const r = g.boundingSphere!.radius; return { shares: `all that stands at the middle of the ${where}`, ...(r < 12 || r > 200 ? { gone: 500, thin: 400 } : {}) }; };
+/** The walls round the sea and the Deep (edge.ts). Each stays one thing and isn't cut into tiles: a phone in Low draws 390 rows, so it loads a tile that is gone at 500 m only
+ * from 100 m on. Without the wall over there one saw the neighbours' land from below. Whoever is inside the ring has no way to it, so it is always loaded.
+ * The open sea's floor is the same case: from the Deep one looks up at it through the gaps in the ceiling, from 118 m and more. */
+const RING = /^(ground at the edge of the sea|edge of the zone)$/, LID = /^(open sea floor|brim of the bed)$/, WHOLE = new RegExp(`${RING.source}|${LID.source}`);
 /** Jetties and the like end this side of the zone's edge: the road starts there, and nothing may hang over the line. */
 const clampTo = (v: number): number => Math.max(1.6 - HALF, Math.min(HALF - 1.6, v));
 const TREES = /palm|tree|kelpTree|shroomTall|banana/i, ROCKS = /rock|coralBrain|crystal/i;
@@ -354,7 +358,8 @@ export function convert(room: Room, spaces: Record<Where, Space>, make: Maker, s
   for (const t of room.ways.tubes) {
     const g = t.shape.index ? t.shape.toNonIndexed() : t.shape, P = g.attributes.position, U = g.attributes.uv, all = new Soup(TUBE);
     for (let i = 0; i < P.count; i++) { const l = Math.hypot(P.getX(i), P.getZ(i)) || 1; all.row([P.getX(i) + t.at.x, P.getY(i) + t.at.y, P.getZ(i) + t.at.z, P.getX(i) / l, 0, P.getZ(i) / l, ...HUE[t.way], U.getX(i), U.getY(i), t.long, t.way]); }
-    all.backs(); for (const [w, part] of Object.entries(through(all)) as [Where, Soup][]) if (part.n) { const g2 = part.geometry(), c = g2.attributes.color, rgba = new Float32Array(c.count * 4); for (let i = 0; i < c.count; i++) rgba.set([c.getX(i), c.getY(i), c.getZ(i), THICK[t.way]], i * 4); g2.setAttribute('color', new BufferAttribute(rgba, 4)); add(t.way < 0 ? 'falls' : t.way > 1 ? 'hot air' : 'risers', w, g2, make(sheets.column, {}, { alpha: 'blend', fog: false }), false, t.way > 1 && w === 'air' && AIR); }
+    // (rings, mist and spray at a foot are holes in a sheet, which only the shader knows: painted they were white cones. So their points have no opacity)
+    all.backs(); for (const [w, part] of Object.entries(through(all)) as [Where, Soup][]) if (part.n) { const g2 = part.geometry(), c = g2.attributes.color, along = g2.attributes.uv, rgba = new Float32Array(c.count * 4); for (let i = 0; i < c.count; i++) rgba.set([c.getX(i), c.getY(i), c.getZ(i), along.getY(i) > 1.5 ? 0 : THICK[t.way]], i * 4); g2.setAttribute('color', new BufferAttribute(rgba, 4)); add(t.way < 0 ? 'falls' : t.way > 1 ? 'hot air' : 'risers', w, g2, make(sheets.column, {}, { alpha: 'blend', fog: false, painted: false }), false, t.way > 1 && w === 'air' && AIR); }
   }
   { const g = room.ways.seam.toNonIndexed(), P = g.attributes.position, U = g.attributes.uv, E = g.attributes.aEnd, all = new Soup([...PLACE, ['uv', 2], ['aEnd', 1]]);
     for (let i = 0; i < P.count; i++) all.row([P.getX(i), P.getY(i), P.getZ(i), 0, 1, 0, 1, 1, 1, U.getX(i), U.getY(i), E.getX(i)]);
@@ -375,7 +380,7 @@ export function convert(room: Room, spaces: Record<Where, Space>, make: Maker, s
   add('sea', 'air', w.above, make(sheets.sea, {}, { alpha: 'blend' })); add('sea from below', 'sea', w.below, make(sheets.under, {}, { painted: false }));
   const throat = (place: number): SurfaceMaterial => make(sheets.throat, { place }, { ...BOTH, alpha: 'mask' });
   if (w.throat) { add('the Maelstrom', 'air', w.throat.inside, throat(0)); add('the Maelstrom from the sea', 'sea', w.throat.sea, throat(1)); add('the Maelstrom from the Deep', 'deep', w.throat.deep, throat(2)); }
-  add('open sea floor', 'sea', w.floor, make(sheets.abyss)); add('ceiling of the Deep', 'deep', w.ceiling, make(sheets.ceiling, {}, { painted: false }));
+  add('open sea floor', 'sea', w.floor, make(sheets.abyss)); add('ceiling of the Deep', 'deep', w.ceiling, make(sheets.ceiling, {}, { painted: false, far: { look: 'ceiling', turns: { noise: .0035, caustic: 1 / 150, mood: 1 / 4480 } } }));
   const gull = new Mesh(lighter(rowsOf(room.ways.gull, 'built', 'air', kitHigh).geometry()), make(things.BUILT.air, {}, BOTH)); gull.name = 'the Grinning Gull'; tell('the pirate ship', gull.geometry.index!.count / 3, 1);
   // what the code built plank by plank, and the parts inside a prop: whole things that stand in three places or more are stored once
   // (the cliffs' kit rocks throw no shade in the room either: the land behind them does)
@@ -409,21 +414,21 @@ export function convert(room: Room, spaces: Record<Where, Space>, make: Maker, s
   // nobody outside sees the Deep, the Trench, the bed under deep water or the sheets that face down: all that is gone from 500 m on
   // (each thing is simplified by itself, so what wears one material is one thing: slits could open between its parts)
   for (const where of ['sea', 'trench', 'deep'] as const) {
-    const by = new Map<Material, Mesh[]>(), airy = new Map<Material, Mesh[]>(), [x, y, z] = MIDST[where];
+    const by = new Map<Material, Mesh[]>(), airy = new Map<Material, Mesh[]>(), rings = new Map<Material, Mesh[]>(), lids = new Map<Material, Mesh[]>(), [x, y, z] = MIDST[where];
     spaces[where].scene.traverse((o: any) => {
       if (!o.isMesh) return;
       if (o.isInstancedMesh) { far(o, 'none'); return; }
-      if (!o.position.equals(NOWHERE)) throw new Error(`${o.name} doesn't stand at the zone's middle`); const kin = THROUGH.test(o.name) ? airy : by, list = kin.get(o.material); if (list) list.push(o); else kin.set(o.material, [o]);
+      if (!o.position.equals(NOWHERE)) throw new Error(`${o.name} doesn't stand at the zone's middle`); const kin = THROUGH.test(o.name) ? airy : RING.test(o.name) ? rings : LID.test(o.name) ? lids : by, list = kin.get(o.material); if (list) list.push(o); else kin.set(o.material, [o]);
     });
-    for (const [m, list] of [...by, ...airy]) {
-      const joined = mergeGeometries(list.map((o) => o.geometry)); if (!joined) throw new Error(`${list[0].name} can't be joined`);
+    for (const [m, list] of [...by, ...airy, ...rings, ...lids]) {
+      const ring = WHOLE.test(list[0].name), joined = mergeGeometries(list.map((o) => o.geometry)); if (!joined) throw new Error(`${list[0].name} can't be joined`);
       // (the ground's corners are joined across its squares, then points go that nobody misses)
-      const land = list.some((o) => /^(ground|roots)/.test(o.name)), g = land ? mergeVertices(joined, 1e-4) : joined;
+      const land = list.some((o) => /^(ground|roots|edge of the zone)/.test(o.name)), g = land ? mergeVertices(joined, 1e-4) : joined;
       if (land) slim(g, SLIM, g.attributes.aRock ? { normal: .1, color: .3, aRock: .15 } : { normal: .1, color: .3 }, shadeEdges(spaces[where], [{ geometry: g }])[0]);
       // (each thing has to end in one group of about 2,500 triangles, so loose pieces come in blocks, and wide solid sheets in tiles that overlap)
-      const loose = list.some((o) => /^(buildings|shore|lift|cliff)/.test(o.name)), wide = !m.transparent && list.some((o) => /^(ground|roots|open sea floor|brim of the bed)/.test(o.name)), { rest, blocks } = loose ? apart(g, YARD / 2) : { rest: g, blocks: [] }, all = [...wide ? tiles(rest, TILE_ACROSS, 1.5) : [rest], ...blocks].filter((p) => p.index!.count);
+      const loose = list.some((o) => /^(buildings|shore|lift|cliff)/.test(o.name)), wide = !m.transparent && !ring && list.some((o) => /^(ground|roots)/.test(o.name)), { rest, blocks } = loose ? apart(g, YARD / 2) : { rest: g, blocks: [] }, all = [...wide ? tiles(rest, TILE_ACROSS, 1.5) : [rest], ...blocks].filter((p) => p.index!.count);
       // (from beside the zone the shoals are near when its middle is far, so what lies in the sea goes by its own middle: the water over it is closed by then)
-      const own = where === 'sea' && !m.transparent && !list.some((o) => /^sea from below/.test(o.name));
+      const own = where === 'sea' && !m.transparent && !ring && !list.some((o) => /^sea from below/.test(o.name));
       const ones = all.map((p) => { if (own) { p.computeBoundingBox(); p.boundingBox!.getCenter(v); } else v.set(x, y, z); const one = new Mesh(p.translate(-v.x, -v.y, -v.z), m); one.name = `${where}: ${[...new Set(list.map((o) => o.name.replace(LOW, '')))].join(', ')}`; one.position.copy(v); far(one, 'none', own ? undefined : together(where, one.geometry)); if (list.some((o) => /^(roots|sea from below|open sea floor|ceiling)/.test(o.name))) throwsShade(one, false); if (list.every((o) => SILENT.test(o.name))) castsShadow(one, false); if (list.every((o) => THROUGH.test(o.name))) open(one); return one; });
       let solid = false; for (const o of list) { const i = solids.indexOf(o); if (i >= 0) { solids.splice(i, 1); solid = true; } else if (solids.includes(o.parent as Object3D)) solid = true; o.removeFromParent(); } if (solid) solids.push(...ones); spaces[where].add(...ones);
     }

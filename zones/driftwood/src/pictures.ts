@@ -2,7 +2,7 @@ import { Color } from 'three';
 // The pictures the shaders read: the room's own small ones, made in code, its painted tiles, and what it bakes about its world.
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import type { Texture } from 'three';
-import { pixels } from '@engine2/sdk';
+import { exact, pixels } from '@engine2/sdk';
 import { DAY, MOOD, SEA } from '../shaders/common.ts';
 import { beachOf, past } from './beach.ts';
 import type { buildRoom } from './build-room.ts';
@@ -16,7 +16,7 @@ import { leafTex } from './room/render/leafCards.ts';
 import { noiseTex } from './room/render/noiseTex.ts';
 import { SEA_CONTACT, bakeSeaContact, seaTex } from './room/render/seaSurface.ts';
 import { SPAN, type TileName } from '../shaders/land.ts';
-import { DRAWN } from '../shaders/stone.ts';
+import { SHEET } from '../shaders/stone.ts';
 
 type Room = Awaited<ReturnType<typeof buildRoom>>;
 interface Picture { data: Uint8Array; width: number; height: number; depth?: number }
@@ -99,7 +99,14 @@ export async function pictures(room: Room): Promise<{ T: Record<string, Texture>
   for (let l = 0; l < layers; l++) for (let j = 0; j < S; j++) sheet.set(kit.data.subarray((l * S + j) * S * 4, (l * S + j + 1) * S * 4), ((Math.floor(l / KIT_WIDE) * S + j) * S * KIT_WIDE + (l % KIT_WIDE) * S) * 4);
   T.kit = table(sheet, S * KIT_WIDE, S * high, 'kit');
   for (const name of Object.keys(SPAN) as TileName[]) { const t = await tile(name); T[name] = SOFT.has(name) ? half(t) : t; }
-  { const N = 256, all = cliffDrawing(N); DRAWN.forEach((name, k) => { T[name] = table(all.slice(k * N * N * 4, (k + 1) * N * N * 4), N, N, name, 'repeat'); }); }
+  { // the five stones' drawings (SHEET in shaders/stone.ts), and how far their long cracks are on a sheet of its own
+    const { size: N, rim, high } = SHEET, all = cliffDrawing(N), stones = new Uint8Array(N * high * 4), cracks = new Uint8Array(N * high * 4).fill(255), each = N + 2 * rim;
+    for (let y = 0; y < high; y++) {
+      const from = (Math.floor(y / each) * N + (y % each - rim + N) % N) * N * 4, to = y * N * 4; stones.set(all.subarray(from, from + N * 4), to);
+      for (let x = 0; x < N * 4; x += 4) cracks[to + x] = cracks[to + x + 1] = cracks[to + x + 2] = all[from + x];
+    }
+    T.stones = table(stones, N, high, 'stones', 'repeat'); T.cracks = exact(table(cracks, N, high, 'cracks', 'repeat'));
+  }
   { // the light, shade and air of every place of the Deep, and the sky over every place above
     const { across: N, half, most, thick, count } = MOOD, all = new Uint8Array(N * count * N * 4).fill(255);
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {

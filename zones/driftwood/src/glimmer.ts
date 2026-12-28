@@ -1,7 +1,7 @@
 // What glimmers under water, as the room draws it from the start: the two strings of lights and the lantern jellies of the Trench, the ribbons and
 // bubbles of the rivers in the sea, the bubbles in the risers, and the great whales with lamps along their sides that cross the Deep's sky.
-// The room: render/deep/trenchDive.ts, seaLife.ts, currentFx.ts, worldFx.ts. Shafts of light and the glow of the three great lanterns aren't here:
-// in the room, too, they come only when the story lights a lantern.
+// The room: render/deep/trenchDive.ts, seaLife.ts, currentFx.ts, worldFx.ts. The shafts of sun are in shafts.ts. The beam and the glow over
+// each of the three great lanterns aren't here: in the room, too, they come only when the story lights a lantern.
 import { BufferGeometry, CatmullRomCurve3, Float32BufferAttribute, Group, IcosahedronGeometry, InstancedMesh, Matrix4, Mesh, Vector3, Color, type Object3D } from 'three';
 import { far, solid, throwsShade, type Space, type Zone } from '@engine2/sdk';
 import { CEIL, TRENCH } from '../shaders/common.ts';
@@ -16,6 +16,9 @@ import { TRENCH as SHAFTS } from './room/world/layout.ts';
 import type { Travels } from './ways.ts';
 
 export interface Waters { sea: Space; trench: Space; deep: Space }
+/** Paint knows neither the picture on these cards nor that they go with distance: in Low the ribbons stood as white planks from the sea to the Deep. Paint has the
+ * points' own opacity, so with none it isn't there. Their shaders don't read it. */
+const unpainted = (g: BufferGeometry): BufferGeometry => g.setAttribute('color', new Float32BufferAttribute(new Float32Array(g.attributes.position.count * 4).map((_, i) => (i % 4 === 3 ? 0 : 1)), 4));
 /** Nothing here can be stood on or throws shade. */
 const light = <M extends Object3D>(o: M, name: string): M => { o.name = name; solid(o, false); throwsShade(o, false); return o; };
 const under = (w: Waters, y: number): Space => (y > CEIL ? w.sea : w.trench);
@@ -75,7 +78,7 @@ class Threads {
     const mid = new Vector3(), g = new BufferGeometry(), count = this.pos.length / 3; for (let i = 0; i < count; i++) mid.add(new Vector3(this.pos[i * 3], this.pos[i * 3 + 1], this.pos[i * 3 + 2])); mid.divideScalar(count);
     g.setAttribute('position', new Float32BufferAttribute(this.pos.map((v, i) => v - mid.getComponent(i % 3)), 3)); g.setAttribute('normal', new Float32BufferAttribute(this.nrm, 3)); g.setAttribute('uv', new Float32BufferAttribute(this.uv, 2));
     ['aHalf', 'aChance', 'aLength', 'aSpeed'].forEach((a, k) => g.setAttribute(a, new Float32BufferAttribute(this.extra.filter((_, i) => i % 4 === k), 1)));
-    g.setIndex(this.index); const m = light(new Mesh(g, look), name); m.position.copy(mid); return m;
+    g.setIndex(this.index); const m = light(new Mesh(unpainted(g), look), name); m.position.copy(mid); return m;
   }
 }
 /** Which way a ribbon lies flat before the shader turns it (shaders/glimmer.ts, `flat`). */
@@ -117,7 +120,7 @@ function bubbles(zone: Zone, w: Waters, travel: Travels, keep: { x: number; z: n
     }
     const g = new BufferGeometry(); g.setAttribute('position', new Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new Float32BufferAttribute(nrm, 3)); g.setAttribute('uv', new Float32BufferAttribute(uv, 2));
     ['aSize', 'aLife', 'aBegin', 'aClimb'].forEach((name, k) => g.setAttribute(name, new Float32BufferAttribute(extra.filter((_, i) => i % 4 === k), 1)));
-    const m = light(new Mesh(g, look), `bubbles of ${r.name}`); m.position.set(r.x, r.y0, r.z); (r.wet ? w.trench : w.deep).add(far(m, 'none', { gone: 90, thin: 60 }));
+    const m = light(new Mesh(unpainted(g), look), `bubbles of ${r.name}`); m.position.set(r.x, r.y0, r.z); (r.wet ? w.trench : w.deep).add(far(m, 'none', { gone: 90, thin: 60 }));
   }
 }
 
@@ -143,7 +146,7 @@ function sprays(zone: Zone, w: Waters, falls: readonly Foot[], make: Maker): voi
     for (let i = 0; i < DROPS; i++) { const a = random.next() * 6.283; way.set(Math.cos(a) * 4, 5 + random.next() * 4, Math.sin(a) * 4); lay(Math.cos(a) * f.r, .5, Math.sin(a) * f.r, .9, random.next(), 4 + random.next() * .99, .5, true); }
     const g = new BufferGeometry(); g.setAttribute('position', new Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new Float32BufferAttribute(nrm, 3)); g.setAttribute('uv', new Float32BufferAttribute(uv, 2));
     ['aSpeed', 'aLife', 'aBegin', 'aChance'].forEach((name, k) => g.setAttribute(name, new Float32BufferAttribute(extra.filter((_, i) => i % 4 === k), 1)));
-    const m = light(new Mesh(g, look), `spray of fall ${n + 1}`); m.position.set(f.x, f.y, f.z); w.deep.add(far(m, 'none', { gone: 110, thin: 80 }));
+    const m = light(new Mesh(unpainted(g), look), `spray of fall ${n + 1}`); m.position.set(f.x, f.y, f.z); w.deep.add(far(m, 'none', { gone: 110, thin: 80 }));
   });
 }
 

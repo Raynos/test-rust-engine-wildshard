@@ -136,8 +136,9 @@ export function convert(room: Room, maps: Maps, add: (m: Mesh) => void, cuts?: R
     if (own) {
       const off = g.getAttribute('aTexOff') as Attr, P = g.getAttribute('position') as Attr, v = new Vector3(), c = Math.cos(yaw), s = Math.sin(yaw), d = new Float32Array(n * 3);
       p.from.forEach((i, k) => { v.fromBufferAttribute(P, i).applyMatrix4(mesh.matrixWorld).sub(rootAt); d[k * 3] = P.getX(i) + off.getX(i) - (c * v.x - s * v.z); d[k * 3 + 1] = P.getY(i) + off.getY(i) - v.y; d[k * 3 + 2] = P.getZ(i) + off.getZ(i) - (s * v.x + c * v.z); });
-      // Far away nothing at a point says how its beds are moved. Four pieces of 28 have them moved, 2 % of the surface: those don't keep their look.
-      const kept = under && d.every((v) => Math.abs(v) < 0.05);
+      // Far away nothing at a point says how its beds are moved. Four pieces of 28 have them moved, 2 % of the surface: from afar theirs lie a little elsewhere. Without that look
+      // they were one flat colour, and the needle on top is one of them.
+      const kept = under, moved = d.reduce((most, v) => Math.max(most, Math.abs(v)), 0); if (kept && moved > .05) console.log(`${name}: from afar its beds lie up to ${moved.toFixed(1)} m elsewhere`);
       out.setAttribute('aOff', new BufferAttribute(d, 3)); out.setAttribute('aDust', D ? p.take(D) : new BufferAttribute(new Float32Array(n), 1));
       put(under ? 'the Sleeper' : 'rock', name, out, once(`${id} ${kept}`, () => rockMaterial(under ? 'sleeper stone' : `range ${look.light.getHexString()}`, look, maps, double, { atX: rootAt.x, atY: rootAt.y, atZ: rootAt.z, yaw, kept })), mesh.matrixWorld); return;
     }

@@ -63,6 +63,8 @@ by 500 m, unless it names its own distance with `gone` and `thin`.
 - **The Deep, the Trench and the sheets of the sea go all at once** (`together` in `src/convert.ts`): their
   parts stand at the middle of their space, so nobody inside loses one of them. Small parts would begin
   to go at 87 m from there, while the Deep's corner is 363 m away. They stay until 400 m.
+- **The Deep's ground cover** stands whole as far as 20 m and is gone at 25.6, as in the room (`src/ground-cover.ts`).
+  That word is in the zone's `.traits`, so the world's `.traits` must be written anew with it.
 - **Wide floors of the hidden places** come in tiles of 62.5 m that overlap by 1.5 m, since a model
   must fit one group at its last step. With 125 m the Deep's floor kept too much in its last steps.
 
@@ -128,14 +130,23 @@ is stored, and move no point by more than the distance given.
 - Left out because they need zone code: storm fronts, waterspouts, rain.
 - The net of light doesn't fall on built things in the Deep, only on its floor. It would need a
   ninth group of shaders. A zone can ask for up to twelve now (`budget`); this one doesn't yet.
-- The Deep's ceiling lacks the room's finest white threads.
-- Far swell streaks and trains of foam are smaller and fainter than in the room.
+- The Deep's ceiling lacks the room's finest white threads. From about 200 m on it is drawn by `far_ceiling`, the zone's
+  first of two looks that keep their picture far away. It lays the water's veil itself, as the near one does, so the
+  engine must not lay the Deep's `veil` over it once more.
+- Land and rocks in the Deep take the engine's one haze from about 200 m on, turquoise everywhere. In the room the haze
+  has the colour of the place the eye is in, orange over the forge.
+- The shafts of sun (`src/shafts.ts`) hang on the room's own lattice, but drift with the engine's clock: at one moment
+  other cards shine than in the room. Each keeps its finest shape as long as it stands (`rounder`): near a card's middle
+  its directions lie decimetres apart, and a coarser shape makes one of several.
 - Cables of the zip lines don't fade when they get thinner than a pixel.
 - In 3,996 places a built thing's corner under water wears no tile, because the shader there has
   no room for that picture (deep stone and mushroom cap).
 - Copies near the edge reach up to 3.3 m past the square.
 - **The Deep's leaning spires carry where one sees them,** also at the Trench's mouth, near (120, -51, 160). The
   room pushes them up to 7 m sideways in the picture only, and its people fall through that rock.
+- Where the room's bed ends 2.5 to 14 m deep, our beach begins as a ledge over it (23 of 500 places on the
+  edge). There the first 8 m of our sand go over into the look of the rock under it, or its edge would be a
+  bright level step: `LEDGE` in `src/beach.ts`. The ledge itself stays: the road's verge lies under the sand.
 - The open sea's floor and the edge of the sea's bed share a plane 80 m down, 742 m2 in all. They may
   flicker there. Lowering one could open a slit where they only meet.
 - The hot air over the peak is blended here and added light in the room. That would need a ninth group

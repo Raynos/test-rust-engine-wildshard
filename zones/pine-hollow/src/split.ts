@@ -5,7 +5,7 @@ import { far } from '@engine2/sdk';
 import { fold, sizeOf } from './fold.ts';
 
 /** From which width on a piece stays for good, and how far from its heap narrower ones are gone. The first that fits counts. */
-export interface Fineness { wide: number; gone: number; thin?: number; /** Another side of a place for these. */ cell?: number }
+export interface Fineness { wide: number; gone: number; thin?: number; /** Loaded as if it left only there. */ loads?: number; /** Another side of a place for these. */ cell?: number }
 /** Loose pieces leave where they are 2 pixels wide on a screen of 1,964 rows (850 m for each metre), a few at a time from 1.2 pixels more on. Single pieces can't be
  *  made simpler together, and at 8 km they cost as much as all the land. The zone's haze hides nothing from outside: it ends at the zone's own box.
  *  What is 2 m wide and more stays for good. */
@@ -47,8 +47,8 @@ export function split(meshes: readonly Mesh[], { cell, fine, name, sort }: Split
 
 /** When a heap leaves that reaches so many metres from its middle. All of it shrinks towards that middle, so the metres count from its outermost piece: whoever stands beside that
  *  one would else see a post sink into the floor. It begins half way, if nothing else is said. */
-function leaving({ gone, thin }: Fineness, reach: number): { gone: number; thin: number } {
-  const begin = Math.ceil((thin ?? gone * .5) + reach); return { thin: begin, gone: Math.ceil(Math.max(gone + reach, begin / .8)) };
+function leaving({ gone, thin, loads }: Fineness, reach: number): { gone: number; thin: number; loads?: number } {
+  const begin = Math.ceil((thin ?? gone * .5) + reach); return { thin: begin, gone: Math.ceil(Math.max(gone + reach, begin / .8)), ...(loads === undefined ? {} : { loads: Math.ceil(Math.max(loads + reach, begin / .8)) }) };
 }
 
 /** Meshes whose slim pieces leave far away. They have no index of their own at times. */

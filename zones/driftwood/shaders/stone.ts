@@ -5,8 +5,11 @@ import { RUN, SPAN, STONE } from '../src/room/render/cliffDraw.ts';
 import { ISLES, TIDE_HIGH } from '../src/room/world/layout.ts';
 import { SEA, n, shader } from './common.ts';
 
-/** The five drawings, a picture each: they have to follow one another in a shader's list. */
-export const DRAWN = ['stone0', 'stone1', 'stone2', 'stone3', 'stone4'] as const;
+/** The five drawings on one sheet, and on a second one only how far the next long crack is. The file keeps that one as it is (`exact`): on a sheet
+ * with four things in a texel it came back a centimetre wrong, a crack is seven wide, and all of them had knots. */
+export const DRAWN = ['stones', 'cracks'] as const;
+/** On a sheet the drawings lie one over the other, each `size` texels square and with `rim` rows of its own other end above and below. */
+export const SHEET = { size: 256, rim: 16, high: (256 + 2 * 16) * 5 } as const;
 /** The room measures how fine to draw by the metres a pixel covers, times this. */
 const FINE = 900;
 
@@ -22,28 +25,30 @@ ${([['lighthouse', STONE.chalk], ['shoals', STONE.chalk], ['ember', STONE.basalt
 /** `@drawn`: the stone's colour where it is `q` metres along the wall and up it, of a kind; gx and gy are q's change across a pixel. */
 export const CLIFF = /* wgsl */ `
 fn @nz(m: MaterialRow, q: vec2f, gx: vec2f, gy: vec2f) -> vec3f { return ws_tex(m, $noise, q, gx, gy).rgb; }
+/** Where on a sheet the spot t of drawing k lies: t repeats, the sheet doesn't. */
+fn @spot(k: u32, t: vec2f) -> vec2f { return vec2f(t.x, (f32(k) * ${n(SHEET.size + 2 * SHEET.rim)} + ${n(SHEET.rim)} + fract(t.y) * ${n(SHEET.size)}) * ${n(1 / SHEET.high)}); }
 fn @drawn(m: MaterialRow, base: vec3f, q: vec2f, k: u32, dx: vec2f, dy: vec2f) -> vec3f {
   let px = max(length(dx), length(dy));
   let t = q / ${n(SPAN)};
-  let gx = dx / ${n(SPAN)};
-  let gy = dy / ${n(SPAN)};
-  let own = $stone0 + k;
-  let c = ws_tex(m, own, t, gx, gy);
+  let part = vec2f(1.0, ${n(SHEET.size / SHEET.high)});
+  let gx = dx / ${n(SPAN)} * part;
+  let gy = dy / ${n(SPAN)} * part;
+  let c = ws_tex(m, $stones, @spot(k, t), gx, gy);
   // three flat tones, each plane one of them; dark planes go to violet and light ones to the sun's side
   var col = base * mix(select(vec3f(.82, .78, .87), vec3f(.93, .92, .96), k == 1u), vec3f(1.0), smoothstep(.3, .37, c.g));
   col = mix(col, base * vec3f(1.13, 1.1, 1.03), smoothstep(.67, .74, c.g));
   // within a stone's throw every plane breaks again, a third the size: chips and faces a shade apart, and a scratch between
   let close = 1.0 - smoothstep(9.0, 26.0, px * ${n(FINE)});
   if (close > .01) {
-    let other = $stone0 + select(select(k, 0u, k == 2u), 3u, k == 4u);
-    let d = ws_tex(m, other, t.yx * select(vec2f(-3.0, 3.0), vec2f(2.0), k == 2u) + .37, gx.yx * 3.0, gy.yx * 3.0);
+    let other = select(select(k, 0u, k == 2u), 3u, k == 4u);
+    let d = ws_tex(m, $stones, @spot(other, t.yx * select(vec2f(-3.0, 3.0), vec2f(2.0), k == 2u) + .37), dx.yx * ${n(3 / SPAN)} * part, dy.yx * ${n(3 / SPAN)} * part);
     let fine = mix(vec3f(.9, .89, .94), vec3f(1.0), smoothstep(.3, .38, d.g)) * mix(vec3f(1.0), vec3f(1.07, 1.06, 1.02), smoothstep(.64, .72, d.g));
     col *= mix(vec3f(1.0), fine * (1.0 - .3 * (1.0 - smoothstep(.03, .05 + px * 3.0, d.r * .5))), close);
     // and within a few strides once more, a ninth the size: chips, pits with a lit lower lip, and lichen in small drawn patches
     let touch_ = 1.0 - smoothstep(6.0, 15.0, px * ${n(FINE)});
     if (touch_ > .01) {
       let by = vec2f(7.0, 8.0);
-      let e = ws_tex(m, other, t * by + .61, gx * by, gy * by);
+      let e = ws_tex(m, $stones, @spot(other, t * by + .61), gx * by, gy * by);
       let chip = 1.0 - smoothstep(.02, .05 + px * 7.0, e.r * .5);
       let edge = 1.0 - smoothstep(.06, .1 + px * 7.0, e.r * .5);
       var grain = mix(vec3f(.87, .85, .92), vec3f(1.0), smoothstep(.33, .4, e.g)) * mix(vec3f(1.0), vec3f(1.08, 1.06, 1.0), smoothstep(.62, .7, e.g)) * (1.0 - .3 * chip + .08 * (edge - chip));
@@ -66,11 +71,14 @@ fn @drawn(m: MaterialRow, base: vec3f, q: vec2f, k: u32, dx: vec2f, dy: vec2f) -
   let far = smoothstep(90.0, 260.0, px * ${n(FINE)});
   let near = 1.0 - smoothstep(22.0, 50.0, px * ${n(FINE)});
   let w = max(select(select(.036, .046, k == 4u), .028, k == 2u), px * .55);
-  let crack = 1.0 - smoothstep(w * .7, w + px * .9 + .008, c.r * ${n(RUN)});
+  // (once a pixel is as wide as a crack its knots are too small to see, and one look will do)
+  var away = c.r;
+  if (px < .06) { away = ws_tex(m, $cracks, @spot(k, t), gx, gy).r; }
+  let crack = 1.0 - smoothstep(w * .7, w + px * .9 + .008, away * ${n(RUN)});
   var lit = 0.0;
   if (far < 1.0 || k == 4u) {
     // the same cracks a hand's breadth up and to the side: the edge under each that takes the light
-    lit = (1.0 - smoothstep(w, w + px + .02, ws_tex(m, own, t + vec2f(.0042, .0062), gx, gy).r * ${n(RUN)})) * (1.0 - crack);
+    lit = (1.0 - smoothstep(w, w + px + .02, ws_tex(m, $cracks, @spot(k, t + vec2f(.0042, .0062)), gx, gy).r * ${n(RUN)})) * (1.0 - crack);
   }
   let hair = (1.0 - smoothstep(.008, .02 + px, c.b * ${n(RUN)})) * near;
   let ink = base * select(select(vec3f(.4, .33, .44), vec3f(.5, .42, .55), k == 2u), vec3f(.6, .55, .66), k == 1u);

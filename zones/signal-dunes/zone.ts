@@ -12,7 +12,7 @@ import { convert, cutAt } from './src/convert.ts';
 import { clip, SIDES, walls, type Cut, type Side } from './src/edge.ts';
 import { rockMaterial } from './shaders/rock.ts';
 import { kites } from './src/kites.ts';
-import { land } from './src/land.ts';
+import { land, split } from './src/land.ts';
 import { saltPlates } from './src/room/render/halite.ts';
 import { sandCombs, sandMinerals } from './src/room/render/sandBed.ts';
 import { sandstone } from './src/room/render/sandstone.ts';
@@ -42,11 +42,11 @@ export default defineZone({ slug: 'signal-dunes', name: 'Signal Dunes', seed: 7,
   const clouds = makeNoiseTexture(512, true);
   zone.sky({ zenith: light(ZENITH), horizon: light(HORIZON), ground: light(FOG) });
   const air = haze(); console.log(`hour ${HOUR}, ${MOOD_NAME}; haze ${JSON.stringify(air)}`);
-  zone.fog({ colour: light(air.colour), density: air.density, low: air.low, most: MOST, sun: { colour: light(air.sun.colour), power: air.sun.power } });
+  zone.fog({ colour: light(air.colour), density: air.density, low: air.low, most: MOST, sun: { colour: light(air.sun.colour), power: air.sun.power }, beyond: 1 });
   zone.exposure(MOOD.exposure); zone.glow(GLOW); zone.grade(grade);
   // The room lights with a plain light of sky and ground that nothing dims. The corners are those of its last step, fitted to its own formula.
   zone.view([-32, -4, 50], -0.484, -0.116); zone.music(118.153875);
-  zone.underfoot('dunes_ground');
+  zone.underfoot('dunes_ground', 'dunes_salt');
   zone.hero('courier'); zone.look({ shade: 'undimmed', sunShadows: true, evenGlow: true, frame: { dark: 0.246, from: 0 } });
 
   const room = await buildRoom(), t = room.ground.textures, noise = makeNoiseTexture(256), plain = (x: Texture): Texture => { x.flipY = false; return x; };
@@ -56,7 +56,11 @@ export default defineZone({ slug: 'signal-dunes', name: 'Signal Dunes', seed: 7,
   // the two flicker. The rock hangs over it by less than knee height. Its shade comes from the room's picture of the land, so it doesn't show as a hump.
   const heights = Float32Array.from(room.terrain.heights), grain = 500 / (GRID_N - 1);
   for (let j = 0; j < GRID_N; j++) for (let i = GRID_N - 8; i < GRID_N; i++) { const q = ((250 - i * grain + 250) / 3) ** 2 + ((j * grain - 250 - 27.35) / 1.95) ** 2; if (q < 1) heights[j * GRID_N + i] += 0.6 * (1 - q) ** 1.6; }
-  const survey = land(heights, GRID_N, 500, 0.05), sand = new Mesh(survey, groundMaterial({ shape: plain(t.normal), kinds: plain(t.splatA), stones: plain(t.splatB), noise, comb: plain(sandCombs()), minerals: plain(sandMinerals()), halite: plain(saltPlates()) }, fires));
+  const survey = land(heights, GRID_N, 500, 0.05), paints = { shape: plain(t.normal), kinds: plain(t.splatA), stones: plain(t.splatB), noise, comb: plain(sandCombs()), minerals: plain(sandMinerals()), halite: plain(saltPlates()) };
+  // The salt flats wear their part of the sand's shader under a name of their own, so Low has their plates there and ripples on the sand.
+  const kinds = t.splatA.image as { width: number; data: Uint8Array }, last = kinds.width - 1;
+  split(survey, (x, z) => { const [i, j] = [x, z].map((v) => Math.min(last, Math.max(0, Math.round((v / 500 + 0.5) * last)))) as [number, number]; return kinds.data[(j * kinds.width + i) * 4 + 1]! / 255; });
+  const sand = new Mesh(survey, [groundMaterial(paints, fires), groundMaterial(paints, fires, true)]);
   sand.name = 'sand'; zone.add(solid(sand, { surface: 'sand' }));
   const cuts: Record<Side, Cut[]> = { west: [], east: [], north: [], south: [] }; cutAt(sand.geometry, new Matrix4(), cuts, true);
   const later: ((space: Space) => void)[] = [], past: Mesh[] = [], told = convert(room, maps, (m) => zone.add(m), cuts, later, past);

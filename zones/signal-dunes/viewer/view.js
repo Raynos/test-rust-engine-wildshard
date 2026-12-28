@@ -109,6 +109,7 @@ struct MaterialRow { p: array<vec4f, 8>, tex: array<vec4u, 4> }
 struct VertexIn { pos: vec3f, nrm: vec3f, uv: vec2f, col: vec4f, extra: vec4f, origin: vec3f, seed: f32, time: f32, eye: vec3f }
 struct PixelIn { pos: vec3f, nrm: vec3f, uv: vec2f, col: vec4f, extra: vec4f, view: vec3f, dist: f32, sun: f32, sky: f32, time: f32, seed: f32, ddx_uv: vec2f, ddy_uv: vec2f, ddx_pos: vec3f, ddy_pos: vec3f, origin: vec3f, front: bool, px: vec2f }
 struct Surface { color: vec3f, alpha: f32, nrm: vec3f, rough: f32, glow: vec3f, metal: f32, lit: f32 }
+struct Far { bend: vec3f, tone: vec3f, sun: f32 }
 struct Copy { r0: vec4f, r1: vec4f, r2: vec4f, tint: vec4f, more: vec4f }
 @group(0) @binding(0) var<uniform> frame: Frame;
 @group(0) @binding(1) var<uniform> zone: ZoneRow;
@@ -229,8 +230,12 @@ ${FULL}
   return vec4f(c * zone.sun_col.w, zone.sky_ground.w); }`, 'sky');
 const skyPipe = await gpu.createRenderPipelineAsync({ layout, vertex: { module: skyModule, entryPoint: 'vs' }, fragment: { module: skyModule, entryPoint: 'fs', targets: [{ format: LIGHT }] }, depthStencil: { format: DEPTH, depthCompare: 'greater-equal', depthWriteEnabled: false }, multisample: { count: SAMPLES } });
 // The engine keeps each space's strength of glow and the picture's size in a table; here alpha is the strength itself.
-const bloom = 'const LOOKS = 32u; fn ws_look_of(a: f32) -> u32 { return 0u; } fn ws_nearest_look(a: f32) -> u32 { return 0u; }\n' + (await (await fetch('/bloom.wgsl')).text())
-  .replace(/^.*var<uniform> ws_looks.*$/m, '').replace('ws_looks[number].y', 'c.a').replace('ws_looks[PICTURE].xy', 'textureDimensions(ws_from)');
+const OVER = `fn ws_over(at: vec2i, size: vec2i) -> vec3f {
+  let c = clamp(textureLoad(ws_from, clamp(at, vec2i(0), size - 1), 0), vec4f(0.0), vec4f(16384.0)); let most = max(c.r, max(c.g, c.b));
+  if (most <= 1.0) { return vec3f(0.0); } return c.rgb * ((most - 1.0) / most * c.a); }
+`;
+const bloom = (await (await fetch('/bloom.wgsl')).text()).replace(/^.*var<uniform> ws_looks.*$/m, '').replace(/fn ws_over[^]*?\n}\n/, OVER)
+  .replace(/^\/\/ The wide glow[^]*?(?=^@fragment fn down)/m, '').replace('ws_looks[PICTURE].xy', 'textureDimensions(ws_from)');
 // ---- the engine's own glow: down through five sizes, then up again, adding
 const GLOW = 5, glowModule = await compile(bloom, 'glow'), glowLayout = gpu.createBindGroupLayout({ entries: [{ binding: 0, visibility: 2, texture: {} }, { binding: 1, visibility: 2, sampler: {} }] });
 const glowPipe = Object.fromEntries(['first', 'down', 'up'].map((entryPoint) => [entryPoint, gpu.createRenderPipeline({ layout: gpu.createPipelineLayout({ bindGroupLayouts: [glowLayout] }), vertex: { module: glowModule }, fragment: { module: glowModule, entryPoint, targets: [{ format: LIGHT, ...(entryPoint === 'up' ? { blend: { color: { srcFactor: 'one', dstFactor: 'one' }, alpha: { srcFactor: 'one', dstFactor: 'one' } } } : {}) }] } })]));
@@ -291,6 +296,8 @@ function draw(now) {
   const fwd = unit(sub(cam.at, cam.eye)), right = unit(cross(fwd, [0, 1, 0])), up = cross(right, fwd), ty = Math.tan(cam.fov * Math.PI / 360), tx = ty * w / h, near = .1, f = new Float32Array(80), e = cam.eye;
   const rowsVP = [[...right.map((v) => v / tx), -dot(right, e) / tx], [...up.map((v) => v / ty), -dot(up, e) / ty], [0, 0, 0, near], [...fwd, -dot(fwd, e)]];
   for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) f[c * 4 + r] = rowsVP[r][c];
+  // the place the eye is in throws its shadows alone: the Undercroft hangs under the town
+  const inside = Math.max(0, pack.spaces.findIndex((s, i) => i && e.every((v, j) => v >= s.box[j] && v <= s.box[j + 3])));
   const sun = z.slice(0, 3), sx = unit(cross([0, 1, 0], sun)), sy = cross(sun, sx), sizes = [70, 330], boxes = [];
   sizes.forEach((s, k) => { const mid = k ? [0, 0, 0] : e.map((v, i) => v + fwd[i] * 45), deep = k ? 900 : 700, texel = 2 * s / SHADE, snap = (v) => Math.round(v / texel) * texel, cx = snap(dot(sx, mid)), cy = snap(dot(sy, mid)), cz = dot(sun, mid);
     const m = [[...sx.map((v) => v / s), -cx / s], [...sy.map((v) => v / s), -cy / s], [...sun.map((v) => -v / (2 * deep)), .5 + cz / (2 * deep)], [0, 0, 0, 1]]; for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) f[16 + k * 16 + c * 4 + r] = m[r][c]; boxes.push({ s, cx, cy }); });
@@ -303,7 +310,7 @@ function draw(now) {
   boxes.forEach((b, k) => {
     const pass = enc.beginRenderPass({ colorAttachments: [], depthStencilAttachment: { view: shadeTex.createView({ dimension: '2d', baseArrayLayer: k, arrayLayerCount: 1 }), depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'store' } });
     pass.setBindGroup(0, shadeBind); pass.setVertexBuffer(0, vbuf); pass.setIndexBuffer(ibuf, 'uint32');
-    for (const g of groups) if (g.pipes.shade && !g.plant && !g.field && (g.mover >= 0 || Math.abs(dot(sx, g.centre) - b.cx) < b.s + g.radius && Math.abs(dot(sy, g.centre) - b.cy) < b.s + g.radius)) { pass.setPipeline(g.pipes.shade[k]); put(pass, g); }
+    for (const g of groups) if (g.pipes.shade && g.space === inside && !g.plant && !g.field && (g.mover >= 0 || Math.abs(dot(sx, g.centre) - b.cx) < b.s + g.radius && Math.abs(dot(sy, g.centre) - b.cy) < b.s + g.radius)) { pass.setPipeline(g.pipes.shade[k]); put(pass, g); }
     pass.end();
   });
   calls = triangles = 0;
@@ -311,7 +318,6 @@ function draw(now) {
   pass.setBindGroup(0, frameBinds[0]); pass.setVertexBuffer(0, vbuf); pass.setIndexBuffer(ibuf, 'uint32');
   const shown = groups.filter(seen), solid = shown.filter((g) => g.pipes.shade), clear = shown.filter((g) => !g.pipes.shade).sort((a, b) => (a.material.alpha === 'add') - (b.material.alpha === 'add'));
   for (const g of solid) { pass.setBindGroup(0, frameBinds[g.space]); pass.setPipeline(g.pipes.draw); put(pass, g); }
-  const inside = Math.max(0, pack.spaces.findIndex((s, i) => i && e.every((v, j) => v >= s.box[j] && v <= s.box[j + 3])));
   pass.setBindGroup(0, frameBinds[inside]); pass.setPipeline(skyPipe); pass.setBindGroup(1, skyBind); pass.draw(3);
   for (const g of clear) { pass.setBindGroup(0, frameBinds[g.space]); pass.setPipeline(g.pipes.draw); put(pass, g); }
   pass.end();

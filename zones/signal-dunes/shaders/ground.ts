@@ -12,7 +12,15 @@ const seat = (two: readonly { x: number; z: number; yaw: number }[], line: numbe
 };
 
 /** `fires`: the feet of the camp fires. The sand round each is black with soot, ending softly between 0.35 and 1.22 m, in and out with the grit. The ring's stones stay clean, as in the room. */
-export const ground = (fires: readonly (readonly [number, number, number])[]): Shader => wgsl({
+/**
+ * `pan` is the same sand on the salt flats, under a name of its own: so Low can give both the pattern that they have from close by (`zone.underfoot`), and
+ * salt gets its plates while sand gets its ripples. No town, road, pool or gate lies on the salt, so all of that is left out there; the rest is the same text.
+ */
+export const ground = (fires: readonly (readonly [number, number, number])[], pan = false): Shader => {
+  const off = (text: string, there = ''): string => (pan ? there : text), own = ground_(fires, off);
+  return wgsl(pan ? { ...own, name: 'dunes_salt', code: own.code.replaceAll('dunes_ground', 'dunes_salt') } : own);
+};
+const ground_ = (fires: readonly (readonly [number, number, number])[], off: (text: string, there?: string) => string) => ({
   // The shine is the room's own, in `glow`. Far away 1.19 is nearest to it from the eyes on the roads.
   name: 'dunes_ground', matt: { far: 1.1875 }, textures: ['shape', 'kinds', 'stones', 'noise', 'comb', 'minerals', 'halite'],
   code: /* wgsl */ `
@@ -30,7 +38,7 @@ fn surface_dunes_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let slope = 1.0 - N.y; let lee = smoothstep(0.1, 0.155, slope) * smoothstep(0.1, 0.7, dot(normalize(N.xz + 1e-5), w));
   let n1 = dunes_ground_n(p, m, at * 0.011, 0.011); let n2 = dunes_ground_n(p, m, at * 0.053 + 0.31, 0.053); let n3 = dunes_ground_n(p, m, at * 0.37 + 0.67, 0.37); let d1 = n1 - 0.5; let d2 = n2 - 0.5; let d3 = n3 - 0.5; let ONE = vec3f(1.0);
   let waterline = d1.r * 3.8 + d2.g * 1.46 + d3.b * 0.37;
-  let roadEdge = 3.2 + d2.r * 2.2 + d3.g * 0.8; let road = dunes_ground_off(roadEdge - 0.7, roadEdge + 0.5, roadD);
+${off(/* wgsl */ `  let roadEdge = 3.2 + d2.r * 2.2 + d3.g * 0.8; let road = dunes_ground_off(roadEdge - 0.7, roadEdge + 0.5, roadD);`, `  let road = 0.0;`)}
   let loose = (1.0 - salt) * (1.0 - rock); let sandy = loose * (1.0 - road * 0.85) * (1.0 - soil * 0.55);
 
   // Broad and fine windrows, and the loose grit that gathers between them.
@@ -41,10 +49,10 @@ fn surface_dunes_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   if (ripple > 0.0) { comb = dunes_ground_t(m, $comb, wrap, wdx, wdy, cs, vec2f(0.0)); broad = dunes_ground_t(m, $comb, wrap, wdx, wdy, bs, vec2f(0.127)); }
   let bed = ((comb.rg - 0.5) * vec2f(3.53, 2.35) * mix(0.51, 1.24, smoothstep(0.23, 0.73, n2.a)) + (broad.rg - 0.5) * vec2f(1.65, -1.24)) * ripple;
   let sandSlope = bed * winds; let scuff = smoothstep(0.39, 0.76, n1.g * 0.44 + n2.b * 0.49 + n3.r * 0.24);
-  let town = soil * (dunes_ground_off(32.0, 49.0, length(at - vec2f(${f(TOWN.x)}, ${f(TOWN.z)})))); let poolR = length(at - vec2f(${f(POOL.x)}, ${f(POOL.z)}));
-  let tide = wp.y - (${f(POOL.waterY)}) + 0.31 * n2.a + 0.119 * n3.r - 0.21904; let apron = dunes_ground_off(10.7, 13.9, poolR); let damp = apron * (dunes_ground_off(0.048, 0.36, tide));
+${off(/* wgsl */ `  let town = soil * (dunes_ground_off(32.0, 49.0, length(at - vec2f(${f(TOWN.x)}, ${f(TOWN.z)})))); let poolR = length(at - vec2f(${f(POOL.x)}, ${f(POOL.z)}));
+  let tide = wp.y - (${f(POOL.waterY)}) + 0.31 * n2.a + 0.119 * n3.r - 0.21904; let apron = dunes_ground_off(10.7, 13.9, poolR); let damp = apron * (dunes_ground_off(0.048, 0.36, tide));`, `  let town = 0.0; let damp = 0.0;`)}
   var lag = clamp((scuff * scuff * 0.43 + scree * 0.84 + soil * 0.75 + rock * 0.84 + red * 0.42) + 0.57 * smoothstep(1.82, 2.68, roadD) * (dunes_ground_off(3.25, 4.1, roadD)) - 0.22 * crest - 0.23 * lee, 0.0, 1.0);
-  lag *= 1.0 - town * (0.73 - 0.46 * smoothstep(0.56, 0.8, n2.a * 0.61 + n3.g * 0.58));
+${off(/* wgsl */ `  lag *= 1.0 - town * (0.73 - 0.46 * smoothstep(0.56, 0.8, n2.a * 0.61 + n3.g * 0.58));`)}
   let turn = mat2x2f(0.93, -0.37, 0.37, 0.93);
   var gravel = vec4f(0.5, 0.5, 1.0, 0.51);
   // Where the room paints the ground under the four trestles: src/render/redRoad.ts.
@@ -66,7 +74,7 @@ fn surface_dunes_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   var c = mix(sand, ${hex(0x574a4c)} * (0.82 + tone * 0.4), ash);
   c = mix(c, mix(${hex(0xbb7a52)}, ROCKC, smoothstep(0.35, 0.75, n2.r + slope * 1.5)) * (0.85 + tone * 0.3), red);
   c = mix(c, ${hex(0x8f7a66)} * (0.7 + n3.a * 0.5 + n2.g * 0.2), scree * (0.75 + 0.25 * n3.r));
-  if (soil > 0.01) {
+${off(/* wgsl */ `  if (soil > 0.01) {
     let n4 = dunes_ground_n(p, m, at * 0.53, 0.53); let crack = (dunes_ground_off(0.002, 0.041, abs(n4.g - 0.5 + 0.09 * dv.g))) * smoothstep(0.22, 0.62, n2.g); let pebble = smoothstep(0.6, 0.68, n4.b * n3.r * 2.0);
     var earth = ${hex(0x7a5a3a)} * (0.9 + tone * 0.4); earth = mix(earth, earth * 0.5, crack * 0.75); earth = mix(earth, earth * 1.4 + 0.02, pebble);
     let drift = smoothstep(0.48, 0.7, n1.g + n2.r * 0.3); c = mix(c, earth, soil * (0.9 - 0.55 * drift));
@@ -76,7 +84,7 @@ fn surface_dunes_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
     mud *= 1.0 - apron * mineral * (0.13 + 0.36 * seam) * (dunes_ground_off(0.06, 0.69, abs(tide - 0.3))); mud += vec3f(0.125, 0.104, 0.071) * (dunes_ground_off(0.012, 0.061, abs(0.22 - tide))) * apron * (0.19 + n4.a) * mineral;
     c = mix(c, mud, town * (0.92 - 0.35 * drift));
   }
-  if (rock > 0.01) {
+`)}  if (rock > 0.01) {
     let rc = mix(ROCKC * 0.72, ROCKC * 1.15, sin(wp.y * 1.9 + n2.r * 4.0) * 0.5 + 0.5) * (0.8 + n3.g * 0.4);
     c = mix(c, mix(rc, sand, smoothstep(0.5, 0.8, N.y + d3.b * 0.3) * 0.75), rock);
   }
@@ -97,9 +105,9 @@ fn surface_dunes_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
     Nd = normalize(mix(Nd, normalize(N - vec3f(ss.x, 0.0, ss.y) * (1.0 - 0.87 * fill)), salt)); gloss = salt * (0.16 + 0.78 * fill) * (1.0 - seam * 0.91);
   }
   // Warm grit in the red canyon.
-  let na = smoothstep(vec3f(17.0, 7.0, -2.82), vec3f(38.0, 16.0, 1.1), vec3f(abs(wp.x - 190.0), abs(wp.z + 2.0), wp.y)); let narrows = (1.0 - na.x) * (1.0 - na.y) * (1.0 - na.z);
-  cavity *= 1.0 - narrows * 0.49; grain *= 1.0 - narrows * 0.29; c = mix(c, vec3f(0.39, 0.191, 0.103) * (0.68 + 0.61 * n2.b), narrows * 0.74);
-  // The road: packed bed, half-buried flagstones, wheel ruts.
+${off(/* wgsl */ `  let na = smoothstep(vec3f(17.0, 7.0, -2.82), vec3f(38.0, 16.0, 1.1), vec3f(abs(wp.x - 190.0), abs(wp.z + 2.0), wp.y)); let narrows = (1.0 - na.x) * (1.0 - na.y) * (1.0 - na.z);`, `  let narrows = 0.0;`)}
+${off(/* wgsl */ `  cavity *= 1.0 - narrows * 0.49; grain *= 1.0 - narrows * 0.29; c = mix(c, vec3f(0.39, 0.191, 0.103) * (0.68 + 0.61 * n2.b), narrows * 0.74);`)}
+${off(/* wgsl */ `  // The road: packed bed, half-buried flagstones, wheel ruts.
   if (road > 0.01) {
     let rp = at * 2.1 + d3.rg * 0.5; let ip = floor(rp); let fp = rp - ip; var f1 = 8.0; var f2 = 8.0; var id = 0.0;
     for (var i = 0; i < 9; i++) {
@@ -119,7 +127,7 @@ fn surface_dunes_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
     c = mix(c, vec3f(0.119, 0.047, 0.028) * (0.57 + 0.74 * n3.g), (dunes_ground_off(0.27, 1.06, socket)) * (0.32 + 0.43 * smoothstep(0.23, 0.65, gravel.a + 0.21 * n3.g)));
     c *= (1.0 - 0.22 * (dunes_ground_off(0.08, 1.78, length(max(end, vec2f(0.0))) + grit)) - 0.11 * (dunes_ground_off(0.27, 0.77, abs(q.y + 1.38) + grit)) * (dunes_ground_off(0.6, 1.77, abs(q.x)))) * (0.21 + 0.79 * smoothstep(0.24, 0.51, socket));
   }
-  // An old indigo runner pegged under each shade, with salt and pebbles breaking through.
+`)}  // An old indigo runner pegged under each shade, with salt and pebbles breaking through.
   if (rugs) {
     ${seat(SHADES, 215)}
     let hem = vec2f(${f(shadeEdge.halfWidth)}, ${f(shadeEdge.halfDepth)}) - abs(q); let edge = min(hem.x, hem.y);
@@ -165,4 +173,4 @@ fn surface_dunes_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   var s: Surface; s.color = c * around * pit; s.alpha = 1.0; s.nrm = ns; s.rough = 1.0; s.glow = g * pit; s.metal = 0.0; s.lit = 0.0; return s;
 }`,
 });
-export const groundMaterial = (maps: Record<'shape' | 'kinds' | 'stones' | 'noise' | 'comb' | 'minerals' | 'halite', Texture>, fires: Parameters<typeof ground>[0]): SurfaceMaterial => surface(ground(fires), maps, { name: 'sand' });
+export const groundMaterial = (maps: Record<'shape' | 'kinds' | 'stones' | 'noise' | 'comb' | 'minerals' | 'halite', Texture>, fires: Parameters<typeof ground>[0], pan = false): SurfaceMaterial => surface(ground(fires, pan), maps, { name: pan ? 'salt' : 'sand' });
