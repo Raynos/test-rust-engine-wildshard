@@ -39,8 +39,10 @@ const LEAST: f32 = 400.0;
 /// Metres of the first, coarse look.
 const COARSE: f32 = 0.5;
 const ACROSS: usize = 1125;
-/// A material joins another's part if they lie over each other on less than this share of it.
-const APART: f32 = 0.02;
+/// A material joins another's part if they lie over each other on less than this share of it. There the lower one has the upper
+/// one's colour. A corral on a cliff has 0.024: under 169 of its 7055 square metres, where its rim hangs over, lie ledges of
+/// the cliff. Without a part it had no picture, so low graphics drew it with its own shader and without a grain.
+const APART: f32 = 0.03;
 
 /// The shaders that a zone's ground wears, by name, out of its `.traits`: `zone.underfoot` in its TypeScript.
 pub fn underfoot(traits: &str) -> Vec<&str> {
@@ -121,6 +123,12 @@ struct Part {
     hits: Vec<Hit>,
 }
 
+/// Can a floor be in the same picture as those of a part?
+fn fits(part: &[Hit], floor: &[Hit]) -> bool {
+    let over = part.iter().zip(floor).filter(|(a, b)| a.y.is_finite() && b.y.is_finite() && (a.y - b.y).abs() > LAYER).count();
+    over as f32 <= floor.iter().filter(|h| h.y.is_finite()).count() as f32 * APART
+}
+
 /// Which materials share a part, the largest floors first.
 fn parts(pack: &Pack, src: &[Source], sets: &[Set], underfoot: &[&str]) -> Vec<Part> {
     let plan = Plan { from: Vec2::splat(-COARSE * ACROSS as f32 / 2.0), step: Vec2::splat(COARSE), size: [ACROSS; 2] };
@@ -141,9 +149,8 @@ fn parts(pack: &Pack, src: &[Source], sets: &[Set], underfoot: &[&str]) -> Vec<P
         .collect();
     floors.sort_by_key(|f| std::cmp::Reverse(f.2));
     let mut out: Vec<Part> = Vec::new();
-    for (m, hits, seen) in floors {
-        let over = |p: &Part| p.hits.iter().zip(&hits).filter(|(a, b)| a.y.is_finite() && b.y.is_finite() && (a.y - b.y).abs() > LAYER).count();
-        match out.iter().position(|p| over(p) as f32 <= seen as f32 * APART) {
+    for (m, hits, _) in floors {
+        match out.iter().position(|p| fits(&p.hits, &hits)) {
             Some(p) => {
                 let p = &mut out[p];
                 p.materials.push(m);
@@ -380,4 +387,24 @@ fn blocks([w, h]: [usize; 2], texels: &[[u8; 4]]) -> Vec<u8> {
         crate::astc::encode(&std::array::from_fn(|i| texels[(z + i / 4) * w + x + i % 4]))
     };
     (0..w * h / 16).into_par_iter().flat_map_iter(one).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A land of 1000 columns at 0 m, and a floor on `seen` of them, of which `over` are 78 m higher and the others lie on it.
+    fn fit(seen: usize, over: usize) -> bool {
+        let at = |y: f32| Hit { y, ..NOTHING };
+        let floor: Vec<Hit> = (0..1000).map(|i| if i < over { at(78.0) } else if i < seen { at(LAYER / 2.0) } else { NOTHING }).collect();
+        fits(&vec![at(0.0); 1000], &floor)
+    }
+
+    #[test]
+    fn a_floor_shares_a_picture_if_little_of_it_hangs_over_the_others() {
+        assert!(fit(500, 0));
+        assert!(fit(500, 12), "a corral on a cliff, 0.024 of it");
+        assert!(!fit(500, 20));
+        assert!(!fit(20, 20), "a floor that is all over another");
+    }
 }
