@@ -42,7 +42,7 @@ a zone.
 - **While one stands still, the sky whale and the freighter change their detail every few seconds,** up to 82 shapes at once, by about 2 pixels each. The
   first-visit test is red for it in Chrome. Nothing is loading then and nothing is missing. 53 and 53.1 do the same: what 53.1's notes call shapes that
   change after PLAY is nearly all this. The cure is the engine's and still to come
-- **The paving of the Night Market has lost the warm shine of its lanterns** on computers: it is much darker than in 53.1. To be mended in the next release
+- **After a jump into Nine Dragon City the paving of the Night Market stays dark for some 20 seconds** before the lanterns' light reaches it, as in 53.1
 - What stands under "Known" in [release 53.1](release-53.1.md) stands here too
 
 ## How it was checked
