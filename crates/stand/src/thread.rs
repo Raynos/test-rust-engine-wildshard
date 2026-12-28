@@ -654,6 +654,12 @@ macro_rules! posts {
     )*};
 }
 posts!(MessagePort Worker DedicatedWorkerGlobalScope);
+impl MessagePort {
+    /// For good in a browser. Here it only stops listening, and what still comes is read by nobody.
+    pub fn close(&self) {
+        port(self.as_ref()).leave();
+    }
+}
 
 impl MessageEvent {
     pub fn data(&self) -> JsValue {

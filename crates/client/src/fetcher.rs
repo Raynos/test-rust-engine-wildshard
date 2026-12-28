@@ -16,6 +16,7 @@ use web_sys::{
     DedicatedWorkerGlobalScope, MessageEvent, MessagePort, ReadableStreamDefaultReader, Response,
 };
 
+use crate::hands::Hands;
 use crate::kept::{FRONT, Keeper, MOST};
 use crate::openings::{FAR_MOST, Openings};
 use crate::order::{Cutter, Fetch, Line, Piece, cell_of};
@@ -52,6 +53,9 @@ pub mod says {
     pub const FAILED: u32 = 9;
     /// The server has asked this worker for a pause. The seconds that it asks for or 0, and the address.
     pub const REFUSED: u32 = 10;
+    /// This worker is there again (`rest`) and has its kinds from here on. In place of a kind 0, and then the kinds of
+    /// all workers that the drawing worker knows to be open. It comes before anything that it wants: see `hands`.
+    pub const HERE: u32 = 11;
 }
 
 /// What the fetcher says to a worker.
@@ -76,6 +80,8 @@ pub mod tells {
     /// In place of a kind 1: the server has asked for a pause, so nobody asks for anything new. What is under way comes
     /// to its end. 0: go on.
     pub const PAUSED: u32 = 7;
+    /// In place of a kind a worker, which is there again. Only to the first one, which had its kinds meanwhile.
+    pub const BACK: u32 = 8;
 }
 /// While the server has asked for a pause, the page hears that somebody is awake each time it's so many seconds.
 const AWAKE: f64 = 1.0;
@@ -204,6 +210,8 @@ pub struct Fetcher {
     places: Vec<Vec<[f32; 3]>>,
     /// The ways to the workers. Each has every so-many-th zone.
     workers: Vec<RefCell<MessagePort>>,
+    /// Who has ended for lack of work. The first one has their kinds then.
+    hands: Hands,
     /// What a worker has to know of the world's files, for one that takes over from another.
     files: JsValue,
     openings: RefCell<Openings>,
@@ -297,6 +305,7 @@ impl Fetcher {
             blind: RefCell::new(vec![false; workers.len()]),
             sources: RefCell::new(vec![Source::default(); kinds]),
             places,
+            hands: Hands::new(workers.len()),
             workers: workers.into_iter().map(RefCell::new).collect(),
             files,
             begun: Cell::new(false),
@@ -378,6 +387,57 @@ impl Fetcher {
     /// Worker `w` has died, and `port` leads to the one that takes over. `open`: the kinds of all workers
     /// that the drawing worker knows to be open.
     pub fn replaced(self: &Rc<Self>, w: usize, port: MessagePort, open: &[u32]) {
+        self.has_way(w, port);
+        self.takes_over(w, open);
+    }
+
+    /// Whether the other workers could end: nothing is on its way, and what they had in memory is on disk.
+    pub fn may_rest(&self) -> bool {
+        let openings = self.openings.borrow();
+        let is_quiet = self.begun.get() && !openings.holds() && !openings.is_busy();
+        let is_free = !self.is_stopped.get() && !self.pause.borrow().is_on();
+        let is_idle = self.keeper.borrow().is_on_disk() && self.line.borrow().is_idle();
+        is_quiet && is_free && is_idle && self.is_all_kept()
+    }
+
+    /// Whether all that is here is on disk. When that is full, a piece may be only in the memory of the worker that
+    /// has its zone, and would have to come once more.
+    fn is_all_kept(&self) -> bool {
+        let (line, keeper) = (self.line.borrow(), self.keeper.borrow());
+        let is_kept = |kind: usize, i: usize| {
+            !line.is_here(kind, i) || keeper.find((kind as u32, i as u32)).is_some()
+        };
+        let mut others = (0..self.places.len()).filter(|k| k % self.workers.len() != 0);
+        others.all(|k| (0..line.pieces(k).len()).all(|i| is_kept(k, i)))
+    }
+
+    /// The other workers have ended, and this one does their work. `open` as in `replaced`.
+    pub fn does_all(self: &Rc<Self>, open: &[u32]) {
+        for w in 1..self.workers.len() {
+            self.hands.ends(w);
+            self.workers[w].borrow().set_onmessage(None);
+            self.has_new_owner(w, open);
+        }
+        self.pump();
+    }
+
+    /// Worker `w` has all it needs now, and its kinds.
+    fn takes_over(self: &Rc<Self>, w: usize, open: &[u32]) {
+        if w >= self.workers.len() {
+            return;
+        }
+        if self.hands.has_ended(w) {
+            self.hands.is_there(w);
+            // After all that was sent there about these kinds.
+            let back = Array::of2(&tells::BACK.into(), &(w as u32).into());
+            let _ = self.workers[0].borrow().post_message(&back);
+        }
+        self.has_new_owner(w, open);
+        self.pump();
+    }
+
+    /// `port` leads to a worker that starts in place `w`.
+    pub fn has_way(self: &Rc<Self>, w: usize, port: MessagePort) {
         let Some(place) = self.workers.get(w) else {
             return;
         };
@@ -392,6 +452,10 @@ impl Fetcher {
         }
         place.replace(port);
         self.blind.borrow_mut()[w] = false;
+    }
+
+    /// Somebody else has the kinds of place `w` now, and knows nothing of them yet.
+    fn has_new_owner(&self, w: usize, open: &[u32]) {
         self.rest(w, None);
         let kinds = || (w..self.places.len()).step_by(self.workers.len());
         {
@@ -413,7 +477,6 @@ impl Fetcher {
                 self.tell_open(kind, openings.opens_bare(kind as usize, self.eye.get().0));
             }
         }
-        self.pump();
     }
 
     /// Worker `w` doesn't read in a block any more, or in none of those that are to be empty.
@@ -567,7 +630,7 @@ impl Fetcher {
                 let place = keeper.find(id);
                 // It may have moved while the worker was reading, or somebody has said so already.
                 // The worker also says that it wants it, and that is answered.
-                let blind = self.blind.borrow()[kind % self.workers.len()];
+                let blind = self.blind.borrow()[w];
                 if place.map_or(n(3) < 0.0, |p| blind || p as f64 == n(3)) {
                     keeper.forget(id);
                     if line.damaged(kind, piece) {
@@ -605,7 +668,7 @@ impl Fetcher {
             }
             says::WHERE => {
                 let blind = said.get(2).is_truthy();
-                self.blind.borrow_mut()[kind % self.workers.len()] = blind;
+                self.blind.borrow_mut()[w] = blind;
                 let mut all = Parcel::default();
                 let keeper = self.keeper.borrow();
                 for (i, at, len) in keeper.of(kind as u32) {
@@ -619,13 +682,19 @@ impl Fetcher {
                         }
                     }
                 }
-                all.send(&self.worker_of(kind), tells::PLACES, kind);
+                // Whoever asked waits for it, even if the kind has another worker by now.
+                all.send(&self.workers[w].borrow(), tells::PLACES, kind);
             }
             says::RESTED => self.rest(w, Some(kind)),
             says::REFUSED => {
                 drop(line);
                 let url = said.get(3).as_string().unwrap_or_default();
                 return self.refused(url, n(2));
+            }
+            says::HERE => {
+                drop(line);
+                let open = said.get(2).unchecked_into::<Uint32Array>().to_vec();
+                return self.takes_over(w, &open);
             }
             says::LOADED => {
                 let why = if n(2) == 1.0 {
@@ -793,7 +862,7 @@ impl Fetcher {
     /// Tells a worker where pieces lie that are on disk. One that isn't any more is fetched.
     fn tell_places(&self, line: &mut Line, kind: usize, pieces: &[u32], rank: f32) {
         let mut parcel = Parcel::default();
-        let blind = self.blind.borrow()[kind % self.workers.len()];
+        let blind = self.blind.borrow()[self.hands.of(kind)];
         let keeper = self.keeper.borrow();
         for &piece in pieces {
             let place = keeper.find((kind as u32, piece));
@@ -827,7 +896,7 @@ impl Fetcher {
     /// into the parcel as it is. A worker that can't read the disk gets only what it waits for:
     /// the rest it asks for when it needs it.
     fn keep(&self, line: &mut Line, kind: usize, came: Vec<Came>, to: &mut Parcel) {
-        let blind = self.blind.borrow()[kind % self.workers.len()];
+        let blind = self.blind.borrow()[self.hands.of(kind)];
         let mut keeper = self.keeper.borrow_mut();
         let mut places = vec![None; came.len()];
         for ((piece, bytes, _), place) in came.iter().zip(&mut places) {
@@ -882,7 +951,7 @@ impl Fetcher {
             let all: Vec<_> = all.filter(|(id, _)| id.1 < FRONT).collect();
             for (w, port) in self.workers.iter().enumerate() {
                 let mine = || {
-                    let mine = |id: &(u32, u32)| id.0 as usize % self.workers.len() == w;
+                    let mine = |id: &(u32, u32)| self.hands.of(id.0 as usize) == w;
                     all.iter().filter(move |(id, _)| mine(id))
                 };
                 let kinds: Vec<u32> = mine().map(|(id, _)| id.0).collect();
@@ -897,12 +966,12 @@ impl Fetcher {
                 ));
             }
             let mut resting = self.resting.borrow_mut();
-            resting.push((leaving.block, (1 << self.workers.len()) - 1));
+            resting.push((leaving.block, self.hands.all()));
         }
     }
 
     fn worker_of(&self, kind: usize) -> Ref<'_, MessagePort> {
-        self.workers[kind % self.workers.len()].borrow()
+        self.workers[self.hands.of(kind)].borrow()
     }
 
     fn tell_broken(&self, kind: usize, piece: usize) {

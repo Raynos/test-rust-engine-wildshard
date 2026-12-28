@@ -474,6 +474,22 @@ A world of 9, 32, 100 or 1,000 kinds takes the same memory, disk and time. So:
 - *Until then* the kind's far record from the world file stands there, in the kind's own light and haze, and `Brain::shut` keeps the
   streamer from asking for anything.
 
+**When loaders end, and start again** (`rest.rs`, `hands.rs`; `rests=0` in the address turns it off). A worker's
+memory only grows, so what the zones took while they opened stays taken for the whole visit.
+
+- *They end:* all but the first, once nothing was asked for so many seconds and the first one says that nothing is on its
+  way, nothing opens and all pieces are on disk. Without a disk, without a world file and in the app nobody ends.
+- *Meanwhile* the first one has their kinds, and opens those that somebody asks about. So walking wakes nobody.
+- *They start:* when somebody is faster than 20 m/s, when the line brings what the picture needs, with 32 open
+  questions, or when one is open for 0.5 s. One after another, 0.1 s apart, and the first one goes on until they are there.
+- *A kind changes hands* while questions about it are open. Then the page asks the loader that is back all of them anew,
+  and drops the second answer. That loader tells the fetcher itself that it is there, on the way on which it then asks for
+  pieces, and the fetcher tells the first loader on the way on which it sends them. In any other order pieces can go to
+  the wrong one, and a question stays open: `hands` has a test that plays both.
+- *Their script* is kept from the start of the visit, as the server may have the next release by then. If the browser
+  refuses it, one try counts for all that failed together, and the next comes a minute later from the server, but only
+  if the script there is still the same. After three tries the first loader stays alone.
+
 **Decided on 2026-12-22: a kind opens when it comes near and closes when it's far.**
 It fills in points 1, 7 and 8 for main memory, and is about memory only: everything within 5 x 5 is
 still downloaded ahead at full speed, seen or not.

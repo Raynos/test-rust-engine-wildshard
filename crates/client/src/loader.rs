@@ -1255,6 +1255,10 @@ pub struct Loader {
     used: RefCell<Vec<(usize, usize)>>,
     /// Counts the times that `tend` was called.
     tended: Cell<u32>,
+    /// How many loaders there are. In the first one, a bit for each of the others that does its own work: once they
+    /// have ended the first one does it all (see `rest`), and gives it back when they are there again.
+    shares: Cell<usize>,
+    others: Cell<u32>,
 }
 
 impl Loader {
@@ -1373,6 +1377,7 @@ impl Loader {
                 // The fetcher has said so in the console, once. The streamer asks again and again.
                 lost.iter().for_each(|ask| self.refuse(ask));
             }
+            tells::BACK => self.gives_back(n(1)),
             tells::STOPPED => STOPPED.with(|s| shut(s, n(1) == 1)),
             tells::PAUSED => PAUSED.with(|p| shut(p, n(1) == 1)),
             tells::OPEN => {
@@ -1442,6 +1447,9 @@ impl Loader {
     pub fn hear_ask(&self, ask: &Array) {
         let n = |i| ask.get(i).as_f64().unwrap_or(0.0) as u32;
         let (kind, what) = (n(2) as usize, n(3));
+        if self.is_others(kind) {
+            return self.let_go(ask); // the page has asked that one too
+        }
         let wants = match (n(4), n(5)) {
             (0, 0) => Ask::Group(what),
             (0, near) => Ask::Near(what, near),
@@ -1524,6 +1532,54 @@ impl Loader {
             true => self.jobs.push(Ready::new(ask, kind, wants, place, pages)),
             false => self.jobs.time(|| self.make(ask, kind, &wants)),
         }
+    }
+
+    /// Another loader works on this kind again, and this one no longer.
+    fn is_others(&self, kind: usize) -> bool {
+        self.others.get() >> (kind % self.shares.get()) & 1 == 1
+    }
+
+    /// The other loaders have ended. `open`: the kinds that the page knows to be open. They open here once somebody
+    /// asks about them.
+    fn does_all(&self, open: &[u32]) {
+        self.others.set(0);
+        self.jobs.others_ended();
+        self.knows(open);
+    }
+
+    /// The page and the fetcher have all they need of these kinds. So when they open here, nobody hears of it.
+    fn knows(&self, open: &[u32]) {
+        let mut closing = self.closing.borrow_mut();
+        open.iter().for_each(|&kind| closing.takes_over(kind));
+    }
+
+    /// This loader has just started, others had ended before, and now it gets its kinds. The fetcher hears it from here,
+    /// before any wish: see `hands`.
+    fn is_here_again(&self, open: &[u32]) {
+        self.knows(open);
+        let here = Array::of3(&says::HERE.into(), &0.into(), &Uint32Array::from(open));
+        let _ = self.line.post_message(&here);
+    }
+
+    /// Loader `share` is there again. The page asks it all that is still open of its kinds, so nothing of them stays
+    /// here: the fetcher tells only that one when their pieces move.
+    fn gives_back(&self, share: usize) {
+        self.others.set(self.others.get() | 1 << share);
+        let is_its = |kind: usize| kind % self.shares.get() == share;
+        let of = |a: &Array| a.get(2).as_f64().unwrap_or(0.0) as usize;
+        let mut asks = self.jobs.drop_those(is_its);
+        let mut waiting = self.waiting.borrow_mut();
+        asks.extend(waiting.extract_if(.., |w| is_its(w.kind)).map(|w| w.ask));
+        drop(waiting);
+        asks.extend(self.shut.borrow_mut().extract_if(.., |a| is_its(of(a))));
+        asks.iter().for_each(|ask| self.let_go(ask));
+        let opening = self.opening.get();
+        self.to_open.borrow_mut().retain(|&k| !is_its(k) || opening == Some(k));
+        self.bare_ones.borrow_mut().retain(|b| !is_its(b.kind));
+        self.zones.borrow_mut().retain(|&k, _| !is_its(k));
+        let mut closing = self.closing.borrow_mut();
+        closing.gives_back(|k| is_its(k as usize));
+        self.jobs.has_open(closing.bytes());
     }
 
     /// Closes what was unused longest until there is room, for a zone that opens if one does. False: it has to
@@ -1666,6 +1722,13 @@ impl Loader {
         self.to_open.borrow_mut().retain(|&k| k != kind);
         let is_its = |a: &mut Array| a.get(2).as_f64() == Some(kind as f64);
         let asks: Vec<Array> = self.shut.borrow_mut().extract_if(.., is_its).collect();
+        if self.is_others(kind) {
+            // Its own loader came back meanwhile, and opens it by itself.
+            self.zones.borrow_mut().remove(&kind);
+            let mut closing = self.closing.borrow_mut();
+            closing.gives_back(|k| k as usize == kind);
+            return self.jobs.has_open(closing.bytes());
+        }
         match opened {
             Ok(_) if again => {
                 self.steps.tell("reopened", (now_ms() - began).into());
@@ -2193,6 +2256,7 @@ async fn open(
     // The drawing worker says where the camera is once the first zones are open. Until then none of them closes.
     let closing = Closing::new(files.len(), shares, ROOM[0] as u64, now.clone());
     loader.closing.replace(closing);
+    loader.shares.set(shares);
     loader.jobs.has_open(0); // another one may have been here before
     loader.in_pieces.set(world.is_some());
     loader.all.replace(files);
@@ -2248,6 +2312,11 @@ async fn open(
 ///
 /// `instead` says why another worker is gone, if this one takes over from it. The first worker then gets
 /// `{line, share, open}`: see `Fetcher::replaced`.
+///
+/// The others may end when there is little to do (`rest`). `{may_rest: true}` asks the first one whether they can,
+/// and `{may_rest}` is its answer. `{ended: open}` says that they have. `{line, share}` brings the way to one that
+/// starts again. Once it is there it gets `{known: open}` from the page, before any question: it has its kinds back,
+/// opens those of the list without a word, and tells the fetcher (`says::HERE`).
 ///
 /// `[turn, ticket, rank]` is the new rank of a question that was asked earlier.
 /// `{late: [turn, ticket, ..]}` are questions that have been open for long: see `Loader::tell_late`.
@@ -2306,6 +2375,8 @@ pub async fn start(data: &JsValue) {
         asked: RefCell::default(),
         used: RefCell::default(),
         tended: Cell::default(),
+        shares: Cell::new(1),
+        others: Cell::default(),
     });
     LINE.set(Some(loader.line.clone()));
     if let Some(why) = get(data, "instead").as_string() {
@@ -2358,10 +2429,24 @@ pub async fn start(data: &JsValue) {
         if let Ok(late) = said("late").dyn_into::<Uint32Array>() {
             return loader.tell_late(&late.to_vec());
         }
-        if let Some(fetcher) = &fetcher {
-            let share = said("share").as_f64().unwrap_or(0.0) as usize;
-            let open = said("open").unchecked_into::<Uint32Array>().to_vec();
-            fetcher.replaced(share, said("line").unchecked_into(), &open);
+        let list = |name| said(name).dyn_into::<Uint32Array>().ok().map(|l| l.to_vec());
+        if let Some(open) = list("known") {
+            return loader.is_here_again(&open);
+        }
+        let Some(fetcher) = &fetcher else { return };
+        let number = |name| said(name).as_f64().map(|n| n as usize);
+        if said("may_rest").is_truthy() {
+            let may = obj(&[("may_rest", fetcher.may_rest().into())]);
+            let _ = own.post_message(&may);
+        } else if let Some(open) = list("ended") {
+            loader.does_all(&open);
+            fetcher.does_all(&open);
+        } else if let Some(share) = number("share") {
+            let line = said("line").unchecked_into();
+            match list("open") {
+                Some(open) => fetcher.replaced(share, line, &open),
+                None => fetcher.has_way(share, line),
+            }
         }
     });
     scope.set_onmessage(Some(on_message.as_ref().unchecked_ref()));

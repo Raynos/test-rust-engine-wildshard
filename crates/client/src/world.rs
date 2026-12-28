@@ -89,6 +89,8 @@ const FLOORS_EVERY: u32 = 8;
 /// Metres a second: slower than the first nobody flies fast any more, and faster than the second somebody does. Horses and
 /// boards are between them. See `Params::swift`.
 const SWIFT: [f32; 2] = [12.0, 25.0];
+/// Whoever is faster than this, in metres a second, needs all loaders: see `rest`. A horse is slower.
+const HURRY: f32 = 20.0;
 /// Seconds in which detail halves then, and comes back.
 const SWIFT_S: f64 = 6.0;
 /// When nothing has been on its way for so many seconds although something is missing, it has no
@@ -312,6 +314,8 @@ pub struct World {
     line_brings: Rc<Cell<Option<[f32; 2]>>>,
     told_at: f64,
     told_from: Option<WorldPos>,
+    /// Metres a second since then.
+    speed: f32,
     told_stage: Stage,
     /// Since when nothing is missing in view, in milliseconds. Infinite while something is.
     whole_since: f64,
@@ -694,6 +698,7 @@ impl World {
             line_brings,
             told_at: 0.0,
             told_from: None,
+            speed: 0.0,
             told_stage: Stage::Opens,
             whole_since: f64::INFINITY,
             told_near: None,
@@ -1929,7 +1934,7 @@ impl World {
         let speed = self
             .told_from
             .map_or(0.0, |old| (eye - from(old)).length() / time as f32);
-        (self.told_at, self.told_from) = (now, Some(at));
+        (self.told_at, self.told_from, self.speed) = (now, Some(at), speed);
         // Once one can fly, all open anyway.
         let shown = match self.fit_here {
             true => Vec::new(),
@@ -2018,7 +2023,12 @@ impl World {
     /// ends the flight, with a word and a button on the screen.
     fn look_after_workers(&self, dt: f32) {
         let comes = now_ms() - self.line_at.get() < 2_000.0;
-        if let Some(why) = self.loaders.look_after(dt.clamp(0.0, 0.1), comes) {
+        // What the picture needs from the line is work for all loaders, and so is a flight.
+        let needs = comes && self.all_here_at.get().is_infinite();
+        // Nor may one end that still owes a zone its plants: whoever does its work afterwards opens that zone without a word.
+        let owes = self.kinds.iter().any(|k| k.is_open && k.is_bare);
+        let hurry = needs || owes || !self.fit_here || self.speed > HURRY;
+        if let Some(why) = self.loaders.look_after(dt.clamp(0.0, 0.1), comes, hurry) {
             let scope: DedicatedWorkerGlobalScope = js_sys::global().unchecked_into();
             let _ = scope.post_message(&gpu::js::obj(&[("error", why.into())]));
         }

@@ -140,9 +140,9 @@ impl Shared {
     }
 }
 
-/// The memory for the board, if there can be one.
-pub fn board() -> JsValue {
-    match get(&js_sys::global(), "SharedArrayBuffer").is_function() {
+/// The memory for the board, if there can be one. A single loader has nobody to share its work with.
+pub fn board(loaders: u32) -> JsValue {
+    match loaders > 1 && get(&js_sys::global(), "SharedArrayBuffer").is_function() {
         true => SharedArrayBuffer::new(board::SIZE).into(),
         false => JsValue::NULL,
     }
@@ -228,6 +228,18 @@ impl Jobs {
     /// Tells the other loaders how many bytes of zones this one has open.
     pub fn has_open(&self, bytes: u64) {
         self.board.iter().for_each(|b| b.has_open(bytes));
+    }
+
+    /// The other loaders have ended.
+    pub fn others_ended(&self) {
+        self.board.iter().for_each(Board::others_ended);
+    }
+
+    /// What waits here about these zones goes. Returns the questions.
+    pub fn drop_those(&self, is_its: impl Fn(usize) -> bool) -> Vec<Array> {
+        let lists = [&self.ready, &self.left];
+        let gone = lists.map(|l| l.borrow_mut().extract_if(.., |r| is_its(r.kind)).collect::<Vec<_>>());
+        gone.into_iter().flatten().map(|r| r.ask).collect()
     }
 
     /// Bytes of zones that the others have open, if they can say so.

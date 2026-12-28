@@ -107,7 +107,8 @@ repeats what they say.
 |                 |          | shader reads, and has room for half as many,   |
 |                 |          | 2 no near page either; 2 in the low graphics   |
 | `bench`         |          | 180: flies three minutes by itself, and shows  |
-|                 |          | what it measured                               |
+|                 |          | what it measured. Any number: the page keeps   |
+|                 |          | its last 131,072 frames and not 16,384         |
 | `stop`          | 0        | to find out what costs what: 1 only clears the |
 |                 |          | picture, 2 chooses pages too and draws nothing |
 | `reads`         | 1        | the card's counts are read once in so many     |
@@ -158,6 +159,8 @@ repeats what they say.
 | `ahead`         | 4        | Frames the card may be behind, 1 to 4          |
 | `loaders`       | 4        | Workers that load, 1 to 4; in Safari's engine  |
 |                 |          | 1 on phones, tablets and in low graphics       |
+| `rests`         | 10       | After so many seconds without work all loaders |
+|                 |          | but one end, until there is work. 0: never     |
 | `gently`        | 0        | 1: at most 4 requests of 4 MB go ahead, and    |
 |                 |          | none beside what is wanted; in Safari's engine |
 |                 |          | 1 on phones, tablets and in low graphics       |
@@ -855,7 +858,8 @@ interface Results1 {
 `flags` adds up: 1 a compile was started, 2 one finished, 4 a hidden first draw, 8 a group
 became ready, 16 the frame was skipped, 32 a group was first shown, 64 the world's last picture
 was moved (`between`). `gpu_ms` is -1 in `series` until the card has answered, and for good unless
-its clock runs: see `clock`. The page keeps the last 131,072 frames and 16,384 compiles.
+its clock runs: see `clock`. The page keeps the last 16,384 frames, two minutes at 120 a second, and
+as many compiles. With `bench` in the address it keeps 131,072 frames, which take 26 MB.
 
 `requestAnimationFrame` times show when our code ran, not what reached the glass. Judge
 dropped frames with `tools/flight`.

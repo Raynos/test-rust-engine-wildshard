@@ -40,6 +40,7 @@
   const query = new URLSearchParams(location.search);
   const root = document.getElementById("loading");
   const el = (name) => root.querySelector(`[data-el=${name}]`);
+  const art = root.querySelector("picture"), picture = art.innerHTML;
   const build = document.querySelector("meta[name=build]").content.replace("@build@", "unknown");
   const engine = (document.querySelector("meta[name=engine]")?.content ?? "").replace("@engine@", "unknown");
   const mac = /Mac/.test(navigator.platform);
@@ -1320,7 +1321,7 @@
     `memory ${navigator.deviceMemory ?? "unknown"} GB or more`, `cores ${navigator.hardwareConcurrency ?? "unknown"}`, "the drawing worker said nothing"].join("\n");
 
   /** The address with our own options only. What others hang on a shared link may stand for a person. */
-  const OPTIONS = "mode zone world copies secs warmup rate pipelines shaders ops props seed cold live swap w h scale pools cap cam ahead loaders overlay loading menu noclip walk hero change crowd riders names aa plants detail back view hiding sun frame looks lacks clock ms hide within bloom lose lose_at lose_why packs low own renew";
+  const OPTIONS = "mode zone world copies secs warmup rate pipelines shaders ops props seed cold live swap w h scale pools cap cam ahead loaders rests overlay loading menu noclip walk hero change crowd riders names aa plants detail back view hiding sun frame looks lacks clock ms hide within bloom lose lose_at lose_why packs low own renew";
   function address() {
     const named = [...query].filter(([name]) => OPTIONS.split(" ").includes(name)).map((option) => option.join("="));
     return location.origin + location.pathname + (named.length ? `?${named.join("&")}` : "");
@@ -1584,6 +1585,8 @@
     }, 1000);
     // In one step: a fade would have the card draw both pictures, just when it has most to do.
     root.remove();
+    // Unpacked it is 15 MB on a phone, and this script would hold it for the whole visit.
+    art.replaceChildren();
     if (!sharp || lacks()) inCorner();
   }
 
@@ -1690,7 +1693,10 @@
     root.querySelector("footer").before(box);
     root.setAttribute("role", "alert");
     el("now").remove();
-    if (!root.isConnected) document.body.append(root);
+    if (!root.isConnected) {
+      art.innerHTML = picture;
+      document.body.append(root);
+    }
   };
 
   async function copy(b, text) {

@@ -114,6 +114,9 @@ pub mod console {
     pub fn log_1(v: &JsValue) {
         let _ = say("info", v);
     }
+    pub fn debug_1(v: &JsValue) {
+        let _ = say("debug", v);
+    }
 }
 
 pub struct Date;

@@ -105,6 +105,8 @@ pub struct Params {
     pub tiles: Option<u32>,
     /// Workers that load, 1 to 4. Fewer only to measure what they are good for.
     pub loaders: Option<u32>,
+    /// After so many seconds in which nobody asked for anything all loaders but one end: see `rest`. 0: never.
+    pub rests: f64,
     /// Frames the graphics card may be behind.
     pub ahead: u64,
     /// So many pictures a second the picture's size has to hold: `fit::Pace::held`. 0: `ms` alone decides.
@@ -275,6 +277,7 @@ impl Default for Params {
             pages: None,
             tiles: None,
             loaders: None,
+            rests: 10.0,
             ahead: 4,
             fps: 0.0,
             hold: 0.0,
@@ -544,6 +547,7 @@ impl Params {
             }
             "worn" => self.worn = between(value, 0, 2)?,
             "loaders" => self.loaders = Some(between(value, 1, 4)?),
+            "rests" => self.rests = between(value, 0.0, 3_600.0)?,
             "ahead" => self.ahead = between(value, 1, 4)?,
             "hold" => self.hold = between(value, 0.0, 240.0)?,
             "fps" => self.fps = between(value, 0.0, 240.0)?,

@@ -42,6 +42,7 @@ pub mod floats;
 pub mod floors;
 pub mod front;
 pub mod grade;
+pub mod hands;
 pub mod held;
 pub mod hiding;
 pub mod thin;
@@ -80,6 +81,7 @@ pub mod shadergen;
 pub mod share;
 pub mod shelf;
 pub mod shown;
+pub mod rest;
 pub mod skies;
 pub mod steeds;
 #[cfg(target_arch = "wasm32")]

@@ -71,6 +71,18 @@ impl Closing {
         }
     }
 
+    /// Another loader had it open on this visit, and this one does its work now.
+    pub fn takes_over(&mut self, kind: u32) {
+        if let Some(size) = self.sizes.get_mut(kind as usize).filter(|s| **s == 0) {
+            *size = GUESS as u32;
+        }
+    }
+
+    /// Another loader has these now.
+    pub fn gives_back(&mut self, is_its: impl Fn(u32) -> bool) {
+        self.open.retain(|o| !is_its(o.kind));
+    }
+
     /// It is, or was, open on this visit.
     pub fn was_open(&self, kind: u32) -> bool {
         self.sizes.get(kind as usize).is_some_and(|&s| s > 0)
@@ -164,6 +176,20 @@ mod tests {
         }
         c.opened(kind, bytes, now);
         gone
+    }
+
+    #[test]
+    fn what_another_loader_had_open_counts_as_known() {
+        let mut c = Closing::new(10, 4, 12 * MB, vec![]);
+        open(&mut c, 1, 5 * MB, 0.0);
+        c.takes_over(1);
+        c.takes_over(2);
+        c.takes_over(99); // no such kind
+        assert!(c.was_open(1) && c.was_open(2) && !c.was_open(3));
+        open(&mut c, 2, 2 * MB, 1.0);
+        c.gives_back(|k| k == 2);
+        assert_eq!(c.bytes(), 5 * MB);
+        assert!(c.was_open(2), "it is still known");
     }
 
     #[test]
