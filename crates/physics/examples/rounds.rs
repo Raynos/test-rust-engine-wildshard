@@ -1,5 +1,5 @@
 //! How many solid pages lie round each place of a list, and so want a slot in the store: rounds FILE.wshard PLACES METRES...
-//! PLACES: a file with a place "x,y,z" in each word that has two commas.
+//! PLACES: a file with a place "x,y,z" in each word that has two commas. EACH=1 names every place with its number.
 use format::solid::SHAPES;
 use glam::Vec3;
 use std::collections::HashSet;
@@ -35,6 +35,9 @@ fn main() {
                 (all.len(), at)
             })
             .collect();
+        if std::env::var("EACH").is_ok() {
+            counts.iter().for_each(|(n, p)| println!("EACH {round} {n} {},{},{}", p.x, p.y, p.z));
+        }
         counts.sort_by_key(|c| c.0);
         let at = |part: f32| counts[((counts.len() - 1) as f32 * part) as usize].0;
         let over = counts.iter().filter(|c| c.0 > 1696).count();
