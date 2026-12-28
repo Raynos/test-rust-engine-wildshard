@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { LAMPS, FIELDS, FILES, limits, SLUG, SPACES, TABLES, TEXTURE, THINGS, warnings, type HandedIn } from '../src/limits.ts';
+import { LAMPS, FIELDS, FILES, limits, SPACES, TABLES, TEXTURE, THINGS, warnings, type HandedIn } from '../src/limits.ts';
+import { SLUG } from '../src/author.ts';
 import { BESIDE } from '../src/hand-in.ts';
 import type { OpenPack } from '../src/read.ts';
 
@@ -107,7 +108,7 @@ test('a zone has no more lamps than the picture looks at', () => {
   assert.match(limits(parcel(), zone({ lights: Array(299).fill({}) }))[0]!, /^The zone has 299 lamps, and only the first 255 shine: 44 too many\. Join lamps/);
   const shader = readFileSync(join(import.meta.dirname, '../../../crates/gpu/src/wgsl/cull.wgsl'), 'utf8');
   assert.equal(LAMPS, Number(/min\(lamps, (\d+)u\)/.exec(shader)?.[1]), 'cull.wgsl looks at as many');
-  assert.ok(LAMPS <= TABLES.lamps, 'and nine such zones fit side by side');
+  assert.ok(LAMPS * 9 <= 8192 / 12 * 11, 'and nine such zones fit side by side, by format::limits::LAMPS');
 });
 
 test('the numbers are the engine\'s own', () => {
@@ -115,10 +116,11 @@ test('the numbers are the engine\'s own', () => {
   const list = rust('format/src/limits.rs'), field = rust('format/src/field.rs'), free = number(list, /const FREE: u32 = (\d+)/), usable = (n: number): number => n - Math.floor(n / free);
   const most = (name: string): number => number(list, new RegExp(`pub const ${name}: Limit = \\w+\\("[^"]+", ([\\d_]+)\\);`));
   const share = (name: string): number => Math.floor(usable(most(name)) / 9);
-  assert.deepEqual(TABLES, { materials: share('MATERIALS'), lamps: share('LAMPS'), live: share('LIVE') });
+  assert.deepEqual(TABLES, { materials: share('MATERIALS'), live: share('LIVE') });
   assert.equal(FIELDS.blocks, Math.floor(usable(most('MAP_BLOCKS')) / 2));
   assert.ok(FIELDS.many <= most('FIELDS') / 4 && SPACES <= share('SPACES'), 'what an author may have always fits');
   // Nobody has a list of their own: the page and the cook take theirs from there.
+  assert.ok(LAMPS <= share('LAMPS'));
   assert.doesNotMatch(/BUDGETS: Needs = \[([\s\S]*?)\n\];/.exec(rust('client/src/needs.rs'))![1]!, /\d{2}/);
   assert.match(rust('cook/src/needs.rs'), /use format::limits::LIMITS;/);
   assert.equal(FIELDS.many, number(field, /MAX_FIELDS: usize = (\d+)/)); assert.equal(FIELDS.side, number(field, /MAX_SIDE: u32 = (\d+)/));

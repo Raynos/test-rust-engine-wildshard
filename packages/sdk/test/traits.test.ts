@@ -21,6 +21,7 @@ test('a look may have a lens, a glow and shadows of its own', () => {
   assert.deepEqual(z.traits.text().trimEnd().split('\n'), ['traits 1', 'shadows 1', 'tall 1', 'glow_from 3.432', 'lens 1 0.057 0.516 1.5']);
   assert.throws(() => zone().look({ tall: true }), /without sunShadows/);
   assert.throws(() => zone().look({ lens: { ...lens, share: 0 } }), /lens.share is 0/);
+  assert.throws(() => zone().look({ lens: { ...lens, most: 4 } }), /lens.most is 4.*\n.*0\.001 to 3\.75/, 'the shader stops there');
 });
 
 test('no name begins a line of its own, since a world has the words of all zones in one text', () => {
@@ -75,7 +76,7 @@ test('a zone says how the menu shows it, and most say nothing', () => {
 
 test('numbers that mean nothing stop the build', () => {
   assert.throws(() => zone().look({ crowns: 1 }), /crowns is 1/);
-  assert.throws(() => zone().look({ back: 1 }), /undimmed/);
+  assert.throws(() => zone().look({ back: 1 }), /undimmed/); assert.throws(() => zone().look({ back: .5, shade: 'sky' }), /shade and back/);
   assert.throws(() => zone().look({ frame: { dark: NaN, from: 0 } }), /frame.dark is NaN/);
   assert.throws(() => zone().look({ shade: 'none' as 'sky' }), /choose one of undimmed, sky/);
   const z = zone(); z.look({ back: .5 });

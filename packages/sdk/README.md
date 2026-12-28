@@ -124,6 +124,9 @@ most }`, by the room's own numbers. `glowFrom` lets light glow whole from that b
 
 A space has the same calls as the zone, from `part` to `mover`.
 
+**Tried in one zone only** so far, so look closely: `glowFrom`, `evenGlow`, `inShade` of a field, `phones` and `early` in
+`zone.menu`, and `zone.swapMaterials`. `shade` and `back` in `zone.look` are two ways to say one thing: say one of them.
+
 **Ground.** `height` is `(x, z) => y`. Of the options only `material` is a must.
 
 | Option | Without it | What it is |
@@ -243,7 +246,7 @@ that casts shadow brings its own. Without them, or with both under a centimetre,
 darkens its whole face: a wall of two triangles between posts turns black in full sun. `zone.faceLight()`
 asks the cook for corners that suit the faces around them. The file gets no larger. It is off unless you ask,
 since edges of shadows on large open ground blur a little more: compare both files with `cook light`, and with
-the room, before you keep it.
+the room, before you keep it. None of our zones keeps it today.
 
 **Roads.** Lay them before `zone.ground`, which then bends the land to meet them. With `from`
 and `to` a road is a route between gates too.

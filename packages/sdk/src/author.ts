@@ -181,7 +181,7 @@ export interface FieldOptions {
   /** Metres up to which all plants stand, before they thin out towards `reach`: an eighth of it, if left out. Where a graphics card has little room, as on
    *  phones, it is always that, unless `onPhones` says otherwise. */
   whole?: number;
-  /** The same two on phones, where every kind of plant costs its search, however few stand: `reach`, up to the field's own, and with 0 it isn't there at all;
+  /** The same two on phones and on computers whose graphics card has as little room, where every kind of plant costs its search, however few stand: `reach`, up to the field's own, and with 0 it isn't there at all;
    *  `whole`, an eighth of that reach if left out. Low graphics keep a third of `whole`. */
   onPhones?: { reach?: number; whole?: number };
   /** The cook makes coarser and coarser shapes of a plant for further off. This many of them, with the finest, still look like the whole plant, and no others are drawn. All, if left out. */
@@ -459,8 +459,8 @@ export class Zone extends Space {
   menu(options: MenuOptions): void { this.traits.menu(options); }
   /** The zone has music of its own, `music-<zone>.m4a`: a loop of so many seconds, as `tools/music` says it. */
   music(seconds: number): void { this.traits.music(seconds); }
-  /** The shaders that the ground wears, by name. The low graphics paint everything plainly but these, and make one picture of these floors: one stands
-   *  on the ground and sees it from a metre and a half. `wshard check` says if a shader sounds like ground and isn't named. */
+  /** The shaders that the ground wears, by name. The low graphics paint everything plainly, and for these floors they make one picture of what the shader
+   *  draws and lay it there in its place: one stands on the ground and sees it from a metre and a half. `wshard check` says if a shader sounds like ground and isn't named. */
   underfoot(...shaders: string[]): void { this.traits.underfoot(...shaders); }
   /** How one says that somebody is there: "in the village". Without it, "in" and the zone's name. */
   inside(words: string): void { this.traits.inside(words); }

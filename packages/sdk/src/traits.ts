@@ -10,7 +10,8 @@ export interface LookOptions {
    *  share of the sky that they see, and by the light off the ground on top of it. Left out, the share of open sky dims both. It holds for
    *  the zone itself, under the open sky; its other spaces, such as caves, keep the usual one. */
   shade?: 'undimmed' | 'sky';
-  /** For shaders of the zone's own: this part of the sky's light, 0 to 1, comes back to what stands in the shade. */
+  /** For shaders of the zone's own: this part of the sky's light, 0 to 1, comes back to what stands in the shade. It and `shade` say the same thing in two
+   *  ways, so a zone says one of them. */
   back?: number;
   /** The sun's shadows are drawn live, and not only as the cook stored them at the corners of triangles. */
   sunShadows?: boolean;
@@ -27,7 +28,7 @@ export interface LookOptions {
   glowFrom?: number;
   /** A lens that opens in the dark and closes in the light, all over the picture, while the camera is in the zone: for a room that has one.
    *  `exposure` is what the room multiplies its light by before it measures, as far as `zone.exposure` hasn't got it; `key` the brightness it
-   *  would like to see; `share` how much of the way there it goes; `most` how many stops it opens or closes at most. */
+   *  would like to see; `share` how much of the way there it goes; `most` how many stops it opens or closes at most, up to 3.75. */
   lens?: { exposure: number; key: number; share: number; most: number };
   /** How strong a wide, soft glow round bright things is, on top of `zone.glow`. */
   wideGlow?: number;
@@ -150,11 +151,12 @@ export class Traits {
     if (o.frame) put('frame', within('frame.dark', o.frame.dark, 0, 1), within('frame.from', o.frame.from, 0, 1));
     if (o.evenGlow) put('even', 1);
     if (o.tall) {
+      if (o.shade !== undefined) throw new ZoneError(who, 'it says shade and back', 'both are about light in the shade, and `shade` alone would count under the open sky: say one of them');
       if (!o.sunShadows) throw new ZoneError(who, 'tall is said without sunShadows', 'it is about the live shadows: say both, or neither');
       put('tall', 1);
     }
     if (o.glowFrom !== undefined) put('glow_from', within('glowFrom', o.glowFrom, .001, 100));
-    if (o.lens) put('lens', within('lens.exposure', o.lens.exposure, .001, 100), within('lens.key', o.lens.key, .001, 10), within('lens.share', o.lens.share, .001, 1), within('lens.most', o.lens.most, .001, 10));
+    if (o.lens) put('lens', within('lens.exposure', o.lens.exposure, .001, 100), within('lens.key', o.lens.key, .001, 10), within('lens.share', o.lens.share, .001, 1), within('lens.most', o.lens.most, .001, 3.75));
     if (o.wideGlow !== undefined) put('wide', within('wideGlow', o.wideGlow, 0, 10));
     if (o.outside !== undefined) put('outside', within('outside', o.outside, .01, 1));
     if (o.shafts !== undefined) put('shafts', within('shafts', o.shafts, 0, 4));
