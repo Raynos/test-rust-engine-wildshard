@@ -1002,10 +1002,16 @@ impl Walker {
         }
         self.feet = start + (movement.to - centre);
         if face.is_some()
-            && movement.touched.is_some()
+            && let Some((_, wall)) = movement.touched
             && self.feet.y < start.y + way.y.max(0.0) + 0.02
             && (self.feet - start).dot(level) < 0.5 * level.length_squared()
-            && let Some(way) = step_up(touch, &self.body(), centre, level)
+            && let Some(way) = step_up(touch, &self.body(), centre, level).or_else(|| {
+                // Pressed against a wall as well, it steps up along that.
+                let wall = wall.with_y(0.0).try_normalize()?;
+                let along = level - wall * level.dot(wall).min(0.0);
+                let most = 0.01 * level.length_squared();
+                (along.length_squared() > most).then(|| step_up(touch, &self.body(), centre, along))?
+            })
         {
             self.feet = start + way;
         }

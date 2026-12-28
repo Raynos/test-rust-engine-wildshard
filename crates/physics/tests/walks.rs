@@ -185,6 +185,38 @@ fn keeps_its_speed_up_a_flight() {
     }
 }
 
+/// A low box at the foot of a wall, and somebody running at both askew: once up on its lip and off again, ten times a second.
+#[test]
+fn takes_a_low_box_along_a_wall_without_shaking() {
+    for high in [0.2f32, 0.37, 0.45] {
+        let list = [
+            floor(0.0),
+            block(Vec3::new(-20.0, -1.0, 0.0), Vec3::new(20.0, 6.0, 1.0)),
+            block(Vec3::new(2.0, -1.0, -0.38), Vec3::new(2.5, high, 0.1)),
+        ]
+        .concat();
+        let t = land(&list, false);
+        for degrees in [30.0f32, 54.0, 70.0] {
+            for run in [false, true] {
+                let way = Vec3::new(degrees.to_radians().cos(), 0.0, degrees.to_radians().sin());
+                let mut w = on(Vec3::new(0.0, 0.0, -1.0));
+                let (mut turns, mut last) = (0, 0.0f32);
+                for _ in 0..360 {
+                    let from = w.feet().y;
+                    w.go(&t, &HERE, Wish { run, ..walk(way) }, DT);
+                    let up = w.feet().y - from;
+                    if up.abs() > 0.02 {
+                        turns += u32::from(up * last < 0.0);
+                        last = up;
+                    }
+                }
+                println!("{high} m, {degrees} degrees, run {run}: {turns} turns, at {}", w.feet());
+                assert!(turns <= 2 && w.feet().x > 3.0, "{high} m, {degrees} degrees, run {run}: {turns} turns, at {}", w.feet());
+            }
+        }
+    }
+}
+
 #[test]
 fn a_wall_too_high_for_a_step_stops_it() {
     let list = [
