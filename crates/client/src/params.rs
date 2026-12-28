@@ -422,7 +422,9 @@ impl Params {
     /// second.
     fn go_low(&mut self) {
         self.low = true;
-        self.painted = 1;
+        // Water has its own shader here too: painted it is one smooth colour, without waves, foam or light on it. On an iPhone 13
+        // that costs nothing in Driftwood's bay, and 2 to 3 of 45 pictures a second with its shore all over the screen.
+        self.painted = 3;
         self.floors = true;
         self.grain = true;
         // Four samples took three quarters of the time there: a wood went from 14 pictures a second to 58.
@@ -844,12 +846,12 @@ mod tests {
             let p = Params::on_page(query, low, "").unwrap();
             (p.low, p.painted, p.fps)
         };
-        let (full, low) = ((false, 0, 0.0), (true, 1, 60.0));
+        let (full, low) = ((false, 0, 0.0), (true, 3, 60.0));
         assert_eq!([of("", false), of("?menu=0", false), of("", true), of("?menu=0", true)], [full, full, low, low]);
         assert_eq!([of("?low=1", false), of("?low", false), of("?low=0", true)], [low, low, full]);
         // One thing alone, wherever it stands in the address.
         assert_eq!([of("?painted=0&low=1", false), of("?painted=0", true)], [(true, 0, 60.0); 2]);
-        assert_eq!(of("?fps=0", true), (true, 1, 0.0));
+        assert_eq!(of("?fps=0", true), (true, 3, 0.0));
         assert!(Params::parse("?low=2").is_err());
         // Pictures that nothing reads need no room.
         let tiles = |query: &str, size| Params::on_page(query, false, "").unwrap().sizes(Share::named(size).unwrap()).tiles;
