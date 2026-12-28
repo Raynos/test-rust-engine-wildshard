@@ -322,8 +322,9 @@ impl Work {
     }
     fn down_to(&mut self, most: usize) {
         let many = self.places.len() as u32;
-        // Of each part: its area, and the box round it.
-        let mut parts: FxHashMap<u32, (f64, [i32; 3], [i32; 3], Vec<u32>)> = FxHashMap::default();
+        // Its area, the box round it, and its triangles.
+        type Of = (f64, [i32; 3], [i32; 3], Vec<u32>);
+        let mut parts: FxHashMap<u32, Of> = FxHashMap::default();
         for t in (0..self.all.len() as u32).filter(|&t| self.alive[t as usize]).collect::<Vec<_>>() {
             let s = self.seats(t);
             let (n, own) = (self.face(t), self.top(s[0]));
