@@ -1,6 +1,6 @@
 # Release 53.4
 
-Built and checked on 28 December 2026, not yet online.
+Online since 28 December 2026, 17:48.
 
 People in all zones and on phones, the city there after a jump in seconds, two zones anew and water in Low, on top of [release 53.3](release-53.3.md).
 
