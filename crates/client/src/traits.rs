@@ -139,10 +139,10 @@ mod tests {
 
     #[test]
     fn a_zone_says_how_its_light_is_finished() {
-        let said = "traits 1\nshade 2\nback 0.75\nshadows 1\ntall 1\nglow_from 3.432\nlens 1 0.057 0.516 1.5\ncrowns 0.8\neven 1\nwide 1.4\noutside 0.45\nshafts 1.3\nframe 0.246 0\ntrial frame 0.18 0.3\n";
+        let said = "traits 1\nshade 2\nback 0.75\nshadows 1\ntall 1\nglow_from 3.432\nlens 1 0.057 0.516 1.5\ncrowns 0.8\neven 1\nwide 1.4\noutside 0.45\nshafts 1.3\nbelow 1\nframe 0.246 0\ntrial frame 0.18 0.3\n";
         let looks = Traits::read(said).unwrap().looks;
         let lens = Some(Lens { exposure: 1.0, key: 0.057, share: 0.516, most: 1.5 });
-        let own = Look { shade: 2.0, back: 0.75, shadows: true, tall: true, glow_from: 3.432, lens, crowns: 0.8, even: true, wide: 1.4, outside: 0.45, shafts: 1.3, frame: [0.246, 0.0] };
+        let own = Look { shade: 2.0, back: 0.75, shadows: true, tall: true, glow_from: 3.432, lens, crowns: 0.8, even: true, wide: 1.4, outside: 0.45, shafts: 1.3, below: true, frame: [0.246, 0.0] };
         assert_eq!(looks.own, own);
         assert_eq!(looks.trial, Look { frame: [0.18, 0.3], ..Look::default() });
     }

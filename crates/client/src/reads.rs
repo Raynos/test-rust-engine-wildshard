@@ -206,6 +206,27 @@ mod tests {
         // Another cliff that shares the look from afar wears its own picture there.
         f.looks[1] = Look { job: 0, variant: 0, bits: PlacedRow::KEEPS[0] };
         assert_eq!(Shaders::All.tiles_read(&f, OwnSky::All), [2 | 4, 2 | 4, 1]);
+        // Of a sky that the world's stands for nothing is loaded, not even as what nobody knows. A haze still reads its small
+        // pictures, and in the sea one sees all of it, but nothing sharp.
+        for s in [Shaders::All, Shaders::Few] {
+            assert_eq!(s.tiles_read(&f, OwnSky::None)[2], 0);
+            assert_eq!(s.tiles_read(&f, OwnSky::Small)[2], 1);
+        }
+        let size = |f: &mut Facts, whole: u32, step: u32| {
+            f.textures[2][3] = whole | whole << 16;
+            f.mips[2][3] = step | step << 16;
+        };
+        size(&mut f, 4096, 1024);
+        assert_eq!(Shaders::All.tiles_read(&f, OwnSky::Small)[2], 0, "a picture of the sky is no haze's");
+        f.skies = vec![2, 2];
+        assert_eq!(Shaders::All.tiles_read(&f, OwnSky::Small)[2], 1, "the sea shows it");
+        assert_eq!([OwnSky::of(&f, false), OwnSky::of(&f, true)], [OwnSky::Small, OwnSky::All]);
+        size(&mut f, 4096, 2048);
+        assert_eq!(Shaders::All.tiles_read(&f, OwnSky::Small)[2], 0);
+        assert_eq!(Shaders::All.tiles_read(&f, OwnSky::All)[2], 1 | 64);
+        f.skies.clear();
+        assert_eq!(OwnSky::of(&f, false), OwnSky::None);
+        size(&mut f, 120, 120);
         // With all shaders the leaf's holes are read at any distance, and so is what nobody is known to read.
         f.looks[1] = look(NONE, 0);
         assert_eq!(Shaders::All.tiles_read(&f, OwnSky::All), [2 | 4, 32, 1]);
