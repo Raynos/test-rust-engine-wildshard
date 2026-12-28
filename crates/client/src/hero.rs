@@ -30,7 +30,7 @@ use crate::params::Choice;
 use crate::pause::{Pause, after_break};
 use crate::ready;
 use crate::steeds::{Steed, ride_of};
-use crate::steps::sleep;
+use crate::steps::{let_go, sleep};
 use crate::under::{Seen, Under};
 use crate::who::Who;
 
@@ -822,9 +822,14 @@ async fn once(url: &str, soon: bool, part: Option<&std::ops::Range<u64>>) -> Res
     let bytes = JsFuture::from(bytes).await.ok();
     // Some servers send all of it whatever they are asked.
     let (whole, all) = (response.status() != 206, bytes.map(|b| Uint8Array::new(&b)));
-    Ok(all.map(|b| match part.filter(|_| whole) {
-        Some(p) => b.subarray(p.start as u32, p.end.min(b.length().into()) as u32).to_vec(),
-        None => b.to_vec(),
+    Ok(all.map(|b| {
+        let own = match part.filter(|_| whole) {
+            Some(p) => b.subarray(p.start as u32, p.end.min(b.length().into()) as u32).to_vec(),
+            None => b.to_vec(),
+        };
+        // The browser would keep it until it tidies up, a whole file of every zone that one has been in.
+        let_go(&b);
+        own
     }))
 }
 
