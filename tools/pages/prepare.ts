@@ -90,8 +90,8 @@ for (const n of names.filter((n) => n.endsWith('.tables'))) if (!kinds.includes(
 names.push(list);
 // Air that carries whoever gets into it: `wshard winds` writes a zone's, and `tables` puts them together. A world may do without.
 // The same for water that somebody can swim in, `wshard water`, and solid shapes for lifts and ferries, `wshard carries`,
-// and the ways of the inhabitants, `ways` in crates/bots. They stay out of a zone whose file is another one than their ways were made for.
-for (const n of ['winds', 'water', 'carries', 'ways'].map((e) => `${world}.${e}`)) if (existsSync(join(data, n))) names.push(n);
+// the ways of the inhabitants, `ways` in crates/bots, and the ground's grain from close by in the low graphics, `cook grain`. They stay out of a zone whose file is another one than their ways were made for.
+for (const n of ['winds', 'water', 'carries', 'ways', 'grain'].map((e) => `${world}.${e}`)) if (existsSync(join(data, n))) names.push(n);
 // Whatever lives in a zone, `wshard life`, and what they say aloud, `wshard voice`. The world's list says which zones have it,
 // a line for each, with `voice` behind the name of one that has both, and `phones` behind one with a file for phones, and the page asks for no other.
 if (existsSync(join(data, `${world}.folk`))) {
