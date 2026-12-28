@@ -151,12 +151,12 @@ mod tests {
     fn evening(zones: &[[u32; 4]], room: [u32; 4]) -> (u32, u32) {
         let mut h = Held::new(24, room.map(|r| all(r / 2 * ROWS_FOR_TWO)));
         let (mut seed, mut turn) = (7u32, 0);
-        let mut sits: Vec<(u16, u32, [u32; 4])> = Vec::new();
+        let mut sits: Vec<(u32, u32, [u32; 4])> = Vec::new();
         let (mut asked, mut sent_away) = (0, 0);
         for _ in 0..100_000 {
             seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
             let needs = zones[(seed >> 8) as usize % zones.len()];
-            let over = |sits: &[(u16, u32, [u32; 4])]| {
+            let over = |sits: &[(u32, u32, [u32; 4])]| {
                 (0..4).any(|t| {
                     let sum: u32 = sits.iter().map(|s| s.2[t]).sum();
                     (sum + needs[t]) as u64 * 12 > room[t] as u64 * 11
@@ -168,7 +168,7 @@ mod tests {
                 assert!(h.leave(seat, turn));
             }
             turn += 1;
-            let seat = (0..24).find(|s| sits.iter().all(|x| x.0 != *s)).unwrap();
+            let seat = (0..24u32).find(|s| sits.iter().all(|x| x.0 != *s)).unwrap();
             asked += 1;
             match h.sit(seat, turn, needs) {
                 Ok(_) => sits.push((seat, turn, needs)),

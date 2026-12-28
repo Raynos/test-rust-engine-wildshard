@@ -33,7 +33,7 @@ mod tests {
         let mut held = Held::new(3, [all(330), all(1_200)]);
         let mut rooms = Rooms::new(KINDS * 5, all(2_500), all(0));
         let mut news = News::default();
-        let mut seats = [None::<(u16, u32, [Rows; 2])>; KINDS];
+        let mut seats = [None::<(u32, u32, [Rows; 2])>; KINDS];
         // What the card holds: whose rows these are, and each zone's four numbers.
         let mut card = [vec![NOBODY; 330], vec![NOBODY; 1_200]];
         let mut cells = [[0, 0, NONE, 0]; KINDS * 5];
@@ -44,11 +44,11 @@ mod tests {
                 (seed >> 8) as usize % n
             };
             let mut stale = vec![];
-            let sat = |s: &[Option<(u16, u32, [Rows; 2])>; KINDS], seat| {
+            let sat = |s: &[Option<(u32, u32, [Rows; 2])>; KINDS], seat| {
                 (0..KINDS).find(|&k| s[k].is_some_and(|s| s.0 == seat))
             };
             // As `World::seat`: somebody leaves, and another kind sits down in the same picture.
-            let (seat, kind) = (random(3) as u16, random(KINDS));
+            let (seat, kind) = (random(3) as u32, random(KINDS));
             if let Some(k) = sat(&seats, seat) {
                 let (_, turn, _) = seats[k].take().unwrap();
                 assert!(held.leave(seat, turn));
