@@ -2,13 +2,11 @@
 import { BufferAttribute, BufferGeometry, Vector3, type Matrix4 } from 'three';
 import { SimplifyModifier } from 'three/addons/modifiers/SimplifyModifier.js';
 
-/** Sprays round a spruce, from its foot to its tip. */
-const TIERS = [7, 7, 7, 7, 7, 7, 7, 7, 6, 6, 6, 5, 5, 4, 3, 3];
+/** Sprays round a spruce, from its foot up, and how many such rings would reach its top: the last place is the closed tip's. */
+const TIERS = [7, 7, 7, 7, 7, 7, 7, 7, 6, 6, 6, 5, 5, 4, 3], LEVELS = 16;
 const TURN = 0.381966, WIDE = 0.5, DROP = 0.079;
 /** How big these sprays are against the outline of the full crown, from the foot to the tip. They cover as much then as its many small ones do at that height, for this crown takes over from it in one go. */
 const FIT = [0.9, 1.08, 1.2, 1.14, 0.96, 0.7, 0.62, 0.56, 0.6];
-/** The closed tip of a spruce: from this height up, and how wide, against the whole crown. */
-const TIP = { from: 0.915, wide: 0.1 };
 
 /** A crown from its lists. */
 function built(pos: number[], nor: number[], uv: number[], col: number[], wind: number[], index: number[]): BufferGeometry {
@@ -34,23 +32,26 @@ function crownOf(near: BufferGeometry) {
 }
 
 /**
- * A spruce in 94 wide sprays of two triangles, fitted to a full crown: each points out from the trunk, hangs a little, and
+ * A spruce in 91 wide sprays of two triangles and the full crown's own tip, fitted to that crown: each points out from the trunk, hangs a little, and
  * has the colour of the boughs it stands for. The shape is the one the cook gives smaller conifers by itself
  * (docs/research/codex-nalati-trees.md); on trees as tall as these it would take that only from 1 km on. Fewer, wider sprays
  * cost more, not less: the cook simplifies wide ones later.
  * `cell` is where one spray lies in the picture: left, foot, width, height.
  */
 export function wideSprays(near: BufferGeometry, cell: readonly number[]): BufferGeometry {
-  const { min, mid, half, tall, radius, colour } = crownOf(near);
+  const { min, half, tall, radius, colour } = crownOf(near), high = near.getAttribute('position'), from = near.index!;
+  // The closed tip is the full crown's own: the sprays that reach its top. The rings stand round the trunk, which leads from the foot to that tip.
+  const tip = Array.from({ length: from.count / 3 }, (_, t) => [0, 1, 2].map((k) => from.getX(t * 3 + k))).filter((t) => Math.max(...t.map((i) => high.getY(i))) > min.y + 0.97 * tall), used = [...new Set(tip.flat())];
+  const top = [high.getX.bind(high), high.getZ.bind(high)].map((v) => used.reduce((sum, i) => sum + v(i), 0) / used.length);
   const pos: number[] = [], nor: number[] = [], uv: number[] = [], col: number[] = [], wind: number[] = [], index: number[] = [];
   TIERS.forEach((count, j) => {
-    const h = (j + 0.19) / TIERS.length, reach = radius(h), f = h * (FIT.length - 1), fit = FIT[Math.floor(f)] + (FIT[Math.floor(f) + 1] - FIT[Math.floor(f)]) * (f % 1);
+    const h = (j + 0.19) / LEVELS, axis = top.map((v) => v * h), reach = radius(h), f = h * (FIT.length - 1), fit = FIT[Math.floor(f)] + (FIT[Math.floor(f) + 1] - FIT[Math.floor(f)]) * (f % 1);
     for (let k = 0; k < count; k++) {
       const angle = Math.PI * 2 * (k / count + TURN * j + 0.023 * Math.sin(j * 5.7)), dir = [Math.cos(angle), Math.sin(angle)], side = [-dir[1], dir[0]];
       const roll = Math.sin(k * 8.336 + j * 12.78 + dir[1] * 3), size = Math.min(reach * 1.08, 1.22 * (1 - h) ** 0.7) * fit, y = Math.min(0.952, Math.max(0.016, h + 0.01 * roll));
-      const lift = j === TIERS.length - 1 ? 1 - y : Math.min(DROP * (1 + 0.16 * dir[0]), 0.99 - y);
+      const lift = Math.min(DROP * (1 + 0.16 * dir[0]), 0.99 - y);
       const at = (along: number, across: number, rise: number, u: number, v: number, sway: number): void => {
-        const x = mid[0] + half[0] * (dir[0] * along + side[0] * across) * size, z = mid[1] + half[1] * (dir[1] * along + side[1] * across) * size, up = min.y + tall * (y + rise);
+        const x = axis[0] + half[0] * (dir[0] * along + side[0] * across) * size, z = axis[1] + half[1] * (dir[1] * along + side[1] * across) * size, up = min.y + tall * (y + rise);
         const normal = [dir[0] * 0.6 + side[0] * across * 0.5, 0.8, dir[1] * 0.6 + side[1] * across * 0.5], l = Math.hypot(...normal);
         pos.push(x, up, z); nor.push(...normal.map((q) => q / l)); uv.push(cell[0] + cell[2] * u, cell[1] + cell[3] * v); col.push(...colour(x, up, z)); wind.push(sway);
       };
@@ -59,16 +60,10 @@ export function wideSprays(near: BufferGeometry, cell: readonly number[]): Buffe
       index.push(a, a + 1, a + 2, a, a + 2, a + 3);
     }
   });
-  // Three upright sprays through one another.
-  for (let k = 0; k < 3; k++) {
-    const dir = [Math.cos(k * Math.PI / 3), Math.sin(k * Math.PI / 3)], a = pos.length / 3;
-    for (const [across, up] of [[-1, 0], [1, 0], [1, 1], [-1, 1]]) {
-      const x = mid[0] + half[0] * TIP.wide * dir[0] * across, y = min.y + tall * (TIP.from + (1 - TIP.from) * up), z = mid[1] + half[1] * TIP.wide * dir[1] * across;
-      pos.push(x, y, z); nor.push(-dir[1] * 0.6, 0.8, dir[0] * 0.6); uv.push(cell[0] + cell[2] * (0.5 + 0.3 * across), cell[1] + cell[3] * (0.98 - 0.96 * up)); col.push(...colour(x, y, z)); wind.push(1);
-    }
-    index.push(a, a + 1, a + 2, a, a + 2, a + 3);
-  }
-  return built(pos, nor, uv, col, wind, index);
+  const made = built(pos, nor, uv, col, wind, index), first = pos.length / 3;
+  for (const [name, a] of Object.entries(made.attributes)) made.setAttribute(name, new BufferAttribute(Float32Array.from([...a.array, ...used.flatMap((i) => Array.from({ length: a.itemSize }, (_, k) => near.getAttribute(name).getComponent(i, k)))]), a.itemSize));
+  made.setIndex([...index, ...tip.flat().map((i) => first + used.indexOf(i))]);
+  return made;
 }
 
 /** Rings of boughs in a far tree and sprays round each, and how blunt its tip is: 0.7 for a spruce, less for a round crown. */
