@@ -369,11 +369,11 @@ export function crownOf(raw: RawMesh): { raw: RawMesh; leaves: LeafSteps } | nul
 const raws = (read: Reader, m: Mesh): RawMesh => ({ pos: read.f32(m.pos, 3), idx: read.u32(m.idx), nrm: m.nrm ? read.f32(m.nrm, 3) : new Float32Array(0), ...(m.uv ? { uv: read.f32(m.uv, 2) } : {}), ...(m.col ? { col: read.f32(m.col, 4) } : {}), extra: (m.extra ?? []).map((e) => ({ name: e.name, size: e.size, data: read.f32(e.data, e.size) })) });
 
 /** Cuts every card in a finished pack that would stand as a board from afar. Returns what it looked at. */
-export function cutCards(pack: Pack, read: Reader, data: Pick<PackData, 'add'>, whole: ReadonlySet<Material> = new Set()): CutRow[] {
+export function cutCards(pack: Pack, read: Reader, data: Pick<PackData, 'add'>, these: ReadonlySet<Material>): CutRow[] {
   const cutter = new Cutter(pack, read), uses = new Map<number, Map<string, Instances[]>>(), rows: CutRow[] = [], held = new Set<number>([...pack.colliders.map((c) => c.mesh), ...pack.fields.flatMap((f) => f.meshes)]);
   for (const g of pack.instances) {
     let by = uses.get(g.mesh); if (!by) uses.set(g.mesh, by = new Map());
-    const masked = pack.materials[g.material].alpha === 'mask' && !whole.has(pack.materials[g.material]) && (g.gone ?? Infinity) > NEAREST, key = masked ? String(g.material) : '';
+    const masked = pack.materials[g.material].alpha === 'mask' && these.has(pack.materials[g.material]) && (g.gone ?? Infinity) > NEAREST, key = masked ? String(g.material) : '';
     const list = by.get(key); if (list) list.push(g); else by.set(key, [g]);
   }
   for (const [mesh, by] of uses) for (const [key, groups] of by) {

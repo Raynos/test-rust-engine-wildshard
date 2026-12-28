@@ -499,8 +499,8 @@ land.geometry = thinLand(land.geometry, { light: lightOn(zone, land, 251) });   
 
 From 240 m on (90 m on a 720-row screen) the engine draws every surface from its points alone,
 without pictures. A card whose leaves come from a cut-out picture then stands there as a whole
-dark board. So the build can cut each card along what its picture shows. For now it does so only
-with `WSHARD_CARDS=cut` in the environment; without it nothing changes.
+dark board. `cutCards(material)` has the build cut each card of that material along what its
+picture shows. Look at the zone's far trees, and mark what stands there as boards.
 
 - It asks the material itself where it shows: the map, or your own shader's `alpha`, run in Node.
 - Nothing that shows is cut away, so near by the card looks the same. The bend, uv, normals,
@@ -511,8 +511,7 @@ with `WSHARD_CARDS=cut` in the environment; without it nothing changes.
   ones, shapes that would lose less than an eighth of their surface, things gone before 60 m,
   fields, and looks that change with time or place. Holes inside a picture stay filled, so nets
   and railings aren't helped.
-- `wholeCards(material)` leaves a material's cards alone. `cutCards(material)` has them cut in any
-  build, with or without the variable; the notes name those that stayed whole all the same.
+- The notes name the marked ones that stayed whole all the same.
 - A crowd of loose cards that says nothing of `leaves()` gets its steps by itself; without them
   every card would be drawn as far as one can see. A crowd is 8 cards or more, all of the same
   number of triangles, close together and facing all ways. Marks on walls are left as they are.

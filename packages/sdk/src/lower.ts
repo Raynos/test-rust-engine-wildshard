@@ -359,10 +359,10 @@ export function lower(identity: ZoneIdentity, zone: Zone, source: string, rough 
     routes: zone.routes.map(({ name, options: o }) => ({ name, pts: data.add(Float32Array.from(o.points.flatMap(triple)), 3), width: o.width, from: o.from, to: o.to })),
     losses,
   };
-  // On request until Cratefall's pictures and weight are proven; then this becomes the rule.
-  const every = process.env.WSHARD_CARDS === 'cut', asked = every || table.cut.size > 0 ? cutCards(pack, data, data, every ? table.whole : new Set(table.materials.filter((m) => !table.cut.has(m)))) : [], cards = asked.filter((r) => r.cut || r.crown);
+  // Only for whoever asks: it would change the far trees of every zone that says nothing, and each author has to look at theirs.
+  const asked = table.cut.size > 0 ? cutCards(pack, data, data, table.cut) : [], cards = asked.filter((r) => r.cut || r.crown);
   // Who asked for the cut has to know where it wasn't made: a whole card is a dark board from afar.
-  const marked = new Set([...table.cut].map((m) => m.name)), boards = asked.filter((r) => marked.has(r.material) && !r.cut);
+  const boards = asked.filter((r) => !r.cut);
   if (boards.length) notes.push(`WARNING: cutCards() asked for these, but they stay whole: ${boards.slice(0, 6).map((r) => `'${r.mesh}' (${r.why || 'nothing to gain'})`).join(', ')}${boards.length > 6 ? ` and ${boards.length - 6} more` : ''}`);
   if (cards.length) {
     data.prune(pack);

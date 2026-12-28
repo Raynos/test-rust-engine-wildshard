@@ -26,7 +26,7 @@ export type { Foliage, LeafForm, LeafRow, StemRow } from './foliage.ts';
 export type { Craft, Motion, Point, Pose, Switch, Track, Turn } from './movers.ts';
 export type { ShaderModule, SunOffset, Vec3 } from './pack.ts';
 export { Noise, Random } from './random.ts';
-export { apart, cutCards, wholeCards } from './materials.ts';
+export { apart, cutCards } from './materials.ts';
 export { shareRepeats } from './repeats.ts';
 export type { RepeatOptions, RepeatReport } from './repeats.ts';
 export { outsideRoads, Road } from './road.ts';

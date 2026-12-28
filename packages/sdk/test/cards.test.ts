@@ -2,16 +2,15 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
 import { defineZone, far, leaves, paint, surface, wgsl } from '../src/index.ts';
-import { cutCards, wholeCards } from '../src/materials.ts';
+import { cutCards } from '../src/materials.ts';
 import { areaOf, clip, ears, fit, trace, type P2 } from '../src/outline.ts';
 import type { OpenPack } from '../src/read.ts';
 import { runZone } from '../src/run.ts';
 import { build, refuses } from './helpers.ts';
 
-process.env.WSHARD_CARDS = 'cut';
 // A fir: a triangle of green on a clear ground, half of the picture.
 const fir = () => paint(64, 64, (u, v) => (Math.abs(u - 0.5) < v * 0.5 ? [40, 90, 30, 255] : [0, 0, 0, 0]), { name: 'fir', wrap: 'clamp' });
-const cutout = (map = fir()) => new THREE.MeshStandardMaterial({ name: 'fir', map, alphaTest: 0.5, side: THREE.DoubleSide });
+const unmarked = (map = fir()) => new THREE.MeshStandardMaterial({ name: 'fir', map, alphaTest: 0.5, side: THREE.DoubleSide }), cutout = (map = fir()) => cutCards(unmarked(map));
 const card = (size = 6, material: THREE.Material = cutout()) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(size, size), material); m.name = 'card'; return m; };
 
 interface Drawn { area: number; tris: number; uv: Float32Array; idx: Uint32Array; pos: Float32Array }
@@ -57,25 +56,23 @@ test('cards that would not stand there as boards stay whole', async () => {
   const count = async (make: () => THREE.Object3D) => drawn(await build((zone) => { zone.scene.add(make()); })).tris;
   assert.equal(await count(() => card(0.2)), 2, 'too small');
   assert.equal(await count(() => far(card(), 'none', { gone: 50, thin: 20 })), 2, 'gone before its picture is');
-  assert.equal(await count(() => card(6, wholeCards(cutout()))), 2, 'the author said so');
+  assert.equal(await count(() => card(6, unmarked())), 2, 'nobody asked for it');
   assert.equal(await count(() => card(6, cutout(paint(32, 32, () => [9, 9, 9, 255])))), 2, 'a full picture');
   assert.equal(await count(() => card(6, new THREE.MeshStandardMaterial({ map: fir() }))), 2, 'not cut out');
 });
 
-test('cutCards has a material cut in a build that leaves the others whole', async () => {
-  const pair = (mark: (m: THREE.Material) => THREE.Material) => build((zone) => { const other = card(); other.position.x = 9; zone.scene.add(card(6, mark(cutout())), other); });
+test('cutCards has a material cut, and all others stay whole', async () => {
+  const pair = (mark: (m: THREE.Material) => THREE.Material) => build((zone) => { const other = card(6, unmarked()); other.position.x = 9; zone.scene.add(card(6, mark(unmarked())), other); });
   const sizes = (open: OpenPack) => open.pack.instances.map((g) => open.pack.meshes[g.mesh].idx.n / 3).sort((a, b) => a - b);
-  delete process.env.WSHARD_CARDS;
-  try {
+  {
     const plain = await pair((m) => m), marked = await pair(cutCards);
     assert.ok(sizes(plain).every((n) => n === 2), 'nobody asked for a cut');
     assert.equal(sizes(marked)[0], 2, 'unmarked stays whole'); assert.ok(sizes(marked)[1] > 2, 'marked is cut');
     assert.equal(marked.pack.materials.length, plain.pack.materials.length + 1, 'the two are not merged');
     // One that can't be cut says so: it would stand there as a board.
-    const notes = (await runZone(defineZone({ slug: 'test', seed: 5 }, (zone) => { zone.scene.add(card(6, cutCards(cutout(paint(32, 32, () => [9, 9, 9, 255]))))); }))).notes;
+    const notes = (await runZone(defineZone({ slug: 'test', seed: 5 }, (zone) => { zone.scene.add(card(6, cutout(paint(32, 32, () => [9, 9, 9, 255])))); }))).notes;
     assert.ok(notes.some((n) => /cutCards\(\) asked for these, but they stay whole: 'card'/.test(n)), notes.join('\n'));
-    await refuses((zone) => { zone.scene.add(card(6, cutCards(wholeCards(cutout())))); }, /fir/, /cutCards and with wholeCards/);
-  } finally { process.env.WSHARD_CARDS = 'cut'; }
+  }
 });
 
 test('a shader that reads its picture only in places is asked, not guessed', async () => {
@@ -86,7 +83,7 @@ test('a shader that reads its picture only in places is asked, not guessed', asy
     return s;
   }` });
   const open = await build((zone) => {
-    const material = surface(shader, { base: fir() }, { alpha: 'mask', cutoff: 0.5, side: 'double' });
+    const material = cutCards(surface(shader, { base: fir() }, { alpha: 'mask', cutoff: 0.5, side: 'double' }));
     for (const leaf of [0, 1]) { const m = card(6, material); m.geometry.setAttribute('aLeaf', new THREE.BufferAttribute(new Float32Array(4).fill(leaf), 1)); m.position.x = leaf * 10; zone.scene.add(m); }
   });
   const [trunk, leaf] = [drawn(open, 0), drawn(open, 1)];
@@ -115,7 +112,7 @@ test('loose leaves keep one number of triangles each, and the pack drops what it
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
     return leaves(g, { each: 2, last: 10 });
   };
-  const make = (whole: boolean) => build((zone) => { const m = cutout(); zone.scene.add(new THREE.Mesh(crown(), whole ? wholeCards(m) : m)); });
+  const make = (whole: boolean) => build((zone) => { zone.scene.add(new THREE.Mesh(crown(), whole ? unmarked() : cutout())); });
   const open = await make(false), m = open.pack.meshes[0], old = (await make(true)).pack.meshes[0];
   assert.ok(m.leaves!.each > 2 && m.leaves!.each <= 4);
   assert.equal(m.idx.n / 3, 40 * m.leaves!.each); assert.deepEqual(m.leaves!.steps, old.leaves!.steps);
