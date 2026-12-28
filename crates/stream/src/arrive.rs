@@ -75,8 +75,17 @@ pub(crate) struct Arrive {
 
 impl Arrive {
     pub fn new(kinds: usize, page_slots: u32) -> Self {
-        let low = if page_slots >= LARGE_STORE { LOW_IN_A_LARGE_STORE } else { LOW };
+        let low = Self::low_in(page_slots);
         Self { low, large: vec![false; kinds], held: Vec::with_capacity(RESTS), oldest: 0, grows: false, goes_on: false, began: 0.0, at: 0.0, needed: 0, same_since: 0.0, decided: 0.0 }
+    }
+
+    fn low_in(whole_pages: u32) -> f32 {
+        if whole_pages >= LARGE_STORE { LOW_IN_A_LARGE_STORE } else { LOW }
+    }
+
+    /// Where pages lie in pieces there are more slots than room, and only the room says how large the store is.
+    pub fn has_room_for(&mut self, whole_pages: u32) {
+        self.low = Self::low_in(whole_pages);
     }
 
     fn remember(&mut self, new: Held) {
@@ -185,6 +194,16 @@ mod tests {
             a.begins(&WorldPos::new(0, 0, [0.0; 3]), [1.0, 0.0, 0.0], 0)
         };
         assert_eq!([6_820, 49_152, 62_000].map(begins), [Some(LOW), Some(LOW), Some(LOW_IN_A_LARGE_STORE)]);
+    }
+
+    #[test]
+    fn a_store_in_pieces_is_as_large_as_its_room_and_not_as_its_slots() {
+        let world = crate::sim::model::World::nine_kinds(1, 1, true, 650);
+        for (rooms, slots, low) in [(32_768, 64_000, LOW), (54_000, 72_000, LOW), (62_000, 82_666, LOW_IN_A_LARGE_STORE)] {
+            let mut b = Brain::new(crate::Config { page_slots: slots, page_limit: slots, ..crate::Config::laptop() }, &world).unwrap();
+            b.place_pages(rooms, rooms / 100 * 92, 0).unwrap();
+            assert_eq!(b.arrive.low, low, "{rooms}");
+        }
     }
 
     #[test]

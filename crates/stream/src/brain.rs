@@ -1284,6 +1284,7 @@ impl Brain {
         if needed <= fixed + MAX_PAGES as u32 { return Err("no room for a group behind fixed pages".into()); }
         s.blocks = Some(Blocks::with_places(s.all(), [rooms, needed], fixed, closed));
         self.cfg.pages_closed = closed;
+        self.arrive.has_room_for(rooms);
         Ok(())
     }
     /// By slot: the first piece of its page, or NONE. Empty if every slot has its own 16 KiB.
