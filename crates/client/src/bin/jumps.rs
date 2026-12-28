@@ -9,7 +9,7 @@
 //! the brain doesn't know to be without room. The names of the pools are the page's own, and it is set up as there.
 //! A file in the form that is published has to go through `cook back` first.
 
-use client::{share::Share, steering};
+use client::{needs, share::Share, steering, zone::Zone};
 use stream::sim::{flight::Rig, host::Net, model::World};
 use stream::{WorldPos, check, real::RealZone};
 
@@ -23,6 +23,7 @@ fn zone(path: &str, pools: &str, stand: u32, at: Option<&str>) -> Result<bool, S
     let real = RealZone::read(&raw).map_err(|e| bad(&e))?;
     let costs = stream::Costs::read(&raw)?;
     let stands = stream::nearest::Stands::of(&shard, &costs, &|_, _| None);
+    let needs = needs::of(&Zone::open(Box::new(raw.clone()), None)?.1);
     let near: Vec<u32> = shard.tables.pages.iter().map(|e| e.near_page).collect();
     let up = if at.is_some() { 0.0 } else { real.ground };
     let mut views = Vec::new();
@@ -40,6 +41,9 @@ fn zone(path: &str, pools: &str, stand: u32, at: Option<&str>) -> Result<bool, S
         let mut rig = Rig::new(config, Net { segment: 1, ..Net::local() }, &world, 7);
         rig.host.near_pages = vec![near.clone()];
         rig.step = 1.0 / 60.0;
+        // What the page knows of a kind before its file is open.
+        rig.brain.is_too_large(0, steering::is_too_large(&needs, rig.brain.cfg.page_limit));
+        rig.brain.gives_way(steering::far_first(steering::wants_all_pages(&needs)));
         rig.brain.set_costs(0, costs.clone());
         rig.brain.set_stands(0, stands.clone());
         let mut told = Vec::new();
