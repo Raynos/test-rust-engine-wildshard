@@ -80,6 +80,7 @@ impl Traits {
     /// - `shade n`: how things in the shade are lit, `Look::shade`
     /// - `back share`, `crowns share`, `wide strength`, `outside share`, `shafts strength`, `frame dark from`: the numbers of `Look`
     /// - `shadows 1`, `even 1`, `tall 1`: `Look::shadows`, `Look::even` and `Look::tall`
+    /// - `shadows_from metres`: `Look::shadows_from`
     /// - `glow_from brightness`, `lens exposure key share most`: `Look::glow_from` and `Look::lens`
     /// - `called What People Say`, `hero name What The Menu Says`
     /// - `field seed name` and then any of `whole metres`, `phone_reach metres`, `phone_whole metres`, `shapes count`,

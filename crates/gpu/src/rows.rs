@@ -1092,6 +1092,8 @@ pub struct View {
     pub trunks: Option<f32>,
     /// To the sun of a zone that takes its shadows from the shadow picture, as its `ZoneRow` has it. None: no such picture.
     pub sun: Option<Vec3>,
+    /// From how many metres towards that sun things still throw a shadow: `sun::ABOVE`, or less where that zone says so.
+    pub sun_from: f32,
     /// For test tools: draw that picture anew each time.
     pub sun_always: bool,
     /// Pixels each way of the shadow picture.
@@ -1327,6 +1329,7 @@ pub(crate) mod tests {
             two_passes: false,
             trunks: None,
             sun: None,
+            sun_from: crate::sun::ABOVE,
             sun_always: false,
             sun_edge: 4096,
             shafts: None,

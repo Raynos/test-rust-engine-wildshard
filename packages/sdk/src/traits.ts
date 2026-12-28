@@ -24,6 +24,9 @@ export interface LookOptions {
   /** With `sunShadows`: the zone's houses go up as far as one flies, so its live shadows stay however high the camera is. Left out, they reach
    *  the less far the higher it flies, since elsewhere only roofs and ground are below. */
   tall?: boolean;
+  /** With `sunShadows`: from how many metres towards the sun things still throw a live shadow, 100 to 800, counted from the camera. Left out, 800. For a zone whose room
+   *  leaves out what is far: there a giant tree 300 m away would darken a path that is sunny in the room. */
+  shadowsFrom?: number;
   /** How bright light has to be to the eye to glow, after the exposure, and then it glows whole. Left out, only what of it is over white glows. */
   glowFrom?: number;
   /** A lens that opens in the dark and closes in the light, all over the picture, while the camera is in the zone: for a room that has one.
@@ -166,6 +169,10 @@ export class Traits {
     if (o.tall !== undefined) {
       if (o.tall && !o.sunShadows) throw new ZoneError(who, 'tall is said without sunShadows', 'it is about the live shadows: say both, or neither');
       yes('tall', o.tall);
+    }
+    if (o.shadowsFrom !== undefined) {
+      if (!o.sunShadows) throw new ZoneError(who, 'shadowsFrom is said without sunShadows', 'it is about the live shadows: say both, or neither');
+      put('shadows_from', within('shadowsFrom', o.shadowsFrom, 100, 800));
     }
     if (o.glowFrom !== undefined) put('glow_from', within('glowFrom', o.glowFrom, least(.001), 100));
     if (o.lens) put('lens', within('lens.exposure', o.lens.exposure, .001, 100), within('lens.key', o.lens.key, .001, 10), within('lens.share', o.lens.share, .001, 1), within('lens.most', o.lens.most, .001, 3.75));
