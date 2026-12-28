@@ -63,6 +63,11 @@ export const page_main = () => {
   window.loadingScreen({ ready: "yes" });
 };
 `;
+/** Where a file of the page lies: the menu's pictures are in the zones' own folders, and `web/zones.sh` gives them these names. */
+const lies = (file: string) => {
+  const [, above, zone, wide] = /^\/menu\/(above-)?([a-z0-9-]+?)(-wide)?\.webp$/.exec(file) ?? [];
+  return zone ? join(root, 'zones', zone, 'menu', `${above ? 'above' : wide ? 'wide' : 'card'}.webp`) : join(WEB, file);
+};
 const server = createServer((ask, answer) => {
   const file = new URL(ask.url!, 'http://x').pathname.replace(/^\/$/, '/index.html');
   answer.setHeader('cross-origin-opener-policy', 'same-origin').setHeader('cross-origin-embedder-policy', 'require-corp').setHeader('cache-control', 'no-store').setHeader('content-type', TYPES[extname(file)] ?? 'application/octet-stream');
@@ -70,7 +75,7 @@ const server = createServer((ask, answer) => {
   if (file === '/worker.js') return void answer.end('postMessage({ here: true });');
   if (file === '/client_bg.wasm' || file.startsWith('/data/')) return void answer.end();
   try {
-    const body = readFileSync(join(WEB, file));
+    const body = readFileSync(lies(file));
     answer.end(file === '/index.html' ? String(body).replace('<head>', `<head><script type="application/json" id="zones">${ZONES}</script>`) : body);
   } catch { answer.writeHead(404).end(); }
 });
