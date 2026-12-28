@@ -156,7 +156,7 @@ impl Table {
     /// The token that a slot belongs to, and what `token` says of it.
     #[inline(always)]
     fn find(&self, slot: u32) -> (u32, u32) {
-        let mut v = self.near[(slot % SCALE >> STEP) as usize] as usize;
+        let mut v = self.near[((slot % SCALE) >> STEP) as usize] as usize;
         let mut of = self.token[v.min(TOKENS)];
         while let Some(&next) = self.token.get(v + 1)
             && next >> 16 <= slot
