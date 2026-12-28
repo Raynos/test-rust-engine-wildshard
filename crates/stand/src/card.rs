@@ -1555,6 +1555,9 @@ impl GpuRenderPassEncoder {
     pub fn set_viewport(&self, x: f32, y: f32, w: f32, h: f32, near: f32, far: f32) {
         self.with(|e| e.set_viewport(x, y, w, h, near, far));
     }
+    pub fn set_scissor_rect(&self, x: u32, y: u32, w: u32, h: u32) {
+        self.with(|e| e.set_scissor_rect(x, y, w, h));
+    }
     pub fn set_blend_constant_with_gpu_color_dict(&self, c: &GpuColorDict) -> Done {
         self.with(|e| e.set_blend_constant(c.0));
         Ok(())

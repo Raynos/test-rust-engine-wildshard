@@ -86,7 +86,7 @@ struct CrowdFound { light: array<atomic<u32>, AROUND_THEM>, cluster: atomic<u32>
 const APART = 0.35;
 const ABOVE = 0.6;
 const SEEN_BITS = 19u;
-const NOT_SOLID = 60u;
+const NOT_SOLID = 56u;   // as in hero_light.wgsl
 const DOUBLE_SIDED = 1u;
 
 fn crowd_point(i: u32) -> vec2f {

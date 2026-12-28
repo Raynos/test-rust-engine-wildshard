@@ -4,6 +4,7 @@
 use crate::camera::WorldPos;
 use crate::reach::{Reach, What};
 use glam::Vec3;
+use net::Name;
 use touch::{Door, EYES};
 
 /// Seconds until the sheet over the picture is black, and those it stays black at least.
@@ -22,15 +23,31 @@ pub type There = (WorldPos, f32);
 pub struct Doors {
     /// Since when it is dark, and where one goes until one has gone.
     going: Option<(f64, Option<There>)>,
+    /// What stands over a way in, and over a way out.
+    hints: [Option<Name>; 2],
 }
 
 impl Doors {
-    /// Offers the doors of the zone whose middle is `middle`.
-    pub fn offer(doors: &[Door], middle: WorldPos, reach: &mut Reach) {
+    pub fn new(phone: bool) -> Self {
+        let hints = ["Enter", "Leave"].map(|w| Reach::hint_of(w, phone));
+        Self {
+            hints,
+            ..Self::default()
+        }
+    }
+
+    /// Offers the doors of the zone whose middle is `middle`. `talks`: somebody talks with the player, and E is for
+    /// the next line. The press that ends a talk opens no door either: it isn't new any more in the next frame.
+    pub fn offer(&self, doors: &[Door], middle: WorldPos, talks: bool, reach: &mut Reach) {
+        if talks {
+            return;
+        }
         for (i, d) in doors.iter().enumerate() {
             let what = if d.out { What::Leave } else { What::Enter };
             let over = |by: f32| middle.moved(d.at + Vec3::Y * by);
-            reach.offer(what(i as u32), d.reach, over(EYES), over(HINT));
+            if let Some(word) = self.hints[usize::from(d.out)] {
+                reach.offer(what(i as u32), word, d.reach, over(EYES), over(HINT));
+            }
         }
     }
 
@@ -124,12 +141,16 @@ mod tests {
 
     #[test]
     fn a_door_is_offered_to_whoever_stands_at_it_and_looks_there() {
-        let mut r = Reach::new(0, false);
-        for (x, looks, says) in [(7.0, Vec3::X, 2), (7.0, Vec3::NEG_X, 0), (5.0, Vec3::X, 0)] {
+        let (mut r, enter) = (Reach::new(0), Some("E Enter".to_owned()));
+        for (x, looks, says) in [
+            (7.0, Vec3::X, enter),
+            (7.0, Vec3::NEG_X, None),
+            (5.0, Vec3::X, None),
+        ] {
             r.begin(middle().moved(Vec3::new(x, 2.0 + EYES, 0.0)), looks, true);
-            Doors::offer(&[DOOR], middle(), &mut r);
+            Doors::new(false).offer(&[DOOR], middle(), false, &mut r);
             r.choose(0);
-            assert_eq!(r.number(), says);
+            assert_eq!(r.word(), says);
         }
     }
 }

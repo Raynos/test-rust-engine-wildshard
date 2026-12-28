@@ -1,0 +1,92 @@
+# Build a zone
+
+> Written by: Claude. From nothing to one file to hand in. You need this kit, Node 24.18 or newer, git and Chrome.
+
+A zone is a piece of the world, 500 x 500 m, written as ordinary three.js in TypeScript. You work in a git repository of
+your own. Nothing you do here is sent anywhere.
+
+## Install
+
+Put the kit's `.tgz` into an empty folder and begin there:
+
+```sh
+git init
+npm init -y
+npm install ./engine2-sdk-0.1.0.tgz
+```
+
+## Make
+
+```sh
+npx wshard new mill
+npx wshard build mill
+```
+
+`mill/zone.ts` is a small zone that works: hills, trees, a tower, a lift. Change it.
+[All calls](../packages/sdk/README.md) has the rest: water, plants, doors, movers, mounts, light.
+What is built goes into `out/`.
+
+- End the ground in one sheet exactly on the 250 m line. The world's own roads run past it.
+- Put `zone.spawn` where somebody can stand.
+- People on foot can jump over a rail. Where the drop behind it is deadly, put a hidden wall over it: `solid(wall, { onFoot: true })`.
+- `mill/people` has somebody who walks and talks, and a dog. Change them, or delete the folder: the zone needs neither.
+- `zone.hero` is only for a body that you bring as a `.wshero`. Leave it out if you have none.
+
+## Look
+
+```sh
+npx wshard life mill
+npx wshard look mill
+```
+
+`life` puts who lives there onto the ground of the last build. `look` prints an address. Open it in Chrome: your zone as players will see it, on your computer only. After another build load
+the page again; Ctrl+C ends it. A quick picture without the engine, where a shader of your own shows a stand-in colour:
+
+```sh
+npx wshard inspect out/mill.wspack --png mill.png --from 30,12,60 --to 0,8,0
+```
+
+## Check
+
+```sh
+npx wshard check mill
+npx wshard map mill
+```
+
+`check` builds twice and compares, asks TypeScript and Chrome, and says what a world wouldn't take, with what to do.
+`map` draws `mill/menu/above.webp` and `mill/map.txt` from the built zone. Run it again when the land changes.
+
+## Hand in
+
+The menu shows your zone from `zone.view`, a place and a direction that you choose. This takes both pictures from there,
+`mill/menu/card.webp` and `mill/menu/wide.webp`. Look at them.
+
+```sh
+npx wshard look mill --pictures
+```
+
+In `mill/credits.txt` name everything that you didn't make, with its maker, source and licence. Music
+(`mill/music-mill.m4a`, with `zone.music(seconds)`) always needs a line there. A person reads whether every work is named.
+
+```sh
+npx wshard hand-in mill
+```
+
+It checks, builds and cooks, and writes `out/mill-hand-in.tgz`. **That one file is what you send;** whoever takes it checks
+it again, cooks the zone anew from the pack in it, and runs nothing from it. It holds no source and no names of your
+folders. If something is wrong, it says what, and makes nothing. People can't be handed in yet: the zone goes without them.
+
+## Limits
+
+| what | most |
+| --- | --- |
+| from the middle to any side | 281.25 m; the zone's own square ends at 250 m |
+| the cooked zone, `.wshard` | 80 MB; it warns from 40 on, and 24 is the aim |
+| the pack, `.wspack` | 800 MB |
+| music, and each hero | 3 MB |
+| pictures: card, wide, above | 120, 300 and 200 KB |
+| lamps, with all rooms together | 255 |
+
+The 281.25 m hold for every zone. A shader of your own may take 1,200 steps for a pixel, or the cook refuses
+it. A zone that needs up to 1,600 says why in `defineZone`: `budget: { groups: 8, steps: 1600, why: '...' }`. Every loop
+runs a fixed number of times, 16 at most, such as `loop(8, ...)`.

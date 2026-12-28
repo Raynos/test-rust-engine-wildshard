@@ -63,6 +63,8 @@ struct Page {
     remade: Cell<Option<f64>>,
     gpu_errors: RefCell<Vec<String>>,
     warnings: RefCell<Vec<String>>,
+    /// What E does where one stands. Empty: nothing.
+    offers: RefCell<String>,
     worker: RefCell<Option<Worker>>,
     /// Promises we gave out: a number, the scenario's name, and how to settle it. Number 0
     /// is `ready`.
@@ -432,7 +434,7 @@ impl Page {
             ("lifted", now(Now::Lifted).into()),
             (
                 "offers",
-                crate::reach::What::word(now(Now::Offers) as u32).into(),
+                Some(self.offers.borrow().as_str()).filter(|w| !w.is_empty()).into(),
             ),
             ("eye", {
                 let [x, y, z] = [Now::EyeX, Now::EyeY, Now::EyeZ].map(|n| now(n).into());
@@ -816,6 +818,9 @@ fn controls(document: &Document, window: &Window, canvas: &HtmlCanvasElement, sh
             }
             "KeyV" => s.add(In::Wave, 1),
             "KeyE" => s.add(In::Use, 1),
+            // From talk.js: whoever listens has heard enough.
+            "Hush" => s.add(In::Hush, 1),
+            code if s.answers(code) => {}
             "Space" => {
                 // Else the browser scrolls, or presses whatever was clicked last.
                 e.prevent_default();
@@ -1328,6 +1333,7 @@ pub fn start() -> Result<(), JsValue> {
         window: window.clone(),
         gpu_errors: RefCell::default(),
         warnings: RefCell::default(),
+        offers: RefCell::default(),
         worker: RefCell::default(),
         open: RefCell::default(),
         next_id: Cell::new(0),
@@ -1441,6 +1447,21 @@ pub fn start() -> Result<(), JsValue> {
         // `ready` with `sharp: false` is for the player: scripts wait until all is there.
         if sharp.is_truthy() || (ready && sharp != JsValue::FALSE) {
             p.answered(0, &JsValue::UNDEFINED);
+        }
+        if let Some(word) = text("offer") {
+            p.offers.replace(word);
+        }
+        if text("voice").is_some() {
+            let voices = get(&p.window, "voices");
+            if let Ok(hear) = get(&voices, "hear").dyn_into::<Function>() {
+                let _ = hear.call1(&voices, &e.data());
+            }
+        }
+        for name in ["talk_look", "talk", "talk_voice"] {
+            let talking = get(&p.window, "talking");
+            if let (Some(t), Ok(hear)) = (text(name), get(&talking, "hear").dyn_into::<Function>()) {
+                let _ = hear.call2(&talking, &name.into(), &t.into());
+            }
         }
         if let Some(name) = text("known") {
             marks(&p.window, "setItem", &[KNOWN_MARK, &name]);

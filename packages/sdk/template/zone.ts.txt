@@ -7,7 +7,7 @@ export default defineZone({ slug: 'SLUG', name: 'SLUG', seed: 1 }, (zone) => {
   zone.ambient('#9db8dd', '#5b5546', 1.2);
   zone.fog({ colour: '#c9d8e6', density: 0.0015 });
 
-  // Hills that lie flat, at height 0, along the edges where the roads come in.
+  // Hills that lie flat at height 0 along the edges, where the world's own roads run past.
   const noise = zone.noise('hills');
   const height = (x: number, z: number): number => {
     const edge = Math.min(1, Math.max(0, (230 - Math.max(Math.abs(x), Math.abs(z))) / 60));
@@ -23,7 +23,7 @@ export default defineZone({ slug: 'SLUG', name: 'SLUG', seed: 1 }, (zone) => {
   const random = zone.random('trees');
   zone.scatter('trees', tree, 1500, (at) => {
     const x = random.range(-240, 240), z = random.range(-240, 240);
-    if (Math.hypot(x, z) < 30 || Math.min(Math.abs(x), Math.abs(z)) < 10) return false;
+    if (Math.hypot(x, z) < 30) return false;
     at.position.set(x, height(x, z), z);
     at.rotation.y = random.range(0, Math.PI * 2);
   }, { kind: 'tree' });
@@ -39,4 +39,6 @@ export default defineZone({ slug: 'SLUG', name: 'SLUG', seed: 1 }, (zone) => {
   zone.mover('lift', lift, { seconds: 24, path: [[9, foot, 0], [9, foot + 22, 0]], wait: 3, back: true });
 
   zone.spawn([0, height(0, 30), 30]);
+  // From here the menu shows the zone, and `wshard look --pictures` takes its pictures: a place, then how far to turn left from north, and up.
+  zone.view([34, height(34, 44) + 8, 44], 0.66, 0.02);
 });

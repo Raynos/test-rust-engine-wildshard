@@ -100,13 +100,13 @@ test('an empty list of heroes, zones or music is no pass', () => {
 });
 
 test("the repo's own page and engine: every way to put a name together is known, and the known ones are found", () => {
-  const found: string[] = [], known = { world: 'world', home: 'village', zones: ['dunes'], heroes: ['rook'], music: ['roads'] };
+  const found: string[] = [], known = { world: 'world', home: 'village', zones: ['dunes'], heroes: ['rook'], music: ['roads'], folk: ['dunes'], voices: ['dunes'] };
   for (const folder of ['web', 'web/life']) for (const f of readdirSync(join(repo, folder))) if (/\.(js|css|html)$/.test(f)) found.push(...inPage(readFileSync(join(repo, folder, f), 'utf8')));
   for (const f of readdirSync(join(repo, 'crates/client/src'))) if (f.endsWith('.rs')) found.push(...inEngine(readFileSync(join(repo, 'crates/client/src', f), 'utf8')));
   const { files, unknown } = spelled(found, known);
   assert.deepEqual(unknown, []);
   for (const f of ['wsworld', 'kinds', 'traits', 'map', 'ways', 'winds', 'water', 'carries'].map((e) => `data/world.${e}`)) assert.ok(files.has(f), f);
-  for (const f of ['data/dunes.wshard', 'data/dunes.tables', 'data/rook.wshero', 'data/elk.wshero', 'data/moves.wshero', 'data/music-roads.m4a', 'menu/above-dunes.webp', 'folk.js', 'credits.txt', 'map.css']) assert.ok(files.has(f), f);
+  for (const f of ['data/world.folk', 'data/dunes.wslife', 'data/dunes.wsvoice', 'data/dunes.wshard', 'data/dunes.tables', 'data/rook.wshero', 'data/elk.wshero', 'data/moves.wshero', 'data/music-roads.m4a', 'menu/above-dunes.webp', 'folk.js', 'credits.txt', 'map.css']) assert.ok(files.has(f), f);
 });
 
 test('a file that is no world is refused', () => assert.throws(() => zonesIn(Buffer.alloc(200)), /no world file/));

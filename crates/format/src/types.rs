@@ -39,6 +39,8 @@ pub const MINOR: u16 = 0;
 pub mod chunk_flags {
     /// A reader that doesn't know this chunk must refuse the file.
     pub const REQUIRED: u16 = 1;
+    /// Its records are packed with zstd, and `len` is what is stored. Not in a `.wshard`.
+    pub const PACKED: u16 = 2;
 }
 /// `Page::kind`.
 pub mod page_kind {

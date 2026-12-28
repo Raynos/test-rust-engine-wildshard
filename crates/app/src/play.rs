@@ -200,6 +200,9 @@ pub struct Heard {
     /// The files of the world that can't be read. The engine goes on without them.
     pub lacks: Vec<String>,
     pub done: Vec<u32>,
+    /// The look of this zone's talks, and what is said right now: see `talk.rs`.
+    pub talk_look: String,
+    pub talk: String,
     /// For [`crate::saved::Saved::heed`].
     pub known: Option<String>,
     pub pools: Option<String>,
@@ -219,6 +222,8 @@ impl Heard {
             Said::Done(id) => self.done.push(id),
             Said::Word(name, text) if name == "machine" => self.machine = text,
             Said::Word(name, text) if name == "known" => self.known = Some(text),
+            Said::Word(name, text) if name == "talk_look" => self.talk_look = text,
+            Said::Word(name, text) if name == "talk" => self.talk = text,
             // Long, and for reports.
             Said::Word(name, _) if name == "zones" => {}
             Said::Word(name, text) => {

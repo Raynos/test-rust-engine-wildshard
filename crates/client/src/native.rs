@@ -120,7 +120,10 @@ pub enum Said {
 }
 
 /// The words that may be of use to somebody.
-const WORDS: [&str; 12] = [
+const WORDS: [&str; 15] = [
+    "offer",
+    "talk_look",
+    "talk",
     "warning",
     "silent",
     "nobody",
@@ -281,6 +284,9 @@ impl Engine {
         self.held
             .set(if is_down { held | bit } else { held & !bit });
         self.shared.store(In::Keys, self.held.get());
+        if is_down && self.shared.answers(code) {
+            return;
+        }
         let counts = match code {
             "KeyN" => In::Noclip,
             "KeyF" => In::Walk,
@@ -288,6 +294,7 @@ impl Engine {
             "KeyH" => In::Horse,
             "KeyV" => In::Wave,
             "KeyE" => In::Use,
+            "Hush" => In::Hush,
             "KeyP" => In::Autopilot,
             "Space" => In::Jump,
             _ => return,

@@ -1,0 +1,10 @@
+Driftwood was made for this game. Its houses, ships, cliffs and rocks were built
+by our own scripts in Blender, and its clouds are drawn in code. Its seventeen
+surfaces, such as sand, planks and thatch, were painted with the image tool of
+OpenAI's Codex and made to repeat by our own script.
+The castaway was sculpted, painted and moved by our own scripts.
+The music was made in code, and uses no recorded sound.
+
+Built with Fish Audio: the voices of Driftwood's people are AI-generated. Fish
+Audio Drama 3 speaks their lines. Each voice was first made with VoxCPM2 by
+OpenBMB, from a description in words, so none is a real person's.
