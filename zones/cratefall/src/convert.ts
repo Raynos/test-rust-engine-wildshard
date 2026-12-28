@@ -8,7 +8,7 @@ import * as things from '../shaders/things.ts';
 import { land } from '../shaders/land.ts';
 import { GU } from './room/gfx/material.ts';
 import { T } from './room/gfx/textures.ts';
-import { WORKINGS } from './room/world/layout.ts';
+import { BLAST_WALL, WORKINGS } from './room/world/layout.ts';
 import { plainPicture, type Maps } from './maps.ts';
 import type { buildRoom } from './build-room.ts';
 
@@ -24,6 +24,10 @@ export function placeOf(x: number, y: number, z: number): Place {
   if (y < -35) return x > 135 ? 'vault' : 'locks';
   return y > 135 && x > 108 && x < 148 && z > -4 && z < 108 ? 'workings' : 'outside';
 }
+/** The great wall's outer face is a skin of stones, 5 to 11 cm before its core, and in their shade the core is all but black. From afar the cook leaves some stones out, and a phone doesn't
+ * load the small ones past 100 m: there black holes stood in the wall. So the core glows by about half of what a stone has in the sun. Between the stones it still is the darker one. */
+const CORE = .3;
+const inCore = (x: number, z: number, nx: number): boolean => nx > .95 && Math.abs(x - BLAST_WALL.x1) < .012 && Math.abs(z) < 88;
 const PAINT: Record<number, [Shader, Record<string, number>?]> = {
   [T.METAL]: [W.metal], [T.CONCRETE]: [W.concrete], [T.COBBLE]: [W.paving, { ruts: 1 }], [T.ROOF]: [W.worn, { kind: 2 }], [T.STRIPE]: [W.worn, { kind: 1 }], [T.ROCK]: [W.rock], [T.GRASS]: [W.paving], [T.DIRT]: [W.paving, { ruts: 1 }], [T.PLATE]: [W.plate], [T.GRAVEL]: [W.paving, { ruts: 1 }],
   [T.TILE]: [W.paving], [T.PAVER]: [W.paving], [T.PLASTER]: [W.worn], [T.PANEL]: [W.plate], [T.SAND]: [W.paving], [T.LITTER]: [W.paving], [T.BRASS]: [W.brass], [T.FREESTONE]: [W.paving], [T.YARD_CONCRETE]: [W.paving],
@@ -93,7 +97,8 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>,
       if (k === undefined) {
         m.set(ids[n], (k = h.P.length / 3)); h.P.push(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]); n3.set(NL[i * 4], NL[i * 4 + 1], NL[i * 4 + 2]).normalize(); h.N.push(n3.x, n3.y, n3.z); setUv(h, layer, U[i * 2], U[i * 2 + 1]);
         for (let j = 0; j < 3; j++) h.C.push((CE[i * 4 + j] / 255) ** 2 * 2);
-        h.E.push((CE[i * 4 + 3] / 255) ** 2 * 6.25 * (NL[i * 4 + 3] < 0 ? -1 : 1), Math.min(4, AO[i * 2] / 256), Math.min(4, AO[i * 2 + 1] / 256), SW ? SW[i * 4] / 255 : layer >= 80 ? layer - 80 : 0);
+        const glow = (CE[i * 4 + 3] / 255) ** 2 * 6.25 * (NL[i * 4 + 3] < 0 ? -1 : 1);
+        h.E.push(layer === T.BRICK && at === 'outside' && inCore(P[i * 3], P[i * 3 + 2], n3.x) ? Math.max(glow, CORE) : glow, Math.min(4, AO[i * 2] / 256), Math.min(4, AO[i * 2 + 1] / 256), SW ? SW[i * 4] / 255 : layer >= 80 ? layer - 80 : 0);
       }
       h.I.push(k);
     }

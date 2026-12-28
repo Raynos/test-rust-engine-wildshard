@@ -27,6 +27,8 @@ export interface Cliffs {
   /** Its tall sides stand out over the bank as a mountain's flank (tools/world/src/flank.ts), and no pieces of wall stand there. Without `pillars` its rock has to read the
    *  points' colour as how open, the bed's tone, a worn edge, bare of snow. */
   flank?: true;
+  /** With `flank`: the zone's own mountain is a shell and stands open at the border, so a plain sheet closes it there, behind the flank. */
+  shell?: true;
   /** Instead of `colour` and `extra`, for a rock that stands in pillars: each is `wide` metres and has a tone of its own of `colour`, darker where little sky gets to it. The points'
    *  value `at` gets the metres round the zone, the height, and `stone`, the number the rock's shader knows its kind by. */
   pillars?: { wide: number; colour: [number, number, number]; at: string; stone: number };
