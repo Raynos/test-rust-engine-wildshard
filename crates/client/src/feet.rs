@@ -211,8 +211,10 @@ const WALKS: f32 = 4.0;
 const HEAD: f32 = 0.3;
 /// Metres below somebody in the air from which the shapes are asked for first.
 const DROP: f32 = 300.0;
-/// Metres round somebody in which shapes are fetched ahead: once the picture is complete, and until then.
-const AROUND: f32 = touch::ROUND;
+/// Metres round somebody in which shapes are fetched ahead: once the picture is complete, and until then. All of it has to fit into
+/// the store, or it loads the same pages again and again: a dense city has up to 2,400 within 200 m and 1,155 within 150, and there is
+/// room for 1,696. `rounds` in crates/physics/examples counts it for a zone.
+const AROUND: f32 = 150.0;
 const NEAR: f32 = 50.0;
 /// Who flies lower and slower than this may soon want to walk: so many shapes at a time are fetched ahead,
 /// from so far round them.

@@ -195,8 +195,11 @@ fn flies(touch: &mut Touch, near: &[Near], fetch: &mut Fetch, eye: Vec3) -> usiz
     ways.iter().filter(out).count()
 }
 
-/// So many spots are looked at in one place.
-const MANY: usize = 1500;
+/// So many spots are looked at in one place: MANY=, for zones with many floors, where a search takes minutes.
+fn many() -> usize {
+    static MANY: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *MANY.get_or_init(|| std::env::var("MANY").map_or(1500, |s| s.parse().expect("MANY=spots")))
+}
 /// How far off somebody has to get to be out of a place.
 const OFF: f32 = 12.0;
 
@@ -213,7 +216,7 @@ fn closed_in(touch: &mut Touch, near: &[Near], fetch: &mut Fetch, from: Vec3) ->
             continue;
         }
         // A cave of many floors: told as closed, with this number, to be looked at by hand.
-        if seen.len() > MANY {
+        if seen.len() > many() {
             break;
         }
         fetch(touch, at, Vec3::ZERO, true);
@@ -425,7 +428,8 @@ fn main() {
         let mut asks = [Ask::Tables { zone: 0 }; 8];
         let mut quiet = 0;
         while quiet < if whole { near.len() } else { 1 } {
-            let n = touch.plan(&near, at, velocity, &mut asks);
+            // As far as the page looks. Further, and where a city is dense all of it doesn't fit: then this never ends.
+            let n = touch.plan_round(&near, at, velocity, 150.0, &mut asks);
             quiet = if n == 0 { quiet + 1 } else { 0 };
             for a in &asks[..n] {
                 match *a {
@@ -715,7 +719,11 @@ fn main() {
         if (most - least).with_y(0.0).max_element() < 10.0 {
             suspects += 1;
             if let Some((spots, falls)) = closed_in(&mut touch, &near, &mut fetch, w.feet()) {
-                let what = if falls > 0 { "a rock that one can only fall from" } else { "a closed place" };
+                let what = match spots > many() {
+                    true => "NOT SEARCHED TO THE END, maybe closed,",
+                    _ if falls > 0 => "a rock that one can only fall from",
+                    _ => "a closed place",
+                };
                 (pits, rocks) = (pits + u32::from(falls == 0), rocks + u32::from(falls > 0));
                 println!("    try {tries}: {what} at {:.2}: {spots} spots to stand on, {falls} steps fall, start {feet:.2}", w.feet());
                 let sides = flies(&mut touch, &near, &mut fetch, w.feet() + Vec3::Y * EYES);
