@@ -16,8 +16,8 @@ import { sailing } from './sailors.ts';
 const WALK = 1.35, FAR_FROM = 14;
 /** Moments a second, by what they do; what isn't named has 6. */
 const FPS: Record<string, number> = { walk: 20, work: 12, cheer: 14, talk: 8, sit_down: 10, stand_up: 10, sail: 6, fish: 5 };
-/** Pixels of a skin before its pieces are cut out of it, and those of the picture that holds them all. */
-const SKIN = 448, SHEET = 2048;
+/** Pixels of a skin before its pieces are cut out of it, those of the picture that holds them all, and how large everything but heads is in it. */
+const SKIN = 448, SHEET = 2048, CLOTH = 0.65;
 /** In the order of `look.wgsl`. */
 const FACES = ['neutral', 'smile', 'grin', 'stern', 'sad', 'worry'] as const, MARKS: Record<string, number> = { gap: 1, gold: 2, patch: 3 };
 /** The face each of them wears (MOOD in render/actors.ts). */
@@ -92,7 +92,7 @@ async function make(room: Room, folder: string, ground: Ground, pack: OpenPack):
       n.fromBufferAttribute(N!, v).normalize().lerp(toward, flat).normalize(); uv[v * 2] = U!.getX(v); uv[v * 2 + 1] = U!.getY(v);
       sheet.add(p, n.toArray(), [0, 0], four(J!, v), four(W!, v), mark, [0, 0, 0], 1);
     }
-    const near = Uint32Array.from(g.index!.array), far = Uint32Array.from((kit.far as BufferAttribute).array); skins.push({ base, uv, lists: [near, far], pixels: readWebp(join(folder, 'public/chars', `${id}.webp`), [SKIN, SKIN]) });
+    const near = Uint32Array.from(g.index!.array), far = Uint32Array.from((kit.far as BufferAttribute).array); skins.push({ base, uv, lists: [near, far], fine: (v) => M!.getX(v) > 0.5, pixels: readWebp(join(folder, 'public/chars', `${id}.webp`), [SKIN, SKIN]) });
     const up = bones.map((b) => bones.indexOf(b.parent!)), own: Bone[] = bones.map((b, i) => ({ joint: rest[i]!.toArray(), ...(up[i]! >= 0 ? { parent: up[i]! } : {}), ...(b.name === 'head' ? { name: 'head' } : {}) }));
     // What a hand holds only now and then has a bone of its own.
     if (add) own.push({ joint: rest[bones.indexOf(body.bone.handR)]!.toArray(), parent: bones.indexOf(body.bone.handR) });
@@ -191,7 +191,7 @@ async function make(room: Room, folder: string, ground: Ground, pack: OpenPack):
   await sailing({ room, sheet, ground, walker, bring, stays, actors, posts, forms, looks, moves, skeletons, left });
 
   // ---- one picture for all of them. A place in it is kept as a short float, which is finest round 0
-  const { picture, uv, used } = together(skins, SHEET); skins.forEach((s, k) => { for (let v = 0; v < s.uv.length / 2; v++) { sheet.uv[(s.base + v) * 2] = uv[k]![v * 2]! * 8 - 4; sheet.uv[(s.base + v) * 2 + 1] = uv[k]![v * 2 + 1]! * 8 - 4; } });
+  const { picture, uv, used } = together(skins, SHEET, CLOTH); skins.forEach((s, k) => { for (let v = 0; v < s.uv.length / 2; v++) { sheet.uv[(s.base + v) * 2] = uv[k]![v * 2]! * 8 - 4; sheet.uv[(s.base + v) * 2 + 1] = uv[k]![v * 2 + 1]! * 8 - 4; } });
   for (const l of left) console.log(`  left out: ${l}`);
   console.log(`  ${actors.length} actors, ${actors.reduce((n, a) => n + (a.says?.length ?? 0), 0)} lines; the picture is ${picture.width} x ${picture.height}, ${(used * 100).toFixed(0)} in 100 of it used; ${(moves.reduce((n, m) => n + m.moments.length * m.moments[0]!.length * 4, 0) / 1e6).toFixed(1)} MB of moments`);
   const wgsl = readFileSync(new URL('look.wgsl', import.meta.url), 'utf8'), light = (l: typeof DAY | typeof DEEP, lift: readonly number[], least: number): string => [v3(l.sun), v3(l.ambSky), v3(l.ambGround), v3(l.rim), v3(lift), least.toFixed(2)].join(', ');
