@@ -1,6 +1,6 @@
 # Release 53.2
 
-Built and checked on 28 December 2026, not yet online.
+Online since 28 December 2026, 16:46.
 
 What two reviewers of the engine's code found, 53 of their 58 findings, on top of [release 53.1](release-53.1.md). Most of it shows only to whoever builds
 a zone.
