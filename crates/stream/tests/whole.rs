@@ -13,7 +13,8 @@ use stream::sim::model::{Kind, LIGHT, MIDDLING, WHOLE, World, Zone};
 use stream::{Config, check};
 
 const COUNTS: [u32; 10] = [400, 60, 300, 50, 200, 40, 100, 20, 30, 1];
-const HERE: [f32; 3] = [20.0, 30.0, 20.0];
+/// Near enough to the middle that the lamps next door are in reach: 581 m from the middle of theirs.
+const HERE: [f32; 3] = [10.0, 30.0, 10.0];
 
 /// 7 x 3 zones in a row from west to east, with or without lamps in a whole picture.
 fn world(lamps: bool) -> World {

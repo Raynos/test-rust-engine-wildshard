@@ -63,10 +63,11 @@ pub const SKY: [TexRef; 2] = [
     TexRef { block: 1 << 23, reach: 1.5 * PITCH, tiles: 9 | crate::meta::SKY },
     TexRef { block: (1 << 23) + 16, reach: 0.5 * PITCH + 300.0, tiles: 16 | crate::meta::SKY },
 ];
-/// The made-up picture that is always whole on the card, beside the pool: see [`crate::meta::WHOLE`].
+/// The made-up picture that is always whole on the card, beside the pool, with the reach that `real.rs` gives it: see
+/// [`crate::meta::WHOLE`].
 pub const WHOLE: [TexRef; 3] = [lamps(0, 16), lamps(1, 16), lamps(2, 8)];
 const fn lamps(i: u32, tiles: u32) -> TexRef {
-    TexRef { block: (1 << 23) + 32 + 16 * i, reach: 1.5 * PITCH, tiles: tiles | crate::meta::SKY | crate::meta::WHOLE }
+    TexRef { block: (1 << 23) + 32 + 16 * i, reach: 0.5 * PITCH + 300.0, tiles: tiles | crate::meta::SKY | crate::meta::WHOLE }
 }
 /// First tiles of the made-up ground pictures' mips.
 pub const PICTURE_MIPS: [u32; 3] = [1 << 21, (1 << 21) + 4, (1 << 21) + 5];
