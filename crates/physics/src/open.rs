@@ -88,7 +88,7 @@ impl Question {
             return (None, work);
         }
         // What moves is somewhere else in the next step, so all of that is asked at the end.
-        touch.pages.loose(near, &line, &mut |tri, _| {
+        touch.pages.moved_things(near, &line, &mut |tri, _| {
             met = met
                 || body
                     .meets_in(from, way, tri, &mut 1.0, &Cell::new(0))
