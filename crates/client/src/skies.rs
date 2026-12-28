@@ -10,9 +10,9 @@ use gpu::rows::CELL_METRES;
 
 /// Metres from a zone's centre to where the blend starts. It ends as far inside the next one.
 const STARTS: f32 = 250.0;
-/// The same for a zone's lens, and for how far the eye is open for who looks in from outside. It changes the light of the whole picture,
-/// so on the narrow strip of the road one would see it as a step: here it goes over in 300 m.
-pub const LENS_STARTS: f32 = 131.0;
+/// A zone's lens, and how far the eye is open for who looks in from outside, change the light of the whole picture. On the narrow strip
+/// of the road one would see that as a step, so they come on evenly, from so many metres before the border to so many past it.
+pub const LENS_WAY: [f32; 2] = [250.0, 150.0];
 /// Seconds a sky needs to come or go at the least, for jumps and very fast flight.
 const LEAST: f32 = 0.3;
 /// The same for one that comes late, before everybody's eyes.
@@ -65,6 +65,14 @@ fn across(at: f32, starts: f32) -> f32 {
 /// The places round the camera and the share of each where the blend starts so many metres from a zone's centre: `heaven.rs`.
 pub fn shares_from(starts: f32, cell: [i32; 2], at: [f32; 2], is_zone: impl Fn([i32; 2]) -> bool) -> [([i32; 2], f32); 4] {
     wanted(cell, at, starts, is_zone).map(|s| (s.cell, s.share))
+}
+
+/// How far one has come to the zone so many cells away, 0 to 1 and evenly, on the way from `before` metres before its border to `inside`
+/// metres past it. `at`: metres from the centre of the cell one is in.
+pub fn come(cells: [i32; 2], at: [f32; 2], [before, inside]: [f32; 2]) -> f32 {
+    let whole = CELL_METRES * 0.5 - inside;
+    let [x, z] = [0, 1].map(|i| ((cells[i] as f32 * CELL_METRES - at[i]).abs() - whole).max(0.0));
+    (1.0 - x.hypot(z) / (before + inside)).clamp(0.0, 1.0)
 }
 
 /// What belongs to a place. At a corner four zones meet.
@@ -349,6 +357,19 @@ mod tests {
         }
         let (a, b) = (at([0, 0], 270.0, 0.0), at([1, 0], -270.0, 0.0));
         assert!((share(&a, [0, 0]) - share(&b, [1, 0])).abs() < 1e-5);
+    }
+
+    /// The lens of a city: none 250 m before its border, all of it 150 m past it, and no hundred metres have more than a quarter of the way.
+    /// It is the same seen from the cell before and from its own.
+    #[test]
+    fn a_lens_comes_on_evenly_on_the_way_in() {
+        let to = |m: f32| come([1, 0], [CELL_METRES * 0.5 + m, 40.0], LENS_WAY);
+        assert_eq!((to(-251.0), to(151.0)), (0.0, 1.0));
+        for m in (-250..150).step_by(10) {
+            assert!((to(m as f32 + 100.0) - to(m as f32)) < 0.2501);
+            let inside = come([0, 0], [m as f32 - CELL_METRES * 0.5, 40.0], LENS_WAY);
+            assert!((to(m as f32) - inside).abs() < 1e-3);
+        }
     }
 
     #[test]
