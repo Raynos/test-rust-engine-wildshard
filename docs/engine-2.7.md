@@ -71,7 +71,7 @@ The plan with its rules and budgets: [npc-plan.md](npc-plan.md). Friendly people
 | Room for the own look of all ten zones at once   | planned           |
 | The nearest lamps count, not a zone's first 255  | planned           |
 | Memory from 2.5 GB to 1.5, with pairs            | planned           |
-| Three of four loaders close when all is there    | built, off        |
+| Three of four loaders close when all is there    | in Chrome, 53     |
 | Memory that doesn't creep in the first minutes   | started           |
 | No jumps between models, no holes, no flicker    | started           |
 | 120 FPS over all 6,561 squares, after 30 minutes | started           |
@@ -108,11 +108,55 @@ The plan with its rules and budgets: [npc-plan.md](npc-plan.md). Friendly people
 
 | What                                             | State             |
 |--------------------------------------------------|-------------------|
-| A way out for whoever is stuck                   | built             |
+| A way out for whoever is stuck                   | online with 53.4  |
 | All 28 ladders, up and down                      | in work, 53.1     |
 | Lifts that keep everybody                        | in work, 53.1     |
 | The elk as a mount in Pine Hollow                | started           |
 | The bank of Mossgate's pond                      | built, in 53.1    |
+
+### What else is open in the engine (28 December)
+
+In work since the evening of 28 December: the whale, ladders and lifts, and walks through the city and three other zones with the alley and the
+rocks. Nobody has taken up the others yet. A commit named here is neither on `main` nor at GitHub: it lies in the owner's
+own copy of this repository, under `refs/kept/<name>`, so `git log refs/kept/<name>` shows it.
+
+**In the picture**
+
+- [ ] **Sky Reach's whale doesn't jump.** 63 of the 66 shapes that still change after PLAY are Mossback, the rest Cratefall's freighter.
+      Its counted distance (`boxes_along` in `crates/stream/src/nearest.rs`) goes on in steps, such as 213, 238, 269 m, every 4 s, and each step
+      swaps its shapes, by about 2 pixels. To try: let the distance glide between two steps.
+      *Done when* no shape of it changes by itself for 60 s after PLAY.
+- [ ] **The Night Market's lamps come first after a jump:** `paving-534`, two commits. A zone's lamps lie in one picture that no shader reads before
+      its last tile is there, and it waited behind all fine detail. In the simulator they are there after 0.2 s and not 6.0.
+      Never seen on a page. 53.4 lights the paving after about 8 s by another cure. *Done when* the pair beside the page
+      without it, 0 to 8 s after a jump, shows a gain and it goes in, or shows none and it is dropped.
+- [ ] **Near things first at the loaders after a jump:** `near-first-531`. Four tests of the streamer are red. *Done when* they are green and
+      a jump is sharp sooner, or it is dropped.
+- [ ] **PLAY came 3 to 4 s later in 53.1 than in 53** on a computer (24.6 to 25.9 s, and 21.5), though what it waits for was there after 1.8 s of
+      waiting. *Done when* the cause is known and measured on the page of the day (`stands` in `fetcher.rs`, `enough` in `web/loading.js`).
+- [ ] **The city's far windows on phones:** `far-looks-531` costs 7 and 9 ms on an iPhone 13 at two places. *Done when* it is cheap enough or dropped.
+
+**On foot**
+
+- [ ] **Railings on phones and in the other zones.** Phones draw 232 of the city's 9,601 rails, so they have to be drawn before they are solid.
+      Nobody has looked at the other zones' rails. *Done when* nobody walks through a rail that is drawn, on either.
+- [ ] **The alley and the rocks:** `physics-531`. A narrow askew alley is taken for a pit; near (-177, 90, -94) the cure alone holds 106 of 400
+      walks. Among rocks in the Village 26 of 400 stick, and 0 with the cure. *Done when* the rocks' cure is in without the alley's, or both hold nobody.
+- [ ] **Balconies and coolers of the city's fronts are solid:** `counters-531`, not finished, nothing calls it. *Done when* ten of its 12,618 boxes lie
+      where the page draws them, and all 162 main ways are still open.
+- [ ] **Horse, camel and elk stop before stairs of 31 degrees and more.** Cause not known. *Done when* they climb what a walker climbs.
+- [ ] **Driftwood: 134 of 314 walks along its own ways don't get to the end.** Cause not known. *Done when* it is, and they do.
+- [ ] **Ladders on which one hangs:** 319 of 72,902 tries, 264 of them at Nalati's `eyrie-3`, 44 in Brasscap, where solid washing lines hang over the
+      ladder. *Done when* none of the same tries hangs. The film of every ladder, `film-climbs`, was never run.
+- [ ] **Lifts:** 10 wrong rides in Cratefall and 3 in Mossgate. *Done when* the count of rides has none.
+- [ ] **A corner under the city's quay** at (-63.9, -240, 80.2): 2 of 9 starts there didn't walk out before the way out was in. *Done when* they do.
+
+**Checks that were put off until 2.7 is done,** by the rule that a release gets five minutes of them
+
+- [ ] The stairs and the way out: all tests of `physics`, `hero`, `touch`, `net`, `life` and `bots` on what is on `main`, the price of a step, the 19
+      places that held people, and 600 walks in each zone. So far on the way out: `physics`' own tests, the city's 162 main ways and 150 chance walks, all good.
+- [ ] The whole Rust round, `cargo clippy --workspace --all-targets` and `cargo test --workspace`, on `main`. With warnings as errors clippy
+      stops at three unused values in the client's tests in 53.4.
 
 ### Devices and playing together
 
