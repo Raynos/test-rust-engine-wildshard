@@ -33,8 +33,9 @@ const AT_ONCE: usize = 1 << 21;
 const TRIED: usize = 13;
 /// Layers closer than this are one.
 const LAYER: f32 = 0.6;
-/// Up part of the normal of a face that counts as floor.
-const STEEP: f32 = 0.5;
+/// Up part of the normal of a face that counts as floor. At 0.5 the picture ended in the middle of a hillside's rock, along the
+/// edges of its triangles, and the rock had teeth.
+const STEEP: f32 = 0.35;
 /// The least floor, in square metres, that gets a part.
 const LEAST: f32 = 400.0;
 /// Metres of the first, coarse look.
