@@ -402,7 +402,8 @@ mod tests {
     /// where no such two stand near each other. `two_cities_side_by_side` in crates/stream/tests/seats.rs shows what one sees there.
     #[test]
     fn of_two_cities_side_by_side_the_place_is_named() {
-        use crate::needs::{KEPT, TABLES};
+        use crate::needs::KEPT;
+        use stream::seats::TABLES;
         let mut needs = [Needs::default(); 27];
         for (kind, n) in needs.iter_mut().enumerate() {
             n[TABLES][KEPT] = if kind < 2 { 15_200_000 } else { 1_100_000 };

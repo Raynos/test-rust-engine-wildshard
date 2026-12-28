@@ -3,7 +3,7 @@
 //! `phone <folder with world.wsworld, world.kinds and the .tables> [--pages N] [--tiles N] [--rows R]
 //! [--aspect A] [--turn SECONDS] [--mb-s N] [--behind HALVINGS]
 //! [--behind-most HALVINGS] [--behind-in-flight HALVINGS] [--swift SHARE] [--fill SHARE] [--far-first SHARE] [--lead SECONDS] [--least-pace M_PER_S] [--finest METRES] [--alone HALVINGS] [--worn 0|1|2] [--quick] [--zones A,B] [--holds]
-//! [--longer TIMES] [--pools large|middle|small|phone|iphone|tiny]`
+//! [--pools large|middle|small|phone|iphone|tiny]`
 //!
 //! `--pools` has the lists of that size too, not only its pages and tiles, and is `small` if not said. The names are the page's own.
 //! With `large`, a computer's last pages come only near a kind that needs them, as in the page, and stay. With `--fill` or
@@ -1145,9 +1145,6 @@ mod native {
             let n = text(name).map(|_| num(name, 0.0)).transpose()?;
             Ok(n.map(|n| n as f32))
         };
-        if let Some(n) = given("--longer")? {
-            stream::shaders::LONGER.store(n.to_bits(), std::sync::atomic::Ordering::Relaxed);
-        }
         let tries = Tries {
             behind: given("--behind")?,
             behind_most: given("--behind-most")?,
