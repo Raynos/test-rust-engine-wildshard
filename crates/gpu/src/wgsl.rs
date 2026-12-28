@@ -1398,7 +1398,8 @@ mod tests {
         };
         let under = group_under(Some(&night), std::slice::from_ref(&water), Alpha::Solid);
         check(&under);
-        assert!(under.contains("surface_night(p, m, z)"));
+        // In a mirror stands the world's sky, and not the zone's own.
+        assert!(under.contains("return ws_heaven(d, 0.004)") && !under.contains("surface_night"));
         let code = group(&[water], Alpha::Blend);
         check(&code);
         assert!(code.contains("ws_mirrors = ") && code.contains("ws_mirror_picture"));
@@ -1456,7 +1457,7 @@ mod tests {
             check(&code);
             assert!(code.contains("light = ws_zone_fog(light, p, z);") && !code.contains("light = ws_fog("));
             assert!(code.contains("fn dusk_thick(") && !code.contains("fn dusk_unused("));
-            assert_eq!(code.contains("fn surface_dusk("), screen);
+            assert!(!code.contains("fn surface_dusk("), "nobody asks for its sky, not even a mirror");
             // Its text may have come with the group already.
             let mut both = water.clone();
             both.wgsl = format!("{}\n{}", dusk.wgsl, water.wgsl);
