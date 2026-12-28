@@ -277,7 +277,7 @@ impl Default for Params {
             pages: None,
             tiles: None,
             loaders: None,
-            rests: 10.0,
+            rests: 0.0,
             ahead: 4,
             fps: 0.0,
             hold: 0.0,

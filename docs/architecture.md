@@ -474,7 +474,7 @@ A world of 9, 32, 100 or 1,000 kinds takes the same memory, disk and time. So:
 - *Until then* the kind's far record from the world file stands there, in the kind's own light and haze, and `Brain::shut` keeps the
   streamer from asking for anything.
 
-**When loaders end, and start again** (`rest.rs`, `hands.rs`; `rests=0` in the address turns it off). A worker's
+**When loaders end, and start again** (`rest.rs`, `hands.rs`; off, `rests=10` in the address turns it on). A worker's
 memory only grows, so what the zones took while they opened stays taken for the whole visit.
 
 - *They end:* all but the first, once nothing was asked for so many seconds and the first one says that nothing is on its
