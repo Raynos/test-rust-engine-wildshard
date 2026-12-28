@@ -1139,7 +1139,7 @@ impl Brain {
         }
         // Hurry while things are changing. That is when an old answer does harm.
         let hurry = self.snap || self.speed > 200.0 || self.down.max(self.aims) > 0.0 || self.queued.len() + self.held.len() > 64;
-        let is_low = self.down.max(self.aims) > 0.0 && self.cfg.sabotage != Sabotage::SweepAsItComes;
+        let is_low = self.down.max(self.aims) > 0.0 && !matches!(self.cfg.sabotage, Sabotage::SweepAsItComes | Sabotage::WaitForSweep);
         let [counted, last] = self.sizes.counted;
         let least = if is_low { (counted.max(last) as f32 * self.dt.min(LONG_FRAME_S) / SWEEP_S) as u32 } else { 0 };
         let budget = self.paced(if hurry { 12_288 } else { 3072 }).min(most.max(least));
