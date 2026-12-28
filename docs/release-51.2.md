@@ -1,6 +1,6 @@
 # Release 51.2
 
-Built and checked on 27 December 2026, not yet online.
+Online since 27 December 2026, 18:53.
 
 A second small release for phones, on top of [51.1](release-51.1.md). The page and its engine are new, and the server says a word before it
 starts again. World, zones, heroes and music are
@@ -34,8 +34,19 @@ those of [release 51](release-51.md), byte for byte, so nobody loads any of them
 
 ## Checked
 
-GATES-OPEN
-
+- **Tests:** 1,220 of Rust, 57 of the engine's drawing code, the runs with the real server, both lints, 100 files of TypeScript tests and the
+  Mac app's 41 are green
+- **Two people meet at the server** with every pair of page and server, 51.1's and 51.2's. Whoever is in comes back by itself when the server
+  starts again
+- **The picture is 51.1's:** ten zones from near and from afar, and the wood. At most 0.0063 % of a picture differs. Sky Reach from afar was off
+  by 0.45 % in the first of two runs: a far cliff there has two tones in one and the same build, by what the page showed before. But for 210
+  dots, 51.2's picture was one that release 50's page had shown. In the second run 0.0003 % differed
+- **Shaders:** the new page makes none that 51 and 51.1 can't make, on a phone, in Safari's engine and on a Mac
+- **In use:** hidden and back, low graphics, and 300 s of play over four zones. The first run of the play went wrong only in the test, which
+  took the empty line for screen readers for a message
+- **Left out, by the word of who leads this project's work:** a second run of the Mac's shader check. Its first missed two
+  pipelines of Nalati's shadows that 51 made, `0836ce0a5e` and `4e3e8f90cc`. 51.1's page didn't make them in that run either, and the lines that
+  changed there act only in Safari on phones
 - **All ten zones** open alone and in the whole world, on the real page in Chrome, and stay without an error in five places each
 - **Tests of the page:** 173 are green, and 2 were left out, since they need files that aren't in the repository
 - After a sleep, in Safari's engine and in Chrome on a Mac: ten silent returns in a row fly on in the same page after 5 to 6 s. Without a card

@@ -136,7 +136,7 @@ async function visit(name: string, engine: string): Promise<string[]> {
 let bad = 0;
 try {
   for (let said = ''; ;) {
-    const before = takeTurn(o.turn ?? join(root, 'out/flight/running'));
+    const before = takeTurn(o.turn ?? join(root, 'out/flight/running'), undefined, 'timing'); // it has some seconds for what it looks at
     if (!before) break;
     if (before.other !== said) console.log(`waiting for ${said = before.other}`);
     await sleep(2000);

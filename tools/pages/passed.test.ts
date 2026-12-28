@@ -14,7 +14,7 @@ const put = (name: string, text: string) => { const file = join(at, name); mkdir
 let n = 0;
 beforeEach(() => {
   at = join(work, String(n++));
-  for (const name of ['chrome', 'steps', 'cdp']) put(`commit/tools/flight/src/${name}.ts`, name);
+  for (const name of ['chrome', 'steps', 'card', 'cdp']) put(`commit/tools/flight/src/${name}.ts`, name);
   for (const name of ['early.ts', 'line.ts', 'waterfall.ts', 'line.test.ts']) put(`commit/tools/pages/${name}`, name);
   put('page/index.html', 'build a'); put('page/client_bg.wasm', 'engine'); put('page/menu/map.webp', 'map'); put('index', 'build');
   put('data/village.wshard', 'a village'); put('data/a name with spaces.wshero', 'horse'); put('browsers.sums', 'Chrome 1');
@@ -41,7 +41,7 @@ const changes: [string, () => void][] = [
   ['one byte of a zone', () => put('data/village.wshard', 'a Village')], ['a file whose name has spaces', more('data/a name with spaces.wshero')],
   ['another name for the same bytes', () => renameSync(join(at, 'data/village.wshard'), join(at, 'data/village-44.wshard'))],
   ['one file more', () => put('data/new.wshero', '')], ['one file less', () => rmSync(join(at, 'data/village.wshard'))],
-  ['a tool of the checks', more('commit/tools/pages/line.ts')], ['how Chrome is driven', more('commit/tools/flight/src/cdp.ts')], ['another browser', more('browsers.sums')],
+  ['a tool of the checks', more('commit/tools/pages/line.ts')], ['how Chrome is driven', more('commit/tools/flight/src/cdp.ts')], ['how the card is shared', more('commit/tools/flight/src/card.ts')], ['another browser', more('browsers.sums')],
 ];
 for (const [what, change] of changes) test(`it runs again after a change: ${what}`, () => {
   assert.equal(check().ran, true); assert.equal(check().ran, false);
@@ -93,4 +93,13 @@ test('the browsers are known by the numbers of their builds, and without PLAYWRI
   const [a, b] = [build(1), build(2)];
   assert.match(a.stdout, /webkit-1\n[^]*1\.65\.0[^]*Google Chrome \d/); assert.notEqual(a.stdout, b.stdout); assert.equal(a.status, 0);
   assert.notEqual(names({ PLAYWRIGHT: join(at, 'nothing here') }).status, 0);
+});
+
+test('with `lately` a pass counts for so many minutes and no longer', () => {
+  const at = mkdtempSync(join(work, 'lately-')), sums = join(at, 'page.sums'), passed = join(at, 'passed.txt'); writeFileSync(sums, 'one\n');
+  const run = () => spawnSync('/bin/bash', ['-c', `set -euo pipefail; . "${import.meta.dirname}/passed.sh"; passed="${passed}"; lately=60 once start "${sums}" -- echo ran`], { encoding: 'utf8' }).stdout;
+  assert.equal(run(), 'ran\n'); assert.match(run(), /NOT RUN AGAIN/);
+  const old = (minutes: number) => { const t = new Date(Date.now() - minutes * 60_000), two = (n: number) => String(n).padStart(2, '0'); writeFileSync(passed, readFileSync(passed, 'utf8').replace(/\S+ \S+\n$/, `${t.getFullYear()}-${two(t.getMonth() + 1)}-${two(t.getDate())} ${two(t.getHours())}:${two(t.getMinutes())}\n`)); };
+  old(50); assert.match(run(), /NOT RUN AGAIN/);
+  old(70); assert.equal(run(), 'ran\n'); assert.match(run(), /NOT RUN AGAIN/);
 });

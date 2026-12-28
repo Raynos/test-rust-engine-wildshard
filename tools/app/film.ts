@@ -234,7 +234,7 @@ if (wants.includes('page')) {
   const server = spawn(process.execPath, ['--no-warnings', join(import.meta.dirname, '../pages/like.ts'), String(port), PAGE!, DATA!], { stdio: ['ignore', 'pipe', 'inherit'] });
   process.on('exit', () => server.kill()); await new Promise((up, no) => { server.stdout.once('data', up); server.once('exit', () => no(new Error('the server ended'))); }); url = `http://127.0.0.1:${port}/`;
 }
-if (!wants.includes('toy') && !(TURN && heldByParent(TURN))) { if (!TURN) throw new Error('TURN is missing'); for (let told = ''; ;) { const o = takeTurn(TURN); if (!o) break; if (o.other !== told) say('waiting for', (told = o.other).slice(0, 80)); await sleep(1000); } }
+if (!wants.includes('toy') && !(TURN && heldByParent(TURN))) { if (!TURN) throw new Error('TURN is missing'); for (let told = ''; ;) { const o = takeTurn(TURN, undefined, 'timing'); if (!o) break; if (o.other !== told) say('waiting for', (told = o.other).slice(0, 80)); await sleep(1000); } }
 t0 = Date.now(); const lines: string[] = [], red = new Map<string, Set<string>>(); let bad = 0, shown = 0; const LIMIT = Number(process.env.LIMIT ?? 280);
 const is = (good: boolean, text: string) => { if (!good) bad++; const l = `${good ? 'ok   ' : 'WRONG'} ${text}`; lines.push(l); say(l); };
 const finish = (code: number): never => { console.log(`\n${lines.join('\n')}\nload ${loadavg()[0]!.toFixed(0)}, ${secs().toFixed(0)} s of the turn, pictures in ${dir}`); process.exit(code); };
