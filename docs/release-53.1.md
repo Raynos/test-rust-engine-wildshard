@@ -16,7 +16,6 @@ What Jake wished after playing [release 53](release-53.md): the keys on the scre
 - **Ren Tao is the hero of Nine Dragon City,** with a coat that moves in the wind and a glide of his own
 - **Whoever comes to the city by the menu or the map stands on the street,** never under it
 - **Pine Hollow's people speak:** 125 recordings, on computers
-- **26 people live in Sky Reach,** and 14 of them talk
 - **Lifts that carry people say when they come and when they leave**
 - **Glowfen has left the map.** Its places went to the other zones, so in some parts of the map another zone stands than before
 
@@ -29,8 +28,9 @@ What Jake wished after playing [release 53](release-53.md): the keys on the scre
 
 ## Loading again
 
-- **Whoever has 53 on disk keeps all zones on a computer:** their files are the same. New are the page, the lists of the world and the people of
-  two zones. Phones load the city's plainer file again, 57 MB, as soon as they come near it
+- **Whoever has 53 on disk keeps all zones on a computer:** their files are the same. New are the page, the lists of the world and Pine
+  Hollow's voices
+- Phones load the city's plainer file again, 57 MB, as soon as they come near it
 - A first visit takes OPEN MB until PLAY starts. All zones together: OPEN MB on a computer and OPEN on a phone, with 53 it was 736 and 586
 
 ## Going online
@@ -46,6 +46,7 @@ OPEN: the lines of worse.ts, from publish.sh --try
 ## Known
 
 - **The city's railings and balustrades can still be walked through,** and its two road gates are still shut for walkers. Both come with 53.2
+- **Sky Reach has no people yet:** they are ready and come with 53.2
 - What stands under "What the city still lacks" and "Known small faults" in [release 53](release-53.md) and isn't named above stands here too
 
 ## How it was checked
