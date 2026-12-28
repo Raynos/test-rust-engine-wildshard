@@ -56,7 +56,7 @@ function cells(file: string): Record<string, [number, number]> {
 
 /** What stands before the page's first line. */
 const BEFORE = `
-  try { localStorage.setItem("engine2-settings", JSON.stringify({ ...JSON.parse(localStorage.getItem("engine2-settings") ?? "{}"), music: 0, numbers: false })); } catch {}
+  try { localStorage.setItem("engine2-settings", JSON.stringify({ ...JSON.parse(localStorage.getItem("engine2-settings") ?? "{}"), music: 0, voices: 0, numbers: false })); } catch {}
   Object.defineProperty(navigator, "webdriver", { get: () => true });
   // With "fresh=" in the address: every pipeline that was made, and when pictures were sent. See crates/gpu/src/fresh.js.
   window.made = []; new BroadcastChannel("engine2-made").onmessage = (e) => { made.push(e.data); };
