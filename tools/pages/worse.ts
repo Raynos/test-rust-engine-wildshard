@@ -34,7 +34,7 @@ export const MARGIN = {
   card: { more: 20, unit: 'MB', why: '108 weighings, one strays by 6.5' },
   page: { more: 55, unit: 'MB', why: '108 weighings, one strays by 18.2' },
   corners: { more: 12, unit: 'MB', why: '108 weighings, one strays by 3.8' },
-  clocks: { more: 0.02, unit: 'M clocks', why: 'NOT YET' },
+  clocks: { more: 0.02, unit: 'M clocks', why: '17 loads in three places, one strays by up to 0.65 %, and three against three of one page lay 0.8 % apart, 28 December' },
   first: { more: 1, unit: 'MB', why: 'reckoned from the files, so nothing strays: only what a whole MB hides' },
   total: { more: 1, unit: 'MB', why: 'reckoned from the files, so nothing strays: only what a whole MB hides' },
   phoneFps: { more: 3, unit: 'FPS', why: 'two flights of one page lay 2.4 apart, 28 December' },

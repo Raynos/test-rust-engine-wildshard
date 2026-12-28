@@ -25,6 +25,7 @@ import { takeTurn } from '../flight/src/steps.ts';
 import { misfits, strangeKinds, withoutTables } from './fits.ts';
 import { madeOf } from './names.ts';
 import { plain } from './plain.ts';
+import { atRest, type Stream } from '../still/rest.ts';
 
 /** The graphics memory without corners, the page's own process, and the corners as they are reckoned, all in MB. */
 export type Weight = { card: number; page: number; handed: number };
@@ -79,7 +80,11 @@ async function weigh(url: string, pose: number[] | null): Promise<{ weight: Weig
     if (!await chrome.waitFor('!window.loadingScreen || !!window.loadingScreen.progress().ready', 120_000)) throw new Error('not all is here after 120 s');
     // Somewhere else than where the world begins, such as in a wood.
     if (pose) await chrome.evaluate(`void engine2.pose(${JSON.stringify(pose)})`);
-    await sleep(20_000);
+    // The page's own memory takes its time as well: 20 s at least.
+    const rest = Date.now(), { rests, detail } = await atRest(() => chrome.evaluate<Stream>('(({ detail, brain }) => ({ detail, brain }))(engine2.results(true).stream)'));
+    if (!rests) throw new Error(`it doesn't come to rest: detail ${detail}`);
+    await sleep(Math.max(0, 20_000 - (Date.now() - rest)));
+    await chrome.evaluate('void engine2.reset()');           // the triangles are counted from here on
     const all = await chrome.processes(), card = all.find((p) => p.type === 'GPU')!.id, pages = all.filter((p) => p.type === 'renderer').map((p) => p.id);
     const seen: (ReturnType<typeof lots> & { page: number })[] = [];
     for (let i = 0; i < 5; i++) {
