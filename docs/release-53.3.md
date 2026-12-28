@@ -31,9 +31,7 @@ Less memory on computers and a better start in the city, on top of [release 53.2
 
 As Jake wished on 28 December: five minutes before the release, the rest is mended forward.
 
-- A real first visit in Chrome and in Safari's engine, two players who see each other, and one look into each of the ten zones. What they said is
-  added here before the release
-
+- A real first visit in Chrome and in Safari's engine, two players who see each other, and one look into each of the ten zones. All of it was green
 - The memory's part alone: all tests of the streamer, the client (517) and the graphics card green on another Mac
 - Every file of the world by its sum, all tables by this page's own tools, and that page, engine, world and server belong together
 
