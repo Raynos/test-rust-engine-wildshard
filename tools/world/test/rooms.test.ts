@@ -53,7 +53,7 @@ test('whole.txt names the spaces and movers of each zone as its last good build 
 });
 
 /** Their map is still drawn from the travel version. It may only get shorter, and is empty before a release. */
-const OLD_MAPS = ['pine-hollow', 'sky-reach'];
+const OLD_MAPS = ['sky-reach'];
 test('the map of each zone is drawn from its last good build', () => {
   // (a marked zone's map is the one that was online with its file)
   for (const z of Object.keys(list).filter((z) => !(z in oldZones()))) {
