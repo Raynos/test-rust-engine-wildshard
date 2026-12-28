@@ -64,6 +64,8 @@ export default defineZone({ slug: 'nine-dragon-v2', name: 'Nine Dragon City', se
     lens: { exposure: 1, key: .057, share: .86 * .6, most: 1.5 },
     // From outside its lens closes: in five pictures from 60 to 600 m before its walls it was open to .40, .41, .42, .46 and .50.
     outside: .45,
+    // The world's sky over it is dimmed to its evening: its clouds have a little over half the brightness on the screen that they have by day.
+    evening: .2,
   });
   /* (its places are counted from the top) */ const upright = (t: Texture): Texture => { t.flipY = false; return t; };
   const own = { ownLight: true } as const, double = { ...own, side: 'double' } as const, sun = suns(), sunny = { ...lit, ...sun };
