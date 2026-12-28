@@ -20,6 +20,7 @@ use web_sys::{DedicatedWorkerGlobalScope, Response};
 
 use crate::camera::WorldPos;
 use crate::change::{Place, Worn, ahead};
+use crate::due::HURRIES;
 use crate::feet::Feet;
 use crate::fetcher::refusal;
 use crate::floats::floats;
@@ -42,8 +43,6 @@ pub const BAKED: f32 = 0.35;
 /// How much of the sky gets under a roof, until the ground there is in view.
 const UNDER_ROOF: f32 = 0.55;
 
-/// Faster than this, in metres a second, one only flies past. A board does 40.
-const HURRIES: f32 = 60.0;
 
 /// What `engine2.hero()` says.
 pub const HAVE: [&str; 4] = ["off", "loading", "on", "failed"];

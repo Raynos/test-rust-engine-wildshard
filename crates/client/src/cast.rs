@@ -1,6 +1,6 @@
 //! Gets whatever lives in a zone to the card and has it talk. `world.folk` beside the world names the zones that have
-//! such a file, a line for each, and `name.wslife` is that file: it comes when one is in the zone and nothing nearer is
-//! waited for. One zone's life is here at a time. A zone with `voice` behind its name has a `name.wsvoice` too.
+//! such a file, a line for each, and `name.wslife` is that file: it comes when one is in the zone and it is due (`due.rs`).
+//! One zone's life is here at a time. A zone with `voice` behind its name has a `name.wsvoice` too.
 //!
 //! Phones get `name.wslite` instead, where the word `phones` stands behind the name. In all other zones nobody is there, and
 //! nothing is asked for: whoever makes the world says so, without another page.
@@ -15,6 +15,7 @@ use wasm_bindgen_futures::spawn_local;
 
 use crate::actors::{Actors, Listed, Talk, Voice, Watch};
 use crate::camera::WorldPos;
+use crate::due::{Due, is_left};
 use crate::params::Params;
 use crate::reach::{Reach, What};
 use crate::seats::Seats;
@@ -53,6 +54,8 @@ pub struct Cast {
     /// Those whose file can't be had.
     failed: Vec<String>,
     comes: Option<(String, Stage)>,
+    /// `go` is told what it says.
+    pub due: Due,
     /// Whose life is here, and where they were last seen.
     here: Option<Here>,
     cell: [i32; 2],
@@ -88,6 +91,7 @@ impl Cast {
             zones: Vec::new(),
             failed: Vec::new(),
             comes: None,
+            due: Due::default(),
             here: None,
             cell: [0; 2],
             presses,
@@ -102,23 +106,23 @@ impl Cast {
         (self.comes, self.here) = (None, None);
     }
 
-    /// Before each picture. `calm`: nothing nearer is waited for. Returns what went wrong, once.
+    /// Before each picture. `is_due`: whoever lives here may be asked for by now. Returns what went wrong, once.
     pub fn go(
         &mut self,
         r: &mut Renderer,
         p: &Params,
         world: &World,
         looks: Watch,
-        calm: bool,
+        is_due: bool,
         reach: &mut Reach,
     ) -> Option<String> {
         if !self.on {
             return None;
         }
-        if calm && let Some(Ok(zones)) = self.list.come(p) {
+        if is_due && let Some(Ok(zones)) = self.list.come(p) {
             self.zones = zones;
         }
-        let wrong = self.come(r, p, world, looks, calm);
+        let wrong = self.come(r, p, world, looks, is_due);
         let Some(Here { zone, life, actors, voices, .. }) = &mut self.here else {
             return wrong;
         };
@@ -161,9 +165,15 @@ impl Cast {
         p: &Params,
         world: &World,
         looks: Watch,
-        calm: bool,
+        is_due: bool,
     ) -> Option<String> {
         let zone = world.name_at(looks.sight.eye.cell).unwrap_or_default();
+        let has_failed = self.failed.iter().any(|n| n == zone);
+        let has_life = !has_failed && self.zones.iter().any(|z| z.is_for(zone, self.phone));
+        // What is on the card already goes on to its end, a few pictures: only then is it known how to free it.
+        if matches!(&self.comes, Some((name, Stage::Fetched(_))) if is_left(name, zone, has_life)) {
+            self.comes = None;
+        }
         if let Some((name, stage)) = &mut self.comes {
             let next = match stage {
                 Stage::Fetched(inbox) => {
@@ -220,9 +230,7 @@ impl Cast {
             };
         }
         let is_here = self.here.as_ref().is_some_and(|h| h.zone == zone);
-        let has_life = self.zones.iter().any(|z| z.is_for(zone, self.phone));
-        let has_failed = self.failed.iter().any(|n| n == zone);
-        if calm && !is_here && has_life && !has_failed {
+        if is_due && !is_here && has_life {
             let phone = self.phone;
             let url = if phone { p.beside(zone, "wslite") } else { p.beside(zone, "wslife") };
             let read = later(async move {
