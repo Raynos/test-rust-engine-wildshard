@@ -28,6 +28,9 @@ const PIXELS: f32 = 2.0;
 const LENS: f32 = 0.5774;
 /// On a phone a shape is brought before it is needed: so much farther away than it is drawn.
 const BEFORE: f32 = 1.2;
+/// Instead of a distance: before whoever E would go to, and before them whoever talks, nobody gets a seat.
+const FIRST: f32 = -1.0;
+const SPEAKS: f32 = -2.0;
 /// Whoever is so many metres higher or lower is on another floor, and nobody looks at them.
 const FLOOR: f32 = 3.0;
 
@@ -111,6 +114,8 @@ pub struct Actors {
     looks: bool,
     /// On phones: whose finer shapes are on the card. None: all are.
     seats: Option<Seats>,
+    /// The nearest whom E would go to, and how far away. In the densest crowd they still have a seat before all others.
+    first: Option<(usize, f32)>,
 }
 
 impl Actors {
@@ -143,6 +148,7 @@ impl Actors {
             turn: 0,
             looks: false,
             seats: None,
+            first: None,
         }
     }
     /// Their finer shapes come only when they are near.
@@ -261,6 +267,7 @@ impl Actors {
         let half = (l.sight.fov_y / 2.0).tan();
         self.hour = (l.clock / 3600.0).rem_euclid(24.0) as f32;
         self.order.clear();
+        self.first = None;
         for (i, one) in self.all.iter_mut().enumerate() {
             let actor = &life.actors[i];
             let manner = &life.manners[actor.manner as usize];
@@ -300,6 +307,14 @@ impl Actors {
             // On a phone they have their shape for a talk first, or as much of it as they will get.
             let levels = &life.forms[actor.form as usize].levels;
             let has_come = self.seats.as_ref().is_none_or(|s| s.is_ready(levels[0]) || s.is_ready(levels[1]));
+            let eyes = at.moved(Vec3::Y * manner.eyes * actor.size);
+            if !one.now.hidden
+                && actor.talk != format::NONE
+                && let Some(off) = reach.off(manner.reach, eyes)
+                && self.first.is_none_or(|f| off < f.1)
+            {
+                self.first = Some((i, off));
+            }
             if one.now.hidden || spoken_to || !is_near || !has_come {
                 one.stood = 0.0;
             } else if self.talk.is_none()
@@ -314,8 +329,7 @@ impl Actors {
                     Voice::Fails => one.stood = PATIENCE,
                 }
                 if now == Voice::Ready || one.stood >= PATIENCE {
-                    let over = |metres: f32| at.moved(Vec3::Y * metres * actor.size);
-                    let (eyes, hint) = (over(manner.eyes), over(manner.hint));
+                    let hint = at.moved(Vec3::Y * manner.hint * actor.size);
                     reach.offer(What::Talk(i as u32), word, manner.reach, eyes, hint);
                 }
             }
@@ -358,9 +372,13 @@ impl Actors {
                 Some(s) => {
                     let talks = self.talk.is_some_and(|t| t.with == i);
                     let far = one.from_eye.length();
-                    let off = if talks || far < life.manners[actor.manner as usize].reach { 0.0 } else { far };
+                    let off = match talks {
+                        true => SPEAKS,
+                        false if self.first.is_some_and(|f| f.0 == i) => FIRST,
+                        false => far,
+                    };
                     if !one.now.hidden {
-                        let near = |level: usize| talks || one.off < form.until[level] * BEFORE;
+                        let near = |level: usize| off < 0.0 || one.off < form.until[level] * BEFORE;
                         (0..2).filter(|&l| near(l)).for_each(|l| s.want(form.levels[l], off));
                     }
                     let to = if talks && to != GONE { 0 } else { to };
@@ -893,7 +911,7 @@ mod tests {
         let mut s = Stage::new();
         let l = &mut s.life;
         let (stands, form, actor) = (l.legs[0], l.forms[0], l.actors[0]);
-        let place = |i: u32| [(i % 12) as f32 * 3.5 - 20.0, 0.0, (i / 12) as f32 * 4.0 - 20.0];
+        let place = |i: u32| [(i % 12) as f32 * 6.0 - 33.0, 0.0, (i / 12) as f32 * 5.5 - 25.0];
         l.spots = (0..120).map(|i| Spot { at: place(i), seats: 1, ..Default::default() }).collect();
         l.legs = (0..120).map(|place| Leg { place, ..stands }).collect();
         l.forms = (0..120).map(|i| Form { levels: [2 * i, 2 * i + 1, 2 * i + 1, i], until: [4.0, 20.0, 20.0], ..form }).collect();
@@ -972,6 +990,25 @@ mod tests {
             s.actors.stop();
         }
     }
+    #[test]
+    fn in_the_densest_crowd_whoever_one_looks_at_can_be_spoken_to() {
+        let (mut s, mut held) = (crowded(), SEATS.map(|n| vec![None; n]));
+        // Thirty stand round the player, all in reach, and those behind are nearer.
+        for (i, spot) in s.life.spots.iter_mut().enumerate().take(30) {
+            let (sin, cos) = (i as f32 * std::f32::consts::TAU / 30.0).sin_cos();
+            spot.at = [sin * (1.9 + cos * 0.4), 0.0, cos * -(1.9 + cos * 0.4)];
+        }
+        let around: Vec<_> = s.life.spots.iter().map(|p| p.at).collect();
+        s.actors = Actors::new(&s.life, true).seated(Some(Seats::of((0..240).map(|i| i % 2).collect(), SEATS)));
+        for turn in 0..8 {
+            let look = Quat::from_rotation_y(turn as f32 * std::f32::consts::FRAC_PI_4);
+            (0..90).for_each(|_| seated_frame(&mut s, Vec3::Y * 1.6, look, &mut held));
+            let Some(What::Talk(who)) = s.reach.at() else { panic!("E is silent at {turn}") };
+            assert!(Vec3::from(around[who as usize]).normalize().dot(look * Vec3::NEG_Z) > AHEAD);
+        }
+    }
+    /// As in `reach.rs`: how far to the side somebody may stand.
+    const AHEAD: f32 = 0.35;
     #[test]
     fn a_turn_of_the_head_takes_nobodys_seat() {
         let (mut s, mut held) = (crowded(), SEATS.map(|n| vec![None; n]));

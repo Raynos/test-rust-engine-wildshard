@@ -14,6 +14,11 @@ use std::collections::BinaryHeap;
 const COLOUR: f64 = 160.0;
 const BONES: f64 = 0.4;
 const PATCH: f64 = 80.0;
+/// How far apart two corners are at most that were one before they were rounded, in units of a file.
+const CLOSE: i32 = 2;
+/// How heavy a border is against the surface: that of a sleeve or an apron, and that of a colour.
+const BORDER: f64 = 6.0;
+const SEAM: f64 = 1.5;
 /// What a loose part costs that goes: so much of its half length, all over it.
 const LOOSE: f64 = 0.5;
 
@@ -90,6 +95,8 @@ struct Work {
     places: Vec<Corner>,
     all: Vec<[u32; 3]>,
     alive: Vec<bool>,
+    /// Which way each triangle faced at first: many small turns are a big one.
+    first: Vec<[f64; 3]>,
     left: usize,
     round: Vec<Vec<u32>>,
     costs: Vec<Quadric>,
@@ -110,17 +117,26 @@ impl Work {
         face(self.seats(t).map(|p| self.at(p)))
     }
     fn new(corners: &[Corner], all: &[[u32; 3]]) -> Self {
-        let (mut likes, mut place_of, mut places) = (Vec::new(), Vec::new(), Vec::new());
-        let (mut known, mut seats) = (FxHashMap::default(), FxHashMap::default());
+        let (mut likes, mut place_of, mut places) = (Vec::new(), Vec::new(), Vec::<Corner>::new());
+        let (mut known, mut seats) = (FxHashMap::default(), FxHashMap::<[i32; 3], Vec<u32>>::default());
         let mut own = vec![u32::MAX; corners.len()];
         for &v in all.as_flattened() {
             if own[v as usize] != u32::MAX {
                 continue;
             }
             let c = corners[v as usize];
-            let place = *seats.entry(c.at).or_insert_with(|| {
+            // Places that miss each other by a rounding are one: the surface would tear there.
+            let cell = c.at.map(|v| v.div_euclid(8));
+            let near = (0..27).flat_map(|i| {
+                seats.get(&[cell[0] + i % 3 - 1, cell[1] + i / 3 % 3 - 1, cell[2] + i / 9 - 1]).into_iter().flatten()
+            });
+            let far = |p: u32| (0..3).map(|k| (places[p as usize].at[k] - c.at[k]).abs()).max().unwrap_or(0);
+            let known_place = near.copied().filter(|&p| far(p) <= CLOSE).min_by_key(|&p| (far(p), p));
+            let place = known_place.unwrap_or_else(|| {
                 places.push(c);
-                places.len() as u32 - 1
+                let new = places.len() as u32 - 1;
+                seats.entry(cell).or_insert_with(Vec::new).push(new);
+                new
             });
             let like = Corner { at: [0; 3], bones: [0; 4], weights: [0; 4], normal: [0; 2], ..c };
             own[v as usize] = *known.entry((place, like)).or_insert_with(|| {
@@ -136,6 +152,7 @@ impl Work {
             places,
             all: all.iter().map(|t| t.map(|c| own[c as usize])).collect(),
             alive: vec![true; all.len()],
+            first: vec![[0.0; 3]; all.len()],
             left: all.len(),
             round: vec![Vec::new(); many],
             costs: vec![Quadric::default(); many],
@@ -154,6 +171,7 @@ impl Work {
             let n = w.face(t);
             let area = dot(n, n).sqrt() / 2.0;
             let own = unit(n);
+            w.first[t as usize] = own;
             let d = -dot(own, w.at(s[0]).map(f64::from));
             for k in 0..3 {
                 w.round[s[k] as usize].push(t);
@@ -179,7 +197,7 @@ impl Work {
             }
             let (p, q) = (w.at(a).map(f64::from), w.at(b).map(f64::from));
             let along: [f64; 3] = std::array::from_fn(|i| q[i] - p[i]);
-            let heavy = dot(along, along) * if sides.len() == 1 { 1.0 } else { 0.2 };
+            let heavy = dot(along, along) * if sides.len() == 1 { BORDER } else { SEAM };
             for &t in &sides {
                 let n = unit(cross(along, w.face(t)));
                 for s in [a, b] {
@@ -218,7 +236,11 @@ impl Work {
         for (c, to) in out.iter_mut().filter(|o| o.1.is_none()) {
             let c = &self.likes[*c as usize];
             let there = self.around(b).flat_map(|t| self.all[t as usize]).filter(|&o| self.place_of[o as usize] == b);
-            *to = there.map(|o| (o, apart(c, &self.likes[o as usize]))).filter(|o| o.1 < 0.02).min_by(|x, y| x.1.total_cmp(&y.1)).map(|o| o.0);
+            *to = there
+                .map(|o| (o, apart(c, &self.likes[o as usize])))
+                .filter(|o| o.1 < 0.02)
+                .min_by(|x, y| x.1.total_cmp(&y.1))
+                .map(|o| o.0);
         }
         out
     }
@@ -237,15 +259,23 @@ impl Work {
         let area = self.area[a as usize] / 3.0;
         sum.at(to) + area * (other / on.len().max(1) as f64 + bones * bones * edge * BONES * BONES)
     }
-    /// No triangle turns over if `a` goes to `b`.
+    /// No triangle turns over if `a` goes to `b`, and the surface doesn't grow together with itself there.
     fn can(&self, a: u32, b: u32, least: f64) -> bool {
+        if least > 0.0 {
+            let there = self.neighbours(b);
+            let both = self.neighbours(a).iter().filter(|p| there.binary_search(p).is_ok()).count();
+            if both > self.around(a).filter(|&t| self.seats(t).contains(&b)).count() {
+                return false;
+            }
+        }
         self.around(a).all(|t| {
             let s = self.seats(t);
             if s.contains(&b) {
                 return true;
             }
             let (was, is) = (self.face(t), face(s.map(|p| self.at(if p == a { b } else { p }))));
-            dot(was, is) > least * (dot(was, was) * dot(is, is)).sqrt() && dot(is, is) > 0.0
+            let long = dot(is, is).sqrt();
+            dot(was, is) > least * dot(was, was).sqrt() * long && dot(self.first[t as usize], is) > least * long && long > 0.0
         })
     }
     fn push(&self, heap: &mut BinaryHeap<Next>, a: u32, b: u32) {
@@ -335,30 +365,45 @@ impl Work {
             }
         }
     }
-    /// The corners anew: they look the way that the faces round them do, but for those that are bent further than `crease`,
-    /// as a cosine.
+    /// The corners anew. The faces round a place that go over into each other look the same way there; `crease`, a cosine, is
+    /// how far two of them may be bent. Corners that nobody could tell apart become one.
     fn finish(&self, crease: f64) -> (Vec<Corner>, Vec<[u32; 3]>) {
-        let (mut corners, mut known, mut out) = (Vec::new(), FxHashMap::default(), Vec::new());
-        for t in (0..self.all.len() as u32).filter(|&t| self.alive[t as usize]) {
-            let (own, s) = (unit(self.face(t)), self.seats(t));
-            out.push(std::array::from_fn(|k| {
-                let mut sum = [0.0; 3];
-                for o in self.around(s[k]) {
-                    let n = self.face(o);
-                    if dot(unit(n), own) >= crease {
-                        (0..3).for_each(|i| sum[i] += n[i]);
+        let faces: Vec<[f64; 3]> =
+            (0..self.all.len() as u32).map(|t| if self.alive[t as usize] { self.face(t) } else { [0.0; 3] }).collect();
+        let mut out = vec![[0; 3]; self.all.len()];
+        let mut corners: Vec<Corner> = Vec::new();
+        for p in 0..self.places.len() as u32 {
+            let around: Vec<u32> = self.around(p).collect();
+            let mut group: Vec<usize> = (0..around.len()).collect();
+            for i in 0..around.len() {
+                for j in 0..i {
+                    let bent = dot(unit(faces[around[i] as usize]), unit(faces[around[j] as usize]));
+                    let (a, b) = (group[i], group[j]);
+                    if bent >= crease && a != b {
+                        group.iter_mut().filter(|g| **g == a).for_each(|g| *g = b);
                     }
                 }
-                let place = &self.places[s[k] as usize];
-                let like = self.likes[self.all[t as usize][k] as usize];
-                let c = Corner { at: place.at, bones: place.bones, weights: place.weights, normal: octa(sum), ..like };
-                *known.entry(c).or_insert_with(|| {
-                    corners.push(c);
-                    corners.len() as u32 - 1
-                })
-            }));
+            }
+            let (place, first) = (&self.places[p as usize], corners.len());
+            for (i, &t) in around.iter().enumerate() {
+                let own = around.iter().zip(&group).filter(|(_, g)| **g == group[i]).map(|(t, _)| faces[*t as usize]);
+                let normal = octa(own.fold([0.0; 3], |sum, n| std::array::from_fn(|k| sum[k] + n[k])));
+                for k in (0..3).filter(|&k| self.seats(t)[k] == p) {
+                    let like = self.likes[self.all[t as usize][k] as usize];
+                    let c = Corner { at: place.at, bones: place.bones, weights: place.weights, normal, ..like };
+                    let same = corners[first..].iter().position(|o| {
+                        let uv = c.uv.iter().zip(&o.uv).all(|(a, b)| (a - b).abs() <= 6);
+                        o.normal == c.normal && o.kind == c.kind && uv && apart(o, &c) < 0.0008
+                    });
+                    out[t as usize][k] = same.map_or(corners.len(), |i| first + i) as u32;
+                    if same.is_none() {
+                        corners.push(c);
+                    }
+                }
+            }
         }
-        (corners, out)
+        let alive = out.iter().zip(&self.alive).filter(|t| *t.1).map(|t| *t.0);
+        (corners, alive.collect())
     }
 }
 /// How far two corners are from looking the same, 0 to 1 and more: 1 is black beside white.
@@ -371,7 +416,9 @@ fn apart(a: &Corner, b: &Corner) -> f64 {
 }
 /// How much of two places hangs on different bones, 0 to 1.
 fn bones_apart(a: &Corner, b: &Corner) -> f64 {
-    let of = |c: &Corner, bone: i32| c.bones.iter().zip(&c.weights).filter(|(b, w)| **b == bone && **w > 0).map(|(_, w)| w).sum::<i32>();
+    let of = |c: &Corner, bone: i32| {
+        c.bones.iter().zip(&c.weights).filter(|(b, w)| **b == bone && **w > 0).map(|(_, w)| w).sum::<i32>()
+    };
     let less: i32 = (0..4).map(|k| (of(a, a.bones[k]).min(a.weights[k]) - of(b, a.bones[k])).max(0).min(a.weights[k])).sum();
     f64::from(less) / 255.0
 }
@@ -416,7 +463,7 @@ mod tests {
             assert!(own.iter().all(known) || most == 200);
             // The lid has its colour still, and a triangle is of one kind.
             assert!(own.iter().any(|c| c.kind == 6));
-            assert!(few.iter().all(|t| t.iter().all(|&c| own[c as usize].kind == own[t[0] as usize].kind)));
+            assert!(few.iter().all(|t| { t.iter().all(|&c| own[c as usize].kind == own[t[0] as usize].kind) }));
             // As large as before, to a tenth.
             let area = |c: &[Corner], all: &[[u32; 3]]| {
                 all.iter().map(|t| face(t.map(|i| c[i as usize].at))).map(|n| dot(n, n).sqrt()).sum::<f64>()

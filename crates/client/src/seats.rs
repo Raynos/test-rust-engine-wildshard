@@ -18,7 +18,7 @@ struct Seat {
     /// Drawn in the picture that comes.
     drawn: bool,
 }
-/// A shape that is wanted, and from how far away. 0: whoever one speaks to, or could.
+/// A shape that is wanted, and from how far away. Below 0: whoever one speaks to, or could.
 #[derive(Clone, Copy, Debug)]
 struct Wish {
     shape: u32,

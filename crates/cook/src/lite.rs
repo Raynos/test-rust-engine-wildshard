@@ -35,23 +35,26 @@ pub fn lite(file: &[u8]) -> Result<Made> {
     let (life, shown) = Life::read(file).map_err(|e| e.to_string())?;
     let corners = Corner::all(&shown.body.corners);
 
-    // Forms with the same shapes share them here, too.
-    let (mut kinds, mut number): (Vec<[u32; LEVELS]>, FxHashMap<_, usize>) = (Vec::new(), FxHashMap::default());
+    // Forms with the same shapes share them here, too. Only whoever can be spoken to has one for a talk.
+    let mut talks = vec![false; life.forms.len()];
+    life.actors.iter().filter(|a| a.talk != format::NONE).for_each(|a| talks[a.form as usize] = true);
+    let (mut kinds, mut number): (Vec<([u32; LEVELS], bool)>, FxHashMap<_, usize>) = (Vec::new(), FxHashMap::default());
     let kind_of: Vec<usize> = life
         .forms
         .iter()
-        .map(|f| {
-            *number.entry(f.levels).or_insert_with(|| {
-                kinds.push(f.levels);
+        .zip(talks)
+        .map(|(f, talks)| {
+            *number.entry((f.levels, talks)).or_insert_with(|| {
+                kinds.push((f.levels, talks));
                 kinds.len() - 1
             })
         })
         .collect();
-    let bodies: Vec<[Triangles; 3]> = kinds.par_iter().map(|l| shapes(&corners, &shown, l)).collect();
+    let bodies: Vec<[Triangles; 3]> = kinds.par_iter().map(|(l, talks)| shapes(&corners, &shown, l, *talks)).collect();
     let mut packed: Vec<(Shape, Vec<u8>)> = bodies
         .par_iter()
         .flat_map_iter(|b| {
-            [&b[0], &b[1]].map(|(c, all)| {
+            [&b[0], &b[1]].into_iter().filter(|b| !b.1.is_empty()).map(|(c, all)| {
                 let raw = pack(c, std::slice::from_ref(all), &[]);
                 let kind = if all.len() > TRIANGLES[1] { FINE } else { MIDDLE } as u32;
                 let whole = raw.len() as u32;
@@ -66,11 +69,13 @@ pub fn lite(file: &[u8]) -> Result<Made> {
     }
     let shapes: Vec<Shape> = packed.iter().map(|p| p.0).collect();
     let of = |kind: usize| shapes.iter().filter(move |s| s.kind == kind as u32);
-    let room = [FINE, MIDDLE].map(|k| [of(k).map(|s| s.corners).max().unwrap_or(0), of(k).map(|s| s.indexes).max().unwrap_or(0)]);
+    let room =
+        [FINE, MIDDLE].map(|k| [of(k).map(|s| s.corners).max().unwrap_or(0), of(k).map(|s| s.indexes).max().unwrap_or(0)]);
     let seats = [FINE, MIDDLE].map(|k| (of(k).count().clamp(1, SEATS[k])) as u32);
 
     // Movements, and how far off they are with fewer moments.
-    let acts: Vec<Act> = life.moves.iter().zip(&life.firsts).map(|(m, &first)| Act::new(&life, &shown, &corners, m, first)).collect();
+    let acts: Vec<Act> =
+        life.moves.iter().zip(&life.firsts).map(|(m, &first)| Act::new(&life, &shown, &corners, m, first)).collect();
     let offs: Vec<Vec<(usize, f64)>> = acts.par_iter().map(Act::offs).collect();
     let picture = Picture::read(&shown.picture)?;
 
@@ -103,9 +108,13 @@ pub fn lite(file: &[u8]) -> Result<Made> {
     };
     let moves: Vec<Vec<Vec<[f64; 7]>>> = acts.par_iter().zip(&many).map(|(a, &m)| a.with(m)).collect();
     let furthest = moves.iter().flatten().flatten().flat_map(|b| b[4..].iter()).fold(0.0f64, |m, v| m.max(v.abs()));
-    let coarse = [1, 2, 4, 8, 16, 32, 64].into_iter().find(|&c| furthest * 4096.0 < 32767.0 * f64::from(c)).ok_or("a bone goes further than 500 m")?;
+    let coarse = [1, 2, 4, 8, 16, 32, 64]
+        .into_iter()
+        .find(|&c| furthest * 4096.0 < 32767.0 * f64::from(c))
+        .ok_or("a bone goes further than 500 m")?;
     let whole = |b: &[f64; 7]| std::array::from_fn(|k| (b[k] * if k < 4 { 8192.0 } else { 4096.0 }).round() as i32);
-    let moves: Vec<Vec<Vec<[i32; 7]>>> = moves.iter().map(|m| m.iter().map(|b| b.iter().map(whole).collect()).collect()).collect();
+    let moves: Vec<Vec<Vec<[i32; 7]>>> =
+        moves.iter().map(|m| m.iter().map(|b| b.iter().map(whole).collect()).collect()).collect();
 
     let (mut all, mut lists) = (Vec::new(), Vec::new());
     for (c, own) in farthest {
@@ -116,10 +125,18 @@ pub fn lite(file: &[u8]) -> Result<Made> {
     let mut body: Vec<u8> = shown.body.low.iter().flat_map(|v| v.to_le_bytes()).collect();
     body.extend(pack(&all, &lists, &moves));
 
+    // Which shape is each body's middle one: whoever has a finer one has it right before that.
+    let middle: Vec<u32> = bodies
+        .iter()
+        .scan(0, |n, b| {
+            *n += 1 + u32::from(!b[0].1.is_empty());
+            Some(*n - 1)
+        })
+        .collect();
     let mut forms = life.forms.clone();
     for (f, &k) in forms.iter_mut().zip(&kind_of) {
-        let k = k as u32;
-        f.levels = [k * 2, k * 2 + 1, k * 2 + 1, k];
+        let m = middle[k];
+        f.levels = [m - u32::from(!bodies[k][0].1.is_empty()), m, m, k as u32];
         let more = (f.tall / TALL).clamp(0.5, 3.0);
         f.until = [UNTIL[0] * more, UNTIL[1] * more, UNTIL[1] * more];
     }
@@ -202,14 +219,17 @@ fn part<T: Pod>(tag: [u8; 4], list: &[T]) -> Part {
     Part { tag, count: list.len() as u32, packed: true, bytes: zip(bytemuck::cast_slice(list)) }
 }
 
-/// A body's shapes: for a talk, for near, and for far.
-fn shapes(corners: &[Corner], shown: &Shown, levels: &[u32; LEVELS]) -> [Triangles; 3] {
+/// A body's shapes: for a talk, for near, and for far. The first is empty for whoever doesn't talk.
+fn shapes(corners: &[Corner], shown: &Shown, levels: &[u32; LEVELS], talks: bool) -> [Triangles; 3] {
     let list = |l: List| -> Vec<[u32; 3]> {
         let own = &shown.body.indexes[l.first as usize..][..l.many as usize];
         own.as_chunks::<3>().0.iter().map(|t| t.map(|i| u32::from(i) + l.base)).collect()
     };
     let lists = levels.map(|l| list(shown.body.lists[l as usize]));
     std::array::from_fn(|k| {
+        if k == 0 && !talks {
+            return Triangles::default();
+        }
         let most = TRIANGLES[k];
         // One that was made for this, or else the coarsest that has more than enough.
         let fits = lists.iter().filter(|l| l.len() <= most && l.len() as f64 >= most as f64 * NEARLY).max_by_key(|l| l.len());
@@ -268,7 +288,8 @@ impl Act {
     /// Where moment `i` of `many` lies among all.
     fn place(&self, i: usize, many: usize) -> (usize, usize, f64) {
         let n = self.moments.len();
-        let at = if self.loops { i as f64 * n as f64 / many as f64 } else { i as f64 * (n - 1) as f64 / (many - 1).max(1) as f64 };
+        let at =
+            if self.loops { i as f64 * n as f64 / many as f64 } else { i as f64 * (n - 1) as f64 / (many - 1).max(1) as f64 };
         let one = (at as usize).min(n - 1);
         (one, if self.loops { (one + 1) % n } else { (one + 1).min(n - 1) }, at - one as f64)
     }
@@ -340,7 +361,9 @@ impl Picture {
         let mut bytes = vec![0; d.output_buffer_size().ok_or("the picture is too large")?];
         d.read_image(&mut bytes).map_err(wrong)?;
         let wide = if d.has_alpha() { 4 } else { 3 };
-        let texels = bytes.chunks_exact(wide).map(|t| std::array::from_fn(|k| if k < 3 { linear(t[k]) } else { f32::from(*t.get(3).unwrap_or(&255)) }));
+        let texels = bytes
+            .chunks_exact(wide)
+            .map(|t| std::array::from_fn(|k| if k < 3 { linear(t[k]) } else { f32::from(*t.get(3).unwrap_or(&255)) }));
         Ok(Self { side: [w as usize, h as usize], texels: texels.collect() })
     }
     /// Its width and height at that size, and how many sizes there are down to a block.
@@ -442,7 +465,10 @@ mod tests {
         let p = Picture { side: [8, 6], texels: (0..48).map(|i| [(i % 2) as f32, 0.5, 1.0, 255.0 * (i % 2) as f32]).collect() };
         for side in [[4, 3], [2, 2], [1, 1]] {
             for t in p.at(side) {
-                assert!((t[0] - byte(0.5)).abs() < 0.1 && (t[1] - byte(0.5)).abs() < 0.1 && (t[3] - 127.5).abs() < 0.1, "{t:?}");
+                assert!(
+                    (t[0] - byte(0.5)).abs() < 0.1 && (t[1] - byte(0.5)).abs() < 0.1 && (t[3] - 127.5).abs() < 0.1,
+                    "{t:?}"
+                );
             }
         }
         assert_eq!(p.side(0.5).0, [4, 4]);
