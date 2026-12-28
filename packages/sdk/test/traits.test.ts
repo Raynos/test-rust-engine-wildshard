@@ -78,8 +78,8 @@ test('a zone says how the menu shows it, and most say nothing', () => {
   const said = (o: Parameters<ReturnType<typeof zone>['menu']>[0]) => { const z = zone(); z.menu(o); return z.traits.text(); };
   assert.equal(said({ early: true }), 'traits 1\nmenu early\n'); assert.equal(said({ card: false }), 'traits 1\nmenu none\n');
   assert.equal(said({}), 'traits 1\n'); assert.throws(() => said({ early: true, card: false }), /only a card/);
-  assert.equal(said({ early: true, phones: false }), 'traits 1\nmenu early\nphones none\n'); assert.equal(said({ phones: ['iphone', 'phone'] }), 'traits 1\nphones iphone phone\n');
-  assert.throws(() => said({ card: false, phones: false }), /has no card/); assert.throws(() => said({ phones: [] }), /empty list/);
+  assert.equal(said({ early: true, phones: 'none' }), 'traits 1\nmenu early\nphones none\n'); assert.equal(said({ phones: 'most' }), 'traits 1\nphones iphone phone\n'); assert.equal(said({ phones: 'all' }), said({}));
+  assert.throws(() => said({ card: false, phones: 'none' }), /has no card/); assert.throws(() => said({ phones: false as never }), /it is 'all', 'most' or 'none'/);
   const z = zone(); z.menu({ early: true }); assert.throws(() => z.menu({ card: false }), /said twice/);
 });
 

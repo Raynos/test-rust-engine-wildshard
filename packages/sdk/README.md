@@ -87,7 +87,7 @@ export default defineZone({ slug: 'pine-watch', name: 'Pine Watch', seed: 7 }, (
 | `zone.route(name, { from, to, ... })` | A road's centre line |
 | `zone.hero(name, { called })` | Whom one is here on foot |
 | `zone.view([x, y, z], yaw, pitch)` | From where the menu shows it |
-| `zone.menu({ early, card })` | Its card says "Early version"; or no card |
+| `zone.menu({ early, card, phones })` | Its card says "Early version"; or no card; `phones` says which carry it |
 | `zone.music(seconds)` | How long the loop of its piece is |
 | `zone.inside(words)` | "in the mill", if "in Mill" is wrong |
 | `zone.underfoot(...shaders)` | What the ground wears: phones keep it |

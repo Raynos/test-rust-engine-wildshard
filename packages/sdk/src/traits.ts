@@ -48,10 +48,11 @@ export interface LookOptions {
 
 /** How the menu shows a zone. */
 export interface MenuOptions { /** Its card says that this is an early version. */ early?: boolean; /** `false`: no card. The zone stays in the world and on the map. */ card?: boolean;
-  /** For a zone that is too much for phones: `false` if none may choose it, or the sizes of memory that carry it, as the engine calls them. Its card stays and says that it needs a computer. */
-  phones?: false | readonly PhonePools[] }
-/** What the engine gives a phone by its memory: `iphone`, `phone` on Android, and after a page that didn't fit `tiny`. */
-export type PhonePools = 'iphone' | 'phone' | 'tiny';
+  /** For a zone that is too much for phones: `none` of them may choose it, or `most`, all but those where the page ended before and so begins with
+   *  the least memory. No browser says how much a phone has. On the others its card stays and says that it needs a computer. */
+  phones?: 'all' | 'most' | 'none' }
+/** What the engine calls the sizes of memory of the phones that a zone names, `share.rs` in crates/client. The smallest, `tiny`, is in neither. */
+const PHONES = { most: 'iphone phone', none: 'none' } as const;
 
 /** Who lives in a zone. */
 export interface HeroOptions { /** What the menu calls them. Left out, their name with a capital letter. */ called?: string }
@@ -107,9 +108,9 @@ export class Traits {
   menu({ early = false, card = true, phones }: MenuOptions): void {
     if (early && !card) throw new ZoneError('zone.menu()', 'it is early and has no card', 'only a card can say that a zone is early: leave one of the two out');
     if (phones !== undefined && !card) throw new ZoneError('zone.menu()', 'it says which phones carry it and has no card', 'only a card can say that: leave one of the two out');
-    if (phones && !phones.length) throw new ZoneError('zone.menu()', 'phones is an empty list', 'write `phones: false` if no phone may choose the zone');
+    if (phones !== undefined && phones !== 'all' && !Object.hasOwn(PHONES, phones)) throw new ZoneError('zone.menu()', `phones is ${JSON.stringify(phones)}`, "it is 'all', 'most' or 'none'");
     if (!card || early) this.once('zone.menu()', 'menu', card ? 'early' : 'none');
-    if (phones !== undefined) this.once('zone.menu()', 'phones', phones ? [...new Set(phones)].join(' ') : 'none');
+    if (phones !== undefined && phones !== 'all') this.once('zone.menu()', 'phones', PHONES[phones]);
   }
   /** See `Zone.inside`. */
   inside(words: string): void {
