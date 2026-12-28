@@ -28,6 +28,28 @@ test('shallow water is left out, and below a dam it stays dry', () => {
   assert.deepEqual(rows(zone).get(0), ['row -125 0 -1 5*125']);
 });
 
+test('no water stands in the air behind the crest of a dam', () => {
+  // A lake up to x -10, 5 m deep, a crest of 4 m that it covers by 0.2 m, and behind it a valley 8 m lower.
+  const bed = (x: number): number => (x < -10 ? -5 : x <= -6 ? -.2 : -8), zone = new Zone('crest', 1);
+  zone.water.add({ high: (x) => (x <= -6 ? 0 : undefined), bed, low: bed });
+  // Cell -5 lies on the crest and has the lake beside it, and the crest goes on: water. With a crest of one cell there is none on it.
+  assert.deepEqual(rows(zone).get(0), ['row -125 0 -5 0*121']);
+  const thin = (x: number): number => (x < -10 ? -5 : x <= -9 ? -.2 : -8), other = new Zone('thin', 1);
+  other.water.add({ high: (x) => (x <= -9 ? 0 : undefined), bed: thin, low: thin });
+  assert.deepEqual(rows(other).get(0), ['row -125 0 -5 0*120']);
+});
+
+test('nobody swims in a brook that falls like a stair', () => {
+  // 1.6 m of water on a slope between two level pools: steep, and as a stream runs.
+  const brook = (fall: number): string[] => {
+    const land = (x: number): number => (x < 0 ? 0 : x > 20 ? -20 * fall : -x * fall), zone = new Zone('brook', 1);
+    zone.water.add({ high: (x) => land(x) + 1.6, bed: land, low: land }); return rows(zone).get(0)!;
+  };
+  const cells = (list: string[]): number => list.flatMap((l) => l.split(' ').slice(4)).reduce((n, h) => n + +(h.split('*')[1] ?? 1), 0);
+  assert.equal(cells(brook(.1)), 251);
+  assert.ok(cells(brook(1.3)) < 251 - 8, `${cells(brook(1.3))}`);
+});
+
 test('a height that is no number is refused', () => {
   const zone = new Zone('odd', 1); zone.water.add({ high: () => 1, bed: () => Number.NaN });
   assert.throws(() => zone.water.text(), /isn't a number/);

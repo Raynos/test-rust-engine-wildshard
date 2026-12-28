@@ -182,7 +182,7 @@ zone.light({ at: [0, 12, 0], range: 25, intensity: 80, cone: { to: [0, 0, 0], ou
 
 **Water.** `zone.water.add` is for swimming only, and draws nothing. `high` and `bed` are functions of x and z:
 how high the water stands, or `undefined` where there is none, and the ground under it. Water less than 1 m deep
-is left out, so dig the bowl into your ground first. It ends with the zone's square, 250 m from the middle, unless `past` says
+is left out, so dig the bowl into your ground first. So is water that falls by more than 1 m within 2 m, such as a cascade. It ends with the zone's square, 250 m from the middle, unless `past` says
 by how many metres it goes on, at most 24: a sea whose beach lies out there. The road round the zone stays dry. If all of it is too shallow, `build` writes no
 `<zone>.water` and doesn't say so. With `?zone=` alone people swim there too. The surface that one sees is a mesh of your own, see-through or with a shader:
 

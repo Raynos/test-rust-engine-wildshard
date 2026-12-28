@@ -24,6 +24,9 @@ const CELL = 2;
 const SQUARE = 125, MOST_PAST = 24;
 /** Less water than this over the bed is left out. */
 const SHALLOW = 1;
+/** Nobody swims in water that falls by more than this within a cell: a cell knows one height, and over its lower half they would swim in the air. Nor
+ * does water go on onto a shore behind which the ground falls as far, such as the crest of a dam. */
+const FALLS = 1;
 /** Cells side by side share the lowest `low` of them, if theirs differ by no more than this. */
 const SAME = 3;
 
@@ -55,11 +58,15 @@ const short = (n: number): string => `${Math.round(n * 100) / 100 || 0}`;
 
 function rows({ high, bed, low, past = 0 }: WaterOptions): string[] {
   const EDGE = SQUARE + Math.max(0, Math.floor((past - CELL / 2) / CELL)), wide = 2 * EDGE + 1, count = wide * wide, tops = new Float64Array(count).fill(-Infinity), beds = new Float64Array(count), place = (k: number): [number, number] => [(k % wide - EDGE) * CELL, (Math.floor(k / wide) - EDGE) * CELL];
+  const falls = (x: number, z: number, top: number): boolean => {
+    const half = CELL / 2, round = ([[half, 0], [-half, 0], [0, half], [0, -half]] as const).map(([dx, dz]) => high(x + dx, z + dz) ?? -Infinity).filter((h) => h !== -Infinity);
+    return Math.max(top, ...round) - Math.min(top, ...round) > FALLS;
+  };
   for (let k = 0; k < count; k++) {
     const [x, z] = place(k), top = high(x, z) ?? -Infinity;
     beds[k] = bed(x, z);
     if (Number.isNaN(top) || Number.isNaN(beds[k])) throw new ZoneError('zone.water', `its height at ${x}, ${z} isn't a number`, 'give one, or undefined where there is no water');
-    if (top - beds[k]! >= SHALLOW) tops[k] = top;
+    if (top - beds[k]! >= SHALLOW && !falls(x, z, top)) tops[k] = top;
   }
   // Past the square a beach may begin with a step, and a cell knows one depth only: that of its deepest place, or somebody who swims over its deeper
   // half would drop out of the water. (Inside the square it is the depth at a cell's middle, as it always was.)
@@ -67,6 +74,13 @@ function rows({ high, bed, low, past = 0 }: WaterOptions): string[] {
     const [x, z] = place(k), at = (dx: number, dz: number): number => (low ? low(x + dx, z + dz) : bed(x + dx, z + dz) - 2);
     if (past === 0 || Math.max(Math.abs(x), Math.abs(z)) < SQUARE * CELL) return at(0, 0);
     const half = CELL / 2; return Math.min(...[-half, 0, half].flatMap((dx) => [-half, 0, half].map((dz) => at(dx, dz))));
+  };
+  const isCrest = (k: number, top: number): boolean => {
+    const x = k % wide, z = Math.floor(k / wide);
+    return ([[-1, 0], [1, 0], [0, -1], [0, 1]] as const).some(([i, j]) => {
+      if (x + i < 0 || z + j < 0 || x + i >= wide || z + j >= wide) return false;
+      const next = (z + j) * wide + x + i; return tops[next] === -Infinity && top - beds[next]! > FALLS;
+    });
   };
   // One cell onto the shore, or whoever swims along a wall falls wherever a cell's middle is inside it.
   const reach = tops.slice(), lows = tops.map((top, k) => (top === -Infinity ? Infinity : deepest(k)));
@@ -76,7 +90,7 @@ function rows({ high, bed, low, past = 0 }: WaterOptions): string[] {
       const x = k % wide + i, z = Math.floor(k / wide) + j; if (x < 0 || z < 0 || x >= wide || z >= wide) continue;
       const top = tops[z * wide + x]!;
       // Below a dam the ground is far under that water, and dry.
-      if (top === -Infinity || top - beds[k]! >= SHALLOW) continue;
+      if (top === -Infinity || top - beds[k]! >= SHALLOW || isCrest(k, top)) continue;
       // As deep as the water beside it, or at a steep bank it would end above who swims there.
       reach[k] = Math.max(reach[k]!, top); lows[k] = Math.min(lows[k]!, lows[z * wide + x]!);
     }
