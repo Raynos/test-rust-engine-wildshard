@@ -38,7 +38,8 @@ export function inPage(text: string): string[] {
 /** The same for the engine's source, up to its tests. */
 export function inEngine(text: string): string[] {
   const bare = without(text.split(/^#\[cfg\(test\)\]\s*\nmod /m)[0]!), found: string[] = [];
-  for (const m of bare.matchAll(/"(\.\/[^"\s]+)"/g)) found.push(m[1]!.replace(/\{[^}]*\}/g, '*'));
+  // Not `"from \"./client.js\""`: a text that the engine looks for in a script, and asks nobody for.
+  for (const m of bare.matchAll(/"(\.\/[^"\s\\]+)"/g)) found.push(m[1]!.replace(/\{[^}]*\}/g, '*'));
   // `p.beside(name, "wsworld")`, `beside(&made, name, "tables")` and, beside the world's file, `with(url, &made, "kinds")`: all in `params.rs`.
   for (const m of bare.matchAll(/\bbeside\((?:&?[\w.]+, )?[\w:]+, "(\w+)"\)/g)) found.push(`data/**.${m[1]}`);
   // `self.ask(&about(kind).0, "floor")` and `self.ask("world", "grain")` in `floors.rs`, which hands both on to `beside`.
