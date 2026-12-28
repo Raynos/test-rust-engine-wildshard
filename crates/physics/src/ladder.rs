@@ -431,7 +431,10 @@ impl Held {
                 self.dodge = 0.0;
                 return None;
             }
-            if s.tries == 1 && aside.abs() < STALLS[2] && self.out < SLANTS {
+            // At its head they found no way over it. From there they would only look at the same places again: they go down
+            // a little, and look from other heights on their way up.
+            let at_head = way > 0.0 && feet.y > self.face.head.y - 0.05;
+            if s.tries == 1 && aside.abs() < STALLS[2] && self.out < SLANTS && !at_head {
                 return None;
             }
             let times = f32::from(s.tries - 1);
@@ -510,13 +513,13 @@ impl Held {
             let left = if centres { -self.aside / dt } else { 0.0 };
             [want, along + left.clamp(-CENTRES, CENTRES)]
         });
+        let body = if self.face.wall { body } else { &SLIM };
         if let Some(ways) = homes
             && self.stalls.tries > 2
         {
             return self.goes_round(touch, near, body, feet, ways, dt);
         }
         let up = if homes.is_some() { want } else { up };
-        let body = if self.face.wall { body } else { &SLIM };
         if self.over {
             if up > 0.0 {
                 return Goes::Off;
@@ -576,7 +579,10 @@ impl Held {
             *o = (dodge, OUT[0] + ROUND[i % ROUND.len()], false);
         }
         others.sort_unstable_by(|a, b| (a.0.abs() + a.1).total_cmp(&(b.0.abs() + b.1)));
-        for (dodge, out, straight) in first.chain(others.iter().copied()) {
+        // Last, straight up from where they are, if they hang out there with no place nearer in that has room.
+        let here = self.face.off(feet);
+        let here = (up > 0.0 && here[0] <= OUT[2]).then_some((here[1] - aside, here[0], false));
+        for (dodge, out, straight) in first.chain(others.iter().copied()).chain(here) {
             let place = self.face.side() * (aside + dodge) + self.face.out * out;
             let goal = self.face.at(y) + place;
             let level = goal.with_y(feet.y) - feet;
