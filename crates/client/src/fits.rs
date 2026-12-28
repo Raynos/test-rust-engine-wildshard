@@ -147,6 +147,25 @@ pub fn crowded(layout: &Layout, needs: &[Needs], all: &Needs) -> Vec<String> {
     out
 }
 
+/// Two kinds with a picture that lies whole on the card, near enough to be wanted at once: the card has room for one such
+/// picture, so the second zone's shaders would read nothing. Such a world is refused. It is wanted within 581 m of its
+/// zone's middle, `SKY_WITHIN` in crates/stream/src/real.rs, so that is two cells to each side. `whole` by kind: whether
+/// it has one.
+pub fn wholes(layout: &Layout, whole: &[bool], names: &[&str]) -> Option<String> {
+    let all: Vec<_> = layout.places.iter().filter(|p| whole[p.kind as usize]).collect();
+    // Few zones of a world have one, and a world has thousands of cells.
+    let at: BTreeMap<[i32; 2], u32> = all.iter().map(|p| (p.cell, p.kind)).collect();
+    let (one, other, [x, z]) = all.iter().find_map(|p| {
+        let round = (-2..=2).flat_map(|z| (-2..=2).map(move |x| [p.cell[0] + x, p.cell[1] + z]));
+        round.filter_map(|c| at.get(&c)).find(|k| **k != p.kind).map(|&k| (p.kind, k, p.cell))
+    })?;
+    let [one, other] = [one, other].map(|k| names[k as usize]);
+    Some(format!(
+        "{one} and {other} both have a picture that lies whole in memory, `whole()`, and there is room for one where zones \
+         are near each other, as at ({x}, {z}). Take it out of one of them, or put three cells between them"
+    ))
+}
+
 /// Whose own shaders don't all fit where zones meet: the furthest zone there then stands in the painted look, close by.
 #[derive(Debug, Default, PartialEq)]
 pub struct Corners {
@@ -282,6 +301,16 @@ mod tests {
         let says = |sizes| crowded(&line(&[1, 0, 2]), &needs, &needs::budgets(None, &sizes));
         assert_eq!(says(PoolSizes::LAPTOP), [""; 0]);
         assert_eq!(says(PoolSizes::IPHONE), ["105000 parts of models in the 3 x 3 zones from [-1, 0] on, and 90112 fit"]);
+    }
+
+    #[test]
+    fn two_zones_with_a_picture_that_lies_whole_keep_apart() {
+        let says = |kinds: &[u32]| wholes(&line(kinds), &[true, false, true], &["mill", "woods", "city"]);
+        for near in [&[0, 2][..], &[1, 0, 1, 2]] {
+            let said = says(near).expect("it is refused");
+            assert!(said.contains("mill") && said.contains("city") && !said.contains("woods"), "{said}");
+        }
+        assert_eq!([says(&[0, 1, 1, 2]), says(&[0, 0, 1, 0]), says(&[1, 1])], [None, None, None]);
     }
 
     /// Kinds in rows, from the cell (0, 0) on.

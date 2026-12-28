@@ -229,6 +229,10 @@ fn write_kinds(name: &str, only_check: bool) -> Result<(), String> {
     if let Some(said) = corners.refused {
         return Err(said);
     }
+    let whole: Vec<bool> = all.iter().map(|b| b.whole > 0).collect();
+    if let Some(said) = fits::wholes(&layout, &whole, &names) {
+        return Err(said);
+    }
     // The page would say so only when somebody opens it, or leave out what has no room.
     // A phone leaves out the models of the farthest, which is no reason to refuse the world for all.
     let [large, phone] = [PoolSizes::LAPTOP, PoolSizes::IPHONE].map(|s| fits::crowded(&layout, &needs, &client::needs::budgets(None, &s)));
