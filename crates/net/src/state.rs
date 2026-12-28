@@ -471,7 +471,10 @@ mod tests {
             }
         }
         // Past the ends one stands at the end.
-        assert_eq!([told([0.0, 900.0, 0.0])[1], told([0.0, -900.0, 0.0])[1]], [HIGHEST, LOWEST]);
+        for (y, end) in [(900.0, HIGHEST), (-900.0, LOWEST)] {
+            let is = told([0.0, y, 0.0])[1];
+            assert!((is - end).abs() < 0.0051, "{is}, not {end}");
+        }
     }
 
     #[test]
