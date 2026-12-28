@@ -12,6 +12,7 @@ workspace = true
 bytemuck = { workspace = true, features = ["min_const_generics"] }
 format = { workspace = true }
 glam = { workspace = true }
+actors = { workspace = true }
 hero = { workspace = true }
 
 stand = { workspace = true, optional = true }

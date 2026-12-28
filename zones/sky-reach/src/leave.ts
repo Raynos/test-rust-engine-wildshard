@@ -8,6 +8,10 @@ import { far, type SurfaceMaterial } from '@engine2/sdk';
 export const HOME_WINDS_GONE = 3000;
 /** Loose pieces shorter than this, in metres, leave: at 500 m they are six pixels long. */
 const SMALL = 1.6;
+/** Ropes, rails, hanging strands and chains leave as well, however long: thinner than this they are half a pixel wide at 500 m. */
+const SLENDER = .12;
+/** Of what stands many times over, the small pieces end at 500 m, one copy after the other over the last hundred. */
+const COPIES = { gone: 500, thin: 400 };
 /** About how many triangles a block holds. Each needs a place in the zone's coarse groups, and a thousand find none. */
 const BLOCK = 3000;
 /** The cook keeps a block of more than 10 m from middle to corner whole until it ends. */
@@ -49,7 +53,7 @@ interface Taken { geometry: BufferGeometry; tris: number[]; to: Matrix4; tint: C
 interface Loose extends Taken { middle: Vector3 }
 
 /** Takes the small loose pieces out of everything that stands still, and hangs them on `root` in blocks. Returns what went where, in triangles. */
-export function gatherSmall(root: Object3D): { blocks: number; triangles: number; stay: number } {
+export function gatherSmall(root: Object3D): { blocks: number; triangles: number; stay: number; copies: number } {
   root.updateMatrixWorld(true);
   const home = root.matrixWorld.clone().invert(), loose = new Map<SurfaceMaterial, Loose[]>(), list: Mesh[] = [];
   const walk = (o: Object3D): void => {
@@ -58,7 +62,7 @@ export function gatherSmall(root: Object3D): { blocks: number; triangles: number
     o.children.forEach(walk);
   };
   walk(root);
-  const pieces = new Map<BufferGeometry, Piece[]>(), gone: Mesh[] = [], undo: (() => void)[] = [];
+  let apart = 0; const pieces = new Map<BufferGeometry, Piece[]>(), gone: Mesh[] = [], undo: (() => void)[] = [];
   for (const mesh of list) {
     const material = mesh.material as SurfaceMaterial; if (!material.shader || !PLAIN.has(material.shader.module.name)) continue;
     const g = mesh.geometry, all = pieces.get(g) ?? piecesOf(g); pieces.set(g, all);
@@ -66,8 +70,15 @@ export function gatherSmall(root: Object3D): { blocks: number; triangles: number
     if (mesh.name === 'roots' || ((mesh as InstancedMesh).isInstancedMesh && (mesh as InstancedMesh).count * g.index!.count > 60_000)) continue;
     const world = new Matrix4().multiplyMatrices(home, mesh.matrixWorld), many = (mesh as InstancedMesh).isInstancedMesh ? mesh as InstancedMesh : null, at = new Matrix4(), copies = many?.count ?? 1;
     const places = Array.from({ length: copies }, (_, i) => { if (many) many.getMatrixAt(i, at); return many ? new Matrix4().multiplyMatrices(world, at) : world; });
-    const most = Math.max(...places.map((m) => m.getMaxScaleOnAxis())), small = all.filter((p) => p.size * most < SMALL);
-    if (small.length === 0 || (many && small.length < all.length)) continue;     // copies leave whole or not at all
+    const most = Math.max(...places.map((m) => m.getMaxScaleOnAxis())), small = all.filter((p) => little(p, most));
+    if (small.length === 0) continue;
+    if (many && small.length < all.length) {     // the big pieces stay, copy for copy, and the small ones get a shape with the same places
+      const of = small.reduce((n, p) => n + p.tris.length, 0); if (of * copies < 400) continue;
+      const cut = (from: readonly Piece[]): BufferGeometry => picked([{ geometry: g, tris: from.flatMap((p) => p.tris), to: new Matrix4(), tint: null }]), two = many.clone(false) as InstancedMesh; two.geometry = cut(small); two.name = `small ${material.shader.module.name}, copies`;
+      // Round their own middle: they shrink towards it, and at the very same places the big pieces would count as their stand-in from afar.
+      two.geometry.computeBoundingBox(); const c = two.geometry.boundingBox!.getCenter(new Vector3()); if (c.length() < .05) c.y += .1; two.geometry.translate(-c.x, -c.y, -c.z); const shift = new Matrix4().makeTranslation(c.x, c.y, c.z); for (let i = 0; i < copies; i++) { two.getMatrixAt(i, at); two.setMatrixAt(i, at.multiply(shift)); }
+      undo.push(() => { mesh.parent!.add(far(two, 'none', COPIES)); mesh.geometry = cut(all.filter((p) => !small.includes(p))); }); apart += of * copies; continue;
+    }
     places.forEach((to, i) => {
       const tint = many?.instanceColor ? new Color().fromArray(many.instanceColor.array, i * 3) : null, into = loose.get(material) ?? []; if (into.length === 0) loose.set(material, into);
       for (const p of small) into.push({ geometry: g, tris: p.tris, to, tint, middle: p.middle.clone().applyMatrix4(to) });
@@ -85,7 +96,7 @@ export function gatherSmall(root: Object3D): { blocks: number; triangles: number
     // What stands close together and nowhere else would thin out from 175 m on. It stays for good instead.
     if (g.boundingSphere!.radius > LEAST) { mesh.updateMatrixWorld(true); leaves(mesh, undefined, true); } else { mesh.name += ' that stays'; stay += g.index!.count / 3; }
   }
-  return { blocks, triangles, stay };
+  return { blocks, triangles, stay, copies: apart };
 }
 
 /** The same for what moves: a whale, ships and skiffs with a thousand planks, rails and rivets. Each thing that moves keeps one shape of small pieces for each material. */
@@ -102,7 +113,7 @@ export function gatherMoving(root: Object3D): { shapes: number; triangles: numbe
     const material = mesh.material as SurfaceMaterial; if (!material.shader || !PLAIN.has(material.shader.module.name) || !mesh.geometry.index) return;
     const g = mesh.geometry, all = piecesOf(g), many = (mesh as InstancedMesh).isInstancedMesh ? mesh as InstancedMesh : null, to = mover.matrixWorld.clone().invert().multiply(mesh.matrixWorld), at = new Matrix4();
     let most = to.getMaxScaleOnAxis(); if (many) { most = 0; for (let i = 0; i < many.count; i++) { many.getMatrixAt(i, at); most = Math.max(most, at.premultiply(to).getMaxScaleOnAxis()); } }
-    const small = all.filter((p) => p.size * most < SMALL); if (!small.length) return;
+    const small = all.filter((p) => little(p, most)); if (!small.length) return;
     const triangles = small.reduce((s, p) => s + p.tris.length, 0);
     if (small.length === all.length) { far(mesh, 'none'); out.triangles += triangles * (many?.count ?? 1); left.add(mesh); return; }     // it is a shape of its own already
     if (many) return;
@@ -138,20 +149,23 @@ function halved(list: Loose[]): Loose[][] {
   return parts.every((q) => q.length && wide(q) > LEAST + 1) ? parts.flatMap(halved) : [list];
 }
 
-interface Piece { tris: number[]; size: number; middle: Vector3 }
+/** `width`: surface over the round of its longest line. For a rope that hangs in a bow it is a little more than its thickness, for a sail much more. */
+interface Piece { tris: number[]; size: number; width: number; middle: Vector3 }
+const little = (p: Piece, grown: number): boolean => p.size * grown < SMALL || p.width * grown < SLENDER;
 /** The loose pieces of a shape: triangles that share places, to a millimetre. */
 function piecesOf(g: BufferGeometry): Piece[] {
   const p = g.attributes.position, ix = g.index!.array, ids = new Map<string, number>(), at = new Int32Array(p.count), up: number[] = [];
   for (let i = 0; i < p.count; i++) { const k = `${Math.round(p.getX(i) * 1000)} ${Math.round(p.getY(i) * 1000)} ${Math.round(p.getZ(i) * 1000)}`; let v = ids.get(k); if (v === undefined) { v = up.length; ids.set(k, v); up.push(v); } at[i] = v; }
   const top = (x: number): number => { while (up[x] !== x) x = up[x] = up[up[x]]; return x; };
   for (let i = 0; i < ix.length; i += 3) { const a = top(at[ix[i]]); up[top(at[ix[i + 1]])] = a; up[top(at[ix[i + 2]])] = a; }
-  const out = new Map<number, Piece & { lo: Vector3; hi: Vector3 }>(), v = new Vector3();
+  const out = new Map<number, Piece & { lo: Vector3; hi: Vector3 }>(), v = new Vector3(), e = new Vector3(), f = new Vector3();
   for (let i = 0; i < ix.length; i += 3) {
     const c = top(at[ix[i]]); let q = out.get(c);
-    if (!q) out.set(c, (q = { tris: [], size: 0, middle: new Vector3(), lo: new Vector3(Infinity, Infinity, Infinity), hi: new Vector3(-Infinity, -Infinity, -Infinity) }));
+    if (!q) out.set(c, (q = { tris: [], size: 0, width: 0, middle: new Vector3(), lo: new Vector3(Infinity, Infinity, Infinity), hi: new Vector3(-Infinity, -Infinity, -Infinity) }));
     q.tris.push(i / 3); for (let k = 0; k < 3; k++) { v.fromBufferAttribute(p, ix[i + k]); q.lo.min(v); q.hi.max(v); }
+    e.fromBufferAttribute(p, ix[i]); f.fromBufferAttribute(p, ix[i + 1]).sub(e); v.sub(e).cross(f); q.width += v.length() / 2;
   }
-  for (const q of out.values()) { q.size = q.lo.distanceTo(q.hi); q.middle.addVectors(q.lo, q.hi).multiplyScalar(.5); }
+  for (const q of out.values()) { q.size = q.lo.distanceTo(q.hi); q.width /= Math.PI * (q.size || 1); q.middle.addVectors(q.lo, q.hi).multiplyScalar(.5); }
   return [...out.values()];
 }
 

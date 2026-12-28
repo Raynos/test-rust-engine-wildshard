@@ -10,7 +10,7 @@ export interface Haze { material: string; shader: string; kind: 'haze'; shift: R
 
 /** The tool looks as far as this. */
 const FURTHEST = 940;
-const SCREENS = ['720 rows', '1330 rows', '1964 rows'];
+const SCREENS = ['phones and low graphics', '720 rows', '1080 rows'];
 
 export function readHidden(text: string): (Hidden | Haze)[] {
   const list = JSON.parse(text) as (Hidden | Haze)[];

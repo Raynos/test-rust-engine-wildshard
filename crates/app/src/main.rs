@@ -33,6 +33,7 @@ mod play;
 mod quit;
 mod saved;
 mod screen;
+mod talk;
 #[cfg(test)]
 mod temp;
 mod ui;

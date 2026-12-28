@@ -24,6 +24,7 @@ use crate::menu::{self, Act, CARDS, Facts, Menu, Trouble};
 use crate::music::QUIET;
 use crate::play::Heard;
 use crate::saved::{Saved, WHOLE};
+use crate::talk::Talk;
 
 /// One picture fades into the next.
 const SWAP: Duration = Duration::from_millis(450);
@@ -268,6 +269,7 @@ pub struct Front {
     next_hud: Instant,
     numbers: (String, Instant),
     hud_was: Option<HudKey>,
+    talk: Talk,
 }
 type HudKey = (
     [i64; 3],
@@ -277,6 +279,8 @@ type HudKey = (
     Option<String>,
     Option<&'static str>,
     [u32; 2],
+    // How much of a line is there, and which.
+    Option<(usize, String)>,
 );
 
 impl Front {
@@ -339,6 +343,7 @@ impl Front {
             next_hud: now,
             numbers: (String::new(), long_ago),
             hud_was: None,
+            talk: Talk::default(),
         }
     }
 
@@ -393,6 +398,30 @@ impl Front {
         }
         if !is_down || is_again {
             return false;
+        }
+        if self.talk.is_open() {
+            match code {
+                "Escape" => {
+                    s.engine.key("Hush", true);
+                    return true;
+                }
+                // The first press shows the whole line, and the next one goes on.
+                "KeyE" | "Enter" if self.talk.hurry(Instant::now()) => return true,
+                "KeyE" | "Enter" if self.talk.asks() => return true,
+                _ if self.talk.answer(code).is_some() => {
+                    // Before all is said, the press only shows the rest.
+                    if let Some(key) = self.talk.answer(code).filter(|_| !self.talk.hurry(Instant::now())) {
+                        s.engine.key(&key, true);
+                    }
+                    return true;
+                }
+                "Enter" => {
+                    s.engine.key("KeyE", true);
+                    s.engine.key("KeyE", false);
+                    return true;
+                }
+                _ => {}
+            }
         }
         match (self.mode, code) {
             (Mode::Touring, _) => {
@@ -486,6 +515,13 @@ impl Front {
             return true;
         }
         self.is_touched = true;
+        if !self.is_open() && self.talk.is_open() && is_down {
+            if !self.talk.hurry(Instant::now()) && !self.talk.asks() {
+                s.engine.key("KeyE", true);
+                s.engine.key("KeyE", false);
+            }
+            return true;
+        }
         if self.is_open() {
             self.by_keys = false;
             self.input.push(Event::PointerButton {
@@ -1054,6 +1090,7 @@ impl Front {
             self.numbers = (numbers(s, &self.lands), now);
         }
         let me = me(s.engine);
+        self.talk.follow(&s.heard.talk_look, &s.heard.talk, now);
         let text = if s.saved.numbers {
             self.numbers.0.clone()
         } else {
@@ -1076,6 +1113,7 @@ impl Front {
             note,
             hint,
             s.size,
+            self.talk.shown(now).map(|n| (n, s.heard.talk.clone())),
         );
         let is_new = self.hud_was.as_ref() != Some(&key);
         if !is_new && !self.hud.ctx.has_requested_repaint() {
@@ -1086,7 +1124,11 @@ impl Front {
             ..Default::default()
         };
         let Front {
-            hud, small, lands, ..
+            hud,
+            small,
+            lands,
+            talk,
+            ..
         } = self;
         let _ = hud.draw(input, s, |ui, pics| {
             let screen = ui.max_rect();
@@ -1114,6 +1156,7 @@ impl Front {
                 p.rect_filled(r, 6.0, glass(0, 0, 0, 0.8));
                 p.galley(r.min + vec2(14.0, 9.0), g, Color32::WHITE);
             }
+            talk.draw(&p, screen, now);
         });
         self.hud_was = Some(key);
     }

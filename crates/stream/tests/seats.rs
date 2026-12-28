@@ -245,17 +245,87 @@ fn a_sharp_turn_moves_the_end_of_the_line_slowly() {
     assert!(most[TABLES] < 2.0 * speed && most[MODELS] < 2.0 * speed, "{most:?}");
 }
 
+/// Whoever should sit gets a seat: each one in line waits for the card at most once, behind those before it.
+#[test]
+fn nobody_waits_for_a_seat_for_ever() {
+    const LATE: u32 = 40;
+    let few = [6, 4, 2, 3, 2];
+    let mut heavy = world_of(81, 4);
+    for (c, z) in heavy.zones.iter_mut().enumerate() {
+        z.kind.needs[TABLES] = [0, 0, 0, 0, 0, 0, 0, 500];
+        z.kind.needs[MODELS] = [300 + (mix(c as u64) % 400) as u32, 0, 0, 0, 0, 0, 0, 0];
+    }
+    let mut budgets = Needs::default();
+    (budgets[TABLES][7], budgets[MODELS][0]) = (4000, 2700);
+    // For each rung, how many kinds can hold a seat at once: by the seats, or by the budget and the least that a kind needs.
+    let cases = [("seats run out", world_of(81, 4), few, Needs::default(), few), ("budgets run out", heavy, [6, 64, 2, 64, 2], budgets, [6, 8, 2, 9, 2])];
+    for (what, world, seats, budgets, most) in cases {
+        let mut rig = Rig::new(Config { budgets, ..config(seats) }, Net { gpu_delay: LATE, latency_s: 0.0, jitter_s: 0.0, ..Net::local() }, &world, 1);
+        let (mut waited, mut longest, mut taken) = (vec![[0u32; RUNGS]; 81], [0u32; RUNGS], [0u32; RUNGS]);
+        // Before it a kind may have the whole line, each waiting for the card, and all who sit may have to go, one a frame.
+        let limit = most.map(|n| n * (LATE + 1));
+        for (x, z) in [(-3, -3), (3, 3), (-3, 3), (3, -3), (0, 0), (-3, -3)] {
+            let at = WorldPos::new(x, z, [200.0, 60.0, 150.0]);
+            for f in 0..450 {
+                rig.frame(at, [0.0; 3], f == 0, &mut |work| work());
+                rig.check().and_then(|()| check::books(&rig.brain)).unwrap_or_else(|e| panic!("{what}, frame {f}: {e}"));
+                rig.brain.tables_gone().iter().for_each(|g| taken[usize::from(g.rung)] += 1);
+                for (c, k) in (0..81).flat_map(|c| (0..RUNGS).map(move |k| (c, k))) {
+                    waited[c][k] = if rig.brain.lacks_seat(c as u32, k) { waited[c][k] + 1 } else { 0 };
+                    longest[k] = longest[k].max(waited[c][k]);
+                }
+            }
+            assert!(waited.iter().flatten().all(|n| *n == 0), "{what}: somebody still waits at {x}, {z}");
+            let edges = rig.brain.seated().map(|s| s.1);
+            assert!([TABLES, MODELS].iter().all(|&k| edges[k] < f32::MAX), "{what}: more want a seat than there are: {edges:?}");
+        }
+        println!("{what}: longest wait {longest:?} frames of at most {limit:?}, seats taken {taken:?}");
+        assert!(longest.iter().zip(limit).all(|(n, most)| *n <= most), "{what}: {longest:?} of {limit:?}");
+        assert!(longest[TABLES] >= LATE && longest[MODELS] >= LATE, "{what}: somebody had to wait for the card");
+    }
+}
+
+/// What became of the seats on a flight.
+#[derive(Default)]
+struct Taken {
+    /// Seats that changed hands, by rung.
+    all: [u32; RUNGS],
+    /// So many of them were in use until then, and so many are still drawn from.
+    in_use: u32,
+    drawn: u32,
+}
+
 /// The checks above must notice when a rule about seats is broken.
 #[test]
 fn broken_rules_about_seats_are_noticed() {
     let world = world_of(81, 4);
+    // With jumps the farthest kind isn't always one that nobody draws.
+    let flight = jumpy(5, 40, 4);
     let fault = |sabotage| {
-        let mut rig = Rig::new(Config { sabotage, ..config([12, 6, 2, 2, 2]) }, Net { gpu_delay: 40, latency_s: 0.0, jitter_s: 0.0, ..Net::local() }, &world, 1);
-        fly(&mut rig, &there_and_back(1500.0, 40.0, 6), 6000)
+        let mut rig = Rig::new(Config { sabotage, ..config([6, 4, 2, 2, 2]) }, Net { gpu_delay: 40, latency_s: 0.0, jitter_s: 0.0, ..Net::local() }, &world, 1);
+        let (mut cam, mut n) = (Camera::new(&flight), Taken::default());
+        for f in 0..3000 {
+            let on: Vec<[u32; RUNGS]> = (0..81).map(|c| std::array::from_fn(|k| rig.brain.drawn_from(c, k))).collect();
+            cam.step(rig.world.surface(&cam.pos));
+            rig.frame(cam.pos, cam.vel, cam.jumped, &mut |work| work());
+            for g in rig.brain.tables_gone() {
+                let k = usize::from(g.rung);
+                n.all[k] += 1;
+                n.in_use += u32::from(on[g.content as usize][k] > 0);
+                n.drawn += u32::from(rig.brain.drawn_from(g.content, k) > 0);
+            }
+            if let Err(e) = rig.check().and_then(|()| check::books(&rig.brain)) {
+                return (n, Some(format!("frame {f}: {e}")));
+            }
+        }
+        (n, None)
     };
-    fault(Sabotage::None).unwrap();
-    for s in [Sabotage::DrawWithoutTables, Sabotage::TakeSeatsInUse, Sabotage::IgnoreGpu] {
-        let e = fault(s).expect_err("nobody noticed");
-        println!("{s:?}: {e}");
+    for s in [Sabotage::None, Sabotage::DrawWithoutTables, Sabotage::TakeSeatsInUse, Sabotage::IgnoreGpu] {
+        let (n, noticed) = fault(s);
+        println!("{s:?}: seats taken {:?}, in use {}, still drawn {}: {}", n.all, n.in_use, n.drawn, noticed.as_deref().unwrap_or("nothing noticed"));
+        assert_eq!(noticed.is_some(), s != Sabotage::None, "{s:?}: {noticed:?}");
+        // A fault that never happens can't be noticed.
+        assert_eq!((n.in_use > 0, n.drawn > 0), (s == Sabotage::TakeSeatsInUse, s == Sabotage::TakeSeatsInUse), "{s:?}");
+        assert!(s != Sabotage::None || n.all.iter().all(|&n| n > 0), "seats of every rung change hands: {:?}", n.all);
     }
 }

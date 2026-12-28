@@ -78,7 +78,9 @@ fn surface_wood(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
     gu = normalize(select(cross(gd, vec3f(1.0, 0.0, 0.0)), gu, dot(gu, gu) > .01));
     let turn = atan2(dot(n, cross(gd, gu)), dot(n, gu)) * 2.2282;
     let body = mix(1.0, smoothstep(.012, .05, round), bent);
-    let across = select(dot(w, side) / .23, turn + (@nz(m, vec2f(turn * .05 + .3, along * .07), f * .07).r - .5) * .7, bent > .5);
+    // so many boards or strips a metre: by that the pictures below are read as fine as they are drawn, or their streaks fall apart into grains
+    let per = select(1.0 / .23, 1.0 / max(round, .001), bent > .5);
+    let across = select(dot(w, side) / .23, turn + (@nz(m, vec2f(turn * .05 + .3, along * .07), f * max(.07, per * .05)).r - .5) * .7, bent > .5);
     let bf = fract(across);
     let bh = mix(.5, ws_hash2(vec2f(floor(across), (1.0 - bent) * floor(dot(w, n) * 3.0))), body);
     let fine = 1.0 - smoothstep(26.0, 70.0, d);
@@ -87,8 +89,8 @@ fn surface_wood(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
     var seam = mix(1.0 - smoothstep(.03, .09, e), (1.0 - smoothstep(pen, pen * 2.6, e)) * body, bent) * fine;
     let jf = fract(along / 2.3 + bh * 7.0);
     seam = max(seam, (1.0 - smoothstep(.004, .012, min(jf, 1.0 - jf))) * step(.72, bh) * fine * (1.0 - bent));
-    let s1 = @nz(m, vec2f(across * .33 + bh, along * .035), f * .5).r;
-    let s2 = @nz(m, vec2f(across * 1.3, along * .09 + bh), f * 1.5).g;
+    let s1 = @nz(m, vec2f(across * .33 + bh, along * .035), f * per * .33).r;
+    let s2 = @nz(m, vec2f(across * 1.3, along * .09 + bh), f * per * 1.3).g;
     c *= (.9 + bh * .2) * (1.0 + ((s1 - .5) * .36 + (s2 - .5) * .2) * mix(.35, 1.0, fine)) * (1.0 - .5 * seam);
   }
   if ($cave > .5) { return @dark(c * max(1.0, hot), n, m, p); }

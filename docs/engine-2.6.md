@@ -102,14 +102,13 @@ memory goal grew on 27 December.
 
 1. **Release 49:** online since 27 December, 09:05.
 2. **Release 50:** online since 27 December, 11:15. [What is in it](release-50.md). The hidden trees and High on iPhones aren't in it.
-3. **Release 51, phones and groundwork,** meant for 27 December, about 15:00. PLAY gets ready on phones with the first view. Each zone
-   names its own mounts, and the manta carries people in Driftwood. Light, heroes and Mossgate's meadow come from the zones' files. A file
-   is only loaded again if it changed. Coming from 50, about 8 MB of ground pictures still load twice, once: 50's service worker never
-   kept them. Only Glowfen is a new zone.
-   **Then a small release, 51.1, for phones only:** what is needed first is made first and the rest behind it, new touch controls, the FPS
-   line, the map that moves, and words for each fault of the network. It also cures the still picture after a break. Measured on
-   an iPhone 13 with release 50: in 2 of 32 returns iOS never woke the worker that draws, with no error at all. So the game stops
-   drawing the moment the page is hidden, and if no picture comes within 5 s of a return, the page loads again at the same spot.
+3. **Release 51:** online since 27 December, 15:55. PLAY gets ready on phones with the first view. Each zone names its own mounts, and
+   the manta carries people in Driftwood. Light, heroes and Mossgate's meadow come from the zones' files. A file is only loaded again
+   if it changed. [What is in it](release-51.md).
+   **Release 51.1:** online since 27 December, 17:34. [One cure](release-51.1.md), for the still picture on iPhones after a break. On an
+   iPhone 13, 51 froze on 3 of 6 returns after 19 s away, 51.1 on none of 14, two of them after 120 s. Nothing of the world loads again.
+   **Release 51.2, next, for phones:** new touch controls, a small FPS line, the map that moves, no zoom by accident, the real progress
+   of the download, and words for each fault of the network. If the graphics card is lost for good, the page loads again at the same spot.
 4. **Release 52, the original zones:** the travel versions of 22 December are deleted, every zone is its clean room again, at the room's
    newest commit (Cratefall at V3 until its V4 is done). Each one is laid beside its room first, same eyes, at 3456 x 2234 and at
    1920 x 1080. That held Cratefall and Signal Dunes back from 51: far rock turns smooth, water is murky or pale, the mountains behind
@@ -118,6 +117,8 @@ memory goal grew on 27 December.
    With it: Driftwood's real water on phones, the dive into the Deep, and the cure for iPhones: Safari deletes what a site has stored
    when nobody touches the page in its first seconds. From 52 on, the second visit after a release loads nothing of the world again.
    A loader that iOS doesn't wake gets a successor, which opens the store anew. Today it only counts as dead after 30 s, with a button.
+   Its engine is green since 27 December, 17:35; the zones are being built on it. 52 doesn't wait for Sky Reach: if the other nine are
+   done first, Sky Reach stays as in 51, with the same file, and its original comes as 52.1.
 5. **Friendly people** of the clean rooms, and E to talk: one system, with each room's own look. No enemies, quests or shops. [The plan](npc-plan.md).
    Brasscap first. Its 103 people take 3.3 MB, a made-up zone got people without new Rust. Open: their price, pictures, voices on a phone.
    Six zones have theirs as files, 14.5 MB so far. Not on phones until their picture lies packed on the card: Brasscap's alone would
@@ -140,6 +141,9 @@ memory goal grew on 27 December.
 **Beside all of these runs [the memory plan](memory-plan.md).** Its steps ride with whichever release they are ready for.
 
 ## After 2.6: all that is still open from Engine 2 and 2.5
+
+**Since the evening of 27 December all of this has a plan of its own: [Engine 2.7](engine-2.7.md),** with the friendly people (step 5), the
+zones by others (the rest of step 6) and what the zones still lack beside their rooms. The nine objectives above stay here.
 
 Jake, 27 December: first this plan to its end, then everything else that was asked for and isn't there yet. The strict list with
 every proof is [DONE.md](DONE.md): 22 of its 48 boxes are ticked. These are the open ones, in the order they come:

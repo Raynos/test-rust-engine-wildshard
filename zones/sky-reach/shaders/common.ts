@@ -88,6 +88,8 @@ export type Piece = keyof typeof PIECES;
 /** A shader whose code may use `@` for its own prefix, and any of the shared pieces. */
 export function shader(options: WgslOptions & { uses?: Piece[] }) {
   const { uses = [], code, ...rest } = options;
+  // Which lamps the zone hands over rests on this: src/lamps.ts.
+  for (const [line] of code.matchAll(/return Surface\(.*/g)) if (!/, 1\.0\);\s*$/.test(line)) throw new Error(`${options.name} leaves its light to the engine (lit isn't 1), so lamps reach it: count it in src/lamps.ts`);
   const full = [...uses.map((u) => PIECES[u]), code].join('\n').replaceAll('@me', options.name).replaceAll(/@(?=[a-z])/g, `${options.name}_`);
   return wgsl({ ...rest, code: tidy(full) });
 }

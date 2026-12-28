@@ -810,7 +810,7 @@ impl Walker {
                     let again = self.pit.is_some_and(|p| p.distance(self.feet) < 0.3);
                     self.tries = if again { self.tries + 1 } else { 1 };
                     if self.tries >= TRIES
-                        && let Some(back) = self.trail[1]
+                        && let Some(back) = self.came_from(touch, near)
                     {
                         self.backtrack(back);
                         return;
@@ -851,7 +851,7 @@ impl Walker {
             self.stalled += STEP;
             if self.stalled > 1.5 {
                 self.stalled = 0.;
-                if let Some(back) = self.trail[1]
+                if let Some(back) = self.came_from(touch, near)
                     && (self.in_a_pit(touch, near) || touch.inside(near, middle(self.feet)))
                 {
                     self.backtrack(back);
@@ -894,6 +894,11 @@ impl Walker {
         {
             self.rescue(touch, near);
         }
+    }
+
+    /// Where they were before, unless they would come there past what holds only whoever is on foot.
+    fn came_from(&self, touch: Here, near: &[Near]) -> Option<Vec3> {
+        self.trail[1].filter(|to| !crate::rails::leads_past(touch, near, self.feet, *to))
     }
 
     fn backtrack(&mut self, back: Vec3) {

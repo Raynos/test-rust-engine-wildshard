@@ -23,6 +23,7 @@ extern crate stand as wasm_bindgen_futures;
 extern crate stand as web_sys;
 
 pub mod crowd;
+pub mod bodies;
 pub mod hero;
 pub mod layouts;
 pub mod names;

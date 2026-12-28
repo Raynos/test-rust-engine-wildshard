@@ -45,7 +45,9 @@ pub type Result<T> = std::result::Result<T, Error>;
 /// Largest header plus chunk table a reader accepts.
 pub const MAX_ROOT: usize = 16_384;
 
-const KNOWN: [([u8; 4], usize); 33] = [
+/// Which chunks a kind of file has, and how large a record of each is.
+pub(crate) type Known = [([u8; 4], usize)];
+const KNOWN: &Known = &[
     (tag::GRAD, size_of::<GradeTable>()),
     (tag::WRLD, crate::world::FAR_RECORD_SIZE),
     (tag::SPAC, size_of::<Space>()),
@@ -116,15 +118,18 @@ pub struct Root<'a> {
 impl<'a> Root<'a> {
     /// Bytes the root takes, from the first 16 bytes of a file.
     pub fn len_from_prefix(bytes: &[u8]) -> Result<usize> {
+        Self::len_of(bytes, MAGIC, MAJOR)
+    }
+    fn len_of(bytes: &[u8], magic: [u8; 8], version: u16) -> Result<usize> {
         if bytes.len() < 16 {
             return Err(Error::Short("header"));
         }
-        if bytes[..8] != MAGIC {
+        if bytes[..8] != magic {
             return Err(Error::Magic);
         }
         let major = u16::from_le_bytes([bytes[8], bytes[9]]);
         let minor = u16::from_le_bytes([bytes[10], bytes[11]]);
-        if major != MAJOR {
+        if major != version {
             return Err(Error::Version { major, minor });
         }
         let len = u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]) as usize;
@@ -135,9 +140,9 @@ impl<'a> Root<'a> {
         Ok(len)
     }
 
-    /// `bytes` is the start of the file; more than the root is fine.
-    pub fn parse(bytes: &'a [u8]) -> Result<Self> {
-        let len = Self::len_from_prefix(bytes)?;
+    /// The container alone, for every kind of file that has one: each chunk is where and as large as it should be.
+    pub(crate) fn open(bytes: &'a [u8], magic: [u8; 8], version: u16, known: &Known) -> Result<Self> {
+        let len = Self::len_of(bytes, magic, version)?;
         let root = bytes.get(..len).ok_or(Error::Short("chunk table"))?;
         let (head, table) = root.split_at(size_of::<Header>());
         let header = &cast::<Header>(head)?[0];
@@ -149,6 +154,40 @@ impl<'a> Root<'a> {
         if h.chunk_count as usize != chunks.len() {
             return Err(Error::Bad("chunk count"));
         }
+        let mut end = len as u64;
+        for (i, c) in chunks.iter().enumerate() {
+            let at = c.offset.get();
+            if at < end || at % 16 != 0 {
+                return Err(Error::Bad("chunks overlap or are out of order"));
+            }
+            end = at.checked_add(c.len as u64).ok_or(Error::Bad("offset overflow"))?;
+            match known.iter().find(|k| k.0 == c.tag) {
+                Some(&(_, stride)) => {
+                    let raw = c.count as u64 * stride as u64;
+                    let packed = c.flags & chunk_flags::PACKED != 0;
+                    if c.stride as usize != stride || raw != c.len as u64 && !packed {
+                        return Err(Error::Bad("chunk record size"));
+                    }
+                }
+                None if c.flags & chunk_flags::REQUIRED != 0 => {
+                    return Err(Error::UnknownChunk(c.tag));
+                }
+                None => {}
+            }
+            if c.part > 1 || chunks[..i].iter().any(|o| o.tag == c.tag && o.part == c.part) {
+                return Err(Error::Bad("chunk appears twice"));
+            }
+        }
+        if end > h.file_len.get() {
+            return Err(Error::Bad("file length"));
+        }
+        Ok(Self { header, chunks })
+    }
+
+    /// `bytes` is the start of the file; more than the root is fine.
+    pub fn parse(bytes: &'a [u8]) -> Result<Self> {
+        let root = Self::open(bytes, MAGIC, MAJOR, KNOWN)?;
+        let h = root.header;
         if h.page_size as usize != PAGE_SIZE {
             return Err(Error::Bad("page size"));
         }
@@ -168,33 +207,9 @@ impl<'a> Root<'a> {
         if !finite(&h.bounds_min) || !finite(&h.bounds_max) || !h.ground.is_finite() {
             return Err(Error::Bad("bounds"));
         }
-        let mut end = len as u64;
-        for (i, c) in chunks.iter().enumerate() {
-            let at = c.offset.get();
-            if at < end || at % 16 != 0 {
-                return Err(Error::Bad("chunks overlap or are out of order"));
-            }
-            end = at.checked_add(c.len as u64).ok_or(Error::Bad("offset overflow"))?;
-            match KNOWN.iter().find(|k| k.0 == c.tag) {
-                Some(&(_, stride)) => {
-                    if c.stride as usize != stride || c.count as u64 * stride as u64 != c.len as u64
-                    {
-                        return Err(Error::Bad("chunk record size"));
-                    }
-                }
-                None if c.flags & chunk_flags::REQUIRED != 0 => {
-                    return Err(Error::UnknownChunk(c.tag));
-                }
-                None => {}
-            }
-            if c.part > 1 || chunks[..i].iter().any(|o| o.tag == c.tag && o.part == c.part) {
-                return Err(Error::Bad("chunk appears twice"));
-            }
+        if root.chunks.iter().any(|c| c.flags & chunk_flags::PACKED != 0) {
+            return Err(Error::Bad("a packed chunk"));
         }
-        if end > h.file_len.get() {
-            return Err(Error::Bad("file length"));
-        }
-        let root = Self { header, chunks };
         let split = |tag, far: u32, all: u32| {
             root.count(tag, 0) == far && root.count(tag, 1) == all - far
         };

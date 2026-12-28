@@ -159,7 +159,7 @@ function tell(v: Visit): string {
 }
 
 const place = resolve(o.root!, 'out/flight/running');
-for (let other = takeTurn(place), told = false; other; other = takeTurn(place)) { if (!told) console.error(`waiting for the graphics card: ${other.other}`); told = true; await sleep(2000); }
+for (let other = takeTurn(place, undefined, 'timing'), told = false; other; other = takeTurn(place, undefined, 'timing')) { if (!told) console.error(`waiting for the graphics card: ${other.other}`); told = true; await sleep(2000); }
 
 const pages: { name: string; url: string; trust: string[]; site: Site | null }[] = [];
 for (const [i, p] of positionals.entries()) {

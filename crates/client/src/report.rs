@@ -361,8 +361,9 @@ pub enum Now {
     /// H was pressed, and the horse isn't here yet: 1. It can't be had: 2. There was no room to get off, just now: 3.
     /// The zone has none for where they are, just now: 4.
     HorseWaits,
-    /// What E does here, by `reach::What::number`. 0: nothing.
-    Offers,
+    /// Whatever lives in the zone and is in the picture, and its triangles.
+    Bodies,
+    BodyTriangles,
     /// On the horse. Then `Rides` is 1, too.
     Horse,
     /// The player waits for solid shapes: 1 while noclip doesn't go off yet, or they are held. 2 if the server has
@@ -853,6 +854,8 @@ pub fn results(f: &Facts) -> String {
         ("left_out", Now::LeftOut),
         ("crowded", Now::Crowded),
         ("crowded_from", Now::CrowdedFrom),
+        ("bodies", Now::Bodies),
+        ("body_triangles", Now::BodyTriangles),
         ("late_after", Now::LateAfter),
         ("near_lacks", Now::NearLacks),
         ("near_flips", Now::NearFlips),

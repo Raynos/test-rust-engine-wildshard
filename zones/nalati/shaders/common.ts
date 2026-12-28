@@ -2,16 +2,25 @@
 // A zone's helpers must carry the shader's own name, so `@` becomes `<name>_`.
 import { wgsl, type WgslOptions } from '@engine2/sdk';
 
-/** The room at five in the afternoon, read from its own sky (world/sky.ts at hour 17). Its light has no 1/pi in it. */
-export const DAY = {
-  sun: [1.9771, 1.2817, .629], towards: [-.6302, .5277, .5695], up: [.1732, .3084, .6162], down: [.0664, .0617, .0394],
-  fog: [.4184, .5363, .6828], fogSun: [1.3333, .9543, .5503], zenith: [.0223, .1247, .5542], horizon: [.6026, .6422, .7228],
-  cloudLit: [1, .8366, .6385], cloudShade: [.2508, .296, .4016], exposure: 1.0733,
+/** The one hour it always is here, and all that follows it: sun, shade, sky, haze, far ranges, stones, exposure. 8.7 is when the room begins. Any other hour needs its own row in LIGHT. */
+export const HOUR: keyof typeof LIGHT = 8.7;
+/** The room's light at an hour, read from its own sky (world/sky.ts); src/hour.ts stops the build if a number parts from it. It has no 1/pi in it. `air` is the engine's haze: the room's, turned blue as it is over a few hundred metres. */
+export const LIGHT = {
+  8.7: {
+    sun: [1.8339, 1.2615, .7595], towards: [.6743, .4905, .5521], up: [.2009, .3588, .7121], down: [.0647, .0685, .0472],
+    fog: [.4326, .5758, .7497], fogSun: [1.178, .9342, .6569], zenith: [.0126, .107, .6172], horizon: [.4629, .6524, .876],
+    cloudLit: [1, .9437, .8729], cloudShade: [.2743, .3274, .4437], exposure: 1.0359, air: [.372, .526, .758], words: 'morning',
+  },
+  17: {
+    sun: [1.9771, 1.2817, .629], towards: [-.6302, .5277, .5695], up: [.1732, .3084, .6162], down: [.0664, .0617, .0394],
+    fog: [.4184, .5363, .6828], fogSun: [1.3333, .9543, .5503], zenith: [.0223, .1247, .5542], horizon: [.6026, .6422, .7228],
+    cloudLit: [1, .8366, .6385], cloudShade: [.2508, .296, .4016], exposure: 1.0733, air: [.36, .49, .69], words: 'afternoon',
+  },
 } as const;
+export const DAY = LIGHT[HOUR];
 /** How much of the sky is cloud on a clear day (0.4, and what the room's weather adds: read from the running room), and how fast the clouds drift, in texture widths a second. */
 export const CLOUDS = { cover: .65, at: [.13, .42], drift: [.0018, 0] } as const;
-/** The air's colour by the engine: the room's, turned blue as it is over a few hundred metres. */
-export const AIR = [.36, .49, .69] as const;
+export const AIR = DAY.air;
 
 const n = (v: number): string => { const s = String(+v.toFixed(5)); return /[.e]/.test(s) ? s : `${s}.0`; };
 export const v3 = (v: readonly number[]): string => `vec3f(${v.map(n).join(', ')})`;

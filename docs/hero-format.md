@@ -14,6 +14,9 @@ and `ship.ts`.
 
 ## 1. Making one
 
+The recipes named here lie in the engine's own repository. A recipe takes a body out of a browser game, so without such a
+game's folder there is none to make; a zone doesn't need one.
+
 ```text
 node packages/sdk/src/cli.ts hero zones/cratefall/heroes/rook.ts --room <the game's folder> --also <Sky Reach's folder> \
   [--out file] [--png file]

@@ -1,0 +1,7 @@
+Nalati was made for this game. Its trees, bushes, rocks, cliffs and camp were
+built by our own scripts in Blender, and the pictures on them were drawn by our
+scripts too. So were the rider and the horse.
+The horse's steps are fitted from the walk and the gallop of "Horse" by
+Quaternius, from the Ultimate Animated Animals, https://poly.pizza/m/qvTrSG9pZF,
+who gave it to everybody (CC0 1.0). Thank you.
+The music was made in code, and uses no recorded sound.

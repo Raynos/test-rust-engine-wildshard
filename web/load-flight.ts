@@ -130,7 +130,7 @@ async function record(file: string) {
 
 // One page on the graphics card at a time, together with tools/flight.
 const place = join(options.get("root") ?? join(import.meta.dirname, ".."), "out/flight/running");
-for (let other = takeTurn(place), said = false; other; other = takeTurn(place)) {
+for (let other = takeTurn(place, undefined, "timing"), said = false; other; other = takeTurn(place, undefined, "timing")) {
   if (!said) console.log(`waiting for the graphics card: ${other.other}`);
   said = true;
   await sleep(2000);

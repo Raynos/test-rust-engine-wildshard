@@ -46,6 +46,16 @@ const MONO: [&str; 3] = [
     "/System/Library/Fonts/Menlo.ttc",
     "/System/Library/Fonts/Monaco.ttf",
 ];
+const SERIF: &str = "serif";
+const SERIF_BOLD: &str = "bold serif";
+const SERIFS: [&str; 2] = [
+    "/System/Library/Fonts/Supplemental/Georgia.ttf",
+    "/System/Library/Fonts/Times.ttc",
+];
+const BOLD_SERIFS: [&str; 2] = [
+    "/System/Library/Fonts/Supplemental/Georgia Bold.ttf",
+    "/System/Library/Fonts/Times.ttc",
+];
 /// For signs that those two don't have.
 const REST: [&str; 2] = [
     "/System/Library/Fonts/SFNS.ttf",
@@ -71,6 +81,10 @@ fn fonts() -> FontDefinitions {
     };
     add(FontFamily::Proportional, &WIDE);
     add(FontFamily::Monospace, &MONO);
+    add(FontFamily::Name(SERIF.into()), &SERIFS);
+    add(FontFamily::Name(SERIF_BOLD.into()), &BOLD_SERIFS);
+    add(FontFamily::Name(SERIF.into()), &REST);
+    add(FontFamily::Name(SERIF_BOLD.into()), &REST);
     add(FontFamily::Proportional, &REST);
     add(FontFamily::Monospace, &REST);
     add(FontFamily::Proportional, &SIGNS);
@@ -99,6 +113,9 @@ pub enum Face {
     /// For names and headings.
     Wide,
     Mono,
+    /// As in a book, for whom a zone lets speak like that.
+    Serif,
+    SerifBold,
 }
 /// A sort of letters: the face, points, and the space between two as a part of that.
 #[derive(Clone, Copy)]
@@ -111,6 +128,8 @@ pub fn laid(p: &Painter, text: &str, t: Type, colour: Color32, wide: f32) -> Arc
     let family = match face {
         Face::Wide => FontFamily::Proportional,
         Face::Mono => FontFamily::Monospace,
+        Face::Serif => FontFamily::Name(SERIF.into()),
+        Face::SerifBold => FontFamily::Name(SERIF_BOLD.into()),
     };
     let format = TextFormat {
         font_id: FontId::new(size, family),

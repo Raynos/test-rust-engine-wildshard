@@ -18,6 +18,7 @@
     "./png": "./src/png.ts",
     "./canvas": "./src/canvas.ts",
     "./compare": "./src/compare.ts",
+    "./life": "./src/life-kit.ts",
     "./pack": "./src/pack.ts",
     "./picture": "./src/picture.ts",
     "./read": "./src/read.ts",

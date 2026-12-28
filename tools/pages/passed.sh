@@ -10,7 +10,7 @@ contents() { [ -n "$(ls -A "$1")" ] || return 1; (set -o pipefail; cd "$1" && sh
 things() {
   local commit=$1 page=$2 index=$3 data=$4 world=$5 to=$6
   { contents "$page" ! -path ./index.html && shasum -a 256 < "$index"; } > "$to/page.sums" || return 1
-  { contents "$commit/tools/pages" ! -name waterfall.ts ! -name '*.test.ts' && (cd "$commit/tools/flight/src" && shasum -a 256 chrome.ts steps.ts cdp.ts) && node --version; } > "$to/tools.sums" || return 1
+  { contents "$commit/tools/pages" ! -name waterfall.ts ! -name '*.test.ts' && (cd "$commit/tools/flight/src" && shasum -a 256 chrome.ts steps.ts card.ts cdp.ts) && node --version; } > "$to/tools.sums" || return 1
   { contents "$data" && echo "world $world"; } > "$to/data.sums" || return 1
 }
 # The browsers, and the system they run on. Without PLAYWRIGHT nobody knows which ones they are: then the file stays empty, and nothing is remembered.
@@ -21,6 +21,7 @@ browsers() {
 }
 
 #   once <check> <file of sums>... -- <command>...     runs the command, unless this check has passed before with exactly these sums
+# `lately=60 once ...`: only a pass of the last 60 minutes counts, for what also depends on the day: the network, the load.
 # `passed` is the file with all passes, one in a line: check, sum, day and time. Whoever wants a check again deletes its lines.
 once() {
   # What a check runs sees these, too. So they have names that publish.sh has none of.
@@ -30,6 +31,8 @@ once() {
   for once_file in "${once_files[@]}"; do [ -s "$once_file" ] || { echo "$once_name: ${once_file##*/} is empty, so a pass can't be remembered."; "$@"; return; }; done
   once_mark=$(cat "${once_files[@]}" | shasum -a 256 | cut -d' ' -f1)
   once_was=$(grep "^$once_name $once_mark " "$passed" 2>/dev/null | tail -1 || true)
+  # Both are written so that the later one is also the greater word.
+  if [ -n "$once_was" ] && [ -n "${lately:-}" ] && [[ "${once_was#"$once_name $once_mark "}" < "$(date -v-"$lately"M '+%Y-%m-%d %H:%M')" ]]; then once_was=; fi
   if [ ${#once_mark} = 64 ] && [ -n "$once_was" ]; then echo "$once_name: NOT RUN AGAIN. Exactly this page, data and tools passed it on ${once_was#"$once_name $once_mark "}."; return 0; fi
   "$@" || return
   mkdir -p "$(dirname "$passed")" && echo "$once_name $once_mark $(date '+%Y-%m-%d %H:%M')" >> "$passed"

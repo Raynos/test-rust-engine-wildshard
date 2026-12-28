@@ -9,7 +9,7 @@ import { Chrome } from './chrome.ts';
 import { groupWgsl } from './engine.ts';
 import { naga } from './naga.ts';
 
-export { Chrome } from './chrome.ts';
+export { Chrome, findChrome, SOFTWARE } from './chrome.ts';
 export { engineBytes, groupWgsl } from './engine.ts';
 export { naga } from './naga.ts';
 
