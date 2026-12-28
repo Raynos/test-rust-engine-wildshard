@@ -46,8 +46,8 @@ People in all zones and on phones, the city there after a jump in seconds, two z
 
 As Jake wished on 28 December: five minutes before the release, the rest is mended forward.
 
-- A real first visit in Chrome and in Safari's engine, two players who see each other, and one look into each of the ten zones. What they said is
-  added here before the release
+- A real first visit in Chrome and in Safari's engine, two players who see each other, and one look into each of the ten zones. All of it was green.
+  Safari's own picture is black in this test, as in the releases before: it says that one gets in, not how it looks
 - The jump into Nine Dragon City by the menu, on a computer and in a phone's form, with a picture when the journey's own goes
 - Each part alone, by its team: memory, late pages, the way out, far jumps and the water in Low, each with its own tests
 - Every file of the world by its sum, all tables by this page's own tools, and that page, engine, world and server belong together
