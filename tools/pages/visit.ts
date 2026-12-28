@@ -13,7 +13,8 @@
 //   --break button       breaks the page on purpose: a button to fly early, 2 s after PLAY. It has to go red, as the next four have to
 //   --break early        it lets one in before all is here
 //   --break never        the engine's worker never answers
-//   --break shape        it lets one in before the first view is sharp
+//   --break shape        it lets one in before the first view is sharp. Parts still come then too, and the rule for those is left out, so that
+//                        this one goes red by itself
 //   --break pictures     the pictures end two seconds after one is in
 //   --break twice        only with --stand-in and --refuse 30:9: it tries every 2 s while the server refuses. It has to go red
 //   --requests 3500      so many requests at most in the whole visit. Without it as in `REQUESTS`
@@ -139,8 +140,7 @@ function pageToTry(): [page: string, data: string] {
     const change = (name: string, how: (was: string) => string) => { const file = join(page, name), was = readFileSync(file, 'utf8'), now = how(was); if (now === was) throw new Error(`--break ${o.break} finds nothing to break in ${name}`); writeFileSync(file, now); };
     // Of one worker that is stuck nobody hears a word. Of the other one hears everything, but it draws no more.
     if (o.break === 'never') change('worker.js', () => 'self.onmessage = () => {};\npostMessage({ here: true });\n');
-    else if (o.break === 'early') change('loading.js', (was) => was.replace('if (!fit || lacks()) ', 'if (fit) return true;\n    if (!fit || lacks()) '));
-    else if (o.break === 'shape') change('loading.js', (was) => was.replace('return sharp || clock() - hereAt > SHARP_MS;', 'return true;'));
+    else if (o.break === 'early' || o.break === 'shape') change('loading.js', (was) => was.replace('if (!fit || lacks()) ', 'if (fit) return true;\n    if (!fit || lacks()) '));
     else change('worker.js', (was) => `{
       let ended = false;
       const next = self.requestAnimationFrame.bind(self);
@@ -232,7 +232,7 @@ async function visit(name: 'chrome' | 'safari', engine: string, site: Site | nul
     if (begins && o.break === 'pictures' && !standIn) await p.evaluate('new BroadcastChannel("visit.ts").postMessage("end")');
     if (begins) for (const end = begins.at + watch * 1000 + 500; Date.now() < end; await sleep(500)) if (!(await look())) break;
     if (site) writeFileSync(join(out, `${name}-asked.json`), JSON.stringify({ began, in: begins?.at, asked: site.asked }));
-    const zones = (site?.asked ?? []).filter((a) => a.name.endsWith('.wshard')), why = judge(looks, pressed, zones.map((a) => a.at), watch) || (site ? counted(name, site, looks) : '');
+    const zones = (site?.asked ?? []).filter((a) => a.name.endsWith('.wshard')), why = judge(looks, pressed, !standIn && o.break === 'shape' ? [] : zones.map((a) => a.at), watch) || (site ? counted(name, site, looks) : '');
     if (why) return await red(`${why}${begins ? '' : `, ${limit} s`}`);
     const size = p.viewportSize()!, middle = { x: size.width / 2 - 100, y: size.height / 2 - 100, width: 200, height: 200 };
     const shot: Buffer = await p.screenshot({ path: join(out, `${name}.png`), timeout: 10_000 }).then(() => p.screenshot({ clip: middle, timeout: 10_000 }));
