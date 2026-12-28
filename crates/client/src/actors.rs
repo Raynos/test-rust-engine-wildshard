@@ -5,6 +5,7 @@
 use crate::camera::WorldPos;
 use crate::crowd::Sight;
 use crate::reach::{Reach, What};
+use crate::seats::{Comes, Seats};
 use actors::talk::{self, Facts};
 use actors::{Does, Moment, Now, Rounds, mix, short};
 use format::life::{LEVELS, Life};
@@ -15,6 +16,8 @@ use net::Name;
 
 /// Nobody is drawn: the level after all others.
 const GONE: usize = LEVELS;
+/// The farthest shape, which is always there.
+const LAST: usize = LEVELS - 1;
 /// Whoever has a level keeps it a little longer: metres as a part more.
 const STAYS: f32 = 1.08;
 /// Seconds in which one level grows over into the next.
@@ -23,6 +26,11 @@ const GROWS: f32 = 0.25;
 const PIXELS: f32 = 2.0;
 /// The usual lens: half of what it sees, up and down, one metre ahead.
 const LENS: f32 = 0.5774;
+/// On a phone a shape is brought before it is needed: so much farther away than it is drawn.
+const BEFORE: f32 = 1.2;
+/// Instead of a distance: before whoever E would go to, and before them whoever talks, nobody gets a seat.
+const FIRST: f32 = -1.0;
+const SPEAKS: f32 = -2.0;
 /// Whoever is so many metres higher or lower is on another floor, and nobody looks at them.
 const FLOOR: f32 = 3.0;
 
@@ -104,6 +112,10 @@ pub struct Actors {
     /// Whose light is next, and whether it is looked for in this frame.
     turn: usize,
     looks: bool,
+    /// On phones: whose finer shapes are on the card. None: all are.
+    seats: Option<Seats>,
+    /// The nearest whom E would go to, and how far away. In the densest crowd they still have a seat before all others.
+    first: Option<(usize, f32)>,
 }
 
 impl Actors {
@@ -135,6 +147,22 @@ impl Actors {
             held: None,
             turn: 0,
             looks: false,
+            seats: None,
+            first: None,
+        }
+    }
+    /// Their finer shapes come only when they are near.
+    pub fn seated(mut self, seats: Option<Seats>) -> Self {
+        self.seats = seats;
+        self
+    }
+    /// The next shape that the card needs, after `show`. Say then whether it `came`.
+    pub fn comes(&mut self) -> Option<Comes> {
+        self.seats.as_mut()?.next()
+    }
+    pub fn came(&mut self, c: Comes, is_there: bool) {
+        if let Some(s) = &mut self.seats {
+            s.came(c, is_there);
         }
     }
 
@@ -239,6 +267,7 @@ impl Actors {
         let half = (l.sight.fov_y / 2.0).tan();
         self.hour = (l.clock / 3600.0).rem_euclid(24.0) as f32;
         self.order.clear();
+        self.first = None;
         for (i, one) in self.all.iter_mut().enumerate() {
             let actor = &life.actors[i];
             let manner = &life.manners[actor.manner as usize];
@@ -275,7 +304,18 @@ impl Actors {
             let facts = Facts { hour: self.hour, times: self.times[i] as f32 };
             let begins = || talk::first(life, actor.talk, &facts).map(|p| talk::page(life, actor.talk, p));
             let is_near = l.eyes.is_some_and(|e| e.from(at).with_y(0.0).length() <= manner.reach);
-            if one.now.hidden || spoken_to || !is_near {
+            // On a phone they have their shape for a talk first, or as much of it as they will get.
+            let levels = &life.forms[actor.form as usize].levels;
+            let has_come = self.seats.as_ref().is_none_or(|s| s.is_ready(levels[0]) || s.is_ready(levels[1]));
+            let eyes = at.moved(Vec3::Y * manner.eyes * actor.size);
+            if !one.now.hidden
+                && actor.talk != format::NONE
+                && let Some(off) = reach.off(manner.reach, eyes)
+                && self.first.is_none_or(|f| off < f.1)
+            {
+                self.first = Some((i, off));
+            }
+            if one.now.hidden || spoken_to || !is_near || !has_come {
                 one.stood = 0.0;
             } else if self.talk.is_none()
                 && let Some(page) = begins()
@@ -289,8 +329,7 @@ impl Actors {
                     Voice::Fails => one.stood = PATIENCE,
                 }
                 if now == Voice::Ready || one.stood >= PATIENCE {
-                    let over = |metres: f32| at.moved(Vec3::Y * metres * actor.size);
-                    let (eyes, hint) = (over(manner.eyes), over(manner.hint));
+                    let hint = at.moved(Vec3::Y * manner.hint * actor.size);
                     reach.offer(What::Talk(i as u32), word, manner.reach, eyes, hint);
                 }
             }
@@ -314,6 +353,10 @@ impl Actors {
         let there = self.order.iter().map(|&i| &self.all[i as usize]).filter(|one| !one.now.hidden);
         let dark_to = there.clone().nth(SUNS).map_or(SUN_TO, |one| one.from_eye.length().min(SUN_TO));
         let mut asked = 0;
+        let mut seats = self.seats.as_mut();
+        if let Some(s) = &mut seats {
+            s.begin();
+        }
         for rank in 0..self.order.len() {
             let i = self.order[rank] as usize;
             let (one, actor) = (&mut self.all[i], &life.actors[i]);
@@ -323,7 +366,31 @@ impl Actors {
                 true => GONE,
                 false => level_for(one.level, one.off, pixels * tall / one.off, &form.until, rank),
             };
-            one.grow(to, l.dt);
+            // Whichever way the player looks: a turn of the head changes nothing about who has a seat.
+            let to = match &mut seats {
+                None => to,
+                Some(s) => {
+                    let talks = self.talk.is_some_and(|t| t.with == i);
+                    let far = one.from_eye.length();
+                    let off = match talks {
+                        true => SPEAKS,
+                        false if self.first.is_some_and(|f| f.0 == i) => FIRST,
+                        false => far,
+                    };
+                    if !one.now.hidden {
+                        let near = |level: usize| off < 0.0 || one.off < form.until[level] * BEFORE;
+                        (0..2).filter(|&l| near(l)).for_each(|l| s.want(form.levels[l], off));
+                    }
+                    let to = if talks && to != GONE { 0 } else { to };
+                    let to = one.with_seat(to, |level| s.has(form.levels[level]));
+                    one.grow(to, l.dt);
+                    [Some(one.level), one.next.map(|n| n.0)].into_iter().flatten().filter(|&l| l < LAST).for_each(|l| s.draws(form.levels[l]));
+                    to
+                }
+            };
+            if seats.is_none() {
+                one.grow(to, l.dt);
+            }
             if one.is_gone() {
                 continue;
             }
@@ -423,6 +490,10 @@ fn level_for(now: usize, off: f32, pixels: f32, until: &[f32; LEVELS - 1], rank:
 }
 
 impl One {
+    /// The finest level from that one on whose shape is on the card. The last always is.
+    fn with_seat(&self, to: usize, has: impl Fn(usize) -> bool) -> usize {
+        if to >= LAST { to } else { (to..LAST).chain((0..to).rev()).find(|&l| has(l)).unwrap_or(LAST) }
+    }
     fn is_gone(&self) -> bool {
         self.level == GONE && self.next.is_none()
     }
@@ -459,10 +530,24 @@ impl One {
     }
 }
 
-/// Whether whoever lives in the zones comes at all. Phones have nobody yet: their picture isn't packed on the card, and takes
-/// 22 MB of it in the largest zone.
-pub fn come_to(wanted: bool, phone: bool) -> bool {
-    wanted && !phone
+/// A line of `world.folk`: a zone where somebody lives, and what they have.
+#[derive(Clone, Debug)]
+pub struct Listed {
+    pub zone: String,
+    pub speaks: bool,
+    pub phones: bool,
+}
+impl Listed {
+    pub fn read(line: &str) -> Option<Self> {
+        let mut words = line.split_whitespace();
+        let zone = words.next()?.to_owned();
+        let words: Vec<_> = words.collect();
+        Some(Self { zone, speaks: words.contains(&"voice"), phones: words.contains(&"phones") })
+    }
+    /// Somebody is there for whoever comes with such a machine.
+    pub fn is_for(&self, zone: &str, phone: bool) -> bool {
+        self.zone == zone && (self.phones || !phone)
+    }
 }
 
 #[cfg(test)]
@@ -573,10 +658,6 @@ mod tests {
     }
     const EYE: Vec3 = Vec3::new(0.0, 1.6, 0.0);
 
-    #[test]
-    fn phones_have_nobody_yet() {
-        assert_eq!([(true, false), (true, true), (false, false)].map(|(on, phone)| come_to(on, phone)), [true, false, false]);
-    }
     #[test]
     fn nobody_is_asked_before_their_voice_is_here() {
         let mut s = Stage::new();
@@ -815,5 +896,125 @@ mod tests {
         s.actors.speak(&s.life, 0);
         s.frames(240, Vec3::new(2.0, 1.6, -2.0));
         assert!((s.actors.all[0].turned - std::f32::consts::FRAC_PI_2).abs() < 0.05);
+    }
+    #[test]
+    fn a_phone_asks_only_where_the_list_says_so() {
+        let all: Vec<_> = ["one", "two phones voice", "three voice phones", "four voice"].into_iter().filter_map(Listed::read).collect();
+        let there = |phone: bool| all.iter().filter(|z| z.is_for(&z.zone, phone)).map(|z| z.zone.as_str()).collect::<Vec<_>>().concat();
+        assert_eq!((there(false), there(true)), ("onetwothreefour".into(), "twothree".into()));
+        assert_eq!(all.iter().map(|z| z.speaks).collect::<Vec<_>>(), [false, true, true, true]);
+        assert!(!all[1].is_for("one", true));
+    }
+
+    /// A street so full that nobody's zone has one like it: 120 of 120 forms, on a square of 40 m.
+    fn crowded() -> Stage {
+        let mut s = Stage::new();
+        let l = &mut s.life;
+        let (stands, form, actor) = (l.legs[0], l.forms[0], l.actors[0]);
+        let place = |i: u32| [(i % 12) as f32 * 6.0 - 33.0, 0.0, (i / 12) as f32 * 5.5 - 25.0];
+        l.spots = (0..120).map(|i| Spot { at: place(i), seats: 1, ..Default::default() }).collect();
+        l.legs = (0..120).map(|place| Leg { place, ..stands }).collect();
+        l.forms = (0..120).map(|i| Form { levels: [2 * i, 2 * i + 1, 2 * i + 1, i], until: [4.0, 20.0, 20.0], ..form }).collect();
+        l.actors = (0..120).map(|i| Actor { form: i, first_leg: i, legs: 1, ..actor }).collect();
+        s.actors = Actors::new(l, true).seated(Some(Seats::of((0..240).map(|i| i % 2).collect(), SEATS)));
+        s
+    }
+    const SEATS: [usize; 2] = format::life::lite::SEATS;
+    /// One picture, and what it did to the card. `held`: what lies in each seat of the two kinds.
+    fn seated_frame(s: &mut Stage, at: Vec3, turn: Quat, held: &mut [Vec<Option<u32>>; 2]) {
+        s.clock += 1.0 / 60.0;
+        let mut l = looks(at, s.clock);
+        l.sight.turn = turn;
+        s.reach.begin(l.sight.eye, turn * Vec3::NEG_Z, true);
+        s.actors.step(&s.life, CELL, &l, &mut s.reach, |_| Voice::Ready);
+        s.reach.choose(0);
+        s.actors.show(&s.life, &l, |_| (0, Vec3::Y), false, &mut s.scene);
+        // Whatever is drawn is on the card: the last level always, any other in a seat.
+        for d in s.scene.draws().iter().filter(|d| (d.level as usize) < LAST) {
+            let shape = s.life.forms[d.form as usize].levels[d.level as usize];
+            assert!(held.iter().flatten().any(|h| *h == Some(shape)), "{d:?} isn't there");
+        }
+        if let Some(c) = s.actors.comes() {
+            // It is overwritten now, before that picture is drawn.
+            let was = held[c.kind][c.seat].replace(c.shape);
+            let shape = |d: &Draw| s.life.forms[d.form as usize].levels[d.level as usize];
+            assert!(s.scene.draws().iter().filter(|d| (d.level as usize) < LAST).all(|d| Some(shape(d)) != was));
+            s.actors.came(c, true);
+        }
+    }
+    #[test]
+    fn whoever_runs_through_a_crowd_never_needs_more_seats() {
+        let (mut s, mut held) = (crowded(), SEATS.map(|n| vec![None; n]));
+        let (mut most, mut seen) = (0, 0);
+        for i in 0..2400 {
+            // At a mount's pace, to and fro, and looking round all the time.
+            let t = i as f32 / 60.0;
+            let at = Vec3::new((t * 0.45).sin() * 19.0, 1.6, (t * 0.31).cos() * 19.0);
+            seated_frame(&mut s, at, Quat::from_rotation_y(t * 2.0), &mut held);
+            assert!(held[0].len() == SEATS[0] && held[1].len() == SEATS[1]);
+            most = most.max(held.iter().flatten().flatten().count());
+            // Nobody within 30 m is missing, whoever has a seat.
+            if i > 30 {
+                for one in s.actors.all.iter().filter(|o| o.from_eye.length() < 30.0) {
+                    seen += 1;
+                    assert!(one.there() == 1.0 && !one.is_gone(), "somebody is missing at {}", one.from_eye.length());
+                }
+            }
+        }
+        assert_eq!(most, SEATS[0] + SEATS[1]);
+        assert!(seen > 100_000);
+    }
+    #[test]
+    fn whoever_one_can_speak_to_has_a_seat_first() {
+        let (mut s, mut held) = (crowded(), SEATS.map(|n| vec![None; n]));
+        let mut offered = 0;
+        for i in 0..240 {
+            // Somebody else is right before the player every half a second, as if they fell from the sky there.
+            let who = (i / 30 * 37 % 120) as usize;
+            let at = Vec3::from(s.life.spots[who].at) + Vec3::new(0.0, 1.6, 1.8);
+            let had: Vec<_> = held.iter().flatten().flatten().copied().collect();
+            seated_frame(&mut s, at, Quat::IDENTITY, &mut held);
+            if s.reach.word().is_some() {
+                offered += 1;
+                assert!(s.life.forms[who].levels.iter().take(2).any(|l| had.contains(l)), "E at {i} for nobody's shape");
+            }
+        }
+        // In all but the first pictures of each: nobody waits for long.
+        assert!(offered > 240 - 8 * 20, "{offered}");
+        // Whoever talks gets the finest shape, and it goes back to somebody else.
+        for who in [5usize, 60] {
+            let at = Vec3::from(s.life.spots[who].at) + Vec3::new(0.0, 1.6, 1.8);
+            s.actors.speak(&s.life, who);
+            (0..60).for_each(|_| seated_frame(&mut s, at, Quat::IDENTITY, &mut held));
+            assert_eq!(s.actors.all[who].level, 0);
+            s.actors.stop();
+        }
+    }
+    #[test]
+    fn in_the_densest_crowd_whoever_one_looks_at_can_be_spoken_to() {
+        let (mut s, mut held) = (crowded(), SEATS.map(|n| vec![None; n]));
+        // Thirty stand round the player, all in reach, and those behind are nearer.
+        for (i, spot) in s.life.spots.iter_mut().enumerate().take(30) {
+            let (sin, cos) = (i as f32 * std::f32::consts::TAU / 30.0).sin_cos();
+            spot.at = [sin * (1.9 + cos * 0.4), 0.0, cos * -(1.9 + cos * 0.4)];
+        }
+        let around: Vec<_> = s.life.spots.iter().map(|p| p.at).collect();
+        s.actors = Actors::new(&s.life, true).seated(Some(Seats::of((0..240).map(|i| i % 2).collect(), SEATS)));
+        for turn in 0..8 {
+            let look = Quat::from_rotation_y(turn as f32 * std::f32::consts::FRAC_PI_4);
+            (0..90).for_each(|_| seated_frame(&mut s, Vec3::Y * 1.6, look, &mut held));
+            let Some(What::Talk(who)) = s.reach.at() else { panic!("E is silent at {turn}") };
+            assert!(Vec3::from(around[who as usize]).normalize().dot(look * Vec3::NEG_Z) > AHEAD);
+        }
+    }
+    /// As in `reach.rs`: how far to the side somebody may stand.
+    const AHEAD: f32 = 0.35;
+    #[test]
+    fn a_turn_of_the_head_takes_nobodys_seat() {
+        let (mut s, mut held) = (crowded(), SEATS.map(|n| vec![None; n]));
+        (0..60).for_each(|_| seated_frame(&mut s, EYE, Quat::IDENTITY, &mut held));
+        let was = held.clone();
+        (0..240).for_each(|i| seated_frame(&mut s, EYE, Quat::from_rotation_y(i as f32 * 0.3), &mut held));
+        assert_eq!(held, was);
     }
 }

@@ -30,7 +30,7 @@ import { copyFileSync, existsSync, readFileSync, readdirSync, writeFileSync } fr
 import { join } from 'node:path';
 
 /** The world's own files, then what goes with a zone. In the middle what a name has online: a release's number, or digits of the file's sum. */
-const WORLD = /^([\w-]+?)(-(?:\d{2,3}|\d{9}))?\.(wsworld|kinds|traits|map|winds|water|carries|ways|grain|folk)$/, TABLES = /^([\w-]+?)(-(?:\d{2,3}|\d{9}))?\.(tables|floor|wslife|wsvoice)$/;
+const WORLD = /^([\w-]+?)(-(?:\d{2,3}|\d{9}))?\.(wsworld|kinds|traits|map|winds|water|carries|ways|grain|folk)$/, TABLES = /^([\w-]+?)(-(?:\d{2,3}|\d{9}))?\.(tables|floor|wslife|wslite|wsvoice)$/;
 const parts = (name: string) => WORLD.exec(name) ?? TABLES.exec(name);
 /** `world.kinds` for `world-520917355.kinds`, and any other name as it is. */
 export function plain(name: string): string {

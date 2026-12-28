@@ -5,6 +5,7 @@
 //! All of it is checked in [`Life::read`] once, so that nothing after it needs checks.
 
 mod body;
+pub mod lite;
 
 use crate::read::{Error, Known, Result, Root, slice};
 use crate::types::{Header, chunk_flags, records};
@@ -12,7 +13,7 @@ use crate::{NONE, hash16};
 use bytemuck::{Pod, Zeroable};
 use std::ops::Range;
 
-pub use body::{BOX, Body, CORNER, List};
+pub use body::{BOX, Body, CORNER, List, few};
 
 pub const MAGIC: [u8; 8] = *b"WSLIFE1\n";
 pub const MAJOR: u16 = 1;
@@ -345,32 +346,8 @@ impl Life {
     pub fn read(file: &[u8]) -> Result<(Self, Shown)> {
         let root = Root::open(file, MAGIC, MAJOR, KNOWN)?;
         let f = file;
-        let life = Self {
-            skeletons: list(&root, tag::SKEL, f)?,
-            bones: list(&root, tag::BONE, f)?,
-            forms: list(&root, tag::FORM, f)?,
-            looks: list(&root, tag::LOOK, f)?,
-            moves: list(&root, tag::MOVE, f)?,
-            firsts: Vec::new(),
-            spots: list(&root, tag::SPOT, f)?,
-            ways: list(&root, tag::WAYS, f)?,
-            points: list(&root, tag::WAYP, f)?,
-            legs: list(&root, tag::PLAN, f)?,
-            actors: list(&root, tag::ACTR, f)?,
-            manners: list(&root, tag::MANN, f)?,
-            talks: list(&root, tag::TALK, f)?,
-            pages: list(&root, tag::PAGE, f)?,
-            answers: list(&root, tag::ANSW, f)?,
-            conditions: list(&root, tag::COND, f)?,
-            words: text(&root, tag::WORD, f)?,
-            theme: text(&root, tag::THEM, f)?,
-        };
-        let life = life.checked()?;
-        let bones = life.moves.iter().map(|m| {
-            let of = &life.skeletons[m.skeleton as usize];
-            (m.moments, of.bones)
-        });
-        let body = Body::unpack(&list(&root, tag::BODY, f)?, &bones.collect::<Vec<_>>())?;
+        let life = Self::tables(&root, f)?;
+        let body = Body::unpack(&list(&root, tag::BODY, f)?, &life.moments(), None)?;
         let has = |l: &u32| (*l as usize) < body.lists.len();
         let whole = life.forms.iter().all(|f| f.levels.iter().all(has));
         sound(whole, "a form's level")?;
@@ -380,6 +357,35 @@ impl Life {
             picture: list(&root, tag::PICT, f)?,
         };
         Ok((life, shown))
+    }
+    /// How many moments each movement has, and how many bones.
+    fn moments(&self) -> Vec<(u32, u32)> {
+        let bones = |m: &Move| self.skeletons[m.skeleton as usize].bones;
+        self.moves.iter().map(|m| (m.moments, bones(m))).collect()
+    }
+    /// All but what only the card wants.
+    fn tables(root: &Root, f: &[u8]) -> Result<Self> {
+        let life = Self {
+            skeletons: list(root, tag::SKEL, f)?,
+            bones: list(root, tag::BONE, f)?,
+            forms: list(root, tag::FORM, f)?,
+            looks: list(root, tag::LOOK, f)?,
+            moves: list(root, tag::MOVE, f)?,
+            firsts: Vec::new(),
+            spots: list(root, tag::SPOT, f)?,
+            ways: list(root, tag::WAYS, f)?,
+            points: list(root, tag::WAYP, f)?,
+            legs: list(root, tag::PLAN, f)?,
+            actors: list(root, tag::ACTR, f)?,
+            manners: list(root, tag::MANN, f)?,
+            talks: list(root, tag::TALK, f)?,
+            pages: list(root, tag::PAGE, f)?,
+            answers: list(root, tag::ANSW, f)?,
+            conditions: list(root, tag::COND, f)?,
+            words: text(root, tag::WORD, f)?,
+            theme: text(root, tag::THEM, f)?,
+        };
+        life.checked()
     }
     /// Everything that one points at is there.
     fn checked(mut self) -> Result<Self> {

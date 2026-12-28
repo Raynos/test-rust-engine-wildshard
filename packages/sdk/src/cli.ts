@@ -51,7 +51,7 @@ wshard places <old pack> <new pack> <places.json>   finds named places that move
 wshard hero <recipe.ts> --room <folder>   records a body of a game with its movements, out/heroes/<name>.wshero (docs/hero-format.md).
                         A zone's hero has its recipe in heroes/<name>.ts of the zone's folder; the name alone does for the SDK's own
 wshard life <zone>      people, animals and talks, by the zone's own people/index.ts, on the ground of its last build:
-                        out/<slug>.wslife (docs/life-format.md). --room <folder>: the game that they come out of, if they do
+                        out/<slug>.wslife, and .wslite for phones (docs/life-format.md). --room <folder>: the game that they come out of, if they do
 wshard voice <zone> --from <folder>   what they say aloud, for the .wslife that is there: one Ogg Opus file a line, of one
                         channel, called as the line's page calls it: out/<slug>.wsvoice
 wshard moves <folder>   what heroes teach each other, such as swimming, out of the finished ones in out/heroes: moves.wshero
@@ -355,7 +355,8 @@ async function life(): Promise<number> {
   const open = readPack(pack), made = await recipe.make(flags.room ? await openRoom(flags.room, recipe.imports, flags.tools && resolve(flags.tools)) : undefined, resolve(flags.room ?? folder), groundOf(open), open), chunks = writeLife(made, (s) => console.log(`  ${s}`)), out = resolve(flags.out ?? join(root, 'out', `${made.zone}.wslife`));
   mkdirSync(dirname(out), { recursive: true });
   const between = join(mkdtempSync(join(tmpdir(), 'wslife-')), 'chunks'); writeFileSync(between, chunks);
-  try { return cook(root, 'life', between, out); } finally { rmSync(dirname(between), { recursive: true }); console.log(`  in ${((now() - start) / 1000).toFixed(1)} s`); }
+  // Phones get a smaller one, made from the finished file. If they can't have it, computers still do.
+  try { const failed = cook(root, 'life', between, out); if (!failed && existsSync(out) && cook(root, 'lite', out, `${out.replace(/\.wslife$/, '')}.wslite`)) console.log('  NOT FOR PHONES: nobody is in this zone there'); return failed; } finally { rmSync(dirname(between), { recursive: true }); console.log(`  in ${((now() - start) / 1000).toFixed(1)} s`); }
 }
 
 /** What they say aloud, beside the finished `.wslife`. */

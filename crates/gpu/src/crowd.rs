@@ -139,6 +139,12 @@ impl CrowdKind {
             paints: [[0.0; 4]; PAINTS],
         }
     }
+    #[cfg(any(target_arch = "wasm32", feature = "native"))]
+    /// The movements are a phone's, and a shift's steps so many times as wide as in the file. 0: they aren't.
+    pub(crate) fn few(mut self, coarse: u32) -> Self {
+        self.on[2] = coarse as f32 / 4096.0;
+        self
+    }
     pub fn new(hero: &Hero) -> Self {
         let bone = |name: &str| hero.bones.iter().position(|b| b.name == name);
         let rest = |i: Option<usize>| i.map(|i| hero.bones[i].inverse.inverse());

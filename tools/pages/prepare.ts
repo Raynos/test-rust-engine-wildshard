@@ -93,12 +93,17 @@ names.push(list);
 // and the ways of the inhabitants, `ways` in crates/bots. They stay out of a zone whose file is another one than their ways were made for.
 for (const n of ['winds', 'water', 'carries', 'ways'].map((e) => `${world}.${e}`)) if (existsSync(join(data, n))) names.push(n);
 // Whatever lives in a zone, `wshard life`, and what they say aloud, `wshard voice`. The world's list says which zones have it,
-// a line for each, with `voice` behind the name of one that has both, and the page asks for no other.
+// a line for each, with `voice` behind the name of one that has both, and `phones` behind one with a file for phones, and the page asks for no other.
 if (existsSync(join(data, `${world}.folk`))) {
   names.push(`${world}.folk`);
   for (const [zone, ...has] of readFileSync(join(data, `${world}.folk`), 'utf8').split('\n').map((l) => l.trim().split(/\s+/)).filter(([zone]) => zone)) {
     if (!existsSync(join(data, `${zone}.wslife`))) throw new Error(`${world}.folk names ${zone}, and there is no ${zone}.wslife: make it with \`wshard life\`, or take the name out`);
     names.push(`${zone}.wslife`);
+    // Phones get a small file of their own. Without the word nobody is there on a phone, and it asks for nothing.
+    if (has.includes('phones')) {
+      if (!existsSync(join(data, `${zone}.wslite`))) throw new Error(`${world}.folk says that phones have the people of ${zone}, and there is no ${zone}.wslite: make it with \`cook lite\`, or take the word out`);
+      names.push(`${zone}.wslite`);
+    }
     if (!has.includes('voice')) continue;
     if (!existsSync(join(data, `${zone}.wsvoice`))) throw new Error(`${world}.folk says that ${zone} has voices, and there is no ${zone}.wsvoice: make it with \`wshard voice\`, or take the word out`);
     names.push(`${zone}.wsvoice`);

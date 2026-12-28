@@ -16,7 +16,7 @@ const KINDS: Record<string, string> = {
 /** What the browser itself holds the page to: nobody but this server, whatever a script tries. */
 export const ONLY_HERE = "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; worker-src 'self' blob:; connect-src 'self' blob: data:; form-action 'none'; frame-ancestors 'none'; base-uri 'self'";
 /** What a zone has beside its pack, by its slug. The pack itself isn't asked for. */
-const BESIDE = ['wshard', 'winds', 'water', 'traits', 'map', 'carries', 'tables', 'floor', 'wslife', 'wsvoice'];
+const BESIDE = ['wshard', 'winds', 'water', 'traits', 'map', 'carries', 'tables', 'floor', 'wslife', 'wslite', 'wsvoice'];
 
 export interface Shown { /** The page's folder. */ page: string; /** The zone's own folder. */ folder: string; /** Where it was built to. */ out: string; slug: string }
 
@@ -28,7 +28,7 @@ export function at(path: string, { page, folder, out, slug }: Shown): { file: st
   if (place === 'data') {
     const [, own, ending] = /^([\w-]+)\.(\w+)$/.exec(name!) ?? [];
     // Beside a world stands who has people in it, and whether they speak. Here that is this zone or nobody.
-    if (own === slug && ending === 'folk') return existsSync(join(out, `${slug}.wslife`)) ? { text: `${slug}${existsSync(join(out, `${slug}.wsvoice`)) ? ' voice' : ''}\n` } : undefined;
+    if (own === slug && ending === 'folk') return existsSync(join(out, `${slug}.wslife`)) ? { text: `${slug}${existsSync(join(out, `${slug}.wsvoice`)) ? ' voice' : ''}${existsSync(join(out, `${slug}.wslite`)) ? ' phones' : ''}\n` } : undefined;
     if (own === slug && BESIDE.includes(ending!)) return file(join(out, name!));
     if (ending === 'wshero') return file(join(out, 'heroes', name!), join(folder, 'heroes', name!));
     if (name === `music-${slug}.m4a`) return file(join(folder, name), join(out, name), join(out, 'music', name));

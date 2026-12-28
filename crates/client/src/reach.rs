@@ -67,18 +67,19 @@ impl Reach {
         (self.from, self.best) = (can.then_some((eyes, ahead)), None);
     }
 
-    /// There is something, there, at the height of the eyes, for whoever is within `reach` metres on the ground.
-    /// `word` stands at `hint`: see `hint_of`.
-    pub fn offer(&mut self, what: What, word: Name, reach: f32, at: WorldPos, hint: WorldPos) {
-        let Some((eyes, ahead)) = self.from else {
-            return;
-        };
+    /// How far away on the ground that is, if E can be pressed at it from here.
+    pub fn off(&self, reach: f32, at: WorldPos) -> Option<f32> {
+        let (eyes, ahead) = self.from?;
         let to = at.from(eyes);
         let flat = to.with_y(0.0);
         let off = flat.length();
-        if off > reach || to.y.abs() > HIGH || (off > CLOSE && flat.dot(ahead) < AHEAD * off) {
-            return;
-        }
+        let is_out = off > reach || to.y.abs() > HIGH || (off > CLOSE && flat.dot(ahead) < AHEAD * off);
+        (!is_out).then_some(off)
+    }
+    /// There is something, there, at the height of the eyes, for whoever is within `reach` metres on the ground.
+    /// `word` stands at `hint`: see `hint_of`.
+    pub fn offer(&mut self, what: What, word: Name, reach: f32, at: WorldPos, hint: WorldPos) {
+        let Some(off) = self.off(reach, at) else { return };
         // Whoever has it already counts as a little nearer, or it would jump to and fro between two.
         let off = if self.had == Some(what) {
             off - SAME
