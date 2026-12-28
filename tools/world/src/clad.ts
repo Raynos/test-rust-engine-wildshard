@@ -20,7 +20,8 @@ export interface Clad {
 }
 /** How the walls lie. `gap`: one every so many metres over the face, at scale 1. `out`: so far its middle stands out of the sheet. `halfway`: so far up its middle
  *  is from its foot. `tufts`: so many on each. */
-export interface Lay { gap: number; out: number; halfway: number; tufts: number }
+export interface Lay { gap: number; out: number; halfway: number; tufts: number;
+  /** Ribs run up the face, where the walls are so much larger, and stand out by as much more. Without it none does. */ ribs?: number; /** Beds, gullies and stains lie over the face: `strata` tints each wall by its place. */ strata?: true }
 const LAY: Lay = { gap: 5, out: 1.3, halfway: 4, tufts: 2 };
 export const CLAD: Record<string, Clad> = {
   // Its room has no pieces of wall: the land's own shader paints big jointed blocks wherever it is steep, by place and slope alone.
@@ -29,12 +30,27 @@ export const CLAD: Record<string, Clad> = {
   'pine-hollow': { rock: 'granite 1' },
   // As the zone's own cut edge has it (convert.ts): no lamp's light, open sky, and the sun wherever it reaches.
   brasscap: { rock: 'wall', colour: [0, 0, 0, 1], extra: { aTone: [.5], aWest: [0], aSky: [.62], aShade: [0] } },
-  nalati: { rock: 'rock', colour: [.75, .5, .15, 1], wall: { near: 'cliffs', far: 'far cliffs', kinds: 2 }, tuft: 'ledge grass' },
+  nalati: { rock: 'rock', colour: [.75, .5, .15, 1], wall: { near: 'cliffs', far: 'far cliffs', kinds: 2, ribs: .8, strata: true }, tuft: 'ledge grass' },
 };
 
 const last = (name: string): string => name.slice(name.lastIndexOf('/') + 1);
 /** A number of 0 to 1 that hangs on the place alone. */
 const dice = (a: number, b: number, c: number): number => { let h = Math.imul(a | 0, 374761393) ^ Math.imul(b | 0, 668265263) ^ Math.imul(c | 0, 2147483629); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+
+const soft = (t: number): number => t * t * (3 - 2 * t), step = (a: number, b: number, v: number): number => soft(Math.min(1, Math.max(0, (v - a) / (b - a))));
+/** Even noise of 0 to 1. */
+const noise = (x: number, y: number, seed: number): number => { const i = Math.floor(x), j = Math.floor(y), u = soft(x - i), v = soft(y - j), at = (a: number, b: number): number => dice(i + a, j + b, seed); return (at(0, 0) * (1 - u) + at(1, 0) * u) * (1 - v) + (at(0, 1) * (1 - u) + at(1, 1) * u) * v; };
+/** Metres along the edge of the zone, all round, so that what lies on a face goes on past the corners. */
+const round = (x: number, z: number): number => (Math.abs(x) > Math.abs(z) ? (x < 0 ? -z : 1000 + z) : z < 0 ? 500 + x : 1500 - x);
+/** How much of a rib runs up the face at a place, 0 to 1. Between ribs lie the gullies. */
+export const ribAt = (s: number, y: number): number => noise(s / 17 + noise(s / 45, y / 40, 6) * 1.3, y / 160, 7);
+/** The tint of a wall by its place, so that a cliff of copies has beds, gullies and stains as large as itself. */
+export function strata(x: number, y: number, z: number): [number, number, number] {
+  const s = round(x, z), bed = y - s * .16 + 16 * noise(s / 60, 0, 1), beds = noise(bed / 15, s / 300, 2) * .75 + noise(bed / 7, s / 140, 3) * .25, blot = noise(s / 44, y / 34, 4);
+  const dark = step(.5, .3, beds), light = step(.55, .75, beds), gully = step(.36, .2, ribAt(s, y)), own = .95 + .1 * dice(Math.round(x * 7), Math.round(y * 7), Math.round(z * 7));
+  const t = Math.min(1, Math.max(.22, (.8 - .3 * dark + .24 * light) * (.8 + .4 * blot) * (1 - .5 * gully) * own)), cool = .5 * dark + .5 * gully, moss = step(.55, .75, noise(s / 30, y / 16, 8)) * (.3 + .4 * dark);
+  return [t * (1 - .1 * cool - .16 * moss), t * (1 - .02 * cool - .03 * moss), t * (1 + .06 * cool - .28 * moss)];
+}
 
 export interface Piece { near: number; far: number | null; /** Of the wall, at scale 1. */ low: number[]; high: number[]; /** Places on its ledges, where the rock faces up. */ ledges: [number, number, number][];
   /** Which squares of `CELL` metres its front covers, as `square` numbers them. Without it: its whole box. */ cover?: ReadonlySet<number>;
@@ -101,7 +117,7 @@ export interface Laid { piece: number; /** Row by row. */ xf: number[] }
  *  and where they don't, one would look past them into a dark cleft: there a second lot stands behind them, half as far out. `bare`: square metres left open.
  *  `own`: the middles of walls that the zone itself has there, in its own metres. They stand already. `fits`: whether a wall may stand so. `over`: how far its back would look out over the zone's own land, by which it goes down. */
 export function wallsOn(side: Side, sheet: Sheet, pieces: readonly Piece[], seed: number, lay: Partial<Lay> = {}, own: readonly (readonly [number, number, number])[] = [], fits: (piece: number, xf: readonly number[]) => boolean = () => true, over: (piece: number, xf: readonly number[]) => number = () => 0): { walls: Laid[]; /** Row by row. */ tufts: number[]; /** What the first lot alone left open. */ first: number; bare: number; face: number; /** Where a wall found no place beside the zone's own. */ gone: [number, number, number][] } {
-  const { gap: GAP, out: OUT, halfway: HALFWAY, tufts: TUFTS } = { ...LAY, ...lay };
+  const { gap: GAP, out: OUT, halfway: HALFWAY, tufts: TUFTS, ribs = 0 } = { ...LAY, ...lay };
   const face = faceOf(side, sheet), wide = side === 'west' || side === 'east', sign = side === 'east' || side === 'south' ? 1 : -1, walls: Laid[] = [], tufts: number[] = [], STEP = 1.25, stood = new Map<number, [number, number, number][]>(), key = (i: number, j: number): number => i * 4096 + j;
   let bottom = Infinity, top = -Infinity; for (let i = 1; i < sheet.pos.length; i += 3) { bottom = Math.min(bottom, sheet.pos[i]!); top = Math.max(top, sheet.pos[i]!); }
   const spots: [number, number, number, number, number][] = [], ends = new Map<number, [number, number] | null>();
@@ -118,7 +134,7 @@ export function wallsOn(side: Side, sheet: Sheet, pieces: readonly Piece[], seed
     for (const [q, [a, h]] of open) if (Math.hypot(a - along, h - y) < GAP * .7) open.delete(q);
   }
   for (const back of [false, true]) { if (back) first = open.size * CELL * CELL; for (const [i, j, , place, y] of spots) {
-    let along = place; const s = 1 + dice(i, j, seed + 1) * 0.35, gap = GAP * s, bi = Math.floor(along / 8) + 64, bj = Math.floor(y / 8) + 512; let near = false;
+    let along = place; const rib = ribs && !back ? ribs * step(.5, .72, ribAt(round(wide ? sign * SIDE : place, wide ? place : sign * SIDE), y)) : 0, s = (1 + dice(i, j, seed + 1) * 0.35) * (1 + rib), gap = GAP * s, bi = Math.floor(along / 8) + 64, bj = Math.floor(y / 8) + 512; let near = false;
     // (a crack under a metre wide is a crack)
     if (back) near = [[0, 0], [CELL, 0], [-CELL, 0], [0, CELL], [0, -CELL]].some(([u, v]) => !open.has(square(along + u!, y + v!)));
     else for (let a = -1; a <= 1 && !near; a++) for (let b = -1; b <= 1 && !near; b++) near = (stood.get(key(bi + a, bj + b)) ?? []).some((p) => Math.hypot(p[0] - along, p[1] - y) < Math.min(gap, p[2]));
@@ -138,7 +154,7 @@ export function wallsOn(side: Side, sheet: Sheet, pieces: readonly Piece[], seed
     // Where it would lie in the plane of something of the zone's, it stands a little farther out or in, or another kind stands there. Else none does.
     let xf: number[] = [], o: number[] = [], stays = false;
     for (let k = 0; k < pieces.length && !stays; k++) for (const by of SHIFTS) {
-      const at = (kind + k) % pieces.length, out = d + OUT * s * (back ? .5 : 1) + by, p = pieces[at]!; if (by && !mayStand(p, d, out, deep)) continue; foot = footOf(p); o = wide ? [sign * out, foot, along] : [along, foot, sign * out];
+      const at = (kind + k) % pieces.length, out = d + OUT * s * (back ? .5 : 1) * (1 + rib * .5) + by, p = pieces[at]!; if (by && !mayStand(p, d, out, deep)) continue; foot = footOf(p); o = wide ? [sign * out, foot, along] : [along, foot, sign * out];
       xf = [X[0]! * s, Y[0]! * s, Z[0]! * deep, o[0]!, X[1]! * s, Y[1]! * s, Z[1]! * deep, o[1]!, X[2]! * s, Y[2]! * s, Z[2]! * deep, o[2]!]; const up = over(at, xf); if (up > .05) { foot -= up; o[1] = foot; xf[7] = foot; if (foot + p.high[1]! * s < Math.max(ways[1]![0] + 1.5, y)) continue; } if (fits(at, xf)) { stays = true; kind = at; piece = pieces[at]!; break; }
     }
     if (!stays) { gone.push(wide ? [sign * d, y, along] : [along, y, sign * d]); continue; }
@@ -209,13 +225,14 @@ export function aside(name: string, sheet: Plane, room: Room, c: number, sign: n
 }
 
 /** The zone's stones on one side's cliff, into its pack. Gives back how many, and where one found no place in the `room` beside the zone's own. */
-export function clad(pack: Pack, xfs: (rows: number[]) => Pack['instances'][number]['xf'], worn: Worn, side: Side, sheet: Sheet, seed: number, room?: Room): { walls: number; gone: [number, number, number][] } {
+export function clad(pack: Pack, xfs: (rows: number[], per?: number) => Pack['instances'][number]['xf'], worn: Worn, side: Side, sheet: Sheet, seed: number, room?: Room): { walls: number; gone: [number, number, number][] } {
   if (!worn.pieces.length) return { walls: 0, gone: [] };
   const { walls, tufts, gone } = wallsOn(side, sheet, worn.pieces, seed, worn.lay, worn.own, room && ((k, xf) => room.takes(worn.pieces[k]!.shapes ?? [], xf)), room && ((k, xf) => room.over(worn.pieces[k]!.shapes ?? [], xf))); if (!walls.length) return { walls: 0, gone };
   worn.pieces.forEach((p, k) => {
     const rows = walls.filter((w) => w.piece === k).flatMap((w) => w.xf); if (!rows.length) return;
     // (its far form stands at the very same places: by that the cook knows the pair)
-    for (const from of [p.near, ...(p.far === null ? [] : [p.far])]) { const { tint: _, ...g } = pack.instances[from]!; pack.instances.push({ ...g, space: 0, xf: xfs(rows) }); }
+    const tint = worn.lay?.strata ? xfs(walls.filter((w) => w.piece === k).flatMap((w) => [...strata(w.xf[3]!, w.xf[7]! + 5, w.xf[11]!), 1]), 4) : null;
+    for (const from of [p.near, ...(p.far === null ? [] : [p.far])]) { const { tint: _, ...g } = pack.instances[from]!; pack.instances.push({ ...g, space: 0, xf: xfs(rows), ...(tint ? { tint } : {}) }); }
   });
   if (worn.tuft !== null && tufts.length) { const { tint: _, ...g } = pack.instances[worn.tuft]!; pack.instances.push({ ...g, space: 0, xf: xfs(tufts) }); }
   return { walls: walls.length, gone };

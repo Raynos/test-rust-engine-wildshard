@@ -284,7 +284,7 @@ export function addRing(zone: OpenPack, pieces: Pieces, land: Land, colours: Col
       if (own) {
         if (own.colour) pack.meshes[m]!.col = data.add(Float32Array.from({ length: sheet.pos.length / 3 * 4 }, (_, k) => own.colour![k % 4]!), 4);
         if (own.extra) pack.meshes[m]!.extra = Object.entries(own.extra).map(([name, v]) => ({ name, size: v.length as 1 | 2 | 3 | 4, data: data.add(Float32Array.from({ length: sheet.pos.length / 3 * v.length }, (_, k) => v[k % v.length]!), v.length) }));
-        const n = clad(pack, (rows) => data.add(Float32Array.from(rows), 12), own, s, { ...sheet, tris: bank.road }, SIDES.indexOf(s) * 100, room); if (n.walls) stones.push(`${s} ${n.walls}${n.gone.length ? ` (${n.gone.length} found no place beside the zone's own: at ${n.gone.map((p) => p.map((v) => v.toFixed(0)).join(' ')).join(', ')})` : ''}`);
+        const n = clad(pack, (rows, per = 12) => data.add(Float32Array.from(rows), per), own, s, { ...sheet, tris: bank.road }, SIDES.indexOf(s) * 100, room); if (n.walls) stones.push(`${s} ${n.walls}${n.gone.length ? ` (${n.gone.length} found no place beside the zone's own: at ${n.gone.map((p) => p.map((v) => v.toFixed(0)).join(' ')).join(', ')})` : ''}`);
       }
       if (name === 'cliff') pack.colliders.push({ mesh: m, instances: i, surface: 'rock' });
     }

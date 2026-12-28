@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { encodePack, type Pack, PackData } from '../../../packages/sdk/src/pack.ts';
 import { openPack } from '../../../packages/sdk/src/read.ts';
 import { PITCH, SIDE } from '../../../zones/roads/bend.ts';
-import { aside, faceOf, mayStand, type Plane, wallsOn, type Piece, type Sheet } from '../src/clad.ts';
+import { aside, faceOf, mayStand, type Plane, strata, wallsOn, type Piece, type Sheet } from '../src/clad.ts';
 import { Room } from '../src/faults.ts';
 import { SIDES, type Side } from '../src/solid.ts';
 
@@ -104,4 +104,13 @@ test('where a wall of the zone\'s stands in the ring\'s cliff\'s plane, the clif
   // One that lasts hides it: the middle is left out, and what stays reaches in behind it by the seam at least.
   const c = cliff(), { gone } = aside('cliff, west', c, zone(quad(10, 50, -1, 31)), 0, -1); assert.ok(gone > 60, `${gone}`); assert.ok(Math.abs(area(c) + gone * 12.5 - 1800) < 1e-6);
   for (let t = 0; t < c.tris.length; t += 3) { const z = [0, 1, 2].map((k) => c.pos[c.tris[t + k]! * 3 + 2]!); assert.ok(Math.min(...z) < 12.6 || Math.max(...z) > 47.4); }
+});
+
+test('ribs and beds change no zone that does not ask for them, and no wall leaves the ring', () => {
+  const sheet = face('west', 80, 60), plain = wallsOn('west', sheet, [piece], 1), same = wallsOn('west', sheet, [piece], 1, { ribs: 0 }), ribbed = wallsOn('west', sheet, [piece], 1, { ribs: .8 });
+  assert.deepEqual(same.walls, plain.walls); assert.ok(ribbed.walls.length < plain.walls.length, 'larger walls are fewer');
+  for (const { xf } of ribbed.walls) { assert.ok(outward('west', put(xf, [0, 4, .4])) < PITCH / 2 - 15, 'far from the road'); assert.ok(outward('west', put(xf, [0, 4, -2.4])) < SIDE + .1, 'its back in the sheet'); }
+  const tints = ribbed.walls.map(({ xf }) => strata(xf[3]!, xf[7]!, xf[11]!)); assert.ok(tints.flat().every((v) => v > .1 && v <= 1.01)); assert.ok(Math.max(...tints.map((t) => t[1])) > 2 * Math.min(...tints.map((t) => t[1])), 'light beds and dark ones');
+  // Beds go on past a corner of the zone.
+  assert.deepEqual([strata(-250, 60, -250.001)[1].toFixed(1)], [strata(-250.001, 60, -250)[1].toFixed(1)]);
 });
