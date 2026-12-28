@@ -11,11 +11,11 @@ and [docs/architecture.md](docs/architecture.md) how it works.
 
 | What | State |
 |---|---|
-| Page | release 53.4, `4f3808ec`, online since 28 December, 17:48 |
+| Page | release 53.5, `ae97ba81`, online since 28 December, 18:34 |
 | Mac app | 0.51.1, 471 MB, both chips, not offered for download (section 2) |
 | People's server | online since 26 December, 12:02: <https://rust-engine-test.wildshard.io> |
 | Proven | 22 of 48 boxes in [docs/DONE.md](docs/DONE.md) |
-| Notes and faults | [53.4](docs/release-53.4.md), [53.3](docs/release-53.3.md), [53.2](docs/release-53.2.md), [53.1](docs/release-53.1.md), [53](docs/release-53.md), [52.1](docs/release-52.1.md), [52](docs/release-52.md), [51.3](docs/release-51.3.md), [51.2](docs/release-51.2.md), [51.1](docs/release-51.1.md), [51](docs/release-51.md), [50](docs/release-50.md), [49](docs/release-49.md), [48](docs/release-48.md), [47](docs/release-47.md), [46](docs/release-46.md), [45](docs/release-45.md) |
+| Notes and faults | [53.5](docs/release-53.5.md), [53.4](docs/release-53.4.md), [53.3](docs/release-53.3.md), [53.2](docs/release-53.2.md), [53.1](docs/release-53.1.md), [53](docs/release-53.md), [52.1](docs/release-52.1.md), [52](docs/release-52.md), [51.3](docs/release-51.3.md), [51.2](docs/release-51.2.md), [51.1](docs/release-51.1.md), [51](docs/release-51.md), [50](docs/release-50.md), [49](docs/release-49.md), [48](docs/release-48.md), [47](docs/release-47.md), [46](docs/release-46.md), [45](docs/release-45.md) |
 | **The plan** | [docs/engine-2.6.md](docs/engine-2.6.md): goal, nine objectives, and all that comes after |
 
 The page: <https://raynos.github.io/test-rust-engine-wildshard/>

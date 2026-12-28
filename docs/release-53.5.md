@@ -1,6 +1,6 @@
 # Release 53.5
 
-Built and checked on 28 December 2026, not yet online.
+Online since 28 December 2026, 18:34.
 
 Driftwood, Nalati and Pine Hollow anew, and walls that have their colours sooner, on top of [release 53.4](release-53.4.md).
 
