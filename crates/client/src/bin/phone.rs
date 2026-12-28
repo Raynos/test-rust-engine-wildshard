@@ -412,7 +412,7 @@ mod native {
             config.least_pace = tries.least_pace.unwrap_or(config.least_pace);
             let (limit, rooms) = (config.page_limit, config.page_slots);
             if tries.pieces {
-                (config.page_slots, config.pages_closed) = ((rooms * 2).min(65_000), 0);
+                (config.page_slots, config.pages_closed) = (steering::numbers(rooms), 0);
                 config.page_limit = config.page_slots;
             }
             let mut brain = Brain::new(config, world)?;

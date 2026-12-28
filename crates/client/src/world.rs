@@ -2807,9 +2807,7 @@ fn new_brain(
     config.budgets = needs::budgets(own, &sizes);
     let rooms = [config.page_slots, config.page_limit];
     if pieces {
-        // A page in pieces takes 9 to 13 KiB in the mean. Slots are only numbers, so there are more than ever fit. But each
-        // costs the page some 300 bytes, so a large store has only a third more.
-        config.page_slots = (rooms[0] * 2).min(rooms[0].max(48_000) / 3 * 4);
+        config.page_slots = steering::numbers(rooms[0]);
         // What isn't there yet is closed by its place, in `place_pages`.
         (config.page_limit, config.pages_closed) = (config.page_slots, 0);
     }
