@@ -57,7 +57,7 @@ trap 'rm -rf "$work"' EXIT
 
 # The last commit's tools and page files, and the page that is tested and uploaded.
 mkdir "$work/commit"
-git archive HEAD tools web crates zones packages/shader package.json Cargo.toml Cargo.lock | tar -x -C "$work/commit"
+git archive HEAD tools web crates zones packages/shader package.json Cargo.toml Cargo.lock rust-toolchain.toml | tar -x -C "$work/commit"
 [ ! -d node_modules ] || ln -s "$root/node_modules" "$work/commit/node_modules"
 cp -R "$dist" "$work/page"
 
