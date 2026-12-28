@@ -22,7 +22,7 @@ export default defineZone({ slug: 'mossgate', name: 'Mossgate', seed: 2026, sour
   const { picture: far, wall, tall } = ranges(zone);
   zone.sky({ zenith: colour(DAY.zenith), horizon: colour(DAY.horizon), ground: colour(DAY.fog), shader: surface(sky, { heavens: heavens(), ranges: far, wall, tall }) });
   // The room thins its air by a third as the eye climbs to the ridge; here the air itself thins with height.
-  zone.fog({ colour: colour(AIR), density: 0, low: { density: HAZE, height: 330 }, most: MOST });
+  zone.fog({ colour: colour(AIR), density: 0, low: { density: HAZE, height: 330 }, most: MOST, beyond: 1 });
   zone.exposure(1);
   zone.halo(colour(DAY.fogSun));
   zone.grade((c) => roomGrade(c));
@@ -32,7 +32,7 @@ export default defineZone({ slug: 'mossgate', name: 'Mossgate', seed: 2026, sour
   zone.cliffs({ rock: 'ground' });
   zone.underfoot('ground');
   zone.hero('lamplighter'); zone.look({ sunShadows: true, frame: { dark: .037, from: .3 } });
-  const earth = surface(ground, land.textures as any);
+  const earth = surface(ground, Object.fromEntries(ground.textures.map((t) => [t, land.textures[t as keyof typeof land.textures]])) as any, { far: { look: 'cliffs', turns: {} } });
   const top = zone.ground((x, z) => H.h(x, z) - UP, { step: 500 / 320, surface: 'grass', name: 'land', material: earth });
   // The land is open over the shafts and at the mouths of the stairs. Its grid and its diagonals are the room's.
   const m = H.n - 1, all = top.geometry.index!.array; top.geometry.setIndex([...all].filter((_v, i) => !(H.hole[Math.floor(i / 6)] & (i % 6 < 3 ? HOLE_A : HOLE_B)))); if (all.length !== m * m * 6) throw new Error('the land has another grid than the room');

@@ -3,6 +3,7 @@
 // Each space's own sun, fill and mirrored sky come from its row (zone.ts puts src/light.ts there), so one shader serves the yard and the halls.
 import { wgsl, type WgslOptions } from '@engine2/sdk';
 import { LAMPS, MOST, PATCH, RISE, STEP } from '../src/patches.ts';
+import { ARENA, HALL_GLAZING as GLASS } from '../src/room/world/layout.ts';
 
 const n = (v: number): string => { const s = String(+v.toPrecision(6)); return /[.e]/.test(s) ? s : `${s}.0`; };
 export const num = n;
@@ -16,6 +17,19 @@ export const hex = (c: number): string => v3([c >> 16, c >> 8 & 255, c & 255].ma
  */
 export const HAZE = { colour: [.3558, .3704, .3641], low: .002742, height: 59.1, most: .97, sun: [.6522, .5016, .3322], power: 10 } as const;
 
+/** The nearest lamp out of the baked map: `c` its light, `at` how much of that comes here, `L` the way to it. */
+const LAMP = `  let uv = clamp(p.pos.xz * .002 + .5, vec2f(.001), vec2f(.999)) * vec2f(1.0, .5);
+  let c = ws_tex(m, $lamp, uv, vec2f(0.0), vec2f(0.0));
+  if (c.r + c.g + c.b < .012) { return vec3f(0.0); }
+  let o = ws_tex(m, $lamp, uv + vec2f(0.0, .5), vec2f(0.0), vec2f(0.0));
+  let off = (o.rg - .50196) * ${n(12 * 2 * 255 / 254)};
+  let up = c.a * 96.0 + base - p.pos.y;
+  let hl = o.b * 32.0;
+  let d2 = dot(off, off);
+  var at = min((d2 + hl * hl + .5) / (d2 + up * up + .5), 2.0) * (1.0 - smoothstep(1.5, 6.5, -up));
+  let L = normalize(normalize(vec3f(off.x, up, off.y)) + nn * mix(.1, .55, clamp(nn.y * 1.6 + .15, 0.0, 1.0)));`;
+/** How far one goes across for each metre up towards the arena's sun (the room: world/arena.ts, lightDir), and the angle between two of its windows. */
+const SUN = [1.21, .81], AA = SUN[0]! ** 2 + SUN[1]! ** 2, SLANT = `vec2f(${SUN.map(n).join(', ')})`, BAY = Math.PI * 2 / GLASS.bays;
 const PIECES = {
   /** The room's tiling noise at a place, blurred to fit the pixel. */
   noise: `
@@ -26,6 +40,30 @@ fn @clouds(p: PixelIn, m: MaterialRow, z: ZoneRow) -> f32 {
   if (z.sky_horizon.w > 1000.0) { return 1.0; }
   let uv = (p.pos.xz - z.sun_dir.xz * (p.pos.y / max(z.sun_dir.y, .2))) * .0034 + vec2f(p.time * .0032, p.time * .0018);
   return 1.0 - .5 * smoothstep(.5, .59, ws_tex(m, $noise, uv, p.ddx_pos.xz * .0034, p.ddy_pos.xz * .0034).r);
+}`,
+  /**
+   * The arena's sun on its floor and walls, that comes in by the windows and the hole in the roof (the room: gfx/lighting.ts, hallDaylight): where the way
+   * to the sun meets the wall, and whether a pane is there. What the cook stores of the sun, at the corners of triangles, is too coarse for that.
+   * A share of the arena's sun, which is as strong as in a pane. The sun there stands still.
+   */
+  daylight: `
+fn @daylight(at: vec3f) -> f32 {
+  let l = at - ${v3([ARENA.x, ARENA.y, ARENA.z])};
+  let sun = ${SLANT};
+  let hole = length(l.xz + sun * (${n(GLASS.roof)} - l.y));
+  let bb = dot(l.xz, sun);
+  let hit = l.xz + sun * ((sqrt(max(bb * bb + ${n(AA)} * (${n(GLASS.wall ** 2)} - dot(l.xz, l.xz)), 0.0)) - bb) * ${n(1 / AA)});
+  let bay = round(atan2(hit.x, hit.y) * ${n(1 / BAY)}) * ${n(BAY)};
+  let out = vec2f(sin(bay), cos(bay));
+  let t = (${n(GLASS.wall)} - dot(l.xz, out)) / max(.02, dot(sun, out));
+  let on = l.xz + t * sun;
+  let x = abs(dot(on, vec2f(out.y, -out.x)));
+  let y = l.y + t - ${n(GLASS.spring)};
+  let soft = clamp(t * .008, .1, .52);
+  let edge = min(y + ${n(GLASS.spring - GLASS.sill)}, ${n(GLASS.halfWidth)} - length(vec2f(x, max(y, 0.0))));
+  let bar = min(min(x, abs(x - ${n(GLASS.halfWidth / 2)})), min(abs(y + ${n(GLASS.spring - GLASS.sill - 2.2)}), min(abs(y), abs(y - 2.2))));
+  let pane = smoothstep(-soft, soft, edge) * step(.01, abs(bay)) * (.36 + .64 * smoothstep(.04, .13 + soft, bar));
+  return mix(${n(.45 / 2.35)}, 1.0, max(pane, 1.0 - smoothstep(8.4, 9.1, hole)));
 }`,
   /** A normal map laid over the surface by how its picture runs across it. */
   bump: `
@@ -71,17 +109,33 @@ fn @lit(alb: vec3f, nn: vec3f, rough: f32, metal: f32, open: f32, sun: f32, p: P
 // The slag yard: its slag and furnace mouths burn by day as well (the room: Environment.slagMix).
 fn @slag(at: vec3f) -> f32 { return smoothstep(114.0, 126.0, at.x) * (1.0 - smoothstep(76.0, 88.0, abs(at.z))); }
 fn @lamps(m: MaterialRow, p: PixelIn, nn: vec3f, gain: f32, base: f32) -> vec3f {
-  let uv = clamp(p.pos.xz * .002 + .5, vec2f(.001), vec2f(.999)) * vec2f(1.0, .5);
-  let c = ws_tex(m, $lamp, uv, vec2f(0.0), vec2f(0.0));
-  if (c.r + c.g + c.b < .012) { return vec3f(0.0); }
-  let o = ws_tex(m, $lamp, uv + vec2f(0.0, .5), vec2f(0.0), vec2f(0.0));
-  let off = (o.rg - .50196) * ${n(12 * 2 * 255 / 254)};
-  let up = c.a * 96.0 + base - p.pos.y;
-  let hl = o.b * 32.0;
-  let d2 = dot(off, off);
-  var at = min((d2 + hl * hl + .5) / (d2 + up * up + .5), 2.0) * (1.0 - smoothstep(1.5, 6.5, -up));
-  let L = normalize(normalize(vec3f(off.x, up, off.y)) + nn * mix(.1, .55, clamp(nn.y * 1.6 + .15, 0.0, 1.0)));
+${LAMP}
   return c.rgb * c.rgb * (8.0 * gain * at * max(dot(nn, L), 0.0));
+}`,
+  /**
+   * The same light on something hard: what it scatters and the lamp that shines back in it, which on flat iron runs towards the eye like a flame.
+   * three.js's RE_Direct as the room has it, with the room's quarter of scattered light for bare metal; only the light that bounces twice between
+   * the grains of rough metal is left out. Where no light comes, nothing is worked out, and nothing outside
+   * the slag yard: in the halls and the town it changed 3 pixels of 1,000. For high graphics only, beside `lamps`.
+   */
+  shone: `
+fn @shone(m: MaterialRow, p: PixelIn, nn: vec3f, gain: f32, base: f32, alb: vec3f, metal: f32, rough: f32) -> vec3f {
+${LAMP}
+  let nl = max(dot(nn, L), 0.0);
+  let light = 8.0 * gain * at * nl * .3183099;
+  if (light < .0002) { return vec3f(0.0); }
+  if (@slag(p.pos) == 0.0) { return c.rgb * c.rgb * light * alb * (1.0 - .75 * metal); }
+  let nv = clamp(dot(nn, p.view), 0.0, 1.0);
+  let r = clamp(rough, .045, 1.0);
+  let a2 = r * r * r * r;
+  let h = normalize(L + p.view);
+  let nh = clamp(dot(nn, h), 0.0, 1.0);
+  let d = nh * nh * (a2 - 1.0) + 1.0;
+  let vis = .5 / max(nl * sqrt(a2 + (1.0 - a2) * nv * nv) + nv * sqrt(a2 + (1.0 - a2) * nl * nl), 1e-6);
+  let vh = clamp(dot(p.view, h), 0.0, 1.0);
+  let f0 = mix(vec3f(.04), alb, metal);
+  let F = f0 + (1.0 - f0) * exp2((-5.55473 * vh - 6.98316) * vh);
+  return c.rgb * c.rgb * light * (alb * ((1.0 - metal) * (1.0 - F) + .7854 * metal) + F * (vis * a2 / (d * d)));
 }`,
   /** The lamps a wet floor mirrors (src/streaks.ts lists them by patch): each lies on it as a streak from under the lamp towards the eye. */
   streaks: `
@@ -142,7 +196,7 @@ fn @wind(at: vec3f, own: vec3f, sway: f32, t: f32) -> vec3f {
 }`,
 } as const;
 export type Piece = keyof typeof PIECES;
-const NEEDS: Partial<Record<Piece, string>> = { noise: 'noise', clouds: 'noise', lamps: 'lamp', streaks: 'streak' };
+const NEEDS: Partial<Record<Piece, string>> = { noise: 'noise', clouds: 'noise', lamps: 'lamp', shone: 'lamp', streaks: 'streak' };
 
 /** A shader whose code may use `@` for its own prefix, and any of the shared pieces. */
 export function shader(options: WgslOptions & { uses?: Piece[] }) {

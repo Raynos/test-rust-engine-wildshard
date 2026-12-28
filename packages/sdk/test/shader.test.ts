@@ -179,10 +179,11 @@ test('a zone says where its land is meant to be open at the line, with a reason'
 });
 
 test('a zone says what its cliffs wear beside the roads, once and with a rock', async () => {
-  const wear = { rock: 'slate', colour: [0, 0, 0, 1] as [number, number, number, number], extra: { aTone: [0.5] } };
+  const wear = { rock: 'slate', colour: [0, 0, 0, 1] as [number, number, number, number], extra: { aTone: [0.5] }, flank: true as const, pillars: { wide: 2.5, colour: [.2, .1, .2] as [number, number, number], at: 'aRk', stone: 2 } };
   const open = await build((zone) => { zone.add(box('a', new THREE.MeshStandardMaterial())); zone.cliffs(wear); });
   assert.deepEqual(open.pack.zone.cliffs, wear);
   assert.equal((await build((zone) => zone.add(box('a', new THREE.MeshStandardMaterial())))).pack.zone.cliffs, undefined);
   await refuses((zone) => { zone.cliffs(wear); zone.cliffs(wear); }, /zone\.cliffs/, /twice/);
   await refuses((zone) => zone.cliffs({ tuft: 'grass' }), /zone\.cliffs/, /names no rock/);
+  await refuses((zone) => zone.cliffs({ flank: true }), /zone\.cliffs/, /names no rock/);
 });

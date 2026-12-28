@@ -10,6 +10,7 @@
 import type { OpenPack } from '../../../packages/sdk/src/read.ts';
 import { SIDE, VOID } from '../../../zones/roads/bend.ts';
 import { Curtain, goesAfar, OUTSIDE, type Stretch } from './curtain.ts';
+import { MOST } from './flank.ts';
 import { leafy, SIDES, type Side } from './solid.ts';
 
 /** Where the land's edge isn't known, a gap up to this wide between two pieces of wall is a hole, if it is this tall as well and begins this near the verge. */
@@ -118,6 +119,8 @@ function through({ pack, f32, u32 }: OpenPack, ring: number, side: Side, looks: 
   for (const [gi, g] of pack.instances.entries()) {
     if (g.mover !== undefined || (gi < ring && (goesAfar(g) || leafy(pack, g)))) continue;
     const m = pack.meshes[g.mesh], p = f32(m.pos, 3), idx = u32(m.idx), xf = f32(g.xf, 12), w = new Float64Array(p.length), both = pack.materials[g.material].side === 'double';
+    // (a cliff of the ring's may have a shape that stands out over the bank: flank.ts)
+    const far = gi >= ring && /^cliff, /.test(m.name) ? -MOST - 0.1 : -1.6;
     for (let k = 0; k < xf.length; k += 12) {
       for (let i = 0; i < p.length; i += 3) for (let r = 0; r < 3; r++) w[i + r] = xf[k + r * 4] * p[i] + xf[k + r * 4 + 1] * p[i + 1] + xf[k + r * 4 + 2] * p[i + 2] + xf[k + r * 4 + 3];
       for (let t = 0; t < idx.length; t += 3) {
@@ -127,7 +130,7 @@ function through({ pack, f32, u32 }: OpenPack, ring: number, side: Side, looks: 
           const u = ((s - w[a + o]) * cy - cs * (y - w[a + 1])) / d, v = (bs * (y - w[a + 1]) - (s - w[a + o]) * by) / d; if (u < -1e-6 || v < -1e-6 || u + v > 1 + 1e-6) continue;
           const at = SIDE - sign * (w[a + axis] + u * (w[b + axis] - w[a + axis]) + v * (w[c + axis] - w[a + axis]));
           // The ring's own sheets are thin: one that shows its back isn't the inside of anything.
-          const front = both || (d < 0) === wide === (sign > 0); if (at > -1.6 && at < first[i].at && (front || gi < ring)) first[i] = { at, front };
+          const front = both || (d < 0) === wide === (sign > 0); if (at > far && at < first[i].at && (front || gi < ring)) first[i] = { at, front };
         }
       }
     }

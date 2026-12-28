@@ -36,3 +36,9 @@ export function land(heights: Float32Array, size: number, width: number, error: 
   if (up < 0) for (let i = 0; i < I.length; i += 3) [I[i + 1], I[i + 2]] = [I[i + 2], I[i + 1]];
   g.setIndex(new BufferAttribute(Uint32Array.from(I), 1)); return g;
 }
+/** Sorts the triangles into two groups that share their points: 0, and 1 where `is` is over a half on average. */
+export function split(g: BufferGeometry, is: (x: number, z: number) => number): void {
+  const I = g.index!.array, P = g.attributes.position!, both: [number[], number[]] = [[], []];
+  for (let t = 0; t < I.length; t += 3) { const v = [I[t]!, I[t + 1]!, I[t + 2]!]; both[v.reduce((s, i) => s + is(P.getX(i), P.getZ(i)), 0) > 1.5 ? 1 : 0].push(...v); }
+  g.setIndex(new BufferAttribute(Uint32Array.from([...both[0], ...both[1]]), 1)); g.addGroup(0, both[0].length, 0); g.addGroup(both[0].length, both[1].length, 1);
+}

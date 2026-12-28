@@ -3,6 +3,7 @@
 // Everything down in the Sorrow that is not the railroad or the Halt. Each
 // prop stands on the baked ground at its own spot; positions are surveyed
 // against the height map and the game's spawn / chest / post tables.
+import { soft } from '../../../cuts/soft.ts';
 import { fieldStone } from '../props/nature.ts';
 import { bankRun, freightChest, hewn, scree, towerRoll, woodpile, yardPaths } from './stockade.ts';
 import { CAMP_YARDS } from '../roads.ts';
@@ -951,10 +952,11 @@ function buildRosa(d: Dresser, keep: KeepOut[]): void {
     P(a[0], a[1], yaw, (m) => {
       trod(m, [0, -0.4, 0], [0.05, 2.25, -0.08], 0.055, 0.045, TIMBER);
       trod(m, [0, gb - 0.4, len], [-0.04, gb + 2.3, len + 0.08], 0.055, 0.045, TIMBER);
-      m.rod([0.05, 2.2, -0.08], [0.5, 0.0, -1.1], 0.012, 0.012, 3, ROPE, 0);
-      m.rod([-0.04, gb + 2.25, len + 0.08], [-0.4, gb, len + 1.1], 0.012, 0.012, 3, ROPE, 0);
+      // (ours: rope and cloth, which nobody bumps into)
+      soft(m, () => m.rod([0.05, 2.2, -0.08], [0.5, 0.0, -1.1], 0.012, 0.012, 3, ROPE, 0));
+      soft(m, () => m.rod([-0.04, gb + 2.25, len + 0.08], [-0.4, gb, len + 1.1], 0.012, 0.012, 3, ROPE, 0));
       const line = sagPts([0.04, 2.15, 0], [-0.03, gb + 2.2, len], 0.28, 12);
-      rope(m, line, 0.014);
+      for (let i = 1; i < line.length; i++) soft(m, () => rope(m, [line[i - 1]!, line[i]!], 0.014));
       const at = (t: number): V3 => {
         const f = t * 12;
         const i = Math.min(11, Math.floor(f));
@@ -964,7 +966,7 @@ function buildRosa(d: Dresser, keep: KeepOut[]): void {
         return [p[0] + (q[0] - p[0]) * u, p[1] + (q[1] - p[1]) * u, p[2] + (q[2] - p[2]) * u];
       };
       // each piece hangs from the line and swings a little out of plane
-      const hang = (t0: number, t1: number, drop: number, col: Col, sway: number, shape: 'sheet' | 'shirt' | 'johns'): void => {
+      const hang = (t0: number, t1: number, drop: number, col: Col, sway: number, shape: 'sheet' | 'shirt' | 'johns'): void => soft(m, () => {
         const p = at(t0);
         const q = at(t1);
         const sw = sway * 0.22;
@@ -982,7 +984,7 @@ function buildRosa(d: Dresser, keep: KeepOut[]): void {
           m.poly([[p[0] + sw * 0.5, p[1] - drop * 0.45, p[2]], [p[0] + sw * 0.5, p[1] - drop * 0.45, mid - 0.03], [p[0] + sw, p[1] - drop, mid - 0.1], [p[0] + sw, p[1] - drop, p[2] + 0.03]], shade(col, 0.92), 0, 0, true);
           m.poly([[q[0] + sw * 0.5, q[1] - drop * 0.45, mid + 0.03], [q[0] + sw * 0.5, q[1] - drop * 0.45, q[2]], [q[0] + sw, q[1] - drop, q[2] - 0.03], [q[0] + sw, q[1] - drop, mid + 0.1]], shade(col, 0.92), 0, 0, true);
         }
-      };
+      });
       hang(0.05, 0.2, 0.85, 0xe8e0cc, 0.6, 'shirt');
       hang(0.23, 0.33, 1.15, 0xa8322a, -0.4, 'johns');
       hang(0.37, 0.58, 1.25, SERAPE[1]!, 0.8, 'sheet');

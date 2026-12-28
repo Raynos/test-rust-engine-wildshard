@@ -18,8 +18,8 @@ import { marketLight } from './room/world/marketlight.ts';
 import { Y_MKT } from './room/world/mineplan.ts';
 import { CART_PATH, DEEP_LIFT_PATH, buildMines } from './room/world/mines.ts';
 
-/** Nothing down here shows from far: the longest view, across the foundry, is about 90 m. */
-const ROCK = { gone: 170, thin: 136 }, FINE = [{ wide: 0.13, gone: 120, thin: 80 }, { wide: Infinity, gone: 170, thin: 120 }];
+/** Nothing down here shows from far: the longest view, across the foundry, is about 90 m, or 99 along the great hall. A phone in Low draws 390 rows and loads up to a fifth of the metres given, 34 of 170: the hall's end wall was missing there. So the walls load further than they are drawn. */
+const ROCK = { gone: 170, thin: 136, loads: 520 }, FINE = [{ wide: 0.13, gone: 120, thin: 80 }, { wide: Infinity, gone: 170, thin: 120, loads: 520 }];
 /** The shade its stalls throw on the market's floor, ten texels a metre. */
 function marketShade(made: Object3D): Texture {
   const t = marketLight(made.getObjectByName('mines:market')!, Y_MKT), { data, width, height } = t.image as { data: Uint8Array; width: number; height: number }, all = new Uint8Array(width * height * 4);

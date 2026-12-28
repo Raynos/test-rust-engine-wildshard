@@ -12,13 +12,13 @@ const LAY: Lay = { gap: 5, out: 1.3, halfway: 4, tufts: 2 };
 
 const last = (name: string): string => name.slice(name.lastIndexOf('/') + 1);
 /** A number of 0 to 1 that hangs on the place alone. */
-const dice = (a: number, b: number, c: number): number => { let h = Math.imul(a | 0, 374761393) ^ Math.imul(b | 0, 668265263) ^ Math.imul(c | 0, 2147483629); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+export const dice = (a: number, b: number, c: number): number => { let h = Math.imul(a | 0, 374761393) ^ Math.imul(b | 0, 668265263) ^ Math.imul(c | 0, 2147483629); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 
-const soft = (t: number): number => t * t * (3 - 2 * t), step = (a: number, b: number, v: number): number => soft(Math.min(1, Math.max(0, (v - a) / (b - a))));
+export const soft = (t: number): number => t * t * (3 - 2 * t), step = (a: number, b: number, v: number): number => soft(Math.min(1, Math.max(0, (v - a) / (b - a))));
 /** Even noise of 0 to 1. */
-const noise = (x: number, y: number, seed: number): number => { const i = Math.floor(x), j = Math.floor(y), u = soft(x - i), v = soft(y - j), at = (a: number, b: number): number => dice(i + a, j + b, seed); return (at(0, 0) * (1 - u) + at(1, 0) * u) * (1 - v) + (at(0, 1) * (1 - u) + at(1, 1) * u) * v; };
+export const noise = (x: number, y: number, seed: number): number => { const i = Math.floor(x), j = Math.floor(y), u = soft(x - i), v = soft(y - j), at = (a: number, b: number): number => dice(i + a, j + b, seed); return (at(0, 0) * (1 - u) + at(1, 0) * u) * (1 - v) + (at(0, 1) * (1 - u) + at(1, 1) * u) * v; };
 /** Metres along the edge of the zone, all round, so that what lies on a face goes on past the corners. */
-const round = (x: number, z: number): number => (Math.abs(x) > Math.abs(z) ? (x < 0 ? -z : 1000 + z) : z < 0 ? 500 + x : 1500 - x);
+export const round = (x: number, z: number): number => (Math.abs(x) > Math.abs(z) ? (x < 0 ? -z : 1000 + z) : z < 0 ? 500 + x : 1500 - x);
 /** How much of a rib runs up the face at a place, 0 to 1. Between ribs lie the gullies. */
 export const ribAt = (s: number, y: number): number => noise(s / 17 + noise(s / 45, y / 40, 6) * 1.3, y / 160, 7);
 /** The tint of a wall by its place, so that a cliff of copies has beds, gullies and stains as large as itself. */
@@ -149,14 +149,21 @@ export function wallsOn(side: Side, sheet: Sheet, pieces: readonly Piece[], seed
   return { walls, tufts, first, bare: open.size * CELL * CELL, face: all * CELL * CELL, gone };
 }
 
-export interface Worn { /** The number of the material of the bare face. */ rock: number; colour?: number[]; extra?: Record<string, number[]>; lay?: Partial<Lay>; /** The middles of the walls that the zone itself has. */ own?: [number, number, number][]; pieces: Piece[]; tuft: number | null }
+export interface Worn { /** The number of the material of the bare face. */ rock: number; colour?: number[]; extra?: Record<string, number[]>; lay?: Partial<Lay>; /** The middles of the walls that the zone itself has. */ own?: [number, number, number][]; pieces: Piece[]; tuft: number | null; flank?: true;
+  /** Instead of `colour` and `extra`: what a point gets at so many metres round the zone, at this height, and so open to the sky (1 without `flank`). */
+  paint?: (a: number, y: number, open: number) => { colour: number[]; extra: Record<string, number[]> } }
+/** The numbers of a rock that stands in pillars. */
+const pillarsOf = ({ wide, colour, at, stone }: NonNullable<Cliffs['pillars']>): NonNullable<Worn['paint']> => (a, y, open) => {
+  const t = (.55 + .8 * dice(Math.floor(a / wide), 1, 51)) * (.65 + .5 * open);
+  return { colour: [...colour.map((c) => c * t), 1], extra: { [at]: [a, y, stone] } };
+};
 /** What the zone's own pack has of what `zone.cliffs()` names, or nothing where it names no rock: its cliffs stay plain. */
 export function wornBy(open: OpenPack, rule = open.pack.zone.cliffs): Worn | null {
   if (!rule?.rock) return null;
   const { materials, instances, meshes } = open.pack, rock = materials.findIndex((m) => last(m.name) === rule.rock), tuft = rule.tuft ? instances.findIndex((g) => last(meshes[g.mesh]!.name) === rule.tuft) : -1;
   if (rock < 0) throw new Error(`The zone has no material ${rule.rock} for its ring's cliffs`);
   if (rule.tuft && tuft < 0) throw new Error(`The zone has no ${rule.tuft} for its ring's cliffs`);
-  return { rock, colour: rule.colour, extra: rule.extra, lay: rule.wall, own: rule.wall ? instances.filter((g) => last(meshes[g.mesh]!.name) === rule.wall!.near).flatMap((g) => { const m = open.f32(g.xf, 12), h = rule.wall!.halfway ?? LAY.halfway; return Array.from({ length: m.length / 12 }, (_, i) => [0, 4, 8].map((r) => m[i * 12 + r + 1]! * h + m[i * 12 + r + 3]!) as [number, number, number]); }) : [], pieces: rule.wall ? piecesOf(open, rule.wall) : [], tuft: tuft < 0 ? null : tuft };
+  return { rock, ...(rule.pillars ? { paint: pillarsOf(rule.pillars) } : {}), colour: rule.colour, extra: rule.extra, lay: rule.wall, own: rule.wall ? instances.filter((g) => last(meshes[g.mesh]!.name) === rule.wall!.near).flatMap((g) => { const m = open.f32(g.xf, 12), h = rule.wall!.halfway ?? LAY.halfway; return Array.from({ length: m.length / 12 }, (_, i) => [0, 4, 8].map((r) => m[i * 12 + r + 1]! * h + m[i * 12 + r + 3]!) as [number, number, number]); }) : [], pieces: rule.wall ? piecesOf(open, rule.wall) : [], tuft: tuft < 0 ? null : tuft, ...(rule.flank ? { flank: true } : {}) };
 }
 /** A sheet of the ring's, and which of its triangles walls may stand on. */
 export interface Plane { pos: number[]; uv: number[]; tris: number[]; road?: number[] }

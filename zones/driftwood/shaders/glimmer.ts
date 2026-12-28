@@ -16,6 +16,8 @@ fn move_bead(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
 }
 fn surface_bead(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let o = p.origin;
+  // (the paint of Low: the cook asks from 400 m, where every light sleeps, and they hung there as black balls)
+  if (p.dist > 300.0) { return Surface(p.col.rgb * .8, 1.0, p.nrm, 1.0, vec3f(0.0), 0.0, 1.0); }
   let k = .16 + @on(o, p.pos + p.view * p.dist) * (.9 + .22 * sin(p.time * 1.7 + o.y * 1.7 + o.x));
   return Surface(p.col.rgb * (k * 1.7 * exp(-p.dist * .011)), 1.0, p.nrm, 1.0, vec3f(0.0), 0.0, 1.0);
 }`,

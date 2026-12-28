@@ -30,6 +30,15 @@ const PAINT: Record<number, [Shader, Record<string, number>?]> = {
 };
 /** Under the yard nothing is seen from farther than across the largest hall. */
 export const INDOORS = { gone: 260, thin: 180 };
+/** Across the arena one sees 115 m. A phone in Low draws 390 rows and loads up to a fifth of these metres, 52 of 260: the far windows had no glass there, and
+ * the neighbours' red cliffs stood in them. So the arena loads further than it is drawn. The other halls are short enough. */
+export const leavesIn = (at: string): typeof INDOORS & { loads?: number } => (at === 'arena' ? { ...INDOORS, loads: 640 } : INDOORS);
+/** A beam's points with the opacity that its shader gives it along its length, dust and depth at their means (.7 and .45). In Low it is painted, and stood there as a solid cone. */
+function thinning(g: BufferGeometry, strength: number, flip: number): BufferGeometry {
+  const c = g.attributes.color, along = g.attributes.uv, out = new Float32Array(c.count * 4);
+  for (let i = 0; i < c.count; i++) { const v = along.getY(i), y = Math.min(1, Math.max(0, v + (1 - 2 * v) * flip)); out.set([c.getX(i), c.getY(i), c.getZ(i), .315 * (1 - y) ** 1.3 * strength], i * 4); }
+  const thin = g.clone(); return thin.setAttribute('color', new BufferAttribute(out, 4));
+}
 /** Points of one paint in one place, gathered from many of the room's cells. */
 class Heap { P: number[] = []; N: number[] = []; U: number[] = []; C: number[] = []; E: number[] = []; I: number[] = []; }
 type Row = readonly [number, number, number];
@@ -99,7 +108,7 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>,
   };
   const HOME = new Matrix4();
   // A hall's walls and roof throw no shade in the room: its key light stands above the roof and lights the floor all the same.
-  // The arena's do here, so that the sun comes in by the windows; the room works those patches out in its shader.
+  // The arena's do here, so that the sun comes in by the windows; on its floor and walls the shader works those patches out, as in the room.
   const shadeless = (m: Mesh): void => { m.userData.shadeless = true; throwsShade(m, false); };
   for (const [key, h] of [...heaps].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
     const [at, l, s, way] = key.split(' ') as [Place, string, string, string], layer = Number(l), name = `${way === '1' ? 'way ' : ''}${nameOf(layer)}${s === '1' && layer < 100 ? ' that sways' : ''}`, own = new Group(); heaps.delete(key);
@@ -124,7 +133,7 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>,
       }
       // A crown is loose cards. The cook drops only what is closed, so without steps of their own every card would stay as far as 16 km.
       if (stays && layer >= 100) { const cards = stays.index!.count / 6; if (cards >= 8) leaves(stays, { each: 2, last: many ? 5 : Math.max(8, Math.round(cards / 40)) }); }
-      if (stays) { mesh.geometry = stays; if (at !== 'outside' && at !== 'arena') shadeless(mesh); if (at !== 'outside') far(mesh, 'none', s === '1' || layer >= 100 ? INDOORS : { ...INDOORS, from: 'own middle' }); worlds[at].add(mesh); tell(what, stays.index!.count / 3, places.length); }
+      if (stays) { mesh.geometry = stays; if (at !== 'outside' && at !== 'arena') shadeless(mesh); if (at !== 'outside') far(mesh, 'none', s === '1' || layer >= 100 ? leavesIn(at) : { ...leavesIn(at), from: 'own middle' }); worlds[at].add(mesh); tell(what, stays.index!.count / 3, places.length); }
     }
     if (process.env.CRATEFALL_TELL && found.before > 9000) console.log(`${at} ${name}: ${found.before} triangles, ${found.things} things in ${found.copies} copies, ${found.after} stored`);
   }
@@ -172,7 +181,7 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>,
     else { mesh = new Mesh(at === 'outside' ? pressed(g, from.matrixWorld) : g, m); mesh.matrixAutoUpdate = false; mesh.matrix.copy(from.matrixWorld); mesh.matrix.decompose(mesh.position, mesh.quaternion, mesh.scale); mesh.matrixAutoUpdate = true; }
     if (at === 'outside' && name in LEAVES && !(name === 'herbs' && im.isInstancedMesh)) far(mesh, 'none', { ...LEAVES[name], from: 'own middle' });     // (herbs that are copies are firs, up to 11 m high)
     if (at === 'outside' && name === 'herbs' && im.isInstancedMesh) { const firs = mesh as InstancedMesh, slim = new InstancedMesh(trimmed(g), m, copies); shadeless(slim); slim.instanceMatrix.copy(firs.instanceMatrix); slim.instanceColor = firs.instanceColor; slim.name = 'firs'; worlds[at].add(slim); loose.set(slim, from); tell('firs', slim.geometry.index!.count / 3, copies, !seen.has(slim.geometry)); far(mesh, 'none', { ...SQUARES, from: 'own middle' }); }
-    if (at !== 'outside') far(mesh, 'none', { ...INDOORS, from: 'own middle' });
+    if (at !== 'outside') far(mesh, 'none', { ...leavesIn(at), from: 'own middle' });
     if (at !== 'outside' && !from.castShadow) shadeless(mesh);
     mesh.name = name; worlds[at].add(mesh); loose.set(mesh, from); tell(name, g.index!.count / 3, copies, !seen.has(g)); seen.add(g);
   };
@@ -208,7 +217,8 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>,
     if (m.type === 'MeshBasicMaterial' && m.blending === 1 && !m.transparent) return put(o, at, 'glow', plain(g, m.color), material(things.glow, { base: picture(m.map) }, m.side === 2 ? DOUBLE : {}));
     if (m.type === 'ShaderMaterial' && Object.keys(m.uniforms).join() === 'uTime,uNoise') return put(o, at, 'falling slag', plain(g, new Color(1, 1, 1)), material(things.slagfall, {}, { ...DOUBLE, alpha: 'mask', cutoff: .5 }));
     if (m.uniforms?.uHorizon) return put(o, at, 'quarry windows', plain(g, new Color(1, 1, 1)), material(things.pane, { horizon: picture(m.uniforms.uHorizon.value) }, { ...DOUBLE, fog: false }));
-    if (m.uniforms?.uFlip) return put(o, at, 'beams of light', plain(g, m.uniforms.uColor.value), material(things.beam, { strength: m.uniforms.uK.value, flip: m.uniforms.uFlip.value }, { ...DOUBLE, alpha: 'add' }));
+    // The room hazes its walls, and not the light that stands in the air before them.
+    if (m.uniforms?.uFlip) return put(o, at, 'beams of light', thinning(plain(g, m.uniforms.uColor.value), m.uniforms.uK.value, m.uniforms.uFlip.value), material(things.beam, { strength: m.uniforms.uK.value, flip: m.uniforms.uFlip.value }, { ...DOUBLE, alpha: 'add', fog: false }));
     if (m.uniforms?.uAbsorb) return void waters.push([o, at]);
     odd[`${m.type} ${m.name} ${Math.round((g.index?.count ?? g.attributes.position.count) / 3)}t ${key.slice(0, 20)}`] = (odd[`${m.type} ${m.name} ${Math.round((g.index?.count ?? g.attributes.position.count) / 3)}t ${key.slice(0, 20)}`] ?? 0) + 1;
   };

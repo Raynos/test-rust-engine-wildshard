@@ -8,6 +8,7 @@
 // Each side is one joined strip that shares every point with the verge. The cook keeps the line at 250 m whole at every
 // step, and no point on it may leave it. So the verge's edge alone lies on the line; all the rest stands 2 cm further in.
 import { SIDE, VOID } from '../../../zones/roads/bend.ts';
+import type { Column, Flank, Upright } from './flank.ts';
 import type { Side } from './solid.ts';
 
 /** How far the lip reaches in under the land, and how far below it stays: at the border, and at its inner line. */
@@ -66,7 +67,7 @@ export function crossing(a: readonly [number, number, number], b: readonly [numb
 }
 
 export interface Sheet { pos: number[]; uv: number[]; tris: number[] }
-export interface Bank { stops: number[]; cliff: Sheet; lip: Sheet; /** The cliff's faces that look out to the road: walls stand on these alone. */ road: number[] }
+export interface Bank { stops: number[]; cliff: Sheet; lip: Sheet; /** The cliff's faces that look out to the road: walls stand on these alone. */ road: number[]; /** What gave its tall part a shape. */ flank?: Flank }
 
 /** What the bank has to know of a zone. */
 export interface Beside {
@@ -80,13 +81,15 @@ export interface Beside {
   below: (along: number, y: number, most: number) => number | null;
   /** Its cliffs are flat, for stones will stand on them. */
   flat?: boolean;
+  /** Its tall cliffs stand out over the bank in a shape of their own: flank.ts. Given all points along the side, it has a column for each that takes part. */
+  shape?: (ups: Upright[]) => Flank;
 }
 
 /**
  * `edge` is the ring's own edge: places along the side and their heights, in order. The third number is the height of a point
  * that the land has there as well, on its own edge; `joined` says whether the land runs straight from one of those to the next.
  */
-export function bankFor(side: Side, edge: readonly (readonly [number, number, (number | null)?])[], { ground, cliff, wall, below, flat }: Beside, joined: (a: readonly [number, number], b: readonly [number, number]) => boolean = () => false): Bank {
+export function bankFor(side: Side, edge: readonly (readonly [number, number, (number | null)?])[], { ground, cliff, wall, below, flat, shape }: Beside, joined: (a: readonly [number, number], b: readonly [number, number]) => boolean = () => false): Bank {
   const wide = side === 'west' || side === 'east', sign = side === 'west' || side === 'north' ? -1 : 1, held = (v: number): number => Math.max(0.02 - SIDE, Math.min(SIDE - 0.02, v));
   // A side stops just short of the corner, or its end would lie on the other side's line. What stands out over the verge goes on past the
   // corner by as much, to where the other side's cliff stands: there the two share their last upright, or a slit would stay open between them.
@@ -147,7 +150,20 @@ export function bankFor(side: Side, edge: readonly (readonly [number, number, (n
     for (let i = 0, k = 0; i + 1 < a.length || k + 1 < b.length;) if (k + 1 >= b.length || (i + 1 < a.length && (i + 1) * (b.length - 1) <= (k + 1) * (a.length - 1))) { face(out.cliff, a[i], a[i + 1], b[k], towards); i++; } else { face(out.cliff, a[i], b[k + 1], b[k], towards); k++; }
     if (towards === 'out') for (const i of out.cliff.tris.slice(from)) out.road.push(i);
   };
+  // A tall face with a shape has rows that go on from one column to the next, whatever their heights: they are joined row by row. Rows that fall together are one point.
+  const flank = shape?.(stops.map((v) => ({ s: v.s, ring: v.ring, top: v.top, plain: !v.free && v.top > v.ring }))); if (flank) out.flank = flank;
+  const quilt = (a: number[], b: number[]): void => { const way = wide === (sign > 0), one = (p: number, q: number, r: number): void => { if (p !== q && q !== r && r !== p) out.cliff.tris.push(...(way ? [p, r, q] : [p, q, r])); }; for (let k = 0; k + 1 < a.length; k++) { one(a[k], b[k], b[k + 1]); one(a[k], b[k + 1], a[k + 1]); } };
+  // Round a corner its columns fan out past the side's end, up to the corner's own, which lies on the diagonal. `place` would lay them all there.
+  const shapedPoint = ([along, , y]: Column[number], inwards: number, uv: [number, number], corner: boolean): number => { if (corner) return point(out.cliff, along < 0 ? -SIDE : SIDE, inwards, y, uv); const d = sign * (SIDE - inwards); out.cliff.uv.push(...uv); return out.cliff.pos.push(...(wide ? [d, y, along] : [along, y, d])) / 3 - 1; };
+  let shapedLast: number[] | null = null;
   stops.forEach(({ s, ring, top, back, body, neck: leaning = LEAN, free }, i) => {
+    const own = flank?.column(i) ?? null;
+    if (own) {
+      const known = new Map<Column[number], number>(), rows = own.map((p) => { let n = known.get(p); if (n === undefined) known.set(p, (n = shapedPoint(p, p === own[own.length - 1] ? back : -p[1], [s, (p[2] - ring) / (top - ring)], Math.abs(s) > SIDE - 1e-3))); return n; });
+      if (shapedLast) quilt(shapedLast, rows); else if (last && !ends(i)) fill(last, [...new Set(rows)], 'out');
+      last = [...new Set(rows)]; shapedLast = rows; return;
+    }
+    shapedLast = null;
     const stands = (k: number): boolean => k >= 0 && k < stops.length && Math.abs(stops[k].top - stops[k].ring) > 1e-6, here = stands(i);
     if (!here && !stands(i - 1) && !stands(i + 1)) { last = null; return; }
     const tall = Math.abs(top - ring), rows = Math.max(1, stops[i].own ? 2 : 1, Math.min(free ? FREE_ROWS : ROWS, Math.round(tall / ROW)));

@@ -22,14 +22,14 @@ export default defineZone({ slug: 'nalati', name: 'Nalati', seed: 2026, source: 
   zone.ambient(light(DAY.up), light(DAY.down));
   zone.sky({ zenith: plain(DAY.zenith), horizon: plain(DAY.horizon), ground: plain(DAY.fog), shader: surface(sky, { clouds: T.clouds, ...country() }) });
   // The room's air gathers slowly near the eye and thins with height: this is the same amount, split the engine's way.
-  zone.fog({ colour: plain(AIR), density: .00078, low: { density: .00051, height: 80 }, most: .96 });
+  zone.fog({ colour: plain(AIR), density: .00078, low: { density: .00051, height: 80 }, most: .96, beyond: 1 });
   zone.exposure(DAY.exposure);
   zone.halo(plain(DAY.fogSun));
   zone.grade((c) => roomGrade(c));
   // As the room has it: a plain light of sky and ground that nothing dims, shadows that the sun throws live, and the dark corners of its
   // last step, fitted to its own formula.
   zone.view([30, 24, 120], 0.359, -0.039); zone.music(120);
-  zone.cliffs({ rock: 'rock', colour: [.75, .5, .15, 1], wall: { near: 'cliffs', far: 'far cliffs', kinds: 2, ribs: .8, strata: true }, tuft: 'ledge grass' });
+  zone.cliffs({ rock: 'rock', colour: [.75, .5, .15, 1], wall: { near: 'cliffs', far: 'far cliffs', kinds: 2, ribs: .8, strata: true }, tuft: 'ledge grass', flank: true });
   zone.underfoot('ground');
   zone.hero('rider'); zone.look({ shade: 'undimmed', sunShadows: true, frame: { dark: .354, from: .2 } });
   const height = (x: number, z: number): number => room.world.zone.heightAt(x, z);

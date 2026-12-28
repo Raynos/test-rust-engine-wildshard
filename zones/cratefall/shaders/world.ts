@@ -1,5 +1,6 @@
 // What is built and what stands about, one shader for each kind of paint (the room: gfx/material.ts with gfx/surface.ts).
 // uv is the picture's own; extra: glow, metres to the foot, metres to what hangs over it, and a number of the kind's own.
+import { high } from '@engine2/sdk';
 import { shader, type Piece } from './common.ts';
 
 /** Wall and floor co-ordinates in metres, and how much is close enough for small wear. */
@@ -37,9 +38,23 @@ const WET = `
     let broken = .25 + 1.25 * smoothstep(.3, .62, @n(m, p.pos.xz, vec2f(.27), vec2f(.13), fx, fy).g);
     mirrored = @streaks(m, p, nn) * (gl * mix(.25 + .75 * smoothstep(.55, .14, ta.a), 1.0, pud) * mix(1.0, open, .7) * mix(broken, 1.15, pud));
   }`;
-/** `paint` may change the picture (ta: colour and roughness; tn: tilt and metal), lean the surface (tilt) or shade it. */
-const layer = (name: string, paint = '', more: { uses?: Piece[]; textures?: string[]; code?: string; params?: Record<string, any>; alpha?: string; wet?: boolean } = {}) => shader({
-  name, uses: ['noise', 'clouds', 'bump', 'lit', 'lamps', 'corners', 'end', ...(more.wet ? ['streaks' as const] : []), ...(more.uses ?? [])], textures: ['base', 'detail', ...(more.textures ?? [])], extra: ['aGlow', 'aFoot', 'aEave', 'aKind'],
+/**
+ * The slag yard as somebody in it sees it (the room: gfx/lighting.ts, YARD[16]): whatever faces up is smoother and darker, but what lies on the ground
+ * itself is dull with grit. By place here and not by who stands where, like the yard's lamps. `$slag` is 0 in the halls.
+ */
+const YARD = `
+  let tops = select(0.0, @slag(p.pos) * smoothstep(.6, .92, nn.y), $slag > 0.0);
+  if (tops > 0.0) {
+    let grit = smoothstep(120.0, 125.0, p.pos.x) * (1.0 - smoothstep(74.0, 80.0, abs(p.pos.z))) * @fall(.15, .48, foot);
+    let sheen = .8 * tops * (1.0 - grit);
+    ta.a = max(mix(ta.a, max(.9, ta.a), grit) * mix(1.0, .42, sheen), .08);
+    alb *= 1.0 - .56 * sheen;
+  }`;
+/** What a lamp's light does on something that doesn't shine. */
+const MATT = 'alb * (1.0 - .75 * tn.b) * @lamps(m, p, nn, lit, $under) * .3183099';
+/** `paint` may change the picture (ta: colour and roughness; tn: tilt and metal), lean the surface (tilt) or shade it. `matt`: lamps don't shine back in it. */
+const layer = (name: string, paint = '', more: { uses?: Piece[]; textures?: string[]; code?: string; params?: Record<string, any>; alpha?: string; wet?: boolean; sun?: string; matt?: true } = {}) => shader({
+  name, uses: ['noise', 'clouds', 'bump', 'lit', 'lamps', ...(more.matt ? [] : ['shone' as const]), 'corners', 'end', ...(more.wet ? ['streaks' as const] : []), ...(more.uses ?? [])], textures: ['base', 'detail', ...(more.textures ?? [])], extra: ['aGlow', 'aFoot', 'aEave', 'aKind'],
   params: { lamps: .44, slag: 0, glow: .95, under: -12, stray: 0, ...(more.wet ? { gloss: 0, grid: [0, 0, 1, 1], low: 0 } : {}), ...more.params },
   code: `${FALL}${more.code ?? ''}
 fn surface_@me(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
@@ -50,11 +65,12 @@ fn surface_@me(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 ${PLACE}
 ${paint}
   let mv = @n(m, p.uv, vec2f(.037), vec2f(0.0), p.ddx_uv, p.ddy_uv).rg;
-  ${more.wet ? 'var' : 'let'} alb = p.col.rgb * ta.rgb * ((.78 + .44 * mv.x) * mix(vec3f(1.05, 1.0, .94), vec3f(.95, 1.0, 1.07), mv.y));
+  var alb = p.col.rgb * ta.rgb * ((.78 + .44 * mv.x) * mix(vec3f(1.05, 1.0, .94), vec3f(.95, 1.0, 1.07), mv.y));
   ${more.wet ? 'var' : 'let'} nn = normalize(@bump(p.nrm, tn.xy * 2.0 - 1.0, p, p.ddx_uv, p.ddy_uv) + tilt);
-  let open = @corners(nn, foot, eave) * shade;${more.wet ? WET : ''}
-  var c = @lit(alb, nn, ta.a, tn.b, open, max(p.sun, $stray) * @clouds(p, m, z), p, z);
-  c += alb * (1.0 - .75 * tn.b) * @lamps(m, p, nn, $lamps + $slag * @slag(p.pos), $under) * (.3183099 * mix(1.0, open, .6));${more.wet ? '\n  c += mirrored;' : ''}
+  let open = @corners(nn, foot, eave) * shade;${more.wet ? WET : ''}${YARD}
+  var c = @lit(alb, nn, ta.a, tn.b, open, ${more.sun ?? 'max(p.sun, $stray)'} * @clouds(p, m, z), p, z);
+  let lit = $lamps + $slag * @slag(p.pos);
+  c += ${more.matt ? MATT : high('@shone(m, p, nn, lit, $under, alb, tn.b, ta.a)', MATT)} * mix(1.0, open, .6);${more.wet ? '\n  c += mirrored;' : ''}
   return @end(c + p.col.rgb * ta.rgb * (max(p.extra.x, 0.0) * $glow), ${more.alpha ?? '1.0'}, nn, p, z);
 }`,
 });
@@ -94,7 +110,7 @@ export const worn = layer('worn', `
   if ($kind > 1.5) {
     let shelter = smoothstep(.38, .66, ${NZ('q', one(.18))}.g);
     ta = vec4f(ta.rgb * mix(vec3f(1.0), vec3f(.86, .89, .78), shelter * smoothstep(.04, .18, length(tn.xy - .5))), ta.a);
-  }`, { params: { kind: 0 } });
+  }`, { params: { kind: 0 }, matt: true });
 
 /** Concrete: formwork panels 2.4 by 1.2 m, their joints and tie holes, and what weeps from them. */
 export const concrete = layer('concrete', `
@@ -118,7 +134,7 @@ export const concrete = layer('concrete', `
     let rust = @fall(.05, 1.6, eave) * smoothstep(.58, .75, ${NZ('q', 'vec2f(2.2, .12)', 'vec2f(.5)')}.g);
     ta = vec4f(ta.rgb * ((.9 + .2 * ws_hash2(id + 3.1)) * (1.0 - joint * .4) * (1.0 - @fall(.035, .05, hd) * .6 * near) * (1.0 + ring * .12 * near) * (1.0 - board))
       * mix(vec3f(1.0), mix(vec3f(.74, .73, .72), vec3f(.84, .6, .44), rusty), run * near) * mix(vec3f(1.0), vec3f(.74, .74, .76), wet) * mix(vec3f(1.0), vec3f(.95, .68, .48), rust), ta.a);
-  }`);
+  }`, { matt: true });
 
 /** Plates 2.4 by 1.5 m, a row of rivets either side of each seam, rust weeping down a wall. */
 export const plate = layer('plate', `
@@ -155,7 +171,7 @@ export const brass = layer('brass', `
   let pn = ${NZ('q', one(.6))}.r;
   let pat = smoothstep(.15, .5, clamp(@fall(.4, .7, dot(ta.rgb, vec3f(.3, .55, .15))) * .7 + max(p.nrm.y, 0.0) * .2 + (pn - .5) * .7 - .45, 0.0, 1.0)) * .6;
   ta = vec4f(mix(ta.rgb * (1.0 - bead * .3), vec3f(.1764, .4356, .3136) * (.8 + .4 * pn) / vc, pat * .85), mix(ta.a, .8, pat));
-  tn = vec4f(tn.x, tn.y + .35 * bead * @fall(.42, .5, wave), tn.b * (1.0 - pat * .9), tn.a);`);
+  tn = vec4f(tn.x, tn.y + .35 * bead * @fall(.42, .5, wave), tn.b * (1.0 - pat * .9), tn.a);`, { matt: true });
 
 /** Rock: a lit top on every ledge, darker beds across the faces. */
 export const rock = layer('rock', `
@@ -164,7 +180,7 @@ export const rock = layer('rock', `
   let strata = smoothstep(.38, .42, abs(fract(sv) - .5)) * (1.0 - top);
   let band = step(.5, ws_hash2(vec2f(floor(sv), 1.3)));
   let c0 = ta.rgb * (mix(1.0, .82, band * (1.0 - top)) * (1.0 - strata * .35));
-  ta = vec4f(mix(c0, c0 * vec3f(1.32, 1.24, 1.1) + .03, top), ta.a);`, { code: `
+  ta = vec4f(mix(c0, c0 * vec3f(1.32, 1.24, 1.1) + .03, top), ta.a);`, { matt: true, code: `
 /** From afar the same beds and bands; its picture lies by uv, which a far point hasn't. .846 is the mean of a face. */
 fn far_rock(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Far {
   let side = 1.0 - smoothstep(.55, .75, p.nrm.y);
@@ -245,7 +261,7 @@ export const paving = layer('paving', `
       let a = @story(st, vec4f(vc * ta.rgb, ta.a), $ruts, p, m, &tilt);
       ta = vec4f(a.rgb / vc, a.a);
     }
-  }`, { textures: ['story', 'track'], params: { ruts: 0 }, code: STORY, wet: true });
+  }`, { matt: true, textures: ['story', 'track'], params: { ruts: 0 }, uses: ['daylight'], code: STORY, wet: true, sun: 'select(p.sun, @daylight(p.pos), $stray > 0.0)' });
 
 /** Painted marks, cut from one sheet, and drifts of fallen leaves. */
 // The room stops drawing marks 95 m away. Here they thin out from 80 to 170 m, before their picture blurs into one full rectangle.

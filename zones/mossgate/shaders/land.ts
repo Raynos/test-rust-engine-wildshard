@@ -2,7 +2,7 @@
 import { aroundWgsl } from '@engine2/sdk';
 import { DAY, GRAZING, UP, hex, num, shader, v3 } from './common.ts';
 
-/** `turf`, `far`: the turf's colour near and far. `lay`: road, mud, leaf litter, how deep in the wood. `low`: wash, marsh, hidden sky, broad noise. `earth`: the road's own colour, and how steep the walls are. `marks`: roots of real trunks, flowering meadow. */
+/** `turf`, `far`: the turf's colour near and far. `lay`: road, mud, leaf litter, how deep in the wood. `low`: wash, marsh, hidden sky, broad noise. `earth`: the earth that a country's roads have, and how steep the walls are. `marks`: roots of real trunks, flowering meadow, how much of a road's colour is its country's, wheel tracks. */
 export const ground = shader({
   name: 'ground', uses: ['nz', 'luma', 'paint', 'under', 'end'], textures: ['turf', 'far', 'lay', 'low', 'earth', 'noise', 'marks'], params: { granite: 0 },
   code: /* wgsl */ `
@@ -66,6 +66,28 @@ fn @strew(turf: vec3f, m: MaterialRow, p: PixelIn, w: vec3f, open: f32, slope: f
   }
   return max(c, vec3f(0.0));
 }
+/** The paint of a cliff: blocks 5.6 m wide and 3.2 m high, each its own tone, with a lip under the one and a split beside it. */
+fn @cliff(m: MaterialRow, flank: vec2f, f: f32, bedding: f32, ndl: f32) -> vec3f {
+  var j = flank * vec2f(.18, .31);
+  j.y += .13 * j.x + .66 * @nz(m, flank * .012, f * .012).r;
+  j.x += .18 * j.y + .31 * @nz(m, flank * .019, f * .019).g + ws_hash2(vec2f(floor(j.y), 3.0));
+  let block = ws_hash2(floor(j));
+  let e = min(fract(j), 1.0 - fract(j));
+  let lip = (1.0 - smoothstep(.015, .1, e.y)) * smoothstep(.35, .65, bedding);
+  let split = (1.0 - smoothstep(.012, .044, e.x)) * smoothstep(.52, .7, bedding);
+  return mix(vec3f(.1, .13, .15), vec3f(.29, .27, .2), smoothstep(-.39, .63, ndl + (block - .5) * .38 + (bedding - .5) * .24)) * (.88 + .2 * block - .2 * lip - .16 * split);
+}
+/** From afar the land's points know the cliff's colour, but not its blocks: this lays them on, at the same places as below. .965: what blocks, lips and splits come to in the mean. */
+fn far_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Far {
+  let n = p.nrm;
+  let wall = smoothstep(.23, .57, 1.0 - n.y) * .91;
+  if (wall <= 0.0) { return Far(vec3f(0.0), vec3f(1.0), 0.0); }
+  let f = @foot(p);
+  let flank = select(p.pos.xy + vec2f(0.0, ${num(UP)}), p.pos.zy + vec2f(0.0, ${num(UP)}), abs(n.x) > abs(n.z));
+  let ndl = dot(n, z.sun_dir.xyz);
+  let plain = mix(vec3f(.1, .13, .15), vec3f(.29, .27, .2), smoothstep(-.39, .63, ndl)) * .965;
+  return Far(vec3f(0.0), mix(vec3f(1.0), @cliff(m, flank, f, @nz(m, flank * .043, f * .043).r, ndl) / plain, wall), 0.0);
+}
 fn surface_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let w = p.pos + vec3f(0.0, ${num(UP)}, 0.0);
   let n = p.nrm;
@@ -98,21 +120,29 @@ fn surface_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let steep = slope > .23;
   var r1 = 0.0;
   if (bare > 0.0 || steep) { r1 = @nz(m, rp * .37, f * .37).b; }
-  let slab = smoothstep(.4, .58, rr.y * .72 + rr.x * .28 + n.z * .16);
-  var rock = mix(${hex(0x7c7f74)} * (.92 + r1 * .16), mix(${hex(0x6b6f69)} * vec3f(.72, .85, 1.02), ${hex(0xb3a88c)} * vec3f(1.04, 1.01, .83), slab), .75);
+  // As the room lays it: the beds' own tone, turf on the ledges, and over both the slabs at .67. So a third of the turf is left, no green bands. On sheer rock no turf holds.
+  var rock = mix(${hex(0x7c7f74)} * (.92 + r1 * .16), mix(${hex(0x6b6f69)} * vec3f(.76, .84, .92), ${hex(0xb3a88c)}, smoothstep(.36, .66, rr.y)), smoothstep(24.0, 97.0, p.dist) * .84);
   let ledge = smoothstep(.7, .77, fract(w.y * .3 + n1 * 1.5 + (w.x - w.z) * .014) + (rr.y - .5) * .6 + (r1 - .5) * .16) * (1.0 - smoothstep(.4, .7, slope)) * (1.0 - $granite);
   rock = mix(rock, mix(${hex(0x5d7f3f)}, turf, .5) * (.85 + n2 * .3), ledge * .9);
+  let slab = smoothstep(.4, .58, rr.y * .72 + rr.x * .28 + n.z * .16);
+  rock = mix(rock, mix(${hex(0x6b6f69)} * vec3f(.72, .85, 1.02), ${hex(0xb3a88c)} * vec3f(1.04, 1.01, .83), slab), .67);
 
   // a road frays into the turf: roots bite its shoulders and tongues of grass reach in
   let shoulder = 1.0 - smoothstep(.57, .98, lay.r);
   let tongue = smoothstep(.37, .61, n2 * .65 + n1 * .35 + (n3.x - .5) * .22);
-  var road = smoothstep(.35, .6, lay.r + (n3.x - .5) * .25 + (n3.y - .5) * .16);
-  road = smoothstep(.26, .78, road + shoulder * (n2 - .5) * .86) * (1.0 - shoulder * (.29 * smoothstep(.42, .66, n3.x * .43 + n2 * .57) + .67 * tongue));
-  var dirt = soil.rgb * (.94 + .12 * n3.x) * mix(vec3f(1.0), vec3f(.83, .79, .84), shoulder * (1.0 - tongue));
-  if (road > 0.0 && p.dist < 140.0) {
+  let laid = smoothstep(.35, .6, lay.r + (n3.x - .5) * .25 + (n3.y - .5) * .16);
+  var road = smoothstep(.26, .78, laid + shoulder * (n2 - .5) * .86) * (1.0 - shoulder * (.29 * smoothstep(.42, .66, n3.x * .43 + n2 * .57) + .67 * tongue));
+  var dirt = vec3f(0.0);
+  if (road > 0.0) {
+    // The room's own sums, one after the other. A picture of the finished road had a point every half metre, and its grey cobbles, a hand wide with sharp edges, were gone.
+    let marks = ws_tex(m, $marks, uv, dx, dy);
+    dirt = mix(${hex(0x77664d)}, ${hex(0x968264)}, smoothstep(.3, .7, n2) * .6 + n3.x * .25);
+    dirt = mix(dirt, ${hex(0x9a968a)} * (.85 + .3 * n3.x), smoothstep(.55, .62, @nz(m, w.xz * .23, f * .23).b) * .3 * lay.r);
+    dirt *= vec3f(1.225, 1.0, .76);
     // Two wheel ruts, and the darker earth at the sides of the worn crown.
     let edge = 1.0 - smoothstep(.62, .9, lay.r);
     dirt *= 1.0 - .26 * (1.0 - smoothstep(.02, .085, abs(lay.r + (n2 - .5) * .1 - .76))) * (1.0 - smoothstep(60.0, 140.0, p.dist)) * (.55 + .45 * n3.x);
+    dirt *= 1.0 + .13 * smoothstep(.87, .98, lay.r);
     dirt *= 1.0 - .12 * edge * smoothstep(.4, .6, n2);
     if (p.dist < 110.0) {
       // Trodden earth in patches a boot wide: ochre, a warm grey where it is packed hard, and a pale dry one.
@@ -121,17 +151,22 @@ fn surface_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
       let off = abs(fract(pq) - .5);
       let k = step(which, .52) * .85 * (1.0 - smoothstep(.4, .5, max(off.x, off.y))) * mix(.45, 1.0, 1.0 - smoothstep(9.0, 30.0, p.dist)) * (1.0 - smoothstep(55.0, 110.0, p.dist)) * mix(.3, 1.0, edge);
       let light = dot(dirt, vec3f(.3, .5, .2));
-      let laid = mix(dirt, select(dirt * vec3f(1.12, 1.1, 1.0), mix(dirt, light * vec3f(1.03, .98, .93), .62) * .88, which < .3), k);
-      // Where a country has an earth of its own, only their light and dark show on it.
-      dirt = mix(laid, dirt * (dot(laid, vec3f(.3, .5, .2)) / max(light, .001)), ws_tex(m, $marks, uv, dx, dy).b);
+      dirt = mix(dirt, select(dirt * vec3f(1.12, 1.1, 1.0), mix(dirt, light * vec3f(1.03, .98, .93), .62) * .88, which < .3), k);
     }
+    let pc = w.xz * 2.1;
+    let ph = ws_hash2(floor(pc));
+    let pd = fract(pc) - (vec2f(fract(ph * 7.3), fract(ph * 13.7)) * .6 + .2);
+    let size = .05 + .1 * fract(ph * 29.0);
+    let pebble = (1.0 - smoothstep(size * .55, size, length(pd * vec2f(1.0, 1.5)))) * step(.45, ph) * (1.0 - smoothstep(16.0, 42.0, p.dist));
+    dirt *= mix(vec3f(1.0), mix(vec3f(1.38, 1.34, 1.26), vec3f(.6, .58, .62), step(.84, ph)), pebble);
+    // Where a country has an earth of its own, only the light and dark of all this shows on it.
+    dirt = mix(dirt, soil.rgb * clamp(dot(dirt, vec3f(.3, .5, .2)) / .17, .55, 1.6), marks.b);
+    // The bed: worn along the wheels, darker at the shoulders, trampled in patches.
+    let clay = .81 + .33 * smoothstep(.34, .64, n2 * .7 + n1 * .3) - marks.a * (.07 + .24 * smoothstep(.29, .63, n1 * .65 + n2 * .35)) - shoulder * (.07 + .11 * smoothstep(.42, .66, n3.x * .43 + n2 * .57));
+    dirt = mix(dirt, (dirt * vec3f(1.29, 1.14, .94) + vec3f(.035, .022, .013)) * clay, smoothstep(.25, .91, lay.r));
+    dirt *= mix(vec3f(1.0), mix(vec3f(.82, .72, .75), vec3f(1.06, .97, .93), smoothstep(.42, .64, n1 * .44 + n2 * .56)), .82 * laid);
+    dirt *= mix(vec3f(1.0), vec3f(.83, .79, .84), shoulder * (1.0 - tongue));
   }
-  let pc = w.xz * 2.1;
-  let ph = ws_hash2(floor(pc));
-  let pd = fract(pc) - (vec2f(fract(ph * 7.3), fract(ph * 13.7)) * .6 + .2);
-  let size = .05 + .1 * fract(ph * 29.0);
-  let pebble = (1.0 - smoothstep(size * .55, size, length(pd * vec2f(1.0, 1.5)))) * step(.45, ph) * (1.0 - smoothstep(16.0, 42.0, p.dist));
-  dirt *= mix(vec3f(1.0), mix(vec3f(1.38, 1.34, 1.26), vec3f(.6, .58, .62), step(.84, ph)), pebble);
 
   var alb = mix(turf, dirt, road * .94);
   let mud = smoothstep(.25, .8, lay.g);
@@ -163,17 +198,8 @@ fn surface_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 
   // cliffs: big jointed blocks that turn from slate to straw with the sun
   if (steep) {
-    var j = flank * vec2f(.18, .31);
-    j.y += .13 * j.x + .66 * @nz(m, flank * .012, f * .012).r;
-    j.x += .18 * j.y + ws_hash2(vec2f(floor(j.y), 3.0));
-    let block = ws_hash2(floor(j));
-    let e = min(fract(j), 1.0 - fract(j));
-    let lip = (1.0 - smoothstep(.015, .1, e.y)) * smoothstep(.35, .65, bedding);
-    let split = (1.0 - smoothstep(.012, .044, e.x)) * smoothstep(.52, .7, bedding);
-    var cliff = mix(vec3f(.1, .13, .15), vec3f(.29, .27, .2), smoothstep(-.39, .63, ndl + (block - .5) * .38 + (bedding - .5) * .24));
-    cliff *= (.88 + .2 * block - .2 * lip - .16 * split);
-    cliff *= ${v3(DAY.sky.map((v) => v * .74))} + ${v3(DAY.sun)} * (.25 + .38 * smoothstep(-.35, .5, ndl));
-    c = mix(c, cliff, smoothstep(.23, .57, slope) * .83 * (1.0 - close));
+    let cliff = @cliff(m, flank, f, bedding, ndl) * (${v3(DAY.sky.map((v) => v * .74))} + ${v3(DAY.sun)} * (.25 + .38 * smoothstep(-.35, .5, ndl)));
+    c = mix(c, cliff, smoothstep(.23, .57, slope) * .91 * (1.0 - close));
   }
 
   // the marsh lies in a cut of blue slate, and its foot sees little sky

@@ -62,6 +62,11 @@ Cook it like any other.
   wall of its own there, the ring builds none; where that wall is only partly closed, the cliff stands
   0.4 m behind it. This goes by stretches of 2.5 m.
   Where two cliffs meet at a corner they share one upright, 2 cm outside both lines, so no slit stays open there.
+- **A tall side as a mountain's flank** (`src/flank.ts`): a zone that says `zone.cliffs({ rock, flank: true })` gets no smooth sheet and
+  no stones there. The sheet itself stands out over the bank by up to 13 m: buttresses and gullies, beds that step back, blocks, teeth on
+  the brink. Its rim stays point for point, its foot goes on under the bank, and two sides that share a corner fan out to one nose. All of it
+  hangs on the place alone. The points' colours tell the rock how open to the sky each place is, so its material has to read them that way, or
+  it says `pillars`, and the ring makes the numbers its rock wants out of place and openness (Driftwood's basalt).
 - **The check:** `ring` looks for holes under the land's edge, seen from the road, and for parts of the
   ring within 20 cm of a zone surface that faces the same way (`src/faults.ts`). If it finds any, it
   lists them and leaves the pack as `<out>.faulty`. `--anyway` lists them and goes on,

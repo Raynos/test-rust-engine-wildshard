@@ -32,4 +32,5 @@ fn surface_pine_flame(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 }`,
   extra: ['aSheet'],
 });
-export const flameMaterial = (): SurfaceMaterial => surface(flame, {}, { name: 'flames', alpha: 'add', side: 'double', fog: false });
+/** Its shape is the shader's alone: painted, there was no fire in Low. */
+export const flameMaterial = (): SurfaceMaterial => surface(flame, {}, { name: 'flames', alpha: 'add', side: 'double', fog: false, painted: false });

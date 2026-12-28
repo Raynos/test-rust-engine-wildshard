@@ -1,6 +1,6 @@
 // Where the sea ends. The room's goes on to the horizon; a zone's has to stop before the road round it. So past the room's own ground, which ends at
 // 250 m, a beach of its own sand climbs out of the water to the road's verge. All of it lies outside those 250 m.
-import { Color, Matrix4, Quaternion, Vector3, type BufferGeometry } from 'three';
+import { Color, LinearSRGBColorSpace, Matrix4, Quaternion, Vector3, type BufferGeometry } from 'three';
 import { ashore, cornerOf, edgeAt, GAP, readEdge, SIDE, slope, vergeAt, type Edge } from '../../roads/bend.ts';
 import { uneven } from '../../roads/parts/shape.ts';
 import { CEIL, SEA } from '../shaders/common.ts';
@@ -24,6 +24,10 @@ export const BROW = .9;
 const END = -.15, UNEVEN = 2.6, BRIM = .4;
 /** Metres: from the room's own bed the sand gets to its full height within this. */
 const RISE = .45;
+/** Where the room's bed ends some metres under the sand, neither closed over by the water nor as high as the sand, one sees the sand's edge as a level step.
+ * There the sand goes over into the look of the rock under it, which looks into the zone: its colour (edge.ts NEAR), and no sun and no net of light from
+ * above. By the depth of the room's bed at the edge, from the first number to the second and from the third to the fourth, and over so many metres of sand. */
+const LEDGE = [2.45, 3.2, 14, 20] as const, FADES = 8, ROCK = [.1144, .2051, .2747] as const;
 /** The step along the shore, the ring's own, and how many rows of sand lie between its two ends. */
 const STEP = 2.5, ROWS = 10, FAN = 10;
 /** Nothing but sand lies in the way of whoever comes down from the road's mouth, this far to both sides. */
@@ -84,6 +88,9 @@ export function beachOf(land: Terrain): Beach {
   const start = (x: number, z: number): number => { const own = raw(held(x), held(z)), top = verge(held(x), held(z)) + over(held(x), held(z)); return flush(x, z) ? Math.min(own, top) : top; };
   const bed = (x: number, z: number): number => { const d = past(x, z); if (d <= 0) return raw(x, z); const v = verge(x, z); if (v > END) return v; const full = v + over(x, z); return flush(x, z) ? mix(Math.min(full, start(x, z)), full, Math.min(1, d / RISE)) : full; };
 
+  /** How much the sand here looks like the rock under its edge: 1 on the edge over a ledge, 0 elsewhere. */
+  const ledge = (x: number, z: number): number => { const d = past(x, z), [a, b, c, e] = LEDGE; if (d >= FADES || flush(x, z)) return 0; const deep = SEA - raw(held(x), held(z)); return smooth(a, b, deep) * (1 - smooth(c, e, deep)) * (1 - smooth(0, FADES, d)); };
+
   // the shore, once round: places on the zone's edge, and the way out from each; at a corner the ways fan out
   const round: { x: number; z: number; dx: number; dz: number; end: number; mouth: boolean }[] = [], reaches = new Map<string, number>(), spot = (x: number, z: number): string => `${Math.round(x / STEP)} ${Math.round(z / STEP)}`;
   const put = (x: number, z: number, dx: number, dz: number, mouth: boolean): void => {
@@ -113,7 +120,13 @@ export function beachOf(land: Terrain): Beach {
       };
       const corner = ([x, y, z]: P): number[] => {
         const e = .6, gx = (bed(x + e, z) - bed(x - e, z)) / (2 * e), gz = (bed(x, z + e) - bed(x, z - e)) / (2 * e), near = past(x, z) < 1 || Math.hypot(gx, gz) > .6, l = Math.hypot(gx, 1, gz), up = near ? [0, 1, 0] : [-gx / l, 1 / l, -gz / l];
-        upperColor(x, z, Math.max(y, -3.3), up[1], -1, tint); return [x, y, z, ...up, tint.r, tint.g, tint.b, 0, 0, 0, 0];
+        upperColor(x, z, Math.max(y, -3.3), up[1], -1, tint);
+        const k = ledge(x, z); if (k > 0) {
+          const ox = x - held(x), oz = z - held(z), o = Math.hypot(ox, oz), side = Math.abs(x) >= Math.abs(z), into = o > 1e-6 ? [-ox / o, -oz / o] : side ? [-Math.sign(x), 0] : [0, -Math.sign(z)];
+          const n = [mix(up[0], into[0], k), mix(up[1], 0, k), mix(up[2], into[1], k)], long = Math.hypot(...n); n.forEach((v, i) => { up[i] = v / long; });
+          tint.setRGB(mix(tint.r, ROCK[0], k), mix(tint.g, ROCK[1], k), mix(tint.b, ROCK[2], k), LinearSRGBColorSpace);
+        }
+        return [x, y, z, ...up, tint.r, tint.g, tint.b, 0, 0, 0, 0];
       };
       const tri = (a: P, b: P, c: P): void => { const ny = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]), size = Math.hypot((b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1]), ny, (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])); if (size < 1e-6) return; for (const p of ny >= 0 ? [a, b, c] : [a, c, b]) row(corner(p)); };
       /** The sand's side: the same rows, a brim's width on towards `to`, where no sand lies, and under the grass and its humps. */

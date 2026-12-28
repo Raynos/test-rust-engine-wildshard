@@ -14,6 +14,7 @@ import { forest } from './src/forest.ts';
 import { dress } from './src/ground.ts';
 import { heart } from './src/heart.ts';
 import { hollow } from './src/hollow.ts';
+import { lids } from './src/lids.ts';
 import { mines } from './src/mines.ts';
 import { sites } from './src/sites.ts';
 import { town } from './src/town.ts';
@@ -49,7 +50,7 @@ export default defineZone({ slug: 'pine-hollow', name: 'Pine Hollow', seed: 2026
   // The room's crags are plain blocks with the granite laid on by place, from three sides, and moss where they face up.
   zone.cliffs({ rock: 'granite 1' });
   zone.underfoot('pine_ground', 'pine_heartwood');
-  zone.hero('hunter'); zone.look({ back: 0.75, shafts: 1.3 });
+  zone.hero('hunter'); zone.look({ back: 0.75, sunShadows: true, shafts: 1.3 });
   zone.mustHave('shade', 'hides');
   // The room's plain light that nothing dims, and the dark corners of its last step, fitted to its own formula. Not decided yet: only with ?looks=1.
   zone.tryLook({ shade: 'undimmed', frame: { dark: 0.288, from: 0.15 } });
@@ -73,10 +74,12 @@ export default defineZone({ slug: 'pine-hollow', name: 'Pine Hollow', seed: 2026
   const told = await forest(zone); cutRoots(zone.scene);
   const bare = bareGround(zone.scene, (name) => /^(sites|town|hollow) (?!granite|rock_mossy)/.test(name), (x, z) => zone.heightAt(x, z), (x, z) => inHole(x, z, zone.heightAt(x, z))), floor = await cover(zone, bare);
   await rides(zone);
+  const covered = lids(zone);
   console.log(`forest: ${told.left} of ${told.trees} trees; ${(told.before / 1e6).toFixed(1)} million triangles in the room, ${(told.after / 1e6).toFixed(1)} million here; the giant tree ${giant.toLocaleString('en')}`);
   console.log(`places: ${built.triangles.toLocaleString('en')} triangles in ${built.pieces} pieces, ${built.lamps} lamps`);
   console.log(`town: ${elves.triangles.toLocaleString('en')} triangles in ${elves.pieces} pieces, ${elves.lamps} lamps, ${elves.solids} solid shapes`);
   console.log(`mines: ${dwarves.rock.toLocaleString('en')} triangles of rock and ${dwarves.props.toLocaleString('en')} of what stands in them, in ${dwarves.pieces} pieces`);
+  console.log(`lids: ${covered} flat pieces of stone that nobody sees, in clefts between the cliffs`);
   console.log(`hollow: ${wood.triangles.toLocaleString('en')} triangles in ${wood.pieces} pieces`);
   console.log(`cover: ${floor.rocks} rocks, ${floor.wood} stumps, logs, branches and roots, ${floor.cliffs} cliff pieces, ${floor.ferns} ferns, ${floor.grass} tufts; ${floor.past} pieces left out for reaching past the edge; nothing grows on ${Math.round(bare.spots / 4)} m2 that are built on or open`);
 

@@ -38,8 +38,17 @@ const PIECES = {
   nz: `
 fn @nz(m: MaterialRow, uv: vec2f, f: f32) -> vec4f { return ws_tex(m, $noise, uv - ${NOISE_ASIDE}, vec2f(f, 0.0), vec2f(0.0, f)); }
 fn @foot(p: PixelIn) -> f32 { return max(length(p.ddx_pos), length(p.ddy_pos)); }`,
+  /** Which way the ground faces at a place, 0 to 1 across the zone. A plant of a field stands upright, but the room lights it as the ground it stands on. */
+  ground: `
+fn @ground(m: MaterialRow, uv: vec2f) -> vec3f {
+  let g = ws_tex(m, $lean, uv, vec2f(.002, 0.0), vec2f(0.0, .002)).rg * 2.0 - 1.0;
+  return vec3f(g.x, sqrt(max(1.0 - dot(g, g), 0.0)), g.y);
+}`,
   luma: `
 fn @luma(c: vec3f) -> f32 { return dot(c, vec3f(.299, .587, .114)); }`,
+  /** The sun on what stands. The room's shadow picture ends 60 to 75 m from the player (`uShadow`), and what stands beyond has the whole sun: only grass and turf keep the trees' shade there. */
+  lit: `
+fn @lit(p: PixelIn) -> f32 { return mix(p.sun, 1.0, smoothstep(60.0, 75.0, p.dist)); }`,
   /** Two painted tones: a cool shade that keeps its colour, and the sun. */
   paint: `
 fn @paint(c: vec3f, n: vec3f, shadow: f32, p: PixelIn, z: ZoneRow) -> vec3f {

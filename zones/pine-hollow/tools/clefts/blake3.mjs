@@ -1,0 +1,9 @@
+// blake3 of a buffer, first 32 bytes. By its paper.
+const IV = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19], P = [2, 6, 3, 10, 7, 0, 4, 13, 1, 11, 12, 5, 9, 14, 15, 8], rot = (x, n) => (x >>> n) | (x << (32 - n));
+function compress(cv, words, count, len, flags) { const s = [...cv, IV[0], IV[1], IV[2], IV[3], count | 0, 0, len, flags]; let m = words; const g = (a, b, c, d, x, y) => { s[a] = (s[a] + s[b] + x) | 0; s[d] = rot(s[d] ^ s[a], 16); s[c] = (s[c] + s[d]) | 0; s[b] = rot(s[b] ^ s[c], 12); s[a] = (s[a] + s[b] + y) | 0; s[d] = rot(s[d] ^ s[a], 8); s[c] = (s[c] + s[d]) | 0; s[b] = rot(s[b] ^ s[c], 7); };
+  for (let r = 0; r < 7; r++) { g(0, 4, 8, 12, m[0], m[1]); g(1, 5, 9, 13, m[2], m[3]); g(2, 6, 10, 14, m[4], m[5]); g(3, 7, 11, 15, m[6], m[7]); g(0, 5, 10, 15, m[8], m[9]); g(1, 6, 11, 12, m[10], m[11]); g(2, 7, 8, 13, m[12], m[13]); g(3, 4, 9, 14, m[14], m[15]); m = P.map((i) => m[i]); }
+  return s.slice(0, 8).map((v, i) => v ^ s[i + 8]); }
+const words = (b) => { const p = Buffer.alloc(64); b.copy(p); return Array.from({ length: 16 }, (_, i) => p.readInt32LE(i * 4)); };
+function chunk(b, n, root) { let cv = IV, at = 0; const blocks = Math.max(1, Math.ceil(b.length / 64)); for (let i = 0; i < blocks; i++, at += 64) { const part = b.subarray(at, at + 64), last = i === blocks - 1; cv = compress(cv, words(part), n, part.length, (i ? 0 : 1) | (last ? 2 : 0) | (last && root ? 8 : 0)); } return cv; }
+function tree(b, first, root) { const n = Math.ceil(b.length / 1024); if (n <= 1) return chunk(b, first, root); let left = 1; while (left * 2 < n) left *= 2; return compress(IV, [...tree(b.subarray(0, left * 1024), first, false), ...tree(b.subarray(left * 1024), first + left, false)], 0, 64, 4 | (root ? 8 : 0)); }
+export const blake3 = (b) => { const out = Buffer.alloc(32); tree(b, 0, true).forEach((v, i) => out.writeInt32LE(v | 0, i * 4)); return out; };

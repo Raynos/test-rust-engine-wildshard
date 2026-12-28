@@ -55,7 +55,7 @@ const groups = pack.instances.map((g) => {
     const x = xf.subarray(i * 12, i * 12 + 12), s = Math.cbrt(Math.abs(x[0] * (x[5] * x[10] - x[6] * x[9]) - x[1] * (x[4] * x[10] - x[6] * x[8]) + x[2] * (x[4] * x[9] - x[5] * x[8]))) * 1.3;
     for (let j = 0; j < 3; j++) { const v = x[j * 4] * c[0] + x[j * 4 + 1] * c[1] + x[j * 4 + 2] * c[2] + x[j * 4 + 3]; lo[j] = Math.min(lo[j], v - s * me.radius); hi[j] = Math.max(hi[j], v + s * me.radius); }
   }
-  return { ...me, space: g.space ?? 0, copies: g.xf.n, firstCopy: first, material: pack.materials[g.material], mover: g.mover ?? -1, plant: g.kind === 'plant', centre: lo.map((v, j) => (v + hi[j]) / 2), radius: Math.hypot(...lo.map((v, j) => (hi[j] - v) / 2)) + 2 };
+  return { ...me, space: g.space ?? 0, shade: g.shade, copies: g.xf.n, firstCopy: first, material: pack.materials[g.material], mover: g.mover ?? -1, plant: g.kind === 'plant', centre: lo.map((v, j) => (v + hi[j]) / 2), radius: Math.hypot(...lo.map((v, j) => (hi[j] - v) / 2)) + 2 };
 });
 // ---- fields: grown again round the camera by the contract's rule, into rows kept free after the copies. Not the engine's own hash.
 const ROOM = pack.fields.length ? 90000 : 0, grown = new Float32Array(ROOM * 20);
@@ -109,6 +109,7 @@ struct MaterialRow { p: array<vec4f, 8>, tex: array<vec4u, 4> }
 struct VertexIn { pos: vec3f, nrm: vec3f, uv: vec2f, col: vec4f, extra: vec4f, origin: vec3f, seed: f32, time: f32, eye: vec3f }
 struct PixelIn { pos: vec3f, nrm: vec3f, uv: vec2f, col: vec4f, extra: vec4f, view: vec3f, dist: f32, sun: f32, sky: f32, time: f32, seed: f32, ddx_uv: vec2f, ddy_uv: vec2f, ddx_pos: vec3f, ddy_pos: vec3f, origin: vec3f, front: bool, px: vec2f, air: f32 }
 struct Surface { color: vec3f, alpha: f32, nrm: vec3f, rough: f32, glow: vec3f, metal: f32, lit: f32 }
+struct Far { bend: vec3f, tone: vec3f, sun: f32 }
 struct Copy { r0: vec4f, r1: vec4f, r2: vec4f, tint: vec4f, more: vec4f }
 @group(0) @binding(0) var<uniform> frame: Frame;
 @group(0) @binding(1) var<uniform> zone: ZoneRow;
@@ -231,8 +232,12 @@ ${FULL}
 const skyPipe = await gpu.createRenderPipelineAsync({ layout, vertex: { module: skyModule, entryPoint: 'vs' }, fragment: { module: skyModule, entryPoint: 'fs', targets: [{ format: LIGHT }] }, depthStencil: { format: DEPTH, depthCompare: 'greater-equal', depthWriteEnabled: false }, multisample: { count: SAMPLES } });
 // ---- the engine's own glow: down through five sizes, then up again, adding
 // The engine's glow, but for one place with one strength, which this viewer keeps in alpha; the engine looks it up in a table.
-const bloom = 'const LOOKS = 32u; fn ws_look_of(a: f32) -> u32 { return 0u; } fn ws_nearest_look(a: f32) -> u32 { return 0u; }\n' + (await (await fetch('/bloom.wgsl')).text())
-  .replace(/^.*var<uniform> ws_looks.*$/m, '').replace('ws_looks[number].y', 'c.a').replace('ws_looks[PICTURE].xy', 'textureDimensions(ws_from)');
+const OVER = `fn ws_over(at: vec2i, size: vec2i) -> vec3f {
+  let c = clamp(textureLoad(ws_from, clamp(at, vec2i(0), size - 1), 0), vec4f(0.0), vec4f(16384.0)); let most = max(c.r, max(c.g, c.b));
+  if (most <= 1.0) { return vec3f(0.0); } return c.rgb * ((most - 1.0) / most * c.a); }
+`;
+const bloom = (await (await fetch('/bloom.wgsl')).text()).replace(/^.*var<uniform> ws_looks.*$/m, '').replace(/fn ws_over[^]*?\n}\n/, OVER)
+  .replace(/^\/\/ The wide glow[^]*?(?=^@fragment fn down)/m, '').replace('ws_looks[PICTURE].xy', 'textureDimensions(ws_from)');
 const GLOW = 5, glowModule = await compile(bloom, 'glow'), glowLayout = gpu.createBindGroupLayout({ entries: [{ binding: 0, visibility: 2, texture: {} }, { binding: 1, visibility: 2, sampler: {} }] });
 const glowPipe = Object.fromEntries(['first', 'down', 'up'].map((entryPoint) => [entryPoint, gpu.createRenderPipeline({ layout: gpu.createPipelineLayout({ bindGroupLayouts: [glowLayout] }), vertex: { module: glowModule }, fragment: { module: glowModule, entryPoint, targets: [{ format: LIGHT, ...(entryPoint === 'up' ? { blend: { color: { srcFactor: 'one', dstFactor: 'one' }, alpha: { srcFactor: 'one', dstFactor: 'one' } } } : {}) }] } })]));
 const toneModule = await compile(`@group(0) @binding(0) var light: texture_2d<f32>;
@@ -292,20 +297,21 @@ function draw(now) {
   const fwd = unit(sub(cam.at, cam.eye)), right = unit(cross(fwd, [0, 1, 0])), up = cross(right, fwd), ty = Math.tan(cam.fov * Math.PI / 360), tx = ty * w / h, near = .1, f = new Float32Array(80), e = cam.eye;
   const rowsVP = [[...right.map((v) => v / tx), -dot(right, e) / tx], [...up.map((v) => v / ty), -dot(up, e) / ty], [0, 0, 0, near], [...fwd, -dot(fwd, e)]];
   for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) f[c * 4 + r] = rowsVP[r][c];
-  const sun = z.slice(0, 3), sx = unit(cross([0, 1, 0], sun)), sy = cross(sun, sx), sizes = [70, 330], boxes = [];
+  // only the place the eye is in is drawn, and shaded by its own things from its own sun: the four indoor ones hang over and under the yard
+  const inside = Math.max(0, pack.spaces.findIndex((s, i) => i && e.every((v, j) => v >= s.box[j] && v <= s.box[j + 3])));
+  const sun = pack.spaces[inside].sun ? unit(pack.spaces[inside].sun.dir) : z.slice(0, 3), sx = unit(cross([0, 1, 0], sun)), sy = cross(sun, sx), sizes = [70, 330], boxes = [];
   sizes.forEach((s, k) => { const mid = k ? [0, 0, 0] : e.map((v, i) => v + fwd[i] * 45), deep = k ? 900 : 700, texel = 2 * s / SHADE, snap = (v) => Math.round(v / texel) * texel, cx = snap(dot(sx, mid)), cy = snap(dot(sy, mid)), cz = dot(sun, mid);
     const m = [[...sx.map((v) => v / s), -cx / s], [...sy.map((v) => v / s), -cy / s], [...sun.map((v) => -v / (2 * deep)), .5 + cz / (2 * deep)], [0, 0, 0, 1]]; for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) f[16 + k * 16 + c * 4 + r] = m[r][c]; boxes.push({ s, cx, cy }); });
   f.set([...e, time], 48); f.set(right.map((v) => v * tx), 52); f.set(up.map((v) => v * ty), 56); f.set(fwd, 60); f.set([62, 88, 2.1 / SHADE, 1.2 / SHADE], 64);
   gpu.queue.writeBuffer(frameBuf, 0, f);
   { const r = rowOf(space); if (cam.clear) r[31] = r[11] = 0; gpu.queue.writeBuffer(zoneBufs[0], 0, r); }
-  // only the place the eye is in is drawn: the four indoor ones hang over and under the yard
-  const inside = Math.max(0, pack.spaces.findIndex((s, i) => i && e.every((v, j) => v >= s.box[j] && v <= s.box[j + 3]))), enc = gpu.createCommandEncoder(), k1 = Math.hypot(1, tx), k2 = Math.hypot(1, ty); let calls = 0, triangles = 0;
+  const enc = gpu.createCommandEncoder(), k1 = Math.hypot(1, tx), k2 = Math.hypot(1, ty); let calls = 0, triangles = 0;
   const seen = (g) => { if (g.space !== inside) return false; if (g.field) return g.copies > 0; if (g.mover >= 0) return true; const d = sub(g.centre, e), x = dot(d, right), y = dot(d, up), zz = dot(d, fwd); if (g.plant && Math.hypot(...d) - g.radius > 90) return false; return zz > -g.radius && Math.abs(x) - zz * tx < g.radius * k1 && Math.abs(y) - zz * ty < g.radius * k2; };
   const put = (pass, g) => { pass.setBindGroup(1, g.bind); pass.drawIndexed(g.count, g.copies, g.start, g.first, g.firstCopy); calls++; triangles += g.count / 3 * g.copies; };
   boxes.forEach((b, k) => {
     const pass = enc.beginRenderPass({ colorAttachments: [], depthStencilAttachment: { view: shadeTex.createView({ dimension: '2d', baseArrayLayer: k, arrayLayerCount: 1 }), depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'store' } });
     pass.setBindGroup(0, shadeBind); pass.setVertexBuffer(0, vbuf); pass.setIndexBuffer(ibuf, 'uint32');
-    for (const g of groups) if (g.pipes.shade && !g.plant && !g.field && (g.mover >= 0 || Math.abs(dot(sx, g.centre) - b.cx) < b.s + g.radius && Math.abs(dot(sy, g.centre) - b.cy) < b.s + g.radius)) { pass.setPipeline(g.pipes.shade[k]); put(pass, g); }
+    for (const g of groups) if (g.pipes.shade && g.space === inside && g.shade !== false && !g.plant && !g.field && (g.mover >= 0 || Math.abs(dot(sx, g.centre) - b.cx) < b.s + g.radius && Math.abs(dot(sy, g.centre) - b.cy) < b.s + g.radius)) { pass.setPipeline(g.pipes.shade[k]); put(pass, g); }
     pass.end();
   });
   calls = triangles = 0;

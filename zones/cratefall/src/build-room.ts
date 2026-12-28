@@ -54,8 +54,9 @@ const west: [string, Part][] = [['climb', climb], ['grapple-hooks', hooks], ['gr
 /** What startSystems starts, in its order. */
 const starts: [string, Part][] = [...world.filter(([n]) => !['outposts', 'strata', 'encounters'].includes(n)), ['outposts', outposts], ...west];
 
-/** How far a visitor has come: the ways into the halls are open, the lock is worked and the doors to the last halls stand open. The room sets both places out by these. */
-const FAR_IN: Record<string, number> = { dl_in: 1, dl_stage: 2, dl_bilge: 3, hw_in: 1, hw_stage: 2, hw_benches: 15, vault_open: 1, gauntlet_clear: 1 };
+/** How far a visitor has come: the ways into the halls are open, the lock is worked and the doors to the last halls stand open. The room sets both places out by these.
+ * The Training Vault's gates are shut, as whoever comes into the room for the first time finds them: one goes in by the door in front of them (`src/doors.ts`), which asks for no key. */
+const FAR_IN: Record<string, number> = { dl_in: 1, dl_stage: 2, dl_bilge: 3, hw_in: 1, hw_stage: 2, hw_benches: 15, gauntlet_clear: 1 };
 
 /** (The Crown's crane follows a visitor about with its load. Nobody is here, so it waits at the wall, clear of the hall's name.) */
 
@@ -73,7 +74,7 @@ export async function buildRoom() {
     await loadPaintedArrays(painted, 512, (t) => { tex = t; GU.uTexA.value = t.albedo; GU.uTexN.value = t.normal; }, undefined, false);
     await Promise.all([loadModels(['board'], 1), loadPieces(), loadFieldstone(), loadCliffs()]);
     const saved = { flags: {}, pbs: {}, found: {}, quests: {}, inv: {}, kills: {}, contracts: {}, trophies: [], titles: [], upgrades: {}, weapons: [], loadout: [null, null], settings: { quality: 'high' }, hour: HOUR, level: 1 };
-    const state = answering({ d: saved, flag: (k: string) => FAR_IN[k] ?? 0, setFlag() {}, up: () => 0, world: 'built' });
+    const state = answering({ d: saved, flag: (k: string) => FAR_IN[k] ?? 0, count: () => 0, setFlag() {}, up: () => 0, world: 'built' });
     const parts: Record<string, any> = {
       scene: new Scene(), camera: new PerspectiveCamera(60, 16 / 9, .3, 840), state, systems: [] as { update(dt: number, rdt: number): void }[], floors: [], climbs: [], pois: [], safeSpots: [], plateFns: [], interior: null, started: true, time: 0, simTime: 0,
       activeCourse: null, cratefall: null, audio: null, dev: false, zoneName: '', hooks: {}, travelling: false, paused: false,
@@ -105,6 +106,8 @@ export async function buildRoom() {
     run('start east', () => { parts.east = new east.East(game); });
     for (const [name, p] of starts) run(`start ${name}`, () => p.start?.(game));
     for (const s of parts.systems) if (typeof s.enter === 'function') { if (s.group && !s.group.visible) s.group.userData.indoors = true; run('look indoors', () => s.enter()); if (s.group && typeof s.update === 'function' && (s.stage === 'dockWait' || s.stage === 'bossWait')) run('set out the solved rooms', () => { parts.interior = Object.keys(looks).at(-1); const at = parts.player.pos.clone(); parts.player.pos.set(0, 0, 60); s.update(1e-3, 1e-3); parts.player.pos.copy(at); s.pontoon?.position.set(s.pontoon.position.x, -60 + s.deckY(), s.lk.pz); parts.interior = null; if (s.poseCrown) { s.cx = -12.5; s.cz = 20; s.poseCrown(); } }); if (s.group) s.group.visible = true; }
+    // the arena's floodlights take the colour of their hour in its update, which nobody runs here (world/arena.ts)
+    for (const s of parts.systems) if (s.lampCol && s.lamps?.color) s.lamps.color.copy(s.lampCol).multiplyScalar(1.35);
     await refinePaint(); for (let n = -1; n !== waiting.length;) { n = waiting.length; await Promise.all(waiting); }
     // the range's targets lie flat until somebody comes: here they stand, as you find them
     parts.scene.traverse((o: any) => { if (o.isMesh && o.rotation.order === 'YXZ' && Math.abs(o.rotation.x + Math.PI / 2) < 1e-6 && o.position.z < -98 && o.position.z > -120 && o.position.x < -50) o.rotation.x = 0; });

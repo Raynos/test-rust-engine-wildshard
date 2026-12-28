@@ -3,7 +3,7 @@ import { UP, num, shader } from './common.ts';
 
 /** Stone. aGrain: the way it was laid, its length saying which kind: 1 built in courses, .6 a standing stone, 0 plain. */
 export const stone = shader({
-  name: 'stone', uses: ['nz', 'paint', 'mottle', 'end', 'dark'], extra: ['aGrain'], params: { cave: 0, moss: .75, mottle: .45, cracks: 1, course: 1, boulder: 0, mossy: [.1, .25, .045] },
+  name: 'stone', uses: ['nz', 'lit', 'paint', 'mottle', 'end', 'dark'], textures: ['veins'], extra: ['aGrain'], params: { cave: 0, moss: .75, mottle: .45, cracks: 1, course: 1, boulder: 0, mossy: [.1, .25, .045] },
   code: /* wgsl */ `
 fn surface_stone(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let w = p.pos + vec3f(0.0, ${num(UP)}, 0.0);
@@ -39,20 +39,54 @@ fn surface_stone(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let q = w + n * .35;
   let cp = q.xz + q.y * vec2f(.58, .81);
   let near = (1.0 - smoothstep(22.0, 60.0, d)) * $cracks;
-  let crack = (1.0 - smoothstep(.004, .018, abs(@nz(m, cp * .11, f * .11).r - .5))) * smoothstep(.42, .6, @nz(m, cp * .047 + .31, f * .047).b) * near;
+  let crack = (1.0 - smoothstep(.004, .018, abs(ws_tex(m, $veins, cp * .11, vec2f(f * .11, 0.0), vec2f(0.0, f * .11)).r - .5))) * smoothstep(.42, .6, @nz(m, cp * .047 + .31, f * .047).b) * near;
   c *= (1.0 + (@nz(m, cp * .9, f * .9).a - .5) * .22 * near) * (1.0 - .55 * crack);
+  if (laid > .2 && laid < .45 && d < 80.0) {
+    // A standing stone is older than the roads: lichen in pale and ochre crusts, gathered in a few places, and dark runs that the rain leaves down from its head.
+    let side = abs(n);
+    let lp = select(select(q.xy, q.zy, side.x > side.z), q.xz, side.y > max(side.x, side.z));
+    let aged = 1.0 - smoothstep(34.0, 80.0, d);
+    let grit = @nz(m, lp * 1.9, f * 1.9).g;
+    let crust = smoothstep(.6, .625, @nz(m, lp * .29 + .13, f * .29).r + (grit - .5) * .16) * smoothstep(.4, .62, @nz(m, lp * .07 + .57, f * .07).b);
+    let kind = mix(vec3f(.7, .74, .6), vec3f(.8, .66, .32), smoothstep(.52, .56, @nz(m, lp * .11 + .71, f * .11).g));
+    c = mix(c, kind * (.84 + .3 * grit), crust * .42 * aged);
+    c *= 1.0 - .24 * smoothstep(.55, .68, @nz(m, vec2f(dot(q.xz, vec2f(.8, .6)) * .5, q.y * .03) + .17, f * .5).r) * (1.0 - smoothstep(.3, .6, side.y)) * aged;
+  }
   let mn = @nz(m, w.xz * .17 + w.y * .11, f * .17).g;
   let level = max(smoothstep(.93, .99, n.y), step(.2, laid));
   let patches = mix(1.0, smoothstep(.44, .56, @nz(m, w.xz * .061 + .37, f * .061).r * .65 + mn * .35), level);
   c = mix(c, $mossy * (.8 + mn * .45) * mix(1.0, dot(c, vec3f(1.2, 2.3, .5)), $cave), smoothstep(.62, .9, n.y + (mn - .5) * .5) * $moss * patches);
   if ($cave > .5) { return @dark(c, n, m, p); }
-  return @end(@paint(c, n, p.sun, p, z), 1.0, n, p, z);
+  return @end(@paint(c, n, @lit(p), p, z), 1.0, n, p, z);
+}`,
+});
+
+/** The great wheel of the sunken mill, always in cave light. aRest: the point on the wheel at rest, and whether it is timber. `water`: how high the pool stands. */
+export const wheel = shader({
+  name: 'wheel', uses: ['nz', 'dark'], extra: ['aRest'], params: { water: 0 },
+  code: /* wgsl */ `
+fn surface_wheel(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
+  let rest = p.extra.xyz;
+  let f = @foot(p);
+  let radius = max(.1, length(rest.yz));
+  let brush = vec2f(atan2(rest.z, rest.y) * 12.0, radius * .24 + rest.x * .14);
+  // round the rim the strokes run with it, on the spokes from the hub outwards
+  let spoke = 1.0 - smoothstep(7.65, 8.15, radius);
+  let g = mix(vec2f(brush.x * .25, radius * 3.1), brush * vec2f(3.0, .3), spoke);
+  let fine = f * mix(3.1, max(36.0 / radius, .1), spoke);
+  let streak = @nz(m, g, fine).r;
+  let split = smoothstep(.55, .73, streak) * smoothstep(.31, .64, @nz(m, g * .35, fine * .35).g);
+  let timber = clamp(p.extra.w, 0.0, 1.0);
+  let damp = (1.0 - smoothstep($water + .18, $water + 4.0, p.pos.y + ${num(UP)})) * timber;
+  var c = p.col.rgb * mix(1.0, .86 + .23 * streak - .27 * split, timber) * mix(vec3f(1.0), vec3f(.58, .69, .76), damp);
+  c += vec3f(.08, .15, .17) * (dot(p.col.rgb, vec3f(.3, .6, .1)) * damp * smoothstep(.52, .76, streak));
+  return @dark(c, p.nrm, m, p);
 }`,
 });
 
 /** Timber and plaster. aGrain: which way the grain runs (nothing for plaster), and for a round part how many metres one strip of its bark is. */
 export const wood = shader({
-  name: 'wood', uses: ['nz', 'paint', 'rim', 'mottle', 'end', 'dark'], extra: ['aGrain'], params: { cave: 0, mottle: .3, rim: 0 },
+  name: 'wood', uses: ['nz', 'lit', 'paint', 'rim', 'mottle', 'end', 'dark'], extra: ['aGrain'], params: { cave: 0, mottle: .3, rim: 0 },
   code: /* wgsl */ `
 fn surface_wood(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let w = p.pos + vec3f(0.0, ${num(UP)}, 0.0);
@@ -94,7 +128,7 @@ fn surface_wood(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
     c *= (.9 + bh * .2) * (1.0 + ((s1 - .5) * .36 + (s2 - .5) * .2) * mix(.35, 1.0, fine)) * (1.0 - .5 * seam);
   }
   if ($cave > .5) { return @dark(c * max(1.0, hot), n, m, p); }
-  return @end(@paint(c, n, p.sun, p, z) + @rim(n, p.sun, $rim, p, z) + c * (max(0.0, hot - 1.2) * 1.6), 1.0, n, p, z);
+  return @end(@paint(c, n, @lit(p), p, z) + @rim(n, @lit(p), $rim, p, z) + c * (max(0.0, hot - 1.2) * 1.6), 1.0, n, p, z);
 }`,
 });
 

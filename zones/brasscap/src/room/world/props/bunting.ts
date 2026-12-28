@@ -6,6 +6,7 @@ import type { Col, MeshBuilder } from '../../chars/build.ts';
 import { Rng } from '../../core/noise.ts';
 import { baulk, slab, wire } from './joinery.ts';
 import { WOOD } from './town.ts';
+import { soft } from '../../../cuts/soft.ts';
 
 type V3 = [number, number, number];
 /** The railway's colours, on its flags and on the map. */
@@ -144,10 +145,11 @@ export function washing(m: MeshBuilder, a: V3, b: V3, seed: number): void {
   const n = Math.max(4, Math.round(Math.hypot(b[0] - a[0], b[2] - a[2]) / 0.8));
   const p = hang(a, b, 0.16, n);
   const cloth: Col[] = [0xd9cfb8, 0xcfc6b2, 0x9a4a3a, 0xd9cfb8, 0x5f7488, 0xc9a65a];
-  for (let i = 0; i < n; i++) {
+  // (ours: rope and cloth, which nobody bumps into: solid, they shut the ladder down from a roof. The posts stay solid)
+  for (let i = 0; i < n; i++) soft(m, () => {
     const [u, v] = [p[i]!, p[i + 1]!];
     wire(m, u, v, 0.01, TWINE);
-    if (rng.chance(0.14)) continue;
+    if (rng.chance(0.14)) return;
     const h = 0.62 + 0.6 * rng.next();
     const col = mixCol(rng.pick(cloth), 0xb9a888, 0.15);
     const [dx, dz] = [v[2] - u[2], u[0] - v[0]];
@@ -159,5 +161,5 @@ export function washing(m: MeshBuilder, a: V3, b: V3, seed: number): void {
     const mid = (q: V3, t: number, o: number): V3 => [q[0] + ox * o, q[1] - h * t, q[2] + oz * o];
     m.poly([f, mid(f, 0.5, 0.35), mid(g, 0.5, 0.6), g], col, 0, 0, true);
     m.poly([mid(f, 0.5, 0.35), mid(f, 1, 1), mid(g, 1, 0.8), mid(g, 0.5, 0.6)], shade(col, 0.93), 0, 0, true);
-  }
+  });
 }

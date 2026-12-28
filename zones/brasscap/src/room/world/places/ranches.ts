@@ -3,6 +3,7 @@
 // Everything here stands on the mesa tops outside Brasscap. The game runs
 // routes through these yards (the stampede, the Rim Race, the wire ride, the
 // bottle fence), so each spread is laid out round its routes, never on them.
+import { soft } from '../../../cuts/soft.ts';
 import { fieldStone } from '../props/nature.ts';
 import { PRUITT_WIRE } from '../place-data.ts';
 export { PRUITT_WIRE } from '../place-data.ts';
@@ -1967,7 +1968,7 @@ function washLine(m: MeshBuilder, len: number, dy: number, foot = 0): void {
     for (let i = 0; i < n; i++) {
       const t0 = i / n;
       const t1 = (i + 1) / n;
-      m.rod([-len / 2 + len * t0, lineY(t0, off), lz], [-len / 2 + len * t1, lineY(t1, off), lz], 0.011, 0.011, 3, ROPE, 0);
+      soft(m, () => m.rod([-len / 2 + len * t0, lineY(t0, off), lz], [-len / 2 + len * t1, lineY(t1, off), lz], 0.011, 0.011, 3, ROPE, 0));   // (ours: rope and cloth, which nobody bumps into)
     }
   }
   // cloth: each piece a little grid, bellied by the wind (toward +z)
@@ -1984,8 +1985,7 @@ function washLine(m: MeshBuilder, len: number, dy: number, foot = 0): void {
       }
       rows.push(row);
     }
-    m.grid(rows, false, true);
-    for (const t of [t0 + 0.012, t1 - 0.012]) tbox(m, -len / 2 + len * t, lineY(t, off) + 0.02, lz, 0.025, 0.09, 0.035, WOOD.tan);
+    soft(m, () => { m.grid(rows, false, true); for (const t of [t0 + 0.012, t1 - 0.012]) tbox(m, -len / 2 + len * t, lineY(t, off) + 0.02, lz, 0.025, 0.09, 0.035, WOOD.tan); });
   };
   cloth(0.06, 0.34, 0.38, 0, 1.25, 0xe2dccc, 0.32); // a sheet
   cloth(0.4, 0.53, 0.38, 0, 0.72, 0x6f86a4, 0.2); // his blue shirt, still washed

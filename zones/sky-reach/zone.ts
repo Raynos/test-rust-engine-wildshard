@@ -60,9 +60,9 @@ export default defineZone({ slug: 'sky-reach', name: 'Sky Reach', seed: 4177, so
   zone.cliffs({ clouds: 'ground' });
   zone.underfoot('ground');
   zone.hero('windrider'); zone.tryLook({ frame: { dark: .118, from: .3 } });
-  zone.look({ below: true });   // The sea of cloud under the islands is its own.
+  zone.look({ sunShadows: true, below: true });   // The sea of cloud under the islands is its own.
   // The room's own air, fitted.
-  zone.fog({ colour: new Color(.476, .335, .53), density: .000242, low: { density: .0014, height: 325 }, most: .913 });
+  zone.fog({ colour: new Color(.476, .335, .53), density: .000242, low: { density: .0014, height: 325 }, most: .913, beyond: 1 });
   zone.halo('#ffb070');
   zone.spawn([-227, 1, 0], -Math.PI / 2);
   for (const [why, n] of report.dropped) zone.loss(`${n} meshes left out: ${why}`);

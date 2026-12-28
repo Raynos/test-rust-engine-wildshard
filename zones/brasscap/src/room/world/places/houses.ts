@@ -2,6 +2,7 @@
 // alcove, the chimney, the ledge to it); this file builds what the old people
 // built in the alcove, and what the Tin Hand has bolted to the cliff under it:
 // the ladders, the decks of the Walk, the powder hoist and the Landing.
+import { soft } from '../../../cuts/soft.ts';
 import { mbox, tbox, trod } from '../props/joinery.ts';
 import { cliffShack, earthRoof, hungDeck, mudWall, ropeRail, roundTower, shackRoof, slot, tDoor } from './cliff.ts';
 import type { Opening } from './cliff.ts';
@@ -481,11 +482,12 @@ function buildAlcove(d: Dresser): void {
       crate(m, X(94.4), by + 0.06, Z(270.5), 0.6, -0.3);
       crate(m, X(93.9), by + 0.76, Z(270.6), 0.5, 0.5);
       // a washing line from the tower to the ruined room
-      m.rod([X(86.5), by + 2.0, Z(272.6)], [X(95), by + 1.75, Z(272.2)], 0.012, 0.012, 3, ROPE, 0);
-      m.rod([X(95), by + 1.75, Z(272.2)], [X(102.4), by + 2.1, Z(271.8)], 0.012, 0.012, 3, ROPE, 0);
+      // (ours: rope and cloth, which nobody bumps into: solid, they stood in the way beside the tower's ladder)
+      soft(m, () => m.rod([X(86.5), by + 2.0, Z(272.6)], [X(95), by + 1.75, Z(272.2)], 0.012, 0.012, 3, ROPE, 0));
+      soft(m, () => m.rod([X(95), by + 1.75, Z(272.2)], [X(102.4), by + 2.1, Z(271.8)], 0.012, 0.012, 3, ROPE, 0));
       for (let i = 0; i < 7; i++) {
         const lx = 88 + i * 2.0;
-        m.box(X(lx), by + 1.45 + 0.03 * (i % 3), Z(272.5 - i * 0.07), 0.5 + 0.2 * (i % 2), 0.56, 0.02, [0x9a3a2a, 0xcfc4a6, 0x4a5a6a, 0xcfc4a6, 0x8a6a3a][i % 5]!, 0);
+        soft(m, () => m.box(X(lx), by + 1.45 + 0.03 * (i % 3), Z(272.5 - i * 0.07), 0.5 + 0.2 * (i % 2), 0.56, 0.02, [0x9a3a2a, 0xcfc4a6, 0x4a5a6a, 0xcfc4a6, 0x8a6a3a][i % 5]!, 0));
       }
       // front roof: the old people's pots and grinding stones, a ladder left lying, a cook fire ring
       for (let i = 0; i < 5; i++) pot(m, X(88 + i * 0.55 + 0.2 * (i % 2)), fy + 0.06, Z(275.2 + 0.3 * (i % 2)), 0.9 + 0.5 * hash1(i * 3.3), shade(CLAY, 0.8 + 0.3 * hash1(i)));
@@ -801,7 +803,7 @@ function buildHung(d: Dresser): void {
         const qx = ax + (bx - ax) * u - cx;
         const qy = y + 1.0 + (wy + 1.0 - y - 1.0) * u - Math.sin(u * Math.PI) * 0.9;
         const qz = z1 - 0.1 + (W.z1 - 0.1 - (z1 - 0.1)) * u - 288;
-        m.rod([px, py, pz], [qx, qy, qz], 0.016, 0.016, 3, ROPE, 0);
+        soft(m, () => m.rod([px, py, pz], [qx, qy, qz], 0.016, 0.016, 3, ROPE, 0));   // (ours: nobody bumps into it)
         px = qx;
         py = qy;
         pz = qz;

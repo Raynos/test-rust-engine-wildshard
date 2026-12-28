@@ -1,7 +1,7 @@
 // Turns what the room built into what the engine can carry. The room swaps plants for plainer ones by distance and keeps its grass round the camera;
 // here every plant stands once, from its best build, the grass is a field, and the engine does the rest.
 import { BufferAttribute, BufferGeometry, Color, DoubleSide, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, Vector3, type Material, type Object3D, type ShaderMaterial, type Texture } from 'three';
-import { around, far, kind, leaves, shareRepeats, solid, surface, throwsShade, undergrowth, type Leaving, type Shader, type SurfaceMaterial, type Zone, fadesOut } from '@engine2/sdk';
+import { around, castsShadow, far, kind, leaves, shareRepeats, solid, surface, throwsShade, undergrowth, type Leaving, type Shader, type SurfaceMaterial, type Zone, fadesOut } from '@engine2/sdk';
 import * as air from '../shaders/air.ts';
 import { BROOK, UP } from '../shaders/common.ts';
 import { poolOf } from './pools.ts';
@@ -10,7 +10,7 @@ import * as plants from '../shaders/plants.ts';
 import * as things from '../shaders/things.ts';
 import type { buildRoom } from './build-room.ts';
 import { caveLight } from './caves.ts';
-import type { Land } from './maps.ts';
+import { smooth, type Land } from './maps.ts';
 import { Boar } from './room/art/mounts.ts';
 import { streamRibbon } from './room/render/water.ts';
 import { runsDown, streamAt } from './pond.ts';
@@ -47,6 +47,22 @@ function plain(g: BufferGeometry, tint: Color | null, keep: Record<string, numbe
 /** Every triangle on its own points, lit flat. */
 const faceted = (g: BufferGeometry): BufferGeometry => { const f = g.toNonIndexed(); f.computeVertexNormals(); f.setIndex([...Array(f.attributes.position.count).keys()]); return f; };
 
+/** How many metres one strip of bark is on a round timber: fourteen go round it, as many as its normals turn, and the room reads that from the pixel (render/toon.ts, `girth`).
+ *  Written into the fourth number of aGrain, a mean over the triangles round each point. 0 where the face is flat: there lie boards. */
+function strips(g: BufferGeometry): void {
+  const G = g.attributes.aGrain, P = g.attributes.position, N = g.attributes.normal, I = g.index!, sum = new Float32Array(P.count), many = new Uint16Array(P.count), at = (a: typeof P, i: number): Vector3 => new Vector3(a.getX(i), a.getY(i), a.getZ(i));
+  for (let t = 0; t < I.count; t += 3) {
+    const i = [I.getX(t), I.getX(t + 1), I.getX(t + 2)] as const, along = at(G as typeof P, i[0]); if (along.lengthSq() < .25) continue; along.normalize();
+    const n = i.map((k) => { const v = at(N as typeof P, k); return v.addScaledVector(along, -v.dot(along)); }); if (n.some((v) => v.length() < .05)) continue;
+    const turned = (a: Vector3, b: Vector3): number => Math.atan2(new Vector3().crossVectors(a, b).dot(along), a.dot(b)) * 14 / (2 * Math.PI), a = turned(n[0], n[1]), b = turned(n[0], n[2]);
+    const p = at(P as typeof P, i[0]), u = at(P as typeof P, i[1]).sub(p), v = at(P as typeof P, i[2]).sub(p), uu = u.dot(u), uv = u.dot(v), vv = v.dot(v), whole = uu * vv - uv * uv; if (whole < 1e-14) continue;
+    // how fast the turn grows on the triangle, a metre; the room's own reading of it is a fifth more on the mean of all ways of looking
+    const steep = u.clone().multiplyScalar((a * vv - b * uv) / whole).addScaledVector(v, (b * uu - a * uv) / whole).length(); if (steep < 1e-3) continue;
+    for (const k of i) { sum[k] += 1.2 / steep; many[k]++; }
+  }
+  for (let k = 0; k < P.count; k++) if (many[k]) (G as BufferAttribute).setW(k, sum[k] / many[k]);
+}
+
 export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMaterial, world: Object3D): { report: Report; boar: () => Mesh; dress: (name: string, mesh: Mesh) => Mesh } {
   const { scene, world: w } = room as any, T = land.textures as Record<string, Texture>, report: Report = {};
   const tell = (what: string, tris: number, copies: number): void => { const r = (report[what] ??= { shapes: 0, copies: 0, triangles: 0 }); r.shapes++; r.copies += copies; r.triangles += tris * copies; };
@@ -67,19 +83,26 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
   const add = (name: string, g: BufferGeometry, m: Material): Mesh => { const mesh = new Mesh(g, m); mesh.name = name; world.add(mesh); tell(name, g.index!.count / 3, 1); return mesh; };
 
   /** The room has one material with many switches (render/toon.ts). Which shader paints it here, with which settings, and what its points must carry. */
-  const paintOf = (m: ShaderMaterial, cave = 0): { m: SurfaceMaterial; tint: Color; keep: Record<string, number>; flat: boolean } => {
+  const paintOf = (m: ShaderMaterial, cave = 0): { m: SurfaceMaterial; of?: (more: Record<string, number>) => SurfaceMaterial; tint: Color; keep: Record<string, number>; flat: boolean } => {
     const u = m.uniforms, d = m.defines ?? {}, on = (k: string): number => (k in d ? 1 : 0), value = (k: string): number => +(u[k]?.value ?? 0), tint = (u.uTint?.value as Color) ?? new Color(1, 1, 1), look = { ...(m.side === DoubleSide ? { side: 'double' } : {}), ...(cave ? { fog: false } : {}) }, flat = 'FLAT' in d;
     if (!('uMottle' in u)) return { m: material(things.glow, {}, look), tint, keep: {}, flat };
     const mottle = value('uMottle'), rim = value('uRim'), wind = value('uWindAmt'), leaf = { aSway: 1 };
-    if ('GRAIN' in d || 'MILL_WHEEL' in d) return { m: material(things.wood, { mottle, rim, ...(cave ? { cave } : {}) }, look), tint, keep: { aGrain: 4 }, flat };
+    if ('MILL_WHEEL' in d) return { m: material(things.wheel, { water: value('uWheelWater') }, look), tint, keep: { aRest: 4 }, flat };
+    if ('GRAIN' in d) return { m: material(things.wood, { mottle, rim, ...(cave ? { cave } : {}) }, look), tint, keep: { aGrain: 4 }, flat };
     if ('CRACKS' in d || 'COURSE' in d || 'MOSS' in d) return { m: material(things.stone, { ...(cave ? { cave } : {}), moss: value('uMoss'), mottle, cracks: on('CRACKS'), course: on('COURSE'), boulder: on('FIELD_BOULDER'), mossy: (u.uMossCol.value as Color).toArray() }, look), tint, keep: { aGrain: 4 }, flat };
     if ('ROOF_TURF' in d) return { m: material(plants.crown, { turf: 1, wind: 0, frond: picture(u.uTurfPigment.value) }, look), tint, keep: leaf, flat };
     if ('ANCIENT_CROWN' in d) return { m: material(plants.crown, { turf: 0, wind, frond: picture(u.uOakPigment.value) }, look), tint, keep: leaf, flat };
     if ('TREE' in d) return { m: material(plants.tree, { wind, rim, mottle, dabs: on('DABS'), oak: on('OAK_FOLIAGE'), pasture: on('PASTURE_OAK'), frond: u.uOakPigment ? picture(u.uOakPigment.value) : T.noise }, look), tint, keep: leaf, flat };
-    return { m: material(plants.plant, { ...(cave ? { cave } : {}), wind, rim, mottle, dabs: on('DABS'), thin: on('THIN_GRASS') }, look), tint, keep: leaf, flat };
+    const of = (more: Record<string, number>): SurfaceMaterial => material(plants.plant, { ...(cave ? { cave } : {}), wind, rim, mottle, dabs: on('DABS'), thin: on('THIN_GRASS'), ...more }, look);
+    return { m: of({}), of, tint, keep: leaf, flat };
   };
   const shapeOf = (g: BufferGeometry, p: ReturnType<typeof paintOf>): BufferGeometry => {
-    const s = plain(g, p.tint, p.keep), grain = s.attributes.aGrain;
+    const s = plain(g, p.tint, p.keep), grain = s.attributes.aGrain, spread = g.getAttribute('aHeadSpread');
+    // (from 3 to 10 m off the room closes the gaps between an oxeye's petals. Which way they widen no point here can say, so they are built half as much wider)
+    if (spread) for (let i = 0; i < spread.count; i++) { const at = s.attributes.position; at.setXYZ(i, at.getX(i) + spread.getX(i) / 2, at.getY(i) + spread.getY(i) / 2, at.getZ(i) + spread.getZ(i) / 2); }
+    if (grain && p.m.name.startsWith('wood') && !p.flat) strips(s);
+    // (the wheel's brush marks turn with it, so its points know where they are on the wheel at rest, and which of them are timber)
+    if (p.keep.aRest) for (let i = 0; i < s.attributes.position.count; i++) { const at = s.attributes.position, c = s.attributes.color; s.attributes.aRest.setXYZW(i, at.getX(i), at.getY(i), at.getZ(i), smooth(.012, .074, c.getX(i) - c.getY(i))); }
     // (stone asks only how long this is; without a direction, a block that stands somewhere else turned is still the same block)
     if (grain && p.m.name.startsWith('stone')) for (let i = 0; i < grain.count; i++) grain.setXYZ(i, 0, Math.round(Math.hypot(grain.getX(i), grain.getY(i), grain.getZ(i)) * 100) / 100, 0);
     return p.flat ? faceted(s) : s; };
@@ -87,30 +110,66 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
   // ---- everything planted: one set of copies for each kind, from its near build ----
   // A tree is stored in two halves, wood and crown: the cook makes one simple far shape of them. What the room itself hides from 80 to 330 m on thins
   // out with distance here too. An oak on a bank is a common oak, with a foot of its own that follows the slope.
-  interface Planted { name: string; shape: BufferGeometry; paint: ReturnType<typeof paintOf>; at: Matrix4[]; tint: Color[]; leaves: boolean }
+  // The room hides a whole cell of plants when its middle, less 0.6 of its radius, is farther off than the kind's number (render/instances.ts). Counted over all plants from 24
+  // sides, a tenth of a kind is gone at the first metres here and nine tenths at the second: between these each small plant goes by itself. The third is `loads`: a phone draws
+  // copies to a fifth of it, and none goes there sooner than in the room's low graphics, which take 0.7 of the number.
+  // Thickets and stones have no such numbers. Their shade is painted on the land and would lie there alone, and what has a distance of its own is no part of the land's coarser
+  // steps: without the boulders a soft shadow became a jagged star, and a boulder by itself has one light in all.
+  const GOES: Record<string, [number, number, number]> = { 'orchard-grass': [119, 162, 350], vetch: [124, 166, 250], oxeye: [130, 169, 300], fern: [122, 163, 250], heather: [151, 190, 250], reeds: [156, 195, 500], toadstool: [76, 110, 250] };
+  // From where on the room draws a kind's plain build. It asks whole cells, so its own number (lodAt: 15 and 22 m) is too near; these are the middle of what one sees on foot, counted from 16 sides.
+  const PLAIN_FROM: Record<string, number> = { oxeye: 31, vetch: 31, fern: 31, 'orchard-grass': 40 };
+  // Trees: from where the plain crown stands here, and between which metres the full one leaves. The room changes a whole cell of 62.5 m at once, at its own number (lodAt, 73 or 92 m) and .6
+  // of the cell's radius from its middle: over all trees of a kind that is 91 m for an oak, 98 for a woodland oak, 105 for a pollard and about 80 for the others. Half of a full crown's leaves
+  // are gone there here. The room trusts that both are nearly one size. Here the plain crown is whole before the first leaf of the full one goes: so there is always one of them to see,
+  // and one in the sun's shadow picture. The trunk is the same one all the way. Pines and hawthorns keep their full crowns: a third of a pine's plain one lies outside it, and the
+  // hawthorn's fills less than half of its room, more than the kit and the cook allow of what stands in for something.
+  const TREES = /oak|birch|pine|willow|hawthorn|apple|pollard|hazel|coppice/i;
+  // (the engine's moving shadows end at 80 m, and up to there it draws what stands in for something into them as well: a woodland oak's plain crown, half outside the full one, threw a dark
+  // wedge on leaves that the room has in the sun. So these throw none, and no full crown thins out nearer than 80 m. Hazels and coppice change within the shadows, and there the room too
+  // has the plain one throw them, at every distance.)
+  const SWAPS: Record<string, [number, number, number]> = { oak: [78, 80, 102], woodlandOak: [84, 86, 110], villagePollard: [90, 92, 118], birch: [78, 80, 100], willow: [78, 80, 100], apple: [78, 80, 100], bankOak: [78, 80, 100] }, LOW_SWAP: [number, number, number] = [21, 22, 42];
+  interface Planted { name: string; shape: BufferGeometry; plain?: { shape: BufferGeometry; from: number }; paint: ReturnType<typeof paintOf>; at: Matrix4[]; tint: Color[]; leaves: boolean }
   const kinds = new Map<string, Planted>(), feet = new Group(); feet.name = 'bank roots';
   for (const c of w.flora.field.cells) {
-    const { near, def } = c as { near: InstancedMesh; def: { like?: BufferGeometry; maxDist?: number } }, from = def.like ?? near.geometry, paint = paintOf(near.material as unknown as ShaderMaterial);
+    const { near, def } = c as { near: InstancedMesh; def: { like?: BufferGeometry; maxDist?: number; far?: BufferGeometry; lodAt?: number } }, from = def.like ?? near.geometry, paint = paintOf(near.material as unknown as ShaderMaterial);
     let k = kinds.get(from.uuid); if (!k) kinds.set(from.uuid, (k = { name: '', shape: 'aSway' in paint.keep ? unburied(shapeOf(from, paint)) : shapeOf(from, paint), paint, at: [], tint: [], leaves: !!def.maxDist && 'aSway' in paint.keep }));
     if (!def.like) k.name = near.name.replace(/[\d.-]+$/, '');
+    if (!def.like && !k.plain && def.far && TREES.test(k.name) && !/pine|hawthorn/.test(k.name)) k.plain = { shape: unburied(shapeOf(def.far, paint)), from: (SWAPS[k.name] ?? LOW_SWAP)[0] };
+    if (!k.plain && def.far && def.lodAt && k.name in GOES) k.plain = { shape: unburied(shapeOf(def.far, paint)), from: PLAIN_FROM[k.name] };
     for (let i = 0; i < near.count; i++) {
       const at = new Matrix4(), tint = new Color(1, 1, 1); near.getMatrixAt(i, at); if (near.instanceColor) near.getColorAt(i, tint); k.at.push(at); k.tint.push(tint);
       if (def.like) { const all = near.geometry, own: number[] = []; for (let t = 0; t < all.index!.count; t += 3) if (all.index!.getX(t) < all.userData.roots) own.push(t); feet.add(new Mesh(part(shapeOf(all, { ...paint, tint: tint.clone().multiply(paint.tint) }), own).applyMatrix4(at), paint.m)); }
     }
   }
-  const TREES = /oak|birch|pine|willow|hawthorn|apple|pollard|hazel|coppice/i;
-  for (const { name, shape, paint, at, tint, leaves: thins } of kinds.values()) {
-    const plant = (g: BufferGeometry, as?: 'tree' | 'plant'): Mesh => {
-      const mesh = new InstancedMesh(g, paint.m, at.length); at.forEach((m, i) => { mesh.setMatrixAt(i, m); mesh.setColorAt(i, tint[i]); }); mesh.name = name; if (as) kind(mesh, as); world.add(mesh); tell(name, g.index!.count / 3, at.length); return mesh;
+  for (const { name, shape, plain: other, paint, at, tint, leaves: thins } of kinds.values()) {
+    const plant = (g: BufferGeometry, as?: 'tree' | 'plant', m = paint.m): Mesh => {
+      const mesh = new InstancedMesh(g, m, at.length); at.forEach((m, i) => { mesh.setMatrixAt(i, m); mesh.setColorAt(i, tint[i]); }); mesh.name = name; if (as) kind(mesh, as); world.add(mesh); tell(name, g.index!.count / 3, at.length); return mesh;
     };
-    if (TREES.test(name)) { const { trunk, crown } = trunkAndCrown(shape); if (trunk.index!.count) plant(trunk, 'tree'); if (crown.index!.count) {
+    if (TREES.test(name) && other) {
+      const { trunk, crown } = trunkAndCrown(shape), [starts, thin, gone] = SWAPS[name] ?? LOW_SWAP, stands = (m: Mesh): Mesh => { m.name = `${name}, plain`; return far(throwsShade(m, false), 'auto', { starts }); };
+      far(plant(leaves(crown, { islands: true }), 'tree'), 'none', { thin, gone });
+      const stood = stands(plant(trunkAndCrown(other.shape).crown, 'tree')); if (starts > 75) castsShadow(stood, false);
+      // (the woodland oak's crown is a flat roof. The kit asks how much of the plain one lies outside of all that leaves with it, and without the trunk under it that would be half. So its trunk leaves too, and the same one stands there on)
+      if (name === 'woodlandOak') { far(plant(trunk, 'tree'), 'none', { thin, gone }); stands(plant(trunk, 'tree')); } else plant(trunk, 'tree');
+    } else if (TREES.test(name)) { const { trunk, crown } = trunkAndCrown(shape); if (trunk.index!.count) plant(trunk, 'tree'); if (crown.index!.count) {
       const full = plant(leaves(crown, { islands: true }), 'tree');
       // From 430 m on a skin stands for each crown of leaf masses. A pine's few tiers are cheap as they are.
       // A willow's or a coppice's crown is mostly gaps: what hides in it is too small to stand for it, so those few keep their own.
       // Near by nothing of the skin may stand before the leaves, or the treetop looks melted: its points go in until none does, seen from 60 sides.
       const skin = crown.index!.count / 3 > 800 ? crownSkin(crown) : null;
       if (skin && outside(skin, crown).size > .75) { far(full, 'none', { thin: 200, gone: 430 }); throwsShade(plant(tucked(skin, crown), 'tree'), false).name = `${name} from afar`; }
-    } } else { const all = plant(shape, thins ? 'plant' : undefined); if (name === 'orchard-grass') undergrowth(all); }
+    } } else {
+      const goes = GOES[name];
+      // (what is of kind 'plant' may have no distance of its own: so these are soft, throw no shade in the bake and get simpler in a crowd, all that the kind says besides)
+      const small = (m: Mesh): Mesh => undergrowth(throwsShade(solid(m, false), false));
+      // Hay, fern and the tall flowers have a plain build in the room, which it draws from about 31 or 40 m on (PLAIN_FROM): an oxeye is one star of ten points there, broad and cream. So each stands
+      // twice, and the shader shows the one or the other. The full one has left before any other look could show it again.
+      if (goes && other && paint.of) {
+        const { of } = paint;
+        far(small(plant(shape, undefined, of({ to: other.from }))), 'none', { thin: other.from + 2, gone: other.from + 16 });
+        const mesh = small(plant(other.shape, undefined, of({ from: other.from }))); mesh.name = `${name}, plain`; far(mesh, 'none', { thin: goes[0], gone: goes[1], loads: goes[2] });
+      } else if (goes) far(small(plant(shape)), 'none', { thin: goes[0], gone: goes[1], loads: goes[2] }); else plant(shape, thins ? 'plant' : undefined);
+    }
   }
   for (const m of feet.children as Mesh[]) tell('bank roots', m.geometry.index!.count / 3, 1);
   if (feet.children.length) world.add(feet);
@@ -342,10 +401,15 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
       // The cook gives a far flower the mean of its numbers. So the tone stands alone, and what is read only near the eye may be a mean of nothing.
       if (k === 2) for (let i = 0; i < count; i++) if (part.getX(i) > .9) { const p = g2.attributes.position, mid = kindOf.getY(i); p.setXYZ(i, p.getX(i) * 1.4, mid + (p.getY(i) - mid) * 1.4, p.getZ(i) * 1.4); const lift = (mid - p.getY(i)) / Math.max(p.getY(i), .05); if (!(Math.abs(lift) < 1.9)) throw new Error(`a spike's bell ${lift} from its middle`); parts[i * 4 + 3] = lift + (part.getX(i) > 1.5 ? 8 : 4); }
       g2.setAttribute('aPart', new BufferAttribute(parts, 4));
+      // (how high each point lies in the shape, and how far out: by these the shader finds the plant's size and its true width)
+      const lies = new Float32Array(count * 2), P = g2.attributes.position; for (let i = 0; i < count; i++) lies.set([P.getY(i), Math.hypot(P.getX(i), P.getZ(i))], i * 2); g2.setAttribute('uv', new BufferAttribute(lies, 2));
+      // Phones draw the coarser shapes as well, from two steps off, and those of a daisy were a bare red stalk: its petals went first. As loose leaves they stay.
+      // (the kit takes a copy of a field's shape, and a copy isn't known as leaves any more: so it gets this one)
+      if (k === 0) { leaves(g2, { each: 1, last: 4 }); g2.clone = () => g2; }
       const what = ['daisies', 'umbels', 'spikes'][k];
       zone.field(what, name(new Mesh(g2, material(plants.flower, { close: k === 2 ? 0 : .28 }, { side: 'double' })), what), {
-        // Of the coarser shapes the cook left the daisies a stalk without petals and the bells petals without a stalk. Only the umbels have a second one with both.
-        whole: 45, shapes: [1, 2, 1][k], inShade: { sunny: [.682, .627, .518], turned: 1 },
+        // Of the coarser shapes the cook left the daisies and umbels a stalk without petals and the bells petals without a stalk.
+        whole: 45, shapes: 1, inShade: { sunny: [.682, .627, .518], turned: 1 },
         // (without `whole` the engine keeps every plant up to an eighth of the reach: 20 m, about where the room starts to fade them)
         perM2: 1.43, reach: 160, size: [.82, 2], step: 1, density: (x, z) => { const f = land.flowers(x, z); return f.keep * f.kinds[k]; }, tint: (x, z) => land.flowers(x, z).petals[k],
         tall: (x, z) => ((.82 + .54 * (((x * 41.3 + z * 17.7) % 1 + 1) % 1)) * (1 + .47 * land.flowers(x, z).big) - .82) / 1.18, height: (x, z) => w.H.h(x, z) - 250.02,

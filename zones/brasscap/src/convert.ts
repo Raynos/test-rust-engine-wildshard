@@ -251,7 +251,8 @@ export function convert(room: Room, world: Object3D, T: Record<string, Texture>)
       const map = o.material.userData.map as Texture, cut = holes(map), [s, torn] = [0, 1].map(() => new Shape([...PLACE, ['color', 4], ['uv', 2], ['aSky', 1], ['aShade', 1], ['aLamp', 1], ['aHue', 1]])), U = g.attributes.uv, whole = g.index ? g : g.clone().setIndex([...Array(P.count).keys()]);
       faces(whole, (tri, n) => { if (!inside(P.getX(tri[0]), P.getZ(tri[0]))) return; const lit = tri.map((i) => [...thrown(P.getX(i), P.getY(i), P.getZ(i), n, shed(P.getX(i), P.getY(i), P.getZ(i), n[0], n[1], n[2], light), true)]), hue = hueOf([0, 1, 2].map((c) => (lit[0][c] + lit[1][c] + lit[2][c]) / 3), []), to = cut(tri.map((i) => [U.getX(i), U.getY(i)])) ? torn : s; to.index.push(...tri.map((i, q) => { const x = P.getX(i), y = P.getY(i), z = P.getZ(i); return to.loose([x - MIDDLE, y - MIDDLE, z - MIDDLE, ...n, C.getX(i), C.getY(i), C.getZ(i), 1, U.getX(i), U.getY(i), sky(x, y, z), shadeOn(x + n[0], y + n[1], z + n[2]), strength(lit[q]), hue]); })); });
       map.colorSpace = SRGBColorSpace; const page = map.image as { width: number; height: number }, size = [page.width, page.height];
-      add('signs', s.geometry(), material(things.sign, { map, size }, { side: 'double' })); add('bills and stencils', torn.geometry(), material(things.sign, { map, size }, { side: 'double', alpha: 'mask', cutoff: .5 }));
+      // (Low keeps the words on them: painted on their points they would be blank boards. The bills, which are cut out, wear the same shader and picture there already)
+      add('signs', s.geometry(), material(things.sign, { map, size }, { side: 'double', painted: false })); add('bills and stencils', torn.geometry(), material(things.sign, { map, size }, { side: 'double', alpha: 'mask', cutoff: .5 }));
     } else throw new Error(`brasscap: nothing here draws '${o.name || o.parent?.name}'`);
   });
   function heapFor(o: any, id: string, me: number): Shape {
