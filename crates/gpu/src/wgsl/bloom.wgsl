@@ -13,12 +13,17 @@ fn ws_at(uv: vec2f) -> vec4f { return textureSampleLevel(ws_from, ws_linear, uv,
 // which look that is.
 fn ws_over(at: vec2i, size: vec2i) -> vec3f {
   // One pixel that is no number, or without end, would become a dark patch of hundreds of pixels on the way back up.
-  let c = clamp(textureLoad(ws_from, clamp(at, vec2i(0), size - 1), 0), vec4f(0.0), vec4f(16384.0));
+  let c = clamp(textureLoad(ws_from, clamp(at, vec2i(0), size - 1), 0), vec4f(vec3f(0.0), -4096.0), vec4f(16384.0));
   let most = max(c.r, max(c.g, c.b));
   if (most <= 1.0) { return vec3f(0.0); }
   var number = ws_look_of(c.a);
   if (number == LOOKS) { number = ws_nearest_look(c.a); }
-  return c.rgb * ((most - 1.0) / most * ws_looks[number].y);
+  var glow = ws_looks[number].y;
+  if (c.a < 0.0) {
+    glow = ws_looks[u32(ws_looks[SKY_LOOK].w)].y;
+    if (ws_is_mixed(c.a)) { glow = mix(ws_looks[ws_mixed_own(c.a)].y, glow, ws_mixed_sky(c.a)); }
+  }
+  return c.rgb * ((most - 1.0) / most * glow);
 }
 // Four pixels from `at` on. Each is judged alone: their mean would be white or not by how a thin
 // lamp happens to fall between them, and its glow would come and go.

@@ -1349,10 +1349,12 @@ impl World {
             view.share = share;
         }
         r.set_skies(shaders);
+        let before = self.looks.sky_row();
         self.sky_look = self.looks.sky(looks);
+        let turned = self.looks.sky_row() != before;
         let framed = self.looks.frame(frames);
         let widened = self.looks.set_wide(wide);
-        if framed || widened || looks[1].1 > 0.0 {
+        if turned || framed || widened || looks[1].1 > 0.0 {
             r.write_looks(&self.looks);
         }
     }

@@ -2,7 +2,8 @@
 // of these it is: `Looks::code`. Where smooth edges averaged two spaces, the average is never
 // itself a code, so such a pixel gives itself away.
 // x = place of the space's table of final colours, from 1, or 0 for the engine's curve;
-// y = strength of the glow; z = the code, or far below zero for an empty row.
+// y = strength of the glow; z = the code, or far below zero for an empty row;
+// w, only in the row of `SKY_LOOK` = the number of the sky's look now.
 const LOOKS = 32u;
 // The look of several skies at once. Behind the table stand the place and the share of each.
 const SKY_LOOK = 31u;
@@ -23,6 +24,12 @@ fn ws_look_of(alpha: f32) -> u32 {
   }
   return select(LOOKS, number, rest == 0u);
 }
+// A pixel that a zone's haze has turned partly into sky has two looks: its zone's own and the sky's. `ws_look_here` in
+// shade.wgsl writes such a one below zero, as -2048 - 2 * (32 * number + share), the share in 31sts. That is exact as a
+// 16-bit float, and the average of two with the same number has the share between theirs.
+fn ws_is_mixed(alpha: f32) -> bool { return alpha <= -2048.0 && alpha > -4096.0; }
+fn ws_mixed_own(alpha: f32) -> u32 { return u32(-alpha * 0.5 - 1024.0) >> 5u; }
+fn ws_mixed_sky(alpha: f32) -> f32 { return min(fract((-alpha * 0.5 - 1024.0) / 32.0) * (32.0 / 31.0), 1.0); }
 // For an average of four samples: the look of most of them. Four times the average has in each digit how many samples
 // have that bit, so no look can have more samples than its worst digit allows. (The code nearest to the average was
 // often that of a third space, and of which one hung on the order in which the zones had come.)

@@ -123,7 +123,11 @@ fn taken(pixels: &[[u16; 4]]) -> Option<Vec<[f32; 4]>> {
         "@group(0) @binding(0) var ws_from: texture_2d<f32>;
 @group(0) @binding(1) var<storage, read_write> out: array<vec4f>;
 const LOOKS = 1u;
-const ws_looks = array(vec4f(1.0));
+const SKY_LOOK = 0u;
+const ws_looks = array(vec4f(1.0, 1.0, 1.0, 0.0));
+fn ws_is_mixed(a: f32) -> bool { return false; }
+fn ws_mixed_own(a: f32) -> u32 { return 0u; }
+fn ws_mixed_sky(a: f32) -> f32 { return 0.0; }
 fn ws_look_of(a: f32) -> u32 { return 0u; }
 fn ws_nearest_look(a: f32) -> u32 { return 0u; }",
         part(BLOOM, "fn ws_over("),

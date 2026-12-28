@@ -6,6 +6,12 @@ use wgpu::util::DeviceExt as _;
 
 /// How strongly each of these averages glows, by looks.wgsl.
 fn glows(looks: &Looks, alphas: &[f32]) -> Option<Vec<f32>> {
+    let glow = "var number = ws_look_of(a); if (number == LOOKS) { number = ws_nearest_look(a); } all[at.x] = ws_looks[number].y;";
+    asked(looks, alphas, glow)
+}
+
+/// What looks.wgsl makes of each of these numbers `a`.
+fn asked(looks: &Looks, alphas: &[f32], what: &str) -> Option<Vec<f32>> {
     let instance = wgpu::Instance::default();
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
     let (device, queue) = pollster::block_on(adapter.request_device(&Default::default())).ok()?;
@@ -14,9 +20,8 @@ fn glows(looks: &Looks, alphas: &[f32]) -> Option<Vec<f32>> {
         @group(0) @binding(0) var<uniform> ws_looks: array<vec4f, 37>;
         @group(0) @binding(1) var<storage, read_write> all: array<f32>;
         @compute @workgroup_size(1) fn main(@builtin(global_invocation_id) at: vec3u) {{
-          var number = ws_look_of(all[at.x]);
-          if (number == LOOKS) {{ number = ws_nearest_look(all[at.x]); }}
-          all[at.x] = ws_looks[number].y;
+          let a = select(all[at.x], ws_looks[0].x, at.y > 0u);   // whatever `what` asks, the rows are used
+          {what}
         }}",
         include_str!("../src/wgsl/looks.wgsl")
     );
@@ -131,4 +136,32 @@ fn an_edge_glows_alike_in_every_opening() {
         edges.len(),
         wrong[0].0
     );
+}
+
+/// A pixel partly gone into haze: `ws_look_here` writes the number of its own look and the sky's share below zero, every one is
+/// exact in 16 bits, is no code, and comes back. Halfway between two shares of one look is the share between them.
+#[test]
+fn two_looks_in_one_pixel_come_back() {
+    let written = |number: u32, share: u32| -2048.0 - 2.0 * (number * 32 + share) as f32;
+    let all: Vec<_> = (0..32).flat_map(|number| (1..32).map(move |share| (number, share))).collect();
+    let mut alphas: Vec<f32> = all.iter().map(|&(number, share)| written(number, share)).collect();
+    assert!(alphas.iter().all(|a| *a > -4096.0 && *a <= -2048.0 && a % 2.0 == 0.0));
+    let first_half = alphas.len();
+    alphas.extend((0..32).map(|number| (written(number, 10) + written(number, 11)) / 2.0));
+    let looks = Looks::default();
+    let says = "all[at.x] = select(-1.0, f32(ws_mixed_own(a)) + ws_mixed_sky(a) * 0.5, ws_look_of(a) == LOOKS && ws_is_mixed(a));";
+    let Some(said) = asked(&looks, &alphas, says) else {
+        eprintln!("no card here: not tested");
+        return;
+    };
+    for (&(number, share), said) in all.iter().zip(&said) {
+        let want = number as f32 + share as f32 / 62.0;
+        assert!((said - want).abs() < 1e-4, "look {number}, share {share}: {said}, not {want}");
+    }
+    for (number, said) in said[first_half..].iter().enumerate() {
+        assert!((said - number as f32 - 10.5 / 62.0).abs() < 1e-4, "halfway in look {number}: {said}");
+    }
+    // What stands in a zone's row, an average of codes or nothing is never such a number.
+    let none = asked(&looks, &[0.0, 781.0, 3.25, 1.0, -1.0, -2047.0, -4096.0], "all[at.x] = f32(ws_is_mixed(a));");
+    assert_eq!(none.unwrap(), [0.0; 7]);
 }
