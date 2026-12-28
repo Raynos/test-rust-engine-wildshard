@@ -32,7 +32,7 @@ const wayOf = (text: string): Way => {
 };
 
 for (let said = ''; ;) {
-  const before = takeTurn(process.env.RUNNING ?? join(import.meta.dirname, '../../out/flight/running'));
+  const before = takeTurn(process.env.RUNNING ?? join(import.meta.dirname, '../../out/flight/running'), undefined, 'picture');
   if (!before) break;
   if (before.other !== said) console.log(`waiting for the graphics card: ${(said = before.other).slice(0, 100)}`);
   await sleep(1000);

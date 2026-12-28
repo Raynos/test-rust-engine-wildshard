@@ -35,7 +35,7 @@ async function atTheCard() {
   // A program that runs us several times holds the turn itself, so that nobody comes in between.
   if (heldByParent(join(process.env.REPO ?? root, "out/flight/running"))) return;
   for (let said = ""; ;) {
-    const before = takeTurn(join(process.env.REPO ?? root, "out/flight/running"));
+    const before = takeTurn(join(process.env.REPO ?? root, "out/flight/running"), undefined, "timing");
     if (!before) return;
     if (before.other !== said) console.log(`waiting for ${(said = before.other).slice(0, 150)}`);
     await sleep(2000);

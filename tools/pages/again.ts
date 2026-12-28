@@ -83,7 +83,7 @@ if (import.meta.main) {
   for (const browser of only ? [only] : ENGINES) for (const cut of o.cut.split(',').map(Number)) {
     // An address of its own: Safari's engine keeps files by address beside the profile.
     const site = await serve(o.before ?? page, o.with ?? data, work), profile = mkdtempSync(join(work, 'profile-')), safari = browser === 'safari';
-    for (let said = ''; ;) { const b = takeTurn(o.turn ?? join(root, 'out/flight/running')); if (!b) break; if (b.other !== said) console.log(`waiting for ${said = b.other}`); await sleep(2000); }
+    for (let said = ''; ;) { const b = takeTurn(o.turn ?? join(root, 'out/flight/running'), undefined, 'timing'); if (!b) break; if (b.other !== said) console.log(`waiting for ${said = b.other}`); await sleep(2000); }
     const ctx = await pw[safari ? 'webkit' : 'chromium'].launchPersistentContext(profile, { headless: true, ...(safari
       ? { ignoreHTTPSErrors: true, viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true, userAgent: PHONE, ...(process.env.WEBKIT ? { executablePath: process.env.WEBKIT } : {}) }
       : { channel: 'chrome', args: ['--mute-audio', '--use-mock-keychain', '--password-store=basic', site.trust], viewport: { width: 1280, height: 720 } }) });

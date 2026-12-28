@@ -10,6 +10,7 @@
 //   OLD_PAGE=<built page> OLD_SERVER=<its server> NEW_PAGE=<..> NEW_SERVER=<..> DATA=<the zones' files> \
 //     [OLD_DATA=<those of the old page, if they are others>] OUT=<folder for the pictures> TURN=<file that says who has the graphics card> [HERO=name NUMBER=its choice in a message] node tools/people/takeover.ts
 //
+// Both pages as they go online, laid out by `prepare.ts`: one that isn't has no menu. Each with its own world, since a page may not read the next one's.
 // Exit 1: something was WRONG. Exit 4: not valid, it says nothing for or against the page.
 import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -21,7 +22,7 @@ import { heldByParent, takeTurn } from '../flight/src/steps.ts';
 const { OLD_PAGE, OLD_SERVER, NEW_PAGE, NEW_SERVER, DATA, OLD_DATA = DATA, OUT, TURN, HERO = 'windrider', NUMBER = '8' } = process.env as Record<string, string>;
 for (const [name, v] of Object.entries({ OLD_PAGE, OLD_SERVER, NEW_PAGE, NEW_SERVER, DATA, OUT, TURN })) if (!v) throw new Error(`${name} is missing: see the head of this file`);
 mkdirSync(OUT!, { recursive: true });
-if (!heldByParent(TURN!)) for (let said = ''; ;) { const o = takeTurn(TURN!); if (!o) break; if (o.other !== said) console.log(new Date().toTimeString().slice(0, 8), 'waiting for', (said = o.other).slice(0, 60)); await sleep(1000); }
+if (!heldByParent(TURN!)) for (let said = ''; ;) { const o = takeTurn(TURN!, undefined, 'timing'); if (!o) break; if (o.other !== said) console.log(new Date().toTimeString().slice(0, 8), 'waiting for', (said = o.other).slice(0, 60)); await sleep(1000); }
 const t0 = Date.now(), say = (...a: unknown[]) => console.log(((Date.now() - t0) / 1000).toFixed(1).padStart(6), ...a);
 const rows: string[] = []; let bad = 0;
 const is = (what: string, good: boolean, more: unknown = '') => { if (!good) bad++; const l = `${good ? 'ok   ' : 'WRONG'} ${what}${more === '' ? '' : `: ${more}`}`; rows.push(l); say(l); };

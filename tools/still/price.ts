@@ -14,7 +14,7 @@ if (!places || !out || !process.env.OLD || !process.env.NEW) { console.log('OLD=
 const LIMIT = Number(process.env.LIMIT ?? 290), POSE = JSON.parse(readFileSync(join(import.meta.dirname, 'places.json'), 'utf8')) as Record<string, number[]>, NAMES = places.split(',');
 for (const n of NAMES) if (!POSE[n]) { console.log(`${n} isn't in places.json`); process.exit(2); }
 mkdirSync(out, { recursive: true });
-if (!heldByParent(RUN) && !heldByParent(RUN, process.ppid)) for (let said = ''; ;) { const o = takeTurn(RUN); if (!o) break; if (o.other !== said) console.log(now(), 'waiting for', (said = o.other).slice(0, 110)); await sleep(1000); }
+if (!heldByParent(RUN) && !heldByParent(RUN, process.ppid)) for (let said = ''; ;) { const o = takeTurn(RUN, undefined, 'timing'); if (!o) break; if (o.other !== said) console.log(now(), 'waiting for', (said = o.other).slice(0, 110)); await sleep(1000); }
 const t0 = Date.now(), running = new Set<ChildProcess>(); process.on('exit', () => { for (const c of running) c.kill('SIGKILL'); }); for (const s of ['SIGINT', 'SIGTERM'] as const) process.on(s, () => process.exit(143));
 setTimeout(() => { console.log('OVER TIME'); process.exit(1); }, LIMIT * 1000).unref();
 console.log(now(), `begins, load ${loadavg()[0]!.toFixed(1)}`);

@@ -122,7 +122,7 @@ if (import.meta.main) {
   const sides = { new: [now, data], old: [old, before] } as const, strange = [...new Set(Object.values(sides).flatMap(([page, files]) => [strangeKinds(page, files), ...misfits(files, madeOf(page) || undefined), ...withoutTables(page, files)]))].filter(Boolean);
   if (strange.length) { console.log(`NOT WEIGHED: ${strange.join('\n')}`); process.exit(2); }
   for (let said = ''; ;) {
-    const first = takeTurn(join(process.env.REPO ?? join(import.meta.dirname, '../..'), 'out/flight/running'));
+    const first = takeTurn(join(process.env.REPO ?? join(import.meta.dirname, '../..'), 'out/flight/running'), undefined, 'timing');
     if (!first) break;
     if (first.other !== said) console.log(`waiting for the graphics card: ${(said = first.other).slice(0, 100)}`);
     await sleep(1000);

@@ -29,7 +29,8 @@ function marketShade(made: Object3D): Texture {
 const light = (r: number, g: number, b: number): Color => new Color(r, g, b);
 
 export async function mines(zone: Zone): Promise<{ rock: number; props: number; pieces: number }> {
-  const under = zone.space('mines', { box: [-240, -240, -240, 240, 16, 240], exposure: 1.45, glow: 0.12, grade: grade(0.94) });
+  // Its top lies under the lowest open land (-3.6): whoever stands inside the box takes the light of the mines.
+  const under = zone.space('mines', { box: [-240, -240, -240, 240, -4, 240], exposure: 1.45, glow: 0.12, grade: grade(0.94) });
   under.sun(null); under.sky({ zenith: '#000000', horizon: '#000000', ground: '#000000' });
   // The room gives its hunter a lantern to carry. Nobody has one here, so the dark is lighter: the shape of every hall can be read.
   under.ambient(light(0.36, 0.44, 0.58), light(0.26, 0.19, 0.12), 1.5);

@@ -49,8 +49,8 @@ async function main(): Promise<void> {
   const out = resolve(v.out), [width, height] = (v.picture ?? '2992x1504').split('x').map(Number), heavy = v.heavy?.split(',').map(Number) as [number, number] | undefined; mkdirSync(out, { recursive: true });
   const list = flights(Number(v.size ?? 9), heavy ?? null).filter((s) => !v.only || v.only.split(',').includes(s.name)), url = `${address}&overlay=0${v.query ? `&${v.query}` : ''}`, wait = Number(v.wait ?? 600) * 1000;
   // One browser at a time on the card: the same place that tools/flight takes.
-  const turn = resolve(import.meta.dirname, '../../out/flight/running'), until = Date.now() + 60_000; let other = takeTurn(turn);
-  while (other && Date.now() < until) { await sleep(500); other = takeTurn(turn); }
+  const turn = resolve(import.meta.dirname, '../../out/flight/running'), until = Date.now() + 60_000; let other = takeTurn(turn, undefined, 'timing');
+  while (other && Date.now() < until) { await sleep(500); other = takeTurn(turn, undefined, 'timing'); }
   if (other) { console.log(`the card is taken: ${other.other}`); process.exitCode = 75; return; }
   const chrome = await Chrome.start({ headed: false, width: width / 2, height: height / 2, flags: ['--force-color-profile=srgb', SHARP] });
   // What macOS charges each process for, graphics memory included, in MB.

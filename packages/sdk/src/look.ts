@@ -108,15 +108,16 @@ export async function look(target: string, { port, pictures }: { port?: number; 
 async function photograph(served: Served, shown: Shown, traits: string, view: number[]): Promise<void> {
   const chrome = await Chrome.start(['--force-color-profile=srgb', '--hide-scrollbars']).catch((e: Error): never => { throw new Error(`The pictures need Chrome and a graphics card: ${e.message}.\n  Fix: install Chrome, or say where it is: CHROME=<its path>`); });
   try {
-    await chrome.visit(addressOf(served.address, shown, traits, `&menu=0&overlay=0&loading=0&names=0&at=0,0,${view.join(',')}`), ...WIDE);
-    const why = await chrome.run(async () => {
-      const w = window as unknown as { engine2?: { ready: Promise<unknown> } }, nap = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+    await chrome.visit(addressOf(served.address, shown, traits, '&menu=0&overlay=0&loading=0&names=0'), ...WIDE);
+    const why = await chrome.run(async (pose: number[]) => {
+      const w = window as unknown as { engine2?: { ready: Promise<unknown>; pose(p: number[]): Promise<unknown> } }, nap = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
       for (let i = 0; i < 150 && !w.engine2; i++) await nap(200);
       if (!w.engine2) return `the engine didn't start. The page says: ${document.body.innerText.trim().slice(0, 300)}`;
-      const said = await Promise.race([w.engine2.ready.then(() => '', (e: unknown) => String((e as Error)?.message ?? e)), nap(170_000).then(() => 'it was not all there after 170 s')]);
+      // `pose` ends when all that is seen from there has come.
+      const said = await Promise.race([w.engine2.ready.then(() => w.engine2!.pose(pose)).then(() => '', (e: unknown) => String((e as Error)?.message ?? e)), nap(170_000).then(() => 'it was not all there after 170 s')]);
       if (!said) await nap(1500);    // light and shade settle
       return said;
-    }, null, 240_000);
+    }, [0, 0, 0, ...view], 240_000);
     if (why) { const lost = served.asked.filter((q) => q.status >= 400).map((q) => q.path); throw new Error(`The engine didn't show ${shown.slug}: ${why}${lost.length ? `\n  Not there: ${[...new Set(lost)].join(', ')}` : ''}`); }
     mkdirSync(join(shown.folder, 'menu'), { recursive: true });
     for (const [name, wide] of [['wide', WIDE[0]], ['card', CARD]] as const) {
