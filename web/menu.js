@@ -402,6 +402,9 @@
 
   /** Lays the still picture of a zone over all the others. */
   async function still(kind) {
+    set(tripName, kind ? nameOf(kind) : "");
+    set(tripLeft, "");
+    tripBar.hidden = true;
     if (art.lastChild?.dataset.kind === kind) return;
     const img = make("img");
     img.alt = "";
@@ -566,9 +569,6 @@
   /** Puts the camera into a zone, behind its still picture until the zone is all there. */
   async function arrive(kind, from, pose = spot(kind, from)) {
     const mine = ++turn;
-    set(tripName, nameOf(kind));
-    set(tripLeft, "");
-    tripBar.hidden = true;
     if (entered && steers() && awayTo(pose) < NEAR_M) {
       root.classList.add("live");
       setMode("arriving");
