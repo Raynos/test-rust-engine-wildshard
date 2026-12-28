@@ -488,7 +488,7 @@ impl Here<'_> {
         best
     }
     /// Whether a surface of a mover goes through a body there, whichever side of it shows.
-    pub(crate) fn is_in_mover(self, near: &[Near], body: &Body, at: Vec3) -> bool {
+    fn is_in_mover(self, near: &[Near], body: &Body, at: Vec3) -> bool {
         let Some(moves) = self.moves else {
             return false;
         };

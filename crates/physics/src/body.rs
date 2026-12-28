@@ -60,9 +60,8 @@ use crate::{
 use rapier3d::math::{Pose, Vector};
 use rapier3d::parry::{
     query::{Ray, RayCast, ShapeCastHit, ShapeCastOptions, ShapeCastStatus, contact, details},
-    shape::{Ball, Capsule, HalfSpace, SupportMap, Triangle},
+    shape::{Ball, Capsule, HalfSpace, Triangle},
 };
-use std::cell::Cell;
 
 pub(crate) fn v(p: Vec3) -> Vector {
     Vector::from_array(p.to_array())
@@ -83,34 +82,9 @@ impl Body {
         let hit = contact(&here, &t, &here, &self.shape(), 0.0);
         hit.is_ok_and(|h| h.is_some_and(|h| h.dist < -deep))
     }
-    /// The same, and `rounds` counts what it takes.
-    pub(crate) fn is_in_after(&self, at: Vec3, tri: [Vec3; 3], deep: f32, rounds: &Cell<u32>) -> bool {
-        let [a, b, c] = tri.map(|p| v(p - at));
-        let t = Counted { t: Triangle::new(a, b, c), rounds };
-        details::contact_support_map_support_map(&Pose::IDENTITY, &t, &self.shape(), 0.0).is_some_and(|h| h.dist < -deep)
-    }
 
     /// Where it meets a triangle on its way, if that is before the part `most` of it, which then gets less.
     pub(crate) fn meets(&self, from: Vec3, way: Vec3, tri: Tri, most: &mut f32) -> Option<Hit> {
-        let mut hit = self.meets_in(from, way, tri, most, &Cell::new(0))?;
-        if hit.part == 0. {
-            let [a, b, c] = tri.0.map(|p| v(p - from));
-            let t = Triangle::new(a, b, c);
-            hit.depth = details::contact_support_map_support_map(&Pose::IDENTITY, &t, &self.shape(), 0.)
-                .map_or(0., |c| (-c.dist).max(0.));
-        }
-        Some(hit)
-    }
-    /// The same without the depth, and `rounds` counts what it takes: at an edge that it grazes a hundred times as
-    /// much as on a face.
-    pub(crate) fn meets_in(
-        &self,
-        from: Vec3,
-        way: Vec3,
-        tri: Tri,
-        most: &mut f32,
-        rounds: &Cell<u32>,
-    ) -> Option<Hit> {
         let ([a, b, c], double, kind) = tri;
         let wide = self.half.abs() + Vec3::splat(self.radius + 0.001);
         let to = from + way * *most;
@@ -129,15 +103,20 @@ impl Body {
             ..Default::default()
         };
         let shape = self.shape();
-        let t = Counted { t, rounds };
-        let h = cast_in(&t, &shape, &Pose::IDENTITY, v(way), options)?;
+        let h = cast(&t, &shape, &Pose::IDENTITY, v(way), options)?;
         *most = h.time_of_impact;
+        let depth = if *most == 0. {
+            details::contact_support_map_support_map(&Pose::IDENTITY, &t, &shape, 0.)
+                .map_or(0., |c| (-c.dist).max(0.))
+        } else {
+            0.
+        };
         Some(Hit {
             part: *most,
             point: from + g(h.witness1),
             normal: g(h.normal1),
             kind: kind & !ON_FOOT,
-            depth: 0.,
+            depth,
             on: None,
         })
     }
@@ -168,28 +147,6 @@ pub(crate) fn cast(
     way: Vector,
     options: ShapeCastOptions,
 ) -> Option<ShapeCastHit> {
-    let rounds = &Cell::new(0);
-    cast_in(&Counted { t: *t, rounds }, shape, pos, way, options)
-}
-/// A triangle that counts how often it is asked for its farthest corner. That is once in each round of a search for an edge.
-struct Counted<'a> {
-    t: Triangle,
-    rounds: &'a Cell<u32>,
-}
-impl SupportMap for Counted<'_> {
-    fn local_support_point(&self, dir: Vector) -> Vector {
-        self.rounds.set(self.rounds.get() + 1);
-        self.t.local_support_point(dir)
-    }
-}
-fn cast_in(
-    counted: &Counted,
-    shape: &Capsule,
-    pos: &Pose,
-    way: Vector,
-    options: ShapeCastOptions,
-) -> Option<ShapeCastHit> {
-    let t = &counted.t;
     let mut normal = t.normal()?;
     let relative = Pose::from_translation(pos.translation - t.a);
     if normal.dot(relative.translation) < 0. {
@@ -246,7 +203,7 @@ fn cast_in(
     } else if !lies && t.a.y.min(t.b.y).min(t.c.y) >= pos.translation.y.max(end.y) + high.y {
         high
     } else {
-        let mut hit = details::cast_shapes_support_map_support_map(pos, way, counted, shape, options)?;
+        let mut hit = details::cast_shapes_support_map_support_map(pos, way, t, shape, options)?;
         // When sliding parallel to a face, casting a rounded support map
         // can report a slight inward tilt even on a straight wall.
         if way.dot(normal) >= 0. && hit.normal1.dot(normal) > 0.95 {
