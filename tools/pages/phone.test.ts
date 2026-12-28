@@ -70,7 +70,7 @@ test('without High an iPhone or iPad starts from Low, whatever was picked before
     return [w.graphics.high, w.lowGraphics, w.pickedGraphics];
   };
   for (const [browser, touch] of [[iphone, 5], [MAC, 5]] as const) {
-    assert.deepEqual(of(browser, touch, true, {}, false), [false, true, '']);
+    assert.deepEqual(of(browser, touch, true, {}, false), [false, true, 'density=1.5']);
     assert.deepEqual(of(browser, touch, true, { sun: false, density: 1.5 }, false), [false, true, 'density=1.5']);
     assert.deepEqual(of(browser, touch, true, { sun: false }, true), [true, false, 'density=2&sun=0']);
   }

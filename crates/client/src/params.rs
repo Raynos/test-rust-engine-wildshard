@@ -100,8 +100,9 @@ pub struct Params {
     pub rests: Option<f64>,
     /// Frames the graphics card may be behind.
     pub ahead: u64,
-    /// So many pictures a second the picture's size has to hold: `fit::Pace::held`. 0: `ms` alone decides.
-    pub hold: f64,
+    /// So many pictures a second the picture's size has to hold: `fit::Pace::held`. 0: `ms` alone decides, and so it
+    /// does without a word about it, but on a phone in low graphics: `PHONES_HOLD`.
+    pub hold: Option<f64>,
     /// So many pictures a second are enough. 0: as many as the screen shows.
     pub fps: f64,
     pub cap: usize,
@@ -275,7 +276,7 @@ impl Default for Params {
             rests: None,
             ahead: 4,
             fps: 0.0,
-            hold: 0.0,
+            hold: None,
             cap: 192,
             compiles: 4,
             packs: None,
@@ -421,6 +422,9 @@ impl Params {
         self.loaders.get_or_insert(on.loaders);
         self.rests.get_or_insert(on.rests);
         self.gently.get_or_insert(on.gently);
+        if phone && self.low {
+            self.hold.get_or_insert(PHONES_HOLD);
+        }
         // The painted look has few shaders anyway.
         self.own = self.own.or(on.own.filter(|_| self.painted == 0));
     }
@@ -575,7 +579,7 @@ impl Params {
             "loaders" => self.loaders = Some(between(value, 1, 4)?),
             "rests" => self.rests = Some(between(value, 0.0, 3_600.0)?),
             "ahead" => self.ahead = between(value, 1, 4)?,
-            "hold" => self.hold = between(value, 0.0, 240.0)?,
+            "hold" => self.hold = Some(between(value, 0.0, 240.0)?),
             "fps" => self.fps = between(value, 0.0, 240.0)?,
             "overlay" => self.overlay = on()?,
             "loading" => self.loading = on()?,
@@ -716,6 +720,10 @@ impl OnBrowser {
         }
     }
 }
+
+/// A phone in low graphics draws as many pixels as let it have so many pictures a second, from one for each of the page's own up to
+/// what `density` says, 1.5 without a pick. One alone was a ninth of an iPhone's screen: no sign in a town could be read.
+const PHONES_HOLD: f64 = 36.0;
 
 /// See `OnBrowser::own`.
 pub const PHONES_OWN: u32 = 40;
@@ -921,6 +929,17 @@ mod tests {
     fn makers_of(name: &str, phone: bool) -> u32 {
         OnBrowser::of(name, phone, false).makers
     }
+    #[test]
+    fn only_phones_in_low_graphics_hold_so_many_pictures() {
+        let of = |query: &str, phone| {
+            let mut p = Params::on_page(query, false, "density=1.5").unwrap();
+            p.on_machine("", phone);
+            (p.hold, p.density)
+        };
+        assert_eq!([of("?low=1", true), of("?low=1", false), of("", true)], [(Some(PHONES_HOLD), 1.5), (None, 1.5), (None, 1.5)]);
+        assert_eq!([of("?low=1&hold=0", true), of("?low=1&hold=30&density=1", true)], [(Some(0.0), 1.5), (Some(30.0), 1.0)]);
+    }
+
     fn loaders_of(name: &str, less: bool) -> u32 {
         OnBrowser::of(name, false, less).loaders
     }
