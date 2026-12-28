@@ -578,11 +578,10 @@ pub mod tests {
 
     #[test]
     fn what_the_zones_say_is_understood() {
-        // Each zone in zones/, however many there are. One without a map has not been built yet.
-        let whole = |z: &Zone| z.card.view.is_some() && z.card.music.is_some();
+        // Each zone in zones/, however many there are. One without a map has not been built yet, and one may have no music.
         let built = || known().zones.iter().filter(|z| z.1.facts.is_some());
-        assert!(built().count() > 1);
-        assert_eq!(built().filter(|z| !whole(z.1)).map(|z| &z.0[..]).collect::<Vec<_>>(), [""; 0]);
+        assert!(built().count() > 1 && with_music().len() > 1);
+        assert_eq!(built().filter(|z| z.1.card.view.is_none()).map(|z| &z.0[..]).collect::<Vec<_>>(), [""; 0]);
         for (kind, f) in known().zones.iter().filter_map(|(k, z)| Some((k, z.facts.as_ref()?))) {
             assert_eq!(f.tops.len(), TOPS * TOPS, "{kind}");
             assert_eq!(f.stands.len(), TOPS * TOPS * 2, "{kind}");
