@@ -9,14 +9,14 @@ use crate::brief::GRADE_WORDS;
 use glam::{Mat3, Vec3};
 use gpu::rows::{CELL_METRES, GRADE_SIDE, Heaven, ZoneRow};
 
-/// The trailer's sky, for the engine's curve: what its own film curve makes of `SKY` in zones/village/shaders/index.ts.
+/// The trailer's sky, for the engine's curve: what the film curve of the zone that it shows makes of `SKY` in that zone's shaders.
 const ZENITH: Vec3 = Vec3::new(0.053, 0.183, 0.567);
 const HORIZON: Vec3 = Vec3::new(0.335, 0.568, 0.939);
 const WARM: Vec3 = Vec3::new(1.25, 0.90, 0.50);
 const GLOW: Vec3 = Vec3::new(1.40, 1.02, 0.55);
 const LIT: Vec3 = Vec3::new(1.70, 1.37, 0.99);
 const SHADE: Vec3 = Vec3::new(0.313, 0.430, 0.666);
-/// The village's sunlight, with its exposure.
+/// That zone's sunlight, with its exposure.
 const SUNLIGHT: Vec3 = Vec3::new(3.6, 3.24, 2.66);
 /// How strongly what is over white glows round the sun.
 pub const GLOWS: f32 = 0.1;
@@ -31,8 +31,7 @@ const LEANS_FROM: f32 = 40.0;
 const HAZE_FROM: f32 = 170.0;
 /// The sky over a zone that is lit for the evening: the same with the same clouds, dimmer and a little violet. It comes on from so many
 /// metres before that zone's border on, and is whole so many metres past it.
-const DUSK_FROM: f32 = 551.0;
-const DUSK_WHOLE: f32 = 150.0;
+const DUSK_WAY: [f32; 2] = [551.0, 150.0];
 const VIOLET: Vec3 = Vec3::new(1.04, 0.88, 1.10);
 /// Seconds in which most of a change is through, so that one who flies very fast sees none.
 const SLOWLY: f32 = 0.8;
@@ -49,7 +48,7 @@ pub struct Air {
     /// How much of what stands at the far side of the zone its haze hides.
     thick: f32,
     sun: Vec3,
-    /// How strong its sunlight is, against the village's, and of which colour.
+    /// How strong its sunlight is, against `SUNLIGHT`, and of which colour.
     strength: Vec3,
 }
 
@@ -146,11 +145,8 @@ fn dusk(cell: [i32; 2], at: [f32; 2], evening: impl Fn([i32; 2]) -> Option<f32>)
     for x in -2..=2 {
         for z in -2..=2 {
             let Some(light) = evening([cell[0] + x, cell[1] + z]) else { continue };
-            let whole = CELL_METRES * 0.5 - DUSK_WHOLE;
-            let [dx, dz] = [(x, at[0]), (z, at[1])].map(|(n, at)| ((n as f32 * CELL_METRES - at).abs() - whole).max(0.0));
-            let t = (1.0 - dx.hypot(dz) / (DUSK_FROM + DUSK_WHOLE)).clamp(0.0, 1.0);
             // Even steps in the logarithm of light are even ones on the screen, so no part of the way has more of it than another.
-            let own = (light * VIOLET).map(f32::ln) * t;
+            let own = (light * VIOLET).map(f32::ln) * crate::skies::come([x, z], at, DUSK_WAY);
             if own.y < darkest.y {
                 darkest = own;
             }
@@ -350,7 +346,7 @@ mod tests {
         let same = |a: Heaven, b: Heaven| a.as_flattened().iter().zip(b.as_flattened()).all(|(a, b)| (a - b).abs() < 1e-4);
         assert!(same(at(border - CELL_METRES - 1.0), first));
         assert!((last[0][1] / first[0][1] - 0.4 * VIOLET.y).abs() < 1e-3, "{last:?}");
-        assert!(same(at(border + DUSK_WHOLE + 1.0), last) && same([last[7]; 10], [first[7]; 10]), "the haze is the land's");
+        assert!(same(at(border + DUSK_WAY[1] + 1.0), last) && same([last[7]; 10], [first[7]; 10]), "the haze is the land's");
         let mut before = first;
         for x in 0..(3.0 * CELL_METRES) as i32 {
             let now = at(x as f32);
