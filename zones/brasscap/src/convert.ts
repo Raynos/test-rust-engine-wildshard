@@ -233,7 +233,7 @@ export function convert(room: Room, world: Object3D, T: Record<string, Texture>)
       const tint = u.uTint.value.r, me = nth++, both = new Map<string, Shape>(), hues = new Map<string, Set<number>>(), of = blocks(g, o.userData.rock, o.userData.near, o.userData.sight > 0), known = new Map<string, [number, number][]>();
       faces(g, (tri, n, lay, w, end, first, runs) => {
         const mx = (P.getX(tri[0]) + P.getX(tri[1]) + P.getX(tri[2])) / 3, my = P.getY(tri[0]), mz = (P.getZ(tri[0]) + P.getZ(tri[1]) + P.getZ(tri[2])) / 3; if (!inside(mx, mz)) return;
-        const corners = tri.map((i) => [P.getX(i), P.getY(i), P.getZ(i)] as const), soft = isSoft(corners);
+        const corners = tri.map((i) => [P.getX(i), P.getY(i), P.getZ(i)] as const), soft = o.userData.through?.(corners) ?? isSoft(corners);
         const grain = way(corners, n as [number, number, number], runs, lay), blue = inLode(mx, my, mz), id = soft ? `soft|${of(first)}` : `${blue ? 'lode' : ''}|${of(first)}`, s = both.get(id) ?? both.set(id, heapFor(o, id, me)).get(id)!;
         // the colour of the lamps' light on this face, and at each corner how strong it is
         const lit = corners.map(([x, y, z]) => [...thrown(x, y, z, n, shed(x, y, z, n[0], n[1], n[2], light))]), about = corners.map((c) => hues.get(c.join(' ')) ?? hues.set(c.join(' '), new Set()).get(c.join(' '))!), hue = hueOf([0, 1, 2].map((c) => (lit[0][c] + lit[1][c] + lit[2][c]) / 3), about.flatMap((h) => [...h])); for (const h of about) h.add(hue);

@@ -13,16 +13,21 @@ import { LAYER_SHADOW_NEAR } from './room/render/shadows.ts';
 import { fence } from './room/world/props/town.ts';
 
 const UP = new Vector3(0, 1, 0), ONE = new Vector3(1, 1, 1);
-/** `groundAt` looks for the ground under a height, as under the Halt's roof, where the room asks its physics. */
+/** In the room nobody bumps into any of it, posts, flags and kegs alike, but for the booth's painted wall. The cook makes solid what is drawn, so each shape says of a triangle, by its corners in the room's metres, whether one goes through. */
+type Through = (corners: readonly (readonly [number, number, number])[]) => boolean;
 export function contests(heightAt: (x: number, z: number) => number, physics: Physics): Group {
   const all = new Group(), lit = makeLit({ rim: .45 }) as unknown as Material; all.name = 'contests';
-  const add = (name: string, parts: BufferGeometry[]): void => {
-    if (!parts.length) return; const mesh = new Mesh(parts.length > 1 ? mergeGeometries(parts, false)! : parts[0], lit); mesh.name = name; mesh.layers.enable(LAYER_SHADOW_NEAR); all.add(mesh);
+  const add = (name: string, parts: BufferGeometry[], through: Through = () => true): void => {
+    if (!parts.length) return; const mesh = new Mesh(parts.length > 1 ? mergeGeometries(parts, false)! : parts[0], lit); mesh.name = name; mesh.layers.enable(LAYER_SHADOW_NEAR); mesh.userData.through = through; all.add(mesh);
   };
   const put = (g: BufferGeometry, x: number, y: number, z: number, yaw = 0): BufferGeometry => g.applyMatrix4(new Matrix4().compose(new Vector3(x, y, z), new Quaternion().setFromAxisAngle(UP, yaw), ONE));
   for (const def of ACTIVITIES) {
     const post = postOf(def), stand = standFor(def, heightAt), small: BufferGeometry[] = [], at = def.targets ?? [];
-    if (stand) add(`contest ${def.id}`, [stand]);
+    if (stand) {
+      const w = def.kind === 'gallery' ? boothWall(def) : null, n = w && [Math.sin(w.yaw), Math.cos(w.yaw)];
+      // (its planks lie within 15 cm of the wall's own plane, or are its back)
+      add(`contest ${def.id}`, [stand], w ? (corners) => corners.some(([x, , z]) => { const off = (x - w.x) * n![0] + (z - w.z) * n![1]; return off > .05 || off < -.15; }) : undefined);
+    }
     small.push(put(startPostModel(), post.x, def.start.y ?? heightAt(post.x, post.z), post.z, def.start.yaw + Math.PI));
     if (def.kind === 'gallery') {
       // (nobody walks through the painted wall)
