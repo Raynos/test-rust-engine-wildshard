@@ -152,6 +152,39 @@ fn climbs_stairs_up_and_down_without_jerks() {
     }
 }
 
+/// Each riser once took a part of the way ahead, so whoever ran up a flight went 7 m/s in one picture and 10 in the next.
+#[test]
+fn keeps_its_speed_up_a_flight() {
+    // Rise and tread of a house's stairs and of a street's.
+    for [rise, tread] in [[0.17f32, 0.28f32], [0.2, 0.25], [0.12, 0.4], [0.3, 0.3]] {
+        let mut list = floor(0.0);
+        for i in 0..24 {
+            let x = 4.0 + i as f32 * tread;
+            list.extend(block(Vec3::new(x, -1.0, -9.0), Vec3::new(30.0, (i + 1) as f32 * rise, 9.0)));
+        }
+        let t = land(&list, false);
+        for run in [false, true] {
+            for aside in [0.0f32, 20.0, 45.0] {
+                let way = Vec3::new(aside.to_radians().cos(), 0.0, aside.to_radians().sin());
+                let mut w = on(Vec3::ZERO);
+                let top = if run { 10.0 } else { 5.0 };
+                let (mut least, mut most, mut n) = (f32::MAX, 0.0f32, 0);
+                for _ in 0..240 {
+                    let from = w.feet();
+                    w.go(&t, &HERE, Wish { run, ..walk(way) }, DT);
+                    let to = w.feet();
+                    if from.x > 4.0 && to.x < 4.0 + 23.0 * tread {
+                        let v = (to - from).with_y(0.0).length() / DT;
+                        (least, most, n) = (least.min(v), most.max(v), n + 1);
+                    }
+                }
+                println!("rise {rise}, tread {tread}, {aside} degrees, {top} m/s: {least:.2} to {most:.2} in {n} pictures");
+                assert!(n > 20 && least > top * 0.78 && most < top * 1.03, "{rise} on {tread}, {aside} degrees: {least} to {most} of {top}");
+            }
+        }
+    }
+}
+
 #[test]
 fn a_wall_too_high_for_a_step_stops_it() {
     let list = [

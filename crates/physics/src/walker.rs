@@ -1009,6 +1009,25 @@ impl Walker {
         {
             self.feet = start + way;
         }
+        // Up a riser and round its lip Rapier gives only a part of the way ahead, or none. The rest comes on top of it, or
+        // whoever goes up a flight would jerk at each step.
+        if face.is_some() && level != Vec3::ZERO {
+            let plain = KinematicCharacterController {
+                autostep: None,
+                snap_to_ground: None,
+                ..kcc
+            };
+            for _ in 0..3 {
+                let got = self.feet - start;
+                let left = level - got.with_y(0.0);
+                let part = left.dot(level) / level.length_squared();
+                if got.y < way.y + 0.002 || !(0.03..=1.0).contains(&part) {
+                    break;
+                }
+                let on = middle(self.feet);
+                self.feet += touch.control(near, &self.body(), on, left, &plain, &mut |_| {}).to - on;
+            }
+        }
         if face.is_some()
             && self.feet.y > start.y + way.y + 0.05
             && touch
