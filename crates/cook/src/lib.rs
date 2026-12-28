@@ -6,10 +6,6 @@ pub mod back;
 pub mod book;
 pub mod browsers;
 pub mod bvh;
-/// Unfinished, and nothing calls it: here for its own tests alone.
-#[cfg(test)]
-#[allow(dead_code)]
-mod chart;
 pub mod clock;
 pub mod cluster;
 pub mod compare;

@@ -16,8 +16,7 @@ use crate::shaders::LIVE_AT;
 use format::field::{FieldRow, Fields, Sample, ShapeRow, TILE};
 use format::{BAKED, NEVER, NONE, PAGE_SIZE, Page, Shard, cluster_flags as cf, group_flags, page_kind};
 
-/// `PoolSizes::LAPTOP`: clusters looked at, clusters seen, and copies with plants.
-/// What we plan for. The renderer's lists have room for more.
+/// What we plan for: clusters looked at, clusters seen, and copies with plants. The renderer's lists have room for more.
 pub const PLACED: f32 = 262_144.0;
 pub const SEEN: f32 = 262_140.0;
 pub const INSTANCES: f32 = 262_144.0;

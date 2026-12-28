@@ -136,7 +136,6 @@
     }
     return all;
   }
-  /** The words behind the first line of a zone that begins so. */
   /** Where one begins. The world says so, and before it has, "" is that place. */
   const isHome = (kind) => kind === "" || (!!kind && kind === says("", "home")?.[0]);
   /** A good view of a zone: metres in it, then the way one looks. The zone says it, `zone.view` in its TypeScript. */
