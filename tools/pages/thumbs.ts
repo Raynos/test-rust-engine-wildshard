@@ -190,6 +190,40 @@ async function visit(engine: string, [width, height]: readonly [number, number])
     await does('GET OFF', { mount: 0 }, ['KeyB']);
     await put({ walking: true, way: 2, offers: 'Talk' });
     await does('TALK', { walking: true }, ['KeyE']);
+    // What somebody says lies over the picture. The touch is refused there too, and the page gives the click itself: in 52 it gave none, and nobody could end a talk.
+    const tells = async (at: string, ...answers: string[]) => {
+      await p.evaluate(`void (heard.length = 0, talking.hear('talk', ${JSON.stringify(['Edda', 'Baker', `${at} ${answers.length ? `- ${answers.length}` : ''}`.trim(), ...answers, 'Good day.'].join('\n'))}))`);
+      await sleep(900);
+    };
+    const pressed = () => p.evaluate(`heard.filter((k) => !k.startsWith('-'))`), hushes = () => p.evaluate(`talking.hear('talk', '')`);
+    await tells('1 2');
+    await photo('talk');
+    await p.locator('#talk .shut').tap({ timeout: 5000 });
+    same('x on the talk by touch', await pressed(), ['Hush']);
+    await tells('1 2');
+    await p.locator('#talk .more').tap({ timeout: 5000 });
+    same('Continue by touch', await pressed(), ['KeyE']);
+    await tells('2 2');
+    same('at the end it is another word', await p.evaluate(`document.querySelector('#talk .more span').textContent`), 'Finish');
+    await p.locator('#talk .more').tap({ timeout: 5000 });
+    same('Finish by touch', await pressed(), ['KeyE']);
+    await tells('1 2', '3 Bread', '5 Nothing');
+    await p.locator('#talk .asks button').nth(1).tap({ timeout: 5000 });
+    same('an answer by touch', await pressed(), ['Answer5']);
+    // Whoever reads quickly taps quickly: each tap is one step, and Safari must not take two of them for a zoom.
+    await tells('1 3');
+    const lines = (await p.locator('#talk .box p').boundingBox())!;
+    for (let i = 0; i < 2; i++) { await p.touchscreen.tap(lines.x + lines.width / 2, lines.y + 12); await sleep(90); }
+    await sleep(400);
+    same('two quick taps are two steps, and no zoom', [await pressed(), await scale()], [['KeyE', 'KeyE'], 1]);
+    same('the touch is refused on the talk too', await p.evaluate(() => ['#talk .talk', '#talk .shut'].map((s) => { const e = new Event('touchstart', { bubbles: true, cancelable: true }); document.querySelector(s)!.dispatchEvent(e); return e.defaultPrevented; })), [true, true]);
+    await hushes();
+    await sleep(400);
+    // The connection's line has buttons too: to try again, to load the new release.
+    await p.evaluate(`(() => { const e = document.getElementById('states'), b = document.createElement('button'); b.textContent = 'Try now'; b.className = 'stands-in'; window.tried = 0; b.addEventListener('click', () => { window.tried += 1; }); e.append(b); e.dataset.shown = ''; })()`);
+    await p.locator('#states .stands-in').tap({ timeout: 5000 });
+    same("a button in the connection's line by touch", await p.evaluate('window.tried'), 1);
+    await p.evaluate(`document.querySelector('#states .stands-in').remove(); delete document.getElementById('states').dataset.shown`);
     await put({ walking: true, way: 2, swims: 1, steed: '' });
     await does('UP', { swims: 1 }, ['Space', '-Space']);
     await put({ way: 1 });
