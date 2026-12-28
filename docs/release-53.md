@@ -1,7 +1,7 @@
 # Release 53
 
 
-Built and checked on 28 December 2026, not yet online.
+Online since 28 December 2026, 09:50.
 
 Nine Dragon City opens as the eleventh zone. On top of [52.1](release-52.1.md).
 
