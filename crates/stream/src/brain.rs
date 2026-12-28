@@ -794,6 +794,8 @@ pub struct Brain {
     pub(crate) reads: Vec<Vec<u8>>,
     /// What each zone file costs to draw. Empty for one that nobody told about.
     pub(crate) costs: Vec<Costs>,
+    /// Those of kinds that have left their seat, for whoever gave them: see [`Brain::take_costs`].
+    pub(crate) costs_left: Vec<Option<Costs>>,
     /// The placed zones that have things with such a stand-in, and [`Brain::whole_to`]: see `fulls.rs`.
     pub(crate) fulls_in: Vec<u32>,
     pub(crate) whole_to: f32,
@@ -1189,6 +1191,7 @@ impl Brain {
             soft_seen: Soft::NONE,
             soft_least: Soft::NONE,
             stands: vec![Stands::default(); costs.len()],
+            costs_left: vec![None; costs.len()],
             nearest: Nearest::new(),
             clock: 0.0,
             beat: 0,
@@ -1346,6 +1349,13 @@ impl Brain {
         self.costs[content as usize] = costs;
         self.nearest.forget();
         self.count_fulls();
+    }
+
+    /// Gives back the costs of a kind that has left its seat, or never got one after all. They are megabytes, so nobody keeps
+    /// them a second time. `seated`: also those of one that sits, for whoever ends this brain.
+    pub fn take_costs(&mut self, content: u32, seated: bool) -> Option<Costs> {
+        let n = content as usize;
+        self.costs_left[n].take().or_else(|| seated.then(|| std::mem::take(&mut self.costs[n])))
     }
 
     /// Before each frame: where the camera looks. Only what [`Brain::drawn`] says is judged by it.

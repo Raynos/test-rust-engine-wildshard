@@ -341,6 +341,9 @@ impl World {
                 let _piece = budget::piece("leaving a seat");
                 self.leave_seat(r, s);
             }
+            if usize::from(s.rung) == MODELS {
+                self.costs_back(s.content, false);
+            }
         }
         self.tables
             .later
@@ -362,14 +365,18 @@ impl World {
                 self.seats_filled += 1;
                 self.tables.quiet = 0;
             }
-            let facts = &self.kinds[s.content as usize].facts;
-            let costs = || Costs::from_words(&facts.costs);
-            let costs = match usize::from(s.rung) {
-                _ if !there => None,
-                MODELS => costs(),
-                _ => Some(Costs::default()),
+            let is_models = usize::from(s.rung) == MODELS;
+            if there && is_models {
+                self.costs_back(s.content, false);
+            }
+            let facts = &mut self.kinds[s.content as usize].facts;
+            let costs = match there {
+                false => None,
+                // The brain has them from now on, and gives them back.
+                true if is_models => Costs::from_words(&std::mem::take(&mut facts.costs)),
+                true => Some(Costs::default()),
             };
-            if costs.is_some() && usize::from(s.rung) == MODELS {
+            if costs.is_some() && is_models {
                 // Without these a part of a model counts by one box round all its copies.
                 let stands = Stands::from_words(&facts.stands);
                 self.brain.set_stands(s.content, stands.unwrap_or_default());
@@ -398,6 +405,15 @@ impl World {
             self.tables.quiet = 0;
         }
         self.tables.quiet == 0 || !self.tables.filling.is_empty()
+    }
+
+    /// The brain needs the costs of this kind no more, so its facts have them again. `seated`: this brain ends.
+    pub(super) fn costs_back(&mut self, content: u32, seated: bool) {
+        let costs = self.brain.take_costs(content, seated);
+        let facts = &mut self.kinds[content as usize].facts;
+        if let Some(costs) = costs.filter(|_| facts.costs.is_empty()) {
+            facts.costs = costs.to_words();
+        }
     }
 
     fn sits(&self, s: Seat) -> bool {

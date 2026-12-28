@@ -75,7 +75,7 @@ fn the_mark_comes_with_the_seat() {
     let mut rig = Rig::new(Config { seats: [9, 6, 4, 3, 2], ..Config::laptop() }, net, &world, 7);
     rig.host.costs = truth.clone();
     let mut at = WorldPos::new(-1, -1, [0.0, 20.0, 0.0]);
-    let (mut drawn, mut early) = (0, 0);
+    let (mut drawn, mut early, mut back) = (0, 0, 0);
     for n in 0..1800 {
         let speed = if n / 450 % 2 == 0 { 300.0 } else { -300.0 };
         at = at.moved([speed / 60.0, 0.0, 0.0]);
@@ -85,9 +85,17 @@ fn the_mark_comes_with_the_seat() {
         let [thin, bare, before] = unmarked(&rig.brain, &truth);
         assert_eq!(bare, 0, "of {thin} thinning groups in frame {n}");
         (drawn, early) = (drawn + thin, early + before);
+        // Nobody else keeps them, so whoever leaves a seat hands them back whole.
+        for (content, costs) in truth.iter().enumerate() {
+            let left = rig.brain.take_costs(content as u32, false);
+            back += u32::from(left.is_some());
+            assert!(left.is_none_or(|c| c == *costs), "of {content} in frame {n}");
+        }
     }
     println!("{drawn} drawn, {early} linked before their costs, {} tables came", rig.host.tables_came);
-    assert!(drawn > 1000 && early > 100 && rig.host.tables_came > 60);
+    assert!(drawn > 1000 && early > 100 && rig.host.tables_came > 60 && back > 10, "{back} came back");
+    let seated = (0..9).filter(|c| rig.brain.take_costs(*c, true) == Some(truth[0].clone())).count();
+    assert!(seated > 0, "and from one that ends all of them come");
 }
 
 /// The first picture that has a batch, the last one, and those in which it comes back into view after a turn.

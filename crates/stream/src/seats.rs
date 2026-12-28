@@ -476,7 +476,11 @@ impl Brain {
     pub fn tables(&mut self, what: Seat, costs: Option<Costs>) {
         let Some(r) = self.seats.rungs.get_mut(usize::from(what.rung)).and_then(Option::as_mut) else { return };
         let Some(s) = r.of.get_mut(what.content as usize).filter(|s| s.is == Is::Coming && s.seat == what.seat && s.turn == what.turn) else {
-            return; // nobody waits for it any more
+            // Nobody waits for it any more.
+            if let Some(costs) = costs.filter(|_| usize::from(what.rung) == MODELS) {
+                self.costs_left[what.content as usize] = Some(costs);
+            }
+            return;
         };
         r.coming -= 1;
         let Some(costs) = costs else {
@@ -581,7 +585,7 @@ impl Brain {
         for k in 0..self.seats.gone.len() {
             let s = self.seats.gone[k];
             if usize::from(s.rung) == MODELS {
-                self.costs[s.content as usize] = Costs::default();
+                self.costs_left[s.content as usize] = Some(std::mem::take(&mut self.costs[s.content as usize]));
                 self.stands[s.content as usize] = Stands::default();
                 self.count_fulls();
             }

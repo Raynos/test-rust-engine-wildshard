@@ -918,6 +918,9 @@ impl World {
         self.map_inbox.borrow_mut().clear();
         let shapes = shape_slots(&self.layout, self.kinds.len());
         let ahead = (self.lead, self.behind);
+        for kind in 0..self.kinds.len() {
+            self.costs_back(kind as u32, true);
+        }
         self.brain = new_brain(&self.source, r, shapes, self.detail, (self.back, self.view), ahead, self.own_most, self.pieces)?;
         self.first_shape = r.pools.sizes.pages.saturating_sub(shapes);
         shut_out(&mut self.brain, &self.kinds);
@@ -987,8 +990,12 @@ impl World {
             cells.push(self.cell_row(i));
         }
         let shape = first_shape + self.kinds.len() as u32;
+        let mut page = vec![0u32; gpu::rows::PAGE_BYTES as usize / 4];
         for (i, b) in self.layout.blocks.iter().enumerate() {
-            pools.write_page(whole_page(shape + i as u32), bytemuck::cast_slice(&b.page));
+            let (used, rest) = page.split_at_mut(b.page.len());
+            used.copy_from_slice(&b.page);
+            rest.fill(0);
+            pools.write_page(whole_page(shape + i as u32), bytemuck::cast_slice(&page));
             r.lot("world", of - 1, of, false).await?;
             cells.push(CellRow {
                 instance: places + i as u32,
