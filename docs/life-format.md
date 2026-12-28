@@ -24,6 +24,11 @@ would, and compiles the zone's shading together with the engine's.
 `world.folk` beside the world lists the zones that have such a file, one name in each line, with `voice` behind it if there is a `.wsvoice` too,
 and `phones` if there is a `.wslite` (section 6).
 
+Whoever calls out without being asked, such as somebody who sells something, has a line of their own there: the zone, `call`, the place in
+metres of the zone, and the recordings that they take in turn, `harbour call 12.5 0 -3 fish-1 fish-2`. The recordings lie in the zone's
+`.wsvoice` too: `cook voice` takes their names behind its own. One calls at a time, every 4.5 to 11 s, the nearer the likelier and the
+louder, nobody from more than 48 m, never the same one twice while there is another, and nobody while the player talks with somebody.
+
 ## 2. The five things in the SDK
 
 ```ts

@@ -1,5 +1,5 @@
 //! `cook voice`: the `.wsvoice` beside a `.wslife`, from a folder of recordings. Each is an Ogg Opus file of one channel,
-//! named as a page of a talk calls it.
+//! named as a page of a talk calls it. Those of whoever calls out (`world.folk`) are named behind them.
 
 use crate::wspack::Result;
 use format::NONE;
@@ -8,14 +8,14 @@ use format::voice::{Spoken, Voices, write};
 use std::collections::HashSet;
 
 /// `recording`: the Ogg file of that name, if there is one. Also says what is in it.
-pub fn voice(life: &[u8], recording: impl Fn(&str) -> Option<Vec<u8>>) -> Result<(Vec<u8>, String)> {
+pub fn voice(life: &[u8], calls: &[String], recording: impl Fn(&str) -> Option<Vec<u8>>) -> Result<(Vec<u8>, String)> {
     let (life, _) = Life::read(life).map_err(|e| e.to_string())?;
     let mut all = Vec::new();
     let (mut had, mut silent) = (HashSet::new(), Vec::new());
     // By person, and what each of them says in its order.
     let talks = life.actors.iter().filter(|a| a.talk != NONE).map(|a| &life.talks[a.talk as usize]);
-    for page in talks.flat_map(|t| &life.pages[t.first_page as usize..][..t.pages as usize]) {
-        let name = life.word(page.sound);
+    let pages = talks.flat_map(|t| &life.pages[t.first_page as usize..][..t.pages as usize]);
+    for name in pages.map(|p| life.word(p.sound)).chain(calls.iter().map(String::as_str)) {
         if name.is_empty() || !had.insert(name) {
             continue;
         }

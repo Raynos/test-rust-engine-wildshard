@@ -1453,6 +1453,12 @@ pub fn start() -> Result<(), JsValue> {
                 let _ = hear.call1(&voices, &e.data());
             }
         }
+        if text("call").is_some() {
+            let voices = get(&p.window, "voices");
+            if let Ok(call) = get(&voices, "call").dyn_into::<Function>() {
+                let _ = call.call1(&voices, &e.data());
+            }
+        }
         for name in ["talk_look", "talk", "talk_voice"] {
             let talking = get(&p.window, "talking");
             if let (Some(t), Ok(hear)) = (text(name), get(&talking, "hear").dyn_into::<Function>()) {

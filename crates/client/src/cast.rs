@@ -10,10 +10,12 @@ use std::rc::Rc;
 
 use format::life::Life;
 use gpu::bodies::{BodyPainter, Parts, Read};
+use glam::Vec3;
 use gpu::renderer::Renderer;
 use wasm_bindgen_futures::spawn_local;
 
 use crate::actors::{Actors, Listed, Talk, Voice, Watch};
+use crate::calls::{Call, Caller, Calls};
 use crate::camera::WorldPos;
 use crate::due::{Due, is_left};
 use crate::params::Params;
@@ -30,6 +32,9 @@ struct Here {
     life: Rc<Life>,
     actors: Actors,
     voices: Option<Voices>,
+    /// Those who call out, and the call that is due, until the page has it.
+    calls: Calls,
+    call: Option<Call>,
     /// For whom lines were last looked up: who talks, who could, and which lines were here.
     heard: (Option<Talk>, Option<What>, u32),
 }
@@ -49,8 +54,9 @@ pub struct Cast {
     /// False: nobody is wanted. Then nothing is fetched, not even the list, and there is nobody whom E could be for.
     on: bool,
     phone: bool,
-    list: Coming<Vec<Listed>>,
+    list: Coming<(Vec<Listed>, Vec<Caller>)>,
     zones: Vec<Listed>,
+    callers: Vec<Caller>,
     /// Those whose file can't be had.
     failed: Vec<String>,
     comes: Option<(String, Stage)>,
@@ -82,13 +88,14 @@ pub(crate) fn later<T: 'static>(job: impl Future<Output = Result<T, String>> + '
 impl Cast {
     pub fn new(on: bool, phone: bool, presses: [i32; 3]) -> Self {
         let read = |text: &str| {
-            Ok(text.lines().filter_map(Listed::read).collect())
+            Ok((text.lines().filter_map(Listed::read).collect(), text.lines().filter_map(Caller::read).collect()))
         };
         Self {
             on,
             phone,
             list: Coming::new("folk", read),
             zones: Vec::new(),
+            callers: Vec::new(),
             failed: Vec::new(),
             comes: None,
             due: Due::default(),
@@ -119,11 +126,11 @@ impl Cast {
         if !self.on {
             return None;
         }
-        if is_due && let Some(Ok(zones)) = self.list.come(p) {
-            self.zones = zones;
+        if is_due && let Some(Ok(list)) = self.list.come(p) {
+            (self.zones, self.callers) = list;
         }
         let wrong = self.come(r, p, world, looks, is_due);
-        let Some(Here { zone, life, actors, voices, .. }) = &mut self.here else {
+        let Some(Here { zone, life, actors, voices, calls, call, .. }) = &mut self.here else {
             return wrong;
         };
         let hoarse = voices.as_mut().and_then(|v| v.come(looks.dt));
@@ -134,12 +141,23 @@ impl Cast {
             self.cell = eye;
         }
         let is_near = (0..2).all(|i| (eye[i] - self.cell[i]).abs() <= 1);
+        if let Some(v) = voices {
+            let eye = looks.sight.eye.from(WorldPos::new(self.cell, Vec3::ZERO));
+            let dice = || js_sys::Math::random() as f32;
+            let due = calls.go((eye, looks.sight.turn), actors.talk().is_some(), looks.dt, dice);
+            // Whoever isn't here by now isn't heard this time.
+            *call = due.filter(|c| v.has(&c.sound)).or(call.take());
+        }
         let mut lost = None;
         if let Some(painter) = &mut r.bodies {
             if is_near && lives(self.cell) {
                 actors.step(life, self.cell, &looks, reach, |sound| voice_of(voices, sound));
                 if let Some(v) = voices && v.is_free() {
+                    // Whoever may be spoken to goes first.
                     actors.wants(life, |sound| v.want(sound));
+                    if let Some(sound) = calls.soon() {
+                        v.want(sound);
+                    }
                 }
                 let cell = self.cell;
                 let light = |at| world.light_at(WorldPos::new(cell, at));
@@ -202,6 +220,8 @@ impl Cast {
                         // The Mac app shows only the text.
                         voices: (speaks && cfg!(target_arch = "wasm32"))
                             .then(|| Voices::new(p.beside(name, "wsvoice"))),
+                        calls: Calls::new(self.callers.iter().filter(|c| c.zone == *name).cloned().collect()),
+                        call: None,
                         heard: Default::default(),
                         zone: name.clone(),
                         life: painter.life.clone(),
@@ -284,6 +304,14 @@ impl Cast {
         }
         *heard = (talk, near, now);
         None
+    }
+
+    /// The call that is due, and its recording, if the page hasn't got that one yet.
+    pub fn calls(&mut self) -> Option<(Call, Option<Line>)> {
+        let Here { voices, call, .. } = self.here.as_mut()?;
+        let call = call.take()?;
+        let line = voices.as_mut()?.line(&call.sound);
+        Some((call, line))
     }
 
     /// What the page has to show from now on, if that has changed: the look of this zone's talks, one name and value
