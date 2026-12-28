@@ -14,11 +14,12 @@ use crate::ground::spot_on;
 use crate::look::{Look, Looks, Spot};
 use crate::scene::{Set, Source, shade, sets, sources};
 use crate::texture::{Pictures, to_srgb};
-use crate::wspack::{Alpha, Field, Pack, Result};
+use crate::wspack::{Alpha, Field, Kind, Pack, Result};
 use format::coder::floor::{MIPS, PLAIN, Row, SIZE};
 use format::zone::ZoneFile;
 use glam::{Vec2, Vec3};
 use rayon::prelude::*;
+use rustc_hash::FxHashMap;
 
 /// Where the parts lie, and their sides, the largest first.
 const PARTS: [([usize; 2], usize); 3] = [([0, 0], 1024), ([1024, 0], 512), ([1024, 512], 512)];
@@ -185,11 +186,7 @@ struct Meadow<'a> {
 impl<'a> Meadow<'a> {
     fn all(pack: &'a Pack, src: &[Source]) -> Result<Vec<Self>> {
         let one = |f: &'a Field| {
-            let area = |t: &[u32; 3], m: &Source| {
-                let p = t.map(|v| m.pos[v as usize]);
-                (p[1] - p[0]).cross(p[2] - p[0]).length() / 2.0
-            };
-            let all: f32 = f.meshes.iter().map(|&m| src[m].tris.iter().map(|t| area(t, &src[m])).sum::<f32>()).sum();
+            let all: f32 = f.meshes.iter().map(|&m| src[m].tris.iter().map(|t| leaf(t, &src[m])).sum::<f32>()).sum();
             let size = (f.size[0] + f.size[1]) / 2.0;
             Ok(Meadow {
                 field: f,
@@ -212,6 +209,67 @@ impl<'a> Meadow<'a> {
         // It may be the map of another floor over or under this one.
         if (self.height[i] - pos.y).abs() > 2.0 { 1.0 } else { (-LEAVES_SEEN * self.leaves * f32::from(self.density[i]) / 255.0).exp() }
     }
+}
+
+/// The same for small plants that are placed one by one, such as the vegetables of a bed: what they cover of each
+/// square of `BED`. Without it a bed was bare soil up to where the picture ends, and green behind.
+struct Beds(FxHashMap<[i32; 2], Bed>);
+
+#[derive(Clone, Copy, Default)]
+struct Bed {
+    /// Square metres of leaf.
+    leaves: f32,
+    /// Of its plants' feet, the sum and how many.
+    height: f32,
+    plants: f32,
+}
+
+/// Metres. As wide as the rows of a bed are apart, so that what lies between two rows is still the bed.
+const BED: f32 = 1.5;
+/// A plant that is taller stands over the ground and not on it.
+const TALL: f32 = 2.0;
+
+impl Beds {
+    fn all(src: &[Source], sets: &[Set]) -> Self {
+        let small = sets.iter().filter(|s| s.kind == Kind::Plant && s.mover.is_none());
+        Self::of(small.flat_map(|s| {
+            let m = &src[s.mesh];
+            let area: f32 = m.tris.iter().map(|t| leaf(t, m)).sum();
+            let tall = m.max.y - m.min.y;
+            s.list.iter().filter_map(move |p| {
+                let size = p.to.matrix3.y_axis.length();
+                (tall * size <= TALL).then(|| (Vec3::from(p.to.translation), area * size * size))
+            })
+        }))
+    }
+
+    /// From where each plant stands, and its leaves in square metres.
+    fn of(plants: impl Iterator<Item = (Vec3, f32)>) -> Self {
+        let mut all: FxHashMap<[i32; 2], Bed> = FxHashMap::default();
+        for (at, leaves) in plants {
+            let bed = all.entry(Self::square(at)).or_default();
+            bed.leaves += leaves;
+            bed.height += at.y;
+            bed.plants += 1.0;
+        }
+        Beds(all)
+    }
+
+    fn square(at: Vec3) -> [i32; 2] {
+        [(at.x / BED).floor() as i32, (at.z / BED).floor() as i32]
+    }
+
+    /// How much of the ground shows between its plants.
+    fn open(&self, pos: Vec3) -> f32 {
+        let Some(bed) = self.0.get(&Self::square(pos)) else { return 1.0 };
+        // It may be the bed of another floor over or under this one.
+        if (bed.height / bed.plants - pos.y).abs() > 2.0 { 1.0 } else { (-LEAVES_SEEN * bed.leaves / (BED * BED)).exp() }
+    }
+}
+
+fn leaf(t: &[u32; 3], m: &Source) -> f32 {
+    let p = t.map(|v| m.pos[v as usize]);
+    (p[1] - p[0]).cross(p[2] - p[0]).length() / 2.0
 }
 
 /// Nobody looks straight down, and at a slant each leaf hides more of the ground.
@@ -247,7 +305,7 @@ pub fn floor(pack: &[u8], zone: &[u8], underfoot: &[&str]) -> Result<Option<Vec<
     let floors: Vec<usize> = parts.iter().flat_map(|p| p.materials.iter().copied()).collect();
     let of = sum_of(pack, &floors, zone)?;
     let dark = shade(pack, &src, &sets);
-    let meadows = Meadow::all(pack, &src)?;
+    let (meadows, beds) = (Meadow::all(pack, &src)?, Beds::all(&src, &sets));
     let mut picture = vec![Texel::default(); SIZE[0] * SIZE[1]];
     let mut rows = Vec::new();
     for (part, (corner, side)) in parts.iter().zip(PARTS) {
@@ -304,12 +362,12 @@ pub fn floor(pack: &[u8], zone: &[u8], underfoot: &[&str]) -> Result<Option<Vec<
             let some = first..hits.len().min(first + AT_ONCE);
             let (at, list): (Vec<usize>, Vec<(u32, Spot)>) = some.into_par_iter().filter_map(|i| Some((i, spot(i)?))).unzip();
             let near = looks.from_near(&list)?;
-            let afar = if meadows.is_empty() { near.clone() } else { looks.from_afar(&list)? };
+            let afar = if meadows.is_empty() && beds.0.is_empty() { near.clone() } else { looks.from_afar(&list)? };
             for (((i, (m, spot)), l), far) in at.iter().zip(&list).zip(&near).zip(&afar) {
                 let (x, z) = (i % plan.size[0] / fine, i / plan.size[0] / fine);
                 let to = &mut picture[(corner[1] + RIM + z) * SIZE[0] + corner[0] + RIM + x];
                 let share = 1.0 / (fine * fine) as f32;
-                let open: f32 = meadows.iter().map(|f| f.open(spot.pos)).product();
+                let open: f32 = meadows.iter().map(|f| f.open(spot.pos)).product::<f32>() * beds.open(spot.pos);
                 let color = |l: &Look| if unlit(*m) { bright(l) / light } else { Vec3::from(l.color) };
                 let color = color(far).lerp(color(l), open);
                 to.color += color.clamp(Vec3::ZERO, Vec3::ONE) * share;
@@ -406,5 +464,17 @@ mod tests {
         assert!(fit(500, 12), "a corral on a cliff, 0.024 of it");
         assert!(!fit(500, 20));
         assert!(!fit(20, 20), "a floor that is all over another");
+    }
+
+    #[test]
+    fn a_bed_covers_its_soil_and_nothing_beside_it() {
+        // Two rows of cabbages, half a square metre of leaf each, on a terrace 10 m up.
+        let rows = (0..20).flat_map(|i| [0.4, 1.35].map(|z| (Vec3::new(i as f32 * 0.58, 10.0, z), 0.5)));
+        let beds = Beds::of(rows);
+        assert!(beds.open(Vec3::new(5.0, 10.1, 0.9)) < 0.05, "between two rows");
+        assert_eq!(beds.open(Vec3::new(5.0, 10.0, 3.2)), 1.0, "beside the bed");
+        assert_eq!(beds.open(Vec3::new(5.0, 6.0, 0.9)), 1.0, "the floor under the terrace");
+        let lone = Beds::of([(Vec3::new(0.7, 0.0, 0.7), 0.02)].into_iter());
+        assert!(lone.open(Vec3::new(0.7, 0.0, 0.7)) > 0.95, "one flower hides nothing");
     }
 }
