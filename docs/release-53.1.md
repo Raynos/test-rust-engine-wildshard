@@ -8,7 +8,7 @@ What Jake wished after playing [release 53](release-53.md): the keys on the scre
 
 - **PLAY waits until everything around you is here** and the first view is sharp, on phones too. It can be pressed at once and then starts by
   itself. The button for flying early is gone. Only when the download has stopped can one go in with what is there. Zones far off still come
-  when one gets near them, so from the Village most of Nine Dragon City does
+  when one gets near them, so from the Village most of Nine Dragon City does: what one sees of it from there is waited for
 - **On computers the corner shows all numbers and every key again,** always those that count just now: flying, walking, swimming or riding.
   Settings, Corner: keys and numbers, FPS, or off
 - **One sky over the whole world.** Zones only tint it, so the sun and the clouds no longer jump at a border. Sky Reach has a sea of cloud below
@@ -17,7 +17,8 @@ What Jake wished after playing [release 53](release-53.md): the keys on the scre
 - **Whoever comes to the city by the menu or the map stands on the street,** never under it
 - **Pine Hollow's people speak:** 125 recordings, on computers
 - **26 people live in Sky Reach,** and 14 of them talk
-- **Nine Dragon City's two road gates are open:** one walks in and out by the road
+- **Nine Dragon City's two road gates are open:** one walks in and out by the road. Riders get through the west gate too, but have to go
+  round a closed shop front behind it on foot
 - **Lifts that carry people say when they come and when they leave**
 - **Glowfen has left the map.** Its places went to the other zones, so in some parts of the map another zone stands than before
 
