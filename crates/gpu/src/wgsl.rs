@@ -436,13 +436,15 @@ pub fn cut_by_picture() -> String {
 }
 
 /// Does a material's first picture say where its holes are? One that repeats doesn't: see [`PICTURE`]. Nor does one that is
-/// nowhere laid out: a far wood whose crowns are only shapes has the same place of the picture at all its points.
+/// nowhere laid out: a far wood whose crowns are only shapes has the same place of the picture at all its points. And what shows
+/// nothing until its own shader is there would never show here.
 const IS_CUT: &str = "
 fn ws_is_cut(material: u32, p: PixelIn) -> bool {
   if (material == BAKED || p.uv.x < 0.0) { return false; }
   if (max(dot(p.ddx_uv, p.ddx_uv), dot(p.ddy_uv, p.ddy_uv)) < 1e-14) { return false; }
-  let first = ws_materials[material].tex[0];
-  if (first == NONE) { return false; }
+  let m = ws_materials[material];
+  let first = m.tex[0];
+  if (first == NONE || (m.tex[15] >> 16u) == 0xfffeu) { return false; }
   return (ws_tex_table[first].z & 2u) == 0u;
 }
 ";
@@ -1548,7 +1550,7 @@ mod tests {
     fn every_shader_of_the_engine_becomes_a_pipeline() {
         let all = own();
         let one = all.iter().filter(|o| !o.name.ends_with("pages in two")).count();
-        assert_eq!(one, 122, "a text more or less than before: is every one that the engine makes a module of in `own`?");
+        assert_eq!(one, 123, "a text more or less than before: is every one that the engine makes a module of in `own`?");
         for Own { name, code, given, .. } in all {
             pipeline(&code, given).unwrap_or_else(|e| panic!("{name}: {e}"));
         }
