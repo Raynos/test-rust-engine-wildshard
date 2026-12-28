@@ -4,7 +4,7 @@
 // A corner's kind: bit 0 says that it has a place in the picture, and then its colour is what it is: face, hair, skin, gold.
 // Without it it is a thing (a rod, a boat, a weapon), and its colour is paint; stuff.x is light of its own.
 // A look: 0 = an eye's middle, half width and half height; 1 = the mouth's height and size, the brow's height, what is
-// special about the face; 2 = the plaster and how heavy the brows are; 3 = how the head is worn, and 1 in the Dry Deep;
+// special about the face; 2 = the plaster and how heavy the brows are; 3 = how the head is worn, and in the Dry Deep the number of its light;
 // 4 = the iris above, and the face they wear; 5 = the iris below, and the face they talk with; 6 = the lines; 7 = the brows.
 const THINGS = 0u;
 
@@ -207,7 +207,7 @@ fn drawn(on: vec3f, p: vec2f, aa: f32, f: Face, blink: f32) -> vec3f {
 // ---- the cel light of the zone's own surfaces (../shaders/common.ts), above the sea and in the Dry Deep
 struct Light { sun: vec3f, sky: vec3f, ground: vec3f, rim: vec3f, lift: vec3f, least: f32 }
 const DAY = Light(@day);
-const DEEP = Light(@deep);
+const DEEP = array<Light, @many>(@deep);
 const FLOOR = vec3f(0.026, 0.016, 0.042);
 const WRAP = 0.03;
 
@@ -236,7 +236,7 @@ fn body_look(b: BodyIn) -> BodyOut {
   let at = vec3f(b.rest.x, b.rest.y - worn.y, b.rest.z) / worn.z + vec3f(0.0, worn.x, 0.0);
   let n = b.nrm;
   var l = DAY;
-  if (worn.w > 0.5) { l = DEEP; }
+  if (worn.w > 0.5) { l = DEEP[u32(worn.w + 0.5) - 1u]; }
   let sun = smoothstep(0.3, 0.7, b.sun);
   let ndl = dot(n, b.to_sun);
 
