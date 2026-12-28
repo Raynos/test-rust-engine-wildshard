@@ -33,12 +33,6 @@ export const INDOORS = { gone: 260, thin: 180 };
 /** Across the arena one sees 115 m. A phone in Low draws 390 rows and loads up to a fifth of these metres, 52 of 260: the far windows had no glass there, and
  * the neighbours' red cliffs stood in them. So the arena loads further than it is drawn. The other halls are short enough. */
 export const leavesIn = (at: string): typeof INDOORS & { loads?: number } => (at === 'arena' ? { ...INDOORS, loads: 640 } : INDOORS);
-/** A beam's points with the opacity that its shader gives it along its length, dust and depth at their means (.7 and .45). In Low it is painted, and stood there as a solid cone. */
-function thinning(g: BufferGeometry, strength: number, flip: number): BufferGeometry {
-  const c = g.attributes.color, along = g.attributes.uv, out = new Float32Array(c.count * 4);
-  for (let i = 0; i < c.count; i++) { const v = along.getY(i), y = Math.min(1, Math.max(0, v + (1 - 2 * v) * flip)); out.set([c.getX(i), c.getY(i), c.getZ(i), .315 * (1 - y) ** 1.3 * strength], i * 4); }
-  const thin = g.clone(); return thin.setAttribute('color', new BufferAttribute(out, 4));
-}
 /** Points of one paint in one place, gathered from many of the room's cells. */
 class Heap { P: number[] = []; N: number[] = []; U: number[] = []; C: number[] = []; E: number[] = []; I: number[] = []; }
 type Row = readonly [number, number, number];
@@ -218,7 +212,7 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>,
     if (m.type === 'ShaderMaterial' && Object.keys(m.uniforms).join() === 'uTime,uNoise') return put(o, at, 'falling slag', plain(g, new Color(1, 1, 1)), material(things.slagfall, {}, { ...DOUBLE, alpha: 'mask', cutoff: .5 }));
     if (m.uniforms?.uHorizon) return put(o, at, 'quarry windows', plain(g, new Color(1, 1, 1)), material(things.pane, { horizon: picture(m.uniforms.uHorizon.value) }, { ...DOUBLE, fog: false }));
     // The room hazes its walls, and not the light that stands in the air before them.
-    if (m.uniforms?.uFlip) return put(o, at, 'beams of light', thinning(plain(g, m.uniforms.uColor.value), m.uniforms.uK.value, m.uniforms.uFlip.value), material(things.beam, { strength: m.uniforms.uK.value, flip: m.uniforms.uFlip.value }, { ...DOUBLE, alpha: 'add', fog: false }));
+    if (m.uniforms?.uFlip) return put(o, at, 'beams of light', plain(g, m.uniforms.uColor.value), material(things.beam, { strength: m.uniforms.uK.value, flip: m.uniforms.uFlip.value }, { ...DOUBLE, alpha: 'add', fog: false }));
     if (m.uniforms?.uAbsorb) return void waters.push([o, at]);
     odd[`${m.type} ${m.name} ${Math.round((g.index?.count ?? g.attributes.position.count) / 3)}t ${key.slice(0, 20)}`] = (odd[`${m.type} ${m.name} ${Math.round((g.index?.count ?? g.attributes.position.count) / 3)}t ${key.slice(0, 20)}`] ?? 0) + 1;
   };
