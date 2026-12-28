@@ -107,8 +107,8 @@ export default defineZone({ slug: 'nine-dragon-v2', name: 'Nine Dragon City', se
   // sign and the stalls. (Not at the start's gate, where there is only paving, and not where V2's title picture was taken, 11 m up behind a roof.)
   zone.view([-3.4, -22.35, 117.5], -3.0045, .0307);
   // The one switch for its card in the menu. When the city is finished this line goes; { card: false } takes the card away. Then `wshard traits` and `tables`, no cook.
-  // On phones its card says that it needs a computer. `phones: 'most'` opens it there, once one has carried it: docs/low.md.
-  zone.menu({ early: true, phones: 'none' });
+  // Phones may choose it too. Is it too much for some, `phones: 'most'` or `'none'` says there that it needs a computer: docs/low.md.
+  zone.menu({ early: true });
   // The rock below and the Night Market's paving. The other streets wear what the walls wear, and stay painted on phones.
   zone.underfoot('land', 'paved');
   if (process.env.NINE_TELL) { console.table(told); console.log(cut ?? '', 'things', out, 'signs', named, held, houses, boxed, pictures, 'moves', moves, behind, more, stands, counted, hid, 'stored', Object.values(told).reduce((s, r) => s + r.stored, 0), 'placed', Object.values(told).reduce((s, r) => s + r.placed, 0)); }
