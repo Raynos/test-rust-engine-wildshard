@@ -240,9 +240,7 @@ fn write_kinds(name: &str, only_check: bool) -> Result<(), String> {
         ));
     }
     let briefs: Vec<&Brief> = all.iter().collect();
-    for sizes in [PoolSizes::LAPTOP, PoolSizes::SMALL, PoolSizes::IPHONE] {
-        fits::rows(&layout, &briefs, &sizes)?;
-    }
+    fits::rows_of_all(&layout, &briefs)?.iter().for_each(|w| println!("WARNING: {w}"));
     let (out, to) = (brief::to_bytes(&all), path.with_extension("kinds"));
     if std::fs::read(&to).is_ok_and(|old| old == out) {
         println!("{}: still right", to.display());

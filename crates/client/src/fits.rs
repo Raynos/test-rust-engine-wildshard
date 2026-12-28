@@ -40,6 +40,29 @@ pub fn rows(layout: &Layout, kinds: &[&Brief], sizes: &PoolSizes) -> Result<Vec<
     Ok(nearly)
 }
 
+/// The sizes of memory that a page may take, as somebody would call them who puts a world together.
+const SIZES: [(&str, PoolSizes); 4] = [
+    ("computers", PoolSizes::LAPTOP),
+    ("computers with little memory", PoolSizes::SMALL),
+    ("Android phones", PoolSizes::PHONE),
+    ("iPhones", PoolSizes::IPHONE),
+];
+
+/// [`rows`] in every size, each line with where it is so.
+pub fn rows_of_all(layout: &Layout, kinds: &[&Brief]) -> Result<Vec<String>, String> {
+    let mut nearly: Vec<(String, Vec<&str>)> = Vec::new();
+    for (called, sizes) in SIZES {
+        for line in rows(layout, kinds, &sizes).map_err(|e| format!("on {called}: {e}"))? {
+            match nearly.iter_mut().find(|n| n.0 == line) {
+                Some(same) => same.1.push(called),
+                None => nearly.push((line, vec![called])),
+            }
+        }
+    }
+    let told = nearly.iter().map(|(line, on)| format!("nearly full on {}: {line}", on.join(", ")));
+    Ok(told.collect())
+}
+
 /// Where neighbours together take more of a budget than there is: the furthest of them then goes without its
 /// plants, models, shaders or fine land. For each budget the worst place. 3 x 3 zones always have to sit, and four
 /// at a corner where only the nearest count. `all`: `needs::budgets`.
@@ -348,5 +371,15 @@ mod tests {
             nearly.unwrap(),
             ["1500000 parts of models of the 2000000 there is room for"]
         );
+    }
+
+    #[test]
+    fn whoever_makes_the_world_is_told_where_it_is_nearly_full() {
+        let of = |parts| Brief { parts, ..bytemuck::Zeroable::zeroed() };
+        let says = |parts| rows_of_all(&Layout::default(), &[&of(parts)]);
+        assert_eq!(says(280_000), Ok(vec![]));
+        let phones = "nearly full on Android phones, iPhones: 300000 parts of models of the 400000 there is room for";
+        assert_eq!(says(300_000), Ok(vec![phones.into()]));
+        assert_eq!(says(1_500_000), Err("on Android phones: 1500000 parts of models, and there is room for 400000".into()));
     }
 }
