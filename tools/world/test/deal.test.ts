@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { deal, shares, wrong, type Deal } from '../src/deal.ts';
+import { before, deal, near, shares, wrong, type Deal } from '../src/deal.ts';
 import { written } from '../src/layout.ts';
 
 const plan = JSON.parse(readFileSync(join(import.meta.dirname, '../plan.json'), 'utf8')) as Deal;
@@ -23,6 +23,12 @@ test('a broken world is named: a second middle, two alike, a wrong share, the he
   const said = (change: (c: number[]) => void): string => { const cells = [...g.cells]; change(cells); return wrong(plan, { names: g.names, cells }).join('; '); };
   assert.match(said((c) => { c[0] = 0; }), /once, in the middle/); assert.match(said((c) => { c[1] = c[0]!; }), /neighbours are the same/);
   assert.match(said((c) => { c[0] = c[0] === 5 ? 6 : 5; }), /its share is/); assert.match(said((c) => { c[mid + 2] = heavy; }), /nearer than 3/);
+});
+test('Play waits only for the middle and the zones round it, whatever the seed, and a heavier start is named', () => {
+  const start = [plan.middle, ...Object.keys(plan.around!)].sort(), most = plan.first!.megabytes;
+  for (const seed of [plan.seed, 1, 2]) assert.deepEqual(near(plan, deal({ ...plan, seed }), plan.first!.cells), start);
+  const g = deal(plan), each = (most * 1e6) / start.length; assert.deepEqual(before(plan, g, () => each - 1).faults, []); assert.match(before(plan, g, () => each * 1.01).faults[0]!, /Play waits for .* MB/);
+  const cells = [...g.cells], other = g.names.findIndex((n) => !start.includes(n)), mid = (plan.size * plan.size - 1) / 2; cells[mid + 2] = other; assert.match(wrong(plan, { names: g.names, cells }).join('; '), /Play would wait for it/);
 });
 test('shares add up, and rules about a zone that is not there are refused', () => {
   assert.deepEqual(shares(10, [3, 1]), [8, 2]); assert.equal(shares(6560, Object.values(plan.zones)).reduce((s, v) => s + v, 0), 6560);

@@ -12,6 +12,7 @@
     "signal-dunes": [-1, 0], "nalati": [1, 0],
     "brasscap": [-1, 1], "sky-reach": [0, 1], "driftwood": [1, 1]
   },
+  "first": { "cells": 2, "megabytes": 446 },
   "apart": { "nine-dragon-v2": 3 },
   "company": { "nine-dragon-v2": 8 }
 }

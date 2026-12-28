@@ -7,6 +7,8 @@ export interface Deal {
   /** Stands in the middle, and nowhere else. */ middle: string;
   /** How often each of the others comes, against each other. */ zones: Readonly<Record<string, number>>;
   /** Who stands where round the middle, as [cells east, cells south]. */ around?: Readonly<Record<string, readonly [number, number]>>;
+  /** Play waits for all that stands within `cells` of the middle. So only the middle and those of `around` stand there, and their files have at most `megabytes` together. */
+  first?: { readonly cells: number; readonly megabytes: number };
   /** Heavy zones: two of a kind, and one and the middle, are at least so many cells from each other. Everybody else has 2. */ apart?: Readonly<Record<string, number>>;
   /** At most so many kinds in any 3 x 3 with this zone in it. */ company?: Readonly<Record<string, number>>;
 }
@@ -20,6 +22,18 @@ export function shares(cells: number, weights: readonly number[]): number[] {
   return out;
 }
 
+/** The kinds within `reach` cells of the middle, the middle's own among them. */
+export function near(d: Deal, g: Pick<Grid, 'cells' | 'names'>, reach: number): string[] {
+  const mid = (d.size - 1) / 2, out = new Set<number>(); for (let z = -reach; z <= reach; z++) for (let x = -reach; x <= reach; x++) out.add(g.cells[(mid + z) * d.size + mid + x]!);
+  return [...out].map((k) => g.names[k]!).sort();
+}
+
+/** The megabytes of zones that Play waits for, and what is wrong with that. `bytes` says how large a zone's file is. */
+export function before(d: Deal, g: Pick<Grid, 'cells' | 'names'>, bytes: (zone: string) => number): { megabytes: number; faults: string[] } {
+  const megabytes = near(d, g, d.first?.cells ?? 2).reduce((s, n) => s + bytes(n), 0) / 1e6;
+  return { megabytes, faults: d.first && megabytes > d.first.megabytes ? [`Play waits for ${megabytes.toFixed(1)} MB, and the plan allows ${d.first.megabytes}`] : [] };
+}
+
 /** What is wrong with a finished world, in words. Empty: every rule holds. */
 export function wrong(d: Deal, g: Pick<Grid, 'cells' | 'names'>): string[] {
   const { size } = d, { cells, names } = g, mid = (size - 1) / 2, out: string[] = [], where = (k: number): [number, number][] => cells.flatMap((c, i) => (c === k ? [[(i % size) - mid, Math.floor(i / size) - mid] as [number, number]] : []));
@@ -29,6 +43,7 @@ export function wrong(d: Deal, g: Pick<Grid, 'cells' | 'names'>): string[] {
   const kinds = Object.keys(d.zones), want = shares(cells.length - 1, kinds.map((k) => d.zones[k]!));
   for (const [i, k] of kinds.entries()) { const n = cells.filter((c) => names[c] === k).length; if (n !== want[i]) out.push(`${k} stands ${n} times, and its share is ${want[i]}`); }
   for (const [k, [x, z]] of Object.entries(d.around ?? {})) if (names[cells[(mid + z) * size + mid + x]!] !== k) out.push(`${k} isn't at ${x}, ${z}`);
+  if (d.first) for (const n of near(d, g, d.first.cells)) if (n !== d.middle && !d.around?.[n]) out.push(`${n} stands within ${d.first.cells} cells of the middle, and Play would wait for it`);
   for (const [k, far] of Object.entries(d.apart ?? {})) { const at = where(names.indexOf(k)); let n = 0; for (const [i, [x, z]] of at.entries()) { if (Math.max(Math.abs(x), Math.abs(z)) < far) n++; for (let j = i + 1; j < at.length; j++) if (Math.max(Math.abs(x - at[j]![0]), Math.abs(z - at[j]![1])) < far) n++; } if (n) out.push(`${k} is ${n} times nearer than ${far} cells to itself or to the middle`); }
   for (const [k, most] of Object.entries(d.company ?? {})) { let n = 0; for (let z = 1; z < size - 1; z++) for (let x = 1; x < size - 1; x++) { const s = new Set(NINE.map(([a, b]) => cells[(z + b) * size + x + a]!)); if (s.has(names.indexOf(k)) && s.size > most) n++; } if (n) out.push(`${n} blocks of 3 x 3 with ${k} have more than ${most} kinds`); }
   return out;
@@ -53,9 +68,11 @@ function attempt(d: Deal, kinds: readonly string[], next: () => number): number[
   const at = (x: number, z: number): number => (x >= 0 && z >= 0 && x < size && z < size ? cells[z * size + x]! : -1);
   const put = (i: number, k: number): void => { if (cells[i]! >= 0) count[cells[i]!]!--; cells[i] = k; count[k]!++; };
   const mixed = <T>(list: T[]): T[] => { for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(next() * (i + 1)); [list[i], list[j]] = [list[j]!, list[i]!]; } return list; };
+  /** Those that Play waits for in any case. */
+  const early = new Set(Object.keys(d.around ?? {}).map((k) => kinds.indexOf(k) + 1));
   /** What would be wrong with `k` here: 0 is right. */
   const faults = (i: number, k: number): number => {
-    const x = i % size, z = (i - x) / size, r = far[k]! - 1; let n = 0;
+    const x = i % size, z = (i - x) / size, r = far[k]! - 1; let n = d.first && !early.has(k) && ring(i) <= d.first.cells ? 9 : 0;
     for (let b = -r; b <= r; b++) for (let a = -r; a <= r; a++) if ((a || b) && (at(x + a, z + b) === k || (r > 1 && at(x + a, z + b) === 0))) n++;
     if (company.length) {
       const was = cells[i]!; cells[i] = k;

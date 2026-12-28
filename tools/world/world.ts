@@ -20,13 +20,14 @@
 //   node tools/world/world.ts deal <world.json> [--plan tools/world/plan.json]
 //     The world of the plan: one zone alone in the middle, the others as often as their weights say, nobody beside a copy of itself.
 //     Without a file it only checks the plan. `--check` says what a finished world.json breaks of it.
+//     `--data <folder>`: the zones' files lie there, and it fails if Play would wait for more of them than the plan allows.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { writePack, type Pack } from '../../packages/sdk/src/pack.ts';
 import { checkPack, openPack, readPack } from '../../packages/sdk/src/read.ts';
-import { deal, wrong, type Deal } from './src/deal.ts';
+import { before, deal, wrong, type Deal } from './src/deal.ts';
 import { build, show, written, type Kind } from './src/layout.ts';
 import { holes, overlaps, sayFaults } from './src/faults.ts';
 import { addRing, gatesOf, landOf, type Colours, type Pieces } from './src/ring.ts';
@@ -35,7 +36,7 @@ import { overRing, sayOver } from './src/over.ts';
 import { openBelow, sayBelow } from './src/below.ts';
 
 const ROOT = resolve(import.meta.dirname, '../..');
-const words: string[] = [], flags = new Map<string, string>(), alone = new Set(['turn', 'no-trailer', 'anyway', 'check']), known = new Set([...alone, 'look', 'shore', 'hollow', 'pieces', 'audit', 'size', 'seed', 'kinds', 'middle', 'own', 'packs', 'ending', 'shards', 'plan']);
+const words: string[] = [], flags = new Map<string, string>(), alone = new Set(['turn', 'no-trailer', 'anyway', 'check']), known = new Set([...alone, 'look', 'shore', 'hollow', 'pieces', 'audit', 'size', 'seed', 'kinds', 'middle', 'own', 'packs', 'ending', 'shards', 'plan', 'data']);
 for (let i = 2; i < process.argv.length; i++) {
   const w = process.argv[i], name = w.slice(2);
   if (!w.startsWith('--')) { words.push(w); continue; }
@@ -105,12 +106,14 @@ function layout(to: string): void {
 }
 
 function dealt(to?: string): void {
-  const plan = JSON.parse(readFileSync(flags.get('plan') ?? join(import.meta.dirname, 'plan.json'), 'utf8')) as Deal;
+  const plan = JSON.parse(readFileSync(flags.get('plan') ?? join(import.meta.dirname, 'plan.json'), 'utf8')) as Deal, data = flags.get('data');
+  const early = (g: { names: string[]; cells: number[] }): string[] => { if (!data) return []; const { megabytes, faults } = before(plan, g, (n) => statSync(join(data, `${n}.wshard`)).size); console.log(`Play waits for ${megabytes.toFixed(1)} MB of zones`); return faults; };
   if (flags.has('check') && to) {
-    const w = JSON.parse(readFileSync(to, 'utf8')) as { half: number; shards: string[]; cells: { shard: number }[] }, faults = 2 * w.half + 1 === plan.size ? wrong(plan, { names: w.shards.map((s) => s.replace(/\.wshard$/, '')), cells: w.cells.map((c) => c.shard) }) : ['another size than the plan'];
+    const w = JSON.parse(readFileSync(to, 'utf8')) as { half: number; shards: string[]; cells: { shard: number }[] }, g = { names: w.shards.map((s) => s.replace(/\.wshard$/, '')), cells: w.cells.map((c) => c.shard) }, fits = 2 * w.half + 1 === plan.size, faults = fits ? wrong(plan, g) : ['another size than the plan'];
+    if (fits) faults.push(...early(g));
     console.log(faults.length ? `${to} isn't the plan's world:\n  ${faults.join('\n  ')}` : `${to} keeps every rule of the plan`); if (faults.length) process.exitCode = 1; return;
   }
-  const g = deal(plan), n = new Map<number, number>(); for (const c of g.cells) n.set(c, (n.get(c) ?? 0) + 1);
+  const g = deal(plan), late = early(g), n = new Map<number, number>(); if (late.length) throw new Error(late.join('; ')); for (const c of g.cells) n.set(c, (n.get(c) ?? 0) + 1);
   if (to) { mkdirSync(dirname(resolve(to)), { recursive: true }); writeFileSync(`${to}.part`, written(plan.seed, g)); renameSync(`${to}.part`, to); }
   console.log(`${g.size} x ${g.size} cells: ${g.names.map((name, k) => `${name} ${n.get(k)}`).join(', ')}. Every rule holds.${to ? `\n${to}` : ''}`);
 }
