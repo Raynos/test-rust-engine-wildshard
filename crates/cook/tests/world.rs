@@ -69,6 +69,24 @@ fn whole_world_fits_and_reads_back() {
 }
 
 #[test]
+fn what_the_page_would_refuse_is_said_before_a_zone_is_read() {
+    let says = |half: i32, more: &str| layout(half, 1, more).for_the_page();
+    assert_eq!((says(0, ""), says(40, "")), (Ok(()), Ok(())));
+    assert!(says(41, "").unwrap_err().contains("83 cells a side"));
+    assert!(says(-1, "").is_err());
+    // The middle and one beside it, and all others empty.
+    let cells = |first: &str, middle: &str| {
+        let all: Vec<_> = (0..9).map(|i| match i { 0 => first, 4 => middle, _ => "{\"shard\":-1}" }).collect();
+        says(1, &format!(",\"cells\":[{}]", all.join(",")))
+    };
+    let zone = "{\"shard\":0}";
+    assert_eq!(cells(zone, zone), Ok(()));
+    assert!(cells("{\"shard\":-1}", zone).unwrap_err().contains("first row or column"));
+    assert!(cells(zone, "{\"shard\":0,\"turn\":1}").unwrap_err().contains("[0, 0] is turned or lifted"));
+    assert!(cells(zone, "{\"shard\":0,\"height\":2.5}").is_err());
+}
+
+#[test]
 fn bad_worlds_are_refused() {
     let small = zone("zone0", 500.0, [0.5; 4]);
     let wide = zone("zone1", 640.0, [0.5; 4]);

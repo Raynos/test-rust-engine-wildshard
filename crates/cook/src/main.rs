@@ -219,6 +219,7 @@ fn run(args: &[String]) -> Result<(), String> {
         [cmd, input, output] if cmd == "world" => {
             let layout: cook::Layout =
                 serde_json::from_slice(&read(input)?).map_err(|e| format!("{input}: {e}"))?;
+            layout.for_the_page().map_err(|e| format!("{input}: {e}"))?;
             let folder = std::path::Path::new(input).with_file_name("");
             let files = layout.shards.iter().map(|s| read(&folder.join(s).to_string_lossy()));
             let world = cook::cook_world(&layout, &files.collect::<Result<Vec<_>, _>>()?)?;

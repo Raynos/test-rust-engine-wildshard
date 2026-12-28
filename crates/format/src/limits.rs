@@ -46,6 +46,9 @@ pub const PARTS: Limit = nine("shapes of parts of models", PARTS_SEATED[1]);
 /// many rows again: `gpu::rows`. Doubled for computers it takes 2.9 MB more.
 pub const PARTS_SEATED: [u32; 2] = [196_608, 98_304];
 
+/// The page has rows for so many cells a side, with their blocks: `gpu::rows::CELLS`.
+pub const WORLD_SIDE: u32 = 81;
+
 /// In the order of `ZoneHead::needs`.
 pub const LIMITS: [Limit; 14] =
     [MATERIALS, SPACES, LAMPS, LIVE, TEXTURE_WORDS, KEPT, FIELDS, PLANT_SHAPES, PLANT_PAGES, MAP_BLOCKS, SHADERS, SKIES, MODELS, PARTS];

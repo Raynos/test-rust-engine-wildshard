@@ -358,6 +358,14 @@ mod tests {
         }
     }
 
+    /// `format::limits::WORLD_SIDE`, by which the cook refuses a world: so many cells a side fit with their blocks, and no more.
+    #[test]
+    fn the_cook_and_the_page_know_the_same_largest_world() {
+        let rows = |side: u32| side * side + side.div_ceil(3).pow(2) + side.div_ceil(9).pow(2);
+        let side = format::limits::WORLD_SIDE;
+        assert!(side % 2 == 1 && rows(side) <= CELLS && rows(side + 2) > CELLS, "{} and {} of {CELLS}", rows(side), rows(side + 2));
+    }
+
     #[test]
     fn only_neighbours_that_do_not_fit_together_are_named() {
         let mut needs = [Needs::default(); 4];
