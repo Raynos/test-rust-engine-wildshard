@@ -1761,7 +1761,7 @@ impl App {
         // Those come and go also while the time stands, or a price taken then wouldn't be what a player pays.
         let trunks = self.trunks.now(r.frame_number() + 1);
         let two = r.has_two_passes() && self.two.now(r.frame_number() + 1);
-        let small = r.pools.sizes.pages < gpu::rows::PoolSizes::LAPTOP.pages;
+        let small = !r.pools.sizes.is_large();
         let view = View {
             cell: here.cell,
             pos: here.pos,

@@ -900,6 +900,11 @@ impl PoolSizes {
         self.aims.max(self.triangles())
     }
 
+    /// A computer's pools, however many pages the address asks for. Only these have trunks that hide.
+    pub fn is_large(&self) -> bool {
+        self.pages > Self::MIDDLE.pages
+    }
+
     /// The most that has to be bound at once, and lie in one buffer. `first`: `first_piece`.
     pub fn biggest(&self, first: u32) -> f64 {
         let pages = first.max(self.pages - first);
@@ -912,7 +917,7 @@ impl PoolSizes {
         let room = |name, rows, each: usize| Room { name, rows, each: each as u32 };
         let steps = STEP_BYTES as usize;
         // Smaller sizes have no trunks that hide.
-        let large = self.pages >= Self::LAPTOP.pages;
+        let large = self.is_large();
         let trunks = if large { 2 * HIDE_SLOTS as u32 * HIDE_ROOM as u32 } else { 0 };
         [
             room("pages", self.pages, PAGE_BYTES as usize),
@@ -1592,6 +1597,15 @@ pub(crate) mod tests {
         ("iphone", PoolSizes::IPHONE, 399),
         ("tiny", PoolSizes::TINY, 181),
     ];
+
+    /// With fewer pages than usual a computer had no trunks that hide, and so drew 40 % more in the wood.
+    #[test]
+    fn fewer_pages_leave_a_computer_all_that_hides() {
+        let large = |pages| PoolSizes { pages, ..PoolSizes::LAPTOP }.buffers().iter().filter(|r| r.name.contains("trunks") || r.name == "hiders").map(|r| r.rows).collect::<Vec<_>>();
+        assert_eq!(large(48_000), large(PoolSizes::LAPTOP.pages));
+        assert!(large(48_000).iter().all(|rows| *rows > 0));
+        assert!(![PoolSizes::MIDDLE, PoolSizes::SMALL, PoolSizes::PHONE, PoolSizes::IPHONE].iter().any(PoolSizes::is_large));
+    }
 
     #[test]
     fn only_a_large_pool_on_a_fitting_card_gets_pages_later() {
