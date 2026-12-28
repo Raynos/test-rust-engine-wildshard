@@ -26,6 +26,8 @@ export async function connect(udid: string, port = 9377) {
   const list = async (): Promise<Listed[]> => (await fetch(`http://127.0.0.1:${port}/json`, { signal: AbortSignal.timeout(3000) })).json() as Promise<Listed[]>;
   const runs = await list().then(() => true, () => false);
   const proxy = runs ? null : spawn("ios_webkit_debug_proxy", ["-c", `${udid}:${port}`], { stdio: "ignore" });
+  let stopped = false;
+  proxy?.on("exit", (code, signal) => { if (!stopped) console.log(`ios_webkit_debug_proxy ended by itself: ${signal ?? code}`); });
   return {
     /** The first page whose address starts so. */
     async page(start: string, ms = 30_000) {
@@ -36,7 +38,7 @@ export async function connect(udid: string, port = 9377) {
         await sleep(300);
       }
     },
-    stop: () => { proxy?.kill(); },
+    stop: () => { stopped = true; proxy?.kill(); },
   };
 }
 export type Page = Awaited<ReturnType<typeof attach>>;
