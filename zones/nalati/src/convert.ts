@@ -149,8 +149,8 @@ export async function convert(room: Room, zone: Zone, maps: Meadow, world: Objec
   }
 
   // ---- what is left: camps, props, cloth, the barrow and the water, by the program each was drawn with ----
-  // The barrow under the mounds is a place of its own: no sun, no sky, and torchlight the room baked into its stone.
-  const barrow = zone.space('barrow', { box: [100, -34, 15, 186, 12, 106] }), under = barrow.part('barrow');
+  // The barrow under the mounds is a place of its own: no sun, no sky, and torchlight the room baked into its stone. (Its box ends under the land, which begins at 4.1: a hero in it has its light.)
+  const barrow = zone.space('barrow', { box: [100, -34, 15, 186, 4, 106] }), under = barrow.part('barrow');
   barrow.sun(null); barrow.sky({ zenith: '#000000', horizon: '#000000', ground: '#000000' }); barrow.fog({ colour: new Color(.02, .018, .04), density: .002 });
   barrow.ambient(new Color(.5, .34, .22), new Color(.2, .13, .09)); barrow.exposure(DAY.exposure); barrow.grade((c) => roomGrade(c));
   scene.updateMatrixWorld(true);
