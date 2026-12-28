@@ -36,6 +36,8 @@ pub fn is_left(comes: &str, zone: &str, lives: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::skies::{Own, Skies};
+    use stream::brain::Stats;
     const DT: f32 = 1.0 / 30.0;
 
     fn waits(due: &mut Due, zone: &str, speed: f32, calm: impl Fn(f32) -> bool) -> Option<f32> {
@@ -48,6 +50,26 @@ mod tests {
         for zone in ["a", "b", "a", "b"] {
             let after = waits(&mut due, zone, 6.0, |_| false).expect("nobody in 25 s");
             assert!((2.5..3.5).contains(&after), "{zone}: after {after} s");
+        }
+    }
+    /// What the streamer has left and what the sky lacks count together, as in `World::unsettled`.
+    #[test]
+    fn a_phone_whose_sky_or_ground_is_not_whole_gets_people_all_the_same() {
+        let (old, new) = ([0, 0], [5, 5]);
+        for (queued, own) in [(0, Own::NoClouds), (0, Own::Nothing), (1, Own::Whole), (1, Own::NoClouds)] {
+            let mut skies = Skies::new(true);
+            skies.step(old, [0.0; 2], |_| true, |_| Own::Whole, None);
+            skies.jump();
+            let stats = Stats { queued, ..Stats::default() };
+            let mut due = Due::default();
+            let asks = (0..300).map(|n| n as f32 * DT).find(|_| {
+                skies.step(new, [0.0; 2], |_| true, |c| if c == old { Own::Whole } else { own }, Some(DT));
+                let left = stats.unsettled() + skies.unsettled();
+                assert!(left > 0, "{own:?}, {queued} to load: something has to be missing all the time");
+                due.is("new", left == 0, 0.0, DT)
+            });
+            let after = asks.unwrap_or_else(|| panic!("{own:?}, {queued} to load: nobody was asked for in 10 s"));
+            assert!((2.5..3.5).contains(&after), "{own:?}, {queued} to load: after {after} s");
         }
     }
     #[test]
