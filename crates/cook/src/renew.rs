@@ -1020,7 +1020,7 @@ struct Tufts<'a> {
     /// By plant and step's group there: its number in the file.
     group: Vec<Vec<u32>>,
     /// By plant: `Leaves::dyes`.
-    dyes: Vec<Vec<[u8; 3]>>,
+    dyes: Vec<Vec<[u8; 4]>>,
 }
 struct Tuft {
     plant: usize,
@@ -1159,11 +1159,15 @@ fn find_leaves<'a>(src: &Source<'_>, table: &'a Table) -> Result<Tufts<'a>, Stri
         }
         // Any share that gives all the colours of the file will do, for a cook that knew one made them.
         let mut range = vec![[[0u32, 255]; 3]; plant.plain.corners.len() / plant.plain.points];
+        let mut glows: Vec<Option<u8>> = vec![None; range.len()];
         for (b, &g) in bunches.iter().zip(&out.group[p]) {
             let Some(t) = &out.of[g as usize] else { continue };
             for (o, &i) in src.by_group[g as usize].iter().zip(&t.order) {
                 for (l, q) in b.tufts[i].leaves.iter().zip(o.own().chunks(b.form(plant).points)) {
                     let (author, color) = (l.author(), q[0].color());
+                    if *glows[l.parts[part::KIND] as usize].get_or_insert(color[3]) != color[3] {
+                        return Err(format!("leaves of one kind of number {p} don't glow alike"));
+                    }
                     for k in (0..3).filter(|&k| author[k] > 0) {
                         let (a, c) = (author[k] as u32, color[k] as u32 * 255);
                         let r = &mut range[l.parts[part::KIND] as usize][k];
@@ -1175,7 +1179,7 @@ fn find_leaves<'a>(src: &Source<'_>, table: &'a Table) -> Result<Tufts<'a>, Stri
         if range.iter().flatten().any(|r| r[0] > r[1]) {
             return Err(format!("the baked colours of leaves number {p} don't come from one share for each kind"));
         }
-        out.dyes.push(range.iter().map(|k| k.map(|r| r[0] as u8)).collect());
+        out.dyes.push(range.iter().zip(&glows).map(|(k, glow)| [k[0][0] as u8, k[1][0] as u8, k[2][0] as u8, glow.unwrap_or(0)]).collect());
     }
     Ok(out)
 }

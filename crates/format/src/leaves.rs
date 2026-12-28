@@ -164,8 +164,9 @@ pub struct Leaves {
     /// By leaf. Empty if nothing here becomes anything else.
     pub next: Vec<Next>,
     /// By kind: what of 255 is left of the author's colour (its square root) once the leaf's picture has had its share. Its
-    /// points then have that as their colour in the baked look, and the whole light. Empty if they have none.
-    pub dyes: Vec<[u8; 3]>,
+    /// points then have that as their colour in the baked look, and the whole light. The fourth is how strongly they glow
+    /// (`point::encode_glow`): 0, but where the zone's shader gives finished light. Empty if they have none.
+    pub dyes: Vec<[u8; 4]>,
     /// They are stems.
     pub tubes: bool,
 }
@@ -339,12 +340,12 @@ impl Leaf {
     }
 }
 impl Leaf {
-    /// `Point::color` with one of `Leaves::dyes`: nothing of it glows.
-    pub fn painted(&self, dye: [u8; 3]) -> [u8; 4] {
+    /// `Point::color` with one of `Leaves::dyes`.
+    pub fn painted(&self, dye: [u8; 4]) -> [u8; 4] {
         let a = self.author();
         // By way of the 255 steps of a page, so that a page made from either says the same.
         let c = |k: usize| (((a[k] as u32 * dye[k] as u32 + 127) / 255 * 63 + 127) / 255) as u8;
-        [c(0), c(1), c(2), 0]
+        [c(0), c(1), c(2), ((dye[3] as u32 * 63 + 127) / 255) as u8]
     }
 }
 impl Bent {
@@ -442,7 +443,8 @@ impl Leaves {
         out.extend(self.material.to_le_bytes());
         out.extend(self.flags.to_le_bytes());
         out.extend([self.space, self.unit as u8, self.uv_unit as u8, self.slots.len() as u8, self.textures.len() as u8]);
-        out.push(!self.next.is_empty() as u8 | (!self.dyes.is_empty() as u8) << 1 | (self.tubes as u8) << 2);
+        let glows = self.dyes.iter().any(|d| d[3] != 0);
+        out.push(!self.next.is_empty() as u8 | (!self.dyes.is_empty() as u8) << 1 | (self.tubes as u8) << 2 | (glows as u8) << 3);
         out.resize(HEAD, 0);
         for t in &self.textures {
             let n = t.texture.to_le_bytes();
@@ -458,7 +460,10 @@ impl Leaves {
             let ([u, v], [w, x]) = (c.uv[0].to_le_bytes(), c.uv[1].to_le_bytes());
             out.extend([a, b, d, e, c.side as u8, c.to, u, v, w, x]);
         }
-        out.extend(self.dyes.iter().flatten());
+        out.extend(self.dyes.iter().flat_map(|d| [d[0], d[1], d[2]]));
+        if glows {
+            out.extend(self.dyes.iter().map(|d| d[3]));
+        }
         for k in 0..7 {
             out.extend(self.rows.iter().map(|r| {
                 let s = r.source.to_le_bytes();
@@ -502,7 +507,7 @@ impl Leaves {
         let h = take(HEAD)?;
         let (kinds, points, triangles, rows) = (h[0], h[1] as usize, h[2] as usize, h[3] as usize);
         let n = u16::from_le_bytes([h[4], h[5]]) as usize;
-        if h[17] > 7 || h[18..].iter().any(|v| *v != 0) || n > MAX_LEAVES || kinds as usize > MAX_KINDS || points > MAX_CORNERS {
+        if h[17] > 15 || h[17] & 10 == 8 || h[18..].iter().any(|v| *v != 0) || n > MAX_LEAVES || kinds as usize > MAX_KINDS || points > MAX_CORNERS {
             return Err(BAD);
         }
         let mut out = Self {
@@ -528,7 +533,12 @@ impl Leaves {
             uv: [short(b[6], b[7]), short(b[8], b[9])],
         }).collect();
         if h[17] & 2 != 0 {
-            out.dyes = take(kinds as usize * 3)?.as_chunks::<3>().0.to_vec();
+            out.dyes = take(kinds as usize * 3)?.as_chunks::<3>().0.iter().map(|d| [d[0], d[1], d[2], 0]).collect();
+        }
+        if h[17] & 8 != 0 {
+            for (d, glow) in out.dyes.iter_mut().zip(take(kinds as usize)?) {
+                d[3] = *glow;
+            }
         }
         let b = take(rows * 7)?;
         out.rows = (0..rows).map(|i| {
@@ -668,7 +678,7 @@ mod tests {
             rows,
             leaves,
             next,
-            dyes: vec![[200, 100, 50], [255, 0, 9]],
+            dyes: vec![[200, 100, 50, 0], [255, 0, 9, 0]],
             tubes: false,
         }
     }
@@ -688,6 +698,23 @@ mod tests {
         g.write_line(&mut line).unwrap();
         h.read_line(&line).unwrap();
         assert_eq!(g, h);
+    }
+
+    /// Where a zone gives finished light, leaves without a glow were black from afar.
+    #[test]
+    fn leaves_that_glow_say_so_and_others_cost_nothing_more() {
+        let mut a = some(40);
+        let plain = a.write().unwrap().len();
+        a.dyes[1][3] = 90;
+        let bytes = a.write().unwrap();
+        assert_eq!(bytes.len(), plain + 2);
+        let b = Leaves::read(&bytes).unwrap();
+        assert_eq!(a, b);
+        let mut g = Group::default();
+        b.unfold(&mut g).unwrap();
+        for (l, p) in b.leaves.iter().zip(g.points.chunks(4)) {
+            assert!(p.iter().all(|p| p.color[3] == [0, 22][l.parts[part::KIND] as usize]));
+        }
     }
 
     #[test]
@@ -758,7 +785,8 @@ mod tests {
         assert!((b.rise - 0.4).abs() < 0.014 && (b.droop - 0.5).abs() < 0.03 && (b.fold - 0.3).abs() < 0.02 && (b.long / 0.2 - 1.0).abs() < 0.021);
         assert!((b.yaw.0 - (-1f32).sin()).abs() < 0.013 && (b.roll.1 - 3f32.cos()).abs() < 0.026);
         assert_eq!(l.author()[..3], [130, 182, 255]);
-        assert_eq!(l.painted([255, 255, 0]), [32, 45, 0, 0]);
+        assert_eq!(l.painted([255, 255, 0, 0]), [32, 45, 0, 0]);
+        assert_eq!(l.painted([255, 255, 0, 255]), [32, 45, 0, 63]);
     }
 
     #[test]

@@ -11,6 +11,7 @@ use crate::dag::{Dag, GroupOut};
 use crate::mesh::{Cluster, Grid, Vert, morton, pack_normal, sphere_around};
 use crate::wspack::{Pack, Result};
 use format::leaves::{Corner, LONG_STEPS, Leaf, MAX_CORNERS, MAX_KINDS, MOST, PLACE, Said, Stem, part, tube};
+use format::point::{decode_glow, encode_glow};
 use format::{MAX_CLUSTER_POINTS, MAX_CLUSTER_TRIANGLES, NEVER, NONE};
 use glam::{DVec3, Vec3};
 use rustc_hash::FxHashMap;
@@ -308,8 +309,9 @@ impl Plant {
     }
 
     /// By kind what `Leaves::dyes` says, from the baked look of its triangles: `seen` has a place on the picture, the
-    /// baked colour there and the author's.
-    pub fn dyes(&self, seen: impl Iterator<Item = ([i32; 2], [f32; 3], [f32; 3])>) -> Vec<[u8; 3]> {
+    /// baked colour there and the author's. `unlit`: the baked colour is finished light, which nothing falls on any more,
+    /// so all of it has to glow.
+    pub fn dyes(&self, seen: impl Iterator<Item = ([i32; 2], [f32; 3], [f32; 3])>, unlit: bool) -> Vec<[u8; 4]> {
         let mut kinds: FxHashMap<[i32; 2], usize> = FxHashMap::default();
         for f in [&self.fine, &self.plain] {
             kinds.extend(f.corners.iter().enumerate().map(|(i, c)| (c.uv.map(i32::from), i / f.points)));
@@ -323,11 +325,18 @@ impl Plant {
             }
         }
         let share = |a: f64, b: f64| if b > 0.0 { ((a / b).clamp(0.0, 1.0).sqrt() * 255.0).round() as u8 } else { 255 };
-        sums.iter().map(|s| [0, 1, 2].map(|c| share(s[0][c], s[1][c]))).collect()
+        let dye = |s: &[[f64; 3]; 2]| {
+            let glow = if unlit { (0..3).filter(|&c| s[1][c] > 0.0).map(|c| s[0][c] / s[1][c]).fold(0.0, f64::max) } else { 0.0 };
+            // (as the file will have it: what is lost there is made good in the colour)
+            let byte = encode_glow(glow as f32);
+            let by = if unlit { (decode_glow(byte) as f64).max(1e-6) } else { 1.0 };
+            [share(s[0][0], s[1][0] * by), share(s[0][1], s[1][1] * by), share(s[0][2], s[1][2] * by), byte]
+        };
+        sums.iter().map(dye).collect()
     }
 
     /// The steps as the rest of the cook has them. `number` gives a colour its place among the near points.
-    pub fn dag(&self, all: &[Bunch], dyes: &[[u8; 3]], grid: Grid, surface: u32, mut number: impl FnMut([f32; 4]) -> u32) -> Result<Dag> {
+    pub fn dag(&self, all: &[Bunch], dyes: &[[u8; 4]], grid: Grid, surface: u32, mut number: impl FnMut([f32; 4]) -> u32) -> Result<Dag> {
         let mut verts: Vec<Vec<Vec<Vert>>> = Vec::with_capacity(all.len());
         for g in all {
             let step = 2f64.powi(g.unit() as i32);
@@ -338,7 +347,7 @@ impl Plant {
                     let (bent, author) = (l.bent(self.tubes), l.author());
                     let near = number(author.map(|v| (v as f32 / 255.0).powi(2)));
                     let dye = dyes[l.parts[part::KIND] as usize];
-                    let color = [0, 1, 2, 3].map(|k| if k < 3 { ((author[k] as u32 * dye[k] as u32 + 127) / 255) as u8 } else { 0 });
+                    let color = [0, 1, 2, 3].map(|k| if k < 3 { ((author[k] as u32 * dye[k] as u32 + 127) / 255) as u8 } else { dye[3] });
                     for c in g.form(self).of(l.parts[part::KIND]) {
                         let at = DVec3::from(bent.point(c, g.unit()).0.map(|v| v as f64)) * step;
                         let pos = grid.encode(at);
@@ -496,7 +505,7 @@ pub(crate) mod tests {
         assert!(count(2).abs_diff(1150) <= 6 && count(3).abs_diff(575) <= 6, "{} {}", count(2), count(3));
         assert!(all.iter().all(|b| b.tufts.len() < format::group::BANK));
         let (min, max) = p.bounds(&all);
-        let mut dag = p.dag(&all, &[[200, 180, 90]], Grid::fit(min, max), 0, |_| 0).unwrap();
+        let mut dag = p.dag(&all, &[[200, 180, 90, 0]], Grid::fit(min, max), 0, |_| 0).unwrap();
         twice(&dag);
         let before = dag.groups.clone();
         assert_eq!(crate::round::round(&mut dag, &[]), (0.0, 0));
@@ -530,7 +539,7 @@ pub(crate) mod tests {
         let p = plant(1700);
         let all = p.bunches();
         let (min, max) = p.bounds(&all);
-        let mut dag = p.dag(&all, &[[200, 180, 90]], Grid::fit(min, max), 0, |_| 0).unwrap();
+        let mut dag = p.dag(&all, &[[200, 180, 90, 0]], Grid::fit(min, max), 0, |_| 0).unwrap();
         twice(&dag);
         let before = dag.groups.clone();
         let (far, fell) = crate::round::round(&mut dag, &[]);
@@ -547,7 +556,20 @@ pub(crate) mod tests {
     fn the_same_leaves_are_found_again() {
         let p = plant(600);
         assert_eq!(p.bunches(), p.bunches());
-        let dyes = p.dyes([([0, 0], [0.25, 0.5, 0.0], [1.0, 0.5, 0.3])].into_iter());
-        assert_eq!(dyes, [[128, 255, 0]]);
+        let dyes = p.dyes([([0, 0], [0.25, 0.5, 0.0], [1.0, 0.5, 0.3])].into_iter(), false);
+        assert_eq!(dyes, [[128, 255, 0, 0]]);
+    }
+
+    /// Finished light comes back as it was: the author's colour, times the dye, times the glow.
+    #[test]
+    fn finished_light_glows() {
+        let p = plant(600);
+        for (light, author) in [([0.02, 0.05, 0.004], [0.2, 0.3, 0.1]), ([3.0, 2.0, 0.5], [0.5, 0.5, 0.5]), ([0.0; 3], [0.5; 3])] {
+            let d = p.dyes([([0, 0], light, author)].into_iter(), true)[0];
+            for c in 0..3 {
+                let back = author[c] * (d[c] as f32 / 255.0).powi(2) * decode_glow(d[3]);
+                assert!((back - light[c]).abs() <= light[c] * 0.03 + 1e-4, "{light:?} {author:?}: {back} for {}", light[c]);
+            }
+        }
     }
 }

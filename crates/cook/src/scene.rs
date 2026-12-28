@@ -605,11 +605,13 @@ impl<'a> Baker<'a> {
     pub fn plant(&mut self, plant: &crate::foliage::Plant, mesh: &Mesh) -> Result<crate::dag::Dag> {
         let first = mesh.verts.first().filter(|v| v.near != NONE).ok_or("leaves as numbers need a shader of the zone's that reads their colour")?;
         let more = self.surfaces.more[first.near as usize];
+        let unlit = self.looks.is_unlit(self.surfaces.list[first.surface as usize].material as usize);
         let seen = mesh.verts.iter().filter(|v| v.near != NONE).map(|v| {
             let c = self.near[v.near as usize].color.map(half::decode);
-            (v.uv, [0, 1, 2].map(|k| format::point::decode_channel(v.color[k])), [c[0], c[1], c[2]])
+            let glow = if unlit { format::point::decode_glow(v.color[3]) } else { 1.0 };
+            (v.uv, [0, 1, 2].map(|k| format::point::decode_channel(v.color[k]) * glow), [c[0], c[1], c[2]])
         });
-        let dyes = plant.dyes(seen);
+        let dyes = plant.dyes(seen, unlit);
         let all = plant.bunches();
         let (min, max) = plant.bounds(&all);
         plant.dag(&all, &dyes, Grid::fit(min, max), first.surface, |c| self.near_of([c[0], c[1], c[2], c[3], 0.0, 0.0, 0.0, 0.0].map(half::encode), more))
