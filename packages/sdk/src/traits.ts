@@ -36,6 +36,9 @@ export interface LookOptions {
   /** How strong the shafts are that the sun throws between trees and over edges: what is far brighter than white is drawn out over the picture,
    *  away from the sun. 1 is plain. Needs the sun of `zone.sun`; there are none in the zone's halls, and none on phones in Low. */
   shafts?: number;
+  /** Below the horizon one sees what the zone's own sky shader paints there, such as a sea of cloud. Left out, the world's sky is there too,
+   *  as it is above the horizon for everybody: a zone's own sky only tints that. */
+  below?: boolean;
 }
 
 /** How the menu shows a zone. */
@@ -148,6 +151,7 @@ export class Traits {
     if (o.wideGlow !== undefined) put('wide', within('wideGlow', o.wideGlow, 0, 10));
     if (o.outside !== undefined) put('outside', within('outside', o.outside, .01, 1));
     if (o.shafts !== undefined) put('shafts', within('shafts', o.shafts, 0, 4));
+    if (o.below) put('below', 1);
     this.looks.set(before, lines);
   }
   /** What each field says of itself, in the order of the zone's file: a field is known there by its seed, which is the zone's and its place. */

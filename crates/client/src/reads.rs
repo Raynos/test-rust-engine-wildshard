@@ -2,7 +2,7 @@
 //! Not in `needs.rs`: what is written there goes into the tables' fingerprint, and this changes no table.
 
 use crate::needs::Shaders;
-use crate::zone::{FAR, FAR_HAZED, Facts, Wears, wear};
+use crate::zone::{FAR, Facts, Wears, wear};
 use gpu::rows::PlacedRow;
 use gpu::wgsl::{Alpha, Variant};
 
@@ -28,7 +28,7 @@ pub enum OwnSky {
 
 impl OwnSky {
     pub fn of(f: &Facts, below: bool) -> OwnSky {
-        let hazes = f.jobs.iter().any(|j| j.kind == FAR_HAZED);
+        let hazes = f.hazes();
         match (below, hazes || seas(f)) {
             (true, _) => OwnSky::All,
             (_, true) => OwnSky::Small,

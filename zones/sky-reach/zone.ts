@@ -59,6 +59,7 @@ export default defineZone({ slug: 'sky-reach', name: 'Sky Reach', seed: 4177, so
   zone.view([-20, 45, 150], 0.278, -0.255); zone.music(91.4285625);
   zone.underfoot('ground');
   zone.hero('windrider'); zone.tryLook({ frame: { dark: .118, from: .3 } });
+  zone.look({ below: true });   // The sea of cloud under the islands is its own.
   // The room's own air, fitted.
   zone.fog({ colour: new Color(.476, .335, .53), density: .000242, low: { density: .0014, height: 325 }, most: .913 });
   zone.halo('#ffb070');

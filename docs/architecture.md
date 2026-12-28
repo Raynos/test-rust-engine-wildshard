@@ -382,10 +382,18 @@ fn haze_NAME(light: vec3f, p: PixelIn, m: MaterialRow, z: ZoneRow) -> vec3f   //
   cuts one of the two out before the card gets the text, with the marks (`wgsl::for_graphics`). So high graphics have the
   text of before, to the byte, and low ones never see the dear part. Everybody else, the cook too, reads comments
   and the high text. The cook has naga read both, and refuses half a mark and a table that is cut in two.
-- **A sky shader** is an ordinary `surface_NAME`. `nrm` is the direction you look, so
-  `view` is `-nrm`. It returns finished light with `lit` 1. It belongs to a material like any
+- **One sky for the world.** Outdoors everybody sees the same sky, in every zone: the same blue, the same clouds in the same
+  places, one sun (heaven.wgsl; the clouds are the village's, marched once into a picture by tools/shaders/heaven.ts). A zone only
+  tints it, a quarter of the way to its own `zenith`, `horizon` and sunlight as the eye sees them, softly from its middle to its
+  neighbour's. Its haze lies along the horizon, so its land goes over into the sky without an edge, and the sun goes to where its
+  light comes from. crates/client/src/heaven.rs works the colours out, through the zone's own exposure and table and back through
+  the engine's curve, in which the sky is always drawn. Nothing of a zone's stands in the sky: no hills, no towers.
+- **A sky shader** is an ordinary `surface_NAME`, and is seen in two places only: below the horizon in a zone that says `below`
+  in `zone.look`, as Sky Reach does for its sea of cloud, and in a space that has the same one as the zone's first, as the sea has.
+  `nrm` is the direction you look, so `view` is `-nrm`. It returns finished light with `lit` 1. It belongs to a material like any
   other, so it has params and textures. Fog and exposure: exposure only.
   Its `ddx_pos` and `ddy_pos` are how the look direction changes across a pixel.
+  Of a sky that nobody sees no pipeline is made and no picture loaded, but for what a `haze_NAME` reads.
 - **Grade.** Each space may bring its own last colour step, as a 32 x 32 x 32 table the SDK fills
   by running the author's function. Red varies fastest, then green, then blue. Entry `i` stands
   for light `exp2(i / 31 * 16 - 10) - exp2(-10)`, after exposure and glow, and holds finished
@@ -415,8 +423,8 @@ fn haze_NAME(light: vec3f, p: PixelIn, m: MaterialRow, z: ZoneRow) -> vec3f   //
 - `ws_screen(p: PixelIn, bend: vec2f) -> vec3f`, only for materials that declare `screen`.
   `"refract"` returns the solid picture behind the surface, `"mirror"` the reflected one.
   `bend` shifts the lookup, in parts of the screen height; positive y is up. Where no picture exists (far away,
-  in the bake, or when one mirror is already in use) it returns the space's sky in that
-  direction (its sky shader if it has one, else the gradient), so a shader must look right
+  in the bake, or when one mirror is already in use) it returns the sky in that
+  direction (the world's under the open sky, else the space's gradient), so a shader must look right
   with only that.
 - A module may define its own private helpers, prefixed with its name. No bindings, buffer
   writes, `discard`, derivatives, recursion or loops over 16 steps.
