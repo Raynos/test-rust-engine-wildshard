@@ -145,13 +145,13 @@ tables of numbers got 2,048 places. So the sum had gone up before anything was c
 
 | Buffer                       |    53 |  53.1 | How                          |
 |------------------------------|------:|------:|------------------------------|
-| Pages, 62,000                | 1,016 |   805 | 211 come only near the city  |
+| Pages, 62,000                | 1,016 |   746 | 270 come only near the city  |
 | Pictures, 16,384 tiles       |   268 |   268 |                              |
 | Triangle list                |   164 |   147 | 35 x 1024 x 1024 numbers     |
 | Maps of grass and plants     |    55 |    22 | 340 blocks instead of 832    |
 | Parts, lists, tables         |   112 |   112 |                              |
 | Tables of numbers, at most   |    34 |    34 | only as many as zones bring  |
-| **All**                      | 1,649 | 1,388 | with the city near: 1,599    |
+| **All**                      | 1,649 | 1,329 | with the city near: 1,599    |
 
 `PoolSizes::buffers` is that table in the code, and `MARKS` beside it are the sums that no size may go over. The mark of computers is
 1,599 with the city's pages and all tables of numbers, and that of the middle pool is 984: both went up on 28 December, by what 53 had decided.

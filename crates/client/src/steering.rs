@@ -9,17 +9,17 @@ use crate::needs::{PART_SHAPES, SEATS, budgets};
 
 /// Texture tiles of a computer up to release 51. With more of them a larger part may be needed at once.
 const USUAL_TILES: u32 = 13_312;
-/// And pages of geometry: those that are open until somebody needs more, a city beside other zones.
-const USUAL_PAGES: u32 = gpu::rows::PAGES_AT_FIRST;
+/// And pages of geometry.
+const USUAL_PAGES: u32 = 49_152;
 
 /// What may be needed at once. The rest is for what is on its way. `shapes`: as in `config`. `closed`: so many pages aren't there
 /// yet, `Pools::first_page`.
 pub fn page_limit(sizes: &PoolSizes, shapes: u32, closed: u32) -> u32 {
     // A phone has too little to leave so much idle: with 0.85, 5,000 of its 24,000 pages never got used while its land went down
-    // to a few percent. And of 62,000 even 8 % are more than twice of what may be on its way, 2,048, and what is kept free, 256.
+    // to a few percent. And of 45,504 even 8 % are more than what may be on its way, 2,048, and what is kept free, 256, together.
     let share = match sizes.pages {
         n if n <= PoolSizes::SMALL.pages => 0.95,
-        n if n - closed > USUAL_PAGES => 0.92,
+        n if n > PoolSizes::MIDDLE.pages => 0.92,
         _ => 0.85,
     };
     (sizes.pages.saturating_sub(shapes + closed) as f32 * share) as u32
@@ -174,17 +174,18 @@ mod tests {
         assert_eq!([PoolSizes::MIDDLE, PoolSizes::SMALL, PoolSizes::IPHONE].map(|s| limit(s, s.tiles)), [10_444, 7_782, 5_836]);
     }
 
-    /// Until the late pages are there all is as it was in a pool without them, and from then on a larger part may be needed at once.
+    /// Until the late pages are there all is as in a pool without them.
     #[test]
     fn more_pages_than_usual_leave_fewer_idle() {
-        let [large, usual] = [PoolSizes::LAPTOP, PoolSizes { pages: 49_152, ..PoolSizes::LAPTOP }];
+        let [large, usual] = [PoolSizes::LAPTOP, PoolSizes { pages: PoolSizes::LAPTOP.first, ..PoolSizes::LAPTOP }];
         let closed = large.pages - usual.pages;
         assert_eq!(page_limit(&large, 40, closed), page_limit(&usual, 40, 0));
-        assert_eq!([(&usual, 0), (&large, 0)].map(|(s, closed)| page_limit(s, 0, closed)), [41_779, 57_040]);
+        assert_eq!([(&usual, 0), (&large, 0)].map(|(s, closed)| page_limit(s, 0, closed)), [41_863, 57_040]);
         let c = config(&large, 40, 1.0, (0.0, true));
         assert_eq!((c.page_slots, c.pages_closed, c.page_limit), (61_960, 0, page_limit(&large, 40, 0)));
         // All that may be on its way at once fits beside it, and what is kept free.
         assert!(large.pages - page_limit(&large, 0, 0) > 2 * (c.ring_pages + 256));
+        assert!(usual.pages - page_limit(&usual, 0, 0) > c.ring_pages + 256);
         // The others keep theirs.
         assert_eq!([PoolSizes::MIDDLE, PoolSizes::SMALL, PoolSizes::IPHONE].map(|s| page_limit(&s, 0, 0)), [27_200, 22_800, 11_673]);
     }

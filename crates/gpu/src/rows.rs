@@ -12,8 +12,8 @@ pub const PAGE_BYTES: u32 = 16_384;
 /// So many pages are 128 MiB, the most that every card binds at once. Where they are more than the card binds, they lie
 /// in two buffers: `wgsl::in_two`.
 pub const PAGES_A_PIECE: u32 = 8_192;
-/// So many pages are there from the start, 805 MB. A larger pool gets the rest when somebody needs it: `late.rs`.
-pub const PAGES_AT_FIRST: u32 = 49_152;
+/// So many pages of a computer's are there from the start, 746 MB. It gets the rest when somebody needs it: `late.rs`.
+pub const PAGES_AT_FIRST: u32 = 45_504;
 /// Tiles are 128 x 128 ASTC 4x4, eight to a layer of the pool texture.
 pub const TILE_BYTES: u32 = 16_384;
 pub const TILES_PER_LAYER: u32 = 8;
@@ -562,7 +562,7 @@ pub struct Setup {
     pub low: bool,
     /// To compare: low graphics mix two mips, as high ones always do.
     pub two_mips: bool,
-    /// What a pool has beyond `PAGES_AT_FIRST` comes only when somebody needs it: `late.rs`.
+    /// What a pool has beyond `PoolSizes::first` comes only when somebody needs it: `late.rs`.
     pub late: bool,
     /// For a test: the card says then that it has no room.
     pub refuses: bool,
@@ -615,6 +615,8 @@ pub const FLOOR_LAYERS: u32 = 4;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PoolSizes {
     pub pages: u32,
+    /// So many of them are there from the start, if there are more.
+    pub first: u32,
     pub tiles: u32,
     /// Tiles of pictures that hold numbers at most: a byte a texel, as many bytes as the others. Not in `bytes`, since there
     /// is only room for as many as came, in steps of `NUMBERS_STEP`: see `Pools::make_numbers`.
@@ -727,6 +729,7 @@ impl PoolSizes {
         // 1,016 MB. A city of eight storeys of streets wants more than the 49,152 before: its houses were bare from 30 m on. No zone
         // is asked for more detail for it, `client::steering::rows` ends at the same number.
         pages: 62_000,
+        first: PAGES_AT_FIRST,
         // 2,048 layers of eight, the most that a picture may have. 92 % may be needed at once, 15,073: a city beside other zones
         // takes more than the 11,315 of the pool before.
         tiles: 16_384,
@@ -835,8 +838,8 @@ impl PoolSizes {
     /// many buffers. 0: all lie in one. And whether that first one comes `late`, for whoever lets it.
     pub fn first_piece(&self, binds: f64, buffers: f64, late: bool) -> (u32, bool) {
         let fits = |pages: u32| pages as f64 * PAGE_BYTES as f64 <= binds;
-        if late && self.pages > PAGES_AT_FIRST && fits(PAGES_AT_FIRST) && buffers >= 9.0 {
-            return (self.pages - PAGES_AT_FIRST, true);
+        if late && self.pages > self.first && fits(self.first) && buffers >= 9.0 {
+            return (self.pages - self.first, true);
         }
         (if self.pages > PAGES_A_PIECE && !fits(self.pages) { PAGES_A_PIECE } else { 0 }, false)
     }
@@ -1548,14 +1551,13 @@ pub(crate) mod tests {
     fn only_a_large_pool_on_a_fitting_card_gets_pages_later() {
         let [large, middle, iphone] = [PoolSizes::LAPTOP, PoolSizes::MIDDLE, PoolSizes::IPHONE];
         let mb = |n: f64| n * 1_048_576.0;
-        // What stays in one buffer from the start is as large as the whole pool was before.
-        assert_eq!(large.first_piece(mb(4_096.0), 10.0, true), (12_848, true));
-        assert_eq!(large.biggest(12_848), mb(768.0));
+        assert_eq!(large.first_piece(mb(4_096.0), 10.0, true), (16_496, true));
+        assert_eq!(large.biggest(16_496), mb(711.0));
         // Without room for a ninth buffer all lie in one, and where one holds too little, in two that are both there at once.
         assert_eq!(large.first_piece(mb(4_096.0), 8.0, true), (0, false));
         assert_eq!(large.first_piece(mb(4_096.0), 10.0, false), (0, false));
         assert_eq!(large.first_piece(mb(512.0), 10.0, true), (PAGES_A_PIECE, false));
-        assert_eq!(large.first_piece(mb(800.0), 10.0, true), (12_848, true));
+        assert_eq!(large.first_piece(mb(800.0), 10.0, true), (16_496, true));
         for s in [middle, iphone] {
             assert_eq!(s.first_piece(mb(4_096.0), 10.0, true), (0, false));
         }

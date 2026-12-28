@@ -446,8 +446,8 @@ bounds that may pass 250 m. `crates/format` owns the exact layout and writes it 
 | Name | Value |
 | --- | ---: |
 | Page | 16,384 bytes |
-| Page pool, laptop | 49,152 slots, 62,000 near a kind that needs them |
-| Pages needed at once, laptop | at most 85 % of the 49,152, 92 % of the 62,000 |
+| Page pool, laptop | 45,504 slots, 62,000 near a kind that needs them |
+| Pages needed at once, laptop | at most 92 % |
 | Texture tile pool, laptop | 16,384 slots; fail above 15,073 |
 | Always-loaded records | 40 MiB |
 | Cluster | up to 64 points, 96 triangles |
@@ -460,11 +460,11 @@ bounds that may pass 250 m. `crates/format` owns the exact layout and writes it 
 | Shader groups kept | 192 |
 | Camera speed | 0.3 x height a second, 100 to 2,000 m/s |
 
-### The last 12,848 pages come when somebody needs them
+### The last 16,496 pages come when somebody needs them
 
-They take 211 MB, and one kind of zone needs them. So a visit that never comes near such a kind doesn't have them.
+They take 270 MB, and one kind of zone needs them. So a visit that never comes near such a kind doesn't have them.
 
-- **Two buffers from the start.** The pages 12,848 to 61,999 are there at once. For those before them stands a buffer of one page.
+- **Two buffers from the start.** The pages 16,496 to 61,999 are there at once. For those before them stands a buffer of one page.
   Every layout and shader knows both (`wgsl::in_two`, as for a card that binds only 128 MiB), so nothing is
   compiled later and no page moves. Each word of a page costs a comparison for that.
 - **Who asks:** a kind with more than 32,768 shapes of models, once it stands in the 5 x 5 cells round the camera. The world file
