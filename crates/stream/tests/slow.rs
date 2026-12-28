@@ -139,3 +139,34 @@ fn whoever_has_stopped_keeps_the_detail_that_fits() {
     }
     assert!(before > 0.3, "nobody lost anything before, so this shows nothing");
 }
+
+/// Flies at 60 m/s out of the dense woods into the thin ones, on that processor. Returns for how many seconds detail stayed low
+/// although a quarter of the room was free.
+fn low_for(world: &World, sabotage: Sabotage) -> f64 {
+    let limit = 15_000;
+    let net = Net { bytes_per_s: 60.0e6, latency_s: 0.03, jitter_s: 0.01, segment: 1, ..Net::local() };
+    let cfg = Config { page_slots: limit * 100 / 92, page_limit: limit, nodes: 400_000, back_px_per_s: 0.8, view_first: true, sabotage, ..Config::laptop() };
+    let mut rig = Rig::new(cfg, net, world, 1);
+    let from = WorldPos::new(1, 0, [0.0, 10.0, 20.0]);
+    rig.step = STEP;
+    rig.brain.look([-1.0, 0.0, 0.0]);
+    rig.settle(from, 40.0);
+    assert!(rig.brain.stats.quality < 0.9, "the dense woods fit, so this shows nothing");
+    let mut low = 0.0;
+    for f in 1..=(20.0 / STEP) as u32 {
+        let t = (f64::from(f) * STEP) as f32;
+        draw(&mut rig, from.moved([-60.0 * t, 0.0, 0.0]), [-60.0, 0.0, 0.0]);
+        let s = &rig.brain.stats;
+        low += if s.quality < 0.9 && s.pages_needed < limit * 3 / 4 { STEP } else { 0.0 };
+    }
+    rig.check().unwrap();
+    low
+}
+
+#[test]
+fn detail_comes_back_in_flight_on_a_slow_processor_too() {
+    let world = world();
+    let [old, new] = [Sabotage::SweepAsItComes, Sabotage::None].map(|s| low_for(&world, s));
+    println!("SLOW low although there is room: {new:.1} s, and if a sweep gets only what is left {old:.1} s");
+    assert!(new < old * 0.6, "{new:.1} s instead of {old:.1} s");
+}
