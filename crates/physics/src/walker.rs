@@ -110,7 +110,7 @@ const MISSES: u8 = 12;
 /// So many of their last crumbs, by which they may get on it, are looked at each time.
 const CRUMBS_BACK: usize = 3;
 /// And of the way itself so many places in one step.
-const PLACES: usize = 2;
+const PLACES: usize = 1;
 /// Led out so often within so many metres, and held again, nothing leads out of there.
 const LEADS: u8 = 3;
 const NEAR: f32 = 8.0;
@@ -120,6 +120,8 @@ const BACK: f32 = 5.0;
 /// Of who comes in through the back of a surface, or up a step, so much fits everywhere on that way. A door doesn't let
 /// it through.
 const THIN: Body = Body::capsule(0.12, 0.9).on_foot();
+/// Lies wholly in the body for which a way out is looked for.
+const SLENDER: Body = Body::capsule(0.12, TALL - 0.1).on_foot();
 /// So often it may be found in a pit until it goes back to where it came from without a way.
 const SHUT: u8 = 3;
 /// Whoever hasn't stood on anything for so many seconds, and got nowhere, isn't in a jump.
@@ -969,7 +971,9 @@ impl Walker {
         };
         let count = usize::from(way.count);
         let is_free = |from: Vec3, to: Vec3| {
-            touch.sweep(near, &PASSES, middle(from), to - from).is_none() && !leads_past(touch, near, &[from, to])
+            // Whatever stops a thin one stops them too, and at an edge that they only graze it costs far less.
+            let is_open = |body: &Body| touch.sweep(near, body, middle(from), to - from).is_none();
+            is_open(&SLENDER) && is_open(&PASSES) && !leads_past(touch, near, &[from, to])
         };
         // The last place that they can get to from here, or one of its first by way of where they were a moment ago.
         let mut on = None;
