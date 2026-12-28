@@ -191,8 +191,8 @@ pub struct Gpu {
     pub setup: Setup,
     /// So often the browser was asked for a card until this one came.
     pub tries: u32,
-    /// The pages lie in two buffers, since this card binds too little at once.
-    pub(crate) in_two: bool,
+    /// So many pages lie in the first of two buffers, 0 if there is only one, and whether that comes late: `PoolSizes::first_piece`.
+    pub(crate) first_piece: (u32, bool),
     lost: Rc<Cell<bool>>,
     lost_reason: Rc<RefCell<String>>,
     /// The longest the card has kept us waiting for something we sent, in milliseconds.
@@ -218,7 +218,7 @@ fn early_adapter() -> Option<js_sys::Promise> {
 /// What is different here in every text that reads the world: `Gpu::texts`.
 #[derive(Clone, Copy)]
 pub(crate) struct Texts {
-    in_two: bool,
+    first_piece: u32,
     sunless: bool,
     low: bool,
 }
@@ -244,8 +244,8 @@ pub(crate) fn world_module(device: &GpuDevice, texts: Texts, code: JsValue) -> G
         }
         Err(other) => other,
     };
-    let code = match code.as_string().filter(|_| texts.in_two) {
-        Some(code) => crate::wgsl::in_two(&code).into(),
+    let code = match code.as_string().filter(|_| texts.first_piece > 0) {
+        Some(code) => crate::wgsl::in_two(&code, texts.first_piece).into(),
         None => code,
     };
     device.create_shader_module(obj(&[("code", code)]).unchecked_ref())
@@ -271,7 +271,7 @@ impl Card {
 impl Gpu {
     /// What `world_module` needs to know. Whoever makes shaders later keeps it.
     pub(crate) fn texts(&self) -> Texts {
-        Texts { in_two: self.in_two, sunless: self.setup.sunless, low: self.setup.low }
+        Texts { first_piece: self.first_piece.0, sunless: self.setup.sunless, low: self.setup.low }
     }
 
     /// With `alpha` the light target can carry `ZoneRow::look` in its alpha. Tries for some
@@ -345,7 +345,9 @@ impl Gpu {
         }
         let adapter: GpuAdapter = adapter.unchecked_into();
         let binds = get(&adapter.limits(), "maxStorageBufferBindingSize").as_f64().unwrap_or(0.0);
-        let in_two = sizes.in_two(binds);
+        let buffers = get(&adapter.limits(), "maxStorageBuffersPerShaderStage").as_f64().unwrap_or(0.0);
+        let first_piece = sizes.first_piece(binds, buffers, setup.late && !setup.lacks.has("limits"));
+        let in_two = first_piece.0 > 0;
         machine::tell(Some(&adapter), None);
 
         let has = |name: &str| adapter.features().has(name) && !setup.lacks.has(name);
@@ -371,7 +373,7 @@ impl Gpu {
             features.push("shader-f16".into());
         }
 
-        let biggest = sizes.biggest(in_two);
+        let biggest = sizes.biggest(first_piece.0);
         let needs = [
             ("maxBufferSize", biggest),
             ("maxStorageBufferBindingSize", biggest),
@@ -486,7 +488,7 @@ impl Gpu {
             small_format,
             canvas_format,
             setup,
-            in_two,
+            first_piece,
             lost,
             lost_reason,
             longest_wait: Rc::default(),
@@ -499,6 +501,12 @@ impl Gpu {
     /// From here to `had_room`, note whether the card has memory for what is made.
     pub(crate) fn watch_room(&self) {
         self.device.push_error_scope(GpuErrorFilter::OutOfMemory);
+    }
+
+    /// The same for something that comes while pictures are drawn, and that nobody has to have. No word is a no.
+    pub(crate) fn room_said(&self) -> impl Future<Output = bool> + use<> {
+        let asked = self.device.pop_error_scope();
+        async move { matches!(heard(asked.unchecked_into(), MOST_SILENT).await, Ok(Ok(e)) if e.is_null() || e.is_undefined()) }
     }
 
     pub(crate) async fn had_room(&self, bytes: f64) -> Result<(), String> {

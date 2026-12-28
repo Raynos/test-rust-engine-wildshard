@@ -54,7 +54,7 @@ use crate::numbers::{Lands, Numbers, WholeOne};
 use crate::openings::BESIDE;
 use crate::order::AROUND;
 use crate::packed::Message;
-use crate::params::Params;
+use crate::params::{LATE_AT_ONCE, Params};
 use crate::patches;
 use crate::plants::{self, Eye, Tile};
 use crate::pushed::{Pushed, WIDE, WIDE_AT};
@@ -387,6 +387,8 @@ pub struct World {
     pub edge: Option<Edge>,
     /// By kind: it has been in the 5 x 5. Before that its detail may be refused, see `Openings::is_near`.
     was_near: Vec<bool>,
+    /// A kind has come near that needs all pages: `steering::wants_all_pages`.
+    wants_pages: bool,
     /// The places that show more than their far shape, or did until just now. Frames look at these, and
     /// never at all there are.
     active: Vec<u32>,
@@ -658,6 +660,7 @@ impl World {
             here: here.unwrap_or(0),
             tables: Tables::new(&r.pools.sizes, plant_slots(r)),
             was_near: vec![false; zones_of.len()],
+            wants_pages: p.late >= LATE_AT_ONCE,
             zones_of,
             edge: Edge::of(layout.places.iter().map(|p| p.cell)),
             place_at: layout
@@ -840,6 +843,18 @@ impl World {
         self.measure_grades(at.cell);
     }
 
+    /// Asks for the pages that aren't there at first once somebody near needs them, and lets the streamer use them as soon as they
+    /// are bound. For one frame or two that it still draws without them nothing changes.
+    fn open_pages(&mut self, r: &mut Renderer) {
+        if self.wants_pages {
+            r.pools.grow(&r.gpu);
+        }
+        if self.brain.cfg.pages_closed > 0 && r.pools.first_page() == 0 {
+            let shapes = shape_slots(&self.layout, self.kinds.len());
+            self.brain.open_pages(steering::page_limit(&r.pools.sizes, shapes, 0), steering::far_first(&r.pools.sizes, 0));
+        }
+    }
+
     /// A kind that comes into the 5 x 5 for the first time may bring its detail from now on.
     fn look_who_is_near(&mut self, [x, z]: [i32; 2]) {
         for cell in
@@ -849,6 +864,7 @@ impl World {
                 continue;
             };
             let kind = self.layout.places[place as usize].kind;
+            self.wants_pages |= steering::wants_all_pages(&self.source.needs[kind as usize]);
             if !std::mem::replace(&mut self.was_near[kind as usize], true) {
                 self.brain.may_come(kind);
             }
@@ -884,6 +900,8 @@ impl World {
             k.lists.fill(NONE);
             k.through.fill(NONE);
         }
+        // Whoever is near still says so again in the next frame.
+        self.wants_pages = false;
         self.showed.fill(NO_PART);
         self.active.clear();
         self.pages_on.fill([0; PART_STEPS]);
@@ -1723,6 +1741,7 @@ impl World {
         if self.grades_wait {
             self.load_grade(r);
         }
+        self.open_pages(r);
         (self.last_at, self.last_eye, self.last_time) = (Some(at), Some(eye), now);
         let step = Step { at, eye, now, clock, dt, vel, jump };
         if !early {
@@ -2697,6 +2716,8 @@ fn new_brain(
 ) -> Result<Brain, String> {
     let sizes = r.pools.sizes;
     let mut config = steering::config(&sizes, shapes, detail, (back, view));
+    let closed = r.pools.first_page();
+    (config.pages_closed, config.page_limit, config.far_first) = (closed, steering::page_limit(&sizes, shapes, closed), steering::far_first(&sizes, closed));
     config.slice_ns = slice * 1000;
     (config.lead_s, config.tile_lead_s) = (config.lead_s * lead, config.tile_lead_s * lead);
     config.behind_in_flight = behind;

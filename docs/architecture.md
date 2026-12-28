@@ -434,7 +434,8 @@ bounds that may pass 250 m. `crates/format` owns the exact layout and writes it 
 | Name | Value |
 | --- | ---: |
 | Page | 16,384 bytes |
-| Page pool, laptop | 62,000 slots (49,152 in low graphics); fail above 52,700 |
+| Page pool, laptop | 49,152 slots, 62,000 near a kind that needs them |
+| Pages needed at once, laptop | at most 85 % of the 49,152, 92 % of the 62,000 |
 | Texture tile pool, laptop | 16,384 slots; fail above 15,073 |
 | Always-loaded records | 40 MiB |
 | Cluster | up to 64 points, 96 triangles |
@@ -446,6 +447,22 @@ bounds that may pass 250 m. `crates/format` owns the exact layout and writes it 
 | Compile jobs at once | 16; one start and one warm draw a frame |
 | Shader groups kept | 192 |
 | Camera speed | 0.3 x height a second, 100 to 2,000 m/s |
+
+### The last 12,848 pages come when somebody needs them
+
+They take 211 MB, and one kind of zone needs them. So a visit that never comes near such a kind doesn't have them.
+
+- **Two buffers from the start.** The pages 12,848 to 61,999 are there at once. For those before them stands a buffer of one page.
+  Every layout and shader knows both (`wgsl::in_two`, as for a card that binds only 128 MiB), so nothing is
+  compiled later and no page moves. Each word of a page costs a comparison for that.
+- **Who asks:** a kind with more than 32,768 shapes of models, once it stands in the 5 x 5 cells round the camera. The world file
+  says so before the kind's own file is open.
+- **How it comes** (`gpu::late`, `Pools::grow_on`): the card says whether it has room, clears 8 MiB in each picture, and once it is
+  done, every group with the pages in it is made anew. Then the streamer gets the slots and may need 92 % of all, and what detail is still given away goes evenly (`far_first` 0), not first from the far parts.
+  Whoever makes such a group goes through `Pools::ground`: nobody else gets the buffer.
+- **Without room** all stays as it is, for the rest of the visit, and the kind is drawn in less detail. It is no error.
+- **Never** in low graphics, on phones, or on a card with fewer than nine buffers a stage or that binds under 768 MiB.
+- `?late=0` has all pages in one buffer before anything else, 2 the late ones in any case, 3 a card without room.
 
 ### One seat for each kind of zone
 

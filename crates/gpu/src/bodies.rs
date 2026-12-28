@@ -406,7 +406,7 @@ mod card {
     use crate::layouts::Painter;
     use crate::pipelines::{blend_add, depth_state};
     use format::zone::Blocks;
-    use crate::pools::{COPY_DST, Pools, STORAGE, UNIFORM, buffer};
+    use crate::pools::{COPY_DST, Ground, Grounded, Pools, STORAGE, UNIFORM, buffer, in_order};
     use js_sys::Object;
     use std::rc::Rc;
     use wasm_bindgen::prelude::*;
@@ -445,7 +445,7 @@ mod card {
         /// Whoever is drawn, and the sheet. The world before them is the crowd's: `Pools::crowd_world`.
         groups: [GpuBindGroup; 2],
         /// The ground, for the steps before.
-        ground: GpuBindGroup,
+        ground: Grounded,
         steps: [GpuBindGroup; 2],
         works: [GpuComputePipeline; 3],
         solid: GpuRenderPipeline,
@@ -463,7 +463,8 @@ mod card {
         falls_on: GpuBuffer,
         /// Whose shadows, for the steps; the ground, and what the drawing wants to know.
         steps: GpuBindGroup,
-        groups: [GpuBindGroup; 2],
+        land: Grounded,
+        laid: GpuBindGroup,
         none: GpuComputePipeline,
         falls: GpuComputePipeline,
         into: GpuRenderPipeline,
@@ -502,6 +503,7 @@ mod card {
         /// `Pools::crowd_layout`: they read the same of the world as a crowd.
         drawn_in: GpuBindGroupLayout,
         pages_on: Option<GpuBuffer>,
+        ground: Ground,
         own: [GpuBuffer; OWN],
         /// Which of `Parts::large` is being filled, and how many bytes of it are there.
         fills: [usize; 2],
@@ -561,6 +563,7 @@ mod card {
                 zones: pools.zones.clone(),
                 drawn_in: pools.crowd_layout.clone(),
                 pages_on: pools.pages_on.clone(),
+                ground: pools.ground.clone(),
                 own,
                 shown,
                 lite: lite.map(|l| (l, far)),
@@ -653,6 +656,7 @@ mod card {
                 zones,
                 drawn_in,
                 pages_on,
+                ground,
                 own,
                 shown,
                 falls_on,
@@ -693,7 +697,14 @@ mod card {
             let place = group(draws, "", 1, &[what, rows, bones, lights, orders, looks, casts])?;
             // From here on as in `crowd.rs`, whose pipelines these are if it has made them already.
             let first: Vec<_> = [frame, pages, seen_lists, seen, instances].into_iter().chain(&pages_on).collect();
-            let scene = group(steps, "crowd_bones", 0, &first)?;
+            // The same with the pages in it, which may come from elsewhere later: `Ground`.
+            let grounded = |who: Painter, entry: &str, buffers: &[&GpuBuffer]| {
+                let what = who.group(entry, on, 0);
+                let layout = t.layout(&what)?;
+                let group = ground.bind(&layout, in_order(&what, buffers));
+                Ok::<_, String>((layout, group))
+            };
+            let scene = grounded(steps, "crowd_bones", &first)?;
             let bones_group = group(steps, "crowd_bones", 1, &[what, rows, moments, bones])?;
             let light_group = group(steps, "crowd_find", 1, &[rows, lights, found, asks])?;
             let looks_layout = t.layout(&draws.group("", on, 2))?;
@@ -792,7 +803,7 @@ mod card {
             let sunny = falls_on.map(|falls| {
                 let steps = group(Painter::BodiesFalls, "living_falls", 1, &[&falls, casts])?;
                 let land: Vec<_> = [frame, pages, seen, instances, &zones].into_iter().chain(&pages_on).collect();
-                let land = group(Painter::BodiesShade, "", 0, &land)?;
+                let land = grounded(Painter::BodiesShade, "", &land)?;
                 let d = obj(&[
                     ("label", "bodies in the sun".into()),
                     ("size", list(&[&COVER[0].into(), &COVER[1].into()])),
@@ -847,7 +858,8 @@ mod card {
                 pass,
                 falls_on,
                 steps: steps.1,
-                groups: [land.1, laid.1],
+                land: land.1,
+                laid: laid.1,
                 none: any().unchecked_into(),
                 falls: any().unchecked_into(),
                 into: any().unchecked_into(),
@@ -940,7 +952,7 @@ mod card {
             if many == 0 {
                 return;
             }
-            pass.set_bind_group(0, Some(&self.ground));
+            pass.set_bind_group(0, Some(&*self.ground.now()));
             pass.set_bind_group(1, Some(&self.steps[0]));
             pass.set_pipeline(&self.works[0]);
             pass.dispatch_workgroups(many);
@@ -963,7 +975,7 @@ mod card {
         pub fn lay(&self, encoder: &GpuCommandEncoder, pools: &Pools) {
             let Some(sun) = self.sun() else { return };
             let Ok(pass) = encoder.begin_render_pass(sun.pass.unchecked_ref()) else { return };
-            pass.set_bind_group(0, Some(&pools.crowd_world));
+            pass.set_bind_group(0, Some(&*pools.crowd_world.now()));
             pass.set_bind_group(1, Some(&self.groups[0]));
             pass.set_bind_group(2, Some(&self.groups[1]));
             pass.set_pipeline(&sun.into);
@@ -1000,8 +1012,8 @@ mod card {
                 return;
             }
             if let Some(sun) = self.sun().filter(|_| shadows) {
-                main.set_bind_group(0, Some(&sun.groups[0]));
-                main.set_bind_group(1, Some(&sun.groups[1]));
+                main.set_bind_group(0, Some(&*sun.land.now()));
+                main.set_bind_group(1, Some(&sun.laid));
                 for pipeline in [&sun.under, &sun.shade] {
                     main.set_pipeline(pipeline);
                     main.draw_indirect_with_u32(&sun.falls_on, 0);
@@ -1009,7 +1021,7 @@ mod card {
             }
             let [place, seen] = &self.groups;
             // Not kept here: the picture of the sky in it comes and goes.
-            main.set_bind_group(0, Some(&pools.crowd_world));
+            main.set_bind_group(0, Some(&*pools.crowd_world.now()));
             main.set_bind_group(1, Some(place));
             main.set_bind_group(2, Some(seen));
             let (first, many) = (
@@ -1029,7 +1041,7 @@ mod card {
             }
             main.set_pipeline(&self.solid);
             self.some(main, self.scene.draws(), |i, l| [if whole.is_some() { self.full(i) } else { 0 }, l.many]);
-            main.set_bind_group(0, Some(&pools.world));
+            main.set_bind_group(0, Some(&*pools.world.now()));
             main.set_index_buffer(&pools.indices, GpuIndexFormat::Uint32);
         }
         /// How many of them the next picture has.

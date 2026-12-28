@@ -12,6 +12,8 @@ pub const PAGE_BYTES: u32 = 16_384;
 /// So many pages are 128 MiB, the most that every card binds at once. Where they are more than the card binds, they lie
 /// in two buffers: `wgsl::in_two`.
 pub const PAGES_A_PIECE: u32 = 8_192;
+/// So many pages are there from the start, 805 MB. A larger pool gets the rest when somebody needs it: `late.rs`.
+pub const PAGES_AT_FIRST: u32 = 49_152;
 /// Tiles are 128 x 128 ASTC 4x4, eight to a layer of the pool texture.
 pub const TILE_BYTES: u32 = 16_384;
 pub const TILES_PER_LAYER: u32 = 8;
@@ -553,6 +555,10 @@ pub struct Setup {
     /// Low graphics: a cheap haze past a border, `wgsl::with_cheap_haze` and `FrameRow::gives_sky`. And a zone's shaders do without
     /// what they keep for high ones: `wgsl::for_graphics`.
     pub low: bool,
+    /// What a pool has beyond `PAGES_AT_FIRST` comes only when somebody needs it: `late.rs`.
+    pub late: bool,
+    /// For a test: the card says then that it has no room.
+    pub refuses: bool,
 }
 
 /// Some of what a card may lack, a bit for each: [`Lacks::NAMES`].
@@ -811,14 +817,19 @@ impl PoolSizes {
         self.indices / 3 - 131_072
     }
 
-    /// Whether a card that binds so many bytes at once needs the pages in two buffers.
-    pub fn in_two(&self, binds: f64) -> bool {
-        self.pages > PAGES_A_PIECE && self.pages as f64 * PAGE_BYTES as f64 > binds
+    /// How many pages lie in the first of two buffers, on a card that binds so many bytes at once and lets a stage read so
+    /// many buffers. 0: all lie in one. And whether that first one comes `late`, for whoever lets it.
+    pub fn first_piece(&self, binds: f64, buffers: f64, late: bool) -> (u32, bool) {
+        let fits = |pages: u32| pages as f64 * PAGE_BYTES as f64 <= binds;
+        if late && self.pages > PAGES_AT_FIRST && fits(PAGES_AT_FIRST) && buffers >= 9.0 {
+            return (self.pages - PAGES_AT_FIRST, true);
+        }
+        (if self.pages > PAGES_A_PIECE && !fits(self.pages) { PAGES_A_PIECE } else { 0 }, false)
     }
 
-    /// The most that has to be bound at once, and lie in one buffer.
-    pub fn biggest(&self, in_two: bool) -> f64 {
-        let pages = if in_two { PAGES_A_PIECE.max(self.pages - PAGES_A_PIECE) } else { self.pages };
+    /// The most that has to be bound at once, and lie in one buffer. `first`: `first_piece`.
+    pub fn biggest(&self, first: u32) -> f64 {
+        let pages = first.max(self.pages - first);
         (pages as f64 * PAGE_BYTES as f64).max(self.indices as f64 * 4.0)
     }
 
@@ -1436,6 +1447,25 @@ pub(crate) mod tests {
         let corner = sum(row.forward, row.right) + Vec4::from(row.up);
         let c = Mat4::from_cols_array_2d(&row.view_proj) * corner.truncate().extend(1.0);
         assert!((c.x / c.w - 1.0).abs() < 1e-4 && (c.y / c.w - 1.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn only_a_large_pool_on_a_fitting_card_gets_pages_later() {
+        let [large, middle, iphone] = [PoolSizes::LAPTOP, PoolSizes::MIDDLE, PoolSizes::IPHONE];
+        let mb = |n: f64| n * 1_048_576.0;
+        // What stays in one buffer from the start is as large as the whole pool was before.
+        assert_eq!(large.first_piece(mb(4_096.0), 10.0, true), (12_848, true));
+        assert_eq!(large.biggest(12_848), mb(768.0));
+        // Without room for a ninth buffer all lie in one, and where one holds too little, in two that are both there at once.
+        assert_eq!(large.first_piece(mb(4_096.0), 8.0, true), (0, false));
+        assert_eq!(large.first_piece(mb(4_096.0), 10.0, false), (0, false));
+        assert_eq!(large.first_piece(mb(512.0), 10.0, true), (PAGES_A_PIECE, false));
+        assert_eq!(large.first_piece(mb(800.0), 10.0, true), (12_848, true));
+        for s in [middle, iphone] {
+            assert_eq!(s.first_piece(mb(4_096.0), 10.0, true), (0, false));
+        }
+        assert_eq!(middle.first_piece(mb(128.0), 10.0, true), (PAGES_A_PIECE, false));
+        assert_eq!(middle.biggest(0), middle.pages as f64 * PAGE_BYTES as f64);
     }
 
     #[test]

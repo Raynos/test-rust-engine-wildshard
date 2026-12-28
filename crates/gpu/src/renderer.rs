@@ -2,7 +2,7 @@
 //!
 //! One command buffer a frame. After `Renderer::open`, a frame makes no Rust allocations.
 
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, Ref, RefCell};
 use std::rc::Rc;
 
 use js_sys::{Array, Function, JsString, Object};
@@ -970,10 +970,10 @@ impl Renderer {
     }
 
     /// The step that says how high the water around them is drawn, once that water has its shader.
-    fn heave_of(&self, n: &HeroPainter) -> Option<(GpuComputePipeline, &GpuBindGroup)> {
+    fn heave_of(&self, n: &HeroPainter) -> Option<(GpuComputePipeline, Ref<'_, GpuBindGroup>)> {
         let group = self.lists.get(n.waves()?)?.group?;
         let (content, _) = self.pipelines.ready(group)?;
-        Some((self.heaves.find(content)?, &self.heaves.world))
+        Some((self.heaves.find(content)?, self.heaves.world.now()))
     }
 
     /// Has that step made for whoever needs it, while nothing else is being made.
@@ -1062,6 +1062,7 @@ impl Renderer {
             report.work.started = self.pipelines.start(frame);
             return report;
         }
+        self.pools.grow_on(&self.gpu);
         let skip = self.skip;
         let with = |part: u32| skip & part == 0;
         let [people, glow] = [with(part::PEOPLE), with(part::GLOW)];
@@ -1189,7 +1190,7 @@ impl Renderer {
         pass.set_pipeline(warp);
         pass.set_bind_group(0, Some(&to.bind));
         pass.draw(3);
-        pass.set_bind_group(0, Some(&self.pools.world));
+        pass.set_bind_group(0, Some(&*self.pools.world.now()));
         pass.set_index_buffer(&self.pools.indices, GpuIndexFormat::Uint32);
         if people {
             self.draw_people(&pass);
@@ -1392,7 +1393,7 @@ impl Renderer {
             };
             let Some(pipeline) = own.get().or_else(|| self.engine.first_cut[step].get()) else { continue };
             pass.set_pipeline(pipeline);
-            pass.set_bind_group(0, Some(&self.pools.cut[step].1));
+            pass.set_bind_group(0, Some(&*self.pools.cut[step].1.now()));
             if let (Part::Second, Some(second)) = (part, &self.targets.second) {
                 let by = if step == 4 { &second.grid.seen } else { &self.targets.cover.seen };
                 pass.set_bind_group(1, Some(by));
@@ -1450,7 +1451,7 @@ impl Renderer {
         let to_sun = view.sun.filter(|_| self.entries > 0 && !self.gpu.setup.sunless);
         if let Some(old) = self.sun.take_if(|s| to_sun.is_none() || s.edge != view.sun_edge) {
             self.timers.forget(&[Pass::Sun]);
-            self.pools.show_sun(&self.gpu, None);
+            self.pools.show_sun(None);
             old.destroy();
         }
         let to_sun = to_sun?;
@@ -1458,7 +1459,7 @@ impl Renderer {
             let new = SunPicture::new(&self.gpu, view.sun_edge).ok()?;
             self.timers.time(&self.sun_cut, Pass::Sun, true, false);
             self.timers.time(&new.pass, Pass::Sun, false, true);
-            self.pools.show_sun(&self.gpu, Some(new.view.clone()));
+            self.pools.show_sun(Some(new.view.clone()));
             self.sun = Some(new);
         }
         let sun = self.sun.as_mut()?;
@@ -1492,7 +1493,7 @@ impl Renderer {
         show(&sun.rows[0]);
         self.cut(encoder, false, true, None);
         if let Ok(pass) = encoder.begin_render_pass(sun.pass.unchecked_ref()) {
-            pass.set_bind_group(0, Some(&self.pools.world_plain));
+            pass.set_bind_group(0, Some(&*self.pools.world_plain.now()));
             pass.set_index_buffer(&self.pools.indices, GpuIndexFormat::Uint32);
             for (i, l) in self.lists.iter().enumerate().filter(|(_, l)| !l.idle) {
                 let shape = match l.variant.alpha {
@@ -1570,7 +1571,7 @@ impl Renderer {
             let size = [self.targets.width, self.targets.height].map(|n| n.div_ceil(smaller));
             let Ok(new) = SkyPicture::new(&self.gpu, size) else { return false };
             let Ok(seen) = new.light.create_view() else { return false };
-            self.pools.show_sky(&self.gpu, Some(seen.into()));
+            self.pools.show_sky(Some(seen.into()));
             self.targets.sky = Some(new);
         }
         wanted
@@ -1578,7 +1579,7 @@ impl Renderer {
 
     fn drop_sky_picture(&mut self) {
         if let Some(old) = self.targets.sky.take() {
-            self.pools.show_sky(&self.gpu, None);
+            self.pools.show_sky(None);
             old.destroy();
         }
     }
@@ -1597,7 +1598,7 @@ impl Renderer {
         let Ok(pass) = encoder.begin_render_pass(sky.pass.unchecked_ref()) else {
             return;
         };
-        pass.set_bind_group(0, Some(&self.pools.world_plain));
+        pass.set_bind_group(0, Some(&*self.pools.world_plain.now()));
         Self::lay_skies(&self.engine.whole, &pass, &skies, view);
         pass.end();
     }
@@ -1619,7 +1620,7 @@ impl Renderer {
         let Ok(main) = encoder.begin_render_pass(pass.unchecked_ref()) else {
             return;
         };
-        main.set_bind_group(0, Some(&self.pools.world));
+        main.set_bind_group(0, Some(&*self.pools.world.now()));
         let [w, h] = self.picture().map(|n| n as f32);
         main.set_viewport(0.0, 0.0, w, h, 0.0, 1.0);
         main.set_index_buffer(&self.pools.indices, GpuIndexFormat::Uint32);
@@ -1857,7 +1858,7 @@ impl Renderer {
             return false;
         }
         if let Ok(warm) = encoder.begin_render_pass(self.warm_pass.unchecked_ref()) {
-            warm.set_bind_group(0, Some(&self.pools.world));
+            warm.set_bind_group(0, Some(&*self.pools.world.now()));
             warm.set_index_buffer(&self.pools.indices, GpuIndexFormat::Uint32);
             warm.set_pipeline(pipeline);
             warm.draw_indexed_with_instance_count_and_first_index(WARM_CLUSTERS * 3, 1, first);

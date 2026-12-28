@@ -954,7 +954,7 @@ impl World {
             }
         }
         if gone {
-            r.pools.drop_whole(&r.gpu);
+            r.pools.drop_whole();
         }
         // Shaders ask the picture's own row whether all of it is there.
         for (i, k) in self.kinds.iter_mut().enumerate() {

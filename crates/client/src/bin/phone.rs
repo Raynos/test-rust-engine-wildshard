@@ -2,10 +2,12 @@
 //!
 //! `phone <folder with world.wsworld, world.kinds and the .tables> [--pages N] [--tiles N] [--rows R]
 //! [--aspect A] [--turn SECONDS] [--mb-s N] [--behind HALVINGS]
-//! [--behind-most HALVINGS] [--behind-in-flight HALVINGS] [--swift SHARE] [--fill SHARE] [--lead SECONDS] [--least-pace M_PER_S] [--finest METRES] [--alone HALVINGS] [--worn 0|1|2] [--quick] [--zones A,B] [--holds]
+//! [--behind-most HALVINGS] [--behind-in-flight HALVINGS] [--swift SHARE] [--fill SHARE] [--far-first SHARE] [--lead SECONDS] [--least-pace M_PER_S] [--finest METRES] [--alone HALVINGS] [--worn 0|1|2] [--quick] [--zones A,B] [--holds]
 //! [--longer TIMES] [--pools large|middle|small|phone|iphone|tiny]`
 //!
 //! `--pools` has the lists of that size too, not only its pages and tiles, and is `small` if not said. The names are the page's own.
+//! With `large`, a computer's last pages come only near a kind that needs them, as in the page, and stay. With `--fill` or
+//! `--far-first` all are there from the start.
 //!
 //! `--holds` also prints, for each place, what kinds of model and which models hold the pages: a hash of the name, as in the
 //! file, kind (0 the zone's own shape, 1 fixed things, 2 plants, 3 trees, 4 rocks), shapes in view, shapes around, near pages.
@@ -23,9 +25,10 @@
 //! of 90 m at 40 m/s, looking ahead. For each round it prints how many pages were copied, how many of those had been thrown out
 //! before, and what the pool held on the way: needed, spare, and what of it was in view.
 //!
-//! `--starts [--fps N] [--zones A,B]` walks 6 s at each kind's start, 5 m/s at eye height, and is then in full flight within half a
+//! `--starts [--ways N] [--fps N] [--zones A,B]` walks 6 s at each kind's start, 5 m/s at eye height, and is then in full flight within half a
 //! second: 100 m/s, straight on and up to 25 m. It prints how much of the picture wasn't as fine as it should be in the 5 s after
-//! that, and how far off, and how many pages were copied while walking and while flying.
+//! that, and how far off, how many pages were copied while walking and while flying, and how many groups came late for want of
+//! pages or behind others. `--ways`: so many directions, one after the other.
 //!
 //! `--spread [--zones A,B] [--up METRES]` stands 25 m over each kind's start and counts the pages needed there by distance and by error.
 //!
@@ -68,6 +71,7 @@ mod native {
     use client::brief::{self, Brief};
     use client::layout::{self, Layout};
     use client::links::{Links, kid_from};
+    use client::order::AROUND;
     use client::params::Params;
     use client::share::Share;
     use client::steering;
@@ -82,6 +86,8 @@ mod native {
     const FRAME: f64 = 1.0 / 60.0;
     /// `--tiles-fit`: from here on nobody sees that a texture is less sharp than asked for.
     const SHARP: f32 = 0.995;
+    /// So many pictures after somebody has asked, a computer's late pages are there: 201 MiB, 8 in each, and the card's two answers.
+    const LATE_PICTURES: u32 = 30;
     /// Pages for plants, which the page keeps for itself: `seated::PLANT_SLOTS`.
     const PLANT_SLOTS: u32 = 192;
 
@@ -291,6 +297,7 @@ mod native {
         swift: f32,
         /// The share of the slots that may be needed at once.
         fill: Option<f32>,
+        far_first: Option<f32>,
         /// Seconds that the movers' clock is ahead.
         clock: f64,
         /// `Config::lead_s` and `tile_lead_s`.
@@ -326,6 +333,17 @@ mod native {
         clock: f64,
         /// `Params::worn` is 2: no near pages. The page has them for the few groups that its zones' own shaders draw.
         no_near: bool,
+        late: Option<LatePages>,
+    }
+
+    /// The pages of a computer that come only near a kind that needs them, as in the page: `Pools::grow`. Then they stay.
+    struct LatePages {
+        /// `Config::page_limit` and `Config::far_first` once they are there.
+        then: (u32, f32),
+        /// The cell that was looked round last.
+        seen: Option<[i32; 2]>,
+        /// How many pictures the card still needs, as soon as somebody has asked.
+        left: Option<u32>,
     }
 
     impl<'w> Try<'w> {
@@ -344,6 +362,16 @@ mod native {
                 config.behind[1] = b;
             }
             config.behind_in_flight = tries.behind_in_flight;
+            // Who tries another share of the pages, or shares detail out otherwise, has all pages from the start.
+            let tried = tries.fill.is_some() || tries.far_first.is_some();
+            let (closed, is_late) = sizes.first_piece(f64::MAX, f64::MAX, !tried);
+            let late = is_late.then(|| LatePages { then: (config.page_limit, config.far_first), seen: None, left: None });
+            if is_late {
+                (config.pages_closed, config.page_limit, config.far_first) = (closed, steering::page_limit(sizes, world.shapes(), closed), steering::far_first(sizes, closed));
+            }
+            if let Some(f) = tries.far_first {
+                config.far_first = f;
+            }
             if let Some(f) = tries.fill {
                 config.page_limit = (config.page_slots as f32 * f) as u32;
             }
@@ -387,7 +415,27 @@ mod native {
                 clock: tries.clock,
                 card: None,
                 no_near: tries.worn > 1,
+                late,
             })
+        }
+
+        /// As `client::world` does it: a kind in the 5 x 5 asks, and the card clears a bit of them in each picture.
+        fn open_pages(&mut self, cell: [i32; 2]) {
+            let Some(late) = &mut self.late else { return };
+            if late.left.is_none() && late.seen.replace(cell) != Some(cell) {
+                let world = self.world;
+                let round = (-AROUND..=AROUND).flat_map(|x| (-AROUND..=AROUND).map(move |z| [cell[0] + x, cell[1] + z]));
+                let asks = round.filter_map(|c| world.kind_at(c)).any(|k| steering::wants_all_pages(&world.briefs[k].needs));
+                late.left = asks.then_some(LATE_PICTURES);
+            }
+            match &mut late.left {
+                None => {}
+                Some(0) => {
+                    self.brain.open_pages(late.then.0, late.then.1);
+                    self.late = None;
+                }
+                Some(n) => *n -= 1,
+            }
         }
 
         fn answers(&mut self) {
@@ -439,6 +487,7 @@ mod native {
         pub fn frame(&mut self, at: WorldPos, dir: [f32; 3], jump: bool) {
             self.now += self.step;
             self.answers();
+            self.open_pages(at.cell);
             self.brain.look(dir);
             let kind = self.world.kind_at(at.cell).unwrap_or(0);
             let ground = self.world.briefs[kind].head.ground;
@@ -969,17 +1018,19 @@ mod native {
     }
 
     /// `--starts`: see above.
-    fn starts(t: &mut Try, kinds: &[usize]) -> Result<(), String> {
-        println!("START zone | needed walking | copied walking, flying | flying: not fine %, mean and worst | px off, mean and worst | quality");
-        for &kind in kinds {
+    fn starts(t: &mut Try, kinds: &[usize], ways: u32) -> Result<(), String> {
+        println!("START zone | needed walking | copied walking, flying | flying: not fine %, mean and worst | px off, mean and worst | late for pages, behind others, px | needed at most, of | quality, least");
+        for (&kind, way) in kinds.iter().flat_map(|k| (0..ways).map(move |w| (k, w))) {
             let h = &t.world.briefs[kind].head;
             let cell = *t.world.cells(kind).first().ok_or("a kind without a place")?;
-            let (d, dt) = (dir(0.8, 0.0), t.step as f32);
+            let (d, dt) = (dir(0.8 + std::f32::consts::TAU * way as f32 / ways as f32, 0.0), t.step as f32);
             let mut m = [h.spawn[0], h.spawn[1] + 1.7, h.spawn[2]];
             t.vel = [0.0; 3];
             t.settle(WorldPos { cell, m }, d, 30.0, true);
             let (mut copied, mut worst, mut sums, mut flown, mut needed) = ([0u32; 2], [0.0f32; 2], [0.0f64; 2], 0.0, 0);
             let (from, mut speed) = (t.now, 5.0f32);
+            t.brain.forget_history();
+            let (mut most, mut least) = (0, 1.0f32);
             while t.now - from < 11.5 {
                 let flies = t.now - from > 6.0;
                 if flies {
@@ -996,12 +1047,14 @@ mod native {
                     continue;
                 }
                 flown += 1.0;
+                (most, least) = (most.max(s.pages_needed), least.min(s.quality));
                 for (k, v) in [s.rough * 100.0, s.seen_px[0]].into_iter().enumerate() {
                     (worst[k], sums[k]) = (worst[k].max(v), sums[k] + f64::from(v));
                 }
             }
             let [rough, off] = sums.map(|s| s / flown);
-            println!("START {:13} | {needed:5} | {:5} {:5} | {rough:4.1} {:4.1} | {off:4.1} {:4.1} | {:.2}", t.world.names[kind], copied[0], copied[1], worst[0], worst[1], t.brain.stats.quality);
+            let s = &t.brain.stats;
+            println!("START {:13} | {needed:5} | {:5} {:5} | {rough:4.1} {:4.1} | {off:4.1} {:4.1} | {:5} {:5} {:4.1} | {most:5} {} | {:.2} {least:.2}", t.world.names[kind], copied[0], copied[1], worst[0], worst[1], s.late_pages, s.late_after, s.late_px, t.brain.cfg.page_limit, s.quality);
         }
         Ok(())
     }
@@ -1082,6 +1135,7 @@ mod native {
             behind_in_flight: given("--behind-in-flight")?.unwrap_or(0.0),
             swift: given("--swift")?.unwrap_or(1.0),
             fill: given("--fill")?,
+            far_first: given("--far-first")?,
             clock: num("--clock", 0.0)?,
             lead: given("--lead")?,
             least_pace: given("--least-pace")?,
@@ -1146,7 +1200,7 @@ mod native {
                 return skies_in_time(&anew, num("--speed", 100.0)? as f32, num("--crossings", 14.0)? as usize);
             }
             if args.iter().any(|a| a == "--starts") {
-                return starts(&mut t, &kinds);
+                return starts(&mut t, &kinds, num("--ways", 1.0)? as u32);
             }
             return rounds(&mut t, &kinds, num("--rounds", 3.0)? as u32, num("--radius", 90.0)? as f32);
         }

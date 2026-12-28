@@ -1646,6 +1646,16 @@ impl Brain {
         }
     }
 
+    /// The same quality is given away in other shares: every reach is another one, and so is each sum of the last sweep.
+    pub(crate) fn share_anew(&mut self) {
+        self.soft = self.soft_at(self.down);
+        self.load_for_goal();
+        self.shifted = 0;
+        self.wake(self.settling, true);
+        self.sizes.changed_at = self.now;
+        self.sizes.restart(self.now);
+    }
+
     /// Is there next to nothing left to load or to ease in? What can't be had doesn't count, or nobody would ever arrive.
     fn still(&self) -> bool {
         let never = (self.stats.lost_queued + self.stats.no_room) as usize;
@@ -1988,7 +1998,7 @@ impl Brain {
     /// Pages in the pool that something needs, without the far shapes.
     fn pages_loaded(&self) -> u32 {
         let s = &self.pages.slots;
-        (s.all() - s.free() - s.waiting()) as u32 - self.far_shape_pages() - self.pages.spare
+        s.taken() as u32 - self.far_shape_pages() - self.pages.spare
     }
 
     /// So many pages fit, by their number or by what they take, whichever is less.

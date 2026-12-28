@@ -15,7 +15,7 @@ use crate::device::Gpu;
 use crate::hero::{heave_code, whole};
 use crate::js::obj;
 use crate::layouts::Painter;
-use crate::pools::{Pools, bind, layout};
+use crate::pools::{Grounded, Pools, bind, layout};
 
 /// More kinds of moving water than one meets in a while.
 const KEPT: usize = 6;
@@ -37,7 +37,7 @@ pub(crate) struct Heaves {
     device: GpuDevice,
     texts: crate::device::Texts,
     layout: JsValue,
-    pub world: GpuBindGroup,
+    pub world: Grounded,
     all: Vec<Heave>,
 }
 
@@ -55,15 +55,14 @@ pub(crate) fn own(gpu: &Gpu, found: &GpuBuffer, rows: &GpuBuffer) -> GpuBindGrou
 
 impl Heaves {
     pub fn new(gpu: &Gpu, pools: &Pools) -> Self {
-        let parts = pools.vertex_parts();
-        let world = layout(gpu, &Painter::Heave.group("heave", pools.pages_on.is_some(), 0));
+        let world = layout(gpu, &Painter::Heave.group("heave", pools.in_two(), 0));
         let both = [&world, &own_layout(gpu)].map(JsValue::from);
         let d = obj(&[("bindGroupLayouts", js_sys::Array::from_iter(both).into())]);
         Heaves {
             device: gpu.device.clone(),
             texts: gpu.texts(),
             layout: gpu.device.create_pipeline_layout(d.unchecked_ref()).into(),
-            world: bind(gpu, &world, &parts.iter().map(|&(n, b)| (n, whole(b))).collect::<Vec<_>>()),
+            world: pools.ground.bind(&world, pools.vertex_parts().iter().map(|&(n, b)| (n, whole(b))).collect()),
             all: Vec::with_capacity(KEPT),
         }
     }

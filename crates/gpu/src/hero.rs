@@ -256,11 +256,11 @@ mod card {
     use crate::layouts::{Layout, Painter};
     use crate::pipelines::{blend_add, compile_messages, depth_state};
     use crate::pools::{
-        COPY_DST, COPY_SRC, INDIRECT, MAP_READ, Pools, STORAGE, UNIFORM, bind, buffer, in_order,
+        COPY_DST, COPY_SRC, Grounded, INDIRECT, MAP_READ, Pools, STORAGE, UNIFORM, buffer, in_order,
         layout,
     };
     use js_sys::{Array, Function, Object, Promise, Reflect, Uint8Array};
-    use std::cell::Cell;
+    use std::cell::{Cell, Ref};
     use std::rc::Rc;
     use wasm_bindgen::prelude::*;
     use wasm_bindgen_futures::JsFuture;
@@ -383,7 +383,7 @@ mod card {
         falls: GpuBuffer,
         falls_on: GpuBuffer,
         light_layout: GpuBindGroupLayout,
-        ground_light: GpuBindGroup,
+        ground_light: Grounded,
         heave: GpuBindGroup,
     }
     impl Drop for Own {
@@ -449,12 +449,12 @@ mod card {
             )?;
             let room = (size_of_val(&FALLS) + FALLS_ON * 4) as u64;
             let falls_on = buffer(gpu, "under the shadow", room, STORAGE | INDIRECT | COPY_DST)?;
-            let what = Painter::HeroLight.group("find", pools.pages_on.is_some(), 0);
+            let what = Painter::HeroLight.group("find", pools.in_two(), 0);
             let light_layout = layout(gpu, &what);
-            let world = [&pools.frame, &pools.pages, &pools.lists, &pools.seen, &pools.instances];
+            let world = pools.for_a_crowd();
             let own = [&found, &kept, &rows, &falls_on];
-            let all: Vec<_> = world.into_iter().chain(own).chain(&pools.pages_on).collect();
-            let ground_light = bind(gpu, &light_layout, &in_order(&what, &all));
+            let all: Vec<_> = world.iter().chain(own).chain(&pools.pages_on).collect();
+            let ground_light = pools.ground.bind(&light_layout, in_order(&what, &all));
             Ok(Self {
                 heave: crate::heaves::own(gpu, &found, &rows),
                 rows,
@@ -944,20 +944,20 @@ mod card {
             &self,
             pass: &GpuComputePassEncoder,
             pools: &Pools,
-            heave: Option<(GpuComputePipeline, &GpuBindGroup)>,
+            heave: Option<(GpuComputePipeline, Ref<'_, GpuBindGroup>)>,
         ) {
             if !self.stands {
                 return;
             }
-            pass.set_bind_group(0, Some(&self.own.ground_light));
+            pass.set_bind_group(0, Some(&*self.own.ground_light.now()));
             pass.set_pipeline(&self.kind.find);
             pass.dispatch_workgroups_indirect_with_u32(&pools.steps.fill, 0);
             if let Some((heave, world)) = heave {
                 pass.set_pipeline(&heave);
-                pass.set_bind_group(0, Some(world));
+                pass.set_bind_group(0, Some(&*world));
                 pass.set_bind_group(1, Some(&self.own.heave));
                 pass.dispatch_workgroups(1);
-                pass.set_bind_group(0, Some(&self.own.ground_light));
+                pass.set_bind_group(0, Some(&*self.own.ground_light.now()));
             }
             pass.set_pipeline(&self.kind.keep);
             pass.dispatch_workgroups(1);
@@ -985,7 +985,7 @@ mod card {
             let Ok(pass) = encoder.begin_render_pass(self.sun_pass.unchecked_ref()) else {
                 return;
             };
-            pass.set_bind_group(0, Some(&pools.world));
+            pass.set_bind_group(0, Some(&*pools.world.now()));
             pass.set_bind_group(1, Some(&self.place));
             self.draw_with(&pass, &self.kind.sun, &[false, true]);
             for rider in riders.into_iter().filter(|r| r.stands) {

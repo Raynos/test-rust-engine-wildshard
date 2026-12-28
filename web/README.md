@@ -160,6 +160,9 @@ repeats what they say.
 | `pages`         |          | so many pages in place of what that size has;  |
 |                 |          | iPhones have 8192                              |
 | `tiles`         |          | the same for tiles of pictures                 |
+| `late`          | 1        | a computer's last 12,848 pages come when a     |
+|                 |          | zone near needs them; 0 at the start, in one   |
+|                 |          | buffer; 2 in any case; 3 the card has no room  |
 | `ahead`         | 4        | Frames the card may be behind, 1 to 4          |
 | `loaders`       | 4        | Workers that load, 1 to 4; in Safari's engine  |
 |                 |          | 1 on phones, tablets and in low graphics       |

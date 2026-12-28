@@ -70,6 +70,8 @@ pub enum Sabotage {
 #[derive(Clone, Copy, Debug)]
 pub struct Config {
     pub page_slots: u32,
+    /// The first so many of them aren't there yet: [`Brain::open_pages`]. None is given out before.
+    pub pages_closed: u32,
     /// Above this many needed pages, quality drops and the run has failed.
     pub page_limit: u32,
     pub tile_slots: u32,
@@ -189,6 +191,7 @@ impl Config {
     pub fn laptop() -> Self {
         Self {
             page_slots: 49_152,
+            pages_closed: 0,
             page_limit: 41_779,
             tile_slots: 13_312,
             tile_limit: 11_315,
@@ -1072,6 +1075,7 @@ impl Brain {
         }
         // Better far shapes take their slots now and keep them.
         let mut pages = Pool::new(cfg.page_slots);
+        pages.slots.close(cfg.pages_closed);
         let mut far_slot = vec![0u16; zones.len()];
         for (z, at) in zones.iter().zip(&mut far_slot) {
             for k in 0..z.far_pages {
@@ -1227,10 +1231,21 @@ impl Brain {
         use crate::blocks::{Blocks, FULL};
         if self.frame != 0 || self.pages.slots.blocks.is_some() { return Err("page budget already active".into()); }
         let s = &mut self.pages.slots;
-        let fixed = (s.all() - s.free()) as u32 * FULL;
+        let fixed = s.taken() as u32 * FULL;
         if payload <= fixed + MAX_PAGES as u32 * FULL { return Err("no room for a group behind fixed pages".into()); }
         s.blocks = Some(Blocks::new(s.all(), payload - fixed));
         Ok(())
+    }
+
+    /// The slots that were closed are there. From now on so many pages may be needed at once, and the far parts give way so much
+    /// before the near ones: [`Config::page_limit`] and [`Config::far_first`]. Detail comes back as it always does where there is room.
+    pub fn open_pages(&mut self, page_limit: u32, far_first: f32) {
+        self.pages.slots.open();
+        (self.cfg.pages_closed, self.cfg.page_limit) = (0, page_limit);
+        if self.cfg.far_first != far_first {
+            self.cfg.far_first = far_first;
+            self.share_anew();
+        }
     }
 
     /// Consume before uploading any copies of the current frame.

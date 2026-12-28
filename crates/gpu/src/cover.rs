@@ -13,7 +13,7 @@ use crate::device::{Gpu, world_module};
 use crate::gently::{Later, Making, Order, When};
 use crate::js::{list, message, obj, set};
 use crate::layouts::{Layout, Painter};
-use crate::pools::{COPY_SRC, INDIRECT, Pools, STORAGE, bind, buffer, in_order, layout};
+use crate::pools::{COPY_SRC, Grounded, INDIRECT, Pools, STORAGE, bind, buffer, in_order, layout};
 use crate::rows::{PlacedRow, PoolSizes};
 use crate::timers::{Pass, Timers};
 use crate::wgsl;
@@ -38,8 +38,8 @@ const RENDER_ATTACHMENT: u32 = 0x10;
 
 pub(crate) struct Cover {
     /// For the large hiders, then for the rest.
-    pick: ([Later; 2], GpuBindGroup),
-    draw: (Later, GpuBindGroup),
+    pick: ([Later; 2], Grounded),
+    draw: (Later, Grounded),
     pyramid: (Later, GpuBindGroupLayout),
     /// The same from the depth of the world's first pass: `Setup::passes`.
     whole: Option<Later>,
@@ -73,11 +73,11 @@ pub(crate) struct Grid {
 }
 
 /// The frame, the pages and these buffers, for a painter that has only this group.
-pub(crate) fn world_group(gpu: &Gpu, pools: &Pools, what: &Layout, parts: &[&GpuBuffer]) -> (GpuBindGroupLayout, GpuBindGroup) {
-    let first = [&pools.frame, &pools.pages];
+pub(crate) fn world_group(gpu: &Gpu, pools: &Pools, what: &Layout, parts: &[&GpuBuffer]) -> (GpuBindGroupLayout, Grounded) {
+    let first = [&pools.frame, &pools.ground.mark];
     let all: Vec<_> = first.into_iter().chain(parts.iter().copied()).chain(&pools.pages_on).collect();
     let layout = layout(gpu, what);
-    let group = bind(gpu, &layout, &in_order(what, &all));
+    let group = pools.ground.bind(&layout, in_order(what, &all));
     (layout, group)
 }
 
@@ -108,7 +108,7 @@ impl Cover {
             let d = obj(&[("bindGroupLayouts", list(&[l]))]);
             device.create_pipeline_layout(d.unchecked_ref())
         };
-        let on = pools.pages_on.is_some();
+        let on = pools.in_two();
         let parts = [&pools.entries, &pools.tables, &hiders, &args];
         let (pick_layout, pick_group) = world_group(gpu, pools, &Painter::Cover.group("", on, 0), &parts);
         let parts = [&hiders, &pools.instances];
@@ -294,7 +294,7 @@ impl Cover {
             DRAW_BYTES,
         );
         let pass = encoder.begin_compute_pass_with_descriptor(self.first_pass.unchecked_ref());
-        pass.set_bind_group(0, Some(&self.pick.1));
+        pass.set_bind_group(0, Some(&*self.pick.1.now()));
         for size in self.pick.0.iter().filter_map(Later::get) {
             pass.set_pipeline(size);
             pass.dispatch_workgroups(pages.div_ceil(64));
@@ -302,7 +302,7 @@ impl Cover {
         pass.end();
         if let (Ok(pass), Some(draw)) = (encoder.begin_render_pass(screen.depth_pass.unchecked_ref()), self.draw.0.get()) {
             pass.set_pipeline(draw);
-            pass.set_bind_group(0, Some(&self.draw.1));
+            pass.set_bind_group(0, Some(&*self.draw.1.now()));
             let half = size.map(|n| n.div_ceil(2) as f32);
             pass.set_viewport(0.0, 0.0, half[0], half[1], 0.0, 1.0);
             pass.draw_indirect_with_u32(&self.args, 0);

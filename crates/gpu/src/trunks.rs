@@ -8,14 +8,14 @@ use std::collections::HashMap;
 
 use js_sys::Object;
 use wasm_bindgen::prelude::*;
-use web_sys::{GpuBindGroup, GpuBuffer, GpuCommandEncoder, GpuIndexFormat, GpuPipelineLayout, GpuRenderPipeline};
+use web_sys::{GpuBuffer, GpuCommandEncoder, GpuIndexFormat, GpuPipelineLayout, GpuRenderPipeline};
 
 use crate::cover::{Screen, world_group};
 use crate::device::Gpu;
 use crate::gently::{Later, Making, Order, When};
 use crate::js::{list, obj};
 use crate::layouts::Painter;
-use crate::pools::{COPY_DST, COPY_SRC, INDEX, INDIRECT, Pools, STORAGE, buffer};
+use crate::pools::{COPY_DST, COPY_SRC, Grounded, INDEX, INDIRECT, Pools, STORAGE, buffer};
 use crate::rows::{HIDE_ROOM, HIDE_SLOTS, PoolSizes, SeenRow, WARM_CLUSTERS};
 use crate::sun_picture::{SOLID, Shapes, code};
 use crate::wgsl;
@@ -39,9 +39,9 @@ const LIMITS: usize = FRESH.next_multiple_of(4);
 const LISTS: usize = 256;
 
 pub(crate) struct Trunks {
-    pick: (Later, GpuBindGroup),
+    pick: (Later, Grounded),
     /// As `Pools::world_plain`, with these rows for the seen ones.
-    world: GpuBindGroup,
+    world: Grounded,
     rows: GpuBuffer,
     indices: GpuBuffer,
     pub(crate) args: GpuBuffer,
@@ -82,7 +82,7 @@ impl Trunks {
             &indices,
             &args,
         ];
-        let (layout, group) = world_group(gpu, pools, &Painter::Trunks.group("", pools.pages_on.is_some(), 0), &parts);
+        let (layout, group) = world_group(gpu, pools, &Painter::Trunks.group("", pools.in_two(), 0), &parts);
         let (device, texts) = (gpu.device.clone(), gpu.texts());
         let make = move || {
             let module = crate::device::world_module(&device, texts, wgsl::trunks().into());
@@ -94,7 +94,7 @@ impl Trunks {
         let orders = vec![(When::Rest, Order::new("trunks", make))];
         let done = making.make(orders, before, all).await?;
         let pick = done.into_iter().next().expect_throw("one pipeline");
-        let world = pools.world_with_rows(gpu, &rows);
+        let world = pools.world_with_rows(&rows);
         let told = RefCell::default();
         Ok(Trunks { pick: (pick, group), world, rows, indices, args, fresh, shapes: Shapes::of_the_screen(), told, moves: HashMap::new() })
     }
@@ -141,14 +141,14 @@ impl Trunks {
         let pass = encoder.begin_compute_pass();
         let Some(pick) = self.pick.0.get() else { return pass.end() };
         pass.set_pipeline(pick);
-        pass.set_bind_group(0, Some(&self.pick.1));
+        pass.set_bind_group(0, Some(&*self.pick.1.now()));
         pass.dispatch_workgroups_indirect_with_u32(&pools.steps.clusters, 0);
         pass.end();
         let load: &Object = &screen.more_pass;
         if let Ok(pass) = encoder.begin_render_pass(load.unchecked_ref()) {
             let half = size.map(|n| n.div_ceil(2) as f32);
             pass.set_viewport(0.0, 0.0, half[0], half[1], 0.0, 1.0);
-            pass.set_bind_group(0, Some(&self.world));
+            pass.set_bind_group(0, Some(&*self.world.now()));
             pass.set_index_buffer(&self.indices, GpuIndexFormat::Uint32);
             for (slot, shape) in shapes {
                 pass.set_pipeline(shape);

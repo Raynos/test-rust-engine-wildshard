@@ -60,6 +60,14 @@ fn row(parts: &[(u32, Kind)]) -> Layout {
     let parts = (0..).zip(parts).map(|(n, &(stages, kind))| (n, stages, kind));
     Layout { parts: parts.collect() }
 }
+/// The binding of the pages, or of their first piece, in every group that has them.
+pub const PAGES: u32 = 1;
+
+/// What a group is made of, with these pages where it has any.
+pub fn with_these_pages<T: Clone>(parts: &[(u32, T)], pages: &T) -> Vec<(u32, T)> {
+    parts.iter().map(|(n, what)| (*n, if *n == PAGES { pages } else { what }.clone())).collect()
+}
+
 /// The frame and the pages at 0 and 1, then these from 3 on, and at last the pages' second buffer if there are two.
 fn with_pages(stage: u32, parts: &[Kind], in_two: bool) -> Layout {
     let first = [(0, Uniform), (1, Reads)];
@@ -413,7 +421,7 @@ mod tests {
             (o.name, o.code, o.painter, in_two)
         });
         let zone = with_a_zone().into_iter().flat_map(|(name, code, painter)| {
-            let two = wgsl::in_two(&code);
+            let two = wgsl::in_two(&code, crate::rows::PAGES_A_PIECE);
             [(name.clone(), code, painter, false), (format!("{name}, pages in two"), two, painter, true)]
         });
         own.chain(zone).collect()
@@ -427,6 +435,40 @@ mod tests {
             missing.extend(lacks(&name, &code, painter, |entry| painter.groups(entry, in_two)));
         }
         assert!(missing.is_empty(), "{}", missing.join("\n"));
+    }
+
+    /// Pages that come later go into every group that has any, and change nothing else. A crowd's has none: the first page with a
+    /// late pool stopped at that, at its start.
+    #[test]
+    fn late_pages_go_into_every_group_and_nowhere_else() {
+        let (mut with, mut without) = (std::collections::BTreeSet::new(), std::collections::BTreeSet::new());
+        for (name, code, painter, _) in everything().into_iter().filter(|e| e.3) {
+            let module = naga::front::wgsl::parse_str(&code).unwrap();
+            for entry in module.entry_points.iter().filter(|e| painter.runs(&e.name)) {
+                // The world's group is always the first one. Binding 1 is something else in a painter's own.
+                let layout = painter.group(&entry.name, true, 0);
+                let has = layout.parts.iter().any(|p| (p.0, p.2) == (PAGES, Reads));
+                assert_eq!(has, layout.has(PAGES_ON), "{name}: {} has one piece of two", entry.name);
+                if has { &mut with } else { &mut without }.insert(format!("{painter:?}"));
+                if !has && layout.has(PAGES) {
+                    continue; // a picture of its own, and `Ground` never sees it
+                }
+                let parts: Vec<_> = layout.parts.iter().map(|p| (p.0, format!("binding {}", p.0))).collect();
+                let holders = crate::late::Holders::new("one page".to_string());
+                let (before, of) = (parts.clone(), parts);
+                let group = holders.hold(move |pages| with_these_pages(&of, pages));
+                for now in ["one page", "the late pages"] {
+                    holders.swap(now.to_string());
+                    let mut should = before.clone();
+                    should.iter_mut().filter(|p| p.0 == PAGES).for_each(|p| p.1 = now.to_string());
+                    assert_eq!(*group.now(), should, "{name}: {}", entry.name);
+                }
+            }
+        }
+        assert!(without.contains("Crowd") && without.contains("Bodies"), "{without:?}");
+        for who in ["World", "Hero", "HeroLight", "Heave", "CrowdSteps", "BodiesShade", "BodiesFalls", "Cut", "Cover", "CoverDraw", "Trunks"] {
+            assert!(with.contains(who) && !without.contains(who), "{who} draws without the late pages: {with:?}");
+        }
     }
 
     /// So it was when haze came to lie past a border: the crowd's layout knew nothing of the sky's picture.

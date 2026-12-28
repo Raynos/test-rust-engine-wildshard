@@ -1,20 +1,23 @@
 //! The engine's graphics memory: a fixed set of buffers and one tile texture, taken once.
 
 use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 
 use format::zone::Blocks;
 use js_sys::Array;
 use wasm_bindgen::prelude::*;
+use wasm_bindgen_futures::{JsFuture, spawn_local};
 use web_sys::{
-    GpuBindGroup, GpuBindGroupLayout, GpuBuffer, GpuExtent3dDict, GpuTexelCopyBufferLayout,
+    GpuBindGroup, GpuBindGroupLayout, GpuBuffer, GpuDevice, GpuExtent3dDict, GpuTexelCopyBufferLayout,
     GpuTexelCopyTextureInfo, GpuTexture,
 };
 
 use crate::device::Gpu;
 use crate::floors::Floors;
-use crate::gently::{first_use, first_use_of_tiles};
+use crate::gently::{LOT, first_use, first_use_of_tiles};
+use crate::late::{Held, Holders, Late};
 use crate::js::{message, obj, set};
-use crate::layouts::{Layout, Painter};
+use crate::layouts::{Layout, PAGES, Painter, with_these_pages};
 use crate::sun_picture::{all_strips, depth_texture};
 use crate::rows::*;
 use crate::wgsl::PAGES_ON;
@@ -37,8 +40,16 @@ pub struct Pools {
     writes: Cell<f64>,
     nothing: RefCell<Option<GpuBuffer>>,
     pub(crate) frame: GpuBuffer,
-    pub(crate) pages: GpuBuffer,
-    /// The pages from `PAGES_A_PIECE` on, on a card that can't bind them all at once.
+    /// All pages, or the first of two pieces: `PoolSizes::first_piece`. Whoever binds it goes through `ground`.
+    pages: GpuBuffer,
+    pub(crate) ground: Ground,
+    /// How many pages lie in the first piece, 0 if there is only one, and how far that is.
+    first_piece: u32,
+    late: Late,
+    /// The buffer that comes late, until it is bound, and what the card says to it.
+    comes: Option<GpuBuffer>,
+    says: Rc<Cell<Option<bool>>>,
+    /// The other piece.
     pub(crate) pages_on: Option<GpuBuffer>,
     near_pages: GpuBuffer,
     pub(crate) placed: GpuBuffer,
@@ -76,12 +87,12 @@ pub struct Pools {
     whole: Option<(GpuTexture, [u32; 2])>,
     no_picture: JsValue,
     pub(crate) world_layout: GpuBindGroupLayout,
-    pub(crate) world: GpuBindGroup,
+    pub(crate) world: Grounded,
     /// The same without a picture of the sky, to draw that picture with.
-    pub(crate) world_plain: GpuBindGroup,
+    pub(crate) world_plain: Grounded,
     /// What a crowd reads of `world`, made anew whenever the picture of the sky comes or goes.
     pub(crate) crowd_layout: GpuBindGroupLayout,
-    pub(crate) crowd_world: GpuBindGroup,
+    pub(crate) crowd_world: Grounded,
     /// What is in it, but for the pictures of the sky and of shadows.
     world_parts: Vec<(u32, JsValue)>,
     /// Those two, as `world` has them now, and what stands there for none.
@@ -91,7 +102,7 @@ pub struct Pools {
     changes: Cell<u64>,
     floors: Option<Floors>,
     /// Layout and buffers of each of `wgsl::cut_steps`.
-    pub(crate) cut: Vec<(GpuBindGroupLayout, GpuBindGroup)>,
+    pub(crate) cut: Vec<(GpuBindGroupLayout, Grounded)>,
 }
 
 /// How much work each step of the cut leaves for the next, the way an indirect dispatch
@@ -130,11 +141,11 @@ pub(crate) fn in_order(what: &Layout, buffers: &[&GpuBuffer]) -> Vec<(u32, JsVal
     what.parts().iter().zip(buffers).map(|(p, b)| (p.0, whole(b))).collect()
 }
 
-pub(crate) fn bind(
-    gpu: &Gpu,
-    layout: &GpuBindGroupLayout,
-    resources: &[(u32, JsValue)],
-) -> GpuBindGroup {
+pub(crate) fn bind(gpu: &Gpu, layout: &GpuBindGroupLayout, resources: &[(u32, JsValue)]) -> GpuBindGroup {
+    bind_on(&gpu.device, layout, resources)
+}
+
+fn bind_on(device: &GpuDevice, layout: &GpuBindGroupLayout, resources: &[(u32, JsValue)]) -> GpuBindGroup {
     let all = Array::new();
     for (binding, r) in resources {
         all.push(&obj(&[
@@ -143,7 +154,29 @@ pub(crate) fn bind(
         ]));
     }
     let d = obj(&[("layout", layout.into()), ("entries", all.into())]);
-    gpu.device.create_bind_group(d.unchecked_ref())
+    device.create_bind_group(d.unchecked_ref())
+}
+
+/// A group with the pages in it. `Pools::grow_on` may make it anew, so ask for it each time.
+pub(crate) type Grounded = Held<JsValue, GpuBindGroup>;
+
+/// Makes all of those, also for whoever is made over many pictures and has no `Pools` at hand.
+#[derive(Clone)]
+pub(crate) struct Ground {
+    device: GpuDevice,
+    holders: Holders<JsValue, GpuBindGroup>,
+    /// Stands for the pages in the lists that `bind` gets. No shader may read it, so a group that is made without `bind` is an
+    /// error on every card at once, and not only where pages come late.
+    pub mark: GpuBuffer,
+}
+
+impl Ground {
+    /// These buffers and pictures, and the pages for the mark. A crowd is drawn without any: its group is made the same way, and
+    /// one that lacks them though its layout has them is refused by every browser.
+    pub fn bind(&self, layout: &GpuBindGroupLayout, parts: Vec<(u32, JsValue)>) -> Grounded {
+        let (device, layout) = (self.device.clone(), layout.clone());
+        self.holders.hold(move |pages| bind_on(&device, &layout, &with_these_pages(&parts, pages)))
+    }
 }
 
 /// The binding of the sky's own picture.
@@ -163,17 +196,17 @@ const FLOORS: u32 = 19;
 const GRAINS: [u32; 2] = [20, 21];
 
 /// The world's bind group with these pictures of the sky and of shadows.
-fn with_pictures(gpu: &Gpu, layout: &GpuBindGroupLayout, parts: &[(u32, JsValue)], pictures: &[JsValue; 2]) -> GpuBindGroup {
+fn with_pictures(ground: &Ground, layout: &GpuBindGroupLayout, parts: &[(u32, JsValue)], pictures: &[JsValue; 2]) -> Grounded {
     let mut parts = parts.to_vec();
     parts.extend([SKY_PICTURE, SUN_PICTURE].into_iter().zip(pictures.clone()));
-    bind(gpu, layout, &parts)
+    ground.bind(layout, parts)
 }
 /// What a crowd is drawn with, with this picture of the sky.
-fn crowd_with(gpu: &Gpu, layout: &GpuBindGroupLayout, parts: &[(u32, JsValue)], sky: &JsValue) -> GpuBindGroup {
+fn crowd_with(ground: &Ground, layout: &GpuBindGroupLayout, parts: &[(u32, JsValue)], sky: &JsValue) -> Grounded {
     let of_world = Painter::Crowd.group("", false, 0);
     let all = parts.iter().cloned().chain([(SKY_PICTURE, sky.clone())]);
     let parts: Vec<_> = all.filter(|p| of_world.has(p.0)).collect();
-    bind(gpu, layout, &parts)
+    ground.bind(layout, parts)
 }
 /// A pool for tiles of numbers, and how shaders see it.
 fn numbers_of(gpu: &Gpu, size: [u32; 3]) -> Result<(GpuTexture, JsValue), String> {
@@ -197,7 +230,7 @@ impl Pools {
     pub(crate) fn vertex_parts(&self) -> Vec<(u32, &GpuBuffer)> {
         let all = [
             (0, &self.frame),
-            (1, &self.pages),
+            (PAGES, &self.ground.mark),
             (2, &self.near_pages),
             (3, &self.seen),
             (4, &self.instances),
@@ -210,7 +243,7 @@ impl Pools {
 
     /// The buffers that the steps in `crowd.rs` read: the frame, the pages, what is seen and the copies.
     pub(crate) fn for_a_crowd(&self) -> [GpuBuffer; 5] {
-        [&self.frame, &self.pages, &self.lists, &self.seen, &self.instances].map(Clone::clone)
+        [&self.frame, &self.ground.mark, &self.lists, &self.seen, &self.instances].map(Clone::clone)
     }
 
     pub async fn new(gpu: &Gpu, sizes: PoolSizes) -> Result<Pools, String> {
@@ -229,10 +262,17 @@ impl Pools {
             size_of::<FrameRow>() as u64,
             UNIFORM | COPY_DST,
         )?;
-        let first = if gpu.in_two { PAGES_A_PIECE } else { sizes.pages };
-        let pages = store("pages", first, PAGE_BYTES as usize, 0)?;
+        let (first_piece, is_late) = gpu.first_piece;
+        let first = if first_piece > 0 { first_piece } else { sizes.pages };
+        let pages = store("pages", if is_late { 1 } else { first }, PAGE_BYTES as usize, 0)?;
         let more = || store("more pages", sizes.pages - first, PAGE_BYTES as usize, 0);
-        let pages_on = gpu.in_two.then(more).transpose()?;
+        let pages_on = (first_piece > 0).then(more).transpose()?;
+        let whole = |b: &GpuBuffer| JsValue::from(obj(&[("buffer", b.into())]));
+        let ground = Ground {
+            device: gpu.device.clone(),
+            holders: Holders::new(whole(&pages)),
+            mark: buffer(gpu, "where the pages go", 4, COPY_DST)?,
+        };
         let near_pages = store("near pages", sizes.pages, 4, 0)?;
         let placed = store("placed", sizes.placed, size_of::<PlacedRow>(), 0)?;
         let seen = store("seen", sizes.seen, size_of::<SeenRow>(), 0)?;
@@ -358,10 +398,9 @@ impl Pools {
             ("compare", "greater-equal".into()),
         ]);
         let nearer = gpu.device.create_sampler_with_descriptor(d.unchecked_ref());
-        let whole = |b: &GpuBuffer| JsValue::from(obj(&[("buffer", b.into())]));
         let mut world_parts = vec![
                 (0, whole(&frame)),
-                (1, whole(&pages)),
+                (PAGES, whole(&ground.mark)),
                 (2, whole(&near_pages)),
                 (3, whole(&seen)),
                 (4, whole(&instances)),
@@ -385,15 +424,15 @@ impl Pools {
         let none = all_strips(&depth_texture(gpu, [1, 1], 1)?)?;
         let no_picture = empty_picture.clone();
         let empty_views = [empty_picture, none];
-        let world_plain = with_pictures(gpu, &world_layout, &world_parts, &empty_views);
+        let world_plain = with_pictures(&ground, &world_layout, &world_parts, &empty_views);
         let crowd_layout = layout(gpu, &Painter::Crowd.group("", in_two, 0));
-        let crowd_world = crowd_with(gpu, &crowd_layout, &world_parts, &empty_views[0]);
+        let crowd_world = crowd_with(&ground, &crowd_layout, &world_parts, &empty_views[0]);
         // From binding 3 on; 0 and 1 are the frame and the pages. What each step reads and writes of them: `layouts`.
         let step = |name: &str, parts: &[&GpuBuffer]| {
             let what = Painter::Cut.group(name, in_two, 0);
-            let all: Vec<_> = [&frame, &pages].into_iter().chain(parts.iter().copied()).chain(&pages_on).collect();
+            let all: Vec<_> = [&frame, &ground.mark].into_iter().chain(parts.iter().copied()).chain(&pages_on).collect();
             let l = layout(gpu, &what);
-            let b = bind(gpu, &l, &in_order(&what, &all));
+            let b = ground.bind(&l, in_order(&what, &all));
             (l, b)
         };
         let cut = vec![
@@ -425,6 +464,11 @@ impl Pools {
             nothing: RefCell::default(),
             frame,
             pages,
+            ground,
+            first_piece,
+            late: if is_late { Late::Waits } else { Late::Never },
+            comes: None,
+            says: Rc::default(),
             pages_on,
             near_pages,
             placed,
@@ -472,26 +516,26 @@ impl Pools {
     }
 
     /// As `world_plain`, with other rows for the seen ones.
-    pub(crate) fn world_with_rows(&self, gpu: &Gpu, rows: &GpuBuffer) -> GpuBindGroup {
+    pub(crate) fn world_with_rows(&self, rows: &GpuBuffer) -> Grounded {
         let mut parts = self.world_parts.clone();
         parts.iter_mut().filter(|p| p.0 == 3).for_each(|p| p.1 = obj(&[("buffer", rows.into())]).into());
-        with_pictures(gpu, &self.world_layout, &parts, &self.empty_views)
+        with_pictures(&self.ground, &self.world_layout, &parts, &self.empty_views)
     }
 
     /// Shaders see this picture of the sky from now on, or none.
-    pub(crate) fn show_sky(&mut self, gpu: &Gpu, sky: Option<JsValue>) {
-        self.show(gpu, 0, sky);
+    pub(crate) fn show_sky(&mut self, sky: Option<JsValue>) {
+        self.show(0, sky);
     }
 
     /// The same for the shadow picture.
-    pub(crate) fn show_sun(&mut self, gpu: &Gpu, sun: Option<JsValue>) {
-        self.show(gpu, 1, sun);
+    pub(crate) fn show_sun(&mut self, sun: Option<JsValue>) {
+        self.show(1, sun);
     }
 
-    fn show(&mut self, gpu: &Gpu, which: usize, view: Option<JsValue>) {
+    fn show(&mut self, which: usize, view: Option<JsValue>) {
         self.seen_now[which] = view.unwrap_or_else(|| self.empty_views[which].clone());
-        self.world = with_pictures(gpu, &self.world_layout, &self.world_parts, &self.seen_now);
-        self.crowd_world = crowd_with(gpu, &self.crowd_layout, &self.world_parts, &self.seen_now[0]);
+        self.world = with_pictures(&self.ground, &self.world_layout, &self.world_parts, &self.seen_now);
+        self.crowd_world = crowd_with(&self.ground, &self.crowd_layout, &self.world_parts, &self.seen_now[0]);
     }
 
     /// Changes whenever other pages are drawn.
@@ -526,23 +570,23 @@ impl Pools {
             ("origin", (&self.tile_origin).into()),
         ]);
         self.numbers = Some((texture, to.unchecked_into()));
-        self.rebind(gpu, NUMBERS, &view);
+        self.rebind(NUMBERS, &view);
         Ok(())
     }
     /// Surfaces see another texture at this place from now on.
-    fn rebind(&mut self, gpu: &Gpu, binding: u32, view: &JsValue) {
+    fn rebind(&mut self, binding: u32, view: &JsValue) {
         for part in self.world_parts.iter_mut().filter(|p| p.0 == binding) {
             part.1 = view.clone();
         }
-        self.world_plain = with_pictures(gpu, &self.world_layout, &self.world_parts, &self.empty_views);
-        self.world = with_pictures(gpu, &self.world_layout, &self.world_parts, &self.seen_now);
+        self.world_plain = with_pictures(&self.ground, &self.world_layout, &self.world_parts, &self.empty_views);
+        self.world = with_pictures(&self.ground, &self.world_layout, &self.world_parts, &self.seen_now);
         crate::js::step("memory", (self.bytes() as f64).into());
     }
 
     /// Room for a zone's picture that is always whole, `texture_form::WHOLE8`: so many tiles wide and high. Empty until
     /// all its tiles are written, and nobody may read it before that.
     pub fn make_whole(&mut self, gpu: &Gpu, tiles: [u32; 2]) -> Result<(), String> {
-        self.drop_whole(gpu);
+        self.drop_whole();
         let size = [tiles[0] * TILE_ADDS / 4, tiles[1] * TILE_ADDS];
         let d = obj(&[
             ("label", "a whole picture of numbers".into()),
@@ -553,15 +597,15 @@ impl Pools {
         let made = gpu.device.create_texture(d.unchecked_ref()).map_err(|e| message(&e))?;
         let view = made.create_view().map_err(|e| message(&e))?.into();
         self.whole = Some((made, size));
-        self.rebind(gpu, WHOLE, &view);
+        self.rebind(WHOLE, &view);
         Ok(())
     }
     /// The zone is far away again.
-    pub fn drop_whole(&mut self, gpu: &Gpu) {
+    pub fn drop_whole(&mut self) {
         // (not destroyed: what was put together for this frame may still name it)
         if self.whole.take().is_some() {
             let none = self.no_picture.clone();
-            self.rebind(gpu, WHOLE, &none);
+            self.rebind(WHOLE, &none);
         }
     }
     /// Tile `x`, `y` of that picture without its rim, from byte `at` of what a loader has made. Four of its texels side by
@@ -603,7 +647,8 @@ impl Pools {
     pub fn bytes(&self) -> u64 {
         let floors = if self.floors.is_some() { Floors::bytes() } else { 0 };
         let whole = self.whole.as_ref().map_or(0, |(_, [w, h])| u64::from(w * h * 4));
-        self.sizes.bytes() + self.numbers_room as u64 * TILE_BYTES as u64 + floors + whole
+        let late = if self.late.is_open() { 0 } else { u64::from(self.first_piece - 1) * u64::from(PAGE_BYTES) };
+        self.sizes.bytes() - late + self.numbers_room as u64 * TILE_BYTES as u64 + floors + whole
     }
 
     /// Bytes sent to the card so far.
@@ -643,7 +688,7 @@ impl Pools {
     /// Copies one whole page into a slot. Allowed during a frame; the caller keeps to the
     /// limit of 32 a frame.
     pub fn write_page(&self, slot: u32, page: &[u8]) {
-        assert!(slot < self.sizes.pages && page.len() == PAGE_BYTES as usize);
+        assert!(self.has_page(slot) && page.len() == PAGE_BYTES as usize);
         self.count(page.len());
         let (to, at) = self.page_at(slot);
         let _ = self.queue.write_buffer_with_f64_and_u8_slice(to, at, page);
@@ -651,7 +696,7 @@ impl Pools {
 
     /// Writes a few words into a page that is there already.
     pub fn write_in_page(&self, slot: u32, byte: u32, words: &[u32]) {
-        assert!(slot < self.sizes.pages && byte as usize + words.len() * 4 <= PAGE_BYTES as usize);
+        assert!(self.has_page(slot) && byte as usize + words.len() * 4 <= PAGE_BYTES as usize);
         let (to, at) = self.page_at(slot);
         self.count(words.len() * 4);
         let bytes = bytemuck::cast_slice(words);
@@ -803,7 +848,7 @@ impl Pools {
 
     /// Copies one page, from byte `at` of what a loader has made, straight to the graphics card.
     pub fn write_page_from(&self, slot: u32, from: &crate::js::Made, at: u32) {
-        assert!(slot < self.sizes.pages);
+        assert!(self.has_page(slot));
         self.count(PAGE_BYTES as usize);
         let (to, byte) = self.page_at(slot);
         self.queue
@@ -811,10 +856,84 @@ impl Pools {
             .write_part(to, byte, from, at, PAGE_BYTES);
     }
 
+    /// The pages lie in two buffers.
+    pub(crate) fn in_two(&self) -> bool {
+        self.pages_on.is_some()
+    }
+
+    /// The pages before this one aren't there yet: `late.rs`. 0: all are.
+    pub fn first_page(&self) -> u32 {
+        if self.late.is_open() { 0 } else { self.first_piece }
+    }
+
+    fn has_page(&self, slot: u32) -> bool {
+        (self.first_page()..self.sizes.pages).contains(&slot)
+    }
+
+    /// Somebody near needs all pages that these sizes have. Does something the first time only, and nothing where all are there.
+    /// `first_page` says when they may be used. If the card has no room they never may, and nothing else changes.
+    pub fn grow(&mut self, gpu: &Gpu) {
+        if !self.late.ask() {
+            return;
+        }
+        gpu.watch_room();
+        let bytes = u64::from(self.first_piece) * u64::from(PAGE_BYTES);
+        self.comes = buffer(gpu, "pages that came later", bytes, STORAGE | COPY_DST).ok();
+        // At once, so that nothing else falls into its scope. The answer comes when it likes.
+        let (made, answer, says) = (self.comes.is_some() && !gpu.setup.refuses, gpu.room_said(), self.says.clone());
+        spawn_local(async move { says.set(Some(answer.await && made)) });
+    }
+
+    /// The next bit of that, before a picture: the card clears the new buffer a lot at a time, and once it is done with all, the
+    /// buffer goes into every group. What an older picture still reads isn't in there.
+    pub(crate) fn grow_on(&mut self, gpu: &Gpu) {
+        match self.late {
+            Late::Asked => {
+                let Some(room) = self.says.take() else { return };
+                self.late.answered(room);
+                if !room {
+                    self.comes.take().iter().for_each(GpuBuffer::destroy);
+                }
+                self.tell_growth(if room { "has room" } else { "has no room" });
+            }
+            Late::Clears(_) => {
+                let Some(b) = &self.comes else { return };
+                let of = (b.size() / LOT).ceil() as u32;
+                let Some(lot) = self.late.next_lot(of) else { return };
+                let (at, all) = (lot * LOT as u32, b.size() as u32);
+                let encoder = gpu.device.create_command_encoder();
+                encoder.clear_buffer_with_u32_and_u32(b, at, (LOT as u32).min(all - at));
+                gpu.queue.submit(&[encoder.finish()]);
+                if self.late == Late::Settles {
+                    let (done, says) = (gpu.queue.on_submitted_work_done(), self.says.clone());
+                    spawn_local(async move { says.set(Some(JsFuture::from(done).await.is_ok())) });
+                }
+            }
+            Late::Settles => {
+                if self.says.take() != Some(true) {
+                    return;
+                }
+                let Some(b) = self.comes.take() else { return };
+                self.ground.holders.swap(obj(&[("buffer", (&b).into())]).into());
+                // (the page that stood there isn't destroyed: the last pictures may still name it)
+                self.pages = b;
+                self.late.bound();
+                self.tell_growth("is there");
+            }
+            Late::Never | Late::Waits | Late::There | Late::Refused => {}
+        }
+    }
+
+    fn tell_growth(&self, how: &str) {
+        let text = format!("room for {} more pages: the card {how}", self.first_piece);
+        crate::js::post(&obj(&[("helper", text.into())]));
+        crate::js::step("memory", (self.bytes() as f64).into());
+    }
+
     /// The buffer a page lies in, and from which byte on.
     fn page_at(&self, slot: u32) -> (&GpuBuffer, f64) {
         let (to, slot) = match &self.pages_on {
-            Some(on) if slot >= PAGES_A_PIECE => (on, slot - PAGES_A_PIECE),
+            Some(on) if slot >= self.first_piece => (on, slot - self.first_piece),
             _ => (&self.pages, slot),
         };
         (to, slot as f64 * PAGE_BYTES as f64)
@@ -835,9 +954,7 @@ impl Pools {
 
     /// Gives the memory back at once, instead of when the browser gets round to it.
     pub fn destroy(&self) {
-        if let Some(b) = &self.pages_on {
-            b.destroy();
-        }
+        self.pages_on.iter().chain(&self.comes).for_each(GpuBuffer::destroy);
         for b in [
             &self.frame,
             &self.pages,

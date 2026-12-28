@@ -61,6 +61,9 @@ pub enum Mode {
     Compile,
 }
 
+/// `Params::late`: from here on the last pages come whether anybody needs them or not.
+pub const LATE_AT_ONCE: u32 = 2;
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Params {
     pub mode: Mode,
@@ -101,6 +104,9 @@ pub struct Params {
     pub pools: Option<Share>,
     /// So many pages in place of what `pools` has: for trials.
     pub pages: Option<u32>,
+    /// What a computer's pool has beyond its first pages (`gpu::late`) comes as soon as somebody near needs it (1), or in any case at
+    /// the start (`LATE_AT_ONCE`). 0: all pages are there before anything else, in one buffer. 3: as 2, but the card says no.
+    pub late: u32,
     /// So many tiles in place of what the pools' size has.
     pub tiles: Option<u32>,
     /// Workers that load, 1 to 4. Fewer only to measure what they are good for.
@@ -282,6 +288,7 @@ impl Default for Params {
             pools: None,
             pages: None,
             tiles: None,
+            late: 1,
             loaders: None,
             rests: None,
             ahead: 4,
@@ -552,6 +559,7 @@ impl Params {
             "density" => self.density = between(value, 0.0, 4.0)?,
             "pools" => self.pools = Some(Share::named(value)?),
             "pages" => self.pages = Some(between(value, 2_048, 65_536)?),
+            "late" => self.late = between(value, 0, 3)?,
             "tiles" => self.tiles = Some(between(value, 512, 32_768)?),
             "cap" => self.cap = between(value, 48, 192)?,
             "compiles" => self.compiles = between(value, 1, 48)?,

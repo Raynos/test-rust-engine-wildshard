@@ -697,12 +697,12 @@ fn join(shaders: &[ZoneShader], sky: Option<&ZoneShader>, entry: &str) -> String
     out
 }
 
-/// Where a shader finds the pages from `PAGES_A_PIECE` on, if they lie in two buffers.
+/// Where a shader finds the second of two buffers with pages: `PoolSizes::first_piece`.
 pub const PAGES_ON: u32 = 18;
 
-/// The same shader for a card that binds no more than 128 MiB at once, where the pages lie in two buffers. Only there: each
-/// word of a page costs a comparison more. What it was made of doesn't change, and doing it twice does no harm.
-pub fn in_two(code: &str) -> String {
+/// The same shader where the pages lie in two buffers, `first` of them in the first one: on a card that binds too little at once,
+/// or where some come late. Only there: each word of a page costs a comparison more. What it was made of doesn't change, and doing it twice does no harm.
+pub fn in_two(code: &str, first: u32) -> String {
     const ONE: &str = "@group(0) @binding(1) var<storage, read> ws_pages: array<u32>;\n";
     const READ: &str = "ws_pages[";
     let two = format!(
@@ -711,7 +711,7 @@ pub fn in_two(code: &str) -> String {
          fn ws_page_word(at: u32) -> u32 {{\n  \
            if (at < {0}u) {{ return ws_pages_1[at]; }}\n  \
            return ws_pages_2[at - {0}u];\n}}\n",
-        crate::rows::PAGES_A_PIECE * (crate::rows::PAGE_BYTES / 4)
+        first * (crate::rows::PAGE_BYTES / 4)
     );
     let code = code.replacen(ONE, &two, 1);
     let mut out = String::with_capacity(code.len() + 4096);
@@ -802,7 +802,7 @@ pub fn own() -> Vec<Own> {
     all.push(Own { name: "cover".into(), code: cover(), painter: Painter::Cover, given: &[("LEAST", 0.05), ("MOST", 9.0)] });
     // And as a card gets them that needs the pages in two buffers, which only phones' sizes ever have.
     let two = all.iter().filter(|o| o.code.contains("ws_pages[") && !["large", "middle", "small"].iter().any(|n| o.name.ends_with(&format!(", {n} pools"))));
-    let two = two.map(|o| Own { name: format!("{}, pages in two", o.name), code: in_two(&o.code), painter: o.painter, given: o.given });
+    let two = two.map(|o| Own { name: format!("{}, pages in two", o.name), code: in_two(&o.code, crate::rows::PAGES_A_PIECE), painter: o.painter, given: o.given });
     let two: Vec<_> = two.collect();
     all.extend(two);
     all
@@ -1161,15 +1161,15 @@ mod tests {
     /// Every text of the engine, and a zone's, also reads pages that lie in two buffers.
     #[test]
     fn pages_may_lie_in_two_buffers() {
-        let heave = crate::hero::heave_code(&in_two(&group(&[shader("sea", true)], Alpha::Solid)));
+        let heave = crate::hero::heave_code(&in_two(&group(&[shader("sea", true)], Alpha::Solid), 12_848));
         let zone = [shader("rock", false), shader("leaf", true)];
         let all = own().into_iter().filter(|o| !o.name.ends_with("pages in two")).map(|o| o.code);
         let mut read = 0;
         for code in all.chain([heave, group(&zone, Alpha::Mask), super::far(&[])]) {
-            let two = in_two(&code);
+            let two = in_two(&code, 12_848);
             check(&two);
             assert!(!two.contains("ws_pages[") && !two.contains("ws_pages:"));
-            assert_eq!(in_two(&two), two);
+            assert_eq!(in_two(&two, 12_848), two);
             assert_eq!(two == code, !code.contains("ws_pages"));
             read += two.matches("ws_page_word(").count();
         }

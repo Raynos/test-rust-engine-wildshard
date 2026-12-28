@@ -371,7 +371,7 @@ mod card {
     use crate::js::{list, obj, set};
     use crate::layouts::Painter;
     use crate::pipelines::{blend_add, depth_state};
-    use crate::pools::{COPY_DST, Pools, STORAGE, UNIFORM, buffer, in_order};
+    use crate::pools::{COPY_DST, Ground, Grounded, Pools, STORAGE, UNIFORM, buffer, in_order};
     use hero::Saddle;
     use js_sys::Object;
     use std::rc::Rc;
@@ -398,7 +398,7 @@ mod card {
         own: [GpuBuffer; 3],
         /// All of one kind, and their picture, as drawing wants them after the world. And for the steps before.
         groups: [GpuBindGroup; 2],
-        scene: GpuBindGroup,
+        scene: Grounded,
         steps: [GpuBindGroup; 2],
         /// `crowd_bones`, `crowd_find` and `crowd_keep`.
         works: [GpuComputePipeline; 3],
@@ -433,6 +433,7 @@ mod card {
         world: [GpuBuffer; 5],
         drawn_in: GpuBindGroupLayout,
         pages_on: Option<GpuBuffer>,
+        ground: Ground,
         lights: Rc<Lights>,
         own: [GpuBuffer; 7],
     }
@@ -477,6 +478,7 @@ mod card {
                 world: pools.for_a_crowd(),
                 drawn_in: pools.crowd_layout.clone(),
                 pages_on: pools.pages_on.clone(),
+                ground: pools.ground.clone(),
                 lights,
                 own,
             })
@@ -499,6 +501,7 @@ mod card {
                     ],
                 drawn_in,
                 pages_on,
+                ground,
                 lights,
                 own: [what, rows, moments, bones, found, asks, orders],
             } = parts;
@@ -517,7 +520,9 @@ mod card {
             let place = group(draws, "", 1, &[&what, &rows, &bones, &lights.0, &orders])?;
             let first = [&frame, &pages, &seen_lists, &seen, &instances];
             let first: Vec<_> = first.into_iter().chain(&pages_on).collect();
-            let scene = group(steps, "crowd_bones", 0, &first)?;
+            let what_of_world = steps.group("crowd_bones", on, 0);
+            let scene = t.layout(&what_of_world)?;
+            let scene = (ground.bind(&scene, in_order(&what_of_world, &first)), scene);
             let bones_group = group(steps, "crowd_bones", 1, &[&what, &rows, &moments, &bones])?;
             let light_group = group(steps, "crowd_find", 1, &[&rows, &lights.0, &found, &asks])?;
             let looks_layout = t.layout(&draws.group("", on, 2))?;
@@ -554,7 +559,7 @@ mod card {
                 obj(&[("format", t.light.into()), ("blend", blend.into())])
             };
             let step = |name: &'static str, own| {
-                let (t, layouts) = (&t, t.layouts(&[&scene.0, own]));
+                let (t, layouts) = (&t, t.layouts(&[&scene.1, own]));
                 Order::new(name, move || {
                     let m = t.module(&steps_code());
                     let step = obj(&[("module", (&m).into()), ("entryPoint", name.into())]);
@@ -615,7 +620,7 @@ mod card {
                 lights,
                 own: [what, bones, found],
                 groups: [place.1, looks],
-                scene: scene.1,
+                scene: scene.0,
                 steps: [bones_group.1, light_group.1],
                 works,
                 solid,
@@ -678,7 +683,7 @@ mod card {
             if many == 0 {
                 return;
             }
-            pass.set_bind_group(0, Some(&self.scene));
+            pass.set_bind_group(0, Some(&*self.scene.now()));
             pass.set_bind_group(1, Some(&self.steps[0]));
             pass.set_pipeline(&self.works[0]);
             pass.dispatch_workgroups(many);
@@ -725,14 +730,14 @@ mod card {
         /// Sets its groups and buffers, and then the world's again.
         fn with(&self, main: &GpuRenderPassEncoder, pools: &Pools, draw: impl FnOnce()) {
             // Not kept here: the picture of the sky in it comes and goes.
-            main.set_bind_group(0, Some(&pools.crowd_world));
+            main.set_bind_group(0, Some(&*pools.crowd_world.now()));
             for (n, group) in (1..).zip(&self.groups) {
                 main.set_bind_group(n, Some(group));
             }
             main.set_vertex_buffer(0, Some(&self.kind.corners));
             main.set_index_buffer(&self.kind.indexes, GpuIndexFormat::Uint16);
             draw();
-            main.set_bind_group(0, Some(&pools.world));
+            main.set_bind_group(0, Some(&*pools.world.now()));
             main.set_index_buffer(&pools.indices, GpuIndexFormat::Uint32);
         }
         /// The spots, and all that is solid. When: as `HeroPainter::draw`.

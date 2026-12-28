@@ -9,35 +9,58 @@ use crate::needs::{PART_SHAPES, SEATS, budgets};
 
 /// Texture tiles of a computer up to release 51. With more of them a larger part may be needed at once.
 const USUAL_TILES: u32 = 13_312;
-/// And pages of geometry. More of them are there for a city beside other zones.
-const USUAL_PAGES: u32 = 49_152;
+/// And pages of geometry: those that are open until somebody needs more, a city beside other zones.
+const USUAL_PAGES: u32 = gpu::rows::PAGES_AT_FIRST;
+
+/// What may be needed at once. The rest is for what is on its way. `shapes`: as in `config`. `closed`: so many pages aren't there
+/// yet, `Pools::first_page`.
+pub fn page_limit(sizes: &PoolSizes, shapes: u32, closed: u32) -> u32 {
+    // A phone has too little to leave so much idle: with 0.85, 5,000 of its 24,000 pages never got used while its land went down
+    // to a few percent. And of 62,000 even 8 % are more than twice of what may be on its way, 2,048, and what is kept free, 256.
+    let share = match sizes.pages {
+        n if n <= PoolSizes::SMALL.pages => 0.95,
+        n if n - closed > USUAL_PAGES => 0.92,
+        _ => 0.85,
+    };
+    (sizes.pages.saturating_sub(shapes + closed) as f32 * share) as u32
+}
+
+/// `Config::far_first`. In a city everything is finer than the half metre from which far detail gives way first, so houses 100 m away kept
+/// 84 % of their distance while the land lost 94 %, and it never came to rest. With more pages open than usual all give way alike.
+pub fn far_first(sizes: &PoolSizes, closed: u32) -> f32 {
+    if sizes.pages - closed > USUAL_PAGES { 0.0 } else { Config::laptop().far_first }
+}
+
+/// A kind with more shapes of models than this needs all pages that a computer can have, `gpu::late`. Of the ordinary ones the
+/// largest has 14,148 and the only one that needs them 83,698. Not in needs.rs: that is in the number of every `name.kinds`.
+const LARGE: u32 = 32_768;
+
+/// Does this kind need more pages than are there at first? Its needs are known long before its file is open.
+pub fn wants_all_pages(needs: &Needs) -> bool {
+    needs[MODELS][PART_SHAPES] > LARGE
+}
 
 /// `shapes`: pages that never leave. They get the last slots. `detail`: 1 as planned. `back` and `view`:
 /// `Config::back_px_per_s` and `Config::view_first`.
 pub fn config(sizes: &PoolSizes, shapes: u32, detail: f32, (back, view): (f32, bool)) -> Config {
     let page_slots = sizes.pages.saturating_sub(shapes);
-    // What may be needed at once. The rest is for what is on its way. A phone has too little to leave so much idle:
-    // with 0.85, 5,000 of its 24,000 pages never got used while its land went down to a few percent.
     let share = if sizes.pages <= PoolSizes::SMALL.pages {
         0.95
     } else {
         0.85
     };
-    // In larger pools than a computer usually has, 8 % are as many on their way as 15 % are there.
-    let pages = if sizes.pages > USUAL_PAGES { 0.92 } else { share };
+    // In more tiles than a computer usually has, 8 % are as many on their way as 15 % are there.
     let tiles = if sizes.tiles > USUAL_TILES { 0.92 } else { share };
     let usual = Config::laptop();
     Config {
         page_slots,
-        page_limit: (page_slots as f32 * pages) as u32,
+        page_limit: page_limit(sizes, shapes, 0),
         tile_slots: sizes.tiles,
         tile_limit: (sizes.tiles as f32 * tiles) as u32,
         limit_px: usual.limit_px / detail,
         back_px_per_s: back,
         view_first: view,
-        // In a city everything is finer than the half metre from which far detail gives way first, so houses 100 m away kept
-        // 84 % of their distance while the land lost 94 %, and it never came to rest. There all give way alike.
-        far_first: if sizes.pages > USUAL_PAGES { 0.0 } else { usual.far_first },
+        far_first: far_first(sizes, 0),
         // Without it mountains stay cones after a turn. But in a phone's pool what comes back during a turn takes the room
         // of something else: models among floating islands lost 15 % of their distance. So there it waits until the camera rests, and
         // takes only what is free. The middle pool fills to 85 % like the large one, and has that room.
@@ -110,6 +133,32 @@ mod tests {
         assert_eq!([13_312, 16_384].map(|n| limit(PoolSizes::LAPTOP, n)), [11_315, 15_073]);
         // The others keep theirs.
         assert_eq!([PoolSizes::MIDDLE, PoolSizes::SMALL, PoolSizes::IPHONE].map(|s| limit(s, s.tiles)), [10_444, 7_782, 5_836]);
+    }
+
+    /// Until the late pages are there all is as it was in a pool without them, and from then on a larger part may be needed at once.
+    #[test]
+    fn more_pages_than_usual_leave_fewer_idle() {
+        let [large, usual] = [PoolSizes::LAPTOP, PoolSizes { pages: 49_152, ..PoolSizes::LAPTOP }];
+        let closed = large.pages - usual.pages;
+        assert_eq!(page_limit(&large, 40, closed), page_limit(&usual, 40, 0));
+        assert_eq!([(&usual, 0), (&large, 0)].map(|(s, closed)| page_limit(s, 0, closed)), [41_779, 57_040]);
+        let c = config(&large, 40, 1.0, (0.0, true));
+        assert_eq!((c.page_slots, c.pages_closed, c.page_limit), (61_960, 0, page_limit(&large, 40, 0)));
+        assert_eq!([(&usual, 0), (&large, closed), (&large, 0)].map(|(s, closed)| far_first(s, closed)), [0.75, 0.75, 0.0]);
+        // All that may be on its way at once fits beside it, and what is kept free.
+        assert!(large.pages - page_limit(&large, 0, 0) > 2 * (c.ring_pages + 256));
+        // The others keep theirs.
+        assert_eq!([PoolSizes::MIDDLE, PoolSizes::SMALL, PoolSizes::IPHONE].map(|s| page_limit(&s, 0, 0)), [27_200, 22_800, 11_673]);
+    }
+
+    #[test]
+    fn only_a_very_large_kind_wants_all_pages() {
+        let with = |shapes| {
+            let mut n = Needs::default();
+            n[MODELS][PART_SHAPES] = shapes;
+            wants_all_pages(&n)
+        };
+        assert_eq!([0, 14_148, 83_698].map(with), [false, false, true]);
     }
 
     #[test]

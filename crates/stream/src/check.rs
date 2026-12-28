@@ -298,7 +298,7 @@ pub fn books(b: &Brain) -> Result<(), String> {
             return Err(format!("{what}s: needed {needed} and spare {spare}, but counted {} and {}", pool.needed, pool.spare));
         }
         let all = if what == "page" { b.cfg.page_slots } else { b.cfg.tile_slots } as usize;
-        if slots + pool.slots.free() + pool.slots.waiting() != all {
+        if slots + pool.slots.free() + pool.slots.waiting() + pool.slots.closed() != all {
             return Err(format!("{what} slots leaked: {slots} used, {} free, {} waiting", pool.slots.free(), pool.slots.waiting()));
         }
     }
