@@ -249,6 +249,8 @@ pub fn bone(m: &[f32]) -> [f64; 7] {
 }
 
 #[cfg(test)]
+pub(crate) use tests::tube;
+#[cfg(test)]
 mod tests {
     use super::*;
     use format::life::Body;
@@ -327,5 +329,3 @@ mod tests {
         }
     }
 }
-#[cfg(test)]
-pub(crate) use tests::tube;
