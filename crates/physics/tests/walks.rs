@@ -179,7 +179,7 @@ fn keeps_its_speed_up_a_flight() {
                     }
                 }
                 println!("rise {rise}, tread {tread}, {aside} degrees, {top} m/s: {least:.2} to {most:.2} in {n} pictures");
-                assert!(n > 20 && least > top * 0.78 && most < top * 1.03, "{rise} on {tread}, {aside} degrees: {least} to {most} of {top}");
+                assert!(n > 20 && least > top * 0.85 && most < top * 1.03, "{rise} on {tread}, {aside} degrees: {least} to {most} of {top}");
             }
         }
     }

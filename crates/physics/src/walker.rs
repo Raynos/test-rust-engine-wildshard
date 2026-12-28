@@ -260,6 +260,11 @@ fn beside(touch: Here, near: &[Near], from: Vec3, least: f32) -> Option<Vec3> {
     })
 }
 
+/// As high over the feet, m, the rest of a step's way goes over the lip.
+const LIP: f32 = 0.05;
+/// What is left of a step's way, as a part of it, that is worth a sweep of its own. Less shows as no jerk.
+const LEFT: f32 = 0.12;
+
 /// The next bit of a way up a step that Rapier's own step-up refuses, if there is one. Rapier's goes
 /// straight up from where it stands by all that it may climb, then straight ahead. It refuses if the
 /// riser leans out by a few millimetres, if a kerb stands before the step, under a lintel that a lower
@@ -1015,25 +1020,6 @@ impl Walker {
         {
             self.feet = start + way;
         }
-        // Up a riser and round its lip Rapier gives only a part of the way ahead, or none. The rest comes on top of it, or
-        // whoever goes up a flight would jerk at each step.
-        if face.is_some() && level != Vec3::ZERO {
-            let plain = KinematicCharacterController {
-                autostep: None,
-                snap_to_ground: None,
-                ..kcc
-            };
-            for _ in 0..3 {
-                let got = self.feet - start;
-                let left = level - got.with_y(0.0);
-                let part = left.dot(level) / level.length_squared();
-                if got.y < way.y + 0.002 || !(0.03..=1.0).contains(&part) {
-                    break;
-                }
-                let on = middle(self.feet);
-                self.feet += touch.control(near, &self.body(), on, left, &plain, &mut |_| {}).to - on;
-            }
-        }
         if face.is_some()
             && self.feet.y > start.y + way.y + 0.05
             && touch
@@ -1042,31 +1028,57 @@ impl Walker {
         {
             self.feet = start;
         }
-        let down = if face.is_some() { CLIMB } else { 0.01 };
-        self.ground = None;
-        self.by_mover |= self.carried.awake;
-        if velocity.y <= 0.
-            && let Some(h) = touch.ground(middle(self.feet), down)
-            && h.normal.y > 0.02
-            && let support = if h.normal.y > 0.99999 {
-                h.normal
-            } else {
-                touch.support(h.point, h.normal)
+        // Up a riser and round its lip Rapier gives only a part of the way ahead, or none, and whoever goes up a flight
+        // would jerk at each step. The rest comes on top of it, over the lip, and the ground below takes them down again.
+        // One sweep: a second whole move costs as much as the first.
+        let mut short = None;
+        let left = level - (self.feet - start).with_y(0.0);
+        let part = left.dot(level) / level.length_squared();
+        if face.is_some() && self.feet.y > start.y + way.y + 0.002 && part > LEFT && part <= 1.0 {
+            let from = middle(self.feet) + Vec3::Y * LIP;
+            let free = match touch.sweep(near, &self.body(), from, left) {
+                Some(h) => h.part - SKIN / left.length(),
+                None => 1.0,
+            };
+            if free > 0.0 {
+                short = Some(self.feet);
+                self.feet += left * free + Vec3::Y * LIP;
             }
-            && support.y >= slope
-        {
-            self.ground = Some(support);
-            (self.by_mover, self.hops) = (self.carried.awake, 0);
-            self.kind = h.kind;
-            self.carried.under = h.on;
-            self.settled = h.normal.dot(support) > 0.95 && support.y >= STANDS;
-            self.feet.y -= h.part * down - SKIN / support.y;
-            velocity.y = 0.;
         }
+        let down = if face.is_some() { CLIMB } else { 0.01 };
+        let fall = velocity.y;
+        let out = loop {
+            self.ground = None;
+            self.by_mover |= self.carried.awake;
+            if velocity.y <= 0.
+                && let Some(h) = touch.ground(middle(self.feet), down)
+                && h.normal.y > 0.02
+                && let support = if h.normal.y > 0.99999 {
+                    h.normal
+                } else {
+                    touch.support(h.point, h.normal)
+                }
+                && support.y >= slope
+            {
+                self.ground = Some(support);
+                (self.by_mover, self.hops) = (self.carried.awake, 0);
+                self.kind = h.kind;
+                self.carried.under = h.on;
+                self.settled = h.normal.dot(support) > 0.95 && support.y >= STANDS;
+                self.feet.y -= h.part * down - SKIN / support.y;
+                velocity.y = 0.;
+            }
+            let out = touch.out_of(near, &self.body(), middle(self.feet));
+            // Over the lip there is no room or no ground: then only as far as the plain step went.
+            let Some(at) = short.take() else { break out };
+            if self.ground.is_some() && out.length_squared() <= 0.01 * 0.01 {
+                break out;
+            }
+            (self.feet, velocity.y) = (at, fall);
+        };
         // A snap or a newly loaded surface may overlap even without a
         // controller impact. Stop a correction from pushing us through
         // a thin wall if the previous position was already clear.
-        let out = touch.out_of(near, &self.body(), middle(self.feet));
         let mut held = false;
         if out.length_squared() > 0.01 * 0.01
             && touch.out_of(near, &self.body(), middle(start)) == Vec3::ZERO
