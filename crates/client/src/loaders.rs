@@ -1,8 +1,8 @@
 //! The workers that load zones, as the drawing worker sees them: it starts them, asks them, hears their
-//! answers and finds out when one has died. All but the first can be replaced: what was asked and not
-//! answered is asked anew, and only a report says so. The first one downloads and writes to disk for all,
-//! so without it loading can't go on. It is also the one that stays when the others end for lack of work: `rest`
-//! says when.
+//! answers and finds out when one has died. All but the first can be replaced: the first one does its work until
+//! another one is there, what was asked and not answered is asked anew, and only a report says so. The first one
+//! downloads and writes to disk for all, so without it loading can't go on. It is also the one that stays when the
+//! others end for lack of work: `rest` says when. Both ways are one, and `hands` has the test of it.
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
@@ -23,10 +23,9 @@ use crate::spawn_worker;
 
 /// More would only wait for the same disk, network and processor. `Now::LoaderMs` has a place for each.
 pub const LOADERS: u32 = 4;
-/// So often another worker takes over from the same loader. After that the trouble lies elsewhere.
-///
-/// None for now: 2 once the run on the graphics card in which loaders die is right.
-const AGAIN: u32 = 0;
+/// So often another worker starts in the place of the same loader. After that the trouble lies elsewhere, and the first
+/// one keeps its work.
+const AGAIN: u32 = 2;
 /// A question that is open for so many seconds while nothing comes over the line waits for the loaders alone.
 /// Even the slowest phone answers all that it is asked at once in less. The streamer gives one up after 4.
 const STUCK_S: f64 = 3.0;
@@ -77,15 +76,8 @@ struct Start {
 }
 
 impl Start {
-    /// `line` leads to the first loader, and that one has the other ends of all, in `lines`. `instead`: why
-    /// the one before it is gone.
-    fn spawn(
-        &self,
-        share: u32,
-        line: Option<MessagePort>,
-        lines: Array,
-        instead: Option<&str>,
-    ) -> Result<Worker, String> {
+    /// `line` leads to the first loader, and that one has the other ends of all, in `lines`.
+    fn spawn(&self, share: u32, line: Option<MessagePort>, lines: Array) -> Result<Worker, String> {
         let port = self.steps.as_ref().map(|more| more(share));
         let given = lines
             .iter()
@@ -107,7 +99,6 @@ impl Start {
             ("line", line.into()),
             ("lines", lines.into()),
             ("board", self.board.clone()),
-            ("instead", instead.into()),
         ];
         spawn_worker("zone", &fields, &given).map_err(|e| message(&e))
     }
@@ -150,7 +141,7 @@ impl Loading {
                 0 => lines.iter().map(|l| l.port1()).collect(),
                 _ => Array::new(),
             };
-            let worker = start.spawn(share, line, all, None)?;
+            let worker = start.spawn(share, line, all)?;
             let later = later.clone();
             let on = move |said| later.borrow_mut().push((share as usize, said));
             first.push(&opened(&worker, share, on, LOOKS));
@@ -543,6 +534,11 @@ impl Loaders {
             }
             None => {}
         }
+    }
+
+    /// The next one of those that are to start, if it is time for it.
+    fn start_next(self: &Rc<Self>) {
+        let clock = self.clock.get();
         if clock - self.started_at.get() < APART_S {
             return;
         }
@@ -602,9 +598,7 @@ impl Loaders {
         let began = now_ms();
         let line = MessageChannel::new().map_err(|e| message(&e))?;
         let share = i as u32;
-        let worker = self
-            .start
-            .spawn(share, Some(line.port2()), Array::new(), None)?;
+        let worker = self.start.spawn(share, Some(line.port2()), Array::new())?;
         let me = self.clone();
         let begun = opened(&worker, share, move |said| me.says(i, said), LOOKS_AGAIN);
         self.workers.borrow_mut()[i] = worker;
@@ -651,7 +645,8 @@ impl Loaders {
         self.asked.borrow_mut().forget(turn);
     }
 
-    /// `dt` seconds have passed, and something `comes` over the line or not. Returns why loading can't go on, once.
+    /// `dt` seconds have passed, and something `comes` over the line or not. Returns why loading can't go on, once: the
+    /// first loader has died, or one that nobody can do without.
     /// `hurry`: see `rest::Now`.
     pub fn look_after(self: &Rc<Self>, dt: f32, comes: bool, hurry: bool) -> Option<String> {
         self.clock.set(self.clock.get() + dt as f64);
@@ -663,56 +658,37 @@ impl Loaders {
             return None;
         }
         self.look_who_rests(dt as f64, hurry);
-        let (i, why) = self.lives.borrow_mut().dead()?;
-        // Without a world file nobody downloads for the others, and none can be replaced.
-        let may = i > 0 && self.start.world.is_string();
-        if !may || self.replaced.borrow()[i] == AGAIN {
-            self.is_over.set(true);
-            return Some(why);
+        let dead = self.lives.borrow_mut().dead();
+        if let Some((i, why)) = dead {
+            // Without a world file nobody downloads for the others. The app's threads can't be ended from outside.
+            let may = i > 0 && self.start.world.is_string() && cfg!(target_arch = "wasm32");
+            if !may {
+                self.is_over.set(true);
+                return Some(why);
+            }
+            self.has_died(i, &why);
         }
-        self.replaced.borrow_mut()[i] += 1;
-        if let Err(e) = self.replace(i, &why) {
-            self.lives.borrow_mut().broke(i, &e);
-        }
+        self.start_next();
         None
     }
 
-    fn replace(self: &Rc<Self>, i: usize, why: &str) -> Result<(), String> {
-        web_sys::console::warn_1(&format!("{why}: another one takes over").into());
-        let old = self.workers.borrow()[i].clone();
-        old.set_onmessage(None);
-        old.set_onerror(None);
-        old.terminate();
-        let line = MessageChannel::new().map_err(|e| message(&e))?;
-        let worker = self
-            .start
-            .spawn(i as u32, Some(line.port2()), Array::new(), Some(why))?;
-        let open = self.open.borrow().iter().copied().collect::<Vec<_>>();
-        let news = obj(&[
-            ("line", line.port1().into()),
-            ("share", (i as u32).into()),
-            ("open", Uint32Array::from(&open[..]).into()),
-        ]);
-        let sent =
-            self.workers.borrow()[0].post_message_with_transfer(&news, &Array::of1(&line.port1()));
-        sent.map_err(|e| message(&e))?;
-        let me = self.clone();
-        let on = move |said| me.says(i, said);
-        let begun = JsFuture::from(opened(&worker, i as u32, on, LOOKS));
-        self.workers.borrow_mut()[i] = worker;
-        let me = self.clone();
-        spawn_local(async move {
-            if let Err(e) = begun.await {
-                return me.lives.borrow_mut().broke(i, &message(&e));
-            }
-            me.listen(i);
-            me.lives.borrow_mut().heard(i);
-            let worker = me.workers.borrow()[i].clone();
-            let _ = worker.post_message(&me.told.borrow());
-            for a in me.asked.borrow().open.values().filter(|a| a.of == i) {
-                let _ = worker.post_message(&a.ask);
-            }
-        });
-        Ok(())
+    /// The first loader does its work from here on, and then another one starts in its place, as after a rest.
+    fn has_died(&self, i: usize, why: &str) {
+        web_sys::console::warn_1(&format!("{why}: the first loader has its work").into());
+        let workers = self.workers.borrow();
+        workers[i].set_onmessage(None);
+        workers[i].set_onerror(None);
+        workers[i].terminate();
+        self.hands.ends(i);
+        let gone = [("gone", (i as u32).into()), ("open", self.kinds_open()), ("why", why.into())];
+        let _ = workers[0].post_message(&obj(&gone));
+        for ask in self.asked.borrow_mut().goes_over(&self.hands, i, self.clock.get()) {
+            let _ = workers[0].post_message(&ask);
+        }
+        let times = &mut self.replaced.borrow_mut()[i];
+        if *times < AGAIN {
+            *times += 1;
+            self.due.borrow_mut().push(i);
+        }
     }
 }

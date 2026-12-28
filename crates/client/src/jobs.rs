@@ -235,6 +235,11 @@ impl Jobs {
         self.board.iter().for_each(Board::others_ended);
     }
 
+    /// This one has died. What it has left on the board goes back to whoever put it there: `look_after`.
+    pub fn one_ended(&self, share: usize) {
+        self.board.iter().for_each(|b| b.one_ended(share as u32));
+    }
+
     /// What waits here about these zones goes. Returns the questions.
     pub fn drop_those(&self, is_its: impl Fn(usize) -> bool) -> Vec<Array> {
         let lists = [&self.ready, &self.left];

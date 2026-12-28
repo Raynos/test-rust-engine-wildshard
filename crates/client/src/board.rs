@@ -199,6 +199,13 @@ impl<M: Memory> Board<M> {
         others.for_each(|s| self.memory.store(OPEN + s, 0));
     }
 
+    /// This one has died, and nothing is open there any more.
+    pub fn one_ended(&self, share: u32) {
+        if share < LOADERS && share != self.share {
+            self.memory.store(OPEN + share, 0);
+        }
+    }
+
     /// Bytes of the zones that the other loaders have open.
     pub fn others_have_open(&self) -> u64 {
         let others = (0..LOADERS).filter(|&s| s != self.share);
