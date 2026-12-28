@@ -8,7 +8,7 @@
 // ONLY=<step,step>: `on foot`, `in the water`, `on a lift`, `later` (crates, and who comes afterwards), or one alone that isn't in a whole run:
 // `landing`, `sooner`, `crest` (needs a page that tells the height of the drawn water; PRICE=1: and what that costs the card, PRICE=only: nothing but that), `lean` (who rides a bend
 // leans), or `names` (names.ts, which has faults of its own). SLOW=1: who comes later does so on a Mac's slow cores. THEN_PAGE, THEN_SERVER, THEN_OUT:
-// the same once more with another page.
+// the same once more with another page. HOMES=wifi,mobile: A and B each behind a home's line of their own, see lines.ts, and C on this computer.
 // Needs ImageMagick.
 //
 // Break check, one fault for each thing: `away` (places 2 m off), `waves` (dropped), `late` (crates that somebody finds moved aren't told) and `pale`
@@ -24,6 +24,7 @@ import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { homeOf, HOMES } from './lines.ts';
 import { names } from './names.ts';
 import { Chrome, sleep } from '../flight/src/chrome.ts';
 import { heldByParent, takeTurn } from '../flight/src/steps.ts';
@@ -42,6 +43,9 @@ const is = (zone: string, what: string, good: boolean | null, more: unknown = ''
 const LIMIT = Number(process.env.LIMIT ?? 290); setTimeout(() => { say('OVER TIME'); console.log(rows.map((r) => `unfinished: ${r}`).join('\n')); console.log(`\nNOT VALID: over time after ${LIMIT} s, no result`); void c.close().catch(() => {}); setTimeout(() => process.exit(4), 1500); }, LIMIT * 1000).unref();
 const server = spawn(SERVER!, ['--dir', PAGE!, '--data', DATA!, '--port', '0'], { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, FAULT: fault } }); process.on('exit', () => server.kill());
 const port = await new Promise<string>((g) => server.stdout.on('data', (d) => { const m = /127\.0\.0\.1:(\d+)/.exec(String(d)); if (m) g(m[1]!); }));
+const homes = await Promise.all((process.env.HOMES ?? '').split(',').filter(Boolean).map((h) => { if (!HOMES[h]) { console.log(`There is no home called ${h}, only ${Object.keys(HOMES).join(', ')}`); process.exit(2); } return homeOf(HOMES[h], Number(port)); }));
+/** Where a tab finds the page: behind its own line, if it has one. */
+const portOf = (tab: string): number => homes['AB'.indexOf(tab)]?.port ?? Number(port);
 const stats = () => fetch(`http://127.0.0.1:${port}/live/stats`).then((r) => r.json() as any);
 if (process.env.FLIGHT_TURN && existsSync(join(tmpdir(), `two-tabs-${process.env.FLIGHT_TURN}.gave-up`))) { console.log('NOT BEGUN: a run before it in this turn had no two tabs at the server'); process.exit(4); }
 const c = await Chrome.start({ headed: false, width: 960, height: 600, flags: ['--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', ...SOFT ? ['--use-webgpu-adapter=swiftshader', '--enable-unsafe-webgpu', '--use-angle=swiftshader'] : []] }), workers = new Map<string, string[]>();
@@ -106,7 +110,7 @@ class Tab {
     for (const m of ['Page.enable', 'Runtime.enable']) await this.send(m);
     await this.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }); await this.send('Emulation.setFocusEmulationEnabled', { enabled: true });
     await this.send('Emulation.setDeviceMetricsOverride', { ...this.size, deviceScaleFactor: 1, mobile: phone }); if (phone) await this.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
-    const began = Date.now(); await this.send('Page.navigate', { url: `http://127.0.0.1:${port}/?menu=0&overlay=0${SOFT ? '&pools=tiny&aa=1&w=160&h=90&hiding=0&live=60&hide=3' : ''}` });
+    const began = Date.now(); await this.send('Page.navigate', { url: `http://127.0.0.1:${portOf(this.name)}/?menu=0&overlay=0${SOFT ? '&pools=tiny&aa=1&w=160&h=90&hiding=0&live=60&hide=3' : ''}` });
     for (let i = 0; i < (SOFT ? 2000 : 400) && !(await this.ev('!!window.engine2?.canFly?.()').catch(() => false)); i++) await sleep(150);
     say(`${this.name} can fly after ${((Date.now() - began) / 1000).toFixed(1)} s, hidden: ${await this.ev('document.hidden')}, workers ${workers.get(this.s)?.length}`);
     for (const w of workers.get(this.s) ?? []) try {
