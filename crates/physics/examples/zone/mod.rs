@@ -28,7 +28,9 @@ impl Zone {
             let solid = Solid::parse(bytemuck::cast_slice(&tables), raw.len() as u64);
             let pages = solid.expect("its shapes").pages.iter();
             return Zone {
-                pages: pages.map(|p| raw[p.offset as usize..][..p.stored as usize].to_vec()).collect(),
+                pages: pages
+                    .map(|p| raw[p.offset as usize..][..p.stored as usize].to_vec())
+                    .collect(),
                 tables,
                 movers: vec![],
                 clip_keys: vec![],

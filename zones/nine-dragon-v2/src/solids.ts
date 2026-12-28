@@ -1,4 +1,4 @@
-// What people stand on and walk against. The plain city, the land and the rock are solid as they are drawn. In the districts it is the room's own boxes for its hero, one for
+// What people stand on and walk against. The plain city's blocks, the land and the rock are solid as they are drawn; its rails, posts and other copies by their boxes (plain.ts, `besides`). In the districts it is the room's own boxes for its hero, one for
 // each floor, step, rail, post, stall and wall, never drawn; so nothing that is only drawn there has to be solid. Then the roofs and ledges that the room has no box for.
 import { BufferAttribute, BufferGeometry, Mesh, MeshBasicMaterial, Quaternion, Vector3, type Group } from 'three';
 import { ConvexGeometry } from 'three/examples/jsm/geometries/ConvexGeometry.js';

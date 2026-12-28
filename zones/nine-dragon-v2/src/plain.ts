@@ -59,6 +59,17 @@ export function flights(all: readonly Solid[], isStep: (s: Solid) => boolean): {
 }
 /** m: what stands in for a district lies so far before the district's own walls. Those stay to 222 m and lose their windows at 178, and in one plane with them they covered the painted ones */
 const AHEAD = .08;
+const partOf = (b: Solid): Part => { const kind = b.paint?.as ?? 0, surface = kind >= 16 && kind < 64 ? kind % 16 : -1; return kind >= 64 ? 'home' : b.paint?.board || surface === 8 || surface === 4 ? 'sign' : 'block'; };
+/** Drawn as one of many copies of one box, in a mesh of its own beside the city's blocks: rails, posts, crates, steps */
+const isCopy = (city: City, b: Solid): boolean => { const ends = endsAt(city, b); return partOf(b) === 'block' && !b.hull && isSimple([b.hx * 2, b.hy * 2, b.hz * 2]) && ends > 0 && ends <= COPIES && Math.abs(b.x) < 249 && Math.abs(b.z) < 249; };
+/** hangs, and gives way */
+const CLOTH: ReadonlySet<string> = new Set(['washing', 'pennant', 'cloth', 'porch cloth']);
+/** The plain city's boxes that are solid in the room, and that no solid drawing here has: its copies, and those in whose place the room's own things are drawn. Not the steps of a flight: people walk on its ramp.
+ * (The city for phones doesn't draw most of the copies: its file mustn't hold their boxes either, or people walk against what they don't see.) */
+export function besides(city: City): Solid[] {
+  const all = [...city.solids, ...ways()], kind = (b: Solid): string => (b.nth === undefined ? '' : city.kind(b)), { steps } = flights(boxesOf(city), (b) => kind(b) === 'step');
+  return all.filter((b) => !b.hull && !steps.has(b) && !CLOTH.has(kind(b)) && (DRAWN.has(kind(b)) || isCopy(city, b)));
+}
 /** Boxes as walls, boards and blocks, without the faces that nobody can see. `as`: how their meshes' names begin */
 function lay(city: City, some: readonly Solid[], into: Group, materials: Record<Part, Material>, boxes: Boxes, as: '' | 'far '): Record<string, number> {
   const { steps, ramps } = flights(some, (b) => b.nth !== undefined && city.kind(b) === 'step'), all = [...(as ? some.filter((b) => !steps.has(b)) : some), ...ramps], stairs = new Set(ramps), told: Record<string, number> = { boxes: all.length, faces: 0, hidden: 0, ramps: ramps.length };
@@ -66,9 +77,9 @@ function lay(city: City, some: readonly Solid[], into: Group, materials: Record<
   const small: Simple[] = [], spin = new Matrix4(), grow = new Matrix4();
   const lifts = later(all);
   all.forEach((b, no) => {
-    const kind = b.paint?.as ?? 0, surface = kind >= 16 && kind < 64 ? kind % 16 : -1, part: Part = kind >= 64 ? 'home' : b.paint?.board || surface === 8 || surface === 4 ? 'sign' : 'block', mid = b.was ?? b, painted = part === 'home' && !hasFronts(city, b), own = (Math.abs(Math.round(mid.x * 7.3 + mid.y * 13.7 + mid.z * 5.9)) * 37) % 256;
+    const kind = b.paint?.as ?? 0, surface = kind >= 16 && kind < 64 ? kind % 16 : -1, part = partOf(b), mid = b.was ?? b, painted = part === 'home' && !hasFronts(city, b), own = (Math.abs(Math.round(mid.x * 7.3 + mid.y * 13.7 + mid.z * 5.9)) * 37) % 256;
     const size = [b.hx * 2, b.hy * 2, b.hz * 2] as const, ends = endsAt(city, b);
-    if (part === 'block' && !b.hull && isSimple(size) && ends <= COPIES && ends && Math.abs(b.x) < 249 && Math.abs(b.z) < 249) {
+    if (isCopy(city, b)) {
       const dye = b.paint ? paints[b.paint.tint] ?? [.5, .5, .5] : [.4, .39, .35], fade = .92 + own / 256 * .16; q.set(b.rot?.x ?? 0, b.rot?.y ?? 0, b.rot?.z ?? 0, b.rot?.w ?? 1);
       const stands = kind % 16 === 0 && size[1] > .58 ? 1 : 0; small.push({ key: `block ${kind} ${stands}`, size, ...(b.near ? { till: Math.min(goesTill(size), ends) } : {}), tint: dye.map((v) => v * fade) as [number, number, number], matrix: spin.makeRotationFromQuaternion(q).setPosition(b.x, b.y, b.z).clone().multiply(grow.makeScale(...size)), shape: () => box(PLAIN, () => ({ colour: [1, 1, 1, 1], numbers: [kind, 0, stands, 60] })) }); return;
     }

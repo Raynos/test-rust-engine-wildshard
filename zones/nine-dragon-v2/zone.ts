@@ -20,7 +20,7 @@ import { halved } from './src/halved.ts';
 import { leafPicture } from './src/leaf-picture.ts';
 import { Boxes } from './src/hidden.ts';
 import { FILLED } from './src/filled.ts';
-import { deep, opened, plain, stand, standIns, stays } from './src/plain.ts';
+import { besides, deep, opened, plain, stand, standIns, stays } from './src/plain.ts';
 import { plainCity, room } from './src/room.ts';
 import { counted } from './src/simpler.ts';
 import { solids } from './src/solids.ts';
@@ -98,7 +98,7 @@ export default defineZone({ slug: 'nine-dragon-v2', name: 'Nine Dragon City', se
   if (process.env.NINE_QUARTER) quarter(world, (x, _y, z) => x >= 0 && z >= 0);
   if (process.env.NINE_STAY) for (const o of [...world.children]) if (!/^(land|water|once|city (?!small))/.test(o.name)) world.remove(o);
   deep(world, drawn);
-  const held = solids(city.solids, [...city.under, ...dressed.solids, ...opened(city, boxes), ...FILLED], dressed.pieces, world);
+  const held = solids(city.solids, [...new Set([...city.under, ...dressed.solids, ...opened(city, boxes), ...besides(city), ...FILLED])], dressed.pieces, world);
   // (only what is solid, for walks: crates/physics/examples/routes.rs)
   if (process.env.NINE_SOLID) for (const o of [...world.children]) if (!/^(solid |land|water|city|mid|once rock)/.test(o.name)) world.remove(o);
   // (not to the south: an awning's post stands 40 cm off there)

@@ -8,9 +8,11 @@
 //! whoever ends up more than 2.5 m above or below the way has fallen off it. Doors and lifts
 //! that move aren't there. `RIDE=1`: on the horse, at a trot, and where it is tight at a walk.
 
-use format::solid::{SLOT, Solid};
+use format::solid::SLOT;
 use glam::Vec3;
 use physics::{Ask, Body, EYES, HORSE, Near, Rider, Touch, Walker, Wish};
+
+mod zone;
 
 /// Who goes: on foot or on the horse.
 enum Goes {
@@ -45,12 +47,8 @@ fn main() {
     let mut args = std::env::args().skip(1);
     let path = args.next().expect("a .wshard");
     let ways = std::fs::read_to_string(args.next().expect("a list of ways")).expect("the list");
-    let bytes = std::fs::read(&path).expect("the file");
-    let mut words = vec![0u128; bytes.len().div_ceil(16)];
-    bytemuck::cast_slice_mut::<u128, u8>(&mut words)[..bytes.len()].copy_from_slice(&bytes);
-    let shard = format::Shard::parse(&bytemuck::cast_slice::<u128, u8>(&words)[..bytes.len()]);
-    let shard = shard.expect("a shard");
-    let solid = Solid::parse(shard.solid, shard.solid_pages.len() as u64).expect("its shapes");
+    let zone = zone::Zone::open(&path);
+    let solid = zone.solid();
     // The zone with itself all round, so nobody comes to an end of the world.
     let mut near: Vec<Near> = (-1..=1)
         .flat_map(|x| (-1..=1).map(move |z| Vec3::new(x as f32, 0.0, z as f32) * CELL))
@@ -65,12 +63,12 @@ fn main() {
             let n = touch.plan(&near, at, velocity, &mut asks);
             for a in &asks[..n] {
                 match *a {
-                    Ask::Tables { zone } => touch.put_tables(zone, shard.solid),
-                    Ask::Page { zone, page: p } => {
-                        let e = &solid.pages[p as usize];
-                        let stored = &shard.solid_pages[e.offset as usize..][..e.stored as usize];
-                        solid.unpack(p as usize, stored, &mut page).expect("a page");
-                        touch.put_page(zone, p, Some(&page[..]));
+                    Ask::Tables { zone: z } => touch.put_tables(z, zone.tables()),
+                    Ask::Page { zone: z, page: p } => {
+                        solid
+                            .unpack(p as usize, &zone.pages[p as usize], &mut page)
+                            .expect("a page");
+                        touch.put_page(z, p, Some(&page[..]));
                     }
                 }
             }
@@ -80,6 +78,8 @@ fn main() {
         }
     };
     let (mut done, mut stuck, mut metres) = (0, 0, 0.0);
+    // Milliseconds of each step.
+    let mut took: Vec<f32> = vec![];
     for line in ways.lines().filter(|l| !l.trim().is_empty()) {
         let mut parts = line.split_whitespace();
         let name = parts.next().expect("a name");
@@ -102,7 +102,12 @@ fn main() {
             let start = points[0] + Vec3::Y * (EYES + 0.3);
             let mut w = if ride {
                 let to = points[1] - points[0];
-                Goes::Rides(Box::new(Rider::on(&HORSE, points[0] + Vec3::Y * 0.3, Vec3::ZERO, to.x.atan2(to.z))))
+                Goes::Rides(Box::new(Rider::on(
+                    &HORSE,
+                    points[0] + Vec3::Y * 0.3,
+                    Vec3::ZERO,
+                    to.x.atan2(to.z),
+                )))
             } else {
                 Goes::Walks(Box::new(Walker::new(start, Vec3::ZERO)))
             };
@@ -139,7 +144,11 @@ fn main() {
                 let side = Vec3::new(ahead.z, 0.0, -ahead.x);
                 let turn = ((since - 1.0) / 1.5).max(0.0);
                 let way = if since > 1.0 && turn.fract() < 0.53 {
-                    let sign = if (turn as u32).is_multiple_of(2) { 1.0 } else { -1.0 };
+                    let sign = if (turn as u32).is_multiple_of(2) {
+                        1.0
+                    } else {
+                        -1.0
+                    };
                     (side * sign + ahead * 0.3).normalize()
                 } else {
                     ahead
@@ -150,7 +159,9 @@ fn main() {
                     jump: false,
                     ..Default::default()
                 };
+                let at = std::time::Instant::now();
                 w.go(&touch, &near, wish);
+                took.push(at.elapsed().as_secs_f32() * 1e3);
             }
             let whole: f32 = points.windows(2).map(|p| p[0].distance(p[1])).sum();
             done += 1;
@@ -185,5 +196,18 @@ fn main() {
         }
     }
     println!("{done} walks, {metres:.0} m: {stuck} did not get to the end");
+    took.sort_by(f32::total_cmp);
+    let part = |p: f32| {
+        took.get((took.len() as f32 * p) as usize)
+            .copied()
+            .unwrap_or_default()
+    };
+    println!(
+        "ms a step: middle {:.3}, 99 of 100 under {:.3}, 999 of 1000 under {:.3}, most {:.3}",
+        part(0.5),
+        part(0.99),
+        part(0.999),
+        part(0.99999)
+    );
     std::process::exit(i32::from(stuck > 0));
 }
