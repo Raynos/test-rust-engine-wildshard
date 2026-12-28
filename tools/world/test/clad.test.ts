@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { encodePack, type Pack, PackData } from '../../../packages/sdk/src/pack.ts';
 import { openPack } from '../../../packages/sdk/src/read.ts';
 import { PITCH, SIDE } from '../../../zones/roads/bend.ts';
-import { aside, faceOf, mayStand, type Plane, strata, wallsOn, type Piece, type Sheet } from '../src/clad.ts';
+import { aside, clefts, faceOf, mayStand, type Plane, strata, wallsOn, type Piece, type Sheet } from '../src/clad.ts';
 import { Room } from '../src/faults.ts';
 import { SIDES, type Side } from '../src/solid.ts';
 
@@ -111,6 +111,7 @@ test('ribs and beds change no zone that does not ask for them, and no wall leave
   assert.deepEqual(same.walls, plain.walls); assert.ok(ribbed.walls.length < plain.walls.length, 'larger walls are fewer');
   for (const { xf } of ribbed.walls) { assert.ok(outward('west', put(xf, [0, 4, .4])) < PITCH / 2 - 15, 'far from the road'); assert.ok(outward('west', put(xf, [0, 4, -2.4])) < SIDE + .1, 'its back in the sheet'); }
   const tints = ribbed.walls.map(({ xf }) => strata(xf[3]!, xf[7]!, xf[11]!)); assert.ok(tints.flat().every((v) => v > .1 && v <= 1.01)); assert.ok(Math.max(...tints.map((t) => t[1])) > 2 * Math.min(...tints.map((t) => t[1])), 'light beds and dark ones');
+  assert.ok(clefts('west', face('west', 80, 60).pos).every((v) => v < .4)); assert.ok(clefts('south', face('south', 80, 4).pos).every((v) => v === 1), 'a low bank stays as it is');
   // Beds go on past a corner of the zone.
   assert.deepEqual([strata(-250, 60, -250.001)[1].toFixed(1)], [strata(-250.001, 60, -250)[1].toFixed(1)]);
 });

@@ -42,8 +42,6 @@ const soft = (t: number): number => t * t * (3 - 2 * t), step = (a: number, b: n
 const noise = (x: number, y: number, seed: number): number => { const i = Math.floor(x), j = Math.floor(y), u = soft(x - i), v = soft(y - j), at = (a: number, b: number): number => dice(i + a, j + b, seed); return (at(0, 0) * (1 - u) + at(1, 0) * u) * (1 - v) + (at(0, 1) * (1 - u) + at(1, 1) * u) * v; };
 /** Metres along the edge of the zone, all round, so that what lies on a face goes on past the corners. */
 const round = (x: number, z: number): number => (Math.abs(x) > Math.abs(z) ? (x < 0 ? -z : 1000 + z) : z < 0 ? 500 + x : 1500 - x);
-/** The tint of the sheet behind walls that `strata` tints: what one sees of it is a cleft between two. */
-export const CLEFT = [.45, .45, .47] as const;
 /** How much of a rib runs up the face at a place, 0 to 1. Between ribs lie the gullies. */
 export const ribAt = (s: number, y: number): number => noise(s / 17 + noise(s / 45, y / 40, 6) * 1.3, y / 160, 7);
 /** The tint of a wall by its place, so that a cliff of copies has beds, gullies and stains as large as itself. */
@@ -104,6 +102,12 @@ export function faceOf(side: Side, { pos, tris }: Sheet): (along: number, y: num
   };
 }
 
+/** How open the sheet is at each of its points, of 1: behind walls that `strata` tints one sees of it only the clefts between them. A bank without walls is as open as ever. */
+export function clefts(side: Side, pos: readonly number[]): number[] {
+  const a = side === 'west' || side === 'east' ? 2 : 0, at = (i: number): number => Math.round(pos[i * 3 + a]! / 5), ends = new Map<number, [number, number]>(), n = pos.length / 3;
+  for (let i = 0; i < n; i++) { const e = ends.get(at(i)), y = pos[i * 3 + 1]!; if (e) { e[0] = Math.min(e[0], y); e[1] = Math.max(e[1], y); } else ends.set(at(i), [y, y]); }
+  return Array.from({ length: n }, (_, i) => { const [foot, top] = ends.get(at(i))!; return 1 - .65 * step(LOW, LOW * 2, top - foot); });
+}
 /** Under this a cliff is a bank, and stays bare. */
 export const LOW = 5;
 /** A wall of the zone's own whose middle is this near to the face counts as standing on it. */
