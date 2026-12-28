@@ -50,13 +50,15 @@ What Jake wished after playing [release 53](release-53.md): the keys on the scre
 
 ## Known
 
+- **Up to 28 shapes still change in the first 7 seconds after PLAY.** The first-visit test is red for it, in Chrome and in Safari's engine; one gets in,
+  everything around is there and no part is missing. Mended in the next release
 - **The city's railings and balustrades can still be walked through.** That is mended with 53.2
 - **Sky Reach has no people yet:** they are ready and come with 53.2
 - What stands under "What the city still lacks" and "Known small faults" in [release 53](release-53.md) and isn't named above stands here too
 
 ## How it was checked
 
-- Before release, a short round, as Jake wished on 28 December: a real first visit in Chrome and Safari's engine, two players who see each
+- Before release, a short round, as Jake wished on 28 December: a real first visit in Chrome and Safari's engine (red, see Known), two players who see each
   other, a look into all ten zones, and a real iPhone 13: all zones by air, the city's market and both its gates on foot, no crash
 - Before that, on the engine's last state but the evening's way in: 1,380 tests
 - **Not run before release:** the page in every browser and size, long walks, prices and weights against 53, the Mac app. What they find is
