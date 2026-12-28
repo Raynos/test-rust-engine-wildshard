@@ -106,17 +106,19 @@ impl Taken {
         let rest: Vec<_> = parts.filter(|_| same).collect();
         let without = rest.iter().find_map(|n| n.parse().ok());
         let number = |mark: char| rest.iter().find_map(|n| n.strip_prefix(mark)?.parse().ok()).unwrap_or(0);
+        let (strikes, down) = (number('s').min(WAITS.len() as u32 - 1), rest.contains(&DOWN));
         Taken {
             share,
             clock,
             again: rest.contains(&AGAIN),
             plain: rest.contains(&PLAIN),
             without: without.unwrap_or(0).min(SUSPECTS.len()),
-            strikes: number('s').min(WAITS.len() as u32 - 1),
+            strikes,
             good: number('g'),
             clears: false,
-            down: rest.contains(&DOWN),
-            ended: rest.contains(&BY_ENDS),
+            down,
+            // Pages up to 53.3 didn't write it. But a lost card is two strikes, so a single one came from a visit that ended.
+            ended: rest.contains(&BY_ENDS) || down && strikes == ENDED,
             tried: rest.contains(&TRIED),
             picked: known.is_some_and(|k| !k.contains(' ') && Share::named(k).is_some()),
         }
@@ -679,6 +681,15 @@ mod tests {
         // Picked by hand it holds just as long.
         let mut m = Visitor { known: Some("phone".into()), ..Visitor::iphone() };
         assert_eq!([Killed, Seen, Killed, Killed, Seen].map(|end| m.visit(end)), ["phone", "phone", "phone", "phone", "iphone"]);
+    }
+
+    #[test]
+    fn who_was_made_smaller_by_an_older_page_gets_back_after_one_picture() {
+        let mut m = Visitor { known: Some(format!("tiny {EDITION} s1 down")), ..Visitor::iphone() };
+        assert_eq!([Seen, Seen, Seen].map(|end| m.visit(end)), ["tiny", "iphone", "iphone"]);
+        // A lost card still waits.
+        let mut m = Visitor { known: Some(format!("tiny {EDITION} s2 down")), ..Visitor::iphone() };
+        assert_eq!([Seen, Seen, Seen].map(|end| m.visit(end)), ["tiny"; 3]);
     }
 
     /// A machine that bears only some size ends up there, and seldom tries a larger one in the end.
