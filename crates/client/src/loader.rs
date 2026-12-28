@@ -978,8 +978,8 @@ fn say_alive() {
 /// A zone that was opened without its fields of plants.
 struct Bare {
     kind: usize,
-    /// Its front, as far as it is here, without the coarse look.
-    bytes: Vec<u8>,
+    /// Its front, as far as it is here, without the coarse look. Not in this worker's own memory, where it would stay for good.
+    bytes: Message,
     links: Rc<Links>,
     hash: Hash,
     kept: Rc<Kept>,
@@ -988,11 +988,13 @@ struct Bare {
 /// Brings the fields of a zone that was opened without them. Returns the zone and its facts anew.
 async fn bring_plants(loader: &Loader, bare: &Bare, name: &str) -> Result<(Zone, Facts), String> {
     let (url, kind) = (crate::params::zone(&loader.made, name), bare.kind);
-    let way = front::way(&bare.bytes).map_err(|e| e.to_string())?;
+    let mut bytes = vec![0; bare.bytes.size() as usize];
+    bare.bytes.read(0, &mut bytes)?;
+    let way = front::way(&bytes).map_err(|e| e.to_string())?;
     let mut file = Front {
         steps: &loader.steps,
         packs: loader.packs.get(),
-        bytes: bare.bytes.clone(),
+        bytes,
         way,
         passed: true,
         ahead: Vec::new(),
@@ -1109,7 +1111,7 @@ async fn open_front(
                 ahead = cutter.begun();
             }
             // On disk goes only a whole one.
-            rest = start.lacks_plants().then_some(file.bytes);
+            rest = start.lacks_plants().then(|| Message::new(Uint8Array::from(&file.bytes[..])));
             (start, kept, bytes)
         }
     };
