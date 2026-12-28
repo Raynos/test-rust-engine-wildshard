@@ -1,5 +1,5 @@
 //! Puts the pictures of the zones into the program: `menu/` in each zone's folder, under the names that the page asks for
-//! (`web/zones.sh`). The wide one of the zone where one begins is the loading screen's. And whom the zones thank, for the credits.
+//! (`web/zones.sh`). And whom the zones thank, for the credits.
 
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
@@ -28,12 +28,6 @@ fn main() {
                 all.push((name, path));
             }
         }
-    }
-    let head = root.join("tools/world/world.head");
-    println!("cargo::rerun-if-changed={}", head.display());
-    let head = std::fs::read_to_string(head).expect("the world's head");
-    if let Some(home) = head.lines().find_map(|l| l.strip_prefix("home ")) {
-        all.push((format!("{home}-wide"), root.join("web/loading.webp")));
     }
     all.sort();
     let mut out = String::from("static ALL: &[(&str, &[u8])] = &[\n");
