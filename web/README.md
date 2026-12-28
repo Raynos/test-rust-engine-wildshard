@@ -209,8 +209,10 @@ Chrome may remember them. The streamed ones are new in every run.
 
 Without `pools` the page takes a share of the graphics card that fits the machine
 (`crates/client/src/share.rs`). It goes one down when the card refuses it, when the card is lost
-twice, or when the last visit died while loading, and the next visit starts with what was left
-(`engine2.pools` in localStorage). A release that needs less memory gets a fresh try: raise
+twice, or when two visits in a row died while loading, and the next visit starts with what was left
+(`engine2.pools` in localStorage). A visit that was left or put away before its picture was there never counts, and one alone
+that ended without a word doesn't either: it may have been somebody who closed the browser. What went that way comes back after
+the first finished picture. A size that ends again while it is tried again stays away for longer each time. A release that needs less memory gets a fresh try: raise
 `EDITION` in share.rs.
 `results().pools` has its name.
 

@@ -972,7 +972,7 @@ mod tests {
             let mut p = Params::on_page("", low, picked).unwrap();
             p.on_machine(browser, phone);
             let machine = Machine { memory: None, phone, card: Some(gpu::rows::Card { apple }) };
-            let share = Taken::begin(machine, false, None, None).0.share;
+            let share = Taken::begin(machine, false, None, None, 0).0.share;
             let sizes = p.sizes(share);
             let samples = p.aa.min(share.samples());
             ((share.name(), sizes.pages, sizes.tiles, samples), (p.loaders, p.gently, p.makers))

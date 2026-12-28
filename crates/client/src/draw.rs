@@ -1194,6 +1194,10 @@ impl App {
                 }
                 let all = [ready, ("sharp", true.into())];
                 let _ = self.scope.post_message(&obj(&all[self.flies as usize..]));
+                if let Some(seen) = self.taken.pictured() {
+                    self.taken = seen;
+                    tell(&self.scope, "known", &seen.to_remember());
+                }
             } else if !self.flies && fit {
                 self.flies = true;
                 if let Some(r) = &mut self.renderer {
@@ -2441,9 +2445,10 @@ async fn run(
     let machine = Machine { memory, phone, card };
     let known = get(data, "known").as_string();
     let died = get(data, "died").as_string();
+    let ends = get(data, "ends").as_f64().unwrap_or(0.0) as u32;
     let (mut taken, news) = match params.pools {
         Some(share) => (Taken::new(share, params.clock, known.as_deref()), None),
-        None => Taken::begin(machine, params.clock, known.as_deref(), died.as_deref()),
+        None => Taken::begin(machine, params.clock, known.as_deref(), died.as_deref(), ends),
     };
     if let Some(news) = news {
         tell(scope, "known", &news);
