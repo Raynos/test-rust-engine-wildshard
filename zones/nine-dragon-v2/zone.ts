@@ -53,6 +53,7 @@ export default defineZone({ slug: 'nine-dragon-v2', name: 'Nine Dragon City', se
   zone.sky({ zenith: colour(HOUR.zenith), horizon: colour(HOUR.skyline), ground: colour(HOUR.under), shader: surface(sky, { ...painted, streets: streets() }) });
   zone.fog({ colour: colour([.13, .12, .21]), density: .0008, start: 45, low: { density: .0022, height: 187 }, most: .9 });
   zone.halo(colour(HOUR.skyline)); zone.exposure(1.32 * 1.3); /* (the room's own; what its lens does with it: `lens` below) */ zone.glow(.05); zone.grade((c) => dark(c));
+  zone.hero('ren-tao');
   zone.look({
     // Its houses go up as far as one flies, with walls all round: live shadows at every height.
     sunShadows: true, tall: true,

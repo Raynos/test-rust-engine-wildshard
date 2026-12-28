@@ -70,13 +70,17 @@ export async function openRoom<T>(folder: string, imports: string, tools = folde
   const built = await esbuild.build({
     stdin: { contents: imports, resolveDir: room, loader: 'ts', sourcefile: 'hero-entry.ts' },
     bundle: true, write: false, format: 'esm', platform: 'node', target: 'node24', logLevel: 'silent', legalComments: 'none',
-    define: { 'import.meta.env': JSON.stringify({ DEV: false, PROD: true, BASE_URL: './', MODE: 'production' }) },
+    // (what the game has not installed is taken from the zone that asks. A picture among its code is only a name here)
+    nodePaths: [join(process.cwd(), 'node_modules')], loader: { '.webp': 'dataurl', '.png': 'dataurl', '.jpg': 'dataurl', '.ktx2': 'empty', '.woff2': 'empty', '.css': 'empty', '.bin': 'empty', '.mp3': 'empty', '.ogg': 'empty', '.opus': 'empty', '.glsl': 'text' },
+    define: { 'import.meta.glob': '__glob', 'import.meta.env': JSON.stringify({ DEV: false, PROD: true, BASE_URL: './', MODE: 'production' }) },
     plugins: [{
       name: 'draco-in-node',
       setup(on: { onLoad(filter: object, f: () => object): void }) { on.onLoad({ filter: /DRACOLoader\.js$/ }, () => ({ contents: DRACO, resolveDir: room, loader: 'js' })); },
     }],
   });
 
+  // (Vite's own way to ask for all files of a folder: nobody is asked for them here)
+  (globalThis as unknown as Record<string, unknown>).__glob = () => ({});
   const world = globalThis as unknown as Record<string, unknown>, real = globalThis.fetch, Asked = globalThis.Request;
   world.__draco = dracoDecoder();
   world.document = {

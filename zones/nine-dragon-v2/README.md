@@ -17,6 +17,7 @@ Why, how and in which order: [docs/nine-dragon.md](../../docs/nine-dragon.md).
 | `src/plain.ts`        | The plain city, and what stands in for a district   |
 | `src/solids.ts`       | What people stand on and walk against               |
 | `shaders/`            | V2's surfaces and dusk                              |
+| `heroes/ren-tao.ts`   | Whom one is here: V2's own main person              |
 | `study/`              | Far forms of the city, to be measured by themselves |
 
 `NINE_NEAR="60 -9.7 250 124"` builds only the fronts and districts within 60 m of that place (V2's coordinates).

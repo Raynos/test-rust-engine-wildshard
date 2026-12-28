@@ -45,3 +45,7 @@ MakeHuman's person, https://static.makehumancommunity.org, with the shapes for
 its face by Mika Suominen, which their makers gave to everybody (CC0 1.0). We
 shaped them into our own characters. Their skin was painted for the room with
 OpenAI's Codex. Thank you.
+
+Ren Tao, whom one is in the city, is that room's own main person. His body, his
+clothes and his movements were made there in code. His head is made from the
+same MakeHuman person as the ones above, and his skin was painted the same way.

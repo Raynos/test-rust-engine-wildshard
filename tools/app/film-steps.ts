@@ -41,7 +41,7 @@ export interface Take { name: string; zone: string; hero: string; acts: Act[]; l
 
 /** Which cell a zone lies in: the one nearest to the middle of the world. */
 export const CELLS: Record<string, [number, number]> = { village: [0, 0], 'pine-hollow': [0, -1], mossgate: [1, -1], brasscap: [-1, 1], 'signal-dunes': [-1, 0], cratefall: [-1, -1], driftwood: [1, 1] };
-export const HEROES = ['spirit', 'rook', 'rider', 'courier', 'castaway', 'lamplighter', 'drifter', 'windrider', 'hunter'];
+export const HEROES = ['spirit', 'rook', 'rider', 'courier', 'castaway', 'lamplighter', 'drifter', 'windrider', 'hunter', 'ren-tao'];
 
 const EYES = 1.7, ALWAYS: Range = [1, 1], NEVER: Range = [0, 0];
 const between = (a: V, b: V, k: number): V => [0, 1, 2].map((i) => a[i]! + (b[i]! - a[i]!) * k) as V;
