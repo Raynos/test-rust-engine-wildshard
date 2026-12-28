@@ -5,12 +5,14 @@
 
 ## The goal
 
-**The same world, on every device, and with Nine Dragon City V2 in it.** Engine 2.5 runs well on new Macs. Engine 2.6 shall
-also run on an iPhone 13, on Android phones, on Windows and on the 16-inch Intel MacBook Pro of 2019, download faster, need
-less memory, and hold V2's own city without being as heavy as the original.
+**The same world on computers and on the iPhone 13, with Nine Dragon City V2 in it, on an engine that any zone can use.** Engine 2.5
+runs well on new Macs. Engine 2.6 shall also run on an iPhone 13, on Windows and on the 16-inch Intel MacBook Pro of 2019, load
+faster, need less memory, and hold V2's own city without being as heavy as the original.
 
-It is done when all nine objectives below have their proof. Now: **about 78%**, the plain average of the nine. It was 80 before the
-memory goal grew on 27 December.
+It holds only what can be finished without Jake's hands (28 December). Android and the iPhone without its cable are out.
+
+**How far:** since 28 December only finished things count, counted every hour by a program: 24 of 47 with release 53, 51%. The numbers
+in the table below are estimates of each objective, half-done work included, so they are higher.
 
 ## The nine objectives
 
@@ -22,9 +24,9 @@ memory goal grew on 27 December.
 | 4 | Windows and the Intel Mac       | 100%  | 47              |
 | 5 | Less memory, 5 GB to 2.5        | 40%   | 50 and on       |
 | 6 | A real iPhone 13                | 90%   | 50              |
-| 7 | Android, low graphics           | 85%   | 49, one try     |
-| 8 | Nine Dragon City, from outside  | 65%   | after 50        |
-| 9 | Nine Dragon City, from inside   | 55%   | after 50        |
+| 7 | Everything from the code review | 2%    | after 53.1      |
+| 8 | Nine Dragon City, from outside  | 90%   | 53, then better |
+| 9 | Nine Dragon City, from inside   | 80%   | 53, then better |
 
 ### 1. Release 49
 
@@ -64,8 +66,8 @@ memory goal grew on 27 December.
 
 ### 6. A real iPhone 13
 
-- **Done when:** three minutes of flight at 60 FPS, page under 900 MB, no visit that ends by itself. The last
-  proof runs without the cable.
+- **Done when:** three minutes of flight at 60 FPS, page under 900 MB, no visit that ends by itself. Measured on a real iPhone 13 on
+  its cable.
 - **Now, with low graphics:** release 50 flew three minutes at 60 FPS (59.5, 58.7, 61.8), page at most 857 MB, 33 visits without a
   crash. That is one flight on a rested phone with its cable in. An older build made 33 to 44 on a phone that had worked for hours. 48 ended in four visits of four.
   With 49, ten loads in one tab all lived. Custom at its heaviest: five visits, all fine, 23 to 25 FPS.
@@ -80,23 +82,25 @@ memory goal grew on 27 December.
 - **Jake said no on 27 December** to the trick that moves every second frame from the last one. Every frame is really drawn, so a hot
   phone has to get there by drawing less.
 
-### 7. Android, low graphics
+### 7. Everything from the code review
 
-- **Done when:** a plain Galaxy S24 plays smoothly. A phone of 2019 comes second.
-- **Now:** the menu has Low, High and Custom since 49, and phones start with Low. **No Android phone has tried it.**
+- **Done when:** all 58 findings of 28 December are cured, or named as not needed with the reason, and the tests are green.
+- **Now:** no zone is hardcoded by name in what players run. Two reviewers gave the engine 7 of 10 for generic and 6 of 10 for clean.
+  What is missing: a zone can't bring a mount or its people of its own, wind and flying height hold for every zone alike, and what is
+  solid is guessed from English words.
+- **Next:** the small harmful ones, then the ten big cures, then the rest.
 
 ### 8. Nine Dragon City, from outside
 
 - **Done when:** all 24 districts stand as in V2, the download is under 150 MB, and the pictures beside V2 agree to 99%.
-- **Now:** the whole city stands. It is about 215 MB with everything in. Walls and bars as rectangles take about 10 MB in place
-  of 44, tried on a quarter of the city.
-- **Next:** the fine stains of the plaster, folds in the curtains, some lit rooms, then the first whole build with its true size.
+- **Now:** the whole city is online with release 53, 225 MB. Low along its east side one sees the undersides of its neighbours.
+- **Next:** five gaps at the riverside, the east side, then the other streets, each beside V2. Then the download.
 
 ### 9. Nine Dragon City, from inside
 
 - **Done when:** the Night Market looks like V2 from the street and a frame takes less than 8.3 ms.
-- **Now:** 17 to 25 ms in the first clean run with the faster lamps. The light agrees with V2 by the numbers, without pictures yet.
-- **Next:** see what costs the time (shapes, surfaces, lamps, sun), and try objective 3's trick there: a dense city hides a lot.
+- **Now:** 690 people, five cooks and 62 shopkeepers are in the Night Market. Phones get a plainer city with six people.
+- **Next:** its speed at rest and in flight in a quiet run, and a phone city that looks good. It stays rare on phones until then.
 
 ## The order
 
@@ -135,7 +139,7 @@ memory goal grew on 27 December.
    What changes no picture goes into each zone when it changes anyway. For the rest Jake sees pairs of Cratefall and Pine Hollow.
 8. **The Night Market quarter beside V2:** Jake sees the pairs first. No other district is polished before that yes.
 9. **The city goes online** when size, speed and pictures hold.
-10. **Real devices:** the iPhone without its cable, an Android phone.
+10. **A clean engine:** everything from the code review, objective 7.
 
 **Beside all of these runs [the memory plan](memory-plan.md).** Its steps ride with whichever release they are ready for.
 
@@ -149,18 +153,16 @@ every proof is [DONE.md](DONE.md): 22 of its 48 boxes are ticked. These are the 
 
 1. **Speed over the whole world:** the slowest corner, then all 6,561 cells, still good after 30 minutes. The Mac app without a
    late frame for ten minutes, and at least as fast as Chrome.
-2. **What one can see:** no jumps between models, no holes in thin things, no flicker in leaves, smoke and mist. Reflections in
-   Glowfen's water, cracks in Signal Dunes' far cliffs, light in Pine Hollow's pit, shadows in Brasscap and Driftwood. Two far
+2. **What one can see:** no jumps between models, no holes in thin things, no flicker in leaves, smoke and mist. Cracks in Signal Dunes' far cliffs, light in Pine Hollow's pit, shadows in Brasscap and Driftwood. Two far
    states of the same place at rest (Sky Reach, Village).
 3. **Every zone beside its original,** the Village's far meadow and Pine Hollow's hero among them.
    Sunbeams through the air, which Pine Hollow's room has: a pass of the engine that any zone can ask for, not on phones. Meant for 53.
 4. **On foot:** all 28 ladders, lifts that keep everybody, nobody gets stuck (three places in Pine Hollow are known), the bank of
    Mossgate's pond, the elk as a mount.
 5. **The Mac app:** heroes, rides, water, lifts, gliding, crates and board, each tried in it.
-6. **More kinds of zones:** 32, then 100, with the same memory as ten.
-7. **Phones:** fine land in Sky Reach at a phone's size, and ten minutes on a real iPhone 17 Pro.
-8. **Others:** two people in two homes, and flying players one can see.
-9. **The end:** no unknown error report for 48 hours after the last release.
+6. **Phones:** fine land in Sky Reach at a phone's size.
+7. **Others:** two people in two homes, and flying players one can see.
+8. **The end:** no unknown error report for 48 hours after the last release.
 
 ## Rules that hold for all of it
 
@@ -172,4 +174,4 @@ every proof is [DONE.md](DONE.md): 22 of its 48 boxes are ticked. These are the 
 
 ## Not asked for
 
-Quests, shops, enemies and levels. A signed Mac app for others.
+Quests, shops, enemies and levels. A signed Mac app for others. Android. More kinds of zones for their own sake.
