@@ -9,7 +9,8 @@ Floating islands over a sea of clouds, from the clean room at the commit in `sou
 ## What makes it light from afar
 
 - `src/leave.ts`: loose pieces under 1.6 m are gathered into blocks that are gone by 500 m, on the flying whale and the other
-  movers too. The roots' thin arms go with them.
+  movers too. The roots' thin arms go with them. So do ropes, rails and strands thinner than 12 cm, however long: half a pixel at 500 m.
+  Of what stands many times over, the small pieces end there as well, and the big ones stay.
 - All grass is gone by 400 m, the lawn on the whale's back by 500 m.
 - The islands' ledges and turf leave by 500 m; the room itself stops drawing them at 205 m.
 - `src/lawn.ts`: four tufts of grass make one copy. The lawn on the flying whale's back is one shape of loose blades, because
@@ -23,9 +24,17 @@ Floating islands over a sea of clouds, from the clean room at the commit in `sou
 
 - **The four barred bridges** hang out of the gates as in the room, 46 m long, bars and all. They reach over the strip, so the strip
   gives way: `world.ts ring ... --hollow 12` lays its verge 12 m down at the gates, the bridges end in the road's bank, and no road
-  turns in. Whoever wants across flies.
+  turns in. On foot one goes in over a path beside each bridge; in the south one jumps the last metre.
+- **Behind the road the land drops off** to the sea of cloud, which the zone's own sky draws at the room's height. Who falls there, or
+  off an island, is put back to where they last stood: `src/winds.ts` hands the engine the depth and the ground without a way on.
+  A few metres down the wall takes on the clouds' own colours: `@veil` in `shaders/land.ts`, with the numbers of `shaders/sky.ts`. Change both together.
 - **It looks different on purpose:** the haze is the engine's own now (`zone.fog`, fitted to the room's formula), so near and far
   shapes get the same air, and grass throws no shade, as in the room.
+- **Lamps** (`src/lamps.ts`): the room has 499 and lights the ground with the four nearest to the player. Here 2 go in, by a rule:
+  those whose reach touches the road's ring. The zone's shaders hand over finished light, and the engine gives such surfaces, and
+  whoever stands on them, no lamps; so the other 485 would light nothing, and more than 255 stop the build. (12 hang on things that
+  are hidden.) Lanterns, halos and pools of light glow by themselves and are all there. **What is missing is the warm light round a
+  lantern in the shade.** When the engine lights finished surfaces, `FINISHED_TAKES_LAMPS` in that file lets every lamp in.
 - `src/mist.ts` can close the square below the roads with walls of mist. They are off: from outside one saw their straight
   edges against the clouds. `SKY_REACH_MIST=walls` or `outside` shows them.
 - Known blemishes: a hard straight edge in the shade on Harrowmere, a rectangular darker patch on Goatfell. The one sill
