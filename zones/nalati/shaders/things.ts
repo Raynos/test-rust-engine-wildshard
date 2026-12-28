@@ -61,9 +61,9 @@ fn surface_camp(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 }`,
 });
 
-/** Under the mound: stone lit by its own flames, already worked out for each point (the room: world/barrow.ts). aData: flame light, glow. */
+/** Under the mound: stone lit by its own flames, already worked out for each point (the room: world/barrow.ts). aData: flame light, glow. `turn` changes nothing that one sees: see src/frieze.ts. */
 export const cave = shader({
-  name: 'cave', textures: ['noise'], extra: ['aData'], params: { laid: 0 },
+  name: 'cave', textures: ['noise'], extra: ['aData'], params: { laid: 0, turn: 0 },
   code: /* wgsl */ `
 fn surface_cave(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let n = p.nrm;
@@ -71,8 +71,10 @@ fn surface_cave(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   var c = p.col.rgb * (1.0 + (smoothstep(.3, .7, b) - .5) * .22);
   let flat = step(.7, abs(n.y));
   let side = select(p.pos.x, p.pos.z, abs(n.x) > abs(n.z));
+  // Each course has blocks of a length of its own from end to end, and so has each wall: by where the wall stands, not by the place along it.
+  let stands = select(p.pos.z, p.pos.x, abs(n.x) > abs(n.z));
   let row = floor(p.pos.y * 2.0);
-  let cr = ws_hash2(vec2f(row, floor(side * .5)));
+  let cr = ws_hash2(vec2f(row, floor(stands * .5)));
   let uv = mix(vec2f((side + cr * 7.0) / mix(.7, 1.5, fract(cr * 17.3)), p.pos.y * 2.0), p.pos.xz, flat);
   let f = abs(fract(uv) - .5);
   let own = ws_hash2(floor(uv));

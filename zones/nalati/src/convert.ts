@@ -16,6 +16,7 @@ import { DAY } from '../shaders/common.ts';
 import { roomGrade } from './grade.ts';
 import { halved } from './far-cards.ts';
 import { plainRock } from './plain-rock.ts';
+import { TURNS, frieze } from './frieze.ts';
 import { shafts, vapours } from './vapours.ts';
 
 type Room = Awaited<ReturnType<typeof buildRoom>>;
@@ -174,9 +175,12 @@ export async function convert(room: Room, zone: Zone, maps: Meadow, world: Objec
   scene.traverse((o: any) => {
     if (!o.isMesh || o.isInstancedMesh) return;
     const u = (o.material as ShaderMaterial).uniforms ?? {}, a = o.geometry.attributes, defines = (o.material as ShaderMaterial).defines ?? {};
-    const put = (name: string, g: BufferGeometry, m: Material): void => { g.applyMatrix4(o.matrixWorld); const line = name === 'props' ? dryingLine(g) : null; if (line) solid(add('drying line', line, m), false); const mesh = add(name, g, m); if (name === 'barrow') under.add(mesh); };
+    const put = (name: string, g: BufferGeometry, m: Material): Mesh => { g.applyMatrix4(o.matrixWorld); const line = name === 'props' ? dryingLine(g) : null; if (line) solid(add('drying line', line, m), false); const mesh = add(name, g, m); if (name === 'barrow') under.add(mesh); return mesh; };
     if (o === w.props.barrowDoor || o === (room.barrow as any).goldDoor) { door(o, u); return; }
-    if (u.uLamp) put('barrow', plain(o.geometry, 'aColor', ['aData']), material(things.cave, { laid: 'MASONRY' in defines ? 1 : 0 }, { fog: false }));
+    if (u.uLamp) {
+      const laid = 'MASONRY' in defines ? 1 : 0, wears = (turn: number): Material => material(things.cave, { laid, turn }, { fog: false }), mesh = put('barrow', plain(o.geometry, 'aColor', ['aData']), wears(0));
+      if (laid && frieze(mesh.geometry)) mesh.material = Array.from({ length: TURNS + 1 }, (_, turn) => wears(turn));
+    }
     else if (a.aKit && a.aColor) put('camp', plain(o.geometry, 'aColor', ['uv', 'aKit']), material(things.camp));
     else if (a.aData && u.uBrush) put(u.uSway.value ? 'cloth' : 'props', plain(o.geometry, 'aColor', ['aData']), material(things.paint, { sway: u.uSway.value, wrap: u.uWrap.value, sheen: u.uSheen.value, brush: u.uBrush.value.x, scale: u.uBrush.value.y, glow: u.uEmissive.value }, { side: o.material.side === 2 ? 'double' : 'front' }));
     else if (u.uMode) water(o, u);
