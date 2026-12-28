@@ -6,6 +6,20 @@ tests with a stand-in for the engine, so they need no graphics card:
 `node --no-warnings --test tools/pages/*.test.ts`. The other tools here open the real page, and each
 says at its top what it asks and how to run it.
 
+## No release that is worse than the one online
+
+`publish.sh` measures both pages in turns, at the start, in Pine Hollow's wood and in the city's
+market: memory (`weight.ts`), the card's clocks for a picture (`tools/still/price.ts`) and the
+download (`download.ts`). `worse.ts` judges. Its margins only cover chance: each has the runs
+that it was worked out from beside it, and is changed only by more such runs.
+
+- A number that is missing is a no.
+- **Only Jake lets a worse release through:** `--jake='<day> <his sentence, word for word>'` with
+  `--notes=<the release's notes>`, where it is written with all that got worse. The program can't
+  know who typed it. So no helper and no lead writes that switch on their own.
+- What somebody measured on a real iPhone comes in with `--phone=<file>`. Without it the log says
+  that nobody looked.
+
 ## Traps
 
 - **The menu isn't there for a test tool.** `web/menu.js` leaves it out where `navigator.webdriver` is
