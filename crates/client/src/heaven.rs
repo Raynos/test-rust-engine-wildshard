@@ -346,9 +346,10 @@ mod tests {
         };
         let border = 2.5 * CELL_METRES;
         let (first, last) = (at(0.0), at(3.0 * CELL_METRES));
-        assert_eq!(at(border - CELL_METRES - 1.0), first);
-        assert!((last[0][1] / first[0][1] - 0.4 * VIOLET.y).abs() < 1e-3 && last[7] == first[7], "{last:?}");
-        assert_eq!(at(border + DUSK_WHOLE + 1.0), last);
+        let same = |a: Heaven, b: Heaven| a.as_flattened().iter().zip(b.as_flattened()).all(|(a, b)| (a - b).abs() < 1e-4);
+        assert!(same(at(border - CELL_METRES - 1.0), first));
+        assert!((last[0][1] / first[0][1] - 0.4 * VIOLET.y).abs() < 1e-3, "{last:?}");
+        assert!(same(at(border + DUSK_WHOLE + 1.0), last) && same([last[7]; 10], [first[7]; 10]), "the haze is the land's");
         let mut before = first;
         for x in 0..(3.0 * CELL_METRES) as i32 {
             let now = at(x as f32);

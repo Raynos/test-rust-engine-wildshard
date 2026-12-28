@@ -218,6 +218,7 @@ mod tests {
         let size = |f: &mut Facts, whole: u32, step: u32| {
             f.textures[2][3] = whole | whole << 16;
             f.mips[2][3] = step | step << 16;
+            f.head.tiles = 2 + step.div_ceil(TILE_SIDE);
         };
         size(&mut f, 4096, 1024);
         assert_eq!(Shaders::All.tiles_read(&f, OwnSky::Small)[2], 0, "a picture of the sky is no haze's");
