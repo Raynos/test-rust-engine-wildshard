@@ -37,6 +37,9 @@ const LEVELS: usize = 50;
 const LAST: f32 = (LEVELS - 1) as f32 / PER_HALVING;
 /// So many halvings less sharp textures get at most.
 const COARSEST: f32 = 6.0;
+/// Textures get sharper again while the tiles fill no more than this, however many more that takes. Under
+/// [`POOLS_FULL`], or it would begin anew.
+const SHARPENS_TO: f32 = 0.95;
 /// Over this share of a limit, give way.
 const FULL: f32 = 1.0;
 /// Under this, take some back. The gap is what keeps it from swinging.
@@ -1653,15 +1656,19 @@ impl Brain {
     }
 
     /// When the textures don't fit, they alone get less sharp, slowly. Half as far out they need up
-    /// to a quarter of the tiles.
+    /// to a quarter of the tiles. So it is known how many more they can need at most when they get sharper again, and they do
+    /// as soon as those fit: else whoever comes from a place with too many of them would never see them sharp in this one.
     fn slide_blur(&mut self) {
         let full = self.stats.full[TILES];
         let waited = (self.now - self.blur_at) as f32;
         let too_full = full > POOLS_FULL;
-        if waited < if self.settling { 0.1 } else { 0.5 } || self.want_due.len() > 64 || !(too_full || self.blur > 0.0 && full < 0.8) {
+        let halvings = |share: f32| 0.5 * (full.max(0.01) / share).log2();
+        // Each step looks at everything again, so the last bit of room isn't worth one.
+        let back = if self.blur > 0.0 && !too_full { halvings(SHARPENS_TO) } else { 0.0 };
+        if waited < if self.settling { 0.1 } else { 0.5 } || self.want_due.len() > 64 || !(too_full || back < -0.01) {
             return;
         }
-        let step = 0.5 * (full.max(0.01) / POOLS_GOAL).log2();
+        let step = if too_full { halvings(POOLS_GOAL) } else { back };
         let most = if self.settling { 1.0 } else if full > POOL_BRIM[1] { HURRIES * waited } else { self.cfg.coarser_per_s * waited };
         let was = self.blur;
         self.blur = (was + step.clamp(-most, most)).clamp(0.0, COARSEST);
