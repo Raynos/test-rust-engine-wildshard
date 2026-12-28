@@ -222,9 +222,9 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>,
   // ---- water: a sheet of 2 m squares where there is some, each point knowing how deep it is ----
   for (const [o, at] of waters) {
     const u = (o.material as any).uniforms; if (u.uMode.value > .5) continue;
-    o.geometry.computeBoundingBox(); const b = o.geometry.boundingBox!.clone().applyMatrix4(o.matrixWorld), y = b.max.y, P: number[] = [], D: number[] = [], I: number[] = [], ids = new Map<string, number>(), bed = u.uShore.value.w > .5 && at === 'outside', step = bed ? 2 : 4;
+    o.geometry.computeBoundingBox(); const b = o.geometry.boundingBox!.clone().applyMatrix4(o.matrixWorld), y = b.max.y, P: number[] = [], D: number[] = [], F: number[] = [], I: number[] = [], ids = new Map<string, number>(), bed = u.uShore.value.w > .5 && at === 'outside', step = bed ? 2 : 4;
     const mid = b.getCenter(new Vector3()), r = Math.min(b.max.x - b.min.x, b.max.z - b.min.z) / 2, round = o.geometry.type === 'CircleGeometry';
-    const id = (x: number, z: number): number => { const k = `${x} ${z}`; let i = ids.get(k); if (i === undefined) { ids.set(k, (i = P.length / 3)); P.push(x, y, z); D.push(bed ? Math.min(8, y - terrain.h(x, z)) : u.uBedDepth.value); } return i; };
+    const id = (x: number, z: number): number => { const k = `${x} ${z}`; let i = ids.get(k); if (i === undefined) { ids.set(k, (i = P.length / 3)); P.push(x, y, z); D.push(bed ? Math.min(8, y - terrain.h(x, z)) : u.uBedDepth.value); F.push(...(bed ? [(terrain.h(x - 2, z) - terrain.h(x + 2, z)) / 4, (terrain.h(x, z - 2) - terrain.h(x, z + 2)) / 4] : [0, 0])); } return i; };
     const edges = (lo: number, hi: number): number[] => { const n = Math.max(1, Math.ceil((hi - lo) / step)); return Array.from({ length: n + 1 }, (_, i) => lo + (hi - lo) * i / n); }, xs = edges(b.min.x, b.max.x), zs = edges(b.min.z, b.max.z);
     for (let j = 0; j + 1 < zs.length; j++) for (let i = 0; i + 1 < xs.length; i++) {
       if (round && Math.hypot((xs[i] + xs[i + 1]) / 2 - mid.x, (zs[j] + zs[j + 1]) / 2 - mid.z) > r) continue;
@@ -238,11 +238,11 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>,
       for (let k = 0; k < I.length; k += 3) size.set(top(I[k]), (size.get(top(I[k])) ?? 0) + 1);
       const lake = [...size].sort((q, r) => r[1] - q[1])[0]?.[0], kept = I.filter((_, k) => top(I[k - (k % 3)]) === lake); I.length = 0; for (const i of kept) I.push(i);
     }
-    const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(Float32Array.from(P), 3)); g.setAttribute('aDeep', new BufferAttribute(Float32Array.from(D), 1)); g.setAttribute('uv', new BufferAttribute(new Float32Array(P.length / 3 * 2), 2)); g.setIndex(I); g.computeVertexNormals();
+    const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(Float32Array.from(P), 3)); g.setAttribute('aDeep', new BufferAttribute(Float32Array.from(D), 1)); g.setAttribute('aFall', new BufferAttribute(Float32Array.from(F), 2)); g.setAttribute('uv', new BufferAttribute(new Float32Array(P.length / 3 * 2), 2)); g.setIndex(I); g.computeVertexNormals();
     // What stands round it, for it to mirror. The lake's wall stands where the rock behind it rises, a basin's just past its corners.
     const half = b.getSize(new Vector3()), wide = bed ? 50 : Math.hypot(half.x, half.z) / 2 + 2, tall = bed ? 40 : Math.max(8, wide);
     const bank = around(spaces[at], worlds[at], { name: `bank of ${o.name || (bed ? 'the lake' : 'a basin')}`, from: [mid.x, y + .02, mid.z], radius: wide, low: y, high: y + tall, width: bed ? 2048 : 512, height: bed ? 256 : 128, near: .2, reach: bed ? 160 : 60, leave: (m) => m.name === 'water' });
-    const mesh = new Mesh(g, material(things.water, { shallow: tuple(u.uA.value), bed: tuple(u.uB.value), dye: u.uAbsorb.value.toArray(), shore: bed ? 1 : 0, round: bank.picture, wall: bank.wall, tall: bank.tall, air: [...room.light.spaces[at]!.fog] }, { alpha: 'blend' })); mesh.name = 'water'; worlds[at].add(mesh); tell('water', I.length / 3, 1);
+    const mesh = new Mesh(g, material(things.water, { shallow: tuple(u.uA.value), bed: tuple(u.uB.value), dye: u.uAbsorb.value.toArray(), shore: bed ? 1 : 0, deepest: I.reduce((m, i) => Math.max(m, D[i]!), 0), round: bank.picture, wall: bank.wall, tall: bank.tall, air: [...room.light.spaces[at]!.fog] }, { alpha: 'blend' })); mesh.name = 'water'; worlds[at].add(mesh); tell('water', I.length / 3, 1);
   }
   if (process.env.CRATEFALL_TELL) { console.log('triangles left out:', gone); console.log('not carried over:', odd); }
   /** One of the room's packed shapes, ready to be hung on something that moves. */
