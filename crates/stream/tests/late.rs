@@ -23,15 +23,15 @@ fn world() -> World {
 }
 
 /// Flies to and fro for so many seconds. Returns the lowest slot that a page was copied to.
-fn fly(rig: &mut Rig, seconds: u32) -> u16 {
-    let mut lowest = u16::MAX;
+fn fly(rig: &mut Rig, seconds: u32) -> u32 {
+    let mut lowest = u32::MAX;
     for f in 0..seconds * 120 {
         let t = f as f32 / 120.0;
         let (at, speed) = ((t * 0.8).sin() * 125.0, (t * 0.8).cos() * 100.0);
         rig.brain.look([1.0, 0.0, 0.0]);
         rig.frame(WorldPos::new(0, 0, [at, 30.0, 20.0]), [speed, 0.0, 0.0], false, &mut |work| work());
         let pages = rig.brain.copies().iter().filter(|c| !c.tiles).map(|c| c.slot);
-        lowest = pages.fold(lowest, u16::min);
+        lowest = pages.fold(lowest, u32::min);
         rig.check().unwrap();
     }
     lowest

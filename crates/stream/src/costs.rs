@@ -126,6 +126,12 @@ pub struct Costs {
     pub full: Vec<crate::fulls::Full>,
 }
 
+/// The two lists of [`Costs`] that say where everything stands.
+pub struct Listed<'a> {
+    pub groups: &'a [GroupCost],
+    pub clumps: &'a [Clump],
+}
+
 pub(crate) type Rows = [[f32; 4]; 3];
 pub(crate) const STILL: Rows = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]];
 
@@ -384,6 +390,47 @@ impl Costs {
             c.mark();
             c
         })
+    }
+
+    /// As `from_words`, list by list from wherever the words lie, so that nothing stands in memory twice: `fill` hands over the
+    /// next bytes, and there are `bytes` of them.
+    pub fn from_source(bytes: usize, mut fill: impl FnMut(&mut [u8])) -> Option<Self> {
+        fn take<T: bytemuck::Pod>(many: u32, fill: &mut dyn FnMut(&mut [u8])) -> Vec<T> {
+            let mut list = vec![T::zeroed(); many as usize];
+            fill(bytemuck::cast_slice_mut(&mut list));
+            list
+        }
+        if bytes < 16 {
+            return None;
+        }
+        let mut head = [0u32; 4];
+        fill(bytemuck::cast_slice_mut(&mut head));
+        let sizes = [size_of::<GroupCost>(), size_of::<Clump>(), 4, size_of::<Rise>()];
+        let all = head.iter().zip(sizes).map(|(&n, size)| n as usize * size).try_fold(size_of_val(&head), usize::checked_add)?;
+        if all != bytes {
+            return None;
+        }
+        let [groups, clumps, curves, rises] = head;
+        let (groups, clumps) = (take(groups, &mut fill), take(clumps, &mut fill));
+        let curves = Curves { first: take(curves, &mut fill), rises: take(rises, &mut fill) };
+        let mut out = Some(Self { groups, clumps, curves, full: Vec::new() }).filter(Self::holds)?;
+        out.mark();
+        Some(out)
+    }
+
+    /// The bytes that `to_words` would take.
+    pub fn bytes(&self) -> usize {
+        16 + size_of_val(&self.groups[..]) + size_of_val(&self.clumps[..]) + size_of_val(&self.curves.first[..]) + size_of_val(&self.curves.rises[..])
+    }
+
+    /// The groups and clumps in those words, without a copy. None unless each group's clumps and each clump's curve are there.
+    pub fn listed(words: &[u32]) -> Option<Listed<'_>> {
+        let [groups, clumps, curves, _rises, rest @ ..] = words else { return None };
+        let (a, rest) = rest.split_at_checked(*groups as usize * size_of::<GroupCost>() / 4)?;
+        let (b, _) = rest.split_at_checked(*clumps as usize * size_of::<Clump>() / 4)?;
+        let (groups, clumps): (&[GroupCost], &[Clump]) = (bytemuck::cast_slice(a), bytemuck::cast_slice(b));
+        let good = groups.iter().all(|g| g.first_clump as usize + usize::from(g.clumps) <= clumps.len()) && clumps.iter().all(|c| c.curve < *curves);
+        good.then_some(Listed { groups, clumps })
     }
 
     /// Does everything point at something that is there?

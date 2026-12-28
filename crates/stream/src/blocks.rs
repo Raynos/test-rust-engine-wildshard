@@ -1,25 +1,42 @@
 //! One fixed backing store. Costs are KiB. Sent tickets reserve the worst case,
 //! held tickets pay the loader's exact sizes, and copied slots own their charge
 //! through the frame fence. A coarse page stays live if a finer group cannot fit.
-use crate::{brain::TICKETS, meta::MAX_PAGES};
+use crate::{brain::TICKETS, meta::MAX_PAGES, pool::Slot, pieces::{PIECE, PIECES, Pieces}, wheel::NONE};
 
 pub(crate) const FULL: u32 = 16;
 const GROUP: u32 = FULL * MAX_PAGES as u32;
 
 pub(crate) struct Blocks {
     pub(crate) capacity: u32,
+    /// So much may be needed at once. The rest is for what is on its way.
+    limit: u32,
     pub(crate) free: u32,
     pub(crate) waiting: u32,
     pub(crate) spare: u32,
     pub(crate) ticket: Vec<[u8; MAX_PAGES]>,
     pub(crate) slot: Vec<u8>,
-    pub(crate) released: Vec<u16>,
+    pub(crate) released: Vec<Slot>,
     pub(crate) resident: u32,
+    pub(crate) lie: Option<Lie>,
+}
+
+/// Where the pages lie, if each takes only the pieces it needs.
+pub(crate) struct Lie {
+    pub(crate) pieces: Pieces,
+    /// By slot: its first piece, or NONE.
+    pub(crate) at: Vec<u32>,
+    /// So many of them are there for good.
+    fixed: u32,
+    /// A page came that found no run long enough: old ones have to go.
+    pub(crate) tight: bool,
+    /// How often that was so.
+    pub(crate) waits: u32,
 }
 impl Blocks {
     pub(crate) fn new(slots: usize, capacity: u32) -> Self {
         Self {
             capacity,
+            limit: capacity.saturating_sub(GROUP),
             free: capacity,
             waiting: 0,
             resident: 0,
@@ -27,16 +44,43 @@ impl Blocks {
             ticket: vec![[0; MAX_PAGES]; TICKETS],
             slot: vec![0; slots],
             released: Vec::with_capacity(slots),
+            lie: None,
         }
     }
+    /// The same with places, for a card on which `fixed` whole pages lie before all others. Before them lie the `closed` ones.
+    pub(crate) fn with_places(slots: usize, [rooms, needed]: [u32; 2], fixed: u32, closed: u32) -> Self {
+        let at = (0..slots as u32).map(|s| if s < fixed { (closed + s) * PIECES } else { NONE }).collect();
+        let lie = Lie { pieces: Pieces::new(rooms, closed + fixed), at, fixed, tight: false, waits: 0 };
+        Self { lie: Some(lie), limit: (needed - fixed) * FULL, ..Self::new(slots, (rooms - closed - fixed) * FULL) }
+    }
+    /// The closed ones are there. From now on so many may be needed at once.
+    pub(crate) fn open(&mut self, closed: u32, needed: u32) {
+        let Some(l) = &mut self.lie else { return };
+        (0..closed).for_each(|room| l.pieces.give(room * PIECES, PIECES));
+        self.limit = (needed - l.fixed) * FULL;
+        self.capacity += closed * FULL;
+        self.free += closed * FULL;
+    }
+    /// Finds the next page of a ticket its place, before it gets a slot. None: not now.
+    pub(crate) fn place(&mut self, ticket: usize, part: usize) -> Option<u32> {
+        let n = u32::from(self.ticket[ticket][part]);
+        let Some(l) = &mut self.lie else { return Some(NONE) };
+        let at = l.pieces.take(n / PIECE);
+        if at.is_none() {
+            l.tight = true;
+            l.waits += 1;
+        }
+        at
+    }
     pub(crate) fn short(&self) -> bool {
-        self.free + self.waiting < GROUP
+        // With places, old pages leave as much free as with whole pages: only in much free room is a long run soon found.
+        self.free + self.waiting < GROUP || self.lie.is_some() && self.paid() + self.spare > self.limit
     }
     /// Only steering estimates future costs. Active slots and tickets pay
     /// their actual charge. Use the active mix to price the unsent queue.
     pub(crate) fn pressure(&self, wanted: u32, loaded: u32, promised: u32) -> f32 {
         let queued = wanted - loaded - promised;
-        (self.paid() as f32 + queued as f32 * self.mean(loaded, promised)) / (self.capacity - GROUP).max(1) as f32
+        (self.paid() as f32 + queued as f32 * self.mean(loaded, promised)) / self.limit.max(1) as f32
     }
     fn paid(&self) -> u32 {
         self.capacity - self.free - self.waiting - self.spare
@@ -52,14 +96,15 @@ impl Blocks {
     }
     /// So many pages of the active mix fit. However many slots there are: steering looks ahead with this.
     pub(crate) fn pages_fit(&self, loaded: u32, promised: u32) -> f32 {
-        (self.capacity - GROUP).max(1) as f32 / self.mean(loaded, promised).max(1.0)
+        self.limit.max(1) as f32 / self.mean(loaded, promised).max(1.0)
     }
     pub(crate) fn bytes(&self) -> usize {
-        self.slot.capacity() + self.released.capacity() * 2 + self.ticket.capacity() * MAX_PAGES
+        self.slot.capacity() + self.released.capacity() * 4 + self.ticket.capacity() * MAX_PAGES
+            + self.lie.as_ref().map_or(0, |l| l.pieces.bytes() + l.at.len() * 4)
     }
     // Parked slots remain charged but can be evicted. As with page_limit,
     // avoid lowering quality just because the spare cache filled.
-    pub(crate) fn park(&mut self, slots: &[u16], parked: bool) {
+    pub(crate) fn park(&mut self, slots: &[Slot], parked: bool) {
         let n: u32 = slots
             .iter()
             .map(|&s| u32::from(self.slot[s as usize]))
@@ -83,32 +128,39 @@ impl Blocks {
     }
     pub(crate) fn sizes(&mut self, ticket: usize, sizes: &[u8]) {
         for (old, &n) in self.ticket[ticket].iter_mut().zip(sizes) {
+            let n = if self.lie.is_some() { n.next_multiple_of(PIECE as u8) } else { n };
             debug_assert!(n > 0 && n <= *old);
             self.free += u32::from(*old - n);
             *old = n;
         }
     }
-    pub(crate) fn copied(&mut self, ticket: usize, part: usize, slot: u16) {
+    pub(crate) fn copied(&mut self, ticket: usize, part: usize, slot: Slot, at: u32) {
         let n = std::mem::take(&mut self.ticket[ticket][part]);
         debug_assert!(n != 0 && self.slot[slot as usize] == 0);
         self.slot[slot as usize] = n;
         self.resident += u32::from(n);
+        if let Some(l) = &mut self.lie {
+            l.at[slot as usize] = at;
+        }
     }
     pub(crate) fn close(&mut self, ticket: usize) {
         for n in &mut self.ticket[ticket] {
             self.free += u32::from(std::mem::take(n));
         }
     }
-    pub(crate) fn wait(&mut self, slot: u16) {
+    pub(crate) fn wait(&mut self, slot: Slot) {
         self.waiting += u32::from(self.slot[slot as usize]);
     }
-    pub(crate) fn release(&mut self, slot: u16, waited: bool) {
+    pub(crate) fn release(&mut self, slot: Slot, waited: bool) {
         let n = u32::from(std::mem::take(&mut self.slot[slot as usize]));
         if waited {
             self.waiting -= n;
         }
         self.free += n;
         self.resident -= n;
+        if let Some(l) = &mut self.lie {
+            l.pieces.give(std::mem::replace(&mut l.at[slot as usize], NONE), n / PIECE);
+        }
         self.released.push(slot);
     }
 }
@@ -121,8 +173,8 @@ mod tests {
         let mut b = Blocks::new(64, GROUP + 128);
         assert!(b.reserve(0, 2));
         b.sizes(0, &[14, 2]);
-        b.copied(0, 0, 3);
-        b.copied(0, 1, 4);
+        b.copied(0, 0, 3, NONE);
+        b.copied(0, 1, 4, NONE);
         b.close(0);
         assert!(b.reserve(1, 1));
         assert_eq!(b.pressure(3, 2, 1), 32.0 / 128.0);
@@ -134,6 +186,41 @@ mod tests {
         assert_eq!(b.pressure(9, 1, 1), 128.0 / 128.0);
         assert_eq!(b.free, GROUP + 96);
     }
+    /// Without it old pages fill every gap, and each new one waits until some have gone.
+    #[test]
+    fn with_places_old_pages_leave_the_reserve_free() {
+        let mut b = Blocks::with_places(100, [100, 80], 0, 0);
+        for k in 0..81 {
+            assert!(!b.short(), "{k}");
+            assert!(b.reserve(k, 1));
+            let at = b.place(k, 0).unwrap();
+            b.copied(k, 0, k as Slot, at);
+            b.close(k);
+            b.park(&[k as Slot], true);
+        }
+        assert!(b.short(), "1,296 of 1,600 KiB are taken, and 1,280 may be");
+        b.release(0, false);
+        b.spare -= FULL;
+        assert!(!b.short());
+    }
+    /// What isn't there yet is neither given to a page nor counted as free, and afterwards all of it is.
+    #[test]
+    fn closed_rooms_open_later() {
+        let mut b = Blocks::with_places(200, [100, 50], 2, 40);
+        let l = b.lie.as_ref().unwrap();
+        assert_eq!((l.at[0], l.at[1], l.at[2]), (40 * PIECES, 41 * PIECES, NONE));
+        assert_eq!((b.free, b.limit), (58 * FULL, 48 * FULL));
+        for k in 0..58 {
+            assert!(b.reserve(k, 1));
+            let at = b.place(k, 0).unwrap();
+            assert!(at >= 42 * PIECES);
+            b.copied(k, 0, k as Slot + 2, at);
+        }
+        assert!(!b.reserve(60, 1));
+        b.open(40, 90);
+        assert_eq!((b.free, b.capacity, b.limit), (40 * FULL, 98 * FULL, 88 * FULL));
+        assert!(b.reserve(60, 1) && b.place(60, 0).unwrap() < 40 * PIECES);
+    }
     #[test]
     fn promises_hold_before_arrival_and_cancel_refunds_only_the_uncopied_part() {
         let mut b = Blocks::new(10, 48);
@@ -142,7 +229,7 @@ mod tests {
         assert_eq!(b.free, 16);
         b.sizes(3, &[13, 2]);
         assert!(b.reserve(7, 2));
-        b.copied(3, 0, 1);
+        b.copied(3, 0, 1, NONE);
         b.close(3);
         assert_eq!(b.free, 3);
         b.close(7);
@@ -157,7 +244,7 @@ mod tests {
         let slot = s.take().unwrap();
         let b = s.blocks.as_mut().unwrap();
         assert!(b.reserve(0, 1));
-        b.copied(0, 0, slot);
+        b.copied(0, 0, slot, NONE);
         b.close(0);
         s.give(slot, 12);
         s.reclaim(11);

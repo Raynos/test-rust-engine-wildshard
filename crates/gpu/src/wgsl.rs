@@ -585,7 +585,7 @@ pub fn cull_in_two(sizes: &crate::rows::PoolSizes) -> [String; 2] {
 
 /// The picture of what hides, from the depth of the world's first pass, which has a sample for each of its own.
 pub fn whole_pyramid() -> String {
-    PYRAMID.replacen("vec2i(id.xy) * 4;", "vec2i(id.xy) * 8;", 1).replace("<= 4; ", "<= 8; ")
+    PYRAMID.replacen("const SQUARE = 4;", "const SQUARE = 8;", 1)
 }
 
 /// Which steps of the cut ask what is hidden, and so have a second bind group.
@@ -1631,7 +1631,7 @@ mod tests {
                 .find(guard)
                 .expect("only the others read the near page");
             assert!(own < near);
-            let reads = |text: &str| text.matches("near * PAGE_WORDS").count();
+            let reads = |text: &str| text.matches("= near + 16u").count();
             let (before, after) = code.split_at(near);
             let inside = &after[..after.find("\n  }").unwrap()];
             assert_eq!((reads(before), reads(inside), reads(after)), (0, 1, 1));

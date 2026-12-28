@@ -83,11 +83,10 @@ const CELL = 562.5;
 const NO_FOG = 0x4000u;
 const PI = 3.14159265;
 const NONE = 0xffffffffu;
-const MISSING = 0xfffffffeu;   // in `ws_near_page`: it has one, which isn't here
+const MISSING = 0xfffffffeu;   // from `ws_near_page`: it has one, which isn't here
 
 @group(0) @binding(0) var<uniform> ws_frame: Frame;
 @group(0) @binding(1) var<storage, read> ws_pages: array<u32>;
-@group(0) @binding(2) var<storage, read> ws_near_page: array<u32>;   // slot of a page's NEAR page
 
 // A cluster record and its page, as docs/format.md section 3 lays them out.
 struct Cluster {
@@ -96,7 +95,8 @@ struct Cluster {
   cone: vec4f, first_point: u32, points_at: u32, triangles_at: u32, triangles: u32, points: u32, flags: u32,
   page_points: u32, space: u32, material: u32,
 }
-const PAGE_WORDS = 4096u;
+const PAGE_WORDS = 4096u;    // the most that a page takes. One of copies takes it all, and starts at a multiple of it
+const PIECE_WORDS = 512u;    // where a page lies is counted in these
 const WARM_CLUSTERS = 8u;   // the first placed clusters, for hidden first draws only
 const FLAT = 2u;
 const LOOSE = 128u;   // leaves that share no edge
@@ -118,10 +118,17 @@ fn ws_with_dark(cell: vec2i, dark: u32, sun: f32) -> vec2i {
 fn ws_copy_wide(inst: InstanceRow) -> f32 { return 1.0 - floor(inst.seed) / 255.0; }
 fn ws_f32(at: u32) -> f32 { return bitcast<f32>(ws_pages[at]); }
 fn ws_step(log2_byte: u32) -> f32 { return exp2(-f32(extractBits(i32(log2_byte), 0u, 8u))); }
+// Where the page of a cluster starts, from its own number in it: `gpu::rows::number_clusters`.
+fn ws_page_of(at: u32) -> u32 { return at - 16u - (ws_pages[at + 11u] >> 22u) * 16u; }
+// The first word of the NEAR page of a page, NONE or MISSING.
+fn ws_near_page(page: u32) -> u32 {
+  let near = ws_pages[page + 14u] - 1u;
+  return select(near, near * PIECE_WORDS, near < MISSING);
+}
 fn ws_cluster(at: u32) -> Cluster {
-  let page = at & ~(PAGE_WORDS - 1u);
   let w7 = ws_pages[at + 7u];
   let w11 = ws_pages[at + 11u];
+  let page = at - 16u - (w11 >> 22u) * 16u;
   let w12 = ws_pages[at + 12u];
   let offsets = ws_pages[page + 4u];         // clusters, then points: bytes into the page
   let triangles = ws_pages[page + 5u] & 0xffffu;
@@ -133,10 +140,10 @@ fn ws_cluster(at: u32) -> Cluster {
   c.uv_step = vec2f(ws_step(w7 >> 8u), ws_step(w7 >> 16u));
   c.uv_offset = vec2f(ws_f32(at + 8u), ws_f32(at + 9u));
   c.cone = unpack4x8snorm(ws_pages[at + 10u]);
-  c.first_point = w11 & 0xffffu;
+  c.first_point = w11 & 1023u;
   c.page_points = page + (offsets >> 16u) / 4u;
   c.points_at = c.page_points + c.first_point * 5u;
-  c.triangles_at = page + triangles / 4u + (w11 >> 16u);
+  c.triangles_at = page + triangles / 4u + ((w11 >> 10u) & 4095u);
   c.triangles = (w12 >> 8u) & 0xffu;
   c.points = w12 & 0xffu;
   c.flags = ws_pages[at + 15u];

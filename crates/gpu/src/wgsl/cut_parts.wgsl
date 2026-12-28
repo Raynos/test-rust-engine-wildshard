@@ -37,13 +37,14 @@ fn choose(@builtin(global_invocation_id) id: vec3u) {
   var offered = 0u;
   var triangles = 0u;
   for (var i = first; i <= first + ((chore.parts >> 24u) & 15u); i++) {
-    if (ws_parts[i].frame != ws_frame.counts.x) { continue; }
-    let news = ws_parts[i].slot_morph;
+    let frame = ws_parts[i].frame;
+    if (((frame ^ ws_frame.counts.x) & PART_FRAMES) != 0u) { continue; }
+    let news = ws_parts[i].page_morph;
     let weight = ws_wanted(cell, i - cell.parts, inst, chore.big, grow, away);
     // Its own weight may be 0 in its first picture. It still has to be drawn, in its coarser shape:
     // the coarser group has already made room for it.
     if (weight <= 0.0) { continue; }
-    let page = (news & 0xffffu) * PAGE_WORDS;
+    let page = ((news & 0xffffu) | ((frame >> 29u) << 16u)) * PIECE_WORDS;
     let clusters = ws_pages[page + 3u] >> 16u;
     let records = page + (ws_pages[page + 4u] & 0xffffu) / 4u;
     for (var k = 0u; k < clusters; k++) {

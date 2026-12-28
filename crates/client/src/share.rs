@@ -216,6 +216,7 @@ impl Taken {
             passes: false,
             floors: false,
             lacks: Default::default(),
+            reads: false,
             fresh: 0,
             slept: false,
             makers: 0,

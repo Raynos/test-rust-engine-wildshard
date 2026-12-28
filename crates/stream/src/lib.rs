@@ -18,6 +18,7 @@ mod gaps;
 mod here;
 mod load;
 pub mod nearest;
+pub mod pieces;
 pub mod meta;
 pub mod pool;
 pub mod pos;

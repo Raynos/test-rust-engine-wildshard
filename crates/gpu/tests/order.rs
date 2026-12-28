@@ -54,6 +54,7 @@ fn draw(seen: &[Seen], rounds: usize) -> Option<Drawn> {
     let mut page = vec![0u32; PAGE];
     page[5] = 2048 * 4;
     for n in 0..=96 {
+        page[16 + n * 16 + 11] = (n as u32) << 22;
         page[16 + n * 16 + 12] = (n as u32) << 8;
     }
     for (n, triangle) in page[2048..2048 + 96].iter_mut().enumerate() {

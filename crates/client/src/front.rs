@@ -15,6 +15,9 @@ use format::{FAR_TIER, Root, Shard};
 
 use crate::zone::Body;
 
+/// Fills a list with the bytes from one on, of something that has them.
+type Part<'a> = dyn Fn(usize, &mut [u8]) -> Result<(), String> + 'a;
+
 pub struct Start {
     /// Everything but the pages, as `Shard::parse_front` reads it. Made up for a zone file.
     words: Arc<Vec<u32>>,
@@ -179,19 +182,27 @@ impl Start {
 
     /// The same for a front in memory, of a file that isn't here as a whole.
     pub fn of(front: &[u8]) -> Result<Start, String> {
-        Start::with(front, 0..0)
+        let part = |at: usize, out: &mut [u8]| {
+            out.copy_from_slice(&front[at..at + out.len()]);
+            Ok(())
+        };
+        Start::with(front.len(), &part, 0..0)
     }
 
     /// The same for what `cut` leaves of one.
-    pub fn of_cut(cut: &[u8]) -> Result<Start, String> {
-        let way = way(cut).map_err(|e| e.to_string())?;
-        let hole = way.map(|w| w.hole).filter(|h| h.start <= cut.len());
-        Start::with(cut, hole.unwrap_or(0..0))
+    pub fn of_cut(cut: &dyn Body) -> Result<Start, String> {
+        let len = cut.size() as usize;
+        let mut root = vec![0; len.min(FIRST_BLOCK)];
+        cut.read(0, &mut root)?;
+        let way = way(&root).map_err(|e| e.to_string())?;
+        let hole = way.map(|w| w.hole).filter(|h| h.start <= len);
+        Start::with(len, &|at, out| cut.read(at as u64, out), hole.unwrap_or(0..0))
     }
 
-    fn with(front: &[u8], hole: Range<usize>) -> Result<Start, String> {
+    fn with(len: usize, part: &Part<'_>, hole: Range<usize>) -> Result<Start, String> {
         struct Beginning<'a> {
-            bytes: &'a [u8],
+            len: usize,
+            part: &'a Part<'a>,
             /// These aren't among them, and are read as zeros. Nobody looks at them to open a file.
             hole: Range<usize>,
         }
@@ -199,12 +210,15 @@ impl Start {
             /// What the file itself says. Both kinds say it there.
             fn size(&self) -> u64 {
                 let at = std::mem::offset_of!(format::Header, file_len);
-                let size = self.bytes.get(at..at + 8).and_then(|b| b.try_into().ok());
-                size.map_or(0, u64::from_le_bytes)
+                let mut size = [0; 8];
+                match at + 8 <= self.len && (self.part)(at, &mut size).is_ok() {
+                    true => u64::from_le_bytes(size),
+                    false => 0,
+                }
             }
             fn read(&self, at: u64, out: &mut [u8]) -> Result<(), String> {
                 let (at, hole) = (at as usize, &self.hole);
-                let all = self.bytes.len() + hole.len();
+                let all = self.len + hole.len();
                 let end = at.checked_add(out.len()).filter(|&end| end <= all);
                 let end = end.ok_or("the front ends too early")?;
                 // Whoever reads the start of the file reads some of the hole too, where it lies near.
@@ -212,13 +226,13 @@ impl Start {
                 for (from, to, moved) in [(0, hole.start, 0), (hole.end, all, hole.len())] {
                     let (from, to) = (from.max(at), to.min(end));
                     if from < to {
-                        out[from - at..to - at].copy_from_slice(&self.bytes[from - moved..to - moved]);
+                        (self.part)(from - moved, &mut out[from - at..to - at])?;
                     }
                 }
                 Ok(())
             }
         }
-        Start::read(&Beginning { bytes: front, hole })
+        Start::read(&Beginning { len, part, hole })
     }
 
     /// The front, for a shard just as it lies in the file.

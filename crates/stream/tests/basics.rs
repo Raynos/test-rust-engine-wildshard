@@ -100,7 +100,7 @@ fn the_wheel_never_wakes_anyone_late() {
 #[test]
 fn slots_wait_for_the_gpu() {
     let mut s = Slots::new(4);
-    let all: Vec<u16> = (0..4).filter_map(|_| s.take()).collect();
+    let all: Vec<u32> = (0..4).filter_map(|_| s.take()).collect();
     assert_eq!(s.take(), None);
     s.give(all[0], 10);
     s.reclaim(9);

@@ -153,9 +153,10 @@ fn ties(pages: &[u32], seeds: &[f32], placed: &[(u32, u32)]) -> Option<BTreeMap<
 fn page(number: u32, materials: &[u32]) -> Vec<u32> {
     let mut page = vec![0; PAGE];
     page[1] = number;
-    for (c, material) in page[16..].chunks_mut(16).zip(materials) {
+    for (n, (c, material)) in page[16..].chunks_mut(16).zip(materials).enumerate() {
         c[3] = 1f32.to_bits();
         c[10] = 127 << 24; // seen from everywhere
+        c[11] = (n as u32) << 22;
         c[12] = 1 << 8 | material << 16; // one triangle
     }
     page

@@ -3,7 +3,7 @@
 //! detail of every model would be needed at once.
 
 use crate::brain::Brain;
-use crate::costs::{Clump, Costs, carry};
+use crate::costs::{Clump, Costs, Listed, carry};
 use crate::pos::{Box3, V3, box_dist, len, sub};
 use format::{Mover, NONE, Shard};
 use std::cell::Cell;
@@ -189,6 +189,11 @@ impl Stands {
     /// `paths`: where movers are that go by the clock. What rides on another, such as a craft that somebody steers, counts
     /// as near all along its mover's box.
     pub fn of(shard: &Shard<'_>, costs: &Costs, paths: Paths<'_>) -> Self {
+        Self::of_lists(shard, &Listed { groups: &costs.groups, clumps: &costs.clumps }, paths)
+    }
+
+    /// The same from the lists where they lie, see [`Costs::listed`].
+    pub fn of_lists(shard: &Shard<'_>, costs: &Listed<'_>, paths: Paths<'_>) -> Self {
         let t = &shard.tables;
         let stood = crate::costs::stands(shard);
         let model: Vec<u16> = t.groups.iter().map(|g| g.model).collect();
@@ -197,7 +202,7 @@ impl Stands {
             top[m.top as usize] = true;
         }
         let mut first = vec![0u32; t.models.len() + 1];
-        for c in &costs.clumps {
+        for c in costs.clumps {
             first[c.curve as usize + 1] += 1;
         }
         for m in 0..t.models.len() {
@@ -248,7 +253,7 @@ impl Stands {
         all
     }
 
-    fn foot_of(&self, costs: &Costs, model: usize) -> u8 {
+    fn foot_of(&self, costs: &Listed<'_>, model: usize) -> u8 {
         let Some(&[from, to]) = self.lists_first.get(model..model + 2).and_then(|f| f.first_chunk()) else { return u8::MAX };
         let fill = |&b: &u32| costs.groups[self.batches[b as usize] as usize].fill;
         self.lists[from as usize..to as usize].iter().map(fill).max().unwrap_or(u8::MAX)
@@ -263,7 +268,9 @@ impl Stands {
 
     /// As words, to pass on from a worker.
     pub fn to_words(&self) -> Vec<u32> {
-        let mut out = vec![self.model.len() as u32, self.first.len() as u32, self.ways.len() as u32, self.boxes.len() as u32, self.lists.len() as u32, self.batches.len() as u32];
+        let many = 6 + 3 * self.ways.len() + 6 * self.boxes.len() + self.model.len() + self.first.len() + self.lists_first.len() + self.lists.len() + self.batches.len() + self.foot.len() + self.clumps.len();
+        let mut out = Vec::with_capacity(many);
+        out.extend([self.model.len(), self.first.len(), self.ways.len(), self.boxes.len(), self.lists.len(), self.batches.len()].map(|n| n as u32));
         out.extend(self.ways.iter().flat_map(|w| [w.first, w.parts, w.period.to_bits()]));
         out.extend(self.boxes.iter().flatten().map(|x| x.to_bits()));
         out.extend(self.model.iter().zip(&self.wakes).zip(&self.top).map(|((&m, &w), &t)| u32::from(m) | if w { WAKES } else { 0 } | if t { TOP } else { 0 }));

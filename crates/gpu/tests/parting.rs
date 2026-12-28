@@ -2,7 +2,7 @@
 //! without a jump, checked on this machine's own card. Without one the tests say so and pass.
 
 use bytemuck::Zeroable;
-use gpu::rows::{CellRow, FrameRow, InstanceRow, PartRow, PartShape, PlacedRow, PoolSizes};
+use gpu::rows::{CellRow, FrameRow, InstanceRow, PartRow, PartShape, PlacedRow, PoolSizes, whole_page};
 use wgpu::util::DeviceExt as _;
 
 const PAGE: usize = 4096;
@@ -134,7 +134,7 @@ fn shoot_to(shots: &[Shot], whole_to: f32, copies_to: f32) -> Option<Vec<(Drawn,
             tables[SHAPES_FROM + k * 5..][..5]
                 .copy_from_slice(bytemuck::cast_slice(bytemuck::bytes_of(&shape)));
             parts[k] = PartRow {
-                slot_morph: (k as u32 + 1) | ((shot.came[k] * 65_535.0) as u32) << 16,
+                page_morph: whole_page(k as u32 + 1) | ((shot.came[k] * 65_535.0) as u32) << 16,
                 hidden: finer as u32,
                 frame: FRAME,
             };

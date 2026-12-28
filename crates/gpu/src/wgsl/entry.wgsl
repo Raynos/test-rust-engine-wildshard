@@ -146,14 +146,15 @@ fn ws_corner(index: u32) -> Varying {
   // Paint knows a colour, and not how far one sees through it. Black that one sees through is a soft mark, and whole it would be a hole.
   if ((c.flags & SEEN_THROUGH) != 0u && all(own.col.rgb <= vec3f(0.0))) { v.col.a *= SHADE_ONLY; }
   if (z.light.y >= 2.0) { baked = ws_glow_across(baked); }
-  var near = ws_near_page[placed.cluster / PAGE_WORDS];
+  let page = ws_page_of(placed.cluster);
+  var near = ws_near_page(page);
   // For test tools: a fault on purpose, in one page of twenty.
-  if ((ws_frame.cam_cell.w & 4) != 0 && near != NONE && ws_pcg(placed.cluster / PAGE_WORDS) % 20u == 0u) { near = MISSING; }
+  if ((ws_frame.cam_cell.w & 4) != 0 && near != NONE && ws_pcg(page / PIECE_WORDS) % 20u == 0u) { near = MISSING; }
   // Without its near page a zone's own shader would get zeros for colours. The painted look needs none.
   let bare = near == MISSING && c.material != BAKED;
   // A near page has only zeros for clusters in the painted look, and would take their opacity.
   if (near < MISSING && c.material != BAKED) {
-    let e = near * PAGE_WORDS + 16u + (c.first_point + (index & 63u)) * 4u;
+    let e = near + 16u + (c.first_point + (index & 63u)) * 4u;
     v.col = vec4f(unpack2x16float(ws_pages[e]), unpack2x16float(ws_pages[e + 1u])) * inst.tint;
     v.extra = vec4f(unpack2x16float(ws_pages[e + 2u]), unpack2x16float(ws_pages[e + 3u]));
   }
@@ -207,7 +208,7 @@ fn ws_corner(index: u32) -> Varying {
   o.lamps = vec3u(placed.lamps, placed.lamp_base);
   if (ws_frame.cam_cell.z != 0) {
     // For test tools: a colour for this cluster of this copy, the same in every frame.
-    let page = placed.cluster & ~(PAGE_WORDS - 1u);
+    let page = ws_page_of(placed.cluster);
     let shape = ws_pcg(ws_pages[page + 1u] * 1024u + (placed.cluster - page) / 16u + (space << 25u));
     let name = ws_pcg(shape ^ ws_pcg(bitcast<u32>(inst.r0.w) ^ ws_pcg(bitcast<u32>(inst.r2.w)))
                       ^ (u32(ws_home(inst).x * 4096 + ws_home(inst).y) * 0x9e3779b1u));

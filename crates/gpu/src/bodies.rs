@@ -14,7 +14,7 @@ use crate::crowd::{CrowdKind, CrowdRow, Share};
 use actors::Moment;
 use bytemuck::{Pod, Zeroable};
 use format::life::lite::{Head, Lite};
-use format::life::{BOX, Body, CORNER, Life, Shown};
+use format::life::{BOX, Body, CORNER, Life, Moves, Shown};
 #[cfg(any(test, target_arch = "wasm32", feature = "native"))]
 use format::life::List;
 #[cfg(any(target_arch = "wasm32", feature = "native"))]
@@ -209,7 +209,9 @@ pub fn kind(body: &Body) -> CrowdKind {
 /// What was read of a file. It takes longer than a picture may, so nobody does it between two.
 pub struct Read {
     pub life: Life,
+    /// Without the movements.
     pub shown: Shown,
+    pub moves: Moves<Vec<u8>>,
     /// It is a file for phones.
     pub lite: Option<Lite>,
 }
@@ -218,16 +220,16 @@ impl Read {
         if file.len() > MOST {
             return Err(format!("{} bytes of life are too many", file.len()));
         }
-        let (life, shown) = Life::read(file).map_err(|e| e.to_string())?;
-        Ok(Self { life, shown, lite: None })
+        let (life, shown, moves) = Life::open(file).map_err(|e| e.to_string())?;
+        Ok(Self { life, shown, moves, lite: None })
     }
     /// A `.wslite`.
     pub fn lite(file: &[u8]) -> Result<Self, String> {
         if file.len() > MOST {
             return Err(format!("{} bytes of life are too many", file.len()));
         }
-        let (life, shown, lite) = Lite::read(file).map_err(|e| e.to_string())?;
-        Ok(Self { life, shown, lite: Some(lite) })
+        let (life, shown, lite, moves) = Lite::open(file).map_err(|e| e.to_string())?;
+        Ok(Self { life, shown, moves, lite: Some(lite) })
     }
     /// How many of each list's indexes come before its first triangle that may have holes, for a zone that says which may:
     /// those go to the end of their list. Phones draw everybody in one way, and so does any zone that says nothing.
@@ -498,6 +500,7 @@ mod card {
         lists: Vec<[List; LEVELS]>,
         full: Option<Vec<[u32; LEVELS]>>,
         shown: Shown,
+        moves: Moves<Vec<u8>>,
         world: [GpuBuffer; 5],
         zones: GpuBuffer,
         /// `Pools::crowd_layout`: they read the same of the world as a crowd.
@@ -522,11 +525,11 @@ mod card {
                 read.life.forms.iter().map(of).collect()
             });
             let lists = read.lists();
-            let Read { life, shown, lite } = read;
+            let Read { life, shown, moves, lite } = read;
             let body = &shown.body;
             let far = [body.corners.len() / CORNER, body.indexes.len()];
             let many = lite.as_ref().map_or(far, |l| seated(&l.head, far));
-            let moments = size_of_val(&body.moments[..]) + size_of_val(&body.turns[..]);
+            let moments = moves.words() * 4;
             let rows = if lite.is_some() { ROWS_OF_A_PHONE } else { ROWS };
             let rooms = rooms(&life, rows, body.bones, many, moments);
             let empty = |name, n: usize, usage| buffer(gpu, name, rooms[n] as u64, usage | COPY_DST);
@@ -566,26 +569,33 @@ mod card {
                 ground: pools.ground.clone(),
                 own,
                 shown,
+                moves,
                 lite: lite.map(|l| (l, far)),
                 blocks: gpu.blocks,
                 fills: [0, 0],
             })
         }
         /// What comes in pieces: the number of the buffer, and what belongs in it.
-        fn large(&self) -> [(usize, &[u8]); 3] {
+        fn large(&self) -> [(usize, &[u8]); 2] {
             let body = &self.shown.body;
             [
                 (0, &body.corners[..]),
                 (1, bytemuck::cast_slice(&body.indexes)),
-                // One of the two is empty.
-                (MOMENTS_AT, if self.lite.is_some() { bytemuck::cast_slice(&body.turns) } else { bytemuck::cast_slice(&body.moments) }),
             ]
         }
         /// Brings the next piece to the card. True once all is there: then it is time for `BodyPainter::new`.
         pub fn fill(&mut self, pools: &Pools) -> bool {
             let [n, at] = self.fills;
             let Some((to, all)) = self.large().get(n).copied() else {
-                return true;
+                // Then the movements, unpacked only now.
+                let mut words: Vec<u32> = Vec::with_capacity(AT_ONCE / 4);
+                while words.len() * 4 < AT_ONCE && self.moves.moment(|w| words.push(w)) {}
+                if words.is_empty() {
+                    return true;
+                }
+                pools.write(&self.own[MOMENTS_AT], at as u32, bytemuck::cast_slice::<u32, u8>(&words));
+                self.fills = [n, at + words.len() * 4];
+                return false;
             };
             let some = &all[at..(at + AT_ONCE).min(all.len())];
             if some.len().is_multiple_of(4) {

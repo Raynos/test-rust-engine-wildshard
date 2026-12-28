@@ -25,6 +25,12 @@ pub fn page_limit(sizes: &PoolSizes, shapes: u32, closed: u32) -> u32 {
     (sizes.pages.saturating_sub(shapes + closed) as f32 * share) as u32
 }
 
+/// So many pages may have a number where each takes only the pieces it needs, 9 to 13 KiB in the mean: more than ever fit into
+/// this many whole ones. But each number costs the page's own memory some 300 bytes, so a large store has only a third more.
+pub fn numbers(rooms: u32) -> u32 {
+    (rooms * 2).min(rooms.max(48_000) / 3 * 4)
+}
+
 /// The same for tiles of pictures. `closed`: so many aren't there yet, `Pools::tiles_room`.
 pub fn tile_limit(sizes: &PoolSizes, closed: u32) -> u32 {
     // In more tiles than a computer usually has, 8 % are as many on their way as 15 % are there. Phones have too few to leave so many idle.

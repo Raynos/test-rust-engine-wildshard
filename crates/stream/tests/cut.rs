@@ -359,8 +359,8 @@ fn how_you_got_there_does_not_matter() {
         let mut seen: Vec<_> = gpu
             .entries
             .iter()
-            .filter(|e| e.slot != u16::MAX && e.kind == 0)
-            .map(|e| (e.cell, gpu.slots[usize::from(e.slot)].group, gpu.slots[usize::from(e.slot)].part, e.morph / 2100, e.hidden))
+            .filter(|e| e.slot != u32::MAX && e.kind == 0)
+            .map(|e| (e.cell, gpu.slots[e.slot as usize].group, gpu.slots[e.slot as usize].part, e.morph / 2100, e.hidden))
             .collect();
         seen.sort_unstable();
         seen

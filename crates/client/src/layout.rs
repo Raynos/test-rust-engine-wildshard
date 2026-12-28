@@ -25,7 +25,15 @@ pub struct Place {
 pub struct Block {
     /// The cell whose middle its metres count from.
     pub cell: [i32; 2],
+    /// Without the zeros at its end: there are hundreds of these, and most are nearly empty.
     pub page: Vec<u32>,
+}
+
+/// Without what is empty at the end of a page.
+fn trimmed(mut page: Vec<u32>) -> Vec<u32> {
+    page.truncate(page.iter().rposition(|w| *w != 0).map_or(0, |last| last + 1));
+    page.shrink_to_fit();
+    page
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -147,7 +155,7 @@ pub fn from_world(file: &[u8]) -> Result<(Vec<KindFile>, Layout), String> {
             let i = i as i32;
             blocks.push(Block {
                 cell: [i % n, i / n].map(|b| b * size + size / 2 - half),
-                page: block_page(block)?,
+                page: trimmed(block_page(block)?),
             });
         }
     }
@@ -185,6 +193,7 @@ impl Layout {
         out(cast_slice(&self.far));
         for b in &self.blocks {
             out(cast_slice(&b.cell));
+            out(&(b.page.len() as u32).to_le_bytes());
             out(cast_slice(&b.page));
         }
     }
@@ -198,7 +207,8 @@ impl Layout {
         let mut blocks = Vec::new();
         while from.left() > 0 {
             let cell = [packed::number(from)?, packed::number(from)?].map(|v| v as i32);
-            let page = packed::list(from, PAGE_SIZE)?;
+            let words = packed::number(from)? as usize;
+            let page = packed::list(from, Some(words * 4).filter(|b| *b <= PAGE_SIZE)?)?;
             blocks.push(Block { cell, page });
         }
         Some(Layout {
@@ -212,6 +222,13 @@ impl Layout {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_page_loses_only_its_empty_end() {
+        assert_eq!(trimmed(vec![1, 0, 2, 0, 0]), [1, 0, 2]);
+        assert_eq!(trimmed(vec![0; 9]), []);
+        assert_eq!(trimmed(vec![3; 4]), [3; 4]);
+    }
 
     #[test]
     fn neighbours_differ_and_the_first_kind_is_in_the_middle() {

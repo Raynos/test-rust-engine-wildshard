@@ -17,9 +17,8 @@ override MOST: f32;
 fn cover(@builtin(global_invocation_id) id: vec3u) {
   if (id.x >= ws_frame.counts.y) { return; }
   let e = ws_entries[id.x];
-  let slot = e.slot_morph & 0xffffu;
-  if (slot == NO_SLOT || (e.kind & 0xffu) != 0u) { return; }
-  let page = slot * PAGE_WORDS;
+  if (e.page == NONE || (e.kind & 0xffu) != 0u) { return; }
+  let page = e.page * PIECE_WORDS;
   if (ws_pages[page + 8u] != USE_SHAPE) { return; }
   let row = e.cell_space & 0xffffu;
   let cell = ws_cell_row(row);
@@ -47,6 +46,6 @@ fn cover(@builtin(global_invocation_id) id: vec3u) {
     if (length(at) - ball.w < ws_frame.blend.y && material != BAKED && cell.materials != NONE && (ws_tables[8u + cell.materials + material] & 8u) != 0u) { continue; }
     let mine = atomicAdd(&ws_hide_draw.clusters, 1u);
     if (mine >= arrayLength(&ws_hiders)) { return; }
-    ws_hiders[mine] = PlacedRow(c, cell.instance, row | (e.slot_morph & 0xffff0000u), 0u);
+    ws_hiders[mine] = PlacedRow(c, cell.instance, row | (e.kind & 0xffff0000u), 0u);
   }
 }

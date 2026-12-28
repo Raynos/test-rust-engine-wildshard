@@ -21,7 +21,7 @@ use format::{
     MAX_CLUSTER_TRIANGLES, Mover, NONE, PAGE_SIZE, PageEntry, PageHeader, PageLimits, Point, Shard,
     Space, Tables, TextureMip, U64, cluster_flags, material_flags, page_kind, tag,
 };
-use gpu::rows::{LampRow, MaterialRow, ModelRow, PageUse, PartShape, PlacedRow, SKIP, ZoneRow};
+use gpu::rows::{LampRow, MaterialRow, ModelRow, PageUse, PartShape, PlacedRow, SKIP, ZoneRow, number_clusters};
 use gpu::wgsl::{self, GROUP_SIZE, Variant, ZoneShader};
 use stream::meta::{MAX_PAGES, MAX_PARENTS, MAX_TEX};
 use stream::nearest::Stands;
@@ -221,8 +221,10 @@ pub struct Facts {
     pub field_tiles: Vec<Tile>,
     /// A field and a texture block that its plants can't show without: `RealZone::field_blocks`.
     pub field_blocks: Vec<[u32; 2]>,
-    /// What its shapes cost to draw: `Costs::to_words`.
+    /// What its shapes cost to draw: `Costs::to_words`. Only with the loader.
     pub costs: Vec<u32>,
+    /// The same where they were sent to. The streamer has them while the zone's models sit.
+    pub costs_read: Option<Costs>,
     /// Where the copies of its models stand: `Stands::to_words`.
     pub stands: Vec<u32>,
 }
@@ -359,7 +361,11 @@ impl Facts {
             plant_pages: take(b)?,
             field_tiles: take(b)?,
             field_blocks: take(b)?,
-            costs: take(b)?,
+            costs: Vec::new(),
+            costs_read: match packed::number(b)? as usize {
+                0 => None,
+                bytes => Some(Costs::from_source(bytes.min(b.left()), |out| b.read(out))?),
+            },
             stands: take(b)?,
         })
     }
@@ -494,8 +500,8 @@ impl Zone {
         facts.field_blocks = links.field_blocks.clone();
         facts.costs = costs;
         breathe();
-        let costs = Costs::from_words(&facts.costs);
-        facts.stands = costs.map_or(Vec::new(), |c| Stands::of(&shard, &c, &|m, s| path(&shard, m, s)).to_words());
+        let costs = Costs::listed(&facts.costs);
+        facts.stands = costs.map_or(Vec::new(), |c| Stands::of_lists(&shard, &c, &|m, s| path(&shard, m, s)).to_words());
         breathe();
         let limits = PageLimits {
             groups: shard.tables.groups.len() as u32,
@@ -779,6 +785,7 @@ pub(crate) fn patch(page: &mut [u32], around: &Around, part: u32, wears: &mut We
             c.group = around.kid_parts[c.source as usize];
         }
     }
+    number_clusters(page);
     Ok(())
 }
 
@@ -1357,7 +1364,9 @@ fn far_page(
         return Err("a far shape is too big for a page".into());
     }
     page.resize(PAGE_SIZE, 0);
-    Ok(words(&page))
+    let mut page = words(&page);
+    number_clusters(&mut page);
+    Ok(page)
 }
 
 #[cfg(test)]
@@ -1369,6 +1378,7 @@ mod sea_test;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use stream::costs::{Clump, Curves, GroupCost, STEPS};
 
     #[test]
     fn haze_ends_with_the_highest_thing_or_where_its_zone_says() {
@@ -1512,6 +1522,13 @@ mod tests {
         assert_eq!(Facts::from_packed(&mut &bytes[..]), Some(facts));
         let short = &mut &bytes[..bytes.len() - 1];
         assert_eq!(Facts::from_packed(short), None);
+        // The costs come out as they are used, and count as much as before.
+        let group = GroupCost { clumps: 1, ..GroupCost::default() };
+        let costs = Costs { groups: vec![group; 3], clumps: vec![Clump::default()], curves: Curves::of(&[[[1.0, 2.0]; STEPS]]), ..Costs::default() };
+        let sent = Facts { costs: costs.to_words(), stands: vec![5, 6], ..Default::default() };
+        let came = Facts::from_packed(&mut &all_bytes(&sent)[..]).expect("they are whole");
+        assert_eq!(costs.bytes(), sent.costs.len() * 4);
+        assert_eq!((came.costs_read.map(|c| c.to_words()), came.stands), (Some(sent.costs), sent.stands));
     }
 
     #[test]
@@ -1605,8 +1622,8 @@ mod tests {
         let start = Start::read(&file).unwrap();
         let shard = &start.shard().unwrap();
         let n = shard.tables.groups.len() as u32;
-        assert!(Links::from_bytes(&tables, &root, n).is_some());
-        assert!(Links::from_bytes(&tables, &[7; 32], n).is_none());
+        assert!(Links::from_bytes(&tables[..], &root, n).is_some());
+        assert!(Links::from_bytes(&tables[..], &[7; 32], n).is_none());
         assert!(Links::from_bytes(&tables[..tables.len() - 4], &root, n).is_none());
         // What a sky waits for hangs on the zone's top group, as far out as a sky shows. Tiles that the land wears
         // too aren't marked as the sky's.

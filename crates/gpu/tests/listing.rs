@@ -2,7 +2,7 @@
 //! without one the test says so and passes.
 
 use bytemuck::Zeroable;
-use gpu::rows::{CellRow, FrameRow, InstanceRow, PartShape, PoolSizes};
+use gpu::rows::{CellRow, FrameRow, InstanceRow, PartShape, PoolSizes, whole_page};
 use wgpu::util::DeviceExt as _;
 
 const PAGE: usize = 4096;
@@ -181,7 +181,7 @@ fn the_list_has_every_copy_that_is_drawn_and_few_others() {
             }
         }
         page[10..14].copy_from_slice(&[middle[0].to_bits(), middle[1].to_bits(), middle[2].to_bits(), (far + 0.01).to_bits()]);
-        entries.push([p as u32 | morph << 16, 0, 0, 0]);
+        entries.push([whole_page(p as u32), 0, 0, morph << 16]);
     }
     let pages = card.store(&pages, storage);
     let tables = card.store(&tables, storage);

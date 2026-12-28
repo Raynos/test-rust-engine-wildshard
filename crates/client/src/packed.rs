@@ -48,6 +48,7 @@ mod browser {
 
     use super::Source;
     use crate::steps::let_go;
+    use crate::zone::Body;
 
     /// What `pack` hands over, as bytes in the browser's memory. Calls it twice, first for the size.
     pub fn to_message(pack: impl Fn(&mut dyn FnMut(&[u8]))) -> Uint8Array {
@@ -77,6 +78,40 @@ mod browser {
     impl Message {
         pub fn new(bytes: Uint8Array) -> Message {
             Message { bytes, at: 0 }
+        }
+
+        /// To be read from its start, however often.
+        pub fn reader(&self) -> impl std::io::BufRead + '_ {
+            std::io::BufReader::with_capacity(64 << 10, Reading { from: self, at: 0 })
+        }
+    }
+
+    impl Body for Message {
+        fn size(&self) -> u64 {
+            self.bytes.length() as u64
+        }
+        fn read(&self, at: u64, out: &mut [u8]) -> Result<(), String> {
+            let to = at + out.len() as u64;
+            if to > self.size() {
+                return Err("the message ends too early".into());
+            }
+            self.bytes.subarray(at as u32, to as u32).copy_to(out);
+            Ok(())
+        }
+    }
+
+    struct Reading<'a> {
+        from: &'a Message,
+        at: u32,
+    }
+
+    impl std::io::Read for Reading<'_> {
+        fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+            let bytes = &self.from.bytes;
+            let n = out.len().min((bytes.length() - self.at) as usize);
+            bytes.subarray(self.at, self.at + n as u32).copy_to(&mut out[..n]);
+            self.at += n as u32;
+            Ok(n)
         }
     }
 

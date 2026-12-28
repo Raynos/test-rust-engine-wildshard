@@ -13,7 +13,7 @@ use glam::{Quat, Vec2, Vec3};
 use gpu::js::{get, now_ms, obj};
 use gpu::renderer::{DrawList, FrameReport, Renderer, Wakes};
 use gpu::reports::Silence;
-use gpu::rows::{CELL_METRES, InstanceRow, Looks, MaterialRow, PlacedRow, Setup, SkyView, View, ZoneRow};
+use gpu::rows::{CELL_METRES, InstanceRow, Looks, MaterialRow, PlacedRow, Setup, SkyView, View, ZoneRow, whole_page};
 use gpu::scheduler::{Blame, Handle, Limits};
 use gpu::wgsl::{Uses, Variant};
 use js_sys::{Array, Float64Array, JsString};
@@ -203,7 +203,7 @@ struct ToPools<'a>(&'a Renderer);
 
 impl scene::Sink for ToPools<'_> {
     fn page(&mut self, slot: u32, bytes: &[u8]) {
-        self.0.pools.write_page(slot, bytes);
+        self.0.pools.write_page(whole_page(slot), bytes);
     }
     fn tile(&mut self, slot: u32, bytes: &[u8]) {
         if self.0.gpu.blocks == Blocks::Bc7 {
@@ -245,6 +245,7 @@ fn setup_of(p: &Params, taken: &Taken, has_world: bool) -> Setup {
         between: p.between > 1,
         passes: p.passes > 0 && taken.has_room_for_passes(),
         lacks: p.lacks,
+        reads: p.in_pieces() > 1,
         fresh: p.fresh,
         sunless: p.phone,
         low: p.low,
@@ -257,8 +258,6 @@ fn setup_of(p: &Params, taken: &Taken, has_world: bool) -> Setup {
 }
 
 fn fill(r: &mut Renderer, p: &Params, groups: &[Option<Handle>]) -> Result<u32, String> {
-    let none = vec![gpu::rows::NONE; r.pools.sizes.pages as usize];
-    r.pools.write_near_pages(0, &none);
     r.pools.write_live(0, &[0.0; 16]);
     let moves = |_: usize, function: usize| crate::shadergen::moves(function);
     let s = scene::build(&mut ToPools(r), p.pipelines, &moves, PROPS, 1);
@@ -528,6 +527,21 @@ impl App {
             self.live.at_once();
         } else if get(data, "stop").is_truthy() {
             self.end_play(false);
+        } else if get(data, "checkPages").is_truthy() {
+            let all = self.world.as_ref().map(World::should_lie).unwrap_or_default();
+            match self.renderer.as_ref().and_then(|r| r.pools.reader(&r.gpu)) {
+                Some(reader) if !all.is_empty() => {
+                    let scope = self.scope.clone();
+                    wasm_bindgen_futures::spawn_local(async move {
+                        let said = match crate::right_pages::check(reader, all).await {
+                            Ok((looked, wrong, first)) => obj(&[("id", id.into()), ("pages", looked.into()), ("wrong", wrong.into()), ("first", first.into())]),
+                            Err(e) => obj(&[("id", id.into()), ("refused", e.into())]),
+                        };
+                        let _ = scope.post_message(&said);
+                    });
+                }
+                _ => self.refuse(id, "only with ?pieces=2, and a world"),
+            }
         } else if let Some(mode) = n("mode") {
             let mode = mode as u32;
             if let Some(w) = &mut self.world {
@@ -1757,7 +1771,7 @@ impl App {
         // Those come and go also while the time stands, or a price taken then wouldn't be what a player pays.
         let trunks = self.trunks.now(r.frame_number() + 1);
         let two = r.has_two_passes() && self.two.now(r.frame_number() + 1);
-        let small = r.pools.sizes.pages < gpu::rows::PoolSizes::LAPTOP.pages;
+        let small = !r.pools.sizes.is_large();
         let view = View {
             cell: here.cell,
             pos: here.pos,

@@ -41,7 +41,7 @@ impl<const N: usize> Held<N> {
     }
 
     /// Rows for a kind in every table, or in none of them.
-    pub fn sit(&mut self, seat: u16, turn: u32, needs: [u32; N]) -> Result<[Rows; N], No> {
+    pub fn sit(&mut self, seat: u32, turn: u32, needs: [u32; N]) -> Result<[Rows; N], No> {
         let Some(None) = self.seats.get(seat as usize) else {
             return Err(No::Taken);
         };
@@ -61,13 +61,13 @@ impl<const N: usize> Held<N> {
 
     /// The rows of whoever sat down there in that turn. Nothing if somebody else has it by now, so
     /// what comes too late finds no place to be written to.
-    pub fn rows(&self, seat: u16, turn: u32) -> Option<&[Rows; N]> {
+    pub fn rows(&self, seat: u32, turn: u32) -> Option<&[Rows; N]> {
         let sitter = self.seats.get(seat as usize)?.as_ref()?;
         (sitter.turn == turn).then_some(&sitter.rows)
     }
 
     /// Gives all of its rows back. False if it was somebody else's turn.
-    pub fn leave(&mut self, seat: u16, turn: u32) -> bool {
+    pub fn leave(&mut self, seat: u32, turn: u32) -> bool {
         let Some(place) = self.seats.get_mut(seat as usize) else {
             return false;
         };
@@ -151,12 +151,12 @@ mod tests {
     fn evening(zones: &[[u32; 4]], room: [u32; 4]) -> (u32, u32) {
         let mut h = Held::new(24, room.map(|r| all(r / 2 * ROWS_FOR_TWO)));
         let (mut seed, mut turn) = (7u32, 0);
-        let mut sits: Vec<(u16, u32, [u32; 4])> = Vec::new();
+        let mut sits: Vec<(u32, u32, [u32; 4])> = Vec::new();
         let (mut asked, mut sent_away) = (0, 0);
         for _ in 0..100_000 {
             seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
             let needs = zones[(seed >> 8) as usize % zones.len()];
-            let over = |sits: &[(u16, u32, [u32; 4])]| {
+            let over = |sits: &[(u32, u32, [u32; 4])]| {
                 (0..4).any(|t| {
                     let sum: u32 = sits.iter().map(|s| s.2[t]).sum();
                     (sum + needs[t]) as u64 * 12 > room[t] as u64 * 11
@@ -168,7 +168,7 @@ mod tests {
                 assert!(h.leave(seat, turn));
             }
             turn += 1;
-            let seat = (0..24).find(|s| sits.iter().all(|x| x.0 != *s)).unwrap();
+            let seat = (0..24u32).find(|s| sits.iter().all(|x| x.0 != *s)).unwrap();
             asked += 1;
             match h.sit(seat, turn, needs) {
                 Ok(_) => sits.push((seat, turn, needs)),

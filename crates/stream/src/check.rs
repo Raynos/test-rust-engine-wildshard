@@ -58,7 +58,7 @@ impl Checker {
                 }
                 continue;
             }
-            let holds = gpu.tile_slots[usize::from(slot)];
+            let holds = gpu.tile_slots[slot as usize];
             if holds != Some(tile) {
                 return Err(format!("tile {tile:?} should be in slot {slot}, which holds {holds:?}"));
             }
@@ -71,13 +71,13 @@ impl Checker {
             let near = near.filter(|a| a.state == State::Live);
             for (part, i) in (0..shape.n).filter(|i| t.tiles >> (16 + i) & 1 == 1).enumerate() {
                 let slot = shape.slots[usize::from(i)];
-                let (has, should) = (gpu.near[usize::from(slot)], near.map_or(NEAR_LACKS, |a| a.slots[part]));
+                let (has, should) = (gpu.near[slot as usize], near.map_or(NEAR_LACKS, |a| a.slots[part]));
                 if has != should {
                     return Err(format!("slot {slot} has near page {has}, not {should}"));
                 }
                 let want = Held { content: (shape.key >> 32) as u32, group: shape.key as u32 | NEAR, part: part as u8, full: true };
-                if should != NEAR_LACKS && gpu.slots[usize::from(should)] != want {
-                    return Err(format!("near page {should} holds {:?} and not {want:?}", gpu.slots[usize::from(should)]));
+                if should != NEAR_LACKS && gpu.slots[should as usize] != want {
+                    return Err(format!("near page {should} holds {:?} and not {want:?}", gpu.slots[should as usize]));
                 }
                 tied += 1;
             }
@@ -180,7 +180,7 @@ impl Checker {
         let c = usize::from(e.cell);
         let content = world.places[c].content;
         let zone = &world.zones[content as usize];
-        let h = gpu.slots[usize::from(e.slot)];
+        let h = gpu.slots[e.slot as usize];
         if !h.full || h.content != content {
             return Err(format!("zone {c} (file {content}) draws slot {}, which holds {h:?}", e.slot));
         }
@@ -193,7 +193,7 @@ impl Checker {
         };
         for (rung, seats) in what.rungs().iter().map(|&k| (k, &gpu.seats[k])).filter(|(_, s)| !s.is_empty()) {
             let seat = gpu.seat_of.get(&(content, rung as u8));
-            if seat.is_none_or(|&s| seats[usize::from(s)].0 != content) {
+            if seat.is_none_or(|&s| seats[s as usize].0 != content) {
                 return Err(format!("zone {c} (file {content}) is drawn without its tables of rung {rung}: seat {seat:?}"));
             }
         }
@@ -342,6 +342,28 @@ fn blocks(b: &Brain) -> Result<(), String> {
         return Err(format!("{} blocks spare and {} waiting, but counted {spare} and {}", l.spare, l.waiting, slots - held));
     }
     Ok(())
+}
+
+/// No piece of the card belongs to two pages, none in use is given out as free, and none is lost.
+pub fn places(b: &Brain) -> Result<(), String> {
+    use crate::pieces::{PIECE, PIECES};
+    let Some((l, lie)) = b.pages.slots.blocks.as_ref().and_then(|l| Some((l, l.lie.as_ref()?))) else { return Ok(()) };
+    let mut own = std::collections::HashMap::new();
+    for (slot, (&at, &kib)) in lie.at.iter().zip(&l.slot).enumerate().filter(|(_, (_, k))| **k > 0) {
+        for p in at..at + u32::from(kib) / PIECE {
+            if at / PIECES != p / PIECES || lie.pieces.is_free(p) {
+                return Err(format!("slot {slot} lies at piece {at}, {kib} KiB, on free ones or over a border"));
+            }
+            if let Some(other) = own.insert(p, slot) {
+                return Err(format!("piece {p} belongs to slots {other} and {slot}"));
+            }
+        }
+    }
+    let all = l.capacity / PIECE;
+    match own.len() as u32 + lie.pieces.free_pieces() {
+        n if n == all => Ok(()),
+        n => Err(format!("{n} pieces in use or free, of {all}")),
+    }
 }
 
 /// Pages wanted now, by step of detail: all of them, and those being drawn.

@@ -128,7 +128,7 @@ fn every_model_of_a_zone_is_cut_by_its_own_groups() {
         pages[group as usize * PAGE..][..PAGE].copy_from_slice(&page);
         // What the first step of the cut writes for a page that is drawn.
         let row = &mut parts[part as usize];
-        (row.slot_morph, row.frame) = (group | 0xffff << 16, FRAME);
+        (row.page_morph, row.frame) = (gpu::rows::whole_page(group) | 0xffff << 16, FRAME);
         row.hidden = (1 << kids.len()) - 1;
     }
 
@@ -221,7 +221,7 @@ fn a_copy_that_its_shader_hides_is_left_out_for_the_eye_and_not_for_the_sun() {
     patch(&mut page, &Around { group: 1, ..Default::default() }, part, &mut Default::default()).unwrap();
     let mut rows = vec![PartRow::default(); FIRST_PART as usize + shapes.len()];
     let row = &mut rows[(FIRST_PART + part) as usize];
-    (row.slot_morph, row.frame) = (1 | 0xffff << 16, FRAME);
+    (row.page_morph, row.frame) = (gpu::rows::whole_page(1) | 0xffff << 16, FRAME);
 
     // Two runs of the same model, the first with a mark at 104 m. With its ball and the 2 m that a shader may move it, a copy
     // is wholly nearer than that up to 100 m.

@@ -13,7 +13,7 @@ use crate::{NONE, hash16};
 use bytemuck::{Pod, Zeroable};
 use std::ops::Range;
 
-pub use body::{BOX, Body, CORNER, List, few};
+pub use body::{BOX, Body, CORNER, List, Moves, few};
 
 pub const MAGIC: [u8; 8] = *b"WSLIFE1\n";
 pub const MAJOR: u16 = 1;
@@ -353,10 +353,17 @@ fn some(v: &[f32]) -> bool {
 
 impl Life {
     pub fn read(file: &[u8]) -> Result<(Self, Shown)> {
+        Self::with(file, |raw, moves| Ok((Body::unpack(&raw, moves, None)?, ()))).map(|(life, shown, ())| (life, shown))
+    }
+    /// The same for a page: its movements wait until the card takes them.
+    pub fn open(file: &[u8]) -> Result<(Self, Shown, Moves<Vec<u8>>)> {
+        Self::with(file, |raw, moves| Body::open(raw, moves, None))
+    }
+    fn with<T>(file: &[u8], unpack: impl FnOnce(Vec<u8>, &[(u32, u32)]) -> Result<(Body, T)>) -> Result<(Self, Shown, T)> {
         let root = Root::open(file, MAGIC, MAJOR, KNOWN)?;
         let f = file;
         let life = Self::tables(&root, f)?;
-        let body = Body::unpack(&list(&root, tag::BODY, f)?, &life.moments(), None)?;
+        let (body, moves) = unpack(list(&root, tag::BODY, f)?, &life.moments())?;
         let has = |l: &u32| (*l as usize) < body.lists.len();
         let whole = life.forms.iter().all(|f| f.levels.iter().all(has));
         sound(whole, "a form's level")?;
@@ -365,7 +372,7 @@ impl Life {
             code: text(&root, tag::WGSL, f)?,
             picture: list(&root, tag::PICT, f)?,
         };
-        Ok((life, shown))
+        Ok((life, shown, moves))
     }
     /// How many moments each movement has, and how many bones.
     fn moments(&self) -> Vec<(u32, u32)> {

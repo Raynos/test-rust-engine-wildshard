@@ -178,6 +178,9 @@ pub struct Params {
     /// Where all of the zones' own shaders are made: what only those read comes no further off than they draw. `apart=0` loads it as
     /// far off as it would show.
     pub apart: bool,
+    /// 0: each page on the card takes 16 KiB. 1: only as many pieces of 2 KiB as it needs. 2: the same, and what lies there can
+    /// be checked, see `right_pages`. Without a word 1 on computers: see `Params::in_pieces`.
+    pub pieces: Option<u32>,
     /// When the pages are full, what lies outside the view gives way first: `Config::view_first`.
     /// With `view=0` everything around gives way together.
     pub view: bool,
@@ -303,6 +306,7 @@ impl Default for Params {
             between: 0,
             worn: 0,
             apart: true,
+            pieces: None,
             view: true,
             low: false,
             phone: false,
@@ -338,8 +342,11 @@ impl Default for Params {
     }
 }
 
-/// Pages of a computer in low graphics at most, as in release 53.
-const LOW_PAGES: u32 = 49_152;
+/// Pages of a computer in low graphics at most, reckoned as whole ones. In pieces they hold a city at 60 % of its detail and rest,
+/// where 49,152 whole ones had 3 % and never did. Counted on 28 December 2026, at 1,504 rows.
+const LOW_PAGES: u32 = 54_000;
+/// With pages in pieces so many are there at first: as much fits as into 45,504 whole ones.
+const PIECES_AT_FIRST: u32 = 39_500;
 
 /// What the page's settings have a switch for: `web/menu.js`.
 const SWITCHES: [&str; 4] = ["density", "sun", "bloom", "aa"];
@@ -351,8 +358,14 @@ impl Params {
         !self.low && self.shafts.unwrap_or(!self.phone)
     }
 
+    /// See `pieces`. Phones have whole pages until somebody has weighed the others there.
+    pub fn in_pieces(&self) -> u32 {
+        self.pieces.unwrap_or(u32::from(!self.phone))
+    }
+
     pub fn sizes(&self, share: Share) -> gpu::rows::PoolSizes {
         let sizes = share.sizes();
+        let first = if self.in_pieces() > 0 { sizes.first.min(PIECES_AT_FIRST) } else { sizes.first };
         // Eight tiles lie side by side in each layer of their picture.
         let tiles = self.tiles.map_or(sizes.tiles, |n| n.next_multiple_of(8));
         // Half of them were read by nobody. A phone needs up to 3,986 without those, reckoned from a count of 57 places of the
@@ -363,13 +376,12 @@ impl Params {
         };
         // An iPhone 13 has 60 pictures a second with so many in low graphics, and its page stays under 900 MB. In high ones it was
         // ended for its memory with 12,288.
-        // Low graphics on a computer keep the pool that they had.
         let pages = match (self.low, self.phone) {
             (true, _) | (_, true) if has_few(sizes) => sizes.pages.min(8_192),
             (true, _) => sizes.pages.min(LOW_PAGES),
             _ => sizes.pages,
         };
-        gpu::rows::PoolSizes { pages: self.pages.unwrap_or(pages), first: self.first.unwrap_or(sizes.first), tiles, tiles_first: self.first_tiles.map_or(sizes.tiles_first, |n| n.next_multiple_of(8)), ..sizes }
+        gpu::rows::PoolSizes { pages: self.pages.unwrap_or(pages), first: self.first.unwrap_or(first), tiles, tiles_first: self.first_tiles.map_or(sizes.tiles_first, |n| n.next_multiple_of(8)), ..sizes }
     }
 
     /// `swift` with these pools. In low graphics an iPhone's take half: hot and with `between=2`, one had 60 pictures a second in
@@ -546,6 +558,7 @@ impl Params {
             "shown" => self.shown = between(value, 0.5, 100.0)?,
             "worn" => self.worn = between(value, 0, 2)?,
             "apart" => self.apart = on()?,
+            "pieces" => self.pieces = Some(between(value, 0, 2)?),
             "loaders" => self.loaders = Some(between(value, 1, 4)?),
             "rests" => self.rests = Some(between(value, 0.0, 3_600.0)?),
             "ahead" => self.ahead = between(value, 1, 4)?,
@@ -973,7 +986,7 @@ mod tests {
         // All others have what they had.
         let full = (Some(4), Some(false), Some(0));
         assert_eq!(of(&mac, 0, true, false, ""), (("large", 62_000, 16_384, 4), full));
-        assert_eq!(of(&mac, 0, true, true, ""), (("large", 49_152, 8_192, 1), (Some(1), Some(true), Some(0))));
+        assert_eq!(of(&mac, 0, true, true, ""), (("large", 54_000, 8_192, 1), (Some(1), Some(true), Some(0))));
         assert_eq!(of(android, 5, false, false, high), (("phone", 16_384, 6_144, 1), full));
         assert_eq!(of(android, 5, false, true, ""), (("phone", 16_384, 4_352, 1), full));
         // Nor do more of the zones' own shaders stay than a few: only there, and not in low graphics, which make hardly any.

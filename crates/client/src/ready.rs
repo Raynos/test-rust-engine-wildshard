@@ -8,7 +8,7 @@
 use std::mem::offset_of;
 
 use format::PageHeader;
-use gpu::rows::{PageUse, TILE_BYTES};
+use gpu::rows::{PageUse, TILE_BYTES, page_kib};
 use stream::meta::{ChildRef, MAX_PARENTS, MAX_TEX, Record, TexRef};
 
 use crate::links::kid_from;
@@ -94,6 +94,8 @@ pub struct Stamp {
     pub part: u32,
     /// For a page of copies: its number.
     pub number: u32,
+    /// KiB of the page that hold something.
+    pub kib: u8,
 }
 
 /// Where a page's header says what it is for: its use, and then for a model's page its part.
@@ -110,10 +112,13 @@ impl Stamp {
         if what == PageUse::Copies as u32 {
             read(NUMBER_AT, &mut number);
         }
+        let mut head = [0; size_of::<PageHeader>()];
+        read(0, &mut head);
         Stamp {
             what,
             part,
             number: u32::from_le_bytes(number),
+            kib: page_kib(&bytemuck::pod_read_unaligned(&head)),
         }
     }
 }
@@ -159,6 +164,10 @@ mod here {
                 .subarray(0, PAGES_AT as u32)
                 .copy_to(bytemuck::cast_slice_mut(&mut head));
             take(Some(Head::read(&head)))
+        }
+        /// How many pages stand behind the head.
+        pub fn pages(&self) -> u32 {
+            self.0.length().saturating_sub(PAGES_AT as u32) / PAGE_BYTES
         }
         pub fn stamp(&self, page: u32) -> Stamp {
             let from = PAGES_AT as u32 + page * PAGE_BYTES;
@@ -251,6 +260,9 @@ mod here {
         /// Tells `take` what stands before the pages. Nothing does before tiles.
         pub fn head<R>(&self, take: impl FnOnce(Option<Head>) -> R) -> R {
             take(self.head.as_deref().cloned())
+        }
+        pub fn pages(&self) -> u32 {
+            self.stamps.len() as u32
         }
         pub fn stamp(&self, page: u32) -> Stamp {
             self.stamps.get(page as usize).copied().unwrap_or_default()

@@ -16,7 +16,7 @@ use crate::gently::{Later, Making, Order, When};
 use crate::js::{list, obj};
 use crate::layouts::Painter;
 use crate::pools::{COPY_DST, COPY_SRC, Grounded, INDEX, INDIRECT, Pools, STORAGE, buffer};
-use crate::rows::{HIDE_INDICES, HIDE_ROOM, HIDE_SLOTS, PoolSizes};
+use crate::rows::{HIDE_INDICES, HIDE_ROOM, HIDE_SLOTS};
 use crate::sun_picture::{SOLID, Shapes, code};
 use crate::wgsl;
 
@@ -58,7 +58,7 @@ impl Trunks {
 
     /// Not on phones.
     pub(crate) fn fit(pools: &Pools) -> bool {
-        pools.sizes.pages >= PoolSizes::LAPTOP.pages
+        pools.sizes.is_large()
     }
 
     pub(crate) async fn new(gpu: &Gpu, pools: &Pools, making: &mut Making, [before, all]: [usize; 2]) -> Result<Trunks, String> {

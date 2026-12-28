@@ -6,7 +6,7 @@
 //! the work where that file is missing or belongs to another shard or program. It takes the pages one
 //! piece after another then, as they come.
 
-use std::io::Read;
+use std::io::{BufRead, Read};
 
 use bytemuck::{Pod, cast_slice, cast_slice_mut};
 use format::codec::Decoder;
@@ -210,7 +210,7 @@ impl Links {
     }
 
     /// The tables of a file, if they are its own and made for this program. They may be packed.
-    pub fn for_start(tables: &[u8], start: &Start) -> Result<Links, String> {
+    pub fn for_start(tables: impl BufRead, start: &Start) -> Result<Links, String> {
         let groups = start.shard()?.tables.groups.len() as u32;
         Links::from_bytes(tables, &start.hash, groups).ok_or(WANTED.into())
     }
@@ -270,10 +270,10 @@ impl Links {
     }
 
     /// Reads what `to_bytes` wrote for this shard and this program. None if it is anything else.
-    pub fn from_bytes(bytes: &[u8], root: &[u8; 32], groups: u32) -> Option<Links> {
-        match bytes.starts_with(&ZSTD) {
+    pub fn from_bytes(mut bytes: impl BufRead, root: &[u8; 32], groups: u32) -> Option<Links> {
+        match bytes.fill_buf().ok()?.starts_with(&ZSTD) {
             true => Links::read(&mut StreamingDecoder::new(bytes).ok()?, root, groups),
-            false => Links::read(&mut &bytes[..], root, groups),
+            false => Links::read(&mut bytes, root, groups),
         }
     }
 

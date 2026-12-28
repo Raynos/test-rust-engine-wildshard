@@ -7,7 +7,7 @@ use crate::nearest::{Nearest, Stands};
 use crate::winners::Winners;
 use crate::seats::{Needing, Needs, RUNGS, Seats};
 use crate::meta::{BAND, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, MAX_TEX, Placement, WorldSource, ZoneInfo};
-use crate::pool::{Chunks, Pool, State, Table};
+use crate::pool::{Slot, Chunks, Pool, State, Table};
 use crate::pos::{Box3, V3, WorldPos, box_dist, len, top_speed, travel};
 use crate::runs::{Run, Walk};
 use crate::shaders::{LIVE_AT, ShaderInput, Shaders};
@@ -278,9 +278,9 @@ pub const PAGE: u8 = 0;
 pub const ZONE_RECORD: u8 = 1;
 pub const BLOCK_RECORD: u8 = 2;
 pub const SUPER_RECORD: u8 = 3;
-pub const NO_SLOT: u16 = u16::MAX;
+pub const NO_SLOT: Slot = Slot::MAX;
 /// In [`NearChange::near`]: the page should have a near page, but it isn't there. The painted look has to do.
-pub const NEAR_LACKS: u16 = u16::MAX - 1;
+pub const NEAR_LACKS: Slot = Slot::MAX - 1;
 
 /// One thing the GPU may draw. Entries stay in place; only changed ones are listed in
 /// [`Brain::changed`]. A cluster is drawn when bit `finer` of `hidden` is clear, where
@@ -290,24 +290,23 @@ pub const NEAR_LACKS: u16 = u16::MAX - 1;
 pub struct DrawEntry {
     /// Page slot; `NO_SLOT` means skip this entry. For a zone record it is the first slot
     /// of its better far shape, or 0 if it has none.
-    pub slot: u16,
+    pub slot: Slot,
     /// 0: exactly the coarser shape. 65,535: its own.
     pub morph: u16,
     /// Which placed zone; the block's number for block records.
     pub cell: u16,
+    pub hidden: u32,
     pub space: u8,
     /// The zone's own shader group. Look up the live one in `Brain::shaders.live`.
     pub shader: u8,
-    pub hidden: u32,
     pub kind: u8,
     pub far_pages: u8,
-    pub spare: u16,
 }
 
 const _: () = assert!(size_of::<DrawEntry>() == 16);
 
 pub(crate) const NOTHING: DrawEntry =
-    DrawEntry { slot: NO_SLOT, morph: 0, cell: 0, space: 0, shader: 255, hidden: 0, kind: PAGE, far_pages: 0, spare: 0 };
+    DrawEntry { slot: NO_SLOT, morph: 0, cell: 0, space: 0, shader: 255, hidden: 0, kind: PAGE, far_pages: 0 };
 
 /// [`Ask::px`] of the coarse sky that one stands under after a jump. The loaders take what is most pixels wrong first, whoever was asked
 /// first, so it has more than any shape, and less than the page gives to the ground at one's feet.
@@ -347,7 +346,7 @@ pub struct CopyIn {
     pub tiles: bool,
     pub part: u8,
     /// `NO_SLOT` for a tile of a picture that is always whole.
-    pub slot: u16,
+    pub slot: Slot,
     /// The last part: the ticket and its memory can be reused.
     pub last: bool,
 }
@@ -362,7 +361,7 @@ pub struct TileChange {
     pub count: u8,
     pub loaded: bool,
     /// Where each one is, if `loaded`.
-    pub slots: [u16; MAX_PAGES],
+    pub slots: [Slot; MAX_PAGES],
 }
 
 /// How far things are seen when not everything fits. Something seen within `r` metres at full
@@ -392,9 +391,9 @@ impl Soft {
 #[repr(C)]
 pub struct NearChange {
     /// The slot of the geometry page.
-    pub slot: u16,
+    pub slot: Slot,
     /// The slot of its near page, [`NEAR_LACKS`], or `NO_SLOT` if it has none in its file.
-    pub near: u16,
+    pub near: Slot,
 }
 
 pub(crate) const NO_CAP: f32 = f32::MAX;
@@ -794,6 +793,8 @@ pub struct Brain {
     pub(crate) reads: Vec<Vec<u8>>,
     /// What each zone file costs to draw. Empty for one that nobody told about.
     pub(crate) costs: Vec<Costs>,
+    /// Those of kinds that have left their seat, for whoever gave them: see [`Brain::take_costs`].
+    pub(crate) costs_left: Vec<Option<Costs>>,
     /// The placed zones that have things with such a stand-in, and [`Brain::whole_to`]: see `fulls.rs`.
     pub(crate) fulls_in: Vec<u32>,
     pub(crate) whole_to: f32,
@@ -849,7 +850,7 @@ pub struct Brain {
     pub(crate) members: Vec<Vec<u32>>,
     /// By zone: its block.
     pub(crate) block_of: Vec<u32>,
-    far_slot: Vec<u16>,
+    far_slot: Vec<Slot>,
     fixed_pages: u32,
     pub(crate) sizes: Sizes,
     pub(crate) asks: Vec<Ask>,
@@ -1081,7 +1082,7 @@ impl Brain {
         pages.slots.close(cfg.pages_closed);
         let mut tiles = Pool::new(cfg.tile_slots);
         tiles.slots.close_last(cfg.tiles_closed);
-        let mut far_slot = vec![0u16; zones.len()];
+        let mut far_slot = vec![0; zones.len()];
         for (z, at) in zones.iter().zip(&mut far_slot) {
             for k in 0..z.far_pages {
                 let slot = pages.slots.take().ok_or("better far shapes alone fill the page pool")?;
@@ -1189,6 +1190,7 @@ impl Brain {
             soft_seen: Soft::NONE,
             soft_least: Soft::NONE,
             stands: vec![Stands::default(); costs.len()],
+            costs_left: vec![None; costs.len()],
             nearest: Nearest::new(),
             clock: 0.0,
             beat: 0,
@@ -1245,8 +1247,14 @@ impl Brain {
     /// The slots that were closed are there. From now on so many pages may be needed at once: [`Config::page_limit`]. Detail comes back as
     /// it always does where there is room.
     pub fn open_pages(&mut self, page_limit: u32) {
-        self.pages.slots.open();
-        (self.cfg.pages_closed, self.cfg.page_limit) = (0, page_limit);
+        match &mut self.pages.slots.blocks {
+            Some(b) if b.lie.is_some() => b.open(self.cfg.pages_closed, page_limit),
+            _ => {
+                self.pages.slots.open();
+                self.cfg.page_limit = page_limit;
+            }
+        }
+        self.cfg.pages_closed = 0;
     }
 
     /// From now on the far parts give way so much before the near ones: [`Config::far_first`].
@@ -1264,8 +1272,39 @@ impl Brain {
         (self.cfg.tiles_closed, self.cfg.tile_limit) = (0, tile_limit);
     }
 
+    /// The same for a card on which each page takes only its pieces, see [`crate::pieces`]: so many times 16 KiB in all,
+    /// and so many of them may be needed at once. The first `closed` of them aren't there until `open_pages`; slots are only
+    /// numbers here, so none of those is closed.
+    pub fn place_pages(&mut self, rooms: u32, needed: u32, closed: u32) -> Result<(), String> {
+        use crate::blocks::Blocks;
+        if self.frame != 0 || self.pages.slots.blocks.is_some() { return Err("page budget already active".into()); }
+        let s = &mut self.pages.slots;
+        if s.closed() > 0 { return Err("rooms are closed here, not slots".into()); }
+        let (fixed, needed) = (s.taken() as u32, needed.min(rooms.saturating_sub(closed)));
+        if needed <= fixed + MAX_PAGES as u32 { return Err("no room for a group behind fixed pages".into()); }
+        s.blocks = Some(Blocks::with_places(s.all(), [rooms, needed], fixed, closed));
+        self.cfg.pages_closed = closed;
+        self.arrive.has_room_for(rooms);
+        Ok(())
+    }
+    /// By slot: the first piece of its page, or NONE. Empty if every slot has its own 16 KiB.
+    pub fn page_places(&self) -> &[u32] {
+        self.pages.slots.blocks.as_ref().and_then(|b| b.lie.as_ref()).map_or(&[], |l| &l.at)
+    }
+    /// How the free room lies: rooms by their longest free run of pieces, pieces free in all, and how often a page
+    /// had to wait because no run was long enough.
+    pub fn page_gaps(&self) -> Option<([usize; 9], u32, u32)> {
+        let l = self.pages.slots.blocks.as_ref()?.lie.as_ref()?;
+        Some((l.pieces.runs(), l.pieces.free_pieces(), l.waits))
+    }
+
+    /// Slots that hold a page or wait for the card.
+    pub fn pages_held(&self) -> usize {
+        self.pages.slots.all() - self.pages.slots.free()
+    }
+
     /// Consume before uploading any copies of the current frame.
-    pub fn released_pages(&self) -> &[u16] {
+    pub fn released_pages(&self) -> &[Slot] {
         self.pages.slots.blocks.as_ref().map_or(&[], |b| b.released.as_slice())
     }
 
@@ -1312,6 +1351,13 @@ impl Brain {
         self.count_fulls();
     }
 
+    /// Gives back the costs of a kind that has left its seat, or never got one after all. They are megabytes, so nobody keeps
+    /// them a second time. `seated`: also those of one that sits, for whoever ends this brain.
+    pub fn take_costs(&mut self, content: u32, seated: bool) -> Option<Costs> {
+        let n = content as usize;
+        self.costs_left[n].take().or_else(|| seated.then(|| std::mem::take(&mut self.costs[n])))
+    }
+
     /// Before each frame: where the camera looks. Only what [`Brain::drawn`] says is judged by it.
     pub fn look(&mut self, dir: V3) {
         self.sizes.look(dir, &self.cfg, self.dt);
@@ -1345,7 +1391,7 @@ impl Brain {
         &self.drops
     }
     /// Pages of better far shapes, to copy before the first frame: content, first slot, count.
-    pub fn far_shapes(&self) -> impl Iterator<Item = (u32, u16, u8)> + '_ {
+    pub fn far_shapes(&self) -> impl Iterator<Item = (u32, Slot, u8)> + '_ {
         self.zones.iter().enumerate().filter(|(_, z)| z.far_pages > 0).map(|(c, z)| (c as u32, self.far_slot[c], z.far_pages))
     }
     pub fn far_shape_pages(&self) -> u32 {
@@ -1368,7 +1414,7 @@ impl Brain {
         (t.open && self.number(i) == ticket).then(|| (self.asset(t.asset).key >> 32) as u32)
     }
     /// The slots of a loaded texture block and how sharp it is, for the texture table.
-    pub fn tile_block(&self, content: u32, block: u32) -> Option<(&[u16], f32)> {
+    pub fn tile_block(&self, content: u32, block: u32) -> Option<(&[Slot], f32)> {
         let a = &self.tiles.assets[self.tiles.table.get(key(content, block))? as usize];
         let sharp = ((self.now - a.sharp_from) as f32 / self.cfg.ease_s).clamp(0.0, 1.0);
         (a.state == State::Live).then(|| (&a.slots[..usize::from(a.n)], if a.late { sharp } else { 1.0 }))
@@ -2161,7 +2207,7 @@ impl Brain {
         }
     }
 
-    fn show_record(&mut self, e: u32, seen: bool, slot: u16, morph: u16) {
+    fn show_record(&mut self, e: u32, seen: bool, slot: Slot, morph: u16) {
         let x = &mut self.entries[e as usize];
         let old = *x;
         if seen {
