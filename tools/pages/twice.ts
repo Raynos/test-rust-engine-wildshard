@@ -43,7 +43,7 @@ if (import.meta.main) {
   if (!page) throw new Error('Usage: twice.ts <built page>');
   const look = (browser: string, say: (s: string) => void, sizes = '') => new Promise<Wrong[] | null>((done) => {
     let text = '';
-    const run = spawn(process.execPath, [join(import.meta.dirname, 'browsers.ts'), browser, page], { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, SIZE: sizes } });
+    const run = spawn(process.execPath, [join(import.meta.dirname, 'browsers.ts'), browser, page], { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, SIZE: sizes || (process.env.SIZE ?? '') } });
     run.stdout.on('data', (d) => { text += d; say(String(d)); });
     run.on('close', (code) => { const w = wrongs(text); done(code && !w.length ? null : w); });
   });
