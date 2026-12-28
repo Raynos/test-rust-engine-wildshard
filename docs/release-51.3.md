@@ -1,6 +1,6 @@
 # Release 51.3
 
-Built and checked on 27 December 2026, not yet online.
+Online since 27 December 2026, 21:31.
 
 One fault of [51.2](release-51.2.md) mended. World, zones, heroes and music are those of [release 51](release-51.md), byte for byte, so
 nobody loads any of them again. Players of 51, 51.1, 51.2 and 51.3 meet on the same server.
