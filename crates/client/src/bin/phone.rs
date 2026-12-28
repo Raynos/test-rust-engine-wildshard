@@ -108,20 +108,6 @@ mod native {
         keys: Vec<format::ClipKey>,
         /// `Shaders::tiles_read` for the few shaders of low graphics, and for all of them.
         read: [Vec<u8>; 2],
-        /// For `--pieces`: by group its first page, and by page what it takes in KiB and its near page.
-        firsts: Vec<u32>,
-        takes: Vec<(u8, u32)>,
-    }
-
-    /// As `gpu::rows::page_kib` says it on the page.
-    fn takes(p: &format::PageEntry) -> (u8, u32) {
-        let (clusters, points, triangles) = (u32::from(p.cluster_count), u32::from(p.point_count), u32::from(p.triangle_count));
-        let bytes = match p.kind {
-            format::page_kind::GEOMETRY => 64 + clusters * 64 + points * 20 + triangles * 4,
-            format::page_kind::NEAR => 64 + points * 16,
-            _ => gpu::rows::PAGE_BYTES,
-        };
-        (bytes.div_ceil(1024).clamp(1, 16) as u8, p.near_page)
     }
 
     pub struct World {
@@ -177,7 +163,6 @@ mod native {
                 let mut stands = Stands::default();
                 let (mut riders, mut movers, mut keys) = (Vec::new(), Vec::new(), Vec::new());
                 let mut read = [Vec::new(), Vec::new()];
-                let (mut firsts, mut taken) = (Vec::new(), Vec::new());
                 if let Ok(body) = std::fs::read(folder.join(format!("{name}.wshard"))) {
                     let start = client::front::Start::read(&body)?;
                     let (_, facts, _) = Zone::open(Box::new(body), Some(&tables))?;
@@ -199,8 +184,6 @@ mod native {
                         }
                         by_model[c.curve as usize].push((m, at, c.radius));
                     }
-                    firsts = shard.tables.groups.iter().map(|g| g.first_page).collect();
-                    taken = shard.tables.pages.iter().map(takes).collect();
                     riders = shard.tables.groups.iter().map(|g| by_model[usize::from(g.model)].clone()).collect();
                     read = [client::needs::Shaders::Few, client::needs::Shaders::All].map(|s| s.tiles_read(&facts, client::reads::OwnSky::of(&facts, false)));
                 }
@@ -215,8 +198,6 @@ mod native {
                     movers,
                     keys,
                     read,
-                    firsts,
-                    takes: taken,
                 });
             }
             let place = |p: &layout::Place| Placement {
@@ -337,8 +318,6 @@ mod native {
         worn: u32,
         /// `Params::apart`, where `worn` is 0.
         apart: bool,
-        /// Each page takes only the pieces of 2 KiB it needs, as with `pieces=1` in the page. Needs the .wshard files.
-        pieces: bool,
         /// For telling what each brings: without the rule for what only own shaders read, and without the one for skies.
         without: [bool; 2],
     }
@@ -360,7 +339,6 @@ mod native {
         clock: f64,
         /// `Params::worn` is 2: no near pages. The page has them for the few groups that its zones' own shaders draw.
         no_near: bool,
-        pieces: bool,
         late: Option<LatePages>,
         /// The cell that was looked round last, and whether a very large kind was near yet or `--far-first` says how detail gives way.
         seen: Option<[i32; 2]>,
@@ -410,15 +388,8 @@ mod native {
             config.finest = tries.finest;
             config.land_alone = tries.alone.unwrap_or(config.land_alone);
             config.least_pace = tries.least_pace.unwrap_or(config.least_pace);
-            let (limit, rooms) = (config.page_limit, config.page_slots);
-            if tries.pieces {
-                (config.page_slots, config.pages_closed) = ((rooms * 2).min(65_000), 0);
-                config.page_limit = config.page_slots;
-            }
+            let limit = config.page_limit;
             let mut brain = Brain::new(config, world)?;
-            if tries.pieces {
-                brain.place_pages(rooms, limit, if is_late { closed } else { 0 })?;
-            }
             for kind in 0..world.contents() {
                 brain.is_too_large(kind, steering::is_too_large(&world.needs(kind), limit));
             }
@@ -451,7 +422,6 @@ mod native {
                 clock: tries.clock,
                 card: None,
                 no_near: tries.worn > 1,
-                pieces: tries.pieces,
                 late,
                 seen: None,
                 is_settled: tries.far_first.is_some(),
@@ -490,18 +460,11 @@ mod native {
                 let Some((_, a)) = self.line.on_way.pop_front() else {
                     break;
                 };
-                let z = &self.world.zones[a.content as usize];
-                if a.tiles || a.near && !self.pieces {
+                if a.tiles || a.near {
                     self.brain.arrived(a.ticket, Some(Record::default()));
                     continue;
                 }
-                let first = z.firsts.get(a.what as usize).map_or(0, |f| *f as usize);
-                let kib = |page: usize| z.takes.get(page).map_or(16, |t| t.0);
-                if a.near {
-                    let sizes: Vec<u8> = (0..16).filter(|k| a.first_page >> k & 1 == 1).map(|k| kib(z.takes[first + k].1 as usize)).collect();
-                    assert!(self.brain.arrived_sized(a.ticket, Some(Record::default()), &[], &sizes));
-                    continue;
-                }
+                let z = &self.world.zones[a.content as usize];
                 let kids: Vec<_> = z.links.kids(a.what).map(kid_from).collect();
                 let tex = z.links.tex(a.what).take(MAX_TEX);
                 let tex: Vec<TexRef> = tex
@@ -517,12 +480,7 @@ mod native {
                     kids: &kids,
                     tex: &tex,
                 };
-                if self.pieces {
-                    let sizes: Vec<u8> = (first..first + usize::from(a.pages)).map(kib).collect();
-                    assert!(self.brain.arrived_sized(a.ticket, Some(record), &ups, &sizes));
-                } else {
-                    self.brain.arrived_with(a.ticket, Some(record), &ups);
-                }
+                self.brain.arrived_with(a.ticket, Some(record), &ups);
             }
             let (come, wait) = self.line.tables.iter().partition(|t| t.0 <= now);
             self.line.tables = wait;
@@ -1206,7 +1164,6 @@ mod native {
             worn: num("--worn", 0.0)? as u32,
             apart: num("--apart", 1.0)? > 0.0,
             without: [false; 2],
-            pieces: args.iter().any(|a| a == "--pieces"),
         };
         let quick = args.iter().any(|a| a == "--quick");
         let world = World::read(Path::new(folder))?;
@@ -1466,11 +1423,6 @@ mod native {
                         s.full[6],
                         s.sharp,
                     );
-                    if let Some((_, free, waits)) = t.brain.page_gaps() {
-                        let (rooms, held) = (sizes.pages - world.shapes(), t.brain.pages_held() as u32);
-                        let kib = (rooms * 8 - free - t.brain.cfg.pages_closed * 8) * 2;
-                        println!("PIECES {} {name}: {held} pages take {} rooms of {rooms}, {:.2} KiB each; {waits} waits so far", world.names[kind], kib / 16, kib as f32 / held.max(1) as f32);
-                    }
                     if args.iter().any(|a| a == "--holds") {
                         holds(Path::new(folder), &world, &t.brain, name)?;
                     }
