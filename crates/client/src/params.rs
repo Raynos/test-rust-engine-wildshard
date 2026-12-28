@@ -1096,15 +1096,15 @@ mod tests {
     #[test]
     fn refuses_mistakes() {
         for bad in [
-            "?mod=compile&rate=8",
+            "?mod=scene&secs=8",
             "?world=world&fbclid=1",
             "?fbclid=1&menu=0",
             "?aa=3",
             "?lacks=",
             "?lacks=astc,bc",
             "?aa=3&fbclid=1",
-            "?rate=fast",
-            "?rate=-1",
+            "?secs=fast",
+            "?secs=-1",
             "?shaders=9",
             "?secs=NaN",
             "?zone=../x",
