@@ -52,7 +52,7 @@ export async function horses(room: Room, folder: string, valley: { ground(x: num
   }
 
   // ---- what each does
-  const { plans, whole, met } = apart(mine.map((i) => { const foal = H.role[i] === 2, coat = room.hash2(i, 7, SEED) as number, size = foal ? 0.6 : H.role[i] === 1 ? 1.05 : 0.92 + coat * 0.1; return { i, foal, coat, size, trace: traces.get(i)!, pace: (foal ? FOAL : PACE) * size, walks: foal ? does.trails : does.walks }; }), stands, does.grazes);
+  const { plans, whole, met } = apart(mine.map((i) => { const foal = H.role[i] === 2, coat = room.hash2(i, 7, SEED) as number, size = foal ? 0.6 : H.role[i] === 1 ? 1.05 : 0.92 + coat * 0.1; return { i, foal, coat, size, trace: traces.get(i)!, pace: (foal ? FOAL : PACE) * size, walks: foal ? does.trails : does.walks }; }), stands, does.grazes, valley.open);
   const coats = room.HORSE_COATS as { coat: number; points: number; white: number }[];
   const actors = plans.map((p): Actor => {
     const c = coats[Math.min(coats.length - 1, Math.floor(p.coat * coats.length))]!; to.looks.push([[...lit(c.coat), room.whiteMark(c.white, p.coat)], [...lit(c.points), 0]]);
@@ -62,13 +62,17 @@ export async function horses(room: Room, folder: string, valley: { ground(x: num
 }
 
 interface Horse { size: number; trace: Trace[]; pace: number; walks: number }
-interface Planned { plan: Leg[]; ahead: number; begins: number[]; last: number }
+/** When each way begins, and where it ends if that isn't home. */
+interface Planned { plan: Leg[]; ahead: number; begins: number[]; ends: (Trace | undefined)[]; last: number }
+/** So many seconds later than there, and so many metres beside its place. */
+interface Other { late: number; x: number; z: number }
+const OTHERS: readonly Other[] = [...[-10, -8, -6, -4.5, -3, -2, -1, -0.5, 0.5, 1, 2, 3, 4.5, 6, 8, 10].map((late) => ({ late, x: 0, z: 0 })), ...[0.4, 0.8].flatMap((far) => [0, 1, 2, 3, 4, 5, 6, 7].map((k) => ({ late: 0, x: Math.sin(k * Math.PI / 4) * far, z: Math.cos(k * Math.PI / 4) * far })))];
 /**
- * Everybody's plan, with nobody in anybody else. On its trace nobody is, but at one pace each is a little early or late, so some set out a few
- * seconds sooner or later than there, until it fits.
+ * Everybody's plan, with nobody in anybody else. On its trace nobody is, but at one pace each is a little early or late. So some set out a few
+ * seconds sooner or later than there, and some graze a step beside their place, until it fits.
  */
-function apart<T extends Horse>(all: T[], stands: Stands, grazes: number): { plans: (T & Planned)[]; whole: number; met: string } {
-  const late = all.map((): number[] => []), make = (a: number): Planned => planOf(all[a]!.trace, all[a]!.pace, stands, grazes, all[a]!.walks, late[a]!), first = all.map((_, a) => make(a)), whole = Math.ceil(Math.max(...first.map((p) => p.last)) + 8);
+function apart<T extends Horse>(all: T[], stands: Stands, grazes: number, open: (x: number, z: number) => boolean): { plans: (T & Planned)[]; whole: number; met: string } {
+  const other = all.map((): Other[] => []), make = (a: number): Planned => planOf(all[a]!.trace, all[a]!.pace, stands, grazes, all[a]!.walks, other[a]!), first = all.map((_, a) => make(a)), whole = Math.ceil(Math.max(...first.map((p) => p.last)) + 8);
   const rods = (a: number, p: Planned): number[][] => placesOf(p.plan, p.last, whole).map((q) => [-0.7, -0.35, 0, 0.35, 0.7].flatMap((d) => [q.x + Math.sin(q.yaw) * d * all[a]!.size, q.z + Math.cos(q.yaw) * d * all[a]!.size]));
   const now = first.map((p, a) => ({ p, rods: rods(a, p) })), wide = (a: number, b: number): number => 0.27 * (all[a]!.size + all[b]!.size);
   // Who can meet whom at all: their traces come within a few metres of each other.
@@ -83,17 +87,24 @@ function apart<T extends Horse>(all: T[], stands: Stands, grazes: number): { pla
   const count = (): string => { const l = pairs.flat().filter((m) => m?.times); return `${(l.reduce((n, m) => n + m!.times, 0) / 5).toFixed(1)} s, ${(100 * Math.max(0, ...l.map((m) => m!.deep))).toFixed(0)} cm at most`; }, before = count(); let moved = 0;
   for (;;) {
     let worst: [number, number] | undefined; for (let a = 0; a < all.length; a++) for (let b = a + 1; b < all.length; b++) if (of(a, b).times && !stuck.has(`${a} ${b}`) && (!worst || of(a, b).much > of(...worst).much)) worst = [a, b]; if (!worst) break;
-    const t = of(...worst).from / 5; let best: { a: number; n: number; by: number; much: number; now: { p: Planned; rods: number[][] } } | undefined;
+    const t = of(...worst).from / 5; let best: { a: number; n: number; by: Other; much: number; now: { p: Planned; rods: number[][] } } | undefined;
     for (const a of worst) for (const [n, begins] of now[a]!.p.begins.entries()) {
-      if (begins < t - 25 || begins > t + 10) continue; const was = late[a]![n] ?? 0, had = near[a]!.reduce((s, b) => s + of(a, b).much, 0);
-      for (const by of [-10, -8, -6, -4.5, -3, -2, -1, -0.5, 0.5, 1, 2, 3, 4.5, 6, 8, 10]) { late[a]![n] = was + by; const p = make(a); if (p.last > whole - 1 || Math.abs(was + by) > 16) continue; const r = rods(a, p), much = near[a]!.reduce((s, b) => s + meet(r, now[b]!.rods, wide(a, b)).much, 0) - had; if (much < -0.05 && (!best || much < best.much)) best = { a, n, by: was + by, much, now: { p, rods: r } }; }
-      late[a]![n] = was;
+      // The ways that begin about then, and the one that brought them where they stand, however long ago.
+      const next = now[a]!.p.begins[n + 1] ?? Infinity; if ((begins < t - 25 && next < t) || begins > t + 10) continue;
+      const was = other[a]![n] ?? { late: 0, x: 0, z: 0 }, had = near[a]!.reduce((s, b) => s + of(a, b).much, 0), end = now[a]!.p.ends[n];
+      for (const o of OTHERS) {
+        const by = { late: was.late + o.late, x: was.x + o.x, z: was.z + o.z }; if (Math.abs(by.late) > 16 || Math.hypot(by.x, by.z) > 1.3) continue;
+        // The last way goes home, and nobody is put into a rock.
+        if ((o.x || o.z) && (!end || !open(end.x + o.x, end.z + o.z))) continue;
+        other[a]![n] = by; const p = make(a); if (p.last > whole - 1) continue; const r = rods(a, p), much = near[a]!.reduce((s, b) => s + meet(r, now[b]!.rods, wide(a, b)).much, 0) - had; if (much < -0.05 && (!best || much < best.much)) best = { a, n, by, much, now: { p, rods: r } };
+      }
+      other[a]![n] = was;
     }
-    if (!best) { stuck.add(worst.join(' ')); continue; } moved++; const { a } = best; for (const s of [...stuck]) if (s.split(' ').includes(`${a}`)) stuck.delete(s); late[a]![best.n] = best.by; now[a] = best.now; for (const b of near[a]!) { const m = meet(now[a]!.rods, now[b]!.rods, wide(a, b)); pairs[Math.min(a, b)]![Math.max(a, b)] = m; }
+    if (!best) { stuck.add(worst.join(' ')); continue; } moved++; const { a } = best; for (const s of [...stuck]) if (s.split(' ').includes(`${a}`)) stuck.delete(s); other[a]![best.n] = best.by; now[a] = best.now; for (const b of near[a]!) { const m = meet(now[a]!.rods, now[b]!.rods, wide(a, b)); pairs[Math.min(a, b)]![Math.max(a, b)] = m; }
   }
   // The last rest and the first are at the same place, so they are one.
   const plans = all.map((h, a) => { const { p } = now[a]!, rest = whole - p.last; (p.plan[0] as { seconds: number }).seconds += rest; return { ...h, ...p, ahead: p.plan.length === 1 ? 0 : rest }; });
-  return { plans, whole, met: `${before} in a round; ${count()} after ${moved} set out at another time` };
+  return { plans, whole, met: `${before} in a round; ${count()} after ${moved} went at another time or a step further` };
 }
 /** Where somebody is five times a second. After the last way they stand where they began. */
 function placesOf(plan: readonly Leg[], last: number, whole: number): Trace[] {
@@ -105,20 +116,20 @@ function placesOf(plan: readonly Leg[], last: number, whole: number): Trace[] {
   return out;
 }
 /** Rests and ways out of where one was. On its ways it has one pace, so that its hoofs stay where they stand, and what it is later there it grazes less. */
-function planOf(trace: readonly Trace[], pace: number, stands: Stands, grazes: number, walks: number, late: readonly number[]): Planned {
+function planOf(trace: readonly Trace[], pace: number, stands: Stands, grazes: number, walks: number, other: readonly Other[]): Planned {
   const goes = trace.map((p, k) => { const a = trace[Math.max(0, k - 2)]!, b = trace[Math.min(trace.length - 1, k + 2)]!; return Math.hypot(b.x - a.x, b.z - a.z) * RATE / 4 > 0.25; }), runs: { from: number; to: number }[] = [];
   for (let k = 0; k < goes.length; k++) if (goes[k]) { const l = runs.at(-1); if (l && k - l.to < RESTS * RATE) l.to = k; else runs.push({ from: k, to: k }); }
   const far = (r: { from: number; to: number }): number => { let s = 0; for (let k = r.from + 1; k <= r.to; k++) s += Math.hypot(trace[k]!.x - trace[k - 1]!.x, trace[k]!.z - trace[k - 1]!.z); return s; }, real = runs.filter((r) => far(r) >= SHIFTS);
-  const plan: Leg[] = [], begins: number[] = []; let here: Trace = trace[0]!, now = 0;
-  if (!real.length) return { plan: [{ at: stands(here), seconds: LONG, does: grazes, together: true }], ahead: 0, begins, last: LONG };
+  const plan: Leg[] = [], begins: number[] = [], ends: (Trace | undefined)[] = []; let here: Trace = trace[0]!, now = 0;
+  if (!real.length) return { plan: [{ at: stands(here), seconds: LONG, does: grazes, together: true }], ahead: 0, begins, ends, last: LONG };
   const first = here; real.forEach((r, n) => {
-    const home = n === real.length - 1, end: Trace = home ? first : trace[r.to]!, raw = [here, ...trace.slice(r.from + 1, r.to), end], pts = bent(raw, 0.12), rest = Math.max(n ? RESTS : 0.5, r.from / RATE + (late[n] ?? 0) - now), way: Step[] = [];
-    plan.push({ at: stands(here), seconds: rest, does: grazes, together: true }); now += rest; begins.push(now);
+    const home = n === real.length - 1, o = other[n] ?? { late: 0, x: 0, z: 0 }, to = trace[r.to]!, end: Trace = home ? first : { ...to, x: to.x + o.x, z: to.z + o.z }, raw = [here, ...trace.slice(r.from + 1, r.to), end], pts = bent(raw, 0.12), rest = Math.max(n ? RESTS : 0.5, r.from / RATE + o.late - now), way: Step[] = [];
+    plan.push({ at: stands(here), seconds: rest, does: grazes, together: true }); now += rest; begins.push(now); ends.push(home ? undefined : end);
     for (let i = 1; i < pts.length; i++) { const a = pts[i - 1]!, b = pts[i]!, long = Math.hypot(b.x - a.x, b.z - a.z); if (long < 0.02) continue; const yaw = Math.atan2(b.x - a.x, b.z - a.z), parts = Math.max(1, Math.round(long / 1.2)); for (let k = 0; k < parts; k++) way.push({ ...stands({ x: a.x + (b.x - a.x) * k / parts, z: a.z + (b.z - a.z) * k / parts, yaw }), seconds: long / parts / pace }); }
     way.push({ ...stands({ ...end, yaw: way.at(-1)!.yaw }), seconds: 0.01 }); plan.push({ way, does: walks }); now += way.slice(0, -1).reduce((s, w) => s + w.seconds, 0); here = { ...end, yaw: way.at(-1)!.yaw };
   });
   // It stands as it came home.
-  (plan[0] as { at: { yaw: number } }).at.yaw = here.yaw; return { plan, ahead: 0, begins, last: now };
+  (plan[0] as { at: { yaw: number } }).at.yaw = here.yaw; return { plan, ahead: 0, begins, ends, last: now };
 }
 /** The points of a line that it needs, to so many metres. */
 function bent(p: readonly Trace[], off: number): Trace[] {
