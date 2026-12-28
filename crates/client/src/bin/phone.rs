@@ -365,7 +365,7 @@ mod native {
             // Who tries another share of the pages, or shares detail out otherwise, has all pages from the start.
             let tried = tries.fill.is_some() || tries.far_first.is_some();
             let (closed, is_late) = sizes.first_piece(f64::MAX, f64::MAX, !tried);
-            let late = is_late.then(|| LatePages { then: (config.page_limit, config.far_first), seen: None, left: None });
+            let late = is_late.then_some(LatePages { then: (config.page_limit, config.far_first), seen: None, left: None });
             if is_late {
                 (config.pages_closed, config.page_limit, config.far_first) = (closed, steering::page_limit(sizes, world.shapes(), closed), steering::far_first(sizes, closed));
             }
