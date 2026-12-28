@@ -37,7 +37,8 @@ People in all zones and on phones, the city there after a jump in seconds, two z
 ## Known
 
 - **The city's railings and balustrades can still be walked through.** The cure is ready and weighs 5.7 MB on computers; it comes when other zones have saved that
-- **The city's market is slower on phones with its people:** 40.8 pictures a second on an iPhone 13, one look
+- **What the city's people cost an iPhone 13 in FPS isn't known yet.** One look gave 40.8, but another program was slowing the phone then. It is measured anew
+  after the release
 - **At the city's east gate a part of the sky is black in Low,** so on phones, for who stands there on foot. The cure is ready for the next release
 - The Arena's beams of light are solid cones in Low, as before
 - What stands under "Known" in [release 53.3](release-53.3.md) stands here too, but for the dark paving and the missing people
