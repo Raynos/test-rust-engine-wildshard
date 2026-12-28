@@ -12,12 +12,13 @@ function block(from: number, to: number, cave = false): { positions: number[]; i
 const small = (x: number, y: number, z: number) => [[x, y, z], [x + .4, y, z + .1], [x + .1, y + .3, z + .2]] as [number, number, number][];
 
 test('only what lies wholly in the rock is left out', () => {
-  const inRock = buried({ chunks: [block(10, 40), block(20, 30, true)] } as any);
-  assert.equal(inRock(small(14.3, 15.1, 13.7)), true, 'deep in the rock');
-  assert.equal(inRock(small(24.3, 25.1, 23.7)), false, 'in the cave');
-  assert.equal(inRock(small(45.3, 15.1, 13.7)), false, 'beside the rock');
-  assert.equal(inRock(small(14.3, 39.9, 13.7)), false, 'it looks out at the top');
-  assert.equal(inRock(small(14.3, 39.69, 13.7)), false, 'less than three centimetres under the top');
+  const inRock = buried({ chunks: [block(10, 60), block(40, 50, true)] } as any);
+  assert.equal(inRock(small(24.3, 25.1, 23.7)), true, 'deep in the rock');
+  assert.equal(inRock(small(44.3, 45.1, 43.7)), false, 'in the cave');
+  assert.equal(inRock(small(14.3, 25.1, 23.7)), false, 'too near the edge of the zone');
+  assert.equal(inRock(small(65.3, 25.1, 23.7)), false, 'beside the rock');
+  assert.equal(inRock(small(24.3, 59.9, 23.7)), false, 'it looks out at the top');
+  assert.equal(inRock(small(24.3, 59.69, 23.7)), false, 'less than three centimetres under the top');
 });
 
 test('every kind of ground with beds holds them calm near the ground', () => {

@@ -3,6 +3,8 @@ import type { Room } from './build-room.ts';
 
 /** Metres a side of the squares the rock is sorted into, and how deep in the rock a point has to lie. */
 const CELL = 2, DEEP = .03;
+/** So near the zone's edge nothing is left out, in metres: the ring's own check asks there what stands behind a floor that ends at the line (tools/world/src/below.ts). */
+const LINE = 16, WIDE = 500;
 /**
  * Says of a triangle, by its corners in the room's metres, whether all of it lies in the rock. The rock is a skin. From a point inside it, the
  * first skin met on the way up, down and to the four sides shows its back; a cave shows its front. One front, or no more than three backs, and the thing stays.
@@ -30,5 +32,6 @@ export function buried(room: Room): (corners: readonly (readonly [number, number
   };
   const inside = (p: readonly number[]): boolean => { let n = 0; for (const axis of [1, 0, 2]) for (const s of met(p, axis)) { if (s < 0) return false; n += s; } return n > 3; };
   const half = (p: readonly number[], q: readonly number[]): number[] => p.map((v, k) => (v + q[k]) / 2);
-  return ([p, q, r]) => [p, q, r, half(p, q), half(q, r), half(r, p), half(half(p, q), r)].every(inside);
+  const inner = (p: readonly number[]): boolean => [p[0], p[2]].every((v) => v > LINE && v < WIDE - LINE);
+  return ([p, q, r]) => [p, q, r].every(inner) && [p, q, r, half(p, q), half(q, r), half(r, p), half(half(p, q), r)].every(inside);
 }
