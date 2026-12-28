@@ -24,7 +24,7 @@ export const DAY = {
   cloudLit: lin(0xffffff), cloudShade: lin(0xa4c0e8), glow: lin(0xfff2c8), disc: lin(0xfffbe8, 3.2), seaZenith: lin(0x2b7fe6), seaHorizon: lin(0xcdeffb),
 } as const;
 export const DEEP = {
-  towards: unit([-.5, 1, -.34]) as [number, number, number], sun: lin(DEEP_BASE.sun, DEEP_BASE.sunK), ambSky: lin(DEEP_BASE.sky, DEEP_BASE.skyK), ambGround: lin(DEEP_BASE.ground, DEEP_BASE.groundK), fog: lin(DEEP_BASE.air), high: lin(0x1a6aa4), zenith: mix3(lin(0x1a6aa4), lin(DEEP_BASE.air), .6), mid: lin(DEEP_BASE.air, 1.12),
+  towards: unit([-.5, 1, -.34]) as [number, number, number], sun: lin(DEEP_BASE.sun, DEEP_BASE.sunK), ambSky: lin(DEEP_BASE.sky, DEEP_BASE.skyK), ambGround: lin(DEEP_BASE.ground, DEEP_BASE.groundK), fog: lin(DEEP_BASE.air), rim: lin(0x8ff5ee), high: lin(0x1a6aa4), zenith: mix3(lin(0x1a6aa4), lin(DEEP_BASE.air), .6), mid: lin(DEEP_BASE.air, 1.12),
 } as const;
 /** Each place of the Deep has light, shade and air of its own, by where the lens is (the room: render/palettes.ts). They lie side by side in one
  * picture, each square the whole Deep: a colour is kept as its square root, and beside the air's lies how thick it is. The last three are the sky
