@@ -814,6 +814,10 @@ impl Pages {
         f: &mut dyn FnMut(Tri, &mut f32),
     ) {
         self.still(near, close, line, f);
+        self.loose(near, line, f);
+    }
+    /// Those of loose things alone that somebody has come close to.
+    pub(crate) fn loose(&self, near: &[Near], line: &Line, f: &mut dyn FnMut(Tri, &mut f32)) {
         if self.things.is_quiet() {
             return;
         }

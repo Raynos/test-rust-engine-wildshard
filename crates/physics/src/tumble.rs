@@ -354,6 +354,10 @@ impl Things {
     pub fn is_quiet(&self) -> bool {
         self.away.is_empty()
     }
+    /// How many aren't among the zone's own shapes any more.
+    pub fn gone(&self) -> usize {
+        self.away.len()
+    }
     /// Whether a triangle of the zone's own shapes belongs to a thing that isn't there any more.
     pub fn is_gone(&self, zone: u32, tri: &[Vec3; 3]) -> bool {
         let of = self.away.iter().filter(|a| a.zone == zone);

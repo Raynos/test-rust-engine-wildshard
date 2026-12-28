@@ -1,4 +1,9 @@
 //! Rapier queries over streamed solid pages.
+#[cfg(test)]
+extern crate self as physics;
+#[cfg(test)]
+#[path = "../tests/made/mod.rs"]
+mod made;
 mod aboard;
 mod boat;
 mod body;
@@ -20,6 +25,7 @@ mod glide;
 mod horse;
 mod index;
 mod off;
+mod open;
 mod rails;
 mod rider;
 mod scene;

@@ -78,7 +78,7 @@ const FAR: u32 = 2_000;
 const RAY: u32 = 270;
 /// A triangle in the page that a cell lies in, and one near a body.
 const PASSED: u32 = 14;
-const NEXT_TO: u32 = 2;
+pub(crate) const NEXT_TO: u32 = 2;
 const WAITS: u32 = 240;
 
 /// What somebody asks for.
@@ -274,12 +274,12 @@ const UNSEEN: u32 = u32::MAX;
 const PORTION: u32 = 200;
 /// What a look costs, by 100 instructions, as they were measured: the look itself, a cast at a triangle, a cell that is
 /// fetched, and a triangle in it.
-const LOOK: u32 = 40;
-const CAST: u32 = 16;
+pub(crate) const LOOK: u32 = 40;
+pub(crate) const CAST: u32 = 16;
 const ASK: u32 = 225;
 const FETCH: u32 = 5;
 /// So many rounds of looking for the edge that a body comes on. Each one goes over what those before it left.
-fn rounds_cost(rounds: u32) -> u32 {
+pub(crate) fn rounds_cost(rounds: u32) -> u32 {
     2 * rounds + rounds * rounds / 2
 }
 /// One place taken up.
@@ -320,14 +320,14 @@ struct Room {
 }
 /// A triangle, and the way that its face looks.
 #[derive(Clone, Copy)]
-struct Shape {
+pub(crate) struct Shape {
     tri: Tri,
     face: Vec3,
     /// Level, and square to each of its edges.
     sides: [Vec3; 3],
 }
 impl Shape {
-    fn new(tri: Tri) -> Shape {
+    pub fn new(tri: Tri) -> Shape {
         let [a, b, c] = tri.0;
         let side = |edge: Vec3| Vec3::new(-edge.z, 0.0, edge.x).normalize_or_zero();
         Shape {
@@ -335,6 +335,16 @@ impl Shape {
             face: (b - a).cross(c - a).normalize_or_zero(),
             sides: [side(b - a), side(c - b), side(a - c)],
         }
+    }
+    /// Whether a body never meets it on that way: it stays on one side of its plane, or beside it, or comes from behind.
+    pub fn is_passed(&self, body: &Body, from: Vec3, way: Vec3, aside: Vec3) -> bool {
+        let reach = self.face.dot(body.half).abs() + body.radius + 0.001;
+        let off = self.face.dot(from - self.tri.0[0]);
+        let ends = off + self.face.dot(way);
+        off.min(ends) > reach
+            || off.max(ends) < -reach
+            || !self.tri.1 && off < 0.0
+            || self.is_beside(body, from, way, aside)
     }
     /// Whether an upright body never comes near it, as something level lies between them all the way. `aside` is square
     /// to the way. A cast costs a hundred times more.
@@ -551,19 +561,9 @@ impl Shapes {
                                 continue;
                             }
                             let shape = self.tris[tri as usize];
-                            let Shape { tri, face, .. } = shape;
-                            if tri.2 & ON_FOOT != 0 && !body.on_foot {
-                                continue;
-                            }
-                            // The body stays on one side of its plane all the way.
-                            let reach = face.dot(body.half).abs() + body.radius + 0.001;
-                            let off = face.dot(from - tri.0[0]);
-                            let ends = off + face.dot(way) * most;
-                            let (least, last) = (off.min(ends), off.max(ends));
-                            if least > reach
-                                || last < -reach
-                                || !tri.1 && off < 0.0
-                                || shape.is_beside(body, from, way * most, aside)
+                            let tri = shape.tri;
+                            if tri.2 & ON_FOOT != 0 && !body.on_foot
+                                || shape.is_passed(body, from, way * most, aside)
                             {
                                 continue;
                             }

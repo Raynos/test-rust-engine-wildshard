@@ -9,6 +9,7 @@ use crate::climb::{Climb, Climbing, How, Leads};
 use crate::free::{Found, LEGS, PASSES, Quest, Sure, Way};
 use crate::glide::Glide;
 use crate::ladder::Comes;
+use crate::open::Question;
 use crate::pool::{Here, Near, Touch};
 use crate::rails::leads_past;
 use crate::swim::Swim;
@@ -109,8 +110,8 @@ const SETS_OUT: f32 = 0.1;
 const MISSES: u8 = 12;
 /// So many of their last crumbs, by which they may get on it, are looked at each time.
 const CRUMBS_BACK: usize = 3;
-/// And of the way itself so many places in one step.
-const PLACES: usize = 1;
+/// Such a look may take a few steps. Whoever is so many metres from where it began by then is asked about anew.
+const MOVED: f32 = 0.1;
 /// Led out so often within so many metres, and held again, nothing leads out of there.
 const LEADS: u8 = 3;
 const NEAR: f32 = 8.0;
@@ -120,8 +121,6 @@ const BACK: f32 = 5.0;
 /// Of who comes in through the back of a surface, or up a step, so much fits everywhere on that way. A door doesn't let
 /// it through.
 const THIN: Body = Body::capsule(0.12, 0.9).on_foot();
-/// Lies wholly in the body for which a way out is looked for.
-const SLENDER: Body = Body::capsule(0.12, TALL - 0.1).on_foot();
 /// So often it may be found in a pit until it goes back to where it came from without a way.
 const SHUT: u8 = 3;
 /// Whoever hasn't stood on anything for so many seconds, and got nowhere, isn't in a jump.
@@ -189,9 +188,23 @@ struct Bound {
     /// So many places have been looked at this time for whether the way can be got on there.
     looked: u8,
     misses: u8,
+    asks: Option<Asks>,
     /// What is asked for them now, and what came of it.
     quest: Option<Quest>,
     found: Found,
+}
+
+/// Whether they can get on the way out, as far as that is known.
+#[derive(Clone, Copy, Debug)]
+struct Asks {
+    /// Where they were as it began.
+    from: Vec3,
+    question: Question,
+    /// The place of the way that they would get on at.
+    place: u8,
+    /// Where they stood a moment ago, if they would go by way of that, and whether it is clear that they get there.
+    crumb: Option<Vec3>,
+    there: bool,
 }
 
 /// On the way out.
@@ -629,7 +642,7 @@ impl Walker {
         self.blown.shift(by);
         self.climb.shift(by);
         self.carried.shift(by);
-        self.bound = Bound { post: self.bound.post - by, quest: None, found: Found::Looks, ..self.bound };
+        self.bound = Bound { post: self.bound.post - by, quest: None, found: Found::Looks, asks: None, ..self.bound };
         if let Some(l) = &mut self.led {
             l.way.feet.iter_mut().for_each(|p| *p -= by);
             l.from -= by;
@@ -946,6 +959,7 @@ impl Walker {
             let quest = Quest { from: self.feet, sure, again, pinned, hangs, swims: self.swim != Swim::No };
             let found = if again < LEADS { Found::Looks } else { Found::Nothing(false) };
             (self.bound.quest, self.bound.found, self.bound.looked) = (Some(quest), found, 0);
+            self.bound.asks = None;
         }
         if self.bound.found == Found::Looks
             && let Some(quest) = self.bound.quest
@@ -964,57 +978,114 @@ impl Walker {
         matches!(self.bound.found, Found::Nothing(_)) || self.bound.shut > SHUT
     }
 
-    /// Onto the way out, if it is known and they are where one gets on it.
+    /// Onto the way out, if it is known and they are where one gets on it. One question in each step.
     fn sets_out(&mut self, touch: Here, near: &[Near]) {
         let Found::Way(mut way) = self.bound.found else {
             return;
         };
         let count = usize::from(way.count);
-        let is_free = |from: Vec3, to: Vec3| {
-            // Whatever stops a thin one stops them too, and at an edge that they only graze it costs far less.
-            let is_open = |body: &Body| touch.sweep(near, body, middle(from), to - from).is_none();
-            is_open(&SLENDER) && is_open(&PASSES) && !leads_past(touch, near, &[from, to])
-        };
-        // The last place that they can get to from here, or one of its first by way of where they were a moment ago.
-        let mut on = None;
-        for _ in 0..PLACES {
-            let k = usize::from(self.bound.looked);
-            self.bound.looked += 1;
-            if k < count {
-                on = Some(count - 1 - k).filter(|k| is_free(self.feet, way.feet[*k]));
-                if on.is_some() {
-                    break;
-                }
-                continue;
-            }
-            if k == count + CRUMBS_BACK {
-                // They are somewhere else by now, and may come by again.
-                (self.bound.misses, self.bound.looked) = (self.bound.misses + 1, 0);
-                if self.bound.misses > MISSES {
-                    (self.bound.quest, self.bound.misses) = (None, 0);
-                }
-                return;
-            }
-            let last = CRUMBS_BACK * usize::from(self.bound.misses % 2) + k - count;
-            let crumb = self.crumbs.all().iter().rev().nth(last).copied();
-            if let Some(crumb) = crumb.filter(|c| is_free(self.feet, *c)) {
-                let to = way.feet[..count.min(CRUMBS_BACK)].iter().rposition(|p| is_free(crumb, *p));
-                if let Some(to) = to.filter(|to| *to > 0 || count < LEGS) {
-                    // It takes the place of the one before, or goes in front of all.
-                    if to == 0 {
-                        way.feet.copy_within(..count, 1);
-                        way.count += 1;
-                    }
-                    way.feet[to.max(1) - 1] = crumb;
-                    on = Some(to.max(1) - 1);
-                }
-            }
-            break;
-        }
-        let Some(next) = on else {
+        let here = self.feet;
+        let begun = self
+            .bound
+            .asks
+            .take()
+            .filter(|a| a.from.distance(here) < MOVED);
+        let Some(mut asks) = begun.or_else(|| self.next_place(&way)) else {
             return;
         };
-        self.led = Some(Led { way, from: self.feet, next: next as u8, speed: 0.0, back: false });
+        let Some(open) = asks.question.go(touch, near, &PASSES) else {
+            self.bound.asks = Some(asks);
+            return;
+        };
+        let place = usize::from(asks.place);
+        let Some(crumb) = asks.crumb else {
+            if open {
+                self.gets_on(touch, near, &asks, way);
+            }
+            return;
+        };
+        let middles = [asks.question.from, asks.question.to].map(|p| p - middle(Vec3::ZERO));
+        if !asks.there {
+            // From where they stood a moment ago they get on at one of its first places, the farthest that they can.
+            if open {
+                let to = count.min(CRUMBS_BACK) - 1;
+                let question = Question::new(middle(crumb), middle(way.feet[to]));
+                self.bound.asks = Some(Asks {
+                    question,
+                    place: to as u8,
+                    there: true,
+                    ..asks
+                });
+            }
+        } else if !open || leads_past(touch, near, &middles) {
+            if place > 0 {
+                let question = Question::new(middle(crumb), middle(way.feet[place - 1]));
+                self.bound.asks = Some(Asks {
+                    question,
+                    place: asks.place - 1,
+                    ..asks
+                });
+            }
+        } else if place > 0 || count < LEGS {
+            // It takes the place of the one before, or goes in front of all.
+            if place == 0 {
+                way.feet.copy_within(..count, 1);
+                way.count += 1;
+            }
+            let place = place.max(1) - 1;
+            way.feet[place] = crumb;
+            self.gets_on(
+                touch,
+                near,
+                &Asks {
+                    place: place as u8,
+                    ..asks
+                },
+                way,
+            );
+        }
+    }
+    /// What is asked next: whether they get to a place of the way from here, the last one first, and then to where they
+    /// stood a moment ago.
+    fn next_place(&mut self, way: &Way) -> Option<Asks> {
+        let (k, count) = (usize::from(self.bound.looked), usize::from(way.count));
+        self.bound.looked += 1;
+        if k == count + CRUMBS_BACK {
+            // They are somewhere else by now, and may come by again.
+            (self.bound.misses, self.bound.looked) = (self.bound.misses + 1, 0);
+            if self.bound.misses > MISSES {
+                (self.bound.quest, self.bound.misses) = (None, 0);
+            }
+            return None;
+        }
+        let (place, crumb) = if k < count {
+            (count - 1 - k, None)
+        } else {
+            let last = CRUMBS_BACK * usize::from(self.bound.misses % 2) + k - count;
+            (0, Some(*self.crumbs.all().iter().rev().nth(last)?))
+        };
+        let to = crumb.unwrap_or(way.feet[place]);
+        Some(Asks {
+            from: self.feet,
+            question: Question::new(middle(self.feet), middle(to)),
+            place: place as u8,
+            crumb,
+            there: false,
+        })
+    }
+    /// They set out to that place of it.
+    fn gets_on(&mut self, touch: Here, near: &[Near], asks: &Asks, way: Way) {
+        let to = way.feet[usize::from(asks.place)];
+        if leads_past(touch, near, &[self.feet, to]) {
+            return;
+        }
+        self.led = Some(Led {
+            way,
+            from: self.feet,
+            next: asks.place,
+            speed: 0.0,
+            back: false,
+        });
         self.leaves();
         self.climb = Climb::default();
         self.counts.led += 1;
