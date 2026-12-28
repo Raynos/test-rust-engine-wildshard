@@ -164,6 +164,9 @@ pub struct Params {
     /// `Config::behind_in_flight`: so many halvings coarser is what lies behind the camera while one flies. A trial for low
     /// graphics: less is copied. 0 is off, 2 the most.
     pub behind: f32,
+    /// Kilobytes copied to the graphics card in 1/120 s, at the most: `Config::frame_bytes`. Where the address says nothing:
+    /// `Params::copies`.
+    pub copied: Option<u32>,
     /// In fast flight detail is chosen for a picture of only this part of its height: `World::swift`. What is near flies past
     /// before anybody could look at it, and loading it takes a hot phone the power that its pictures need. 1 is off.
     /// Where the address says nothing the pools decide: `swift_on`.
@@ -301,6 +304,7 @@ impl Default for Params {
             back: 0.8,
             lead: 1.0,
             behind: 0.0,
+            copied: None,
             swift: None,
             early: false,
             between: 0,
@@ -389,6 +393,13 @@ impl Params {
     pub fn swift_on(&self, share: Share) -> f32 {
         let less = self.low && has_few(share.sizes());
         self.swift.unwrap_or(if less { 0.5 } else { 1.0 })
+    }
+
+    /// `copied` in bytes. With 512 KB up to 39 % of the picture stood there without its colours in flight at 40 m/s through a city,
+    /// with 1 MB up to 3 %, and 99 of 100 pictures took the processor as long as before. With 2 MB they took it 1.5 ms longer.
+    /// Phones and low graphics keep the half until somebody has measured the whole there.
+    pub fn copies(&self) -> u32 {
+        self.copied.unwrap_or(if self.low || self.phone { 512 } else { 1024 }) * 1024
     }
 
     /// Whether its loaders say where models stand. Not on a phone, which asks for the same in the same order as before, nor where
@@ -622,6 +633,7 @@ impl Params {
             "clock" => self.clock = on()?,
             "ms" => self.ms = between(value, 0.0, 100.0)?,
             "lead" => self.lead = between(value, 0.0, 4.0)?,
+            "copied" => self.copied = Some(between(value, 64.0, 4096.0)? as u32),
             "behind" => self.behind = between(value, 0.0, 2.0)?,
             "swift" => self.swift = Some(between(value, 0.25, 1.0)?),
             "early" => self.early = on()?,
@@ -892,6 +904,12 @@ mod tests {
         };
         assert_eq!([of_loading(""), of_loading("?low=1")], [(1.0, None, 1.0), (0.25, None, 0.35)]);
         assert_eq!(of_loading("?low=1&loaders=2&plants=1&lead=1"), (1.0, Some(2), 1.0));
+        let copies = |query: &str, phone: bool| {
+            let mut p = Params::on_page(query, false, "").unwrap();
+            p.on_machine("", phone);
+            p.copies() >> 10
+        };
+        assert_eq!([copies("", false), copies("?low=1", false), copies("", true), copies("?copied=2048", true)], [1024, 512, 512, 2048]);
         // A phone with more room flies fast with all detail.
         let swift = |query: &str, size| Params::on_page(query, false, "").unwrap().swift_on(Share::named(size).unwrap());
         assert_eq!([swift("", "iphone"), swift("?low=1", "iphone"), swift("?low=1", "tiny"), swift("?low=1", "phone")], [1.0, 0.5, 0.5, 1.0]);
