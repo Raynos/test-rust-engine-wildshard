@@ -50,27 +50,35 @@ const TURN_TRIES: usize = 10;
 pub const FRONT: u32 = 1 << 31;
 pub const TABLES: u32 = FRONT | 1 << 30;
 const PART: usize = 256 << 10;
+/// Before each part: its checksum, how many there are, and its number.
+const HEAD_OF_PART: usize = 24;
 /// Bytes at once that a block's copy takes, see `Keeper::copy_block`.
 const COPIED: usize = 1 << 20;
 
 /// `bytes` in parts that say themselves whether they are right, one after the other.
 pub fn sealed(first: u32, bytes: &[u8]) -> impl Iterator<Item = (u32, Vec<u8>)> {
-    let count = bytes.len().div_ceil(PART) as u32;
-    let part = move |(i, part): (u32, &[u8])| {
-        let mut out = vec![0; 16];
-        out.extend(count.to_le_bytes());
-        out.extend((first | i).to_le_bytes());
-        out.extend(part);
+    sealed_from(first, bytes.len(), |at, out| out.copy_from_slice(&bytes[at..at + out.len()]))
+}
+
+/// The same for `len` bytes that `read` hands over from anywhere.
+pub fn sealed_from(first: u32, len: usize, read: impl Fn(usize, &mut [u8])) -> impl Iterator<Item = (u32, Vec<u8>)> {
+    let count = len.div_ceil(PART) as u32;
+    (0..count).map(move |i| {
+        let at = i as usize * PART;
+        let mut out = vec![0; HEAD_OF_PART + PART.min(len - at)];
+        out[16..20].copy_from_slice(&count.to_le_bytes());
+        out[20..24].copy_from_slice(&(first | i).to_le_bytes());
+        read(at, &mut out[HEAD_OF_PART..]);
         let sum = format::hash16(&out[16..]);
         out[..16].copy_from_slice(&sum);
         (first | i, out)
-    };
-    (0..).zip(bytes.chunks(PART)).map(part)
+    })
 }
 
-/// Puts `sealed` parts together again. None if one is missing or wrong.
-pub fn unsealed(first: u32, part: impl Fn(u32) -> Option<Vec<u8>>) -> Option<Vec<u8>> {
-    let (mut all, mut count, mut i) = (Vec::new(), 1, 0);
+/// Puts `sealed` parts together again: hands each to `put`, with the room that all take at most and with where it begins.
+/// Returns how many bytes they are, or nothing if one is missing or wrong.
+pub fn unsealed(first: u32, part: impl Fn(u32) -> Option<Vec<u8>>, mut put: impl FnMut(usize, usize, &[u8])) -> Option<usize> {
+    let (mut len, mut count, mut i) = (0, 1, 0);
     while i < count {
         let bytes = part(first | i)?;
         let (sum, body) = bytes.split_first_chunk::<16>()?;
@@ -80,13 +88,14 @@ pub fn unsealed(first: u32, part: impl Fn(u32) -> Option<Vec<u8>>) -> Option<Vec
             return None;
         }
         count = u32::from_le_bytes(*n);
-        if i == 0 {
-            all.reserve_exact(count as usize * PART);
+        if rest.len() > PART || len + rest.len() > count as usize * PART {
+            return None;
         }
-        all.extend(rest);
+        put(count as usize * PART, len, rest);
+        len += rest.len();
         i += 1;
     }
-    Some(all)
+    Some(len)
 }
 
 /// Where the blocks lie.

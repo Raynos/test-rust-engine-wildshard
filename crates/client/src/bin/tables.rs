@@ -197,7 +197,7 @@ fn check_memory(name: &str, taken: &mut Vec<[usize; 2]>) -> Result<u32, String> 
     let pieces = Pieces::cut(&start, PACKS)?;
     drop(bytes);
     let came = tables.clone();
-    let links = Links::for_start(&came, &start)?;
+    let links = Links::for_start(&came[..], &start)?;
     drop(came);
     let (zone, facts, codes) = Zone::from_start(start, body, links)?;
     let mut sent = 0;
@@ -617,7 +617,7 @@ fn write(name: &str, only_check: bool) -> Result<(), String> {
     if only_check {
         return Err("its tables are missing, or of another file or program: make them anew".into());
     }
-    if Links::for_start(&old, &start).is_ok() {
+    if Links::for_start(&old[..], &start).is_ok() {
         return Err("the tables came out different, but not their version: see build.rs".into());
     }
     put(&to, &out)?;

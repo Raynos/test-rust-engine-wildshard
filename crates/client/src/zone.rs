@@ -1608,8 +1608,8 @@ mod tests {
         let start = Start::read(&file).unwrap();
         let shard = &start.shard().unwrap();
         let n = shard.tables.groups.len() as u32;
-        assert!(Links::from_bytes(&tables, &root, n).is_some());
-        assert!(Links::from_bytes(&tables, &[7; 32], n).is_none());
+        assert!(Links::from_bytes(&tables[..], &root, n).is_some());
+        assert!(Links::from_bytes(&tables[..], &[7; 32], n).is_none());
         assert!(Links::from_bytes(&tables[..tables.len() - 4], &root, n).is_none());
         // What a sky waits for hangs on the zone's top group, as far out as a sky shows. Tiles that the land wears
         // too aren't marked as the sky's.

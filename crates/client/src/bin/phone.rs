@@ -157,7 +157,7 @@ mod native {
                 let len = tables.get(at..at + 4).ok_or("a short file of tables")?;
                 let len = u32::from_le_bytes(len.try_into().map_err(|_| "no length")?);
                 let groups = len / 32;
-                let links = Links::from_bytes(&tables, &b.hash, groups)
+                let links = Links::from_bytes(&tables[..], &b.hash, groups)
                     .ok_or(format!("{name}.tables: {}", client::links::WANTED))?;
                 let mut costs = Costs::from_words(&links.costs).ok_or("no costs")?;
                 let mut stands = Stands::default();

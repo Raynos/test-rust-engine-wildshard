@@ -35,12 +35,12 @@ use crate::fetcher::{Fetcher, eye_in, pieces_out, refusal, says, tells};
 use crate::front::{self, Start, Way};
 use crate::hands::Hands;
 use crate::jobs::{Jobs, Ready};
-use crate::kept::{FRONT, Keeper, Kept, Reader, TABLES, sealed, unsealed};
+use crate::kept::{FRONT, Keeper, Kept, Reader, TABLES, sealed, sealed_from, unsealed};
 use crate::layout::{self, KindFile, Layout};
 use crate::links::{Links, Making};
 use crate::moved;
 use crate::order::Cutter;
-use crate::packed::to_message;
+use crate::packed::{Message, to_message};
 use crate::patches;
 use crate::pause::Pause;
 use crate::pieces::{Ask, PACKS, PACKS_IN_MEMORY, Pieces, pages_of, unpacked, unpacked_words};
@@ -314,6 +314,18 @@ impl Sink for InParts {
 }
 
 impl InParts {
+    /// The file in one piece, still in the browser's memory.
+    fn joined(self) -> Uint8Array {
+        let whole = Uint8Array::new_with_length(self.size as u32);
+        let mut at = 0;
+        for part in self.all {
+            whole.set(&part, at);
+            at += part.length();
+            let_go(&part);
+        }
+        whole
+    }
+
     /// The file from its start, with zeros up to a whole word at the end.
     fn whole(self) -> Vec<u32> {
         let mut words = vec![0u32; self.size.div_ceil(4)];
@@ -376,6 +388,8 @@ impl Front<'_> {
             }
             let all = hole.start + end - hole.end;
             if !self.passed || self.bytes.len() < all {
+                // A list that doubles as it grows would take up to twice as much.
+                self.bytes.reserve_exact(all - self.bytes.len().min(all));
                 return Ok(());
             }
             self.bytes.truncate(all);
@@ -789,7 +803,7 @@ fn response_url(scope: &DedicatedWorkerGlobalScope, url: &str) -> String {
 /// The `.tables` of a zone, on their way beside its front, or a small file of the world.
 #[derive(Default)]
 struct Tables {
-    bytes: Vec<u8>,
+    bytes: InParts,
     /// Nobody can do without them.
     must_come: bool,
     /// The browser isn't to give what it has: our store keeps the file, or its name doesn't say what is in it.
@@ -798,7 +812,7 @@ struct Tables {
 
 impl Sink for Tables {
     fn size(&self) -> u64 {
-        self.bytes.len() as u64
+        self.bytes.size()
     }
     fn start_over(&mut self, size: Option<u64>) -> Result<(), String> {
         self.bytes.start_over(size)
@@ -861,7 +875,7 @@ fn ask_beside(
     let (scope, steps) = (scope.clone(), steps.clone());
     future_to_promise(async move {
         match fetch(&scope, &url, &steps, &mut file).await {
-            Ok(_) => Ok(Uint8Array::from(&file.bytes[..]).into()),
+            Ok(_) => Ok(file.bytes.joined().into()),
             Err(e) if e.ends_with(&format!("{STATUS}404")) => Ok(JsValue::NULL),
             Err(e) => Err(e.into()),
         }
@@ -896,8 +910,28 @@ async fn traits_of(said: Vec<(Option<String>, Promise)>) -> String {
 }
 
 async fn tables(asked: Promise) -> Result<Option<Vec<u8>>, String> {
+    Ok(outside(asked).await?.map(|bytes| bytes.to_vec()))
+}
+
+/// The same, left in the browser's memory. A city's tables are 15 MB, and what this worker's own memory once grows by it
+/// never gives back.
+async fn outside(asked: Promise) -> Result<Option<Uint8Array>, String> {
     let said = JsFuture::from(asked).await.map_err(|e| message(&e))?;
-    Ok(said.dyn_ref::<Uint8Array>().map(Uint8Array::to_vec))
+    Ok(said.dyn_into::<Uint8Array>().ok())
+}
+
+/// What `sealed` cut, put together in the browser's memory.
+fn from_disk(first: u32, part: impl Fn(u32) -> Option<Vec<u8>>) -> Option<Message> {
+    let mut all: Option<Uint8Array> = None;
+    let len = unsealed(first, part, |room, at, bytes| {
+        let all = all.get_or_insert_with(|| Uint8Array::new_with_length(room as u32));
+        // One that says another number of parts than the first is cut off, and then its checksums don't help it.
+        let to = (at + bytes.len()).min(all.length() as usize);
+        if at < to {
+            all.subarray(at as u32, to as u32).copy_from(&bytes[..to - at]);
+        }
+    })?;
+    Some(Message::new(all?.subarray(0, len as u32)))
 }
 
 pub struct Held {
@@ -998,13 +1032,13 @@ async fn open_front(
     };
     let url = crate::params::zone(&loader.made, name);
     // From an earlier visit.
-    let old = unsealed(FRONT, on_disk).and_then(|cut| {
-        let len = cut.len() as u64;
+    let old = from_disk(FRONT, on_disk).and_then(|cut| {
+        let len = cut.size();
         let start = Start::of_cut(&cut).ok()?;
         let pieces = Pieces::cut(&start, loader.packs.get()).ok()?;
         (start.hash == *hash).then_some((start, pieces, len))
     });
-    let old_tables = unsealed(TABLES, on_disk);
+    let old_tables = from_disk(TABLES, on_disk);
     let ask_now = old_tables
         .is_none()
         .then(|| ask_for_tables(loader, steps, name, false));
@@ -1080,21 +1114,21 @@ async fn open_front(
         }
     };
     let kept = Rc::new(kept);
-    let fits = |tables: &[u8]| Links::for_start(tables, &start);
+    let fits = |tables: &Message| Links::for_start(tables.reader(), &start);
     let links = match old_tables.and_then(|t| fits(&t).ok()) {
         Some(links) => links,
         None => {
             let asked = ask_now.unwrap_or_else(|| ask_for_tables(loader, steps, name, false));
             steps.at(&format!("loading the tables of {name}"));
             // They may be missing, or belong to another version of the file or of this page.
-            let came = |t: Option<Vec<u8>>| t.ok_or("there are none".into());
-            let with = |t: Vec<u8>| Ok((fits(&t)?, t));
-            let mut all = tables(asked).await.and_then(came).and_then(with);
+            let came = |t: Option<Uint8Array>| t.map(Message::new).ok_or("there are none".into());
+            let with = |t: Message| Ok((fits(&t)?, t));
+            let mut all = outside(asked).await.and_then(came).and_then(with);
             if let (Err(e), Some(_)) = (&all, &start.today) {
                 // Its packs lie in no order that tables could be worked out in on the way.
                 web_sys::console::warn_1(&format!("the tables of {url}: {e}").into());
                 let asked = ask_for_tables(loader, steps, name, true);
-                all = tables(asked).await.and_then(came).and_then(with);
+                all = outside(asked).await.and_then(came).and_then(with);
                 all = all.map_err(|e| format!("the tables of {url}: {e}"));
                 all.as_ref().map_err(String::clone)?;
             }
@@ -1105,10 +1139,13 @@ async fn open_front(
                     steps.at(&format!("working out the tables of {name}"));
                     let tables = make_tables(loader, steps, kind, &url, &start, &kept).await;
                     let tables = tables.map_err(|e| format!("{url}: {e}"))?;
+                    let tables = Message::new(Uint8Array::from(&tables[..]));
                     (fits(&tables).map_err(|e| format!("{url}: {e}"))?, tables)
                 }
             };
-            for (number, part) in sealed(TABLES, &tables) {
+            // It is all there, as `fits` has read it to its end.
+            let read = |at: usize, out: &mut [u8]| drop(tables.read(at as u64, out));
+            for (number, part) in sealed_from(TABLES, tables.size() as usize, read) {
                 loader.keep(kind, number, &part);
             }
             links
