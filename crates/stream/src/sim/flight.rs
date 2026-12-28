@@ -48,7 +48,7 @@ pub fn all() -> Vec<Flight> {
     ];
     v.push(one("sudden reversals", reversals()));
     // In and out between the floors of the nine-floor zone at (-1, -1).
-    let c = -562.5;
+    let c = -f64::from(crate::pos::PITCH);
     let mut weave = vec![go(c - 500.0, 20.0, c)];
     for f in 0..9 {
         let (y, side) = (f64::from(f) * 54.0 + 25.0, if f % 2 == 0 { 1.0 } else { -1.0 });
@@ -103,7 +103,7 @@ fn reversals() -> Vec<Stop> {
 /// Random jumps and short random hops.
 pub fn jumpy(seed: u64, stops: usize, half: i32) -> Flight {
     let mut rng = Rng(seed);
-    let side = f64::from(half) * 562.5;
+    let side = f64::from(half) * f64::from(crate::pos::PITCH);
     let mut v: Vec<Stop> = vec![go(0.0, 100.0, 0.0)];
     for _ in 0..stops {
         let mut r = || f64::from(rng.unit());

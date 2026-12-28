@@ -7,7 +7,7 @@ use glam::{Mat4, Quat, Vec3, Vec4};
 use crate::sun::STRIPS;
 
 /// Metres from one cell's centre to the next.
-pub const CELL_METRES: f32 = 562.5;
+pub const CELL_METRES: f32 = format::GROUND_CELL;
 pub const PAGE_BYTES: u32 = 16_384;
 /// So many pages are 128 MiB, the most that every card binds at once. Where they are more than the card binds, they lie
 /// in two buffers: `wgsl::in_two`.

@@ -1,6 +1,6 @@
 //! Cell-plus-metres positions, box distances and the camera's speed law.
 
-pub const PITCH: f32 = 562.5;
+pub const PITCH: f32 = format::GROUND_CELL;
 pub type V3 = [f32; 3];
 /// min xyz, max xyz
 pub type Box3 = [f32; 6];

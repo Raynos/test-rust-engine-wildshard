@@ -42,5 +42,5 @@ pub const MOST_PEOPLE: usize = 1024;
 pub const MOST_SEEN: usize = 200;
 /// The server passes on what it knows so often, and a page says where it is as often.
 pub const TICK_MS: u32 = 50;
-/// Metres from one cell to the next.
+/// Metres from one cell to the next: `format::GROUND_CELL`, which this small crate can't see. crates/client holds them against each other.
 pub const PITCH: f32 = 562.5;

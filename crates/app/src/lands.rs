@@ -8,7 +8,7 @@ use std::sync::{PoisonError, RwLock};
 
 use client::flight::Pose;
 
-pub const CELL: f64 = 562.5;
+pub const CELL: f64 = format::GROUND_CELL as f64;
 pub const HALF: f64 = CELL / 2.0;
 /// A zone's square on the map is cut into so many each way.
 const TOPS: usize = 32;
