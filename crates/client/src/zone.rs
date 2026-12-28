@@ -247,6 +247,8 @@ pub struct Head {
     pub picture_row: [u32; 4],
     /// See [`part_steps`].
     pub part_steps: [u32; PART_STEPS],
+    /// The largest error of what each step brings: from so far away it is asked for, `order::REACH` metres for each metre.
+    pub part_errors: [f32; PART_STEPS],
     /// Bytes of the zone's own text in the shaders of all its jobs, as they stand in its file. Without the engine's
     /// part: that changes with the engine, and `name.kinds`, which has this number, would no longer be right.
     pub text: u32,
@@ -446,7 +448,7 @@ impl Zone {
         for k in links.all_kids() {
             errors[k.group as usize] = k.error;
         }
-        let (models, parts, first_part, part_steps) = models(&shard.tables, &errors);
+        let (models, parts, first_part, (part_steps, part_errors)) = models(&shard.tables, &errors);
         breathe();
         let spawn = shard.spawns.first().copied().unwrap_or_default();
         facts.head = Head {
@@ -465,6 +467,7 @@ impl Zone {
             picture: links.picture,
             picture_row: ground_row(&shard)?.unwrap_or_default(),
             part_steps,
+            part_errors,
             text: facts.head.text,
         };
         facts.spaces = shard.spaces.to_vec();
@@ -848,7 +851,7 @@ fn is_tree(m: &format::Model) -> bool {
 fn models(
     t: &Tables,
     errors: &[f32],
-) -> (Vec<ModelRow>, Vec<PartShape>, Vec<u32>, [u32; PART_STEPS]) {
+) -> (Vec<ModelRow>, Vec<PartShape>, Vec<u32>, ([u32; PART_STEPS], [f32; PART_STEPS])) {
     // How far off a model is still seen, as the error that its coarsest groups have.
     let mut far = vec![0f32; t.models.len()];
     for (g, &error) in t.groups.iter().zip(errors) {
@@ -867,7 +870,7 @@ fn models(
     let mut rows = vec![ModelRow::default(); t.models.len()];
     let mut first_part = vec![NONE; t.groups.len()];
     let mut parts = Vec::new();
-    for m in order {
+    for &m in &order {
         let first = parts.len();
         // Model 0 is the zone itself, which isn't a model here. The largest error comes first:
         // `cut_copies.wgsl` stops at the first part that is too fine for a copy.
@@ -893,7 +896,13 @@ fn models(
         ends.push(parts.len() as u32);
     }
     let steps = part_steps(&ends);
-    (rows, parts, first_part, steps)
+    // What a step brings begins behind the one before it, and the farthest seen comes first.
+    let brings = |k: usize| {
+        let before = if k == 0 { 0 } else { steps[k - 1] };
+        let first = ends.iter().position(|&end| end > before && end <= steps[k]);
+        first.map_or(0.0, |i| far[order[i]])
+    };
+    (rows, parts, first_part, (steps, std::array::from_fn(brings)))
 }
 
 fn lamps(shard: &Shard) -> (Vec<LampRow>, Vec<i32>) {

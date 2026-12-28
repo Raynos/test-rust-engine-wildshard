@@ -3,12 +3,14 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use format::{GROUND_CELL as PITCH, NONE};
 use gpu::rows::{CELLS, PoolSizes};
 use stream::seats::{Needs, PLANTS, SHADERS, most_of};
 
 use crate::brief::Brief;
 use crate::layout::Layout;
 use crate::needs::{self, BUDGETS, NAMES};
+use crate::order::REACH;
 use crate::params::PHONES_OWN;
 
 /// A table fuller than this gets a warning: a few more kinds of zone, and nothing loads.
@@ -38,6 +40,91 @@ pub fn rows(layout: &Layout, kinds: &[&Brief], sizes: &PoolSizes) -> Result<Vec<
         }
     }
     Ok(nearly)
+}
+
+/// Metres above the road from which the parts in view are counted. From higher up little more comes into view, and all of it coarse.
+const HEIGHTS: [f32; 4] = [60.0, 600.0, 2_000.0, 6_000.0];
+
+/// Parts of models that this kind asks for from so far away: `World::parts_wanted`.
+fn parts_from(b: &Brief, metres: f32) -> u32 {
+    let last = b.head.part_errors.iter().rposition(|e| e * REACH >= metres && *e > 0.0);
+    last.map_or(0, |k| b.head.part_steps[k])
+}
+
+/// The most parts of models that all zones round one place ask for together, and from which cell and height. Each place needs rows of
+/// its own, so a world where the same zone stands often needs more of them. With all detail, as computers have it.
+pub fn parts_in_view(layout: &Layout, kinds: &[&Brief]) -> Option<(u32, [i32; 2], f32)> {
+    let farthest = |b: &&Brief| b.head.part_errors.iter().fold(0.0f32, |a, &e| a.max(e)) * REACH;
+    let far = kinds.iter().map(farthest).fold(0.0, f32::max);
+    let at: BTreeMap<[i32; 2], u32> = layout.places.iter().map(|p| (p.cell, p.kind)).collect();
+    let [least, most] = [0, 1].map(|k| {
+        let along = layout.places.iter().map(move |p| p.cell[k]);
+        (along.clone().min().unwrap_or(0), along.max().unwrap_or(0))
+    });
+    let (wide, high) = (least.1 - least.0 + 1, most.1 - most.0 + 1);
+    let mut cells = vec![NONE; (wide * high) as usize];
+    for (c, &kind) in &at {
+        cells[((c[1] - most.0) * wide + c[0] - least.0) as usize] = kind;
+    }
+    let side = ((far / PITCH).ceil() as i32 + 1).min(wide.max(high));
+    let mut worst = None;
+    for up in HEIGHTS {
+        // The kernel: what each kind asks for in a cell so many cells away.
+        let mut asks: Vec<(i32, i32, Vec<u32>)> = Vec::new();
+        for z in -side..=side {
+            for x in -side..=side {
+                // To the zone's edge, not to its middle.
+                let along = [x, z].map(|v| ((v.abs() as f32 - 1.0) * PITCH + PITCH / 2.0).max(0.0));
+                let metres = (along[0].powi(2) + along[1].powi(2) + up * up).sqrt();
+                let each: Vec<u32> = kinds.iter().map(|b| parts_from(b, metres)).collect();
+                if each.iter().any(|&n| n > 0) {
+                    asks.push((x, z, each));
+                }
+            }
+        }
+        for z in 0..high {
+            for x in 0..wide {
+                let one = |(dx, dz, each): &(i32, i32, Vec<u32>)| {
+                    let (x, z) = (x + dx, z + dz);
+                    let kind = (x >= 0 && z >= 0 && x < wide && z < high).then(|| cells[(z * wide + x) as usize])?;
+                    each.get(kind as usize).copied()
+                };
+                let sum: u32 = asks.iter().filter_map(one).sum();
+                if worst.is_none_or(|(most, ..)| sum > most) {
+                    worst = Some((sum, [x + least.0, z + most.0], up));
+                }
+            }
+        }
+    }
+    worst
+}
+
+/// [`parts_in_view`] against the rows that computers have for them. Phones choose by a smaller picture and leave out more, so nothing
+/// is known of them here.
+pub fn nearly_all_parts(layout: &Layout, kinds: &[&Brief]) -> Option<String> {
+    let (sum, [x, z], up) = parts_in_view(layout, kinds)?;
+    let most = PoolSizes::LAPTOP.parts;
+    (sum as f32 > NEARLY * most as f32).then(|| {
+        let full = if sum > most { "too full" } else { "nearly full" };
+        format!("{full} on computers: {sum} parts of models are in view from {up} m over ({x}, {z}), of the {most} there is room for")
+    })
+}
+
+/// Tiles that hold numbers and not colours, where zones meet: if the four at a corner have more than there are places, one of
+/// them gets a coarser table, and edges and tracks of its roads go soft. `tiles` and `names` by kind. The worst corner.
+pub fn numbers_at_corners(layout: &Layout, tiles: &[u32], names: &[&str], places: u32) -> Option<String> {
+    let at: BTreeMap<[i32; 2], u32> = layout.places.iter().map(|p| (p.cell, p.kind)).collect();
+    let corner = |c: &[i32; 2]| -> BTreeSet<u32> {
+        let four = [[0, 0], [1, 0], [0, 1], [1, 1]].map(|d| [c[0] + d[0], c[1] + d[1]]);
+        four.iter().filter_map(|c| at.get(c).copied()).filter(|&k| tiles[k as usize] > 0).collect()
+    };
+    let sum = |kinds: &BTreeSet<u32>| kinds.iter().map(|&k| tiles[k as usize]).sum::<u32>();
+    let (cell, kinds) = at.keys().map(|c| (c, corner(c))).max_by_key(|(_, kinds)| sum(kinds))?;
+    let (all, each) = (sum(&kinds), kinds.iter().map(|&k| format!("{} {}", names[k as usize], tiles[k as usize])));
+    let each = each.collect::<Vec<_>>().join(", ");
+    (all > places).then(|| {
+        format!("{all} tiles of numbers where the zones from ({}, {}) on meet, for {places} places: {each}. One of them gets coarser tables there", cell[0], cell[1])
+    })
 }
 
 /// The sizes of memory that a page may take, as somebody would call them who puts a world together.
@@ -301,6 +388,39 @@ mod tests {
         let says = |sizes| crowded(&line(&[1, 0, 2]), &needs, &needs::budgets(None, &sizes));
         assert_eq!(says(PoolSizes::LAPTOP), [""; 0]);
         assert_eq!(says(PoolSizes::IPHONE), ["105000 parts of models in the 3 x 3 zones from [-1, 0] on, and 90112 fit"]);
+    }
+
+    #[test]
+    fn the_parts_of_all_places_in_view_are_counted() {
+        // Up to 5 km it asks for 100 parts, up to 400 m for 900, and a zone without models for none.
+        let mut house = <Brief as bytemuck::Zeroable>::zeroed();
+        (house.head.part_steps, house.head.part_errors) = ([900; 16], [0.0; 16]);
+        (house.head.part_steps[0], house.head.part_errors[0], house.head.part_errors[3]) = (100, 5.0, 0.4);
+        let empty = <Brief as bytemuck::Zeroable>::zeroed();
+        assert_eq!([60.0, 400.0, 401.0, 5_000.0, 5_001.0].map(|m| parts_from(&house, m)), [900, 900, 100, 100, 0]);
+        let of = |kinds: &[u32]| parts_in_view(&line(kinds), &[&house, &empty]).expect("a place");
+        // One above it, one beside it whose edge is 281 m off, and one that is farther.
+        assert_eq!(of(&[0]), (900, [-1, 0], 60.0));
+        assert_eq!(of(&[0, 0, 0]), (2_700, [0, 0], 60.0));
+        assert_eq!(of(&[0, 0, 1, 0]).0, 1_900);
+        assert_eq!(of(&[1, 1]).0, 0);
+        let many = |parts: u32| {
+            let mut b = house;
+            b.head.part_steps = [parts; 16];
+            nearly_all_parts(&line(&[0, 0, 0]), &[&b])
+        };
+        assert_eq!(many(450_000), None);
+        assert!(many(500_000).is_some_and(|w| w.starts_with("nearly full on computers: 1500000 parts")));
+        assert!(many(700_000).is_some_and(|w| w.starts_with("too full")));
+    }
+
+    #[test]
+    fn numbers_are_counted_where_four_zones_meet() {
+        let says = |kinds: &[&[u32]], tiles: &[u32]| numbers_at_corners(&map(kinds), tiles, &["mill", "woods", "city", "shore"], 2_000);
+        let said = says(&[&[0, 1], &[2, 3]], &[700, 700, 700, 0]).expect("three with 700 don't fit into 2000");
+        assert!(said.contains("2100 tiles") && said.contains("mill 700, woods 700, city 700") && !said.contains("shore"), "{said}");
+        // Any two of them fit, and a kind counts once at a corner.
+        assert_eq!([says(&[&[0, 3], &[3, 2]], &[700, 700, 700, 0]), says(&[&[0, 0], &[0, 0]], &[700; 4])], [None, None]);
     }
 
     #[test]
