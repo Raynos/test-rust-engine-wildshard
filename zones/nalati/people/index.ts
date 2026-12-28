@@ -8,6 +8,7 @@ import { person, readWebp, writeWebp, type Actor, type Bone, type Form, type Gro
 import { onePicture, spread, type Worn } from './picture.ts';
 import { fewer, filled, Frame, hidden, joined, laid, PARTS, pieces, Sheet, sunk, type Part, type Shot } from './body.ts';
 import { imports, Valley, type Room, type Someone } from './folk.ts';
+import { herd, horses } from './horses.ts';
 import { talkOf } from './words.ts';
 
 /** Triangles of cloth, skin, hair and eyes: close, in the middle twice, and far. */
@@ -78,10 +79,13 @@ async function make(room: Room, folder: string, ground: Ground): Promise<Life> {
     }));
   }
 
-  const packed = picture.small ? onePicture(sheet, worn, forms.flatMap((f) => f.levels), picture.keep) : null, whole = packed ?? laid(sheet, pics, 2048, WANT), { slopes } = whole, webp = new Uint8Array(writeWebp(whole.picture, 86).bytes);
+  const packed = picture.small ? onePicture(sheet, worn, forms.flatMap((f) => f.levels), picture.keep) : null, whole = packed ?? laid(sheet, pics, 2048, WANT), { slopes } = whole;
+  // The wild horses. Nobody's name stands over them and nobody talks to them.
+  const talkers = actors.filter((a) => a.says?.length), folk = actors.length;
+  if (packed && herd.groups.length) { const h = await horses(room, folder, valley, (s) => { const y = valley.ground(s.x, s.z); return { x: s.x, y: ground.under(s.x, s.z, y + 0.4, 1.2) ?? y, z: s.z, yaw: s.yaw }; }, { sheet, forms, moves, looks, skeletons, picture: packed.picture, foot: packed.foot }); actors.push(...h.actors); for (const l of h.said) console.log(`  ${l}`); }
+  const webp = new Uint8Array(writeWebp(whole.picture, 86).bytes);
   for (const l of left) console.log(`  left out: ${l}`); for (const u of unsure) console.log(`  look at: ${u}`);
-  const talkers = actors.filter((a) => a.says?.length);
-  console.log(`  ${actors.length} people, ${talkers.length} to talk to, ${talkers.reduce((k, a) => k + a.says!.length, 0)} pages; without a word: ${actors.filter((a) => !a.says?.length).map((a) => a.name).join(', ') || 'nobody'}`);
+  console.log(`  ${folk} people, ${talkers.length} to talk to, ${talkers.reduce((k, a) => k + a.says!.length, 0)} pages; without a word: ${actors.slice(0, folk).filter((a) => !a.says?.length).map((a) => a.name).join(', ') || 'nobody'}`);
   console.log(`  ${moves.length} movements, ${moves.reduce((k, m) => k + m.moments.length, 0)} moments of ${Math.max(...skeletons.map((s) => s.length))} bones; triangles by level, least to most: ${[0, 1, 2, 3].map((k) => { const c = forms.map((f) => f.levels[k]!.length / 3).sort((x, y) => x - y); return `${c[0]}-${c.at(-1)}`; }).join(', ')}`);
   const scale = 'scale' in whole ? whole.scale : 0; for (const l of packed?.said ?? []) console.log(`  ${l}`);
   console.log(`  the picture is ${whole.picture.width} wide, ${(webp.length / 1e6).toFixed(2)} MB; of that game's own sizes it keeps ${packed ? Object.entries(picture.keep).map(([n, v]) => `${n} ${v}`).join(', ') : PARTS.map((p) => `${p} ${(WANT[p] * scale).toFixed(2)}`).join(', ')}`);

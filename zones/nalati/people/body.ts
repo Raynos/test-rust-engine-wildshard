@@ -17,7 +17,8 @@ export class Sheet {
   get length(): number { return this.kind.length; }
   done(): Corners {
     const f = (a: number[]): Float32Array => Float32Array.from(a), n = this.length;
-    return { position: f(this.position), normal: f(this.normal), uv: f(this.uv), bones: Uint8Array.from(this.bones), weights: f(this.weights), colour: new Float32Array(n * 4).fill(1), stuff: new Float32Array(n * 3), kind: Uint16Array.from(this.kind) };
+    const colour = new Float32Array(n * 4).fill(1), stuff = new Float32Array(n * 3); for (const [v, o] of this.own) { colour.set(o.colour, v * 4); stuff.set(o.stuff, v * 3); }
+    return { position: f(this.position), normal: f(this.normal), uv: f(this.uv), bones: Uint8Array.from(this.bones), weights: f(this.weights), colour, stuff, kind: Uint16Array.from(this.kind) };
   }
   /** One part of a body. `bone`: a bone's number there is which one here. */
   add(g: Glb, part: Part, bone: readonly number[]): Uint32Array {
@@ -41,6 +42,8 @@ export class Sheet {
   }
   /** Corners that have the picture of another one. */
   readonly like = new Map<number, number>();
+  /** The numbers of corners that have some of their own: a horse's. */
+  readonly own = new Map<number, { colour: readonly number[]; stuff: readonly number[] }>();
 }
 
 /** Which places nobody sees who goes round the resting body, a little below and above it: under a coat, inside a sleeve, behind the lips. */

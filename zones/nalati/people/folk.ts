@@ -20,6 +20,13 @@ export { Flora } from './src/world/flora';
 export { getZone } from './src/world/layout';
 export { Props } from './src/world/props';
 export { addSolids } from './src/play/solids';
+export { Herd } from './src/game/ai/herd';
+export { HorseBody, IDLE_SECS, useHorseFiles, whiteMark } from './src/actors/horse-body';
+export { parseHorseGlb } from './src/actors/horse-glb';
+export { Gait, setGaitSource } from './src/actors/gait';
+export { HORSE_COATS } from './src/actors/quadruped';
+export { hash2 } from './src/core/math';
+export { getPoi } from './src/world/layout';
 `;
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export type Room = any;
@@ -27,7 +34,9 @@ export interface Someone { id: string; name: string; title: string; person: any;
 
 export class Valley {
   readonly people: Someone[]; readonly #all: any; readonly #director: any; readonly #eye: any;
-  private constructor(room: Room, all: any, director: any, people: Someone[]) { this.#all = all; this.#director = director; this.people = people; this.#eye = new room.Vector3(); }
+  /** Whether something as large as a person can stand there. */
+  readonly open: (x: number, z: number) => boolean;
+  private constructor(room: Room, all: any, director: any, people: Someone[], open: (x: number, z: number) => boolean) { this.open = open; this.#all = all; this.#director = director; this.people = people; this.#eye = new room.Vector3(); }
   static async open(room: Room, folder: string): Promise<Valley> {
     // The land with all that stands on it, so that everybody's way goes round it, as `tests/world-fixture.ts` there has it.
     const zone = room.getZone(), engine = { quality: { ...room.QUALITIES.high, tier: 'desktop' }, castShadow() {}, removeShadow() {}, scene: { add() {} } }, flora = new room.Flora(zone, engine), props = new room.Props(zone, engine), physics = await room.Physics.create();
@@ -40,7 +49,7 @@ export class Valley {
       const name = room.BODY_OF[p.id], bytes = readFileSync(join(folder, 'public/bodies', `${name}.glb`)), file = room.parseBody(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
       p.asked = true; p.body = new room.Figure(file, null, undefined, (i * 0.213) % 1); p.body.follow(p.human); p.body.pose({ dt: 0 }); people.push({ id: p.id, name: p.name, title: p.title, person: p, file, folder: join(folder, 'public/bodies', file.extras.maps.dir) });
     });
-    return new Valley(room, all, director, people);
+    return new Valley(room, all, director, people, (x, z) => room.openAt(surface, x, z).why === 'open');
   }
   /** One step of one of them at an hour, seen from close by. While they talk, a player stands two metres before them. */
   step(who: Someone, dt: number, hour: number, talks = false): void {
