@@ -86,6 +86,10 @@ test("a whole name in the page has to be today's", () => {
   assert.deepEqual(says(old), [`data/${old} is missing. It stands in page.html`]);
 });
 
+test('a text that the engine only looks for in a script is no file it asks for', () => {
+  assert.deepEqual(inEngine('let own = t.contains("from \\"./client.js\\""); open("./worker.js");'), ['worker.js']);
+});
+
 test('a new way to put a name together is an error until somebody says which names it makes', () => {
   const r = release();
   put(join(r.crates, 'bots/src/new.rs'), 'let url = format!("./data/{name}.moods");');
