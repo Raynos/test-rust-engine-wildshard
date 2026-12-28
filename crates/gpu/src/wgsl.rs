@@ -1284,6 +1284,19 @@ mod tests {
         }
     }
 
+    /// Footprints are black, and their own shader says how little of that one sees. In the painted look, which phones wear, they
+    /// were black holes in the sand.
+    #[test]
+    fn a_mark_that_only_darkens_stays_soft_when_painted() {
+        assert!(ENTRY.contains(&format!("const SEEN_THROUGH = {}u;", format::cluster_flags::BLEND)));
+        for alpha in [Alpha::Solid, Alpha::Mask, Alpha::Blend, Alpha::Add] {
+            let code = group(&[shader("water", false)], alpha);
+            let [painted, soft, own] = ["v.col = vec4f(baked.rgb, inst.tint.a);", "v.col.a *= SHADE_ONLY;", "if (near < MISSING && c.material != BAKED) {"]
+                .map(|text| code.find(text).expect(text));
+            assert!(painted < soft && soft < own, "a zone's own shader keeps its own opacity");
+        }
+    }
+
     /// After a quick turn a cliff was nearly black: its shape was there before its near page, and the
     /// zone's own shader took zeros for its colours. Now the painted look stays until the page is there.
     #[test]
