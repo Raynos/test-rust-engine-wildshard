@@ -17,7 +17,8 @@
 //   --each 4                  with two pages: so many pairs of visits, at least 3
 //   --until ready             fly: ends as soon as one can fly
 //   --judge                   fails when a goal isn't met
-//   --hold                    fails when a goal isn't met that was met before (HELD); publish.sh asks for that
+//   --hold                    fails when a goal isn't met that was met before (HELD); publish.sh asks for that. With two pages:
+//                             when the new one misses it in most visits and the old one, in turns with it, doesn't, at any load
 //   --hang data/x.wshard      the first request for that file never gets an answer; with :5000 at its end
 //                             it stops after so many bytes, with @8000 it comes so many milliseconds late
 //   --hang-new index.html@1000 the same, but with two pages and for the new one only: does this script find a second?
@@ -288,6 +289,10 @@ function understand(v: Visit): Facts {
 
 /** The goals whose numbers are worth setting side by side, by short names. */
 const SIDE: Record<string, string> = { 'World starts to come': 'world starts', 'One can fly': 'one can fly', 'All is there': 'all is there', 'Last byte of the world': 'last byte', 'Longest task of the page': 'longest task', 'Longest time nothing changes': 'nothing moves', 'Most memory, page and workers': 'memory, page', 'Most memory, graphics process': 'memory, card' };
+/** The goals that were met before and aren't in this visit. */
+const missed = (f: Facts) => f.marks.filter(([goal, , now]) => HELD[goal] && !HELD[goal](now));
+/** The world came late only because the browser itself started late: the page asked for it at once. */
+const metByPage = (goal: string, now: string, v: Visit) => goal === 'World starts to come' && v.visit === 1 && parseFloat(now) - before(v) <= OWN && after(v) <= TOGETHER;
 /** What one browser saw at one address, for whoever sets it beside the other page. */
 function said(visits: Visit[], facts: Facts[]): Said {
   const v = visits[0]!, phone = (o.size ?? (v.browser === 'safari' ? 'phone' : 'computer')) === 'phone', numbers: Record<string, number> = {};
@@ -336,6 +341,7 @@ try {
   // Old and new in turns, each visit at an address where nobody has been.
   if (pages.length === 2) for (const browser of names) {
     let n = 0;
+    const misses = { old: [] as string[][], new: [] as string[][] };
     const { visits, verdict } = await takeTurns(async (side) => {
       const page = pages[side === 'old' ? 0 : 1]!, since = Date.now();
       // Safari's engine keeps a page's disk by address, even when its profile was new. Then this one isn't new, and the next is tried.
@@ -345,11 +351,19 @@ try {
         site.line(mbit, delay, (side === 'new' && o['hang-new']) || o.hang);
         const seen = await browse(browser, site, `${++n}-${side}-`, page[2]), facts = seen.map(understand);
         seen.forEach((v, i) => { const { site: _, ...all } = v; writeFileSync(join(out, `${n}-${side}-${browser}-${v.visit}.json`), JSON.stringify({ ...all, facts: facts[i], filled: [...site.filled] })); });
+        misses[side].push([...new Set(seen.flatMap((v, i) => missed(facts[i]!).filter(([goal, , now]) => !metByPage(goal, now, v)).map(([goal]) => goal)))]);
         return said(seen, facts);
       } finally { site.close(); if (browser === 'safari' && kept(portOf(site.url)).length) forget(portOf(site.url), since); }
-    }, { ...RULES, each: Number(o.each) }, { said: console.log });
+    }, { ...RULES, each: Number(o.each), ...(o.hold ? { share: Infinity } : {}) }, { said: console.log });
     say(`## Old and new in turns: ${browser === 'safari' ? "Safari's engine" : 'Chrome'}\n\nOld: ${pages[0]![0]}${pages[0]![2]}\nNew: ${pages[1]![0]}${pages[1]![2]}\n\n${sideBySide(visits, verdict)}\n`);
-    ends = Math.max(ends, code(verdict));
+    if (!o.hold) { ends = Math.max(ends, code(verdict)); continue; }
+    // Both pages have the same busy Mac, so what only the new one misses is its own doing. Whether something came twice doesn't depend on the load.
+    for (const goal of Object.keys(HELD)) {
+      const [was, now] = [misses.old, misses.new].map((l) => l.filter((x) => x.includes(goal)).length) as [number, number], most = now * 2 > misses.new.length, alike = was * 2 > misses.old.length && goal !== 'Downloaded twice';
+      if (most && !alike) { lost++; say(`LOST in ${browser}: "${goal}" is missed in ${now} of ${misses.new.length} visits to the new page, and in ${was} of ${misses.old.length} to the old one.\n`); }
+      else if (most) say(`NOT JUDGED in ${browser}: "${goal}" is missed by both pages, at load ${loadavg()[0]!.toFixed(0)}.\n`);
+    }
+    if (misses.new.length < Number(o.each) || visits.some((v) => v.side === 'new' && v.wrong.length)) { ends = 1; say(`WRONG in ${browser}: the new page had only ${misses.new.length} whole visits.\n`); }
   }
   if (pages.length === 1) for (const browser of names) {
     const site = sites[0]!;
@@ -358,8 +372,8 @@ try {
     if (seen.length) hand(said(seen, all));
     for (const [i, visit] of seen.entries()) {
       const facts = all[i]!, { site: _, ...more } = visit;
-      for (const [goal, aim, now] of facts.marks) if (HELD[goal] && !HELD[goal](now)) {
-        if (goal === 'World starts to come' && visit.visit === 1 && parseFloat(now) - before(visit) <= OWN && after(visit) <= TOGETHER) { say(`MET BY THE PAGE in ${browser}: the world is asked for together with the page, and starts to come at most ${OWN} s after index.html was asked for. The rest is the browser's own start.\n`); continue; }
+      for (const [goal, aim, now] of missed(facts)) {
+        if (metByPage(goal, now, visit)) { say(`MET BY THE PAGE in ${browser}: the world is asked for together with the page, and starts to come at most ${OWN} s after index.html was asked for. The rest is the browser's own start.\n`); continue; }
         if (goal === 'World starts to come' && visit.visit === 1 && now !== 'never' && swamped(visit) && after(visit) < 0.1) { say(`NOT JUDGED by seconds in ${browser}, at load ${visit.load.toFixed(0)}: the world starts to come later than ${aim}, but in the right order: it is asked for together with the page itself.\n`); continue; }
         lost++; say(`LOST in ${browser}: "${goal}" was met before, and isn't now${now === 'never' ? ': it never happens' : ` (goal ${aim})`}.\n`);
       }
