@@ -1410,6 +1410,20 @@ impl GpuCommandEncoder {
         });
         Ok(())
     }
+    pub fn copy_buffer_to_buffer_with_f64_and_u32_and_u32(
+        &self,
+        from: &GpuBuffer,
+        at: f64,
+        to: &GpuBuffer,
+        to_at: u32,
+        size: u32,
+    ) -> Done {
+        with(self.it(), |e| {
+            let (from, to) = (from.buffer(), to.buffer());
+            e.copy_buffer_to_buffer(from, at as u64, to, to_at as u64, size as u64);
+        });
+        Ok(())
+    }
     pub fn copy_buffer_to_texture_with_gpu_extent_3d_dict(
         &self,
         from: &Object,
