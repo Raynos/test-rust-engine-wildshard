@@ -7,6 +7,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, beforeEach, test } from 'node:test';
 
+/** What the browsers' check is made of, as passed.sh says it. */
+const SCREENS = /^SCREENS="([^"]+)"$/m.exec(readFileSync(join(import.meta.dirname, 'passed.sh'), 'utf8'))![1]!.split(' ');
 const work = mkdtempSync(join(tmpdir(), 'passed-'));
 after(() => rmSync(work, { recursive: true, force: true }));
 let at = '';
@@ -16,6 +18,7 @@ beforeEach(() => {
   at = join(work, String(n++));
   for (const name of ['chrome', 'steps', 'card', 'cdp']) put(`commit/tools/flight/src/${name}.ts`, name);
   for (const name of ['early.ts', 'line.ts', 'waterfall.ts', 'line.test.ts']) put(`commit/tools/pages/${name}`, name);
+  for (const name of SCREENS) if (!existsSync(join(at, 'commit/tools', name))) put(`commit/tools/${name}`, name);
   put('page/index.html', 'build a'); put('page/client_bg.wasm', 'engine'); put('page/menu/map.webp', 'map'); put('index', 'build');
   put('data/village.wshard', 'a village'); put('data/a name with spaces.wshero', 'horse'); put('browsers.sums', 'Chrome 1');
 });
@@ -59,6 +62,28 @@ test('the name of the build and the start\'s own check change nothing', () => {
   check();
   put('page/index.html', 'build b'); more('commit/tools/pages/waterfall.ts')(); more('commit/tools/pages/line.test.ts')();
   assert.equal(check().ran, false);
+});
+
+// The browsers' check has stand-ins for the engine and the world, so it hangs on the page's own files alone.
+const screens = (): boolean => { const ran = join(at, 'ran'); rmSync(ran, { force: true });
+  assert.equal(spawnSync('/bin/bash', ['-c', `set -euo pipefail; . "${import.meta.dirname}/passed.sh"; cd "${at}"; passed=$PWD/out/passed.txt; things commit page index data world .; it() { echo ran > ran; }; once browsers screens.sums browsers.sums -- it`]).status, 0);
+  return existsSync(ran); };
+test('the browsers look again at another page, and not for another engine or another world', () => {
+  put('page/client.js', 'glue'); put('page/worker.js', 'worker'); put('page/menu.js', 'menu');
+  assert.deepEqual([screens(), screens()], [true, false]);
+  for (const f of ['page/client_bg.wasm', 'page/client.js', 'page/worker.js', 'data/village.wshard', 'commit/tools/pages/line.ts']) { more(f)(); assert.equal(screens(), false, f); }
+  for (const f of ['page/menu.js', 'index', 'browsers.sums', 'commit/tools/pages/browsers.ts']) { more(f)(); assert.equal(screens(), true, f); }
+});
+test('every file that the browsers\' check imports or starts is among those that count', () => {
+  const seen = new Set<string>(), todo = ['pages/loads.ts', 'pages/twice.ts'];
+  for (let f = todo.pop(); f; f = todo.pop()) {
+    if (seen.has(f)) continue;
+    seen.add(f);
+    const text = readFileSync(join(import.meta.dirname, '..', f), 'utf8');
+    for (const [, to] of text.matchAll(/(?:from|import) ['"](\.[^'"]+)['"]/g)) todo.push(join(dirname(f), to!));
+    for (const [, to] of text.matchAll(/(?:dirname|here|root), '([\w/]+\.ts)'/g)) todo.push(to!.startsWith('tools/') ? to!.slice(6) : join(dirname(f), to!));
+  }
+  assert.deepEqual([...seen].sort(), [...SCREENS].sort());
 });
 
 test('what failed runs again, and its end is passed on', () => {

@@ -194,7 +194,9 @@ if [ -n "$people" ] && [ -n "$was" ]; then
   esac
 fi
 
-# Do the zones' textures fit into the pools? Before the others: some of them measure times.
+# Do the zones' textures fit into the pools? That can only change with the zones' files and the code that asks for textures.
+{ cat "$work/data.sums" && REPO=$root node "$work/commit/tools/pages/reads.ts" HEAD; } > "$work/pools.sums" || { echo "Not uploaded: what the textures' check depends on can't be read."; exit 1; }
+the_textures() { once textures "$work/pools.sums" -- textures_fit; }
 textures_fit() {
   if [ -d /opt/homebrew/opt/rustup/bin ]; then PATH=/opt/homebrew/opt/rustup/bin:$PATH; fi
   (cd "$root" && CARGO_TARGET_DIR=$root/target-tables cargo build -q --release --locked --manifest-path "$work/commit/Cargo.toml" -p client --bin phone) || {
@@ -206,7 +208,6 @@ textures_fit() {
     exit 1
   }
 }
-once textures "$work/data.sums" "$work/source.sums" -- textures_fit
 
 # From here on everything that goes online lies ready, and none of these checks changes it. So they run side by side: they take
 # as long as the longest, not as long as all together. Each writes a log of its own, and all logs stand below in the old order.
@@ -215,7 +216,7 @@ side() {
   (set -euo pipefail; "$name") >> "$work/$name.log" 2>&1 & wait $! || end=$?
   echo "$end $((SECONDS - since))" >> "$work/$name.end"
 }
-the_browsers() { once browsers "$work/page.sums" "$work/tools.sums" "$work/browsers.sums" -- in_browsers; }
+the_browsers() { once browsers "$work/screens.sums" "$work/browsers.sums" -- in_browsers; }
 in_browsers() {
   (cd "$work/commit" && node tools/pages/loads.ts "$work/page" && node tools/pages/twice.ts "$work/page") || {
     mkdir -p out/browsers && cp -R "$work/commit/out/browsers/." out/browsers/ || true
@@ -299,7 +300,7 @@ no_heavier() {
     exit 1
   }
 }
-sides="the_browsers the_source the_tables the_app who_comes_back on_the_card"
+sides="the_browsers the_textures the_source the_tables the_app who_comes_back on_the_card"
 for name in $sides; do side $name & done
 wait
 bad=
