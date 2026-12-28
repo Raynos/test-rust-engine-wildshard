@@ -62,6 +62,9 @@ impl Traits {
         let mut all = Traits::default();
         for line in lines {
             let mut words: Vec<&str> = line.split_whitespace().collect();
+            if words.first() == Some(&"zone") {
+                return Err(format!("`{}` would begin the text of another zone", line.trim()));
+            }
             let is_trial = words.first() == Some(&"trial");
             if is_trial {
                 words.remove(0);
@@ -175,6 +178,12 @@ mod tests {
             assert!(Traits::read(&format!("traits 1\n{odd}\n")).is_err(), "{odd}");
         }
         assert!(Traits::read("winds 1\n").is_err());
+        // Every other word that nobody knows is left out. This one would speak for a neighbour once all are one text.
+        for zone in ["zone village", " zone  village", "zone\tvillage"] {
+            let said = Traits::read(&format!("traits 1\ncalled Mill\n{zone}\ntraits 1\nshade 2\n"));
+            assert!(said.unwrap_err().contains("another zone"), "{zone}");
+        }
+        assert_eq!(Traits::read("traits 1\ncalled The Zone\n").unwrap().called, "The Zone");
     }
 
     #[test]

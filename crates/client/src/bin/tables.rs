@@ -268,6 +268,13 @@ const TEXTS: [(&str, Fault); 5] = [
     ("map", |t| fault_of_map(t)),
 ];
 
+/// The line of a zone's text, if there is one, that would begin another zone's once all are in one file. What a word means
+/// that nobody knows is no fault, so each reader would pass it.
+fn speaks_for_another(text: &str) -> Option<String> {
+    let line = text.lines().find(|l| l.split_whitespace().next() == Some("zone"))?;
+    Some(format!("`{}` would begin the text of another zone", line.trim()))
+}
+
 /// What a zone is from above, as `tools/map/pictures.ts` writes it. Only the page's map and the app's read it.
 fn fault_of_map(text: &str) -> Option<String> {
     if text.lines().next() != Some("map 1") {
@@ -348,8 +355,11 @@ fn write_texts(name: &str, (what, fault): (&str, Fault), only_check: bool) -> Re
             continue;
         }
         let own = own.unwrap_or_else(|| "winds 1\n".into());
-        if let Some(e) = fault(&own) {
+        if let Some(e) = speaks_for_another(&own).or_else(|| fault(&own)) {
             return Err(said(what, e));
+        }
+        if let Some(e) = loose.as_deref().and_then(speaks_for_another) {
+            return Err(said("loose", e));
         }
         out += &format!("zone {}\n{own}", f.name);
         if let Some(text) = loose {
@@ -555,6 +565,13 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn no_text_of_a_zone_begins_another_ones() {
+        let of = |text: &str| speaks_for_another(text).is_some();
+        assert!(of("winds 1\nblast x 1 2 3 4 5 6 7 8\nzone mill\nwinds 1\n") && of("map 1\n\tzone  mill"));
+        assert!(!of("winds 1\nblast zone 1 2 3 4 5 6 7 8\nzones 3\n") && !of(""));
+    }
 
     #[test]
     fn a_zone_may_take_more_only_beside_its_plainer_file() {

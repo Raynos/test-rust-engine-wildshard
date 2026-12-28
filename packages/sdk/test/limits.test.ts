@@ -44,6 +44,12 @@ test('what is missing is named, also what the zone itself speaks of', () => {
   assert.equal(said.length, 2); assert.match(said[0]!, /^miller\.wshero is missing, and the zone says that miller lives there/); assert.match(said[1]!, /^The music is missing/);
 });
 
+test('words that would speak for another zone are refused', () => {
+  const said = (traits: string): string[] => limits(parcel(), zone(), traits);
+  assert.deepEqual(said('traits 1\ncalled The Zone Mill\nzones 3\n'), []);
+  for (const line of ['zone village', ' zone village', 'zone']) assert.match(said(`traits 1\ncalled Mill\n${line}\ntraits 1\nshade 2\n`)[0]!, /^mill\.traits has a line that begins with "zone"/);
+});
+
 test('music and heroes need a line in credits.txt', () => {
   const said = (more: Record<string, number>): string[] => limits(parcel(more), zone());
   const both = said({ 'mill.m4a': 1e6, 'heroes/miller.wshero': 2e6 });

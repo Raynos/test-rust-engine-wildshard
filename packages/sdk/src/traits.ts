@@ -71,7 +71,7 @@ export class Traits {
     if (this.lives) throw new ZoneError(who, 'the zone has a hero already', 'a zone has one');
     if (!/^[a-z][a-z0-9-]*$/.test(name)) throw new ZoneError(who, 'it is the name of a file', 'use small letters, digits and dashes');
     if (name === 'spirit') throw new ZoneError(who, 'the spirit is on the roads and in every zone without a hero', 'leave the line out');
-    if (!called.trim() || /[\n\t]/.test(called)) throw new ZoneError(who, `it is called '${called}'`, 'give one line of text');
+    if (!called.trim() || /[\0-\x1f\x7f\u2028\u2029]/.test(called)) throw new ZoneError(who, `it is called '${called}'`, 'give one line of text');
     this.lives = `hero ${name} ${called.trim()}`;
   }
   private readonly said = new Map<string, string>();

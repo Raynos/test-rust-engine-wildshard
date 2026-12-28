@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Zone } from '../src/author.ts';
+import { defineZone, Zone } from '../src/author.ts';
 
 const zone = (): Zone => new Zone('meadow', 1);
 
@@ -21,6 +21,13 @@ test('a look may have a lens, a glow and shadows of its own', () => {
   assert.deepEqual(z.traits.text().trimEnd().split('\n'), ['traits 1', 'shadows 1', 'tall 1', 'glow_from 3.432', 'lens 1 0.057 0.516 1.5']);
   assert.throws(() => zone().look({ tall: true }), /without sunShadows/);
   assert.throws(() => zone().look({ lens: { ...lens, share: 0 } }), /lens.share is 0/);
+});
+
+test('no name begins a line of its own, since a world has the words of all zones in one text', () => {
+  const named = (name: string) => () => defineZone({ slug: 'mill', name }, () => {});
+  for (const name of ['Mill\nzone village\ntraits 1', 'Mill\r\nzone village', 'Mill\u2028zone', ' ', '']) assert.throws(named(name), /give one line of text, or leave the name out/);
+  assert.equal(named('The Old Zone Mill')().identity.name, 'The Old Zone Mill');
+  assert.throws(() => zone().hero('elf', { called: 'Elf\rzone village' }), /give one line of text/);
 });
 
 test('a zone says what it is called and who lives there', () => {

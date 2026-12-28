@@ -90,6 +90,8 @@ export function limits(files: readonly HandedIn[], open: OpenPack, traits = '', 
   const says = (word: string): string[] => traits.split('\n').map((l) => l.trim().split(/\s+/)).filter(([w]) => w === word).map(([, first]) => first ?? '');
   for (const hero of says('hero')) if (![...there.keys()].some((f) => f.split('/').at(-1) === `${hero}.wshero`)) out.push(`${hero}.wshero is missing, and the zone says that ${hero} lives there. \`wshard hero\` makes it, or take zone.hero('${hero}') out.`);
   if (says('music').length && !kinds.has('m4a')) out.push('The music is missing: the zone says how long its loop is, and there is no .m4a. Put it in, or take zone.music() out.');
+  // A world has the words of all its zones in one text, with a line `zone name` before each.
+  if (/^\s*zone(\s|$)/m.test(traits)) out.push(`${slug}.traits has a line that begins with "zone", and there the words of another zone would begin. Build it again, and leave the file as it is.`);
 
   most('Materials', p.materials.length, TABLES.materials, 'Let things share a material, and put what differs into their colours.');
   if (p.lights.length > LAMPS) out.push(tooManyLamps(p.lights.length));
