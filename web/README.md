@@ -374,6 +374,11 @@ nothing is loaded for it.
 - **N and F** say in a short line what they did: noclip on, noclip off, walking, flying.
 - **Behind it** stands a still picture until the engine has drawn the same view. Then that view
   drifts slowly, and Play lets go of the camera where it is.
+- **On the way to another place,** from the map, a card or after a reload elsewhere, that zone's picture and name
+  stay until all is there and sharp, by the same count as Play's: nothing missing around, nothing more that
+  the picture asks for, and it stands still. A bar shows what is still to come. The camera hears no keys
+  meanwhile. What never comes holds nobody longer than 30 s after the last of it came. Within 100 m there is no
+  picture in between. `tools/pages/trip.test.ts` tries it.
 
 **Test tools never meet it.** It stays away with `menu=0`, and without that wherever
 `navigator.webdriver` is true, as in every Chrome with a debugging port. `menu=1` shows it there too.
