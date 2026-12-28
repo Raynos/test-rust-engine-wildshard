@@ -283,8 +283,8 @@ refuses is never written.
   cells. `cook check` warns about the second case.
 
 The page's own tables are of a fixed size too. The cook and `cook check` warn, by name, when
-a zone takes more than its share of one: models, movers, pages of models, those seen from
-2 km, words of textures and of field maps. The shares are in `crates/cook/src/tables.rs`.
+a zone takes more than its share of one: see `ZoneHead::needs` below. The page, the cook and the
+authors' `limits.ts` go by one list, `crates/format/src/limits.rs`.
 
 ## 3. Page contents
 
@@ -706,7 +706,8 @@ that `Model::first_root` counts in.
 loaded ([architecture.md](architecture.md), section 7): materials, spaces, lamps, live values,
 words about textures, bytes that stay in main memory, fields, shapes and pages of plants, blocks of
 field maps (128 x 64 samples, which share their last row and column), own shaders, own skies,
-models, shapes of parts of models (one for each page of a model's groups). `cook check` warns past a ninth of the budget, or a quarter for plants and shaders.
+models, shapes of parts of models (one for each page of a model's groups). `cook check` warns past
+a ninth of what may be taken of the budget at once, or a quarter for plants and shaders.
 
 ### Packs
 

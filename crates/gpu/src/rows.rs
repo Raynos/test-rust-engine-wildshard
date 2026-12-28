@@ -678,11 +678,8 @@ pub const TABLE_CELLS: u32 = TABLE_MATERIALS + PoolSizes::LAPTOP.materials;
 /// 81 x 81 zones, and their blocks of 3 x 3 and 9 x 9.
 pub const CELLS: u32 = 7_680;
 pub const TABLE_MODELS: u32 = TABLE_CELLS + CELLS * 16;
-/// Parts of models that all kinds of zones with a seat may have together, on computers and in the pools for phones. Each kind
-/// counts once and brings all it has or none, so a city of 16,000 models needs room for its own and its neighbours'. This is the
-/// one place for the number: the pools hold half as many rows again, and the streamer's budget and the cook's warning
-/// follow from it. Doubled for computers it takes 2.9 MB more.
-pub const PARTS_SEATED: [u32; 2] = [196_608, 98_304];
+/// The pools hold half as many rows again as the kinds with a seat may have.
+pub use format::limits::PARTS_SEATED;
 pub const TABLE_SHAPES: u32 = TABLE_MODELS + PoolSizes::LAPTOP.models * 8;
 
 /// What a size is chosen by. It's known before the card opens: see `Card::asked`.

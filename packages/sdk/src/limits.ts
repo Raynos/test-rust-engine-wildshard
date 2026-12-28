@@ -17,8 +17,9 @@ type Kind = keyof typeof FILES;
 /** A zone's file is warned of from here on, and what we aim for. Only the world's layout can give a zone more than `FILES.wshard`, up to `most`. */
 export const WSHARD = { warn: 40e6, aim: 24e6, most: 150e6 } as const;
 
-/** The most of what the engine holds in tables for all zones together. It keeps a twelfth of each free, and the nine zones round somebody
- *  always have to fit: so a zone may take a ninth. `limits.test.ts` compares them with the engine's own numbers. */
+/** The most of what the engine holds in tables for all zones together, in `crates/format/src/limits.rs`. It keeps a twelfth of each free, and
+ *  the nine zones round somebody always have to fit: so a zone may take a ninth. `limits.test.ts` compares them with that list. Of its other
+ *  rows, such as models, shaders and skies, only a cooked zone knows how many it has: the cook warns of those, and `hand-in` passes it on. */
 export const TABLES = { materials: 834, lamps: 834, live: 69 } as const;
 /** Fields of plants: how many, samples along a side of a map, plants in a square metre, and blocks of 128 x 64 samples for all maps
  *  together. Of blocks a zone may take half of what there is, so that two such zones can stand side by side. */

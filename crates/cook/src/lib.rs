@@ -60,7 +60,6 @@ pub mod size;
 pub mod solid;
 pub mod stand_ins;
 pub mod store;
-pub mod tables;
 pub mod texture;
 pub mod thin;
 pub mod world;

@@ -112,11 +112,15 @@ test('a zone has no more lamps than the picture looks at', () => {
 
 test('the numbers are the engine\'s own', () => {
   const rust = (path: string): string => readFileSync(join(import.meta.dirname, '../../../crates', path), 'utf8'), number = (text: string, what: RegExp): number => Number(what.exec(text)?.[1]?.replaceAll('_', ''));
-  const needs = rust('client/src/needs.rs'), field = rust('format/src/field.rs'), free = number(rust('stream/src/seats.rs'), /const FREE: u32 = (\d+)/), usable = (n: number): number => n - Math.floor(n / free);
-  const rows = /BUDGETS: Needs = \[([\s\S]*?)\n\];/.exec(needs)![1]!.trim().split('\n').map((l) => l.replace(/[[\]\s]/g, '').split(',')), [materials, lamps, live] = rows[1]!.map((n) => Number(n.replaceAll('_', '')));
-  const share = (n: number): number => Math.floor(usable(n) / 9);
-  assert.deepEqual(TABLES, { materials: share(materials!), lamps: share(lamps!), live: share(live!) });
-  assert.equal(FIELDS.blocks, Math.floor(usable(Number(rows[2]![3])) / 2));
+  const list = rust('format/src/limits.rs'), field = rust('format/src/field.rs'), free = number(list, /const FREE: u32 = (\d+)/), usable = (n: number): number => n - Math.floor(n / free);
+  const most = (name: string): number => number(list, new RegExp(`pub const ${name}: Limit = \\w+\\("[^"]+", ([\\d_]+)\\);`));
+  const share = (name: string): number => Math.floor(usable(most(name)) / 9);
+  assert.deepEqual(TABLES, { materials: share('MATERIALS'), lamps: share('LAMPS'), live: share('LIVE') });
+  assert.equal(FIELDS.blocks, Math.floor(usable(most('MAP_BLOCKS')) / 2));
+  assert.ok(FIELDS.many <= most('FIELDS') / 4 && SPACES <= share('SPACES'), 'what an author may have always fits');
+  // Nobody has a list of their own: the page and the cook take theirs from there.
+  assert.doesNotMatch(/BUDGETS: Needs = \[([\s\S]*?)\n\];/.exec(rust('client/src/needs.rs'))![1]!, /\d{2}/);
+  assert.match(rust('cook/src/needs.rs'), /use format::limits::LIMITS;/);
   assert.equal(FIELDS.many, number(field, /MAX_FIELDS: usize = (\d+)/)); assert.equal(FIELDS.side, number(field, /MAX_SIDE: u32 = (\d+)/));
   assert.equal(FIELDS.perM2, number(field, /MAX_PLANTS: u32 = ([\d_]+)/) / number(field, /TILE: f32 = ([\d.]+)/) ** 2);
   assert.deepEqual([...FIELDS.block], /FIELD_BLOCK: \[u32; 2\] = \[(\d+), (\d+)\]/.exec(rust('gpu/src/rows.rs'))!.slice(1).map(Number));

@@ -595,7 +595,7 @@ pub fn cook_again(bytes: &[u8], options: &Options, again: &mut dyn FnMut(&[u8]) 
                 faces.off, faces.seen, faces.plain, faces.worst, faces.at.to_array()
             )]);
         }
-        report.warn(crate::tables::over_share(&file)?);
+        report.warn(crate::needs::over(&crate::needs::needs(&format::Shard::parse(&file).map_err(|e| e.to_string())?)?));
         report.warn(crown_notes);
         report.warn(crate::numbers::told(&pack_file));
         report.warn(crate::numbers::too_large(&pack_file)?);
