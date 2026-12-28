@@ -1,9 +1,9 @@
 //! A look that keeps its picture far away: the mark goes from the author's material to every far point.
 
-use ::cook::wspack::{Alpha, IDENTITY, Keeps, Kind, Material, Pack, PackBuilder, ShaderModule, SurfaceUse};
+use ::cook::wspack::{Alpha, IDENTITY, Keeps, Kind, Material, Meanwhile, Pack, PackBuilder, ShaderModule, SurfaceUse};
 use ::cook::{Options, cook as cook_pack};
 use format::far::{WHOLE, split};
-use format::types::material_flags::{KEEPS, NEVER_PAINTED};
+use format::types::material_flags::{KEEPS, MEANWHILE, NEVER_PAINTED};
 use format::{BAKED, PAGE_SIZE, Page, Shard, cluster_flags};
 
 const HALF: f32 = 250.0;
@@ -124,6 +124,19 @@ fn what_is_never_painted_says_so() {
     let (new, _) = ::cook::renew::renew(&file).expect("new form");
     let made = ::cook::back::back(&new).expect("pages");
     assert_eq!(says(&Shard::parse(&made).expect("shard")), [false, false, true, false], "and in the form that goes over the line");
+}
+
+/// What stands there until the shader is ready.
+#[test]
+fn what_stands_there_meanwhile_is_in_the_file() {
+    let mut b = builder(false);
+    for (m, word) in b.json.materials.iter_mut().zip([Some(Meanwhile::Whole), Some(Meanwhile::Nothing), None, Some(Meanwhile::Whole)]) {
+        m.meanwhile = word;
+    }
+    let file = cook_pack(&b.finish(), &Options { rounded: true, ..Default::default() }).expect("cook").file;
+    let says = |s: &Shard| s.materials.iter().map(|m| m.flags & (MEANWHILE[0] | MEANWHILE[1])).collect::<Vec<_>>();
+    // The first has no shader to wait for.
+    assert_eq!(says(&Shard::parse(&file).expect("shard")), [0, MEANWHILE[0], 0, MEANWHILE[1]]);
 }
 
 fn sum(bytes: &[u8]) -> u64 {

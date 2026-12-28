@@ -190,6 +190,12 @@ export interface SurfaceOptions {
    */
   painted?: false;
   /**
+   * `alpha: 'mask'` only: what stands there until the shader is ready, in the first seconds of a visit. Without a word the holes are where its first
+   * picture is clear, and if that picture repeats, nothing stands there. `whole`: as if nothing were cut out, right for a fence or a
+   * lattice. `nothing`: right for what would be a slab without its holes, such as strewn leaves.
+   */
+  meanwhile?: 'nothing' | 'whole';
+  /**
    * The shader works out its own light, sun and sky and lamps, from pictures of its own, and returns it finished. The cook then
    * stores none for it: `p.sun` and `p.sky` are 1, but where the page's own picture of the sun is nearer. Large faces are
    * then no longer cut where a shadow falls on them, which can be most of a city's triangles.
@@ -219,6 +225,8 @@ export class SurfaceMaterial extends Material {
     if (/\bws_screen\b/.test(strip(shader.module.wgsl)) && !look.screen) {
       throw new ZoneError(`shader '${shader.module.name}'`, 'it calls ws_screen, and its material does not say which picture it reads', "add screen: 'refract' or 'mirror' to surface()'s last argument");
     }
+    if (look.meanwhile && look.alpha !== 'mask') throw new ZoneError(`shader '${shader.module.name}'`, `its material says '${look.meanwhile}' for meanwhile, and nothing is cut out of it`, "leave meanwhile out, or say alpha: 'mask'");
+    if (look.meanwhile && pictures.length > 15) throw new ZoneError(`shader '${shader.module.name}'`, 'its material says meanwhile and has sixteen textures', 'only fifteen leave room for that word');
     if (look.far) {
       const who = `shader '${shader.module.name}'`, bad = Object.entries(look.far.turns).find(([name, t]) => !(t > 0 && t <= 1000) || !shader.textures.slice(0, 6).includes(name));
       if (!new RegExp(`\\bfn\\s+far_${shader.module.name}\\s*\\(`).test(strip(shader.module.wgsl))) throw new ZoneError(who, `its material keeps its picture far away, and it has no fn far_${shader.module.name}`, `write fn far_${shader.module.name}(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Far`);

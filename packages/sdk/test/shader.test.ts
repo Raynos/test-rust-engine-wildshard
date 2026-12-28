@@ -135,6 +135,12 @@ test('a sky is a material with settings and textures, and what makes no sense fo
   await refuses((zone) => zone.sky({ ...grey, shader: surface(dome, { stars: paint(2, 2, () => [1, 2, 3]) }, { alpha: 'blend' }) }), /outside sky/, /alpha 'blend'/);
 });
 
+test('what is cut out can say what stands there until its shader is ready', async () => {
+  const own = wgsl({ name: 'own', code: body('own') });
+  const open = await build((zone) => zone.add(box('a', surface(own, {}, { alpha: 'mask', meanwhile: 'whole' })), box('b', surface(own, {}, { alpha: 'mask' }))));
+  assert.deepEqual(open.pack.materials.map((m) => m.meanwhile ?? 'left out'), ['whole', 'left out']);
+  assert.throws(() => surface(own, {}, { meanwhile: 'nothing' }), /nothing is cut out of it/);
+});
 test('a shader can say that it is never painted', async () => {
   const own = wgsl({ name: 'own', code: body('own') });
   const open = await build((zone) => zone.add(box('a', surface(own, {}, { painted: false })), box('b', surface(own, {}, {}))));

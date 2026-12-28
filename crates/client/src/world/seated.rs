@@ -1047,12 +1047,12 @@ impl Kind {
     fn write_materials(&self, pools: &Pools) {
         let Some(t) = self.at.tables else { return };
         let rows = self.facts.materials.iter().map(|m| MaterialRow {
-            textures: m.textures.map(|id| if id == NONE { NONE } else { t.textures + id }),
+            textures: m.textures.map(|id| if MaterialRow::is_word(id) { id } else { t.textures + id }),
             ..*m
         });
         let mut rows: Vec<_> = rows.collect();
         for (i, part) in self.comes.iter().enumerate() {
-            self.soft_ones(i).for_each(|m| rows[m].textures[15] = MaterialRow::comes(*part));
+            self.soft_ones(i).for_each(|m| rows[m].textures[15] = MaterialRow::comes(rows[m].textures[15], *part));
         }
         if let Some(f) = &self.floor {
             f.wear(&mut rows);
@@ -1066,19 +1066,20 @@ impl Kind {
         let f = &self.facts;
         let is_cut_out = |k: u32| k != SKY && Variant::from_bits(k as u8).alpha == Alpha::Mask;
         let looks = f.looks.iter().zip(&f.materials).enumerate();
-        let all = looks.filter(move |(_, (l, m))| l.job == job as u32 && m.textures[15] == NONE);
+        let all = looks.filter(move |(_, (l, m))| l.job == job as u32 && MaterialRow::is_word(m.textures[15]));
         all.filter(move |_| f.jobs.get(job).is_some_and(|j| is_cut_out(j.kind))).map(|(i, _)| i)
     }
 
     /// Can the look that all zones share draw all that one of its jobs does? That cuts by the first picture, unless it
-    /// repeats: strewn leaves and foam are cut by something else.
+    /// repeats or the material says itself what stands there meanwhile: strewn leaves and foam are cut by something else.
     fn is_cut_by_picture(&self, job: usize) -> bool {
         let repeats = |m: usize| match self.facts.materials[m].textures[0] {
             NONE => false,
             first => self.facts.textures.get(first as usize).is_some_and(|t| t[2] & 2 != 0),
         };
+        let says = |m: usize| self.facts.materials[m].textures[15] != NONE;
         let mut all = self.soft_ones(job).peekable();
-        all.peek().is_some() && !all.any(repeats)
+        all.peek().is_some() && !all.any(|m| repeats(m) || says(m))
     }
 
     /// Moves those of its shaders on that came after the first pictures: until then the painted look stood there.
@@ -1098,7 +1099,8 @@ impl Kind {
             }
             self.comes[i] = part;
             for m in self.soft_ones(i) {
-                r.pools.write_comes(t.materials + m as u32, part * part * (3.0 - 2.0 * part));
+                let word = self.facts.materials[m].textures[15];
+                r.pools.write_comes(t.materials + m as u32, word, part * part * (3.0 - 2.0 * part));
             }
         }
     }

@@ -126,7 +126,7 @@ export class MaterialTable {
     const { module } = m.shader, look = m.look, alpha = look.alpha ?? 'opaque';
     const index = this.#push({
       name: m.name, side: look.side === 'double' ? 'double' : 'front', alpha, ...(alpha === 'mask' ? { cutoff: look.cutoff ?? 0.5 } : {}),
-      ...(look.screen ? { screen: look.screen } : {}), ...(look.fog === false ? { fog: false as const } : {}), ...(look.painted === false ? { painted: false as const } : {}), ...(takes ? {} : { takesShade: false as const }), ...(look.ownLight ? { ownLight: true as const } : {}),
+      ...(look.screen ? { screen: look.screen } : {}), ...(look.fog === false ? { fog: false as const } : {}), ...(look.painted === false ? { painted: false as const } : {}), ...(look.meanwhile ? { meanwhile: look.meanwhile } : {}), ...(takes ? {} : { takesShade: false as const }), ...(look.ownLight ? { ownLight: true as const } : {}),
       surface: { shader: this.shader(module), params: m.values, textures: m.pictures.map((t) => this.#texture(t, label)) },
       ...(look.far ? { far: { look: look.far.look, turns: m.shader.textures.map((name) => look.far!.turns[name] ?? 0) } } : {}),
     }, m);

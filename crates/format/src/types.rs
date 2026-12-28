@@ -113,6 +113,9 @@ pub mod material_flags {
     /// It wears its own shader even where Low graphics paint the rest: what is nothing without it, such as the sea's
     /// underside. A page that doesn't know it paints it.
     pub const NEVER_PAINTED: u32 = 32;
+    /// Cut out, and until its own shader is ready nothing stands there, or all of it. Without either the holes are those of its
+    /// first picture, and with one that repeats nothing stands there. A page that doesn't know them does that too.
+    pub const MEANWHILE: [u32; 2] = [64, 128];
 }
 pub mod alpha {
     pub const OPAQUE: u8 = 0;

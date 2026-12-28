@@ -41,7 +41,7 @@ const PACK: Shape = {
   zone: { slug: 'string', name: 'string', seed: 'number', source: 'string', bounds: 'box', ground: 'number', 'budget?': { groups: 'whole', steps: 'whole', why: 'string' }, 'open?': list({ side: ['west', 'east', 'north', 'south'], from: 'number', to: 'number', why: 'string' }) },
   meshes: list({ name: 'string', pos: 'ref', idx: 'ref', 'nrm?': 'ref', 'uv?': 'ref', 'col?': 'ref', 'extra?': list({ name: 'string', size: 'whole', data: 'ref' }), 'leaves?': { each: 'whole', steps: list(list('number')) }, 'foliage?': { fine: FORM, plain: FORM, rows: 'ref', 'tubes?': 'boolean' }, 'panels?': { walls: 'ref', rows: 'ref', laws: list('whole') } }),
   materials: list({
-    name: 'string', side: ['front', 'double'], alpha: ['opaque', 'mask', 'blend', 'add'], 'cutoff?': 'number', 'screen?': ['refract', 'mirror'], 'fog?': 'boolean', 'painted?': 'boolean', 'takesShade?': 'boolean', 'ownLight?': 'boolean',
+    name: 'string', side: ['front', 'double'], alpha: ['opaque', 'mask', 'blend', 'add'], 'cutoff?': 'number', 'screen?': ['refract', 'mirror'], 'fog?': 'boolean', 'painted?': 'boolean', 'meanwhile?': ['nothing', 'whole'], 'takesShade?': 'boolean', 'ownLight?': 'boolean',
     'standard?': { color: 'vec3', rough: 'number', metal: 'number', emissive: 'vec3', 'map?': 'whole', 'normal?': 'whole', vertexColor: 'boolean' },
     'surface?': { shader: 'whole', params: list('number'), textures: list('whole') },
     'far?': { look: 'string', turns: list('number') },

@@ -113,10 +113,19 @@ pub struct MaterialRow {
 }
 
 impl MaterialRow {
-    /// How far its own shader has come in over the painted look, 0 to 1, in the place of a last picture that it hasn't.
-    /// Whole is what stands there anyway. `ws_comes` reads it.
-    pub fn comes(part: f32) -> u32 {
-        0xffff_0000 | (part.clamp(0.0, 1.0) * 65535.0).round() as u32
+    /// In the place of a last picture that a material hasn't: what stands there while its own shader isn't in, nothing or all
+    /// of it, `material_flags::MEANWHILE`. `NONE` there leaves it to its first picture.
+    pub const MEANWHILE: [u32; 2] = [0xfffe_ffff, 0xfffd_ffff];
+
+    /// Is there no last picture, but one of these words?
+    pub fn is_word(last: u32) -> bool {
+        last >= 0xfffd_0000
+    }
+
+    /// How far its own shader has come in over the painted look, 0 to 1, beside the word that stood there.
+    /// Whole is what every word says by itself. `ws_comes` reads it.
+    pub fn comes(word: u32, part: f32) -> u32 {
+        word & 0xffff_0000 | (part.clamp(0.0, 1.0) * 65535.0).round() as u32
     }
 }
 

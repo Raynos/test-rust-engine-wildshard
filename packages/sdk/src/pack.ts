@@ -60,6 +60,7 @@ export interface Space {
   halo: Vec3; exposure: number; glow?: number; /** u8x4, 32 x 32 x 32: the last colour step. */ grade?: Ref; /** What the zone's own mist hides at a distance: metres, and a share. */ mist?: [number, number]; /** The cook gives corners the light that suits the faces around them. */ faceLight?: true; box: Box;
 }
 export interface Opening { from: number; to: number; quad: Vec3[] }
+  /** `surface` with `mask` only: what stands there until its shader is ready. See `SurfaceOptions`. */ meanwhile?: 'nothing' | 'whole';
 export interface Mover {
   name: string; kind: 'track' | 'switch' | 'craft'; parent: number; period: number; phase: number;
   keys: Ref; ease: 'linear' | 'smooth';

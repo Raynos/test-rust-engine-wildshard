@@ -1014,6 +1014,10 @@ fn looks(shard: &Shard) -> Result<(Facts, Vec<String>), String> {
                 bits |= of_row;
             }
         }
+        if row.textures[15] == NONE && m.shader != NONE {
+            let word = material_flags::MEANWHILE.iter().position(|f| m.flags & f != 0);
+            row.textures[15] = word.map_or(NONE, |i| MaterialRow::MEANWHILE[i]);
+        }
         facts.materials.push(row);
         facts.looks.push(Look { job, variant, bits });
     }

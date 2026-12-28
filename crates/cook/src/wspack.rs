@@ -43,6 +43,7 @@ words! {
     Side { Front, Double, }
     Alpha { Opaque, Mask, Blend, Add, }
     Screen { Refract, Mirror, }
+    Meanwhile { Nothing, Whole, }
     Wrap { Repeat, Clamp, }
     MoverKind { Track, Switch, Craft, }
     Ease { Linear, Smooth, }
@@ -197,6 +198,9 @@ json! {
         /// False if it gets the whole sun, whatever stands before it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         takes_shade: Option<bool>,
+        /// What is cut out: what stands there until its shader is ready. `surface` only.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        meanwhile: Option<Meanwhile>,
         /// True if its shader works its light out by itself, from pictures of its own: then none is stored for it, neither
         /// sun nor sky. Its shader has to return finished light.
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -885,6 +889,7 @@ impl PackBuilder {
                 own_light: None,
                 standard: Some(Standard {
                     color: [1.0; 3],
+                meanwhile: None,
                     rough: 1.0,
                     metal: 0.0,
                     emissive: [0.0; 3],
