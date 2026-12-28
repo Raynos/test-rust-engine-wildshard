@@ -10,7 +10,7 @@
   const fileOf = (name, ending) => (document.querySelector("meta[name=made]")?.content ?? "").split(" ")
     .find((n) => n.startsWith(`${name}-`) && n.endsWith(`.${ending}`) && !n.slice(name.length + 1).includes("-")) ?? name + "." + ending;
   /** The one world, `data/world.wsworld`, which the engine opens by itself. */
-  const WORLD = "world", OLD_WORLDS = [WORLD, "all", "81-four"];
+  const WORLD = "world";
   const POLL_MS = 200, SWAP_MS = 450, COVER_MOST_MS = 2500, COARSE_MOST_MS = 5000, GROUND_MOST_MS = 12_000, STEERS_MOST_MS = 30_000;
   /** `engine2.progress().way`. The third, 1, flies but stops at solid things. */
   const NOCLIP = 0, WALKING = 2, NOTE_MS = 1600, BACK_MOST_MS = 5 * 60_000;
@@ -27,8 +27,8 @@
 
   // There is one world. Links from before name another one: the address is put right without a load,
   // before the engine and the loading screen read it. Only taking away, so nobody can undo it for ever.
-  const link = new URL(location.href);
-  if (!navigator.webdriver && OLD_WORLDS.includes(link.searchParams.get("world"))) {
+  const link = new URL(location.href), asked = link.searchParams.get("world");
+  if (!navigator.webdriver && asked && (asked === WORLD || (document.querySelector("meta[name=made]") && fileOf(asked, "wsworld") === `${asked}.wsworld`))) {
     link.searchParams.delete("world");
     history.replaceState(history.state, "", link);
   }
@@ -108,8 +108,8 @@
   const long = () => saved.long ?? true;
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(SAVED)) ?? {}; } catch { /* none, or no storage */ }
-  // The first pages saved true for the only hero there was, and false for the spirit.
-  if (typeof saved.hero === "boolean" || saved.hero === 1) saved.hero = saved.hero ? "rook" : "spirit";
+  // The first pages saved no name.
+  if (typeof saved.hero !== "string") delete saved.hero;
 
   const engine = () => window.engine2;
   /** All of the world is there. */
