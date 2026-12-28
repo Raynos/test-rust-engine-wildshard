@@ -1,6 +1,6 @@
 # Release 52
 
-Built and checked on 28 December 2026, not yet online.
+Online since 28 December 2026, 01:43.
 
 Nine of the ten zones are built anew after their rooms, and people live in seven of them. The first of these releases that looks different
 everywhere. On top of [51.3](release-51.3.md).
