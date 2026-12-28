@@ -60,11 +60,11 @@ const BRIGHT = 26, SHADES = 4, ROOT: Three = [0.0085, 0.0066, 0.0058], TIP: Thre
 const STRIDES = [['walk', 1.9], ['jog', 3.7], ['run', 5.6], ['sprint', 7.9]] as const;
 /** How far the inside of the coat and of the hat lie behind the outside, in metres: on the lighter levels they would come through it. */
 const BEHIND = { coat: 0.005, hat: 0.008 } as const;
-const SAMPLES = 32, ROUNDS = 3, UP = 8.9, PULL = 26, DOWN = 12, AHEAD = 4, RIDES_AT = 8;
+const SAMPLES = 32, ROUNDS = 3, UP = 8.9, PULL = 26, DOWN = 12, AHEAD = 4, RIDES_AT = 8, GLIDE = 3.2, GLIDES_AT = 18, SINKS = 2;
 
 /** What he does at one moment. `z` and `y`: where his feet are. */
 interface Now { z: number; y?: number; speed?: number; up?: number; air?: boolean }
-interface Plan { from: number; at(t: number): Now; sprints?: boolean; /** How hard he lands, at 0. */ lands?: number; /** A pose to hold in place of the animator's: how each bone is turned, and where the hips are. */ holds?(b: Body): void }
+interface Plan { from: number; at(t: number): Now; sprints?: boolean; /** How hard he lands, at 0. */ lands?: number; /** A pose to hold in place of the animator's: how each bone is turned, and where the hips are. */ holds?(b: Body, t: number): void }
 
 const recipe: HeroRecipe<Room> = {
   name: 'Ren Tao',
@@ -122,10 +122,11 @@ export { Texture } from 'three/webgpu';`,
     };
     /** Goes through a plan in small steps. The cloth has a clock of its own: here it beats with the steps. */
     const play = (plan: Plan, body: Body, dt: number, from: number, to: number, see: (t: number) => void): void => {
-      if (plan.holds) body.anim.update = () => { plan.holds!(body); };
+      if (plan.holds) body.anim.update = () => { plan.holds!(body, now); };
       room.ClothSim.STEP = dt;
+      let now = from;
       for (let i = 0; from + i * dt <= to + dt * 0.01; i++) {
-        const t = from + i * dt, { z, y = 0, speed = 0, up = 0, air = false } = plan.at(t);
+        const t = now = from + i * dt, { z, y = 0, speed = 0, up = 0, air = false } = plan.at(t);
         if (plan.lands && Math.abs(t) < dt / 2) body.anim.landV -= plan.lands;
         body.update(dt, { pos: { x: 0, y, z }, facing: 0, vel: { x: 0, y: up, z: speed }, grounded: !air, mode: 'move', sprinting: !!plan.sprints, travelling: true, armed: false });
         see(t);
@@ -303,13 +304,18 @@ export { Texture } from 'three/webgpu';`,
 
     // On the board: Sky Reach's stance on his bones, and his own cloth in the wind of the ride.
     const stance = (how: Riding): Shot => { const s = ride(rides, rest, how, quiet), off = offPads(rides, rest, s); if (off > 0.002) throw new Error(`On the board a foot is ${(off * 1000).toFixed(0)} mm off its pad`); return s; };
+    const at = names.map((n) => [n, bone(n)] as const);
     const flies = (how: Riding, shots: number, gap: number): Shot[] => {
-      const pose = stance(how), at = names.map((n) => [n, bone(n)] as const);
+      const pose = stance(how);
       return film({ from: -3, at: (t) => ({ z: RIDES_AT * t, speed: RIDES_AT }), holds: ({ rig: r, anim: { S } }) => { r.localQ.forEach((q, i) => S.localQ[i]!.copy(q)); for (const [n, i] of at) S.localQ[r.id[n]!]!.copy(pose[i]!.turn); S.hipsPos.copy(pose[bone('hips')]!.move); } }, 0, gap, shots).map((s) => pose.map((b, i) => (hangs(i) ? s[i]! : b)));
     };
     const RIDE = 3.2, straightOn = flies({}, 24 + 96, RIDE / 96), rideOn = soften(loop(straightOn.slice(24), straightOn.slice(0, 24), hangs), hangs, 1, true), middle = middleOf(rideOn);
     add({ name: 'ride', drive: 'time', seconds: RIDE, speed: 0, from: 0 }, rideOn);
     for (const [name, how] of [['ride left', { bank: -1 }], ['ride right', { bank: 1 }], ['ride fast', { speed: 1 }], ['ride low', { low: 1 }]] as const) add({ name, drive: 'time', seconds: 1, speed: 0, added: true }, beyond([middleOf(flies(how, 48, RIDE / 96))], [middle]));
+    // The glide that all heroes share knows nothing of a coat, and his legs went through its back. So he has one of his own, stretched out on the air like that one.
+    // He lies down on it slowly, or the coat would begin on the wrong side of his legs.
+    const lies = (t: number): Shot => gliding(rest, (t / GLIDE) * Math.PI * 2, smooth(-4 * GLIDE, -3 * GLIDE, t)), beatsOf = 64, soars = film({ from: -4 * GLIDE, at: (t) => ({ z: GLIDES_AT * t, y: -SINKS * t, speed: GLIDES_AT, up: -SINKS, air: true }), holds: ({ rig: r, anim: { S } }, t) => { const pose = lies(t); r.localQ.forEach((q, i) => S.localQ[i]!.copy(q)); for (const [n, i] of at) S.localQ[r.id[n]!]!.copy(pose[i]!.turn); S.hipsPos.copy(pose[bone('hips')]!.move); } }, 0, GLIDE / beatsOf, 16 + beatsOf).map((s, k) => lies(((k - 16) / beatsOf) * GLIDE).map((b, i) => (hangs(i) ? s[i]! : b)));
+    add({ name: 'glide', drive: 'time', seconds: GLIDE, speed: 0, from: 0 }, soften(loop(soars.slice(16), soars.slice(0, 16), hangs), hangs, 1, true));
     holdBack(clips, hangs);
 
     console.log(`  the recorded clothes are ${(worst * 1000).toFixed(1)} mm from the game's at most; ${names.length} bones are the game's, ${rest.filter((b) => CLOTH.test(b.name)).length} are in the cloth`);
@@ -403,4 +409,29 @@ function under(coat: { surface: HeroSurface; corners: readonly number[] }, rest:
     if (!out.size) return;
     for (const [b, push] of out) { const all = (gone.get(b) ?? new Vector3()).clone().add(push).clampLength(0, MOST); shot[b]!.move.add(all.clone().sub(gone.get(b) ?? new Vector3()).applyQuaternion(turned)); gone.set(b, all); }
   }
+}
+
+/** Which way his limbs point as he glides: to his left, up and ahead. The right side is the same, mirrored. */
+const POINTS: readonly (readonly [Joint, Joint, Three])[] = [
+  ['upper arm left', 'forearm left', [0.97, 0.12, -0.1]], ['forearm left', 'hand left', [0.92, -0.12, 0.3]], ['thigh left', 'shin left', [0.15, -0.36, -0.92]], ['shin left', 'foot left', [0.09, -0.02, -1]],
+];
+/** Stretched out on the air, at a moment of a slow sway. `out`: 0 he stands, 1 he lies. */
+function gliding(rest: Hero['bones'], sway: number, out: number): Shot {
+  const about = (angle: number): Quaternion => new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), angle), still: { at: Vector3; turn: Quaternion }[] = [], gone: Quaternion[] = [], breath = Math.sin(sway), late = Math.sin(sway - 0.9);
+  for (const b of rest) { const up = still[b.parent]; still.push(up ? { at: b.move.clone().applyQuaternion(up.turn).add(up.at), turn: up.turn.clone().multiply(b.turn) } : { at: b.move.clone(), turn: b.turn.clone() }); }
+  /** How far the trunk has turned forward since it stood. */
+  const leans: Partial<Record<Joint, number>> = { hips: 1.27, spine: 1.17, chest: 1.05 + 0.015 * breath, neck: 0.8, head: 0.55 + 0.02 * late };
+  return rest.map((b, i) => {
+    const own = leans[b.joint!], up = gone[b.parent] ?? new Quaternion();
+    gone[i] = own === undefined ? up.clone() : about(own * out);
+    for (const [from, to, [x, y, z]] of POINTS) for (const side of [1, -1]) if (b.joint === (side > 0 ? from : from.replace('left', 'right'))) {
+      const next = rest.findIndex((o) => o.joint === (side > 0 ? to : to.replace('left', 'right'))), was = still[next]!.at.clone().sub(still[i]!.at).normalize().applyQuaternion(up), arm = x > 0.5;
+      gone[i] = new Quaternion().setFromUnitVectors(was, new Vector3(x * side, y + (arm ? 0.05 * breath : 0.02 * late * side), z).normalize()).multiply(up);
+      gone[i] = up.clone().slerp(gone[i]!, out);
+    }
+    // His toes point back.
+    if (b.joint === 'foot left' || b.joint === 'foot right') gone[i] = about(0.6 * out).multiply(up);
+    const turn = gone[i]!.clone().multiply(still[i]!.turn), over = b.parent < 0 ? new Quaternion() : gone[b.parent]!.clone().multiply(still[b.parent]!.turn);
+    return { move: b.move.clone(), turn: over.invert().multiply(turn) };
+  });
 }

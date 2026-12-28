@@ -28,7 +28,7 @@ const FOLDS = 0.42;
 /** Gold thread, and the red of the coat's binding. */
 const GOLD: Three = [0.77, 0.439, 0.143], BINDING: Three = [0.24, 0.041, 0.021];
 /** His hat's bamboo is nearly black there, and wet. Dry, and seen from behind before dark walls, it needs its colour. */
-const CANE = 2.6;
+const CANE = 3.2;
 /** What he wears under the coat. */
 const COLLAR: Three = [0.035, 0.04, 0.055];
 const three = (f: (k: 0 | 1 | 2) => number): Three => [f(0), f(1), f(2)], fract = (v: number): number => v - Math.floor(v), light = (c: Three): number => c[0] * 0.2126 + c[1] * 0.7152 + c[2] * 0.0722;
