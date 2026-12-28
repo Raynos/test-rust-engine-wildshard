@@ -4,6 +4,8 @@
 import { wgsl, type WgslOptions } from '@engine2/sdk';
 
 /** The room is 0 to 500 on every axis, with its mesa tops and its four gates near 250. The zone's middle is there. */
+/** How far up over the ground before it a point of the rock knows its height, metres: from there on the beds have their full colour anyway. */
+export const OVER = 16;
 export const MIDDLE = 250;
 const len = Math.hypot(-.8, .235, .45);
 /** What lights the room. The sun's gold is pulled a third of the way to grey, as the room does for surfaces. */

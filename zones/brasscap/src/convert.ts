@@ -10,7 +10,7 @@ import { isSoft } from './cuts/soft.ts';
 import { SIDES, cutsOf, walls, type Cut, type Side } from './edge.ts';
 import { KEPT, STONE, way, whole } from './grain.ts';
 import { hueOf, strength } from './hues.ts';
-import { airPicture, cliffShade, lampLight, skyAt, table, thrownBack, thrownOnto, thrownPicture } from './light.ts';
+import { airPicture, cliffShade, lampLight, overGround, skyAt, table, thrownBack, thrownOnto, thrownPicture } from './light.ts';
 import { LAYER_SHADOW_FAR, LAYER_SHADOW_NEAR } from './room/render/shadows.ts';
 import { cloudTexture, detailTexture } from './room/base/detail.ts';
 import { noiseTexture } from './room/render/noiseTex.ts';
@@ -154,7 +154,7 @@ const near = (v: number, by = 1000): number => Math.round(v * by);
 
 export function convert(room: Room, world: Object3D, T: Record<string, Texture>): { report: Report; rock: Mesh[] } {
   const rock: Mesh[] = [];
-  const { terrain, scene } = room, report: Report = {}, sky = skyAt(), shade = cliffShade(room), shed = lampLight(room), light = [0, 0, 0];
+  const { terrain, scene } = room, report: Report = {}, sky = skyAt(), shade = cliffShade(room), over = overGround(), shed = lampLight(room), light = [0, 0, 0];
   const thrown = thrownOnto(); T.air = airPicture(room, sky, shade, shed); T.thrown = thrownPicture(); Object.assign(T, roadPictures(terrain.material.uniforms.tRoads.value));
   const made = new Map<string, SurfaceMaterial>();
   const material = (s: Shader, settings: Record<string, any> = {}, look: object = {}): SurfaceMaterial => {
@@ -187,7 +187,7 @@ export function convert(room: Room, world: Object3D, T: Record<string, Texture>)
       s.index.push(...at.map(([x, y, z], k) => { const i = I[t + k]; return s.point(`${nth} ${i}`, () => {
         const n = [N.getX(i), N.getY(i), N.getZ(i)], l = Math.hypot(...n) || 1; for (let q = 0; q < 3; q++) n[q] /= l;
         shed(x, y, z, n[0], n[1], n[2], light); const back = thrownBack(y, n, A.getY(i), A.getX(i)), stuff = Math.round(A.getZ(i) * 255);
-        return [x - MIDDLE, y - MIDDLE, z - MIDDLE, ...n, light[0] + back[0], light[1] + back[1], light[2] + back[2], A.getX(i), stuff === 7 ? 0 : stuff, 0, A.getW(i), N.getW(i), sky(x, y, z), shade(x + n[0], y + n[1], z + n[2])];
+        return [x - MIDDLE, y - MIDDLE, z - MIDDLE, ...n, light[0] + back[0], light[1] + back[1], light[2] + back[2], A.getX(i), stuff === 7 ? 0 : stuff, over(x, y, z, n), A.getW(i), N.getW(i), sky(x, y, z), shade(x + n[0], y + n[1], z + n[2])];
       }); }));
     }
   }
@@ -199,7 +199,7 @@ export function convert(room: Room, world: Object3D, T: Record<string, Texture>)
   for (const side of SIDES) for (const w of walls(side, cuts[side])) {
     const g = new BufferGeometry(), n = w.points.length / 3, fill = (size: number, at: (i: number, k: number) => number): BufferAttribute => new BufferAttribute(Float32Array.from({ length: n * size }, (_, q) => at(Math.floor(q / size), q % size)), size), P = (i: number, k: number): number => w.points[i * 3 + k] + MIDDLE;
     g.setAttribute('position', new BufferAttribute(Float32Array.from(w.points), 3)); g.setIndex(new BufferAttribute(Uint32Array.from(w.index), 1)); g.computeVertexNormals();
-    g.setAttribute('color', fill(4, (_, k) => (k === 3 ? 1 : 0))); g.setAttribute('uv', fill(2, () => 0)); g.setAttribute('aTone', fill(1, () => .5)); g.setAttribute('aWest', fill(1, () => 0));
+    g.setAttribute('color', fill(4, (_, k) => (k === 3 ? 1 : 0))); g.setAttribute('uv', fill(2, (_, k) => k)); g.setAttribute('aTone', fill(1, () => .5)); g.setAttribute('aWest', fill(1, () => 0));
     g.setAttribute('aSky', fill(1, (i) => (w.mouth ? sky(P(i, 0), P(i, 1), P(i, 2)) : .62))); g.setAttribute('aShade', fill(1, (i) => (w.mouth ? shade(P(i, 0), P(i, 1), P(i, 2)) : 0)));
     // The road ring takes a wall of the zone's for a reason to end its own bank there. It passes over what is called a leaf (tools/world/src/solid.ts).
     const m = add(w.leaf ? 'rock leaf' : w.mouth ? 'canyon mouth' : 'edge', g, rockOf('wall')); if (m) rock.push(m);
