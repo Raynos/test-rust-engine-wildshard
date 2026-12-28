@@ -29,6 +29,8 @@ const FOLDS = 0.42;
 const GOLD: Three = [0.77, 0.439, 0.143], BINDING: Three = [0.24, 0.041, 0.021];
 /** His hat's bamboo is nearly black there, and wet. Dry, and seen from behind before dark walls, it needs its colour. */
 const CANE = 2.6;
+/** What he wears under the coat. */
+const COLLAR: Three = [0.035, 0.04, 0.055];
 const three = (f: (k: 0 | 1 | 2) => number): Three => [f(0), f(1), f(2)], fract = (v: number): number => v - Math.floor(v), light = (c: Three): number => c[0] * 0.2126 + c[1] * 0.7152 + c[2] * 0.0722;
 
 /** What the sums ask of a place: the corners' numbers, mixed. */
@@ -74,6 +76,8 @@ export async function painters(room: PaintRoom, folder: string, name: string, lo
   const face = ({ at, open, uv }: Place, wide: number): Three => {
     const [x, y, z] = three((k) => at[k] * 1000), n = (k: number, by = 0): number => noise(x * k + by, y * k + by, z * k + by), c = skin.at(uv[0], uv[1], wide / 0.4), blotch = smooth(-0.3, 0.6, n(0.055) * 0.6 + n(0.16) * 0.4);
     const grime = smooth(0.05, 0.75, noise(x * 0.05 + 9, y * 0.032 + 9, z * 0.05 + 9) * 0.55 + n(0.21) * 0.3 + (1 - open) * 0.8) * look.dirt * 0.62;
+    // (below the scarf, where his head's own neck ends: what he wears under the coat. In the game that is in the dark there)
+    if (y < -118 && z < -30) return COLLAR;
     return three((k) => c[k]! * mix(1, [1.05, 0.965, 0.95][k]!, blotch) * mix(1, [0.6, 0.49, 0.4][k]!, grime) * mix(1, [0.97, 0.9, 0.74][k]!, look.sun) * mix(0.45, 1, Math.max(open, 0.08) ** 1.15));
   };
 

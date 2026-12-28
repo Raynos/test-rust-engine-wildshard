@@ -17,13 +17,14 @@ import { BOARD_IMPORTS, boardBones, boardSurface, offPads, ride, type BoardRoom,
 import { attribute, eyeOf, finishOf, headFile, painters, SKIN, WOOL, type PaintRoom, type Place, type Three } from './ren-tao-paint.ts';
 
 interface State { pos: { x: number; y: number; z: number }; facing: number; vel: { x: number; y: number; z: number }; grounded: boolean; mode: 'move'; sprinting?: boolean; travelling?: boolean; armed?: boolean }
+interface Capsule { a: Vector3; b: Vector3; r: number }
 interface Animator { phase: number; landV: number; S: { localQ: Quaternion[]; hipsPos: Vector3 }; feet: Record<'L' | 'R', { planted: boolean }>; update(dt: number, st: State): void }
 interface Body {
   group: Group; bones: Bone[]; meshes: Mesh[]; anim: Animator; sword: Mesh; marks: { lidClose: number };
   rig: { names: string[]; id: Record<string, number>; restPos: Vector3[]; restQ: Quaternion[]; localQ: Quaternion[] };
   costume: { part: string; mesh: string; first: number; end: number }[];
   /** Its sheets of cloth, as the card gets them: rows of places from the feet, and below them as many of normals. */
-  clothGPU: { data: Float32Array; cols: number; rows: number }; clothRows: number[]; sheets: { slot: number; patch: number }[]; sim: { patches: { spec: { name: string; cols: number; rows: number } }[] };
+  clothGPU: { data: Float32Array; cols: number; rows: number }; clothRows: number[]; sheets: { slot: number; patch: number }[]; sim: { caps: Capsule[]; patches: { spec: { name: string; cols: number; rows: number } }[] };
   update(dt: number, st: State): void;
 }
 interface Look { dirt: number; sun: number; rest: Record<string, number>; eyes: { iris: Three; ring: Three }; hat: { up: number; back: number; tilt: number } }
@@ -41,14 +42,14 @@ const JOINTS: Record<string, Joint> = {
 const WITHOUT = /^(jaw|eye|lid|ri|pi)|^(th|ix|mi)[LR]3$/;
 const stands = (name: string): string => (/^(jaw|eye|lid)/.test(name) ? 'head' : name.replace(/^(ri|pi)(?=[LR]\d)/, 'mi').replace(/^((?:th|ix|mi)[LR])3$/, '$12'));
 /** Where the bones of a sheet of cloth sit: across, and down from the seam, which hangs on a bone of the body. */
-const SHEETS = { skirt: { across: [0.03, 0.21, 0.4, 0.6, 0.79, 0.97], down: [0.38, 0.7, 1], under: 'hips' }, scarf: { across: [0.5], down: [0.2, 0.4, 0.6, 0.8, 1], under: 'chest' } } as const;
+const SHEETS = { skirt: { across: [0.02, 0.155, 0.3, 0.43, 0.57, 0.7, 0.845, 0.98], down: [0.38, 0.7, 1], under: 'hips' }, scarf: { across: [0.5], down: [0.2, 0.4, 0.6, 0.8, 1], under: 'chest' } } as const;
 const CLOTH = /^(skirt|scarf)\d/, SMALL_FACE = /^(lid|gaze)/;
 
 const NAME = 'ren-tao', PICTURE = [1024, 1280] as const;
 /** Places in the picture that aren't cut out of him: the locks of his hair, the plain hair below them, and white. */
 const LOCKS = [0, 0, 336, 296] as const, UNDER = [340, 0, 40, 64] as const, WHITE = [384, 0, 16, 16] as const;
 /** Pixels a metre; below zero, so many times what the rest gets. */
-const FINE = { hands: 620, face: 1150, eye: 1700, hat: -1.35, under: -0.3, lining: -0.45 } as const;
+const FINE = { hands: 620, face: 1150, eye: 1700, hat: -1.7, under: -0.3, lining: -0.45, edge: -0.7 } as const;
 /** Triangles, near by and from some 20 m on. */
 const TRIANGLES = { worn: [8_600, 2_250], hands: [2_000, 380], face: [3_700, 760], eyes: [260, 50], hat: [1_500, 420], cloth: [7_600, 2_150], hair: [4_600, 1_500] } as const, BOARD_TRIANGLES = [6_000, 1_500];
 const FAR = { body: [1_600, 320], board: [300, 80], paints: [22, 4] } as const;
@@ -144,7 +145,7 @@ export { Texture } from 'three/webgpu';`,
 
     // ---- the surface: hands, then clothes with the sword, the sheets of cloth, the head, the eyes and the hat
     const corners: Place[] = [], kinds: number[] = [], sort: number[] = [], parts: { surface: HeroSurface; index: Uint32Array }[] = [];
-    const [HANDS, WORN, CLOTHS, LINING, SCARF, SKINNED, EYES, HAT, INSIDE] = [0, 1, 2, 3, 4, 5, 6, 7, 8] as const;
+    const [HANDS, WORN, CLOTHS, LINING, SCARF, SKINNED, EYES, HAT, INSIDE, EDGE] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
     const part = (surface: HeroSurface, index: Uint32Array, places: Place[], what: (corner: number) => number, kind: (corner: number) => number = () => 0): void => { parts.push({ surface, index }); places.forEach((p, i) => { corners.push(p); kinds.push(kind(i)); }); for (let t = 0; t < index.length; t += 3) sort.push(what(index[t]!)); };
     const two = (g: BufferGeometry, n: string, v: number): [number, number] => { const a = attribute(g, n); return [a.getX(v), a.getY(v)]; }, xyz = (g: BufferGeometry, n: string, v: number): [number, number, number] => { const a = attribute(g, n); return [a.getX(v), a.getY(v), a.getZ(v)]; };
     const placeOf = (g: BufferGeometry, v: number, tone: Three = [1, 1, 1]): Place => { const c = attribute(g, 'color'), mat = Math.round(attribute(g, 'mat').getX(v)), own = xyz(g, 'color', v); return { at: xyz(g, 'position', v), colour: mat === SKIN ? [own[0] * tone[0], own[1] * tone[1], own[2] * tone[2]] : own, open: c.getW(v), mat, uv: two(g, 'uv', v), seam: g.hasAttribute('uv1') ? two(g, 'uv1', v) : [0, 0] }; };
@@ -158,6 +159,7 @@ export { Texture } from 'three/webgpu';`,
       for (let v = 0; v < n; v++) put(s, v, new Vector3(...xyz(g, 'position', v)).applyMatrix4(into), new Vector3(...xyz(g, 'normal', v)).transformDirection(into), [[bone('hips'), 1]], finishOf(Math.round(attribute(g, 'mat').getX(v))));
       part(s, Uint32Array.from(g.index!.array), Array.from({ length: n }, (_, v) => placeOf(g, v)), () => WORN);
     }
+    let coat: { surface: HeroSurface; corners: number[] } | undefined;
     { // The sheets, as they hang now. The game places their corners on the card; these are the same sums.
       const m = mesh('cloth'), g = m.geometry, n = attribute(g, 'position').count, s = blank(n), { data, cols, rows } = model.clothGPU, way = attribute(g, 'aCloth'), slope = attribute(g, 'aSlope'), panel = attribute(g, 'panel');
       const spot = (c: number, r: number): Vector3 => new Vector3().fromArray(data, (r * cols + c) * 4), four = (c: number, r: number, x: number, y: number): Vector3 => spot(c, r).lerp(spot(c + 1, r), x).lerp(spot(c, r + 1).lerp(spot(c + 1, r + 1), x), y);
@@ -168,6 +170,7 @@ export { Texture } from 'three/webgpu';`,
         const [a, b, side] = between(sheet.across, cu / (spec.cols - 1)), [c, e, down] = between([0, ...sheet.down], (rv - model.clothRows[slot]!) / (spec.rows - 1)), at0 = (row: number, col: number): number => (row === 0 ? bone(sheet.under) : first + (row - 1) * many + col);
         put(s, v, at.applyMatrix4(into), out.transformDirection(into), [[at0(c, a), (1 - down) * (1 - side)], [at0(c, b), (1 - down) * side], [at0(e, a), down * (1 - side)], [at0(e, b), down * side]], finishOf(Math.round(attribute(g, 'mat').getX(v))));
       }
+      coat = { surface: s, corners: Array.from({ length: n }, (_, v) => v).filter((v) => slope.getZ(v) >= 0 && Math.round(attribute(g, 'mat').getX(v)) !== WOOL) };
       part(s, Uint32Array.from(g.index!.array), Array.from({ length: n }, (_, v) => ({ ...placeOf(g, v), panel: [panel.getX(v), panel.getY(v)] as const, outer: slope.getZ(v) >= 0 ? 1 : 0 })), (v) => (Math.round(attribute(g, 'mat').getX(v)) === WOOL ? SCARF : slope.getZ(v) >= 0 ? CLOTHS : LINING));
     }
     const raw = readFileSync(join(folder, 'src/faces/heads', NAME, 'play.bin')), head = { file, data: { play: raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.length) } }, skull = room.headShape(head, 'play', true, true), hair = room.headShape(head, 'hair play', false);
@@ -215,8 +218,10 @@ export { Texture } from 'three/webgpu';`,
     };
     const clothes: Sort['paint'] = (t, w, wide) => paint.worn(blend(t, w), wide), bamboo: Sort['paint'] = (t, w) => paint.hat(blend(t, w).at, kinds[three(t)[0]]!);
     const sorts: Sort[] = [];
-    sorts[HANDS] = { fine: FINE.hands, paint: clothes }; sorts[WORN] = sorts[CLOTHS] = sorts[SCARF] = { fine: -1, paint: clothes }; sorts[LINING] = { fine: FINE.lining, paint: clothes };
+    sorts[HANDS] = { fine: FINE.hands, paint: clothes }; sorts[EDGE] = { fine: FINE.edge, box: true, paint: clothes }; sorts[WORN] = sorts[CLOTHS] = sorts[SCARF] = { fine: -1, paint: clothes }; sorts[LINING] = { fine: FINE.lining, paint: clothes };
     sorts[SKINNED] = { fine: FINE.face, paint: (t, w, wide) => paint.face(blend(t, w), wide) }; sorts[EYES] = { fine: FINE.eye, box: true, paint: (t, w) => blend(t, w).colour }; sorts[HAT] = { fine: FINE.hat, box: true, paint: bamboo }; sorts[INSIDE] = { fine: FINE.under, box: true, paint: bamboo };
+    // The edge of a sole is a line on the flat plan of its shoe. Such triangles get a place of their own, or they would show whatever lies beside that line.
+    for (let t = 0; t < sort.length; t++) if (sort[t] === WORN) { const [a, b, c] = three(t).map((v) => corners[v]!.uv) as [Place['uv'], Place['uv'], Place['uv']], [p, q, o] = three(t).map((v) => new Vector3().fromArray(sewn.surface.position, v * 3)) as [Vector3, Vector3, Vector3]; if (Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])) < 0.02 * q.sub(p).cross(o.sub(p)).length()) sort[t] = EDGE; }
     const laid = layFlat({ position: sewn.surface.position, index: sewn.index, flat: Float32Array.from(corners.flatMap((p) => [...p.uv])), sort, sorts }, all, [LOCKS, UNDER, WHITE]);
     console.log(`  ${laid.pieces} pieces, ${laid.fine.toFixed(0)} pixels a metre, ${laid.from.length} corners from ${corners.length}`);
     const painted = blank(laid.from.length);
@@ -226,7 +231,7 @@ export { Texture } from 'three/webgpu';`,
 
     // ---- lighter
     const white = [(WHITE[0] + WHITE[2] / 2) / PICTURE[0], (WHITE[1] + WHITE[3] / 2) / PICTURE[1]] as const, plank = boardSurface(rides, rest.length - board.length, paints.length, white), whole = joinSurfaces([{ surface: painted, index: laid.index }, locks, plank]), toHair = painted.paint.length, toBoard = toHair + locks.surface.paint.length;
-    const pick = (...which: number[]): Uint32Array => laid.index.filter((_, i) => which.includes(sort[Math.floor(i / 3)]!)), groups = { worn: pick(WORN), hands: pick(HANDS), face: pick(SKINNED), eyes: pick(EYES), hat: pick(HAT, INSIDE), cloth: pick(CLOTHS, LINING, SCARF), hair: locks.index.map((v) => v + toHair) }, levels: HeroLevel[] = [];
+    const pick = (...which: number[]): Uint32Array => laid.index.filter((_, i) => which.includes(sort[Math.floor(i / 3)]!)), groups = { worn: pick(WORN, EDGE), hands: pick(HANDS), face: pick(SKINNED), eyes: pick(EYES), hat: pick(HAT, INSIDE), cloth: pick(CLOTHS, LINING, SCARF), hair: locks.index.map((v) => v + toHair) }, levels: HeroLevel[] = [];
     for (const i of [0, 1]) {
       const less = await Promise.all(Object.entries(groups).map(([k, index]) => lighter(whole.surface, index, rest, TRIANGLES[k as keyof typeof TRIANGLES][i]!)));
       console.log(`  level ${i}: ${Object.keys(groups).map((k, n) => `${k} ${less[n]!.index.length / 3} of ${Object.values(groups)[n]!.length / 3}`).join(', ')}`);
@@ -256,7 +261,8 @@ export { Texture } from 'three/webgpu';`,
         if (i >= lead * steps && (i - lead * steps) % steps === 0) {
           follow();
           const own = (n: string): Quaternion => body.bones[body.rig.id[n]!]!.quaternion, shut = (n: string): number => Math.min(1, 2 * Math.acos(Math.min(1, Math.abs(own(n).w))) / body.marks.lidClose);
-          shots.push([...recorder.take(), ...rest.slice(face).map((b, k) => ({ move: b.move, turn: k < 2 ? own(`eye${'LR'[k]!}`).clone() : k < 4 ? about(shut(`lid${'LR'[k - 2]!}`) * closed[k === 2 ? 'L' : 'R']) : b.turn }))]);
+          const taken = [...recorder.take(), ...rest.slice(face).map((b, k) => ({ move: b.move, turn: k < 2 ? own(`eye${'LR'[k]!}`).clone() : k < 4 ? about(shut(`lid${'LR'[k - 2]!}`) * closed[k === 2 ? 'L' : 'R']) : b.turn }))];
+          under(coat!, rest, taken, body, bone('hips'), hangs); shots.push(taken);
           if (!plan.holds && shots.length % 40 === 1) worst = Math.max(worst, offBy(body.meshes.find((m) => m.name === 'gear') as SkinnedMesh, body.group, worn, rest, shots.at(-1)!));
         }
         i++;
@@ -370,4 +376,28 @@ function middleOf(shots: readonly Shot[]): Shot {
     for (const s of shots) { const { move: m, turn: q } = s[i]!, side = q.dot(first.turn) < 0 ? -1 : 1; move.add(m); q.toArray().forEach((v, k) => { sum[k]! += v * side; }); }
     return { move: move.divideScalar(shots.length), turn: new Quaternion().fromArray(sum).normalize() };
   });
+}
+
+/** How far out it is looked for, in which steps, and how far a bone may go; and how much thicker a boot is than its capsule. In metres. The first four of the game's capsules are the legs. */
+const REACH = 0.11, STEP = 0.01, MOST = 0.085, LEGS = 4, BOOT = 0.016;
+/** The game has a bone for every point of its cloth and holds each one outside the legs. Here a few bones carry the coat, and a heel that comes up behind would
+ *  come through between them. So its bones go outwards a little. */
+function under(coat: { surface: HeroSurface; corners: readonly number[] }, rest: Hero['bones'], shot: Shot, body: Body, hips: number, hangs: (bone: number) => boolean): void {
+  const into = body.group.matrixWorld.clone().invert(), caps = body.sim.caps.slice(0, LEGS).map(({ a, b, r }) => ({ a: a.clone().applyMatrix4(into), b: b.clone().applyMatrix4(into), r: r + BOOT })), { position, normal, bones, weights } = coat.surface;
+  const at = new Matrix4().compose(shot[hips]!.move, shot[hips]!.turn, new Vector3(1, 1, 1)), turned = shot[hips]!.turn.clone().invert(), p = new Vector3(), q = new Vector3(), n = new Vector3(), ray = new Vector3(), ab = new Vector3(), one = new Matrix4();
+  const inside = (x: Vector3): boolean => caps.some(({ a, b, r }) => { ab.copy(b).sub(a); const k = Math.max(0, Math.min(1, q.copy(x).sub(a).dot(ab) / ab.lengthSq())); return q.addScaledVector(ab, -k).lengthSq() < r * r; });
+  const gone = new Map<number, Vector3>();
+  for (let round = 0; round < 4; round++) {
+    const skin = new Map<number, Matrix4>(), of = (b: number): Matrix4 => { let m = skin.get(b); if (!m) { m = new Matrix4().compose(shot[b]!.move, shot[b]!.turn, new Vector3(1, 1, 1)); if (b !== hips) m.premultiply(at); skin.set(b, m.multiply(rest[b]!.inverse)); } return m; }, out = new Map<number, Vector3>();
+    for (const v of coat.corners) {
+      p.set(0, 0, 0); n.set(0, 0, 0);
+      for (let k = 0; k < 4; k++) { const w = weights[v * 4 + k]!; if (!w) continue; one.copy(of(bones[v * 4 + k]!)); p.addScaledVector(q.fromArray(position, v * 3).applyMatrix4(one), w); n.addScaledVector(q.fromArray(normal, v * 3).transformDirection(one), w); }
+      n.normalize();
+      let far = 0;
+      for (let t = 0; t <= REACH; t += STEP) if (inside(ray.copy(p).addScaledVector(n, t))) far = t + STEP;
+      if (far) for (let k = 0; k < 4; k++) { const b = bones[v * 4 + k]!, w = weights[v * 4 + k]!; if (!hangs(b)) continue; const had = out.get(b), push = n.clone().multiplyScalar(far * w); if (!had || had.lengthSq() < push.lengthSq()) out.set(b, push); }
+    }
+    if (!out.size) return;
+    for (const [b, push] of out) { const all = (gone.get(b) ?? new Vector3()).clone().add(push).clampLength(0, MOST); shot[b]!.move.add(all.clone().sub(gone.get(b) ?? new Vector3()).applyQuaternion(turned)); gone.set(b, all); }
+  }
 }
