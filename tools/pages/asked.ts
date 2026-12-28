@@ -149,7 +149,7 @@ export function check(page: string, data: string, world: string, crates: string)
     return n === named(n) || basename(there) === n ? there : join(data, `${n}-not-of-today`);
   };
   // Without the world's list the page asks for nobody, and that is no fault.
-  const list = where(`${world}.folk`), lines = existsSync(list) ? readFileSync(list, 'utf8').split('\n').map((l) => l.trim().split(/\s+/)).filter(([zone]) => zone) : [];
+  const list = where(`${world}.folk`), lines = existsSync(list) ? readFileSync(list, 'utf8').split('\n').map((l) => l.trim().split(/\s+/)).filter(([zone, word]) => zone && word !== 'call') : [];
   const folk = lines.map(([zone]) => zone!), having = (word: string) => lines.filter((l) => l.slice(1).includes(word)).map(([zone]) => zone!), voices = having('voice'), phones = having('phones');
   const { files, unknown } = spelled(found.keys(), { world, home, zones, heroes, music, folk, voices, phones });
   for (const n of unknown) wrong.push(`${n} in ${found.get(n)}: nobody has told tools/pages/asked.ts which names that can be`);

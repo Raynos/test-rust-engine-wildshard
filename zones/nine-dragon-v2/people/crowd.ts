@@ -38,7 +38,7 @@ const WORN = [0.02, 0.02, 0.022];
 const YIELDS = [4, 16] as const;
 export const shows = (lit: readonly Lit[]): [number, number] => { const mean = (of: (l: Lit) => number): number => lit.reduce((s, l) => s + of(l), 0) / lit.length, t = Math.min(1, Math.max(0, (mean((l) => l.near) - YIELDS[0]) / (YIELDS[1] - YIELDS[0]))); return [1 - t * t * (3 - 2 * t), 1 - mean((l) => l.share || 0)]; };
 /** On phones all who do the same thing share one body, each in their own clothes: so all the crowd has room on their card */
-const PHONES = process.env.PHONES === '1', SHARE = Number(process.env.SHARE ?? 10);
+const PHONES = process.env.PHONES === '1', SHARE = Number(process.env.SHARE ?? 25);
 /** m from the middle of whoever stands that a ring keeps, and from what is solid */
 const BESIDE = 0.74, WALL = 0.42;
 /** The crowd's bodies are lighter than the cooks', as in the game: the nearest have its middle one, and by this distance in metres each has the next. The last two are made of so many triangles, and of what somebody holds stays this share */
