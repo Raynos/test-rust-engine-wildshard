@@ -50,6 +50,7 @@ use crate::stash::Stash;
 use crate::steps::{self, Steps, Watch, let_go, part_in, sleep, within};
 use crate::store::{self, Hash};
 use crate::tally::Tally;
+use crate::world::opened_out;
 use crate::zone::{Body, Facts, Zone};
 
 /// In place of a number of tiles: asks for solid shapes.
@@ -1621,6 +1622,7 @@ impl Loader {
                 return self.dress_later(bare);
             }
         };
+        let hash = zone.hash();
         // It may have been closed meanwhile, and be open again with all it has.
         let mut zones = self.zones.borrow_mut();
         if let Some(held) = zones.get_mut(&kind).filter(|h| h.zone.lacks_plants()) {
@@ -1633,13 +1635,8 @@ impl Loader {
         }
         drop(zones);
         let (facts, given) = ready::facts_out(facts);
-        let fields = [
-            ("kind", (kind as u32).into()),
-            ("name", name.as_str().into()),
-            ("facts", facts),
-            ("codes", Array::new().into()),
-        ];
-        let kinds = ("kinds", Array::of1(&obj(&fields)).into());
+        let dressed = opened_out(kind, &name, hash, facts, &Array::new(), false);
+        let kinds = ("kinds", Array::of1(&dressed).into());
         let _ = self
             .scope
             .post_message_with_transfer(&obj(&[kinds]), &Array::of1(&given));
@@ -1755,14 +1752,7 @@ impl Loader {
         let codes: Array = opened.codes.iter().map(|c| JsValue::from_str(c)).collect();
         let lacks = opened.held.zone.lacks_plants();
         let (facts, given) = ready::facts_out(opened.facts);
-        let fields = [
-            ("kind", (kind as u32).into()),
-            ("name", name.as_str().into()),
-            ("facts", facts),
-            ("codes", codes.into()),
-            ("bare", lacks.into()),
-            ("hash", Uint8Array::from(&opened.held.zone.hash()[..]).into()),
-        ];
+        let said = opened_out(kind, &name, opened.held.zone.hash(), facts, &codes, lacks);
         if let Some(kept) = &opened.held.kept {
             for (piece, place) in self.moved.take() {
                 kept.place(piece, place);
@@ -1794,13 +1784,13 @@ impl Loader {
         drop(closing);
         self.zones.borrow_mut().insert(kind, opened.held);
         if again {
-            return Ok((obj(&fields).into(), given));
+            return Ok((said.into(), given));
         }
         if in_pieces {
             let _ = self.line.post_message(&add);
         }
         steps.tell("opened", obj(&[("shaders", shaders)]).into());
-        Ok((obj(&fields).into(), given))
+        Ok((said.into(), given))
     }
 
     /// An answer couldn't be made.

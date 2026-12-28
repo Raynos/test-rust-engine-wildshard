@@ -560,9 +560,13 @@ impl World {
         let hear = move |from: usize, data: JsValue| {
             let late = get(&data, "kinds");
             if let Some(kinds) = late.dyn_ref::<Array>() {
-                return come
-                    .borrow_mut()
-                    .extend(kinds.iter().filter_map(|k| Opened::from(&k)));
+                for k in kinds.iter() {
+                    match Opened::from(&k) {
+                        Some(o) => come.borrow_mut().push_back(o),
+                        None => web_sys::console::error_1(&format!("a loader said something odd of zone {:?}", get(&k, "name").as_string()).into()),
+                    }
+                }
+                return;
             }
             let Some(a) = data.dyn_ref::<Array>() else {
                 // Bytes come, though no page is whole yet.
@@ -2424,6 +2428,20 @@ struct Opened {
     hash: [u8; 32],
 }
 
+/// How a loader says that it has opened a zone, or that the plants of one that was bare are here now. Both go through
+/// `Opened::from`, so both are made here: when they said it each in its own words, one left out what the other had
+/// to say, and the plants never came.
+pub(crate) fn opened_out(kind: usize, name: &str, hash: [u8; 32], facts: JsValue, codes: &Array, bare: bool) -> js_sys::Object {
+    gpu::js::obj(&[
+        ("kind", (kind as u32).into()),
+        ("name", name.into()),
+        ("hash", Uint8Array::from(&hash[..]).into()),
+        ("facts", facts),
+        ("codes", codes.into()),
+        ("bare", bare.into()),
+    ])
+}
+
 impl Opened {
     /// None if it is something odd.
     fn from(k: &JsValue) -> Option<Opened> {
@@ -2594,5 +2612,16 @@ mod tests {
         let o = Opened::from(&said(&[7; 32])).expect("an open zone");
         assert_eq!((o.kind, o.name.as_str(), o.brief().hash), (3, "dunes", [7; 32]));
         assert!(Opened::from(&said(&[7; 31])).is_none());
+    }
+
+    /// One that was opened without its plants gets them by a second message.
+    #[test]
+    fn what_a_loader_says_of_a_zone_is_understood_with_and_without_its_plants() {
+        for bare in [true, false] {
+            let facts = ready::facts_out(Facts::default()).0;
+            let said = opened_out(3, "dunes", [7; 32], facts, &Array::new(), bare);
+            let o = Opened::from(&said.into()).expect("a zone");
+            assert_eq!((o.kind, o.name.as_str(), o.hash, o.bare, o.codes.len()), (3, "dunes", [7; 32], bare, 0));
+        }
     }
 }
