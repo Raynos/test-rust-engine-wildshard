@@ -50,7 +50,7 @@
     "texture-6": [65536, 0.521, 0.499],
     "texture-7": [65536, 0.553, 0.366],
     "texture-9": [1, 0.538, 1],
-    "the bank of the lake": [262144, 0.333, 0.585],
+    "the bank of the lake": [262144, 0.331, 0.583],
     "what lies where": [1048576, 0.0733, 0.0146]
   },
   "plants": {
@@ -73,7 +73,7 @@
     "cave": [52270],
     "ember": [80],
     "fall": [688],
-    "far_leaf": [124282],
+    "far_leaf": [123644],
     "grass": [30510],
     "ground": [124992],
     "leaf": [5439296],
@@ -99,7 +99,7 @@
     "world/fallen blocks": [263520, 732],
     "world/far cliffs": [130092, 962],
     "world/far rocks": [47726, 487],
-    "world/far trees": [124282, 1742],
+    "world/far trees": [123644, 1742],
     "world/fern": [738504, 6838],
     "world/herb": [47168, 2948],
     "world/juniper": [702900, 330],

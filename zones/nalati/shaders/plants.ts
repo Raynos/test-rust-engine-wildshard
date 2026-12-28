@@ -1,6 +1,8 @@
 // Everything that grows: grass and flowers, leaves, bark, bushes.
 import { hex, shader } from './common.ts';
 
+/** The normal the light sees on a blade or a flower (the room's vLeaf): the ground's, leant towards its own facing, which is mostly the eye, and a little against the wind. */
+const toEye = (ground: string, turn: string): string => `normalize(${ground} + vec3f(-.08, 0.0, 0.0) + .4 * normalize(vec3f(mix(cos(${turn}), normalize(p.view.xz + vec2f(.0001)).x, .62), 0.0, mix(sin(${turn}), normalize(p.view.xz + vec2f(.0001)).y, .62))))`;
 /**
  * Blades and ledge tufts. Point colour times the field's tint; alpha is how far up the plant. Fields carry the greens dark, so they are kept three times brighter.
  * kind: 0 a ledge's tuft, a copy like any other; 1 the meadow's low clumps, 2 its tall ones (the room: world/grass.ts). from: 1 for the far ring, which hides in the near one.
@@ -38,7 +40,8 @@ fn move_grass(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
 }
 fn surface_grass(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let t = p.col.a;
-  let n = normalize(vec3f(p.nrm.x * .5, abs(p.nrm.y) + .75, p.nrm.z * .5));
+  // In the meadow the light sees a blade lean towards the eye, as in the room. Straight up, a low look takes the sky's edge at full strength, and the green goes blue.
+  let n = select(normalize(vec3f(p.nrm.x * .5, abs(p.nrm.y) + .75, p.nrm.z * .5)), ${toEye('vec3f(p.nrm.x * .25, .75, p.nrm.z * .25)', 'p.extra.z * 6.2831')}, $kind > .5);
   let shadow = p.sun * @clouds(p, m) * mix(.5, 1.0, smoothstep(.05, .8, t));
   var alb = p.col.rgb * .3333333;
   if ($kind > .5) {
@@ -104,7 +107,7 @@ fn surface_flower(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
     ao = 1.0;
     thin = .5;
   }
-  let n = normalize(p.nrm);
+  let n = ${toEye('p.nrm * .75', 'p.seed * 43.0')};
   let shadow = p.sun * @clouds(p, m) * mix(.5, 1.0, smoothstep(.05, .8, p.col.a));
   return @end(@lit(alb, n, .6, thin, sheen, ao, shadow, 0.0, p, z), 1.0, n, p, z);
 }`,
