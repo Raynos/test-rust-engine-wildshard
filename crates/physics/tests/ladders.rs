@@ -195,7 +195,9 @@ fn a_wall_is_climbed_sideways_too_as_far_as_it_is_marked() {
     }
     for (way, end) in [(Vec3::Z, 3.0), (-Vec3::Z, -3.0)] {
         for _ in 0..240 {
-            go(&mut w, &t, way, false);
+            // Who presses on at its end lets go there: see below.
+            let there = (w.feet().z - end).abs() < 0.02;
+            go(&mut w, &t, if there { Vec3::ZERO } else { way }, false);
             assert_eq!(w.climbing().unwrap().how, How::Wall);
         }
         assert!((w.feet().z - end).abs() < 0.05, "{w:?}");
@@ -652,5 +654,39 @@ fn a_rock_in_the_middle_is_passed_by_the_side_key() {
                 assert!(there(&w), "{ahead}, {degrees} degrees, from {z}: {w:?}");
             }
         }
+    }
+}
+
+/// Whoever presses only to a side comes to the wall's end or to a rock, and lets go there after a second. Whoever holds still, or
+/// presses up as well, holds on.
+#[test]
+fn at_the_end_of_a_wall_they_let_go() {
+    let rock = block(Vec3::new(1.5, 1.0, 1.4), Vec3::new(3.0, 8.0, 2.0));
+    for more in [vec![], rock] {
+        let t = tower(WALL, more);
+        for side in [1.0, -1.0] {
+            let mut w = holds_at(&t, 4.0, 0.0);
+            let way = Vec3::Z * side;
+            let mut waits = 0.0;
+            for _ in 0..300 {
+                let z = w.feet().z;
+                go(&mut w, &t, way, false);
+                if w.climbing().is_none() {
+                    break;
+                }
+                waits = if (w.feet().z - z).abs() < 0.001 { waits + DT } else { 0.0 };
+            }
+            assert!((0.9..1.2).contains(&waits), "{side}: {waits} s, {w:?}");
+            for _ in 0..180 {
+                go(&mut w, &t, way, false);
+                assert!(w.climbing().is_none(), "{side}: {w:?}");
+            }
+            assert!(w.feet().y < 0.05, "{side}: {w:?}");
+        }
+        let mut w = holds_at(&t, 4.0, 0.0);
+        for _ in 0..600 {
+            go(&mut w, &t, Vec3::ZERO, false);
+        }
+        assert!(w.climbing().is_some(), "{w:?}");
     }
 }

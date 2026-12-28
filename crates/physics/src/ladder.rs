@@ -68,6 +68,9 @@ const CLEAR: f32 = 1.0;
 const CENTRES: f32 = 1.0;
 /// Metres to a side that a mover pushes whoever hangs there. Then it goes through them, as they hold on.
 const PUSHED: f32 = 0.3;
+/// Whoever presses only to a side of a wall and gets no further there, at its end or at a rock, lets go after so many
+/// seconds.
+const LETS_GO: f32 = 1.0;
 /// Metres below its foot and over its head at which there is still something to hold.
 const ENDS: [f32; 2] = [1.0, 0.4];
 /// On the way down something may hold them up that is too steep to stand on. They let go and slide down it if there is
@@ -148,6 +151,8 @@ pub(crate) struct Held {
     /// Where they last looked for the top: the height, and how far beside the middle.
     looked: [f32; 2],
     stalls: Stalls,
+    /// Seconds for which they have pressed to a side and got nowhere.
+    ends: f32,
 }
 
 /// How somebody gets on.
@@ -282,6 +287,7 @@ impl Held {
             speed: [0.0; 2],
             looked: [f32::MIN, 0.0],
             stalls: Stalls::default(),
+            ends: 0.0,
         })
     }
 
@@ -328,6 +334,7 @@ impl Held {
                         speed: [0.0; 2],
                         looked: [f32::MIN, 0.0],
                         stalls: Stalls::default(),
+                        ends: 0.0,
                     });
                 }
             }
@@ -627,6 +634,11 @@ impl Held {
         self.out = self.face.off(to)[0].max(OUT[0]);
         let by = to - feet;
         self.speed = [by.y / dt, by.dot(self.face.side()) / dt];
+        let stops = up == 0.0 && along != 0.0 && self.speed[1] * along.signum() < 0.1 * along.abs();
+        self.ends = if stops { self.ends + dt } else { 0.0 };
+        if self.ends > LETS_GO {
+            return Goes::Off;
+        }
         if by.y.abs() < (rise * dt).abs() {
             self.pace = by.y / dt;
         }
