@@ -40,6 +40,8 @@ fn living_falls(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_inde
     let p = hero_corner(c, tri & 63u, weight, inst, base);
     let q = hero_corner(c, (tri >> 8u) & 63u, weight, inst, base);
     let r = hero_corner(c, (tri >> 16u) & 63u, weight, inst, base);
+    // As in `find` of hero_light.wgsl: a back that the world doesn't draw takes no shadow. Here all counts from the camera.
+    if ((c.flags & DOUBLE_SIDED) == 0u && dot(cross(q.pos - p.pos, r.pos - p.pos), p.pos) >= 0.0) { continue; }
     var whose = 0u;
     for (var left = near; left != 0u; left &= left - 1u) {
       let k = firstTrailingBit(left);
