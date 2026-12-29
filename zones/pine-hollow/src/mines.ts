@@ -12,6 +12,8 @@ import { slim } from './slim.ts';
 import { split } from './split.ts';
 import { lampsOf, underLand } from './lamps.ts';
 import { meshesIn } from './town.ts';
+import { neighbours } from './ends.ts';
+import { roomsOf } from './rooms.ts';
 import { MAW, SHAFT } from './ways.ts';
 import { Kit, type Lamp } from './room/world/kit.ts';
 import { marketLight } from './room/world/marketlight.ts';
@@ -55,6 +57,7 @@ export async function mines(zone: Zone): Promise<{ rock: number; props: number; 
   let left = 0;
   for (const m of rocks) { const g = rockShape(m.geometry); if (g) { slim(g, 0.09, { normal: 0.05, color: 0.2, aCave: 0.08 }); left += g.index!.count / 3; const one = new Mesh(g, stone); one.name = m.name; const from = inNave(g.boundingBox!) ? NAVE : ROCK, at = g.boundingBox!.getCenter(one.position); g.translate(-at.x, -at.y, -at.z); group.add(far(one, 'none', from)); } }
   furnish(rest); group.add(...split(rest, { cell: 56, fine: FINE, name: 'mines' }).map((m) => (atItsEnd(new Box3().setFromObject(m)) ? far(m, 'none', NAVE) : m)));
+  neighbours(group, /^mines/, 60, roomsOf);
   under.add(solid(group, { surface: 'stone' }));
   under.add(throwsShade(far(new Mesh(shell(), behindMaterial() as unknown as Material), 'none', { gone: 480, thin: 370 }), false));
   lampsOf(under as never, lamps, { join: 6, least: 40, reach: underLand, ball: 8 }); flames(under as never, fires, 120);

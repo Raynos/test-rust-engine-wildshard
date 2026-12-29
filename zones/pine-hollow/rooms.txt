@@ -1,0 +1,40 @@
+# Made by tools/rooms.ts from src/rooms.ts: change that one. Walkable boxes of the mines, and in which boxes the things have their middle that one sees from there.
+room hall = 88,-34,-128,136,-31,-32
+room stair = 104,-58,-50,120,-32,-6
+room market = 20,-58,-52,126,-48,16
+room lift = 14,-84,20,53,-80,63
+room forge = -52,-84,34,-8,-80,70
+room foundry = -6,-86,93,42,-82,139
+room gallery = 4,-168,24,48,-164,58
+room stope = 36,-196,-30,84,-174,18
+room arena = -28,-222,-28,28,-218,28
+room glimmer = -126,-104,-96,-54,-92,-28
+room batroost = -184,-78,-40,-126,-70,10
+room tarn = -162,-92,64,-94,-86,128
+room nest = -76,-66,-192,-5,-60,-146
+hall : mines.* @ 72,-50,-144,152,-1,-16
+hall : mines.* @ 80,-60,-24,130,-40,10
+stair : mines.* @ 88,-74,-66,136,-2,10
+market : mines.* @ 4,-74,-68,142,-18,32
+market : mines.* @ 90,-30,-115,134,-20,-80
+market : mines.* @ 0,-84,-4,44,-58,34
+lift : mines.* @ -2,-100,4,69,-58,79
+lift : mines.* @ -60,-145,20,55,-50,90
+forge : mines.* @ -68,-100,18,8,-58,86
+forge : mines.* @ -68,-90,20,56,-68,70
+foundry : mines.* @ -22,-102,77,58,-60,155
+foundry : mines.* @ -30,-92,30,24,-68,92
+gallery : mines.* @ -12,-184,8,64,-112,74
+stope : mines.* @ 20,-212,-46,100,-144,34
+arena : mines.* @ -44,-238,-44,44,-184,44
+glimmer : mines.* @ -142,-120,-112,-38,-62,-12
+batroost : mines.* @ -200,-94,-56,-110,-10,26
+batroost : mines.* @ -155,-90,25,-140,-70,40
+tarn : mines.* @ -178,-108,48,-78,-64,144
+nest : mines.* @ -92,-82,-208,11,-24,-130
+place camp = 60,12.28,204
+place mill = 130.8,8.4,28.4
+place falls = 144,9.5,-146
+place plaza = -14,132.2,21
+place greathall = 107.95,-32.2,-105.06
+place track = 106.3,-50.2,10.1
