@@ -15,6 +15,8 @@
     "spawns": [1]
   },
   "solids": {
+    "blown sand, east, sand": [1, 1957],
+    "blown sand, south, sand": [1, 1994],
     "east edge, stone": [5, 5897],
     "north edge, stone": [4, 6287],
     "sand, sand": [2, 337958],
@@ -52,6 +54,7 @@
   },
   "plants": {},
   "materials": {
+    "blown sand": [6792],
     "bone# #a#d#e": [1110],
     "bone# cfa#a": [18514],
     "bowl# market cfa#a": [49],
@@ -146,6 +149,8 @@
     "Windlass carriage:props cloth": [72, 1],
     "Windlass carriage:props wood": [156, 1],
     "Windlass rope": [28, 1],
+    "blown sand, east": [3360, 1],
+    "blown sand, south": [3432, 1],
     "butte_e": [10822, 1],
     "butte_gate_n": [11280, 1],
     "butte_gate_s": [10904, 1],
