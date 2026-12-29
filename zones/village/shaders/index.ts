@@ -353,21 +353,26 @@ fn move_village_swell(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
 });
 export const swellMaterial = (air: readonly [number, number, number], name = 'swell', own: { through?: number; lift?: number; corn?: number } = {}): SurfaceMaterial => surface(swell, { ...own, air: new Color(...air) }, { name, side: 'double' });
 
-/** Smoke: a ribbon along the way that the film's puffs take, turned to face you. uv.x is -1 to 1 across, uv.y 0 at the mouth to 1 after 13 seconds. `puff`: half the width here in metres, and a number of its own. */
+/** Smoke: a tube along the way that the film's puffs take, laid flat and turned to face you. Its normal points away from the middle, uv.y is 0 at the mouth to 1 after 13 seconds. `puff`: half the width here in
+ * metres, a number of its own, and how thick the tube is at rest. Painted, past the end of all shaders, it stands at rest: parts/smoke.ts. */
 const smoke = wgsl({
   name: 'village_smoke', params: { thick: 0.85 }, extra: ['puff'], maxOffset: 2,
   code: /* wgsl */ `
+// Which way it goes there, and what lies across that for an eye in this direction.
+fn village_smoke_side(age: f32, to_eye: vec3f) -> vec3f {
+  let q = min(age * 0.1, 1.0); let blown = 0.1 + 0.62 * q * q * (3.0 - 2.0 * q) + 0.372 * q * (1.0 - q) * age * 0.1;
+  let side = cross(normalize(vec3f(0.9 * blown, 0.95 - 0.04 * age, -0.42 * blown)), to_eye); return side / max(length(side), 0.01);
+}
 fn move_village_smoke(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
-  let age = v.uv.y * 13.0; let q = min(age * 0.1, 1.0); let blown = 0.1 + 0.62 * q * q * (3.0 - 2.0 * q) + 0.372 * q * (1.0 - q) * age * 0.1;
-  let on = normalize(vec3f(0.9 * blown, 0.95 - 0.04 * age, -0.42 * blown)); let side = cross(on, v.eye - v.pos);
+  let age = v.uv.y * 13.0; let middle = v.pos - v.nrm * v.extra.z; let side = village_smoke_side(age, v.eye - middle);
   let swing = vec2f(sin(age * 0.55 + v.extra.y * 6.3 + v.time * 0.12), cos(age * 0.45 + v.extra.y * 9.1 + v.time * 0.1)) * 0.25 * smoothstep(0.0, 9.0, age);
-  return side / max(length(side), 0.01) * (v.uv.x * v.extra.x) + vec3f(swing.x, 0.0, swing.y);
+  return side * (dot(v.nrm, side) * v.extra.x) - v.nrm * v.extra.z + vec3f(swing.x, 0.0, swing.y);
 }
 fn surface_village_smoke(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   // Lumps as large as the puffs, going up as fast as they do.
-  let q = vec2f(p.uv.x * p.extra.x * 0.8 + p.extra.y * 37.0, p.uv.y * 9.0 - p.time * 0.4);
+  let u = dot(p.nrm, village_smoke_side(p.uv.y * 13.0, p.view)); let q = vec2f(u * p.extra.x * 0.8 + p.extra.y * 37.0, p.uv.y * 9.0 - p.time * 0.4);
   let puff = ws_noise2(q) * 0.6 + ws_noise2(q * 2.3 + 4.0) * 0.4;
-  let edge = 1.0 - smoothstep(0.1, 1.0, abs(p.uv.x) + (puff - 0.5) * 1.1);
+  let edge = 1.0 - smoothstep(0.1, 1.0, abs(u) + (puff - 0.5) * 1.1);
   let fade = smoothstep(0.0, 0.04, p.uv.y) * pow(max(1.0 - p.uv.y, 0.0), 1.15);
   var s: Surface;
   s.color = z.sun_col.rgb * 0.16 * (0.75 + 0.5 * puff) + z.amb_up.rgb * 0.3183;
@@ -375,7 +380,7 @@ fn surface_village_smoke(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   return s;
 }`,
 });
-export const smokeMaterial = (): SurfaceMaterial => surface(smoke, {}, { name: 'smoke', alpha: 'blend', side: 'double' });
+export const smokeMaterial = (): SurfaceMaterial => surface(smoke, {}, { name: 'smoke', alpha: 'blend' });
 
 /** Birds beat their wings now and then, each at its own pace, and rise and fall a little. */
 const bird = wgsl({
