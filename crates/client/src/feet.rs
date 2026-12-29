@@ -677,6 +677,13 @@ impl Feet {
             .is_some_and(|(at, t)| t.is_dark(near, at))
     }
 
+    /// How steep one walks in a kind of zone, in degrees, in the same way.
+    pub fn put_steepest(&mut self, zone: u32, degrees: f32) {
+        if let Some(touch) = &mut self.touch {
+            touch.put_steepest(zone, degrees);
+        }
+    }
+
     /// The water of a kind of zone, in the same way.
     pub fn put_water(&mut self, zone: u32, water: Water) {
         if let Some(touch) = &mut self.touch {

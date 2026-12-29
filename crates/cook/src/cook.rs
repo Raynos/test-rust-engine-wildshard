@@ -176,10 +176,15 @@ pub fn cook_again(bytes: &[u8], options: &Options, again: &mut dyn FnMut(&[u8]) 
         }
         crown.then(|| surface_light(set, p, None))
     });
+    if let Some(c) = options.calm.iter().find(|c| !json.meshes.iter().any(|m| m.name.starts_with(&c.name))) {
+        return Err(format!("calm={}: no shape's name begins like that", c.name).into());
+    }
     let mut baker = Baker::new(&pack_file, &src, &looks, &shadows, &stand_ins);
+    baker.calm = &options.calm;
     let (taken, trees) = trees(&all, &mut baker, options);
     if trees.is_empty() {
         baker = Baker::new(&pack_file, &src, &looks, &shadows, &stand_ins);
+        baker.calm = &options.calm;
     }
     let (body, models): (Vec<&Set>, Vec<&Set>) = all
         .iter()

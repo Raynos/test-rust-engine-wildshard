@@ -247,7 +247,7 @@ fn run(args: &[String]) -> Result<(), String> {
             println!("{}", world.report);
             Ok(())
         }
-        [input, output, how @ ..] if how.iter().all(|h| h == "rounded" || h == "shut" || h == "outside" || h.starts_with("near=") || h.starts_with("shut=") || h.starts_with("held=") || h.starts_with("light=") || h.starts_with("lists=") || h.starts_with("merged=")) => {
+        [input, output, how @ ..] if how.iter().all(|h| h == "rounded" || h == "shut" || h == "outside" || h.starts_with("near=") || h.starts_with("shut=") || h.starts_with("held=") || h.starts_with("light=") || h.starts_with("lists=") || h.starts_with("merged=") || h.starts_with("calm=")) => {
             let light = how.iter().find_map(|h| h.strip_prefix("light=")).map(read).transpose()?.map(std::sync::Arc::new);
             let pack = read(input)?;
             // Before anything else reads them: `shut` looks at the pack's border even before the cook begins.
@@ -259,6 +259,8 @@ fn run(args: &[String]) -> Result<(), String> {
             let mut options = cook::Options { progress: true, rounded: how.iter().any(|h| h == "rounded"), light, lists: lists(how)?, merged: merged(how)?, ..Default::default() };
             // `near=x,z,60`: a quick look at what lies round that place, see `near`. The borders of so little don't matter.
             options.near = how.iter().find_map(|h| h.strip_prefix("near=")).map(cook::near::Near::read).transpose()?;
+            // `calm=<name>:<metres>[:<below>]`, any number of them: shapes that keep their long edges, see `cook::Calm`.
+            options.calm = how.iter().filter_map(|h| h.strip_prefix("calm=")).map(cook::Calm::read).collect::<Result<_, _>>()?;
             // `held=<file>`: the open borders that an earlier cook named, one a line as it said them, held from the start.
             if let Some(h) = how.iter().find_map(|h| h.strip_prefix("held=")) {
                 options.open = cook::rim::named(&String::from_utf8_lossy(&read(h)?))?;
@@ -273,7 +275,7 @@ fn run(args: &[String]) -> Result<(), String> {
             println!("{report}");
             Ok(())
         }
-        _ => Err("usage: cook <in.wspack> <out.wshard> [rounded] [shut or shut=<the file it made before>] [held=<open borders>] [near=x,z,metres for a trial] [lists=0.75,1.3: how wide lists of copies are] [merged=60000,20000: with how few triangles together copies join the zone's shape, far off and at once] [outside: for a pack from somebody one doesn't know] | cook check <file.wshard> | cook border <file.wshard> | cook holes <in.wspack>... \
+        _ => Err("usage: cook <in.wspack> <out.wshard> [rounded] [shut or shut=<the file it made before>] [held=<open borders>] [near=x,z,metres for a trial] [lists=0.75,1.3: how wide lists of copies are] [merged=60000,20000: with how few triangles together copies join the zone's shape, far off and at once] [calm=<how names of shapes begin>:<metres>[:<below this height>], shapes whose edges are cut from there on and not from 3 m] [outside: for a pack from somebody one doesn't know] | cook check <file.wshard> | cook border <file.wshard> | cook holes <in.wspack>... \
                   | cook compare <old.wshard> <new.wshard> [anyway] \
                   | cook world <layout.json> <out.wsworld> | cook pieces <in.wspack> \
                   | cook repack <in.wshard> <out.wshard> [alone] | cook renew <in.wshard> <out.wshard> [its pack, for smaller pictures] [--near-first] \

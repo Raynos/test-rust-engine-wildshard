@@ -521,6 +521,11 @@ impl World {
         names.join("\n")
     }
 
+    /// The kinds of zone that say how steep one walks there, each by its number and with its degrees.
+    pub fn steepest(&self) -> impl Iterator<Item = (u32, f32)> {
+        self.kinds.iter().enumerate().filter_map(|(i, k)| Some((i as u32, k.traits.steepest?)))
+    }
+
     /// The number of a kind of zone, its movers and their keys, once its file is open. No name: the only one.
     pub fn movers_of(&self, name: &str) -> Option<(u32, &[Mover], &[ClipKey])> {
         let i = self
@@ -1367,6 +1372,12 @@ impl World {
         let shared = (self.shared_space(), self.shared[0].sun_dir);
         let (space, sun_dir) = own.or_else(shut).unwrap_or(shared);
         (space, glam::Vec3::from_slice(&sun_dir[..3]))
+    }
+
+    /// How small a computer's picture may get in the zone of a cell, if it says so: `fit::Pace::may_go_to`.
+    pub fn least_picture(&self, cell: [i32; 2]) -> Option<f32> {
+        let place = *self.place_at.get(&cell)? as usize;
+        self.kinds[self.layout.places[place].kind as usize].traits.looks.least()
     }
 
     /// The first and last cell that hold a zone.

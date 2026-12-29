@@ -949,7 +949,7 @@ pub struct Held {
 struct Opened {
     held: Held,
     facts: Facts,
-    codes: Vec<String>,
+    codes: Codes,
     /// Bytes that it took, how many the whole file has, and whether they were here already.
     bytes: u64,
     size: u64,
@@ -958,6 +958,29 @@ struct Opened {
     ahead: Option<(u64, Vec<u8>)>,
     /// Where its models stand, for the fetcher: `Spots::to_words`.
     spots: Option<Vec<u32>>,
+}
+
+/// The shaders of a zone for whoever draws, and what each is called. They were megabytes in this worker's own memory, which
+/// never shrinks, so they leave it before the costs come.
+struct Codes {
+    texts: Array,
+    groups: Array,
+}
+
+impl Codes {
+    fn of(codes: Vec<String>) -> Codes {
+        let (texts, groups) = (Array::new(), Array::new());
+        for c in codes {
+            groups.push(&JsValue::from(steps::group_name(&c)));
+            texts.push(&JsValue::from_str(&c));
+        }
+        Codes { texts, groups }
+    }
+}
+
+/// Lets messages in between two parts of long work.
+async fn pause() {
+    let _ = JsFuture::from(sleep(0)).await;
 }
 
 /// Milliseconds until plants that couldn't be had are asked for again.
@@ -1118,15 +1141,20 @@ async fn open_front(
         }
     };
     let kept = Rc::new(kept);
-    let fits = |tables: &Message| Links::for_start(tables.reader(), &start);
-    let links = match old_tables.and_then(|t| fits(&t).ok()) {
-        Some(links) => links,
+    pause().await;
+    let groups = start.groups()?;
+    // Their end is two thirds of them, and is read only once the front is gone from memory.
+    let fits = |tables: &Rc<Message>| Links::begin(tables.reader(), hash, groups);
+    // None: they lie on disk already.
+    let mut fresh = None;
+    let (links, later) = match old_tables.and_then(|t| fits(&Rc::new(t)).ok()) {
+        Some(both) => both,
         None => {
             let asked = ask_now.unwrap_or_else(|| ask_for_tables(loader, steps, name, false));
             steps.at(&format!("loading the tables of {name}"));
             // They may be missing, or belong to another version of the file or of this page.
-            let came = |t: Option<Uint8Array>| t.map(Message::new).ok_or("there are none".into());
-            let with = |t: Message| Ok((fits(&t)?, t));
+            let came = |t: Option<Uint8Array>| t.map(|t| Rc::new(Message::new(t))).ok_or("there are none".into());
+            let with = |t: Rc<Message>| Ok((fits(&t)?, t));
             let mut all = outside(asked).await.and_then(came).and_then(with);
             if let (Err(e), Some(_)) = (&all, &start.today) {
                 // Its packs lie in no order that tables could be worked out in on the way.
@@ -1136,30 +1164,48 @@ async fn open_front(
                 all = all.map_err(|e| format!("the tables of {url}: {e}"));
                 all.as_ref().map_err(String::clone)?;
             }
-            let (links, tables) = match all {
+            let (both, tables) = match all {
                 Ok(all) => all,
                 Err(e) => {
                     web_sys::console::warn_1(&format!("the tables of {url}: {e}").into());
                     steps.at(&format!("working out the tables of {name}"));
                     let tables = make_tables(loader, steps, kind, &url, &start, &kept).await;
                     let tables = tables.map_err(|e| format!("{url}: {e}"))?;
-                    let tables = Message::new(Uint8Array::from(&tables[..]));
+                    let tables = Rc::new(Message::new(Uint8Array::from(&tables[..])));
                     (fits(&tables).map_err(|e| format!("{url}: {e}"))?, tables)
                 }
             };
-            // It is all there, as `fits` has read it to its end.
-            let read = |at: usize, out: &mut [u8]| drop(tables.read(at as u64, out));
-            for (number, part) in sealed_from(TABLES, tables.size() as usize, read) {
-                loader.keep(kind, number, &part);
-            }
-            links
+            fresh = Some(tables);
+            both
         }
     };
+    pause().await;
     // The line has the pieces already if it was open before.
     let tells = loader.stands && !loader.closing.borrow().was_open(kind as u32);
     let models = tells.then(|| kept.pieces.models(&start)).transpose()?;
-    let opened = Zone::from_start(start, Box::new(kept.clone()), links);
-    let (zone, facts, codes) = opened.map_err(|e| format!("{url}: {e}"))?;
+    let opened = Zone::begin(start, Box::new(kept.clone()), links);
+    let (mut zone, mut facts, codes, ground) = opened.map_err(|e| format!("{url}: {e}"))?;
+    let codes = Codes::of(codes);
+    pause().await;
+    let end = match later.end() {
+        Some(end) => end,
+        None => {
+            web_sys::console::warn_1(&format!("the tables of {url} are broken: once more").into());
+            let came = outside(ask_for_tables(loader, steps, name, true)).await?;
+            let tables = Rc::new(Message::new(came.ok_or_else(|| format!("{url} has no tables"))?));
+            let (_, later) = fits(&tables).map_err(|e| format!("the tables of {url}: {e}"))?;
+            fresh = Some(tables);
+            later.end().ok_or_else(|| format!("the tables of {url} end too early"))?
+        }
+    };
+    if let Some(tables) = fresh {
+        // They are whole: `end` has read all of them.
+        let read = |at: usize, out: &mut [u8]| drop(tables.read(at as u64, out));
+        for (number, part) in sealed_from(TABLES, tables.size() as usize, read) {
+            loader.keep(kind, number, &part);
+        }
+    }
+    zone.finish(&mut facts, ground, end);
     let clumps = clumps_in(&facts.costs);
     let spots = models.zip(clumps).map(|(m, c)| Spots::of(c, &m).to_words());
     if let Some(bytes) = rest {
@@ -1228,6 +1274,7 @@ async fn open_whole(
     steps.at(&format!("unpacking {name}"));
     let zone = Zone::open(body, tables.as_deref());
     let (zone, facts, codes) = zone.map_err(|e| format!("{url}: {e}"))?;
+    let codes = Codes::of(codes);
     Ok(Opened {
         held: Held {
             bytes: zone.bytes(),
@@ -1874,13 +1921,11 @@ impl Loader {
         if hash.is_some_and(|h| h != opened.held.zone.hash()) {
             return Err(changed(&url));
         }
-        let groups = opened.codes.iter();
-        let groups = groups.map(|c| JsValue::from(steps::group_name(c)));
-        let shaders = groups.collect::<Array>().into();
-        let codes: Array = opened.codes.iter().map(|c| JsValue::from_str(c)).collect();
+        let Codes { texts, groups } = opened.codes;
+        let shaders = groups.into();
         let lacks = opened.held.zone.lacks_plants();
         let (facts, given) = ready::facts_out(opened.facts);
-        let said = opened_out(kind, &name, opened.held.zone.hash(), facts, &codes, lacks);
+        let said = opened_out(kind, &name, opened.held.zone.hash(), facts, &texts, lacks);
         if let Some(kept) = &opened.held.kept {
             for (piece, place) in self.moved.take() {
                 kept.place(piece, place);

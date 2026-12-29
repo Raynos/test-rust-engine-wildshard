@@ -14,7 +14,7 @@ use crate::climb;
 use crate::pool::{Here, Lines, Near};
 use crate::rails::is_past;
 use crate::walk::{Line, Tri};
-use crate::walker::{CLIMB, GRAVITY, JUMP, STANDS, body, middle};
+use crate::walker::{CLIMB, GRAVITY, JUMP, body, middle};
 use format::solid::ON_FOOT;
 use glam::Vec3;
 use std::cell::Cell;
@@ -764,15 +764,16 @@ impl Looks<'_> {
     fn lands(&mut self, body: &Body, from: Vec3, far: f32) -> Option<Vec3> {
         let down = Vec3::Y * -far;
         let hit = self.hit(body, from, down)?;
+        let stands = self.touch.stands(self.near, from);
         let feet = from + down * hit.part - middle(Vec3::ZERO);
-        if hit.normal.y >= STANDS {
+        if hit.normal.y >= stands {
             return Some(feet);
         }
         // Its side is on an edge. What is under its middle counts.
         let foot = Body::ball(0.1).on_foot();
         let under = self.hit(&foot, feet + Vec3::Y * 0.4, Vec3::Y * -0.55);
         under
-            .filter(|h| h.part > 0.0 && h.normal.y >= STANDS)
+            .filter(|h| h.part > 0.0 && h.normal.y >= stands)
             .map(|_| feet)
     }
     /// Something here takes people along: what moves, what is climbed hand over hand, or the air.

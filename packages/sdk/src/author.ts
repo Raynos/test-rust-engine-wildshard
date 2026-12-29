@@ -480,6 +480,8 @@ export class Zone extends Space {
   keepsGround(): void { this.traits.keepsGround(); }
   /** Phones draw no finer land here than up to release 54: for a zone whose wood already takes all of a picture's time. */
   coarseOnPhones(): void { this.traits.coarseOnPhones(); }
+  /** The steepest ground that one can walk up here, 30 to 70 degrees; on what is steeper one slides down. Without it 50, as in every zone. Mounts keep their own. */
+  steepest(degrees: number): void { this.traits.steepest(degrees); }
   /** How one says that somebody is there: "on the island". Without it, "in" and the zone's name. */
   inside(words: string): void { this.traits.inside(words); }
   /** How the engine finishes the zone's light and picture: shade, live shadows of the sun, dark corners, glow. `wshard traits` writes it, without a cook. */

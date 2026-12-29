@@ -6,7 +6,7 @@ use crate::bvh::Bvh;
 use crate::half;
 use crate::light::{Caster, Shade};
 use crate::look::{Looks, Spot};
-use crate::dag::Surfaces;
+use crate::dag::{Calm, Surfaces};
 use crate::stand_ins::{LightOf, StandIns};
 use crate::mesh::{Grid, Leaf, Mesh, Piece, Plan, Surface, UV_LOG2, Vert, grid_vec, pack_normal, pos_key};
 use crate::wspack::{Alpha, Far, Kind, Pack, Result, Side};
@@ -293,6 +293,8 @@ struct Raw<'a> {
     own_light: bool,
     /// Its long edges stay: see `GONE_BEFORE_BAKED`.
     uncut: bool,
+    /// The number of its shape, from 1 on, if that one is a [`Calm`] and has the point for itself. 0 for all others.
+    calm: u32,
 }
 
 impl Raw<'_> {
@@ -341,6 +343,7 @@ pub struct Baker<'a> {
     pub stuck: std::collections::BTreeMap<u16, usize>,
     pub near: Vec<NearPoint>,
     pub crown_at: Option<Affine3A>,
+    pub calm: &'a [Calm],
     near_index: FxHashMap<NearKey, u32>,
 }
 /// What the bake gives each point: its colour, its light, and its [`Surfaces::more`].
@@ -351,7 +354,7 @@ type NearKey = ([u16; 8], [i8; 3]);
 /// Below this, of 255, in sun and sky no light comes to a place at all: mostly it lies inside something.
 pub const NO_LIGHT: u8 = 5;
 /// Edges longer than this are cut where light or colour changes along them.
-const LONG_EDGE: f32 = 3.0;
+pub const LONG_EDGE: f32 = 3.0;
 /// Metres. What has its own light and is gone by here is never cut for the baked look, which begins at 160 m: hardly a tenth of
 /// it is mixed in by then.
 const GONE_BEFORE_BAKED: f32 = 175.0;
@@ -378,8 +381,13 @@ impl<'a> Baker<'a> {
             stuck: Default::default(),
             near: Vec::new(),
             crown_at: None,
+            calm: &[],
             near_index: FxHashMap::default(),
         }
+    }
+
+    fn calm_of(&self, mesh: usize) -> Option<&'a Calm> {
+        self.calm.iter().find(|c| self.pack.json.meshes[mesh].name.starts_with(&c.name))
     }
 
     fn surface(
@@ -439,6 +447,7 @@ impl<'a> Baker<'a> {
             }
             let uses_uv = !src.uv.is_empty() && self.looks.needs_uv(set.material);
             let surface = self.surface(set, src.flat, uses_uv, plan.is_some());
+            let calm = if in_zone && self.calm_of(set.mesh).is_some() { set.mesh as u32 + 1 } else { 0 };
             for p in *list {
                 let turn = Mat3::from(p.to.matrix3).inverse().transpose();
                 let light_of = self.stand_ins.of(set, &self.crown_at.map_or(p.to, |to| to * p.to));
@@ -464,11 +473,17 @@ impl<'a> Baker<'a> {
                             full_sun: set.full_sun,
                             own_light: set.own_light,
                             uncut: set.own_light && set.leave.is_some_and(|l| l[1] <= GONE_BEFORE_BAKED),
+                            calm,
                         };
-                        *index.entry(raw.bits()).or_insert_with(|| {
+                        let at = *index.entry(raw.bits()).or_insert_with(|| {
                             raws.push(raw);
                             raws.len() as u32 - 1
-                        })
+                        });
+                        // A point that another shape has too belongs to none.
+                        if raws[at as usize].calm != calm {
+                            raws[at as usize].calm = 0;
+                        }
+                        at
                     })
                     .collect();
                 for (k, t) in src.tris.iter().enumerate() {
@@ -1020,6 +1035,25 @@ impl<'a> Baker<'a> {
         };
         let mut list: Vec<(Edge, u32, u32)> = Vec::new();
         let puff = |raws: &[Raw<'_>], t: &[u32; 3]| self.surfaces.is_puff(raws[t[0] as usize].surface);
+        // Edges inside one calm shape: two of its faces meet there and no other does. Where it ends, or meets something
+        // else, both sides are cut as ever, or there would be slits.
+        let mut inside: FxHashMap<Edge, (u32, u32)> = FxHashMap::default();
+        if !self.calm.is_empty() {
+            for t in tris.iter() {
+                let [a, b, c] = t.map(|v| raws[v as usize].calm);
+                let shape = if a == b && b == c { a } else { 0 };
+                for k in 0..3 {
+                    let e = inside.entry(edge(raws, t[k], t[(k + 1) % 3])).or_insert((shape, 0));
+                    *e = (if e.0 == shape { shape } else { 0 }, e.1 + 1);
+                }
+            }
+        }
+        let calm = |raws: &[Raw<'_>], a: u32, b: u32, long2: f64| {
+            let Some(&(shape @ 1.., 2)) = inside.get(&edge(raws, a, b)) else { return false };
+            let c = self.calm_of(shape as usize - 1).expect("a calm shape");
+            let top = [a, b].map(|v| grid.decode(raws[v as usize].pos).y as f32);
+            long2.sqrt() * grid.step() <= c.metres as f64 && top.iter().all(|&y| y < c.below)
+        };
         for t in tris.iter().filter(|t| !puff(raws, t)) {
             for k in 0..3 {
                 let (a, b) = (t[k], t[(k + 1) % 3]);
@@ -1028,7 +1062,7 @@ impl<'a> Baker<'a> {
                     let e = edge(raws, a, b);
                     // (one that a face beside it needs is cut for both)
                     let uncut = raws[a as usize].uncut && raws[b as usize].uncut;
-                    if !uncut && !whole.contains(&e.0) && !whole.contains(&e.1) {
+                    if !uncut && !calm(raws, a, b, d.length_squared()) && !whole.contains(&e.0) && !whole.contains(&e.1) {
                         list.push((e, a.min(b), a.max(b)));
                     }
                 }

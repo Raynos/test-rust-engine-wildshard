@@ -127,10 +127,41 @@ pub struct Options {
     /// the second number at their finest are part of it from the start. The lower, the smaller the file, since a copy costs only its place, and
     /// the more copies are drawn one by one.
     pub merged: [usize; 2],
+    /// Shapes whose long edges stay longer than usual, see [`Calm`]. Empty for all but a zone that asks for it.
+    pub calm: Vec<Calm>,
 }
+/// Shapes that keep long edges where their look changes along them. The points that such a cut makes are only for the
+/// painted look, which begins far off, but they lie in the finest step, which is drawn close by. A wall that falls away
+/// below a zone's rim had 624,000 triangles there out of 36,000, and nobody stands before it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Calm {
+    /// How the names of the shapes begin.
+    pub name: String,
+    /// Edges up to so many metres aren't cut, instead of `scene::LONG_EDGE`.
+    pub metres: f32,
+    /// Only those that lie wholly below this height.
+    pub below: f32,
+}
+impl Calm {
+    /// `<how the shapes' names begin>:<metres>[:<below this height>]`
+    pub fn read(said: &str) -> std::result::Result<Self, String> {
+        let bad = || format!("calm={said}: <how the names of shapes begin>:<metres>[:<only below this height>] is expected");
+        let number = |s: &str| s.parse::<f32>().ok().filter(|v| v.is_finite());
+        let (rest, last) = said.rsplit_once(':').and_then(|(r, l)| Some((r, number(l)?))).ok_or_else(bad)?;
+        let (name, metres, below) = match rest.rsplit_once(':').and_then(|(r, l)| Some((r, number(l)?))) {
+            Some((name, metres)) => (name, metres, last),
+            None => (rest, last, f32::INFINITY),
+        };
+        if name.is_empty() || metres < crate::scene::LONG_EDGE {
+            return Err(bad());
+        }
+        Ok(Self { name: name.into(), metres, below })
+    }
+}
+
 impl Default for Options {
     fn default() -> Self {
-        Self { source_error: 0.002, color_tolerance: 0.12, progress: false, rounded: false, open: vec![], light: None, near: None, places: false, crowded: false, lists: [0.75, 1.3], merged: [crate::cook::MERGED_TRIANGLES, crate::cook::LIGHT_COPIES] }
+        Self { source_error: 0.002, color_tolerance: 0.12, progress: false, rounded: false, open: vec![], light: None, near: None, places: false, crowded: false, lists: [0.75, 1.3], merged: [crate::cook::MERGED_TRIANGLES, crate::cook::LIGHT_COPIES], calm: vec![] }
     }
 }
 

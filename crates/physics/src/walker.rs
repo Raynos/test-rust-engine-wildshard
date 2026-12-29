@@ -36,7 +36,7 @@ const JUMPS: u8 = 2;
 const FALL: f32 = 60.0;
 /// What it climbs without a jump, and how far down it stays on the ground.
 pub(crate) const CLIMB: f32 = 0.5;
-/// Cosine of the steepest slope it can stand on, 50 degrees.
+/// Cosine of the steepest slope it can stand on, 50 degrees, where a zone says nothing else: `Pages::stands`.
 pub(crate) const STANDS: f32 = 0.6428;
 /// Seconds in which speed follows the keys on the ground and in the air, and the eyes a step.
 const GRIP: f32 = 0.06;
@@ -123,6 +123,12 @@ const NEAR: f32 = 8.0;
 /// Metres between the crumbs that mark the way they came, and as many of those as they go back if nothing leads out.
 const CRUMB: f32 = 0.5;
 const BACK: f32 = 5.0;
+/// Whoever falls so far, or farther, doesn't get back up by themselves. If nothing leads out where they land, they go back to
+/// where they stood before, as long as they are within `PIT` metres of where they landed.
+const FELL: f32 = 4.0;
+/// Only who is in the air for longer than that falls.
+const FALLS: f32 = 0.5;
+const PIT: f32 = 12.0;
 /// Of who comes in through the back of a surface, or up a step, so much fits everywhere on that way. A door doesn't let
 /// it through.
 const THIN: Body = Body::capsule(0.12, 0.9).on_foot();
@@ -342,6 +348,10 @@ pub struct Walker {
     /// Where they were last led out from, and how many times on end that was near there.
     left: Option<(Vec3, u8)>,
     crumbs: Crumbs,
+    /// It has fallen since it last stood firmly, and hasn't only climbed down or ridden.
+    fell: bool,
+    /// Where it stood before its last deep fall, and where it stood first after that.
+    brink: Option<[Vec3; 2]>,
     pub counts: Counts,
 }
 
@@ -432,7 +442,7 @@ fn beside(touch: Here, near: &[Near], from: Vec3, least: f32) -> Option<Vec3> {
             let above = from + Vec3::new(c * far, 4.0 + far, s * far);
             let hit = touch.sweep(near, &ball, above, Vec3::Y * -(4.0 + far) * 2.0)?;
             let to = Vec3::new(above.x, hit.point.y + 0.1, above.z);
-            let free = hit.part > 0.0 && hit.normal.y > STANDS && !touch.inside(near, middle(to));
+            let free = hit.part > 0.0 && hit.normal.y > touch.stands(near, to) && !touch.inside(near, middle(to));
             free.then_some(to)
         })
     })
@@ -449,7 +459,7 @@ const LEFT: f32 = 0.12;
 /// step leaves room for, and where a shoulder brushes a wall or the next flight's riser. So this
 /// goes back a little, up as far as there is room, ahead along what it brushes, and down. It counts
 /// only if there is ground to stand on.
-fn step_up(touch: Here, own: &Body, from: Vec3, level: Vec3) -> Option<Vec3> {
+fn step_up(touch: Here, own: &Body, from: Vec3, level: Vec3, stands: f32) -> Option<Vec3> {
     let long = level.length();
     let ahead = level.try_normalize()?;
     let feel = |at, way| touch.feel(own, from, at, way);
@@ -478,7 +488,7 @@ fn step_up(touch: Here, own: &Body, from: Vec3, level: Vec3) -> Option<Vec3> {
             }
         }
         let (high, n) = lands(to)?;
-        if n.y >= STANDS {
+        if n.y >= stands {
             let on = Vec3::new(to.x, from.y + high, to.z);
             if feel(on, Vec3::Y * HEADROOM).1.is_some() {
                 return None;
@@ -492,7 +502,7 @@ fn step_up(touch: Here, own: &Body, from: Vec3, level: Vec3) -> Option<Vec3> {
         if aside.length() > 0.3 * n.with_y(0.0).length() {
             let aside = aside.normalize() * SHOULDER;
             let free = feel(to, aside).1.is_none();
-            if free && lands(to + aside).is_some_and(|(_, n)| n.y >= STANDS) {
+            if free && lands(to + aside).is_some_and(|(_, n)| n.y >= stands) {
                 let aside = aside.clamp_length_max(long);
                 return feel(from, aside).1.is_none().then_some(aside);
             }
@@ -586,6 +596,8 @@ impl Walker {
             led: None,
             left: None,
             crumbs: Crumbs { whole: true, ..Crumbs::default() },
+            fell: false,
+            brink: None,
             counts: Counts::default(),
         }
     }
@@ -691,6 +703,7 @@ impl Walker {
         self.hangs -= by;
         self.anchor -= by;
         self.pit = self.pit.map(|p| p - by);
+        self.brink = self.brink.map(|b| b.map(|p| p - by));
         self.trail = self.trail.map(|t| t.map(|p| p - by));
         self.began -= by;
         self.back = self.back.map(|(p, n)| (p - by, n));
@@ -759,11 +772,11 @@ impl Walker {
     }
 
     /// The least that ground may face up to be walked on.
-    fn stands(&self) -> f32 {
+    fn stands(&self, touch: Here, near: &[Near]) -> f32 {
         if self.pit.is_some() {
             SCRAMBLES
         } else {
-            STANDS
+            touch.stands(near, self.feet)
         }
     }
 
@@ -1303,13 +1316,24 @@ impl Walker {
         }
         match found {
             Found::Way(_) => self.sets_out(touch, near),
-            Found::Nothing(room) if held => self.goes_back(touch, near, surely && !room, room),
+            Found::Nothing(room) if held => {
+                // A closed pit is let alone like any room, but not for whoever fell into it: from above it has a way in.
+                let fell = self.brink.filter(|[from, to]| room && to.distance(self.feet) < PIT && !leads_past(touch, near, &[self.feet, *from]));
+                if let Some([from, _]) = fell {
+                    self.counts.rescued += 1;
+                    self.put_back(from);
+                    return;
+                }
+                self.goes_back(touch, near, surely && !room, room);
+            }
             _ => {}
         }
     }
 
     fn strides(&mut self, touch: Here, near: &[Near], wish: Wish) {
         if self.climbs(touch, near, wish) {
+            // Who holds on doesn't fall any longer.
+            self.drops = Drops::default();
             return;
         }
         let wish = Wish {
@@ -1329,7 +1353,7 @@ impl Walker {
             self.nowhere = None;
         }
         let mut top = if wish.run { RUN } else { WALK };
-        if self.ground.is_some_and(|face| face.y < STANDS) {
+        if self.ground.is_some_and(|face| face.y < touch.stands(near, self.feet)) {
             top *= SCRAMBLE_SPEED;
         }
         let want = Vec3::new(wish.way.x, 0.0, wish.way.z).clamp_length_max(1.0) * top;
@@ -1455,6 +1479,7 @@ impl Walker {
             }
         }
         if self.ground.is_some() {
+            self.fell |= self.drops.secs > FALLS;
             self.glide = Glide::default();
             self.jumps = 0;
             self.wedged = 0.0;
@@ -1472,6 +1497,12 @@ impl Walker {
                 && self.settled
                 && !self.blown.is_no_home(&touch.air, near, self.feet)
             {
+                if let Some(from) = self.firm.filter(|f| self.fell && f.y - self.feet.y > FELL) {
+                    // A step back from the edge, if they came along there.
+                    let before = self.trail.iter().flatten().find(|p| (0.5..2.5).contains(&p.distance(from)) && (p.y - from.y).abs() < 1.0);
+                    self.brink = Some([before.copied().unwrap_or(from), self.feet]);
+                }
+                self.fell = false;
                 self.firm = Some(self.feet);
                 // Away from there, it is no longer the same fall.
                 self.back = self.back.filter(|b| b.0.distance(self.feet) < AGAIN);
@@ -1557,13 +1588,14 @@ impl Walker {
             return;
         }
         let under = self.carried.under.take();
-        let slope = self.stands();
+        let slope = self.stands(touch, near);
+        let stands = touch.stands(near, start);
         let angle = slope.acos();
         let mut way = velocity * STEP;
         if let Some(n) = face {
             // Walk speed is measured on the map, including on a ramp.
             way.y = -n.dot(way) / n.y.max(slope);
-            if n.y < STANDS {
+            if n.y < stands {
                 way = way.clamp_length_max(velocity.length() * STEP);
             }
         }
@@ -1620,12 +1652,12 @@ impl Walker {
             && let Some((_, wall)) = movement.touched
             && self.feet.y < start.y + way.y.max(0.0) + 0.02
             && (self.feet - start).dot(level) < 0.5 * level.length_squared()
-            && let Some(way) = step_up(touch, &self.body(), centre, level).or_else(|| {
+            && let Some(way) = step_up(touch, &self.body(), centre, level, stands).or_else(|| {
                 // Pressed against a wall as well, it steps up along that.
                 let wall = wall.with_y(0.0).try_normalize()?;
                 let along = level - wall * level.dot(wall).min(0.0);
                 let most = 0.01 * level.length_squared();
-                (along.length_squared() > most).then(|| step_up(touch, &self.body(), centre, along))?
+                (along.length_squared() > most).then(|| step_up(touch, &self.body(), centre, along, stands))?
             })
         {
             self.feet = start + way;
@@ -1674,7 +1706,7 @@ impl Walker {
                 (self.by_mover, self.hops) = (self.carried.awake, 0);
                 self.kind = h.kind;
                 self.carried.under = h.on;
-                self.settled = h.normal.dot(support) > 0.95 && support.y >= STANDS;
+                self.settled = h.normal.dot(support) > 0.95 && support.y >= stands;
                 self.feet.y -= h.part * down - SKIN / support.y;
                 velocity.y = 0.;
             }

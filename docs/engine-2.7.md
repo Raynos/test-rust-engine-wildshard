@@ -100,7 +100,7 @@ The plan with its rules and budgets: [npc-plan.md](npc-plan.md). Friendly people
 | A made-up zone in its own repo, drawn            | started           |
 | One checked upload for a zone, by one command    | started           |
 | Building a zone in minutes                       | built             |
-| Each zone says how steep one can walk there      | found             |
+| Each zone says how steep one can walk there      | built             |
 
 - **Done when:** a zone made in another repo gets all of that without a change in this one.
 

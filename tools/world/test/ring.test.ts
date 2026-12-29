@@ -6,7 +6,7 @@ import { encodePack, PackData, type Pack } from '../../../packages/sdk/src/pack.
 import { checkPack, openPack, readPack, type OpenPack } from '../../../packages/sdk/src/read.ts';
 import { BANK, SIDE, VOID } from '../../../zones/roads/bend.ts';
 import { holes, LEEWAY, overlaps, sayFaults } from '../src/faults.ts';
-import { addRing, cliffsOf, DRESS, gatesOf, HALF, landOf, lift, type Colours, type Pieces } from '../src/ring.ts';
+import { addRing, BANKS, cliffsOf, DRESS, gatesOf, HALF, landOf, lift, type Colours, type Pieces } from '../src/ring.ts';
 import { GATE_STEP, SIDES, type Side } from '../src/solid.ts';
 import { overRing } from '../src/over.ts';
 import { openBelow } from '../src/below.ts';
@@ -55,6 +55,7 @@ test('verges and cliffs wear the land\'s own material if it asks for that by its
   const wears = (name: string): string[] => { const l = structuredClone(LANDS.high.pack); l.materials[0]!.name = name; const from = Object.assign(Object.create(Object.getPrototypeOf(LANDS.high)) as OpenPack, LANDS.high, { pack: l }), { pack, first } = addRing(from, pieces(), landOf(from), colours); return pack.instances.slice(first).filter((g) => { const m = pack.materials[g.material]!; assert.ok(g.material > 0 && m.name !== name, 'it keeps its own name'); return JSON.stringify(m.standard) === JSON.stringify(l.materials[0]!.standard); }).map((g) => pack.meshes[g.mesh]!.name.split(/[ ,]/)[0]!); };
   assert.deepEqual(wears('grey'), []);
   const own = new Set(wears(DRESS)); assert.ok(own.has('verge') && own.has('cliff'), [...own].join()); assert.ok(![...own].some((n) => !/^(verge|lip|cliff)/.test(n)), [...own].join());
+  const banks = new Set(wears(BANKS)); assert.ok(banks.has('verge') && ![...banks].some((n) => !/^(verge|lip)/.test(n)), [...banks].join());
 });
 test('leaves and rectangles told as numbers come through the ring as they were', { skip }, () => {
   const l = LANDS.rolling, data = new PackData(), row = (n: number, by: number): Float32Array => Float32Array.from({ length: n }, (_, i) => i * by + 0.5), was = { corners: row(12, 3), rows: row(40, 5), walls: row(10, 7), panels: row(26, 9) };

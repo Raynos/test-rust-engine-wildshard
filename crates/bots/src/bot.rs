@@ -3,10 +3,10 @@
 
 use crate::Rng;
 use crate::body::Body;
-use crate::data::{Ladder, PITCH, World};
+use crate::data::{Ladder, Lift, PITCH, World};
 use crate::day::{Day, PATIENCE, Places, Thing, Travels, off_by, opens, soonest};
 use crate::finder::{Answer, Ask, Finder};
-use crate::paths::{Found, Goal, Need};
+use crate::paths::{Found, Goal, Need, UP};
 use crate::ways::What;
 use client::camera::WorldPos;
 use client::params::Choice;
@@ -194,6 +194,10 @@ pub struct Bot {
     steps: VecDeque<Vec3>,
     paced: Option<(usize, bool, f64)>,
     trail: VecDeque<Vec3>,
+    /// The stretch it goes to and fro on where there is no way on.
+    beat: Vec<Vec3>,
+    /// How high it stands over the middle of the lift that it takes.
+    deck: f32,
     /// How often it asked for a way here, where there is hardly any ground.
     traps: u8,
     /// When it last did.
@@ -268,6 +272,8 @@ impl Bot {
             steps: VecDeque::new(),
             paced: None,
             trail: VecDeque::new(),
+            beat: vec![],
+            deck: 0.0,
             traps: 0,
             trapped: f64::NEG_INFINITY,
             wants_out: false,
@@ -385,6 +391,11 @@ impl Bot {
             self.began = None;
         }
         match (what, answer) {
+            // Where no way leads for who rides, as out of deep water or into it, one goes on foot.
+            (
+                Some(Todo::Way(goal, Pace::Rides(_), most)),
+                Answer::Way(Found::Shut(_) | Found::Nothing),
+            ) => self.script.insert(i, Todo::Way(goal, Pace::Runs, most)),
             (Some(Todo::Way(goal, pace, _)), Answer::Way(found)) => {
                 self.found(i, found, pace, goal, now)
             }
@@ -580,6 +591,7 @@ impl Bot {
             self.runs_up = None;
             self.steps.clear();
             self.trail.clear();
+            self.beat.clear();
             self.paced = None;
         }
         self.stands(now, dt);
@@ -596,6 +608,7 @@ impl Bot {
                 "was put back after a fall, or out of a hole, to where it stands now",
             );
             self.trail.clear();
+            self.beat.clear();
             self.forget();
             self.fails(now, "");
         }
@@ -648,6 +661,7 @@ impl Bot {
             self.body = new;
             self.day = Day::at(self.body.cell);
             self.trail.clear();
+            self.beat.clear();
             (self.traps, self.wants_out) = (0, false);
             self.fell = 0;
             self.forget();
@@ -684,10 +698,31 @@ impl Bot {
         (!back.is_empty()).then_some(Todo::Along(back, Pace::Walks(0.9)))
     }
 
-    /// There is no way on from here: it leaves, as if it had been stuck for long.
+    /// There is no way on from here: it leaves, as if it had been stuck for long. As long as somebody sees it, it goes to
+    /// and fro rather than stand there.
     pub(crate) fn goes_away(&mut self) {
         self.wants_out = true;
-        self.script.push_back(Todo::Wait(1.0, None));
+        let next = self.to_and_fro().unwrap_or(Todo::Wait(1.0, None));
+        self.script.push_back(next);
+    }
+
+    /// The same stretch each time: its last steps, taken anew at each turn, would get shorter until none are left.
+    fn to_and_fro(&mut self) -> Option<Todo> {
+        let at = self.body.feet();
+        let is_near = |p: Option<&Vec3>| p.is_some_and(|p| p.distance(at) < 2.0 * APART);
+        if is_near(self.beat.last()) {
+            self.beat.reverse();
+        } else if !is_near(self.beat.first()) {
+            self.beat.clear();
+        }
+        if self.beat.len() < 2 {
+            let Some(Todo::Along(back, _)) = self.way_back() else {
+                self.beat.clear();
+                return None;
+            };
+            self.beat = std::iter::once(at).chain(back).collect();
+        }
+        Some(Todo::Along(self.beat[1..].to_vec(), Pace::Walks(0.9)))
     }
 
     /// For how long it stands, whatever for, whether it gets anywhere, and what its last steps were.
@@ -715,6 +750,7 @@ impl Bot {
         let b = &self.body;
         if b.climbs() || b.is_carried() {
             self.trail.clear();
+            self.beat.clear();
         } else if (b.stands() || b.swims())
             && self.trail.back().is_none_or(|p| p.distance(at) > APART)
         {
@@ -796,6 +832,18 @@ impl Bot {
         self.tally.waved += 1;
     }
 
+    /// The lift carries it, or it stands over the deck where the ground is no more than a step higher: at a stop the
+    /// deck may rest a hair under that. Once the lift goes, that is over at once if it doesn't take it along.
+    fn is_aboard(&self, lift: &Lift, kind: Option<usize>, now: &Now) -> bool {
+        let deck = kind.and_then(|k| now.touch.deck(k as u32, lift.number));
+        self.body.is_carried()
+            || deck.is_some_and(|p| {
+                let own = p.turn.inverse() * (self.body.feet() - p.pos);
+                let is_over = own.clamp(lift.ends[0], lift.ends[1]).with_y(own.y) == own;
+                is_over && (own.y - self.deck).abs() <= UP
+            })
+    }
+
     /// Chooses where to get on and off a lift.
     fn takes(&mut self, number: usize, ways: &Arc<Vec<Option<Vec<Vec3>>>>, now: &mut Now) {
         self.script.clear();
@@ -841,6 +889,8 @@ impl Bot {
         let (Some(mut get_on), Some(mut get_off)) = (ways[on].clone(), ways[off].clone()) else {
             return;
         };
+        let middle = lift.stops[on].pose.pos;
+        self.deck = get_on.last().map_or(0.0, |p| p.y - middle.y);
         get_off.reverse();
         let long = |w: &[Vec3]| w.windows(2).map(|p| p[0].distance(p[1])).sum::<f32>();
         let [first, last] = [&get_on, &get_off].map(|w| f64::from(long(w) / 4.5) + 0.5);
@@ -1005,7 +1055,7 @@ impl Bot {
                     return Goes::Fails("the lift has just left");
                 }
                 // Not on it any more, or not yet.
-                if !gets_on && !self.body.is_carried() && since > 3.0 {
+                if !gets_on && since > 3.0 && !self.is_aboard(lift, kind, now) {
                     return Goes::Fails("isn't on the lift");
                 }
                 let ready = if !gets_on {
@@ -1325,6 +1375,111 @@ mod tests {
     }
 
     #[test]
+    fn out_of_deep_water_and_into_it_goes_on_foot_who_wants_to_ride() {
+        let mut play = Play::new(made::ponds("horse"));
+        let horse = play.world.kinds[0].steed().expect("a horse");
+        let (dry, pond) = (Vec3::new(0.0, 0.0, 40.0), Vec3::new(10.0, 0.15, 0.0));
+        for (from, to) in [(pond, dry), (dry, pond)] {
+            for mount in [horse, &BOARD] {
+                let mut bot = at(&play.world, from.x, from.y + 0.1, from.z);
+                let goal = Goal {
+                    at: to,
+                    near: 1.0,
+                    level: true,
+                };
+                let way = Todo::Way(goal, Pace::Rides(mount), 40_000);
+                bot.script.push_back(way);
+                let mut ticks = 0;
+                while bot.body.feet().distance(to) > 2.5 {
+                    play.go(&mut bot);
+                    ticks += 1;
+                    let at = bot.body.feet();
+                    assert!(ticks < 1200, "to {to}: {at:?} {:?}", play.log);
+                    let deep = (at.x - 10.0).abs() < 4.0 && at.z.abs() < 19.0;
+                    assert!(!deep || !bot.body.rides(), "to {to}: {at:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn who_stands_over_a_deck_that_rests_under_the_floor_rides_up_again() {
+        let mut play = Play::new(made::hoist());
+        let mut bot = at(&play.world, 0.0, 10.1, 0.0);
+        // Down to the floor, where it stands for 10 s, and up again.
+        bot.script.push_back(Todo::At(0, 1, 0.0, false));
+        bot.script.push_back(Todo::At(0, 2, 1.0, false));
+        let (mut low, mut ticks) = (f32::MAX, 0);
+        while !bot.script.is_empty() && ticks < 20 * 60 {
+            play.go(&mut bot);
+            low = low.min(bot.body.feet().y);
+            ticks += 1;
+        }
+        let high = bot.body.feet().y;
+        assert!(low < 0.1 && high > 9.5, "{low} {high} {:?}", play.log);
+    }
+
+    #[test]
+    fn who_stands_beside_a_deck_that_rests_is_not_on_it() {
+        let mut play = Play::new(made::hoist());
+        // It has just come down.
+        play.time = 17.0;
+        let mut bot = at(&play.world, 2.0, 0.1, 0.0);
+        bot.script.push_back(Todo::At(0, 2, 1.0, false));
+        for _ in 0..20 * 5 {
+            play.go(&mut bot);
+        }
+        let told = |l: &String| l.contains("isn't on the lift");
+        assert!(play.log.iter().any(told), "{:?}", play.log);
+    }
+
+    #[test]
+    fn who_finds_no_way_on_and_is_seen_goes_to_and_fro() {
+        let mut play = Play::new(made::world(&made::floor()));
+        let mut bot = at(&play.world, 0.0, 0.1, 0.0);
+        // Nobody gets to the next cell, and it came from the south.
+        bot.day.to = [1, 0];
+        bot.trail = (0..6)
+            .map(|i| Vec3::new(0.0, 0.0, i as f32 - 6.0))
+            .collect();
+        play.people = vec![WorldPos::new([0, 0], Vec3::new(30.0, 0.0, 0.0))];
+        // Long enough that a stretch which gets shorter at each turn would be used up.
+        for turn in 0..12 {
+            let (mut low, mut high) = (f32::MAX, f32::MIN);
+            for _ in 0..20 * 20 {
+                play.go(&mut bot);
+                let z = bot.body.feet().z;
+                (low, high) = (low.min(z), high.max(z));
+            }
+            assert!(high - low > 2.0, "{turn}: {low} {high} {:?}", play.log);
+        }
+        assert_eq!(bot.tally.left, 0, "{:?}", play.log);
+    }
+
+    #[test]
+    fn it_flies_with_a_wind_that_goes_its_way_and_walks_back_under_it() {
+        let mut play = Play::new(made::windy());
+        for (from, to, flies) in [(-25.0, 45.0, true), (45.0, -25.0, false)] {
+            let mut bot = at(&play.world, 0.0, 0.1, from);
+            let to = Vec3::new(0.0, 0.0, to);
+            let goal = Goal {
+                at: to,
+                near: 1.0,
+                level: true,
+            };
+            bot.script.push_back(Todo::Way(goal, Pace::Runs, 40_000));
+            let (mut ticks, mut air) = (0, 0);
+            while bot.body.feet().distance(to) > 2.5 {
+                play.go(&mut bot);
+                ticks += 1;
+                air += usize::from(!bot.body.stands());
+                assert!(ticks < 1200, "{:?} {:?}", bot.body.feet(), play.log);
+            }
+            assert_eq!(air > 40, flies, "{air} of {ticks} in the air");
+        }
+    }
+
+    #[test]
     fn it_gets_on_only_when_it_faces_its_way() {
         let mut play = Play::new(made::yard());
         let mut bot = at(&play.world, -10.0, 0.1, 0.0);
@@ -1354,10 +1509,13 @@ mod tests {
             let all: Vec<Choice> = all.collect();
             let own = all.iter().filter(|c| **c == Choice::Zones).count();
             assert_eq!(own, people / 2);
-            let mut far: Vec<usize> = all.iter().filter_map(|c| match c {
-                Choice::Always(who) => Some(who.number()),
-                _ => None,
-            }).collect();
+            let mut far: Vec<usize> = all
+                .iter()
+                .filter_map(|c| match c {
+                    Choice::Always(who) => Some(who.number()),
+                    _ => None,
+                })
+                .collect();
             far.sort_unstable();
             far.dedup();
             // As many as any place needs of those who don't live there.

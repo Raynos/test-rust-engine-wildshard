@@ -94,7 +94,9 @@ export default defineZone({ slug: 'pine-watch', name: 'Pine Watch', seed: 7 }, (
 | `zone.keepsAfar()` | Phones keep the `far_` looks: a town's windows |
 | `zone.keepsGround()` | Phones keep the ground's shader: wet streets  |
 | `zone.coarseOnPhones()` | Phones keep the coarser land of release 54 |
+| `zone.steepest(degrees)` | One walks up to there, 30 to 70; else 50 |
 | `solid(object, { onFoot: true })` | Holds only people on foot: over a rail |
+| `unseenWalls(shapes, { name, only })` | The room's own hidden walls at deep falls |
 | `far(object, 'none', { gone, loads? })` | Leaves with distance, may load on |
 | `wgsl({ matt: true, ... })` | Your own shader, with no highlight at all |
 | `high(code, low)` | In WGSL: not on phones, or `low` there |
@@ -138,6 +140,8 @@ in from another zone sees that share of its light. Left out, all of it. The lens
 most }`, by the room's own numbers. `glowFrom` lets light glow whole from that brightness on, and `tall: true` beside
 `sunShadows` keeps live shadows for a flyer among houses that go up as far as one flies. `shadowsFrom: 280` beside it leaves out
 the shadows of whatever stands more than 280 m from the camera towards the sun; without it that is 800 m.
+`lampFade: 1.6` is for a room whose lamps get weaker by that power of the distance and not by its square: the last number of its
+`PointLight`s. With 2 such a hall stays much too dark away from its lamps. It counts for all lamps of the zone and needs no new cook.
 
 A space has the same calls as the zone, from `part` to `mover`.
 
@@ -267,6 +271,22 @@ wall.position.set(0, 25, -4); wall.visible = false;
 part.add(solid(wall, { onFoot: true }));
 ```
 
+Many rooms have such walls themselves, in their physics, and what is drawn doesn't show them. `unseenWalls` finds them there
+and gives them back as one hidden mesh. It takes only what stands upright and free, with a floor before it and a fall of over
+6 m behind it, and it never adds a wall that the room doesn't have. Hand it the room's solid shapes, floors too, and its land:
+
+```ts
+const { mesh, metres, places } = unseenWalls(room.physics.shapes, {
+  name: 'walls of the room', surface: 'wood', ground: (x, z) => land.heightAt(x, z),
+  only: [{ at: [139.8, -4, -91], radius: 6 }],   // where people were seen to fall
+});
+if (mesh) zone.add(mesh);
+console.log(`${metres.toFixed(0)} m of the room's walls at ${places.length} places`);
+```
+
+Without `only` it lays all of them, also where a drawn wall holds people already. `leaveOut` takes the same kind of list.
+Walk every way of the zone before and after: a wall may shut one.
+
 `solid(object, false)` is for what people go through, however whole it looks: the lower end of a sea,
 a curtain of water.
 
@@ -384,7 +404,8 @@ zone.mover('skiff', skiff, { kind: 'craft' });
 `phase` is a fraction of the loop, 0 to 1. A loop has to end where it starts, unless you say
 `jump: true`.
 
-People fall through a mover unless `src/carries.ts` (or `carries.ts` beside `zone.ts`) names it:
+People fall through a mover, also one marked with `solid()`, unless `src/carries.ts` (or `carries.ts` beside
+`zone.ts`) names it. `build` and `carries` warn of those that are marked and not named:
 
 ```ts
 export const carries: CarryList = {
@@ -393,8 +414,8 @@ export const carries: CarryList = {
 };
 ```
 
-`from: 'solid'` takes what is marked with `solid()`, `'drawn'` all that is seen, and `boxes` adds your
-own. `boxed` turns each loose piece into a box, which is right for planks and bars and far cheaper;
+`from: 'solid'` takes what is marked with `solid()`, `'drawn'` all that is seen and unseen shapes that are
+`solid(…, { always: true })`, and `boxes` adds your own. `boxed` turns each loose piece into a box, which is right for planks and bars and far cheaper;
 `least` leaves out pieces shorter than that many metres; `coarse: [.5, .15]` joins corners that lie that
 near to each other, sideways and in height, for ships and beasts. `wshard carries <pack>` writes the shapes to
 `name.carries` beside the pack without a cook, and `build` does it too.

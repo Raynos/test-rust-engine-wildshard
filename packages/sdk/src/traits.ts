@@ -66,6 +66,9 @@ export interface LookOptions {
   /** How dark the thin lines are where things meet: a post on the ground, a book on a shelf, a stair and the next. 1 is plain, 2 the most. Left
    *  out there are none. Phones have none either. */
   contact?: number;
+  /** By which power of the distance the light of the zone's lamps gets weaker, 1 to 2: the last number of three.js's `PointLight`, for a room that
+   *  gives another one than 2 there. It counts for every lamp of the zone, in all its spaces. Left out, 2. */
+  lampFade?: number;
   /** How strong the shafts are that the sun throws between trees and over edges: what is far brighter than white is drawn out over the picture,
    *  away from the sun. 1 is plain. Needs the sun of `zone.sun`; there are none in the zone's halls, and none on phones in Low. */
   shafts?: number;
@@ -79,6 +82,10 @@ export interface LookOptions {
   /** For a zone that is lit for the evening: so much of its light the sky has over it, .05 to 1, with the same clouds and a little violet. It
    *  comes on slowly, from a whole zone's width before the border on. */
   evening?: number;
+  /** So small a computer's picture may get here, as a part of the screen's width and height, .5 to .7. Only for a zone where the usual
+   *  smallest, .7, isn't enough for a smooth picture: it goes no further than about 93 pictures a second need, and back up as soon as
+   *  there is room. Writing on the page stays as sharp as it is. Signs in the world get coarser, and thin lines flicker more. */
+  least?: number;
 }
 
 /** How the menu shows a zone. */
@@ -167,6 +174,11 @@ export class Traits {
   keepsGround(): void { this.once('zone.keepsGround()', 'ground', 'low'); }
   /** See `Zone.coarseOnPhones`. */
   coarseOnPhones(): void { this.once('zone.coarseOnPhones()', 'land', 'coarse'); }
+  /** See `Zone.steepest`. */
+  steepest(degrees: number): void {
+    if (!(degrees >= 30 && degrees <= 70)) throw new ZoneError('zone.steepest()', `it is ${degrees}`, 'give 30 to 70 degrees; 50 holds where a zone says nothing');
+    this.once('zone.steepest()', 'steepest', String(degrees));
+  }
   private readonly must = new Set<Needed>();
   /** See `Zone.mustHave`. */
   mustHave(...what: Needed[]): void {
@@ -226,6 +238,7 @@ export class Traits {
     } else if (o.eye === false && isTrial) put('eye', 0);
     if (o.wideGlow !== undefined) put('wide', within('wideGlow', o.wideGlow, 0, 10));
     if (o.outside !== undefined) put('outside', within('outside', o.outside, .01, 1));
+    if (o.lampFade !== undefined) put('lamp_fade', within('lampFade', o.lampFade, 1, 2));
     if (o.contact !== undefined) put('contact', within('contact', o.contact, 0, 2));
     if (o.shafts !== undefined) put('shafts', within('shafts', o.shafts, 0, 4));
     if (o.beams) {
@@ -236,6 +249,7 @@ export class Traits {
     } else if (o.beams === false && isTrial) put('beams', 0);
     if (o.below) put('below', 1);
     if (o.evening !== undefined) put('evening', within('evening', o.evening, .05, 1));
+    if (o.least !== undefined) put('least', within('least', o.least, .5, .7));
     this.looks.set(before, lines);
   }
   /** What each field says of itself, in the order of the zone's file: a field is known there by its seed, which is the zone's and its place. */

@@ -257,6 +257,10 @@ impl Form {
     pub fn shadow_of(&self, size: f32) -> f32 {
         if self.shadow > 0.0 { size * self.shadow } else { size }
     }
+    /// Whether they throw a shadow of the sun at all. 0 is the usual room, so a file that wants none says next to none.
+    pub fn throws(&self) -> bool {
+        self.shadow == 0.0 || self.shadow >= 0.01
+    }
 }
 impl Condition {
     /// Whether it holds while the fact is `v`.
@@ -637,6 +641,9 @@ mod tests {
             assert_eq!(person.shadow_of(size).to_bits(), size.to_bits());
             assert_eq!(beast.shadow_of(size), size * 1.5);
         }
+        // As the people of Nine Dragon City have it.
+        let none = Form { shadow: 0.0001, ..Default::default() };
+        assert!(person.throws() && beast.throws() && !none.throws());
     }
     #[test]
     fn another_kind_of_file_is_not_taken_for_this_one() {

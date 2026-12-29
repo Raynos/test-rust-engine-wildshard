@@ -11,9 +11,9 @@ test('a zone that says nothing of itself says that', () => {
 
 test('a look becomes lines of text, and what is only a trial says so', () => {
   const z = zone();
-  z.look({ shade: 'sky', sunShadows: true, crowns: .8, evenGlow: true, wideGlow: 1.4, outside: .45, shafts: 1.3, contact: .8, below: true, evening: .4 });
+  z.look({ shade: 'sky', sunShadows: true, crowns: .8, evenGlow: true, wideGlow: 1.4, outside: .45, shafts: 1.3, contact: .8, below: true, evening: .4, least: .55 });
   z.tryLook({ frame: { dark: .118, from: .3 } });
-  assert.deepEqual(z.traits.text().trimEnd().split('\n'), ['traits 1', 'shade 2', 'shadows 1', 'crowns 0.8', 'even 1', 'wide 1.4', 'outside 0.45', 'contact 0.8', 'shafts 1.3', 'below 1', 'evening 0.4', 'trial frame 0.118 0.3']);
+  assert.deepEqual(z.traits.text().trimEnd().split('\n'), ['traits 1', 'shade 2', 'shadows 1', 'crowns 0.8', 'even 1', 'wide 1.4', 'outside 0.45', 'contact 0.8', 'shafts 1.3', 'below 1', 'evening 0.4', 'least 0.55', 'trial frame 0.118 0.3']);
 });
 
 test('a trial can switch off what the look has, and a look of its own says nothing by a no', () => {
@@ -30,6 +30,13 @@ test('a zone may say from how far things throw a live shadow', () => {
   assert.deepEqual(z.traits.text().trimEnd().split('\n'), ['traits 1', 'shadows 1', 'shadows_from 280']);
   assert.throws(() => zone().look({ shadowsFrom: 280 }), /without sunShadows/);
   for (const m of [99, 801, NaN]) assert.throws(() => zone().look({ sunShadows: true, shadowsFrom: m }), /shadowsFrom is/);
+});
+
+test('a zone may say how its lamps fade', () => {
+  const z = zone();
+  z.look({ lampFade: 1.6 });
+  assert.deepEqual(z.traits.text().trimEnd().split('\n'), ['traits 1', 'lamp_fade 1.6']);
+  for (const p of [.9, 2.1, NaN]) assert.throws(() => zone().look({ lampFade: p }), /lampFade is/);
 });
 
 test('a look may have an eye that gets used to dark and bright', () => {
@@ -100,6 +107,8 @@ test('a zone says what its ground wears, where it looks good and how long its mu
   assert.throws(() => z.underfoot('Meadow Ground'), /names of shaders/);
   const town = zone(); town.keepsAfar(); assert.equal(town.traits.text(), 'traits 1\nafar low\n'); assert.throws(() => town.keepsAfar(), /said twice/); const wet = zone(); wet.keepsGround(); assert.equal(wet.traits.text(), 'traits 1\nground low\n');
   const wood = zone(); wood.coarseOnPhones(); assert.equal(wood.traits.text(), 'traits 1\nland coarse\n');
+  const cliffs = zone(); cliffs.steepest(38.5); assert.equal(cliffs.traits.text(), 'traits 1\nsteepest 38.5\n');
+  for (const odd of [29, 71, NaN]) assert.throws(() => zone().steepest(odd), /30 to 70/);
   assert.throws(() => z.music(0)); assert.throws(() => zone().music(301), /300 at most/); assert.throws(() => zone().inside(' '));
 });
 

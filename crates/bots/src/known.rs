@@ -16,10 +16,14 @@ const ON: [f32; 2] = [4.0, 1.6];
 const TRIES: usize = 48;
 /// So far from a gate a way cuts the corner that comes by it: metres.
 const CUTS: f32 = 10.0;
+/// As long as the ground there is no more uneven than that.
+const EVEN: f32 = 0.6;
 /// A goal this far over the ground is one for whoever wants to look about: as high up there as one gets.
 const HIGH: f32 = 30.0;
 /// What a net says that knows much ground, but no way.
 const SOME: usize = 1000;
+/// A piece of a way that is longer, seen from above, is a flight with a wind: `paths::straight` makes none so long.
+const FLIGHT: f32 = 52.0;
 
 fn level(v: Vec3) -> f32 {
     v.x.hypot(v.z)
@@ -134,7 +138,9 @@ impl Ways {
         for (i, w) in self.ways.iter().enumerate().filter(|w| w.1.rides || !rides) {
             let near = |(k, p): (usize, &[Vec3])| {
                 let (there, far) = beside(from, p[0], p[1]);
-                (far < ON[0] && (from.y - there.y).abs() < ON[1]).then_some((far, i, k))
+                // Under a flight nobody is on that way.
+                (level(p[1] - p[0]) < FLIGHT && far < ON[0] && (from.y - there.y).abs() < ON[1])
+                    .then_some((far, i, k))
             };
             let best = w.points.windows(2).enumerate().filter_map(near);
             starts.extend(best.min_by(|a, b| a.0.total_cmp(&b.0)));
@@ -149,7 +155,7 @@ impl Ways {
             let mut points = vec![from];
             points.extend(&w.points[k + 1..]);
             for n in on {
-                self.goes_on(&mut points, &self.ways[n]);
+                self.goes_on(&mut points, &self.ways[n], rides);
             }
             let long = points.windows(2).map(|p| p[0].distance(p[1])).sum::<f32>() + far * 4.0;
             if best.as_ref().is_none_or(|b| long < b.0) {
@@ -161,11 +167,13 @@ impl Ways {
 
     /// Puts a way behind another. Nobody goes up to a gate that isn't where it wants to: who rides turns so wide that it
     /// is out by it, and who has just come in would go back first.
-    fn goes_on(&self, points: &mut Vec<Vec3>, by: &Way) {
+    fn goes_on(&self, points: &mut Vec<Vec3>, by: &Way, rides: bool) {
         let place = &self.places[usize::from(by.from)];
         let mut skip = 1;
-        if matches!(place.what, What::Gate(_)) {
+        // Who walks can keep to the way, and beside it there may be a gap.
+        if rides && matches!(place.what, What::Gate(_)) {
             let far = |p: &Vec3| level(*p - place.at);
+            let whole = points.clone();
             let mut cut = None;
             while points.len() > 1 && points.last().is_some_and(|p| far(p) < CUTS) {
                 cut = points.pop();
@@ -181,6 +189,13 @@ impl Ways {
             let on = by.points.iter().position(|p| far(p) > CUTS.max(here + 3.0));
             // The last one is where it wants to, whatever lies before it.
             skip = on.unwrap_or(by.points.len() - 1);
+            // Only over even ground: where it goes up or down, there may be a gap beside the way.
+            let left = whole[points.len().min(whole.len()) - 1..].iter();
+            let heights = left.chain(&by.points[..=skip]).map(|p| p.y);
+            let [low, high] = heights.fold([f32::MAX, f32::MIN], |[a, b], y| [a.min(y), b.max(y)]);
+            if high - low > EVEN {
+                (*points, skip) = (whole, 1);
+            }
         }
         points.extend(&by.points[skip..]);
     }
@@ -378,6 +393,14 @@ mod tests {
         let on = [at(20.0, 0.0), at(50.0, 0.0), at(90.0, 0.0), corner, view];
         let near = way(20.0, 2).into_iter().zip(on);
         assert!(near.clone().count() == 5 && near.clone().all(|p| p.0.distance(p.1) < 0.1));
+        // Not where the way goes down beside a gap.
+        let mut steep = all.clone();
+        steep.ways[1].points[2].y = -2.0;
+        let down = steep.from_here(at(90.0, 0.0), 2, true).unwrap();
+        assert!(down.contains(&at(98.0, 2.0)), "{down:?}");
+        // Nor on foot, however even it is.
+        let walks = all.from_here(at(90.0, 0.0), 2, false).unwrap();
+        assert!(walks.contains(&at(98.0, 2.0)), "{walks:?}");
         // To the gate itself it goes all the way.
         assert_eq!(way(90.0, 0).last(), Some(&at(100.0, 0.0)));
     }

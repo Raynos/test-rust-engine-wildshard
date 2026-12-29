@@ -1,6 +1,7 @@
 //! The pages round the camera, in slots of a fixed size, and what a body meets in them.
 
 use crate::aboard::Ships;
+use crate::walker::STANDS;
 use crate::carry::{Carries, Moves};
 use crate::ray;
 use crate::scene::Scene;
@@ -193,6 +194,8 @@ pub struct Pages {
     pub(crate) things: Things,
     pub(crate) waters: Waters,
     pub(crate) carries: Vec<(u32, Carries)>,
+    /// The zones that say themselves how steep one walks there, each with the cosine of it.
+    steepest: Vec<(u32, f32)>,
     pub(crate) ships: Ships,
     pub(crate) moves: Option<Moves>,
 }
@@ -264,6 +267,7 @@ impl Pages {
             things: Things::default(),
             waters: Waters::default(),
             carries: Vec::new(),
+            steepest: Vec::new(),
             ships: Ships::default(),
             moves: None,
         }
@@ -282,6 +286,25 @@ impl Pages {
             sees: Sees::All,
             gathered: false,
         }
+    }
+
+    /// The steepest ground that one walks on in a zone, in degrees. It stays from then on.
+    pub fn put_steepest(&mut self, zone: u32, degrees: f32) {
+        let own = (zone, degrees.to_radians().cos());
+        match self.steepest.iter_mut().find(|s| s.0 == zone) {
+            Some(s) => *s = own,
+            None => self.steepest.push(own),
+        }
+    }
+    /// The least that ground may face up there to be walked on. At a border the zone counts whose middle is nearer, as with doors.
+    pub(crate) fn stands(&self, near: &[Near], at: Vec3) -> f32 {
+        if self.steepest.is_empty() {
+            return STANDS;
+        }
+        let off = |n: &Near| (at - n.at).with_y(0.0).abs().max_element();
+        let here = near.iter().min_by(|a, b| off(a).total_cmp(&off(b)));
+        let own = here.and_then(|n| self.steepest.iter().find(|s| s.0 == n.zone));
+        own.map_or(STANDS, |s| s.1)
     }
 
     /// The water of a zone, which stays from then on.

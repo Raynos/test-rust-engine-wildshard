@@ -18,25 +18,33 @@ const seat = (two: readonly { x: number; z: number; yaw: number }[], line: numbe
  */
 export const ground = (fires: readonly (readonly [number, number, number])[], pan = false): Shader => {
   const off = (text: string, there = ''): string => (pan ? there : text), own = ground_(fires, off);
-  return wgsl(pan ? { ...own, name: 'dunes_salt', code: own.code.replaceAll('dunes_ground', 'dunes_salt') } : own);
+  return wgsl(pan ? { ...own, name: 'dunes_salt', code: own.code.replaceAll('dunes_ground', 'dunes_salt') } : { ...own, params: { blown: 0 } });
 };
 const ground_ = (fires: readonly (readonly [number, number, number])[], off: (text: string, there?: string) => string) => ({
   // The shine is the room's own, in `glow`. Far away 1.19 is nearest to it from the eyes on the roads.
   name: 'dunes_ground', matt: { far: 1.1875 }, textures: ['shape', 'kinds', 'stones', 'noise', 'comb', 'minerals', 'halite'],
   code: /* wgsl */ `
-fn dunes_ground_n(p: PixelIn, m: MaterialRow, uv: vec2f, s: f32) -> vec4f { return ws_tex(m, $noise, uv, p.ddx_pos.xz * s, p.ddy_pos.xz * s); }
+fn dunes_ground_n(ax: vec2f, ay: vec2f, m: MaterialRow, uv: vec2f, s: f32) -> vec4f { return ws_tex(m, $noise, uv, ax * s, ay * s); }
 const dunes_ground_FIRES = array<vec3f, ${fires.length}>(${fires.map(v3).join(', ')});
 fn dunes_ground_t(m: MaterialRow, t: u32, uv: vec2f, dx: vec2f, dy: vec2f, s: vec2f, o: vec2f) -> vec4f { return ws_tex(m, t, uv * s + o, dx * s, dy * s); }
 fn dunes_ground_off(a: f32, b: f32, x: f32) -> f32 { return 1.0 - smoothstep(a, b, x); }
 fn surface_dunes_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
-  let wp = p.pos; let at = wp.xz; let SUNC = ${SUNC}; let L = z.sun_dir.xyz; let V = p.view; let dist = p.dist;
-  let uvZ = at / 500.0 + 0.5; let zx = p.ddx_pos.xz / 500.0; let zy = p.ddy_pos.xz / 500.0;
+  let wp = p.pos; var at = wp.xz; var ax = p.ddx_pos.xz; var ay = p.ddy_pos.xz; let SUNC = ${SUNC}; let L = z.sun_dir.xyz; let V = p.view; let dist = p.dist;
+  let uvZ = at / 500.0 + 0.5; let zx = ax / 500.0; let zy = ay / 500.0;
   let nt = ws_tex(m, $shape, uvZ, zx, zy); var N = vec3f(nt.r * 2.0 - 1.0, 0.0, nt.g * 2.0 - 1.0); N.y = sqrt(max(1.0 - dot(N.xz, N.xz), 0.0)); N = normalize(N);
-  let crest = nt.b * 2.0 - 1.0; let ao = nt.a; let sA = ws_tex(m, $kinds, uvZ, zx, zy); let sB = ws_tex(m, $stones, uvZ, zx, zy);
+${off(/* wgsl */ `  // The verge of the road round the zone wears the sand as well (its name in groundMaterial says so), and so does the upright foot under it: loose sand on their own slope,
+  // whatever the survey says of the ground under them. So does the drift before that foot (src/drift.ts), and it says so itself. The others are told by their place, beyond the land's edge or upright just inside it. Asking for the points' colour instead
+  // would give all the zone's sand close-up pages of its own.
+  let rim = max(abs(wp.x), abs(wp.z)); let bank = $blown > 0.5 || rim > 249.97 || (rim > 248.5 && dot(p.nrm, N) < 0.8);
+  // On an upright face the pictures run up along it.
+  var foot = 0.0; if (bank) { N = p.nrm; let up = smoothstep(0.5, 0.9, 1.0 - N.y) * normalize(N.xz + 1e-5); at += up * wp.y; ax += up * p.ddx_pos.y; ay += up * p.ddy_pos.y;
+    // The upright foot takes the light of the slope above it, or it stands there like a beam of wood.
+    foot = smoothstep(0.5, 0.9, 1.0 - N.y); N = normalize(mix(N, vec3f(N.x * 0.4, 0.92, N.z * 0.4), foot)); }`, `  let bank = false;`)}
+  let crest = select(nt.b * 2.0 - 1.0, 0.0, bank); let ao = select(nt.a, 0.9, bank); let sA = select(ws_tex(m, $kinds, uvZ, zx, zy), vec4f(0.0), bank); let sB = select(ws_tex(m, $stones, uvZ, zx, zy), vec4f(0.0), bank);
   let ash = sA.r; let salt = sA.g; let red = sA.b; let soil = sA.a; let rock = sB.g; let scree = sB.b; let roadD = (1.0 - sB.r) * 10.0;
-  const w = vec2f(${f(WIND.x)}, ${f(WIND.z)}); let winds = mat2x2f(w.x, -w.y, w.y, w.x); let wq = winds * at; let wdx = winds * p.ddx_pos.xz; let wdy = winds * p.ddy_pos.xz;
+  const w = vec2f(${f(WIND.x)}, ${f(WIND.z)}); let winds = mat2x2f(w.x, -w.y, w.y, w.x); let wq = winds * at; let wdx = winds * ax; let wdy = winds * ay;
   let slope = 1.0 - N.y; let lee = smoothstep(0.1, 0.155, slope) * smoothstep(0.1, 0.7, dot(normalize(N.xz + 1e-5), w));
-  let n1 = dunes_ground_n(p, m, at * 0.011, 0.011); let n2 = dunes_ground_n(p, m, at * 0.053 + 0.31, 0.053); let n3 = dunes_ground_n(p, m, at * 0.37 + 0.67, 0.37); let d1 = n1 - 0.5; let d2 = n2 - 0.5; let d3 = n3 - 0.5; let ONE = vec3f(1.0);
+  let n1 = dunes_ground_n(ax, ay, m, at * 0.011, 0.011); let n2 = dunes_ground_n(ax, ay, m, at * 0.053 + 0.31, 0.053); let n3 = dunes_ground_n(ax, ay, m, at * 0.37 + 0.67, 0.37); let d1 = n1 - 0.5; let d2 = n2 - 0.5; let d3 = n3 - 0.5; let ONE = vec3f(1.0);
   let waterline = d1.r * 3.8 + d2.g * 1.46 + d3.b * 0.37;
 ${off(/* wgsl */ `  let roadEdge = 3.2 + d2.r * 2.2 + d3.g * 0.8; let road = dunes_ground_off(roadEdge - 0.7, roadEdge + 0.5, roadD);`, `  let road = 0.0;`)}
   let loose = (1.0 - salt) * (1.0 - rock); let sandy = loose * (1.0 - road * 0.85) * (1.0 - soil * 0.55);
@@ -57,10 +65,10 @@ ${off(/* wgsl */ `  lag *= 1.0 - town * (0.73 - 0.46 * smoothstep(0.56, 0.8, n2.
   var gravel = vec4f(0.5, 0.5, 1.0, 0.51);
   // Where the room paints the ground under the four trestles: src/render/redRoad.ts.
   let gates = all(abs(at - vec2f(190.5, -2.0)) < vec2f(13.5, 8.5)); let rugs = all(abs(at - vec2f(215.0, 66.5)) < vec2f(11.0, 5.5));
-  if (lag > 0.0 || soil > 0.01 || road > 0.01 || gates || rugs) { gravel = dunes_ground_t(m, $minerals, at, p.ddx_pos.xz, p.ddy_pos.xz, vec2f(0.085), d2.bg * 0.19); }
-  let grains = dunes_ground_t(m, $minerals, at.yx, p.ddx_pos.zx, p.ddy_pos.zx, vec2f(0.391), d3.gr * 0.059); let dg = grains - 0.5; let dv = gravel - 0.5;
+  if (lag > 0.0 || soil > 0.01 || road > 0.01 || gates || rugs) { gravel = dunes_ground_t(m, $minerals, at, ax, ay, vec2f(0.085), d2.bg * 0.19); }
+  let grains = dunes_ground_t(m, $minerals, at.yx, ax.yx, ay.yx, vec2f(0.391), d3.gr * 0.059); let dg = grains - 0.5; let dv = gravel - 0.5;
   // (from 23 m on quartz is an even tone without a flake, which only salt still shows)
-  var quartz = vec4f(0.5, 0.5, 1.0, 0.49); if (dist < 30.0 || salt > 0.01) { quartz = ws_tex(m, $minerals, turn * at * 1.41, turn * p.ddx_pos.xz * 1.41, turn * p.ddy_pos.xz * 1.41); }
+  var quartz = vec4f(0.5, 0.5, 1.0, 0.49); if (dist < 30.0 || salt > 0.01) { quartz = ws_tex(m, $minerals, turn * at * 1.41, turn * ax * 1.41, turn * ay * 1.41); }
   let near = dunes_ground_off(4.0, 23.0, dist); let dry = 1.0 - salt * 0.72;
   let rough = (dv.rg * lag * 1.78 + dg.gr * (0.54 + lag * 1.29) + (quartz.rg - 0.5) * near * 0.91) * dry * (1.0 - lee * 0.48) * (1.0 - town * 0.21);
   var Nd = normalize(N - vec3f(sandSlope.x + rough.x, 0.0, sandSlope.y + rough.y)); let sunward = clamp(dot(N, L) * 2.5, 0.0, 1.0);
@@ -75,7 +83,7 @@ ${off(/* wgsl */ `  lag *= 1.0 - town * (0.73 - 0.46 * smoothstep(0.56, 0.8, n2.
   c = mix(c, mix(${hex(0xbb7a52)}, ROCKC, smoothstep(0.35, 0.75, n2.r + slope * 1.5)) * (0.85 + tone * 0.3), red);
   c = mix(c, ${hex(0x8f7a66)} * (0.7 + n3.a * 0.5 + n2.g * 0.2), scree * (0.75 + 0.25 * n3.r));
 ${off(/* wgsl */ `  if (soil > 0.01) {
-    let n4 = dunes_ground_n(p, m, at * 0.53, 0.53); let crack = (dunes_ground_off(0.002, 0.041, abs(n4.g - 0.5 + 0.09 * dv.g))) * smoothstep(0.22, 0.62, n2.g); let pebble = smoothstep(0.6, 0.68, n4.b * n3.r * 2.0);
+    let n4 = dunes_ground_n(ax, ay, m, at * 0.53, 0.53); let crack = (dunes_ground_off(0.002, 0.041, abs(n4.g - 0.5 + 0.09 * dv.g))) * smoothstep(0.22, 0.62, n2.g); let pebble = smoothstep(0.6, 0.68, n4.b * n3.r * 2.0);
     var earth = ${hex(0x7a5a3a)} * (0.9 + tone * 0.4); earth = mix(earth, earth * 0.5, crack * 0.75); earth = mix(earth, earth * 1.4 + 0.02, pebble);
     let drift = smoothstep(0.48, 0.7, n1.g + n2.r * 0.3); c = mix(c, earth, soil * (0.9 - 0.55 * drift));
     var mud = mix(vec3f(0.341, 0.176, 0.078), vec3f(0.547, 0.357, 0.189), smoothstep(0.28, 0.76, 0.63 * n2.g + 0.26 * n1.r + 0.21 * n3.a)) * (0.5172 + 0.53 * n4.g + 0.37 * n3.b - 0.45 * crack);
@@ -91,7 +99,7 @@ ${off(/* wgsl */ `  if (soil > 0.01) {
   // Raised salt plates; a film of water still lies in the low ones, and the sky lies down on it.
   var gloss = 0.0;
   if (salt > 0.01) {
-    let uv = at / 9.71 + d1.rg * 0.25 + d2.gr * 0.051 + d3.bg * 0.006; let dx = p.ddx_pos.xz / 9.71; let dy = p.ddy_pos.xz / 9.71; let recut = mat2x2f(2.43, -2.86, 2.86, 2.43);
+    let uv = at / 9.71 + d1.rg * 0.25 + d2.gr * 0.051 + d3.bg * 0.006; let dx = ax / 9.71; let dy = ay / 9.71; let recut = mat2x2f(2.43, -2.86, 2.86, 2.43);
     let hal = ws_tex(m, $halite, uv, dx, dy); let chips = ws_tex(m, $halite, recut * uv + 0.419, recut * dx, recut * dy);
     let cover = smoothstep(0.24, 0.61, 0.51 * n1.g + 0.35 * n2.r + 0.42 * n3.g + 0.25 * grains.a - 0.2998); let raw = mix(0.15, 1.0, smoothstep(0.41, 0.72, n2.b + n3.r * 0.23));
     let seam = (dunes_ground_off(0.017, 0.29, hal.a)) * mix(1.0, 0.16, cover); let flake = (dunes_ground_off(0.02, 0.21, chips.a)) * smoothstep(0.41, 0.74, n2.g + n3.b * 0.27); let precip = smoothstep(0.47, 0.84, hal.a) * (0.98 - 0.66 * cover) + 0.44 * smoothstep(0.52, 0.84, chips.a);
@@ -158,6 +166,9 @@ ${off(/* wgsl */ `  // The road: packed bed, half-buried flagstones, wheel ruts.
   let sh = p.sun; let shade = 1.0 - sh * sunward; let ndv = max(dot(Nd, V), 0.0); let fres = pow(1.0 - ndv, 4.0); let ndh = max(dot(Nd, normalize(L + V)), 0.0); let back = max(dot(-V, L), 0.0);
   // The room's light from around is a little weaker than ours, and bluer in the shade of sand. So the colour is that much darker, and the sun gets its share back.
   let ns = normalize(Nd * vec3f(1.0, 0.88, 1.0)); let around = min((0.60 + 0.43 * ao) * mix(ONE, vec3f(0.88, 0.86, 1.036), sandy * shade), vec3f(1.0));
+${off(/* wgsl */ `  // The room has a low hill of sand where the road's bank stands, and morning lies on it. The bank is steep and turns its back on the sun, so in its shade
+  // its colour is lifted to what that hill shows from close by and from across the salt.
+  if (bank) { c *= mix(ONE, vec3f(1.5, 1.72, 1.6), shade) * (1.0 + 0.8 * foot); }`)}
   let lit = SUNC * sh; let warm = c * SUNC; var g = warm * sh * max(dot(ns, L), 0.0) * (1.0 - around);
   g += warm * (${hex(0xc69a6a)} * 0.05 * (1.0 - sh) * max(0.5 - dot(Nd.xz, L.xz) * 0.5, 0.0) + (vec3f(0.108, 0.044, 0.019) * narrows * (0.36 + 0.64 * ao) + vec3f(0.093, 0.047, 0.026) * town * (0.44 + 0.56 * ao)) * shade);
   let flakes = smoothstep(0.79, 0.93, quartz.a) * 0.77 + smoothstep(0.845, 0.93, grains.a) * 0.54;
@@ -170,7 +181,11 @@ ${off(/* wgsl */ `  // The road: packed bed, half-buried flagstones, wheel ruts.
   // Soot in the bed of a camp fire and close round it, on all light: the sun's, the sky's and the fire's own.
   var pit = 1.0;
   if (dist < 90.0) { for (var i = 0; i < ${fires.length}; i++) { pit *= mix(0.076, 1.0, smoothstep(0.35, 1.22, distance(wp, dunes_ground_FIRES[i]) + d3.b * 0.5)); } }
-  var s: Surface; s.color = c * around * pit; s.alpha = 1.0; s.nrm = ns; s.rough = 1.0; s.glow = g * pit; s.metal = 0.0; s.lit = 0.0; return s;
+  var paint = c * around;
+${off(/* wgsl */ `  // A painted point holds no colour over 1, and it takes the light of the way it really looks. So most of what the foot gets from the sky is worked out here and glows:
+  // as bright as before from close by, and the same from afar. As plain colour its red was cut off there, and the strip was green.
+  if (foot > 0.0) { let part = 0.85 * foot * shade; g += paint * part * mix(z.amb_down.rgb, z.amb_up.rgb, ns.y * 0.5 + 0.5) * p.sky / 3.14159; paint *= 1.0 - part; }`)}
+  var s: Surface; s.color = paint * pit; s.alpha = 1.0; s.nrm = ns; s.rough = 1.0; s.glow = g * pit; s.metal = 0.0; s.lit = 0.0; return s;
 }`,
 });
-export const groundMaterial = (maps: Record<'shape' | 'kinds' | 'stones' | 'noise' | 'comb' | 'minerals' | 'halite', Texture>, fires: Parameters<typeof ground>[0], pan = false): SurfaceMaterial => surface(ground(fires, pan), maps, { name: pan ? 'salt' : 'sand' });
+export const groundMaterial = (maps: Record<'shape' | 'kinds' | 'stones' | 'noise' | 'comb' | 'minerals' | 'halite', Texture>, fires: Parameters<typeof ground>[0], pan = false, blown = false): SurfaceMaterial => surface(ground(fires, pan), blown ? { ...maps, blown: 1 } : maps, { name: pan ? 'salt' : blown ? 'blown sand' : 'land-and-banks' });
