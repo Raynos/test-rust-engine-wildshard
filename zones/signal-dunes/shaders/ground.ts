@@ -37,7 +37,9 @@ ${off(/* wgsl */ `  // The verge of the road round the zone wears the sand as we
   // would give all the zone's sand close-up pages of its own.
   let rim = max(abs(wp.x), abs(wp.z)); let bank = rim > 249.97 || (rim > 248.5 && dot(p.nrm, N) < 0.8);
   // On an upright face the pictures run up along it.
-  if (bank) { N = p.nrm; let up = smoothstep(0.5, 0.9, 1.0 - N.y) * normalize(N.xz + 1e-5); at += up * wp.y; ax += up * p.ddx_pos.y; ay += up * p.ddy_pos.y; }`, `  let bank = false;`)}
+  var foot = 0.0; if (bank) { N = p.nrm; let up = smoothstep(0.5, 0.9, 1.0 - N.y) * normalize(N.xz + 1e-5); at += up * wp.y; ax += up * p.ddx_pos.y; ay += up * p.ddy_pos.y;
+    // The upright foot takes the light of the slope above it, or it stands there like a beam of wood.
+    foot = smoothstep(0.5, 0.9, 1.0 - N.y); N = normalize(mix(N, vec3f(N.x * 0.4, 0.92, N.z * 0.4), foot)); }`, `  let bank = false;`)}
   let crest = select(nt.b * 2.0 - 1.0, 0.0, bank); let ao = select(nt.a, 0.9, bank); let sA = select(ws_tex(m, $kinds, uvZ, zx, zy), vec4f(0.0), bank); let sB = select(ws_tex(m, $stones, uvZ, zx, zy), vec4f(0.0), bank);
   let ash = sA.r; let salt = sA.g; let red = sA.b; let soil = sA.a; let rock = sB.g; let scree = sB.b; let roadD = (1.0 - sB.r) * 10.0;
   const w = vec2f(${f(WIND.x)}, ${f(WIND.z)}); let winds = mat2x2f(w.x, -w.y, w.y, w.x); let wq = winds * at; let wdx = winds * ax; let wdy = winds * ay;
@@ -166,7 +168,7 @@ ${off(/* wgsl */ `  // The road: packed bed, half-buried flagstones, wheel ruts.
   let ns = normalize(Nd * vec3f(1.0, 0.88, 1.0)); let around = min((0.60 + 0.43 * ao) * mix(ONE, vec3f(0.88, 0.86, 1.036), sandy * shade), vec3f(1.0));
 ${off(/* wgsl */ `  // The room has a low hill of sand where the road's bank stands, and morning lies on it. The bank is steep and turns its back on the sun, so in its shade
   // its colour is lifted to what that hill shows from close by and from across the salt.
-  if (bank) { c *= mix(ONE, vec3f(1.5, 1.72, 1.6), shade); }`)}
+  if (bank) { c *= mix(ONE, vec3f(1.5, 1.72, 1.6), shade) * (1.0 + 0.8 * foot); }`)}
   let lit = SUNC * sh; let warm = c * SUNC; var g = warm * sh * max(dot(ns, L), 0.0) * (1.0 - around);
   g += warm * (${hex(0xc69a6a)} * 0.05 * (1.0 - sh) * max(0.5 - dot(Nd.xz, L.xz) * 0.5, 0.0) + (vec3f(0.108, 0.044, 0.019) * narrows * (0.36 + 0.64 * ao) + vec3f(0.093, 0.047, 0.026) * town * (0.44 + 0.56 * ao)) * shade);
   let flakes = smoothstep(0.79, 0.93, quartz.a) * 0.77 + smoothstep(0.845, 0.93, grains.a) * 0.54;
