@@ -15,6 +15,7 @@ import { noise2 } from './noise.ts';
 import { island as lighter, rimOf, shell, simplified } from './slim.ts';
 import { biggest, leaves as leavesEarly } from './leave.ts';
 import { trees } from './crowns.ts';
+import { rounded } from './ribbon.ts';
 import { clumps, looseBlades, type Tuft } from './lawn.ts';
 
 type Geo = BufferGeometry;
@@ -134,16 +135,17 @@ export function convert(root: Object3D, zone: Zone): Report {
     }
     out.setAttribute('position', new BufferAttribute(pos, 3)); out.setAttribute('normal', new BufferAttribute(new Float32Array(side), 3)); out.setAttribute('uv', new BufferAttribute(uv, 2)); out.setAttribute('aRun', new BufferAttribute(run, 2)); out.setIndex(g.index);
     const look = material(air.wind, true, { colour: u.uColor.value.toArray(), speed: u.uSpeed.value, spire: u.uSpire.value }, { alpha: 'add', fog: false });
-    // From 500 m two lines of each sixteen still show where the wind goes, with a bend every 16 m. The rest leave there.
+    // From 500 m two lines of each sixteen still show where the wind goes, rounded at their bends (src/ribbon.ts). The rest leave there.
     const lines: number[] = [0]; for (let i = 2; i < n; i += 2) if (info[i * 4] < info[i * 4 - 4]) lines.push(i);
-    const strip = (keep: (line: number) => boolean, step: number): Geo => {
-      const ix: number[] = []; lines.forEach((from, l) => { const last = (lines[l + 1] ?? n) - 2; if (keep(l)) for (let a = from; a < last;) { const b = Math.min(last, a + step * 2); ix.push(a, a + 1, b, a + 1, b + 1, b); a = b; } });
+    const strip = (keep: (line: number) => boolean): Geo => {
+      const ix: number[] = []; lines.forEach((from, l) => { const last = (lines[l + 1] ?? n) - 2; if (keep(l)) for (let a = from; a < last; a += 2) ix.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); });
       const g2 = out.clone(); g2.setIndex(ix); return g2;
     };
-    const afar = place(mesh, strip((l) => l % 8 === 3, 4), look, 'wind'); if (mesh.userData.gone) soft(afar, mesh.userData.gone, true);
+    const kept = lines.flatMap((from, l) => l % 8 === 3 ? [Array.from({ length: ((lines[l + 1] ?? n) - from) / 2 }, (_, k) => from + k * 2)] : []);
+    const afar = place(mesh, rounded(out, kept), look, 'wind'); if (mesh.userData.gone) soft(afar, mesh.userData.gone, true);
     // In parts of about 800 triangles: the cook simplifies a bigger thing until it fits one group, here to 35 m of error.
     let part = 0, size = 0; const parts = lines.map((from, l) => { if (l % 8 === 3) return -1; const more = (lines[l + 1] ?? n) - from; if (size && size + more > 800) { part++; size = 0; } size += more; return part; });
-    for (let k = 0; k <= part; k++) leavesEarly(place(mesh, strip((l) => parts[l] === k, 1), look, 'wind up close'));
+    for (let k = 0; k <= part; k++) leavesEarly(place(mesh, strip((l) => parts[l] === k), look, 'wind up close'));
   };
   const glowGeo = (g: Geo, colour: (i: number) => number[], uv: (i: number) => number[], extra: (i: number) => number[]): Geo => {
     const n = g.attributes.position.count, out = trimmed(g), c = f32(n * 3), t = f32(n * 2), e = f32(n * 3);
