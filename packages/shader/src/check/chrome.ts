@@ -24,7 +24,7 @@ export function findChrome(): string {
 const nap = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** It reaches this computer and nothing else, as every browser of tools/ (tools/flight/src/inside.ts has why). */
-const INSIDE = '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1 , EXCLUDE localhost';
+const INSIDE = '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1 , EXCLUDE localhost , EXCLUDE *.localhost';
 
 export class Chrome {
   #child: ChildProcess; #dir: string; #server: http.Server; #socket!: WebSocket;
