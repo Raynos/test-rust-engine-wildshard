@@ -1,6 +1,6 @@
 # Release 60.5
 
-Built and checked on 29 December 2026, not yet online.
+Online since 29 December 2026, 18:37.
 
 Nine Dragon City gets a better file, and detail comes back faster after a jump, on top of [release 60.4](release-60.4.md).
 
