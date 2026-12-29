@@ -21,8 +21,10 @@ import { vapours } from './vapours.ts';
 type Room = Awaited<ReturnType<typeof buildRoom>>;
 type Settings = Record<string, any>;
 /** What nobody misses from far away. Ferns alone were a fifth of the zone's weight at 1 km.
- *  Not shrubs, junipers and rocks: what is told to leave stays in full detail until it goes, and the cook makes those cheap by itself. */
+ *  Not rocks: what is told to leave stays in full detail until it goes, and the cook makes those cheap by itself. Shrubs and junipers leave too, later than in the room, where they shrink away before
+ *  170 m (world/bushes.ts `REACH`): their coarse steps are painted, without the holes of their leaves, and a juniper's cards are only a quarter leaf, so from afar it was four times as thick. */
 const LEAVES: Record<string, { gone: number; thin: number }> = {
+  ...Object.fromEntries(['juniper', 'shrub'].map((name) => [name, { thin: 180, gone: 240 }])),
   ...Object.fromEntries(['fern', 'herb', 'reeds', 'ledge grass', 'fallen blocks'].map((name) => [name, { thin: 250, gone: 500 }])),
 };
 /** Up to where the room draws the full tree (world/flora.ts `stand`): past that it has crossed cards with the tree's own side view, here `far trees`. That view has a trunk and
