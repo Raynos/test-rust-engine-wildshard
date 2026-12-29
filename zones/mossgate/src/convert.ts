@@ -94,7 +94,8 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
     if ('ROOF_TURF' in d) return { m: material(plants.crown, { turf: 1, wind: 0, frond: picture(u.uTurfPigment.value) }, look), tint, keep: leaf, flat };
     if ('ANCIENT_CROWN' in d) return { m: material(plants.crown, { turf: 0, wind, frond: picture(u.uOakPigment.value) }, look), tint, keep: leaf, flat };
     if ('TREE' in d) return { m: material(plants.tree, { wind, rim, mottle, dabs: on('DABS'), oak: on('OAK_FOLIAGE'), pasture: on('PASTURE_OAK'), frond: u.uOakPigment ? picture(u.uOakPigment.value) : T.noise }, look), tint, keep: leaf, flat };
-    const of = (more: Record<string, number>): SurfaceMaterial => material(plants.plant, { ...(cave ? { cave } : {}), wind, rim, mottle, dabs: on('DABS'), thin: on('THIN_GRASS'), ...more }, look);
+    // (Low paints the rest at its points, as seen from above in the sun, and both builds of a flower stand there at once: oxeyes became broad cream stars and vetch a pale violet, so these two keep their shader)
+    const of = (more: Record<string, number>): SurfaceMaterial => material(plants.plant, { ...(cave ? { cave } : {}), wind, rim, mottle, dabs: on('DABS'), thin: on('THIN_GRASS'), ...more }, m.vertexShader.includes('aHeadSpread') ? { ...look, painted: false } : look);
     return { m: of({}), of, tint, keep: leaf, flat };
   };
   const shapeOf = (g: BufferGeometry, p: ReturnType<typeof paintOf>): BufferGeometry => {
