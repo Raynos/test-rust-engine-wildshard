@@ -9,14 +9,16 @@ Nine Dragon City has its evening sun inside too, and small computers can't lose 
 - **Computers with little graphics memory get the plainer Nine Dragon City again.** With the full one that 56 gave them the ground could be missing at Hum Street, and it didn't come back.
   Hum Street has no track, railings or lamps there for now, and the riverside has bare earth in place of paving
 - **At the city's edge the picture no longer flickers when you stand still,** and no longer gets brighter when you start walking. While walking it is a little darker there than before
-- **The evening sun shines into the streets of Nine Dragon City,** over its border in the west. The damp paving mirrors the air over it, and lacquered boards and the theatre's sign can be read again
-- **The city from afar looks more as it does close by:** signs shine as strongly, and cliffs and houses have lit windows when seen from another zone. The windows no longer sink out of the fronts and come back farther out
-- In the city's west one could get into a slit in the cliff and not out again. It is filled
+- **On computers the evening sun now falls into the streets of Nine Dragon City,** and their damp stone paving mirrors the sky and the lamps
+- **Seen from the desert and the canyon the city is no longer a dark wall:** its outer side has houses with lit windows. And from the air, house fronts no longer turn black
 - **Cratefall on phones and in low graphics:** the square has its paving stones, chimneys and walls have their bricks, and in the Arena one sees through the beams of light
+- **Nobody falls through Cratefall's two rope bridges any more.** Both were air under one's feet
 
 ## Loading again
 
-The new files of the city and Cratefall, once
+- The lists of the whole world, Nine Dragon City (232 MB, 2.3 less than before) and Cratefall (70 MB)
+- Phones load Cratefall anew, but not the city
+- Computers with little graphics memory load the city's plainer file (46 MB), unless they still have it from 55
 
 ## Going online
 
@@ -27,6 +29,8 @@ The new files of the city and Cratefall, once
 
 - **The first journey into the city by the menu still takes 7 to 8 seconds** until one can walk
 - **The city's phone file is the one of 55:** nothing of the new evening light is in it
+- **Seen from Signal Dunes, one round tower in the middle of Nine Dragon has no windows.** The cure comes with 57
+- **From 340 m on some of the city's lit squares lie on beams and on the temple**
 - **White flecks on Cratefall's lake on phones** are still there
 - What stands under "Known" in [release 56](release-56.md) stands here too, but for the ground on small computers
 
@@ -40,10 +44,19 @@ The new files of the city and Cratefall, once
 
 As Jake wished on 28 December: five minutes before the release, the rest is mended forward.
 
-- The jump into the city by the menu, 55 and 56 one after the other, alone on a Mac. 55 took 7.9 s until one could walk, 56 took 7.3
+- A real first visit in Chrome and in Safari's engine, two players who see each other, and one look into each of the ten zones: green on this page, and the ten pictures were looked at.
+  They differ from 56's in 0.05 to 0.07 % of the pixels, only the city in more, from its new light
+- The tests of the page, the drawing, the server and the files' format: all green on exactly this page
+- The borders of the city and of Cratefall are shut at 250 m; the city's two gates are open on purpose
+- The people of the city and of Cratefall stand on the new files as on the old ones, at most 4 mm higher or lower
+- Both rope bridges were crossed on foot, 4 walks of 4, on 56's page with the new list
+- Every file of the world by its sum: only the world's lists, the city and Cratefall are new, all others are as online
+- The download by its sums: 728.0 MB for computers, 2.3 less than 56; 563.7 for phones, 0.1 less
+- The jump into the city by the menu, 55 and 56 one after the other, alone on a Mac. Until one can walk after the first jump 55 took 7.9 and 7.1 s, 56 took 7.3 and 6.8
 
 ## Not run before the release
 
-- Nothing was looked at on a phone
+- Nothing was looked at on a phone. Cratefall was seen in the phone's form on a Mac
+- The small computers' city: it is the one they had in 55, and wasn't looked at again
 - The browser's memory
 - Long walks, the page in every browser and size, who comes back after 56, the Mac app
