@@ -194,6 +194,8 @@ pub struct Bot {
     steps: VecDeque<Vec3>,
     paced: Option<(usize, bool, f64)>,
     trail: VecDeque<Vec3>,
+    /// The stretch it goes to and fro on where there is no way on.
+    beat: Vec<Vec3>,
     /// How high it stands over the middle of the lift that it takes.
     deck: f32,
     /// How often it asked for a way here, where there is hardly any ground.
@@ -270,6 +272,7 @@ impl Bot {
             steps: VecDeque::new(),
             paced: None,
             trail: VecDeque::new(),
+            beat: vec![],
             deck: 0.0,
             traps: 0,
             trapped: f64::NEG_INFINITY,
@@ -588,6 +591,7 @@ impl Bot {
             self.runs_up = None;
             self.steps.clear();
             self.trail.clear();
+            self.beat.clear();
             self.paced = None;
         }
         self.stands(now, dt);
@@ -604,6 +608,7 @@ impl Bot {
                 "was put back after a fall, or out of a hole, to where it stands now",
             );
             self.trail.clear();
+            self.beat.clear();
             self.forget();
             self.fails(now, "");
         }
@@ -656,6 +661,7 @@ impl Bot {
             self.body = new;
             self.day = Day::at(self.body.cell);
             self.trail.clear();
+            self.beat.clear();
             (self.traps, self.wants_out) = (0, false);
             self.fell = 0;
             self.forget();
@@ -696,8 +702,27 @@ impl Bot {
     /// and fro rather than stand there.
     pub(crate) fn goes_away(&mut self) {
         self.wants_out = true;
-        let next = self.way_back().unwrap_or(Todo::Wait(1.0, None));
+        let next = self.to_and_fro().unwrap_or(Todo::Wait(1.0, None));
         self.script.push_back(next);
+    }
+
+    /// The same stretch each time: its last steps, taken anew at each turn, would get shorter until none are left.
+    fn to_and_fro(&mut self) -> Option<Todo> {
+        let at = self.body.feet();
+        let is_near = |p: Option<&Vec3>| p.is_some_and(|p| p.distance(at) < 2.0 * APART);
+        if is_near(self.beat.last()) {
+            self.beat.reverse();
+        } else if !is_near(self.beat.first()) {
+            self.beat.clear();
+        }
+        if self.beat.len() < 2 {
+            let Some(Todo::Along(back, _)) = self.way_back() else {
+                self.beat.clear();
+                return None;
+            };
+            self.beat = std::iter::once(at).chain(back).collect();
+        }
+        Some(Todo::Along(self.beat[1..].to_vec(), Pace::Walks(0.9)))
     }
 
     /// For how long it stands, whatever for, whether it gets anywhere, and what its last steps were.
@@ -725,6 +750,7 @@ impl Bot {
         let b = &self.body;
         if b.climbs() || b.is_carried() {
             self.trail.clear();
+            self.beat.clear();
         } else if (b.stands() || b.swims())
             && self.trail.back().is_none_or(|p| p.distance(at) > APART)
         {
@@ -1417,7 +1443,8 @@ mod tests {
             .map(|i| Vec3::new(0.0, 0.0, i as f32 - 6.0))
             .collect();
         play.people = vec![WorldPos::new([0, 0], Vec3::new(30.0, 0.0, 0.0))];
-        for turn in 0..3 {
+        // Long enough that a stretch which gets shorter at each turn would be used up.
+        for turn in 0..9 {
             let (mut low, mut high) = (f32::MAX, f32::MIN);
             for _ in 0..20 * 20 {
                 play.go(&mut bot);
