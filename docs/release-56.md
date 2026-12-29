@@ -1,6 +1,6 @@
 # Release 56
 
-Built and checked on 28 December 2026, not yet online.
+Online since 28 December 2026, 22:30.
 
 Two zones look more like their rooms, and Nine Dragon City is whole again on computers with little graphics memory, on top of [release 55](release-55.md).
 
