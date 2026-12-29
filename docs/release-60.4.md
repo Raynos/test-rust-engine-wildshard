@@ -1,6 +1,6 @@
 # Release 60.4
 
-Built and checked on 29 December 2026, not yet online.
+Online since 29 December 2026, 16:49.
 
 The game needs less memory and Brasscap's contests stand, on top of [release 60.3](release-60.3.md).
 
