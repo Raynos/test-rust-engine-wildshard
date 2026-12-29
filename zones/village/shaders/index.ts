@@ -72,9 +72,22 @@ const MATT = `  let to_sun = dot(s.nrm, z.sun_dir.xyz); s.rough = 1.0;
     s.glow -= z.sun_col.rgb * p.sun * (to_sun * mirrored * 0.3183) * s.color;
   }
 ${HAZE}`;
+/** What the paint lacks against `by_view` near by. The cook paints the land once, as `stored`, for every direction and for Low. */
+const lacks = (c: typeof GRASS): string => { const part = (now: readonly number[]): string => vec(now.map((v, i) => +(v / c.stored[i]!).toFixed(4))); return `mix(${part(c.level)}, ${part(c.down)}, ${FROM_ABOVE})`; };
 const ground = wgsl({
   name: 'village_ground', matt: true, textures: ['colour', 'mask', 'grain'],
   code: /* wgsl */ `
+// Past the end of all shaders, 110 to 240 m off by the screen, the land wears the cook's paint. This gives it what the shader has up to there: the dark feet of the
+// blades seen from above, and the trailer's thicker air, HAZE. Without it the meadows turned lighter and yellower at that distance. Low graphics leave it out.
+fn far_village_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Far {
+  let k = ws_tex(m, $mask, p.pos.xz / 500.0 + 0.5, p.ddx_pos.xz / 500.0, p.ddy_pos.xz / 500.0);
+  var tone = mix(vec3f(1.0), ${lacks(GRASS)}, smoothstep(0.02, 0.11, k.r * ${n1(TALLEST)})) * mix(vec3f(1.0), ${lacks(CORN)}, smoothstep(0.6, 0.9, k.a));
+  // The haze is light of its own and a tone only multiplies, so it is told as a part of the light that comes from here. Next door's air has none of it.
+  let light = (mix(z.amb_down.rgb, z.amb_up.rgb, p.nrm.y * 0.5 + 0.5) * p.sky + z.sun_col.rgb * p.sun * max(dot(p.nrm, z.sun_dir.xyz), 0.0)) * 0.3183;
+  let hazy = vec3f(0.5, 0.7, 0.95) * (1.0 - exp(-0.00027 * max(min(p.dist, p.air + 60.0) - 30.0, 0.0)));
+  tone += min(hazy / max(p.col.rgb * light, vec3f(0.02)), vec3f(3.0));
+  return Far(vec3f(0.0), tone, 0.0);
+}
 // Ears of corn seen from the air: one in each cell of 36 cm. They stand, so each is long in the direction that runs up the screen.
 fn village_ground_ears(at: vec2f, up: vec2f, pixel: f32) -> f32 {
   let d = up / max(length(up), 1e-6); let first = floor(at / 0.36 - 0.5); let soft = min(pixel * 5.5, 0.9); var most = 0.0;
@@ -132,7 +145,7 @@ ${FIELDS_FROM_AFAR}  // A cloud's shade takes some of the sun and leaves the sky
 ${MATT}  return s;
 }`,
 });
-export const groundMaterial = (colour: Texture, mask: Texture, grain: Texture): SurfaceMaterial => surface(ground, { colour, mask, grain });
+export const groundMaterial = (colour: Texture, mask: Texture, grain: Texture): SurfaceMaterial => surface(ground, { colour, mask, grain }, { far: { look: 'land', turns: { mask: 1 / 500 } } });
 
 /** Takes from the sun all but `left`, and nothing from the sky. */
 const SHADED = `  if (left < 1.0) {
