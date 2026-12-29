@@ -42,6 +42,8 @@ function mats() {
 export class PropSet {
   readonly stone = new Geo();
   readonly wood = new Geo();
+  /** Painted as wood is, but nobody bumps into it (convert.ts): thin ropes that hang across a way. */
+  readonly stays = new Geo();
   readonly oldOak = new Geo();
   readonly turf = new Geo();
   readonly leaf = new Geo();
@@ -53,7 +55,7 @@ export class PropSet {
   private m = new THREE.Matrix4();
   private yaw = 0;
   private stack: { m: THREE.Matrix4; yaw: number }[] = [];
-  private geos = [this.stone, this.wood, this.leaf, this.glowG, this.air, this.oldOak, this.turf];
+  private geos = [this.stone, this.wood, this.leaf, this.glowG, this.air, this.oldOak, this.turf, this.stays];
 
   /** Run `fn` with everything placed at (x,y,z), turned by ry, scaled by s. */
   at(x: number, y: number, z: number, ry: number, s: number, fn: () => void): void {
@@ -97,16 +99,18 @@ export class PropSet {
     const m = bare ? { ...mats(), stone: (_bare ??= toon({ vertexColors: true, mottle: 0.45, cracks: true })) } : mats();
     const add = (geo: Geo, mat: THREE.Material, shadow: boolean) => {
       if (!geo.vertexCount) return;
-      const bo = { grain: geo === this.wood, course: geo === this.stone };
+      const bo = { grain: geo === this.wood || geo === this.stays, course: geo === this.stone };
       for (const part of cell > 0 ? splitByCell(geo.build(bo), cell) : [geo.build(bo)]) {
         const mesh = new THREE.Mesh(part, mat);
         mesh.matrixAutoUpdate = false;
+        if (geo === this.stays) mesh.name = 'stays';
         if (shadow) castShadow(mesh);
         g.add(mesh);
       }
     };
     add(this.stone, m.stone, true);
     add(this.wood, m.wood, true);
+    add(this.stays, m.wood, true);
     add(this.leaf, m.leaf, true);
     if (this.oldOak.vertexCount) {
       if (!oldOakMaterial) {
