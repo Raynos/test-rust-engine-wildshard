@@ -34,8 +34,8 @@ class Tuft {
     return at;
   }
   /** Ears, seed heads and buds: pointed at both ends, three sided. */
-  head(from: C, to: C, radius: number, col: C, tip: C, swing: number): void {
-    const f = 0.35, m: C = [from[0] + (to[0] - from[0]) * f, from[1] + (to[1] - from[1]) * f, from[2] + (to[2] - from[2]) * f], a = this.#v(...from, [0, -0.2, 1], col, swing), b = this.#v(...to, [0, 1, 0], tip, swing);
+  head(from: C, to: C, radius: number, col: C, tip: C, swing: number, foot: C = [0, -0.2, 1]): void {
+    const f = 0.35, m: C = [from[0] + (to[0] - from[0]) * f, from[1] + (to[1] - from[1]) * f, from[2] + (to[2] - from[2]) * f], a = this.#v(...from, foot, col, swing), b = this.#v(...to, [0, 1, 0], tip, swing);
     const r = [0, 1, 2].map((k) => { const t = k * 2.0944, c = Math.cos(t), s = Math.sin(t); return this.#v(m[0] + c * radius, m[1], m[2] + s * radius, [c, 0.35, s], mix(col, tip, 0.4), swing); });
     for (let k = 0; k < 3; k++) this.i.push(a, r[(k + 1) % 3], r[k], r[k], r[(k + 1) % 3], b);
   }
@@ -67,7 +67,7 @@ const CORN_AFAR = 0.9;
 
 export function plants(zone: Zone): void {
   const r = rng('blades') as (() => number) & { range(a: number, b: number): number }, four = [0, 1, 2, 3];
-  const grass = bladeMaterial('grass', AIR.grass), stalk = plantMaterial('stalk', { through: 0.6, lift: 0.4, sway: 1, grown: true, tip: 1, air: AIR.grass }), corn = plantMaterial('corn', { through: 0.5, lift: 0.4, sway: 0.62, grown: true, tip: 0.85, air: AIR.corn });
+  const grass = bladeMaterial('grass', AIR.grass), stalk = plantMaterial('stalk', { through: 0.6, lift: 0.4, sway: 1, grown: true, tip: 1, ears: true, air: AIR.grass }), corn = plantMaterial('corn', { through: 0.5, lift: 0.4, sway: 0.62, grown: true, tip: 0.85, corn: true, air: AIR.corn });
   const tall = (x: number, z: number): number => map('grows', 3, x, z) * 1.2, span = (lo: number, hi: number, at: (x: number, z: number) => number) => ({ size: [lo, hi] as const, tall: (x: number, z: number) => (at(x, z) - lo) / (hi - lo) });
   // The maps say things in steps that no eye sees: their last digits are noise, and noise is what a player would download.
   const steps = (n: number, f: (x: number, z: number) => number) => (x: number, z: number): number => Math.round(f(x, z) * n) / n;
@@ -98,8 +98,9 @@ export function plants(zone: Zone): void {
     ...span(0.08, 0.95, (x, z) => { const h = tall(x, z); return h * (1 + (noise(x * 0.62 + 2, z * 0.62 + 2) - 0.5) * smooth(0.12, 0.45, h)); }),
   });
 
-  // Golden stems with seeds strung along them, as the film has them. One long head on each looked like straw that somebody had thrown there.
-  const SEEDS: C = [0.5, 0.37, 0.1], PALE: C = [0.6, 0.47, 0.17], strung = (t: Tuft, at: (t: number) => C, from: number, n: number, radius: number): void => { for (let i = 0; i < n; i++) { const a = from + (1 - from) * (i / n); t.head(at(a), at(a + 0.55 * (1 - from) / n), radius, SEEDS, PALE, 0.8); } };
+  // Golden stems with seeds strung along them, as the film has them at your feet. From 12 m on it has long pale heads there, which its many
+  // small seeds grow into: `EARS` in the shader, which knows a seed by a `swing` over 1. One long head near by looked like thrown straw.
+  const SEEDS: C = [0.5, 0.37, 0.1], PALE: C = [0.6, 0.47, 0.17], strung = (t: Tuft, at: (t: number) => C, from: number, n: number, radius: number): void => { for (let i = 0; i < n; i++) { const a = from + (1 - from) * (i / n); t.head(at(a), at(a + 0.55 * (1 - from) / n), radius, SEEDS, PALE, 1.8, [0, -1, 0]); } };
   add('seed', four.map((k) => { const t = new Tuft(), at = t.stem(0, 0, { tall: 1, lean: 0.35 + 0.1 * k, turn: k * 1.7, width: 0.003, parts: 3, foot: GREEN, tip: STRAW }); strung(t, at, 0.66, 4, 0.0055); return t.mesh(`seed ${k}`, stalk); }), {
     perM2: 16, reach: 110, whole: 30, density: (x, z) => { const q = tall(x, z); return smooth(0.3, 0.62, q) * Math.max(smooth(0.25, 0.6, noise(x * 0.23 + 7, z * 0.23 + 7)), smooth(0.62, 0.72, q)); }, ...span(0.4, 1.3, (x, z) => tall(x, z) * 1.25 + 0.12),
   });
@@ -128,7 +129,7 @@ export function plants(zone: Zone): void {
     return t.mesh(`${name} ${k}`, stalk);
   });
   // The trailer's own: five petals of 14 mm on a plant about 57 cm tall, 110 heads to a square metre. Three of them stand together, or it would be three times as many plants.
-  add('flax', flower('flax', 3, 0.0246, 0.0105, 5, [0.16, 0.24, 0.7], [0.34, 0.45, 0.95], [0.6, 0.6, 0.3]), { perM2: 36.7, reach: 170, density: (x, z) => smooth(0.4, 0.8, map('wear', 0, x, z)), ...span(0.5, 0.64, (x, z) => 0.5 + 0.14 * noise(x * 0.6, z * 0.6)) });
+  add('flax', flower('flax', 3, 0.0246, 0.0105, 5, [0.16, 0.24, 0.7], [0.34, 0.45, 0.95], [0.6, 0.6, 0.3]), { perM2: 36.7, reach: 90, density: (x, z) => smooth(0.4, 0.8, map('wear', 0, x, z)), ...span(0.5, 0.64, (x, z) => 0.5 + 0.14 * noise(x * 0.6, z * 0.6)) });
   // The trailer's petals, their length and how far they rise, are metres, and here a plant's own size: over the mean height that each kind stands at, 0.38, 0.3, 0.38 and 0.32 m.
   const wild: [string, number, number, C, C, C, number, number, number, (x: number, z: number) => number][] = [
     ['poppy', 1.6, 0.36, [0.75, 0.06, 0.02], [0.95, 0.16, 0.05], [0.03, 0.02, 0.03], 5, 0.0686, 0.053, (x, z) => smooth(0.56, 0.72, noise(x * 0.11 + 21, z * 0.11 + 21))],
@@ -144,7 +145,7 @@ export function plants(zone: Zone): void {
   // Last, so that the fields before it keep their places. A blade is one triangle and a plant four: the cook's last step keeps four, so
   // the lawn goes on beyond it. With more to a plant it ended at a line 20 m away.
   const cut = rng('lawn') as typeof r;
-  add('lawn', four.map((k) => { const t = new Tuft(); for (let i = 0; i < 4; i++) blade(t, i, k, cut, { spread: 0.4, tall: [0.6, 1.35], width: [0.018, 0.03], parts: 1, bright: 1.6, lean: [0.1, 0.7], vary: true }); return t.mesh(`lawn ${k}`, grass, true); }), {
+  add('lawn', four.map((k) => { const t = new Tuft(); for (let i = 0; i < 4; i++) blade(t, i, k, cut, { spread: 0.4, tall: [0.6, 1.35], width: [0.018, 0.03], parts: 1, bright: 1.2, lean: [0.1, 0.7], vary: true }); return t.mesh(`lawn ${k}`, grass, true); }), {
     perM2: 80, reach: 160, density: steps(16, (x, z) => sward(x, z) * lawn(x, z)), tint: meadowTint(true), ...span(0.05, 0.3, steps(128, tall)),
   });
   // At your feet you see blades that bend. These stand all only a few metres round you, a quarter of them at twice that, and cost nothing farther off.
@@ -170,7 +171,7 @@ export function plants(zone: Zone): void {
     ...span(0.08, 0.95, steps(64, (x, z) => { const h = tall(x, z); return h * (1 + (noise(x * 0.62 + 2, z * 0.62 + 2) - 0.5) * smooth(0.12, 0.45, h)); })),
   });
   // The same for the corn: from 35 m on a tuft of `wheat` has a quarter of its outline left, and seen flat over the land its field was a third darker than the trailer's.
-  const ears = rng('ears') as typeof r, straws = swellMaterial(AIR.corn, 'far corn', { through: 0.5, lift: 0.4 });
+  const ears = rng('ears') as typeof r, straws = swellMaterial(AIR.corn, 'far corn', { through: 0.5, lift: 0.4, corn: 1 });
   add('far wheat', four.map((k) => {
     const t = new Tuft();
     for (let i = 0; i < 4; i++) { const a = ears() * 6.28, d = 0.45 * Math.sqrt(ears()), tone = CORN_AFAR * ears.range(0.78, 1.22); t.stem(Math.cos(a) * d, Math.sin(a) * d, { tall: ears.range(0.75, 1.2), lean: ears.range(0.06, 0.2), turn: ears() * 6.28, width: SWELL.half * 0.45 * ears.range(0.85, 1.15), parts: 1, foot: by([0.42, 0.31, 0.11], tone), tip: by(EAR, tone) }); }
