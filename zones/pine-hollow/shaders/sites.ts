@@ -139,7 +139,7 @@ fn surface_pine_wash(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 /** Its name says leaves: the cook then lets people through, as the room does. */
 export const washMaterial = (shingle: Texture, fibre: Texture): SurfaceMaterial => surface(wash, { shingle, fibre }, { name: 'pond wash, sticks and leaves', side: 'double' });
 
-/** Chimney smoke: two crossed, still sheets of these metres, with soft puffs that rise, widen and thin out on them. */
+/** Chimney smoke: two crossed, still sheets of these metres, with soft puffs that rise, widen and thin out on them. Never painted: phones then showed the whole sheet as a pale board over the roof. */
 export const SMOKE = { wide: 4, tall: 6 };
 const smoke: Shader = wgsl({
   name: 'pine_smoke',
@@ -156,4 +156,4 @@ fn surface_pine_smoke(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   return s;
 }`,
 });
-export const smokeMaterial = (): SurfaceMaterial => surface(smoke, {}, { name: 'chimney smoke', alpha: 'blend', side: 'double' });
+export const smokeMaterial = (): SurfaceMaterial => surface(smoke, {}, { name: 'chimney smoke', alpha: 'blend', side: 'double', painted: false });

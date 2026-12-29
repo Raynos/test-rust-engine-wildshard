@@ -110,8 +110,9 @@ export async function cover(zone: Zone, bare?: { at: (x: number, z: number) => b
   if (opened !== 1) throw new Error(`the cliff over the dock: ${opened} found, not one`);
   told.ferns = ferns.length; told.grass = tufts.length;
   const height = groundHeight, off = (d: (x: number, z: number) => number) => (x: number, z: number): number => (bare?.near(x, z) ? 0 : d(x, z)), fern = maps(ferns, 3), blade = maps(tufts, 2.5);
-  zone.field('ferns', shapes, { height: (x, z) => height(x, z) - 0.02, step: STEP, perM2: fern.perM2, density: off(fern.density), size: fern.size, tall: fern.tall, upright: 0.4, reach: 200 });
-  zone.field('grass', [tuft!], { height: (x, z) => height(x, z) - 0.02, step: STEP, perM2: blade.perM2, density: off(blade.density), size: blade.size, tall: blade.tall, upright: 0, reach: 160 });
+  // Phones draw nothing coarser than the second shape: the last ones are single black triangles on the forest floor.
+  zone.field('ferns', shapes, { height: (x, z) => height(x, z) - 0.02, step: STEP, perM2: fern.perM2, density: off(fern.density), size: fern.size, tall: fern.tall, upright: 0.4, reach: 200, onPhones: { shapes: 2 } });
+  zone.field('grass', [tuft!], { height: (x, z) => height(x, z) - 0.02, step: STEP, perM2: blade.perM2, density: off(blade.density), size: blade.size, tall: blade.tall, upright: 0, reach: 160, onPhones: { shapes: 2 } });
   console.log(`cover: ferns up to ${fern.perM2.toFixed(2)} a square metre, grass ${blade.perM2.toFixed(2)}`);
   return told;
 }
