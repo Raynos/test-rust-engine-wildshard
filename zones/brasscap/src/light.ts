@@ -1,8 +1,8 @@
 // The room's light that the engine has no word for, worked out at a point: how much sky it sees, whether a far cliff
 // hides the sun from it (the evening glow then shines there), and what the lamps give it. All in the room's own metres.
-import { Color } from 'three';
-import { pixels } from '@engine2/sdk';
-import { AIR, SKY } from '../shaders/common.ts';
+import { Color, DataUtils, type Texture } from 'three';
+import { exact, pixels } from '@engine2/sdk';
+import { AIR, GROUND, SKY } from '../shaders/common.ts';
 import { there, type Room } from './build-room.ts';
 import { lighting } from './room/render/lit.ts';
 
@@ -16,6 +16,16 @@ export function skyAt(channel = 0): (x: number, y: number, z: number) => number 
     const at = (p: number, q: number, r: number): number => data[((r * ny + q) * nx + p) * 4 + channel], line = (q: number, r: number): number => at(i, q, r) * (1 - a) + at(i + 1, q, r) * a;
     return ((line(j, k) * (1 - b) + line(j + 1, k) * b) * (1 - c) + (line(j, k + 1) * (1 - b) + line(j + 1, k + 1) * b) * c) / 255;
   };
+}
+
+/** The room's picture of the ground, from which the rock's shader tells how high a wall stands over the ground before it (shaders/land.ts, `@loud`): the height every two metres, or far below where it is a wall. A picture of numbers holds one, so it is two: whole steps of `GROUND.coarse`, and what is left in steps of `GROUND.fine`. Read between their points and added up they are the height between them. */
+export function groundPictures(): { groundHigh: Texture; groundLow: Texture } {
+  const { data, width } = lighting.uSunLine.value!.image as { data: Uint16Array; width: number }, { wide, lowest, coarse, fine } = GROUND, high = new Uint8Array(wide * wide * 4).fill(255), low = new Uint8Array(wide * wide * 4).fill(255);
+  for (let k = 0; k < wide; k++) for (let i = 0; i < wide; i++) {
+    const at = Math.max(0, Math.round((DataUtils.fromHalfFloat(data[(k * width + i) * 2 + 1]) - lowest) / fine)), q = (k * wide + i) * 4, whole = Math.floor(at * fine / coarse);
+    high.fill(whole, q, q + 3); low.fill(at - whole * coarse / fine, q, q + 3);
+  }
+  return { groundHigh: exact(table(high, wide, wide, 'the ground, whole steps')), groundLow: exact(table(low, wide, wide, 'the ground, what is left')) };
 }
 
 /** The sunlight the rock across the way throws back onto rock (the room: base/light.ts, `BOUNCE`). `shine`: how much comes, baked at the point; `open`: how open the point stands. */

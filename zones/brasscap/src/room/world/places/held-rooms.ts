@@ -17,6 +17,7 @@ import { lining, mark, piece, pillar } from './rooms.ts';
 import type { RoomCtx, RoomDef } from './rooms.ts';
 import { basin, bedding, boots, crumpled, foldedBlanket, groundBed, rocker, telegram, towel, trunk } from './used.ts';
 import { brassBed, rug } from '../props/furnishings.ts';
+import { past } from '../../../cuts/soft.ts';
 
 /** The upper floor of a two-storey house: the balcony's too (frontier.ts BALCONY_Y). */
 const G = 3.75;
@@ -680,7 +681,7 @@ export function hotel(c: RoomCtx): void {
     put(m, 1.72, fl + 0.62, -3.65, 0.4, () => hat(m, 0x8a7450, 0.3));
     sack(m, 3.5, fl, -3.95, 5);
     c.post(3.5, -3.95, 0.25, 0.6);
-    streamer(m, [-hx, G + 1.9, -5.2], [hx, G + 1.9, -5.2], 0.35, FLAGS);
+    past(m, () => streamer(m, [-hx, G + 1.9, -5.2], [hx, G + 1.9, -5.2], 0.35, FLAGS)); // (ours: it hangs at head height over the stair, and hardly anybody came up)
     streamer(m, [-hx, fl + 3.0, -4.75], [XS, fl + 3.0, -4.75], 0.22, FLAGS);
     bottle(m, SX - 0.2, fl + 0.52, SZ - 0.5, 7);
   }

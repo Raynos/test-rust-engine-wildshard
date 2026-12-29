@@ -3,6 +3,7 @@ import './node-world.ts';
 import { Group, ShaderMaterial, type Mesh } from 'three';
 import { Physics } from './cuts/solids.ts';
 import { rng } from './chance.ts';
+import { contests } from './contests.ts';
 import type { StagePlace } from './room/game/data/town-stages.ts';
 import { litBase, lights, makeLit } from './room/render/lit.ts';
 import { loadCuts } from './room/world/props/jobs.ts';
@@ -38,7 +39,7 @@ export async function buildRoom() {
     // The pumps run by then: the Sump is dry, its boat on its keel and what floated on the floor.
     world.dresser.movers.get('sump_water')!.visible = false;
     for (const p of SUMP_MOVERS) world.dresser.movers.get(p.name)!.position.y = -Math.min(p.drop, SUMP_DROP);
-    scene.add(terrain.group, world.group); scene.updateMatrixWorld(true);
+    scene.add(terrain.group, world.group, contests((x, z) => terrain.heightAt(x, z), physics)); scene.updateMatrixWorld(true);
     /** The rock's pieces, and the banks the room lays where a road meets the river. */
     const chunks = [...terrain.chunks, ...world.dresser.aprons.map((a) => ({ positions: a.pos, indices: a.index, mesh: scene.getObjectByProperty('geometry', scene.children.flatMap((g) => g.children).map((o: any) => o.geometry).find((g) => g?.attributes.position?.array === a.pos)) as Mesh }))];
     return { chunks, scene, terrain, world, physics, lamps: lights.lights, placed: world.dresser.packs.placed.filter((p) => !p.when || world.dresser.now(p.when)) };
