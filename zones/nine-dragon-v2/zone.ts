@@ -114,7 +114,8 @@ export default defineZone({ slug: 'nine-dragon-v2', name: 'Nine Dragon City', se
   zone.menu({ early: true });
   // The rock below, the Night Market's paving and, in the phones' file alone, the other streets' slabs. On computers those wear what the walls wear.
   zone.underfoot('land', 'paved', 'street');
-  // its windows are in the houses' far looks, and phones leave those out unless asked
-  zone.keepsAfar();
+  // The houses' windows are in their far looks, and phones leave those out unless asked. Off for now: this shader took 10 of an iPhone 13's
+  // 40 pictures a second at the slowest two places.
+  // zone.keepsAfar();
   if (process.env.NINE_TELL) { console.table(told); console.log(cut ?? '', 'left out at the western gate', way, 'things', out, 'signs', named, held, houses, boxed, pictures, 'moves', moves, behind, more, stands, counted, hid, 'stored', Object.values(told).reduce((s, r) => s + r.stored, 0), 'placed', Object.values(told).reduce((s, r) => s + r.placed, 0)); }
 });
