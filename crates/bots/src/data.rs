@@ -26,8 +26,11 @@ const LOOKS: f64 = 0.25;
 const BOBS: f32 = 0.12;
 /// Metres round a place that throws people into the air which nobody walks over by chance.
 const THROWS: f32 = 3.0;
-/// Metres of a wind's line in which it takes somebody who stands: a metre more than the physics has.
-const MOUTH: f32 = 13.0;
+/// Metres of a wind's line in which it takes somebody who stands, a metre less than the physics has, and how strong it is
+/// where it surely does. In its last metres it takes nobody.
+const MOUTH: f32 = 11.0;
+const LIFTS: f32 = 0.4;
+const ENDS: f32 = 15.0;
 
 /// Something to climb hand over hand.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -81,22 +84,55 @@ pub struct Spots {
     pub streams: Vec<Stream>,
 }
 
-/// A piece of a wind's line. It takes whoever stands under it only at its mouth, and who rides everywhere, since
-/// they leave the ground at every hump.
+/// A piece of a wind's line, as the physics has it (`wind.rs`). It takes whoever has no ground under them, and so also who
+/// swims or rides, since they leave the ground at every hump. Who stands is taken only at its mouth, and only if they go its way.
 #[derive(Clone, Copy, Debug)]
 pub struct Stream {
     pub ends: [Vec3; 2],
     pub round: f32,
-    /// Metres of the line before it.
+    /// Metres of the line before it, and of all of it.
     pub gone: f32,
+    pub long: f32,
+    /// In its last metres it takes nobody any more.
+    pub fades: f32,
+    /// Of two that take somebody at once the higher one does.
+    pub rank: f32,
+    /// Where the line ends.
+    pub lands: Vec3,
 }
 impl Stream {
-    pub fn takes(&self, at: Vec3, rides: bool) -> bool {
+    /// How far off its middle a place is, and how many metres along the whole line.
+    fn at(&self, at: Vec3) -> (f32, f32) {
         let [a, b] = self.ends;
         let way = b - a;
         let part = ((at - a).dot(way) / way.length_squared().max(1e-6)).clamp(0.0, 1.0);
-        let is_mouth = self.gone + part * way.length() < MOUTH;
-        (rides || is_mouth) && at.distance(a + way * part) < self.round
+        (at.distance(a + way * part), self.gone + part * way.length())
+    }
+
+    /// Whether it may take somebody there who has no ground under them.
+    pub fn takes(&self, at: Vec3) -> bool {
+        self.at(at).0 < self.round + 0.5
+    }
+
+    /// How surely it takes somebody who stands there and goes this way, if it does.
+    fn lifts(&self, at: Vec3, way: Vec3) -> Option<f32> {
+        if self.gone > MOUTH {
+            return None;
+        }
+        let (off, gone) = self.at(at);
+        let along = way.dot((self.ends[1] - self.ends[0]).normalize_or_zero());
+        let across = 1.0 - (off / self.round).min(1.0).powf(2.5);
+        let strong = across * (gone / 8.0 + 0.35).min(1.0);
+        let takes = gone < MOUTH && self.long - gone > self.fades && along > 0.5 && strong > LIFTS;
+        takes.then_some(strong + self.rank + 0.5 * along)
+    }
+}
+impl Spots {
+    /// Where the wind puts somebody down who stands at a place and goes this way, if one takes them for sure.
+    pub fn blows(&self, at: Vec3, way: Vec3) -> Option<Vec3> {
+        let sure = |s: &Stream| Some((s.lifts(at, way)?, s.lands));
+        let all = self.streams.iter().filter_map(sure);
+        all.max_by(|a, b| a.0.total_cmp(&b.0)).map(|s| s.1)
     }
 }
 
@@ -363,13 +399,19 @@ fn read_winds(text: &str, spots: &mut Spots) {
                 .shun
                 .push((at(0) - Vec3::Y, n[4] + 1.0, n[3] - n[1] + 2.0)),
             ("stream", 12..) => {
+                let line = n[6..].as_chunks::<3>().0;
+                let ends = || line.windows(2).map(|p| [p[0], p[1]].map(Vec3::from));
+                let long = ends().map(|[a, b]| a.distance(b)).sum();
                 let mut gone = 0.0;
-                for p in n[6..].as_chunks::<3>().0.windows(2) {
-                    let ends = [Vec3::from(p[0]), Vec3::from(p[1])];
+                for ends in ends() {
                     spots.streams.push(Stream {
                         ends,
-                        round: n[0] + 0.5,
+                        round: n[0],
                         gone,
+                        long,
+                        fades: n[3].max(ENDS),
+                        rank: n[4],
+                        lands: Vec3::from(line[line.len() - 1]),
                     });
                     gone += ends[0].distance(ends[1]);
                 }
@@ -865,20 +907,22 @@ mod tests {
     }
 
     #[test]
-    fn a_wind_takes_who_stands_at_its_mouth_and_who_rides_everywhere() {
+    fn a_wind_takes_who_stands_only_at_its_mouth_and_only_its_way() {
         let mut spots = Spots::default();
-        // 5 m wide to each side with the half metre, 3 m over the ground, 60 m long.
         let text = "winds 1\nstream s 4.5 20 8 0 0 0 0 3 0 20 3 0 60 3 0";
         read_winds(text, &mut spots);
-        let takes = |x, z, rides| {
+        let blows = |x, z, way| spots.blows(Vec3::new(x, 0.0, z), way);
+        assert_eq!(blows(6.0, 0.0, Vec3::X), Some(Vec3::new(60.0, 3.0, 0.0)));
+        // Across it, against it, beside it, before it is strong, and farther on.
+        assert!(blows(6.0, 0.0, Vec3::Z).is_none() && blows(6.0, 0.0, Vec3::NEG_X).is_none());
+        assert!(blows(6.0, 4.0, Vec3::X).is_none() && blows(0.0, 0.0, Vec3::X).is_none());
+        assert!(blows(14.0, 0.0, Vec3::X).is_none() && blows(40.0, 0.0, Vec3::X).is_none());
+        // Who has no ground is taken all along.
+        let takes = |x, z| {
             let at = Vec3::new(x, 0.0, z);
-            spots.streams.iter().any(|s| s.takes(at, rides))
+            spots.streams.iter().any(|s| s.takes(at))
         };
-        assert!(takes(5.0, 0.0, false) && takes(12.0, 0.0, false));
-        assert!(!takes(14.0, 0.0, false) && !takes(40.0, 0.0, false));
-        assert!(takes(14.0, 0.0, true) && takes(40.0, 3.0, true));
-        // Beside it and past its end there is no wind.
-        assert!(!takes(5.0, 4.5, false) && !takes(40.0, 4.5, true) && !takes(65.0, 0.0, true));
+        assert!(takes(0.0, 0.0) && takes(40.0, 3.0) && !takes(40.0, 4.5) && !takes(65.0, 0.0));
     }
 
     #[test]

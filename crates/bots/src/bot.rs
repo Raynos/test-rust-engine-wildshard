@@ -1457,6 +1457,29 @@ mod tests {
     }
 
     #[test]
+    fn it_flies_with_a_wind_that_goes_its_way_and_walks_back_under_it() {
+        let mut play = Play::new(made::windy());
+        for (from, to, flies) in [(-25.0, 45.0, true), (45.0, -25.0, false)] {
+            let mut bot = at(&play.world, 0.0, 0.1, from);
+            let to = Vec3::new(0.0, 0.0, to);
+            let goal = Goal {
+                at: to,
+                near: 1.0,
+                level: true,
+            };
+            bot.script.push_back(Todo::Way(goal, Pace::Runs, 40_000));
+            let (mut ticks, mut air) = (0, 0);
+            while bot.body.feet().distance(to) > 2.5 {
+                play.go(&mut bot);
+                ticks += 1;
+                air += usize::from(!bot.body.stands());
+                assert!(ticks < 1200, "{:?} {:?}", bot.body.feet(), play.log);
+            }
+            assert_eq!(air > 40, flies, "{air} of {ticks} in the air");
+        }
+    }
+
+    #[test]
     fn it_gets_on_only_when_it_faces_its_way() {
         let mut play = Play::new(made::yard());
         let mut bot = at(&play.world, -10.0, 0.1, 0.0);
@@ -1486,10 +1509,13 @@ mod tests {
             let all: Vec<Choice> = all.collect();
             let own = all.iter().filter(|c| **c == Choice::Zones).count();
             assert_eq!(own, people / 2);
-            let mut far: Vec<usize> = all.iter().filter_map(|c| match c {
-                Choice::Always(who) => Some(who.number()),
-                _ => None,
-            }).collect();
+            let mut far: Vec<usize> = all
+                .iter()
+                .filter_map(|c| match c {
+                    Choice::Always(who) => Some(who.number()),
+                    _ => None,
+                })
+                .collect();
             far.sort_unstable();
             far.dedup();
             // As many as any place needs of those who don't live there.

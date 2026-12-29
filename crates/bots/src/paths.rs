@@ -18,6 +18,9 @@ pub const DOWN: f32 = 0.6;
 const OFF: f32 = 0.03;
 /// Cosine of the steepest ground that people stand on, and a little less.
 const STANDS: f32 = 0.67;
+/// A step that is longer, seen from above, is a flight with a wind. And metres that one falls at its end at most.
+const FLIES: f32 = 3.0;
+const DROPS: f32 = 8.0;
 /// Metres of a step that are felt at once.
 const PART: f32 = 0.5;
 /// Swimmers' feet are so far below the water.
@@ -41,6 +44,10 @@ const WAYS: [[i32; 2]; 8] = [
     [-1, -1],
     [1, -1],
 ];
+
+fn level(v: Vec3) -> f32 {
+    v.x.hypot(v.z)
+}
 
 /// The body that feels its way, in the metres of one zone.
 pub struct Feeler<'a> {
@@ -121,12 +128,36 @@ impl Feeler<'_> {
             let deep = self.touch.under_water(&self.near, at + Vec3::Y * OVER);
             deep.is_some_and(|d| d + OVER > w)
         };
-        rider.is_some_and(|r| r.wades.is_some_and(deep) || self.is_blown(at, true))
+        rider.is_some_and(|r| r.wades.is_some_and(deep) || self.is_blown(at))
     }
 
-    fn is_blown(&self, at: Vec3, rides: bool) -> bool {
+    /// Whether a wind takes who isn't on the ground there.
+    fn is_blown(&self, at: Vec3) -> bool {
         let spots = &self.world.kinds[self.near[0].zone as usize].spots;
-        spots.streams.iter().any(|s| s.takes(at, rides))
+        spots.streams.iter().any(|s| s.takes(at))
+    }
+    fn swims(&self, at: Vec3) -> bool {
+        let deep = self.touch.under_water(&self.near, at + Vec3::Y * 0.1);
+        deep.is_some_and(|d| d > 1.0)
+    }
+
+    /// Where a wind puts somebody down who takes this step and stands in its mouth then. It is a way like others, but
+    /// there is none back.
+    fn flies(&mut self, from: Vec3, to: Vec2) -> Option<Ground> {
+        let way = Vec3::new(to.x - from.x, 0.0, to.y - from.z).normalize_or_zero();
+        let mut here = from;
+        let mut lands = None;
+        for _ in 0..2 {
+            here = self.part(here, way * PART)?.at;
+            let spots = &self.world.kinds[self.near[0].zone as usize].spots;
+            lands = lands.or(spots.blows(here, way));
+        }
+        let lands = lands.filter(|_| !self.swims(here))?;
+        self.fetch(lands);
+        self.fetch(lands - Vec3::Y * 4.0);
+        let ground = self.ground(lands + Vec3::Y * 0.3, DROPS);
+        self.fetch(from);
+        ground.filter(|g| !g.moves && !self.is_shunned(g.at))
     }
 
     /// One part of a step, half a metre at most: up, on, and down again.
@@ -164,6 +195,14 @@ impl Feeler<'_> {
             if self.is_shunned(here.at) || self.is_shut(here.at, rider) {
                 return None;
             }
+            // There it wouldn't get on on foot.
+            let spots = &self.world.kinds[self.near[0].zone as usize].spots;
+            let blown = !spots.streams.is_empty()
+                && (spots.blows(here.at, by.normalize_or_zero()).is_some()
+                    || self.is_blown(here.at) && self.swims(here.at));
+            if blown {
+                return None;
+            }
         }
         Some(here)
     }
@@ -172,7 +211,6 @@ impl Feeler<'_> {
         let spots = &self.world.kinds[self.near[0].zone as usize].spots;
         let (out, aside) = (at.x.abs().max(at.z.abs()), at.x.abs().min(at.z.abs()));
         out > END + if aside < GATE { 0.8 } else { 0.0 }
-            || self.is_blown(at, false)
             || spots.shun.iter().any(|(p, round, high)| {
                 let by = at - *p;
                 (0.0..*high).contains(&by.y) && by.x.hypot(by.z) < *round
@@ -296,7 +334,8 @@ impl Net {
             let [x, z] = WAYS[way];
             let to = Vec2::new(node.at.x, node.at.z) / STEP;
             let to = (to.round() + Vec2::new(x as f32, z as f32)) * STEP;
-            let there = f.go(node.at, to).filter(|g| !g.moves);
+            let there = f.go(node.at, to).or_else(|| f.flies(node.at, to));
+            let there = there.filter(|g| !g.moves);
             let next = there.map_or(SHUT, |g| self.put(g.at));
             self.nodes[n as usize].to[way] = next;
         }
@@ -406,7 +445,9 @@ impl Net {
             let dear = 1.0 + tight * if need.rides { 1.5 } else { 0.12 };
             for to in next.into_iter().flatten() {
                 let there = self.nodes[to as usize].at;
-                if f.is_shut(there, rider) {
+                // Nobody flies with a mount.
+                let flies = level(there - at) > FLIES;
+                if f.is_shut(there, rider) || flies && need.rides {
                     continue;
                 }
                 // Swimming is slow.
@@ -715,24 +756,34 @@ mod tests {
     }
 
     #[test]
-    fn under_a_wind_one_walks_but_does_not_ride_and_its_mouth_is_gone_round() {
-        let ask = |z: f32, rides: bool| {
-            let world = made::windy();
+    fn a_wind_is_a_way_to_where_it_ends_for_who_walks_and_none_back() {
+        let way = |from: Vec3, goal: Vec3, rides: bool| {
             let need = Need {
                 rides,
                 most: 40_000,
             };
-            let (from, goal) = (Vec3::new(-20.0, 0.0, z), to(20.0, 0.0, z));
+            let goal = to(goal.x, goal.y, goal.z);
+            let world = made::windy();
             let found = feel(&world, |f| Net::default().way(f, from, goal, need));
             let Found::Way(p) = found else {
                 panic!("{found:?}")
             };
-            p.windows(2).map(|p| p[0].distance(p[1])).sum::<f32>()
+            let long = |p: &[Vec3]| p[0].distance(p[1]);
+            let most = p.windows(2).map(long).fold(0.0, f32::max);
+            (p.windows(2).map(long).sum::<f32>(), most)
         };
-        let (mouth, middle) = (-15.0, 10.0);
-        assert!(ask(middle, false) < 41.0);
-        assert!(ask(middle, true) > 55.0);
-        assert!(ask(mouth, false) > 41.5);
+        let at = |x: f32, z: f32| Vec3::new(x, 0.0, z);
+        // Along it the wind takes them, against it and across it they walk.
+        let with = way(at(0.0, -25.0), at(0.0, 45.0), false);
+        assert!(with.1 > 45.0, "{with:?}");
+        let against = way(at(0.0, 45.0), at(0.0, -25.0), false);
+        assert!(against.0 < 71.0 && against.1 < 40.0, "{against:?}");
+        assert!(way(at(-20.0, -15.0), at(20.0, -15.0), false).0 < 41.0);
+        assert!(way(at(-20.0, 10.0), at(20.0, 10.0), false).0 < 41.0);
+        // Who rides goes round all of it.
+        assert!(way(at(-20.0, 10.0), at(20.0, 10.0), true).0 > 55.0);
+        let rides = way(at(0.0, -30.0), at(0.0, 50.0), true);
+        assert!(rides.1 < 45.0, "{rides:?}");
     }
 
     #[test]

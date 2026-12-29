@@ -20,6 +20,8 @@ const CUTS: f32 = 10.0;
 const HIGH: f32 = 30.0;
 /// What a net says that knows much ground, but no way.
 const SOME: usize = 1000;
+/// A piece of a way that is longer, seen from above, is a flight with a wind: `paths::straight` makes none so long.
+const FLIGHT: f32 = 36.0;
 
 fn level(v: Vec3) -> f32 {
     v.x.hypot(v.z)
@@ -134,7 +136,9 @@ impl Ways {
         for (i, w) in self.ways.iter().enumerate().filter(|w| w.1.rides || !rides) {
             let near = |(k, p): (usize, &[Vec3])| {
                 let (there, far) = beside(from, p[0], p[1]);
-                (far < ON[0] && (from.y - there.y).abs() < ON[1]).then_some((far, i, k))
+                // Under a flight nobody is on that way.
+                (level(p[1] - p[0]) < FLIGHT && far < ON[0] && (from.y - there.y).abs() < ON[1])
+                    .then_some((far, i, k))
             };
             let best = w.points.windows(2).enumerate().filter_map(near);
             starts.extend(best.min_by(|a, b| a.0.total_cmp(&b.0)));
