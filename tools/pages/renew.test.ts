@@ -215,9 +215,9 @@ test('a change in the menu counts anew', async () => {
     for (let i = 0; i < 2; i++) await tab.again();
     assert.deepEqual(await tab.stand(), [0, '2']);
     await tab.is('window.old = true');
-    for (const text of ['Settings', '1.5×', 'Load the page again']) await tab.until(`(() => { const b = [...document.querySelectorAll("button")].filter((b) => b.textContent.trim() === ${JSON.stringify(text)}).at(-1); b?.click(); return b; })()`);
+    for (const text of ['Settings', '1.25×', 'Load the page again']) await tab.until(`(() => { const b = [...document.querySelectorAll("button")].filter((b) => b.textContent.trim() === ${JSON.stringify(text)}).at(-1); b?.click(); return b; })()`);
     await tab.stands();
-    assert.deepEqual([...await tab.stand(), await tab.is('window.pickedGraphics')], [1, '0', 'density=1.5']);
+    assert.deepEqual([...await tab.stand(), await tab.is('window.pickedGraphics')], [1, '0', 'density=1.25']);
     await tab.again();
     assert.deepEqual(await tab.stand(), [1, '1']);
   });
