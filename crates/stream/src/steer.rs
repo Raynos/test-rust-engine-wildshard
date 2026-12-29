@@ -1852,6 +1852,8 @@ impl Brain {
         self.line_share = line;
         self.cfg.rows = want;
         self.reach = self.cfg.reach();
+        // Lists with stand-ins count by it.
+        self.nearest.forget();
         for n in &mut self.nodes {
             (n.reach, n.cap) = (n.reach * share, if n.cap == NO_CAP { NO_CAP } else { n.cap * share });
         }

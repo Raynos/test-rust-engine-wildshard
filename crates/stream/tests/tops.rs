@@ -102,8 +102,8 @@ fn places(shard: &format::Shard<'_>, c: &Clump, carried: &mut [usize; 2]) -> Vec
 }
 
 /// By how much the last group counts as farther than the batch, or than a copy in it.
-fn too_far(stands: &Stands, costs: &Costs, h: &Hang, at: V3, copies: &[(V3, f32)]) -> f32 {
-    let (last, batch) = (stands.away(costs, h.top, at, 0.0), stands.away(costs, h.batch, at, 0.0));
+fn too_far(stands: &Stands, costs: &Costs, h: &Hang, at: V3, copies: &[(V3, f32)], reach: f32) -> f32 {
+    let (last, batch) = (stands.away(costs, h.top, at, 0.0, reach), stands.away(costs, h.batch, at, 0.0, reach));
     let d = box_dist(at, &h.wide).max(last.near);
     // The brain takes the box round all copies for the finer groups too.
     let copy = copies.iter().map(|(p, r)| (len(sub(*p, at)) - r).max(0.0)).fold(f32::MAX, f32::min).max(box_dist(at, &h.wide));
@@ -115,6 +115,8 @@ fn too_far(stands: &Stands, costs: &Costs, h: &Hang, at: V3, copies: &[(V3, f32)
 #[test]
 #[ignore = "reads whole shards"]
 fn no_last_group_counts_as_farther_than_what_waits_for_it() {
+    // In a small picture lists end nearer by, and those with stand-ins are held.
+    let reaches = [Config::laptop(), Config { rows: 600.0, ..Config::laptop() }].map(|c| c.reach());
     for (path, file) in files() {
         let shard = format::Shard::parse(file.bytes()).expect("a shard; a published file has to go through `cook back` first");
         let (costs, zone) = (Costs::of(&shard).unwrap(), RealZone::read(file.bytes()).unwrap());
@@ -144,14 +146,14 @@ fn no_last_group_counts_as_farther_than_what_waits_for_it() {
                 }
             };
             for (h, copies) in all.iter().zip(&copies) {
-                let by = too_far(&stands, &costs, h, at, copies);
+                let by = too_far(&stands, &costs, h, at, copies, reaches[i % 2]);
                 assert!(by <= 2.0e-3, "{path}: seen from {at:?} group {} is {by} m farther off than batch {} or a copy in it", h.top, h.batch);
                 looks += 1;
             }
         }
         // The words that a worker hands over say the same.
         let same = Stands::from_words(&stands.to_words()).expect("good words");
-        assert!(all.iter().all(|h| same.away(&costs, h.top, middle(&world), 0.0) == stands.away(&costs, h.top, middle(&world), 0.0)));
+        assert!(all.iter().all(|h| same.away(&costs, h.top, middle(&world), 0.0, reaches[1]) == stands.away(&costs, h.top, middle(&world), 0.0, reaches[1])));
 
         // Broken on purpose: one box after another is lost. From the middle of each batch it has to show, unless another batch
         // of the same model stands right there.
@@ -161,7 +163,7 @@ fn no_last_group_counts_as_farther_than_what_waits_for_it() {
             stands.lose(n);
             if stands != kept {
                 lost += 1;
-                found += usize::from(all.iter().zip(&copies).any(|(h, c)| too_far(&stands, &costs, h, middle(&h.own), c) > 2.0e-3));
+                found += usize::from(all.iter().zip(&copies).any(|(h, c)| too_far(&stands, &costs, h, middle(&h.own), c, reaches[0]) > 2.0e-3));
             }
             stands = kept;
         }

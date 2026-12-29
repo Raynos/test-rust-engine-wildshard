@@ -4,6 +4,8 @@
 
 use crate::brain::Brain;
 use crate::costs::{Clump, Costs, Listed, carry};
+use crate::fulls::Full;
+use crate::meta::BAND;
 use crate::pos::{Box3, V3, box_dist, len, sub};
 use format::{Mover, NONE, Shard};
 use std::cell::Cell;
@@ -26,6 +28,8 @@ pub struct Stands {
     boxes: Vec<Box3>,
     /// The groups of those batches, one for each of the last of `boxes`.
     batches: Vec<u32>,
+    /// For each of them, how far off its coarser version is, in metres.
+    errors: Vec<f32>,
     /// For each model, by how many metres at most a foot of its copies lies outside its clump's ball. 255: some never end.
     foot: Vec<u8>,
     /// By model, and one more: where its batches begin in `lists`.
@@ -188,11 +192,16 @@ fn batch_until(costs: &Costs, group: u32, at: V3) -> f32 {
 /// Metres to the nearest clump of a batch, or less. A batch is as wide as its copies stand apart, so whoever stands in its box may have
 /// none of them near: in the largest city 2,000 batches and the last shapes of 8,000 models counted as right at one's feet, whatever the
 /// detail. 0, and so by its box alone, where something carries one of its copies, or if nobody said where they stand.
-fn batch_near(costs: &Costs, group: u32, at: V3) -> f32 {
+///
+/// `own`: how many metres off it is wanted at full detail. It has slid in wholly at [`BAND`] of that. What has a plain stand-in has to
+/// be wholly there as far as that starts, or the stand-ins of the whole picture come nearer. So it counts as nearer by what it lacks to that.
+fn batch_near(costs: &Costs, group: u32, at: V3, own: f32) -> f32 {
     let Some(g) = costs.groups.get(group as usize) else { return 0.0 };
     let Some(all) = costs.clumps.get(g.first_clump as usize..g.first_clump as usize + usize::from(g.clumps)) else { return 0.0 };
     let near = |c: &Clump| if c.rides > 0 { 0.0 } else { (len(sub(c.at, at)) - c.radius).max(0.0) };
-    all.iter().map(near).reduce(f32::min).unwrap_or(0.0)
+    let near = all.iter().map(near).reduce(f32::min).unwrap_or(0.0);
+    let stays = |f: &Full| f.away(at) - (f.starts - BAND * own).max(0.0);
+    costs.stood_for(group).iter().map(stays).fold(near, f32::min).max(0.0)
 }
 
 impl Stands {
@@ -241,7 +250,7 @@ impl Stands {
         let wakes = t.groups.iter().enumerate().map(|(i, g)| moving[usize::from(g.model)] || places(i)).collect();
         // A batch is a finer group of the last group of each model that it places, and is asked for by its own box. If that
         // group ever counted as farther off than one of its batches, the batch would wait for it, and all its copies with it.
-        let (mut placed, mut batches) = (Vec::<(u32, u32)>::new(), Vec::new());
+        let (mut placed, mut batches, mut errors) = (Vec::<(u32, u32)>::new(), Vec::new(), Vec::new());
         for (i, (g, at)) in (0..).zip(costs.groups.iter().zip(t.groups.iter())).filter(|(_, (g, _))| g.clumps > 0) {
             let mut bx = crate::real::sphere_box(at.sphere);
             for c in &costs.clumps[g.first_clump as usize..][..usize::from(g.clumps)] {
@@ -252,13 +261,14 @@ impl Stands {
             // Rounded as in the tables, or the batch would be nearer by a hair.
             boxes.push(crate::meta::ChildRef::pack_bounds(&bx).map(|v| f32::from(v) / 32.0));
             batches.push(i);
+            errors.push(at.error);
         }
         placed.sort_unstable();
         placed.dedup();
         boxes.shrink_to_fit();
         let lists_first = (0..=t.models.len() as u32).map(|m| placed.partition_point(|p| p.0 < m) as u32).collect();
         let lists = placed.into_iter().map(|p| p.1).collect();
-        let mut all = Self { model, top, first, clumps, ways, boxes, batches, foot: Vec::new(), lists_first, lists, wakes };
+        let mut all = Self { model, top, first, clumps, ways, boxes, batches, errors, foot: Vec::new(), lists_first, lists, wakes };
         all.foot = (0..all.lists_first.len()).map(|m| all.foot_of(costs, m)).collect();
         all
     }
@@ -278,7 +288,7 @@ impl Stands {
 
     /// As words, to pass on from a worker.
     pub fn to_words(&self) -> Vec<u32> {
-        let many = 6 + 3 * self.ways.len() + 6 * self.boxes.len() + self.model.len() + self.first.len() + self.lists_first.len() + self.lists.len() + self.batches.len() + self.foot.len() + self.clumps.len();
+        let many = 6 + 3 * self.ways.len() + 6 * self.boxes.len() + self.model.len() + self.first.len() + self.lists_first.len() + self.lists.len() + 2 * self.batches.len() + self.foot.len() + self.clumps.len();
         let mut out = Vec::with_capacity(many);
         out.extend([self.model.len(), self.first.len(), self.ways.len(), self.boxes.len(), self.lists.len(), self.batches.len()].map(|n| n as u32));
         out.extend(self.ways.iter().flat_map(|w| [w.first, w.parts, w.period.to_bits()]));
@@ -288,6 +298,7 @@ impl Stands {
         out.extend_from_slice(&self.lists_first);
         out.extend_from_slice(&self.lists);
         out.extend_from_slice(&self.batches);
+        out.extend(self.errors.iter().map(|e| e.to_bits()));
         out.extend(self.foot.iter().map(|&f| u32::from(f)));
         out.extend_from_slice(&self.clumps);
         out
@@ -304,6 +315,7 @@ impl Stands {
         let (lists_first, rest) = rest.split_at_checked(*models as usize)?;
         let (lists, rest) = rest.split_at_checked(*lists as usize)?;
         let (batches, rest) = rest.split_at_checked(*batches as usize)?;
+        let (errors, rest) = rest.split_at_checked(batches.len())?;
         let (foot, clumps) = rest.split_at_checked(*models as usize)?;
         let good = lists_first.is_sorted() && lists_first.last().is_none_or(|&n| n as usize == lists.len()) && lists.iter().all(|&b| (b as usize) < batches.len()) && batches.len() <= boxes.len();
         let good = good && first.is_sorted() && first.last().is_none_or(|&n| n as usize == clumps.len()) && model.iter().all(|&m| m & 0xFFFF == 0 || ((m & 0xFFFF) as usize) + 1 < first.len());
@@ -320,6 +332,7 @@ impl Stands {
             lists_first: lists_first.to_vec(),
             lists: lists.to_vec(),
             batches: batches.to_vec(),
+            errors: errors.iter().map(|&e| f32::from_bits(e)).collect(),
             foot: foot.iter().map(|&f| f as u8).collect(),
             wakes: is(WAKES),
         })
@@ -340,11 +353,23 @@ impl Stands {
         if last && m > 0 && self.lists_first[m] < self.lists_first[m + 1] { m } else { 0 }
     }
 
-    /// For a report: how far a group counts as, by its copies, or by its batches if it is the last one of its model.
-    pub fn away(&self, costs: &Costs, group: u32, at: V3, clock: f64) -> Least {
+    /// For a made-up world whose lists place no models: the groups of its batches in order, and how far off the coarser version of each is.
+    pub fn of_batches(all: impl IntoIterator<Item = (u32, f32)>) -> Self {
+        let (batches, errors) = all.into_iter().unzip();
+        Self { batches, errors, ..Self::default() }
+    }
+
+    /// [`batch_near`] with what is known here. `reach`: metres for each metre of error, at full detail.
+    fn list_from(&self, costs: &Costs, group: u32, at: V3, reach: f32) -> f32 {
+        let own = if costs.stood_for(group).is_empty() { None } else { self.batches.binary_search(&group).ok().and_then(|n| self.errors.get(n)) };
+        batch_near(costs, group, at, own.map_or(f32::INFINITY, |e| e * reach))
+    }
+
+    /// For a report: how far a group counts as, by its copies, or by its batches if it is the last one of its model. `reach` as above.
+    pub fn away(&self, costs: &Costs, group: u32, at: V3, clock: f64, reach: f32) -> Least {
         match (self.model(group), self.top_of(group)) {
-            (0, 0) => Least { near: batch_near(costs, group, at), until: batch_until(costs, group, at) },
-            (0, m) => self.nearest_list(costs, m, at, &|b| batch_near(costs, b, at)),
+            (0, 0) => Least { near: self.list_from(costs, group, at, reach), until: batch_until(costs, group, at) },
+            (0, m) => self.nearest_list(costs, m, at, &|b| self.list_from(costs, b, at, reach)),
             (m, _) => self.nearest(costs, m, at, Some(clock)),
         }
     }
@@ -511,7 +536,7 @@ impl Brain {
                 return (k.least.near - moved).max(0.0);
             }
         }
-        let near = batch_near(&self.costs[content], group, at);
+        let near = self.stands[content].list_from(&self.costs[content], group, at, self.reach);
         place.set(Known { key, at, least: Least { near, ..Least::BOX }, beat: 0 });
         near
     }
@@ -608,7 +633,7 @@ mod tests {
         let costs = Costs { clumps: vec![clump(0.0, 1), clump(100.0, 1), clump(-50.0, 1), clump(20.0, 2)], ..Costs::default() };
         // Group 2 is the last one of model 1, and two batches place that: two copies, and one.
         let boxes = vec![[10.0, -5.0, -5.0, 200.0, 5.0, 5.0], [-3.0, -3.0, -3.0, 102.0, 3.0, 3.0], [-52.0, -2.0, -2.0, -48.0, 2.0, 2.0]];
-        let stands = Stands { model: vec![0, 1, 1, 2], top: vec![false, false, true, false], first: vec![0, 0, 3, 4], clumps: vec![0, 1, 2, MOVES], ways: vec![Way { first: 0, parts: 1, period: 0.0 }], boxes, batches: vec![7, 8], foot: vec![255, 5, 255, 255], lists_first: vec![0, 0, 2, 2], lists: vec![0, 1], wakes: vec![false; 4] };
+        let stands = Stands { model: vec![0, 1, 1, 2], top: vec![false, false, true, false], first: vec![0, 0, 3, 4], clumps: vec![0, 1, 2, MOVES], ways: vec![Way { first: 0, parts: 1, period: 0.0 }], boxes, batches: vec![7, 8], errors: vec![1.0; 2], foot: vec![255, 5, 255, 255], lists_first: vec![0, 0, 2, 2], lists: vec![0, 1], wakes: vec![false; 4] };
         (stands, costs)
     }
 
@@ -631,10 +656,16 @@ mod tests {
         costs.groups[7] = crate::costs::GroupCost { first_clump: 0, clumps: 2, ..Default::default() };
         let near = |costs: &Costs, x: f32| {
             let at = [x, 0.0, 0.0];
-            (box_dist(at, &s.boxes[1]).max(batch_near(costs, 7, at)), s.nearest_list(costs, 1, at, &|b| batch_near(costs, b, at)).near)
+            (box_dist(at, &s.boxes[1]).max(batch_near(costs, 7, at, f32::INFINITY)), s.nearest_list(costs, 1, at, &|b| batch_near(costs, b, at, f32::INFINITY)).near)
         };
         assert_eq!((near(&costs, 50.0), near(&costs, 1.0).0), ((48.0, 48.0 - FIRST_M), 0.0));
-        assert_eq!(batch_near(&costs, 8, [50.0, 0.0, 0.0]), 0.0, "of this one nobody said where its copies are");
+        assert_eq!(batch_near(&costs, 8, [50.0, 0.0, 0.0], f32::INFINITY), 0.0, "of this one nobody said where its copies are");
+        // Copies at 0 with a stand-in that starts at 95 m, in a list that is wanted up to 60 m or up to 200.
+        let mut held = costs.clone();
+        held.full = vec![Full { group: 7, radius: 2.0, starts: 95.0, ..Full::default() }];
+        let from = |x: f32, own: f32| batch_near(&held, 7, [-x, 0.0, 0.0], own);
+        assert!(from(96.0, 60.0) < BAND * 60.0 && from(98.0, 60.0) > BAND * 60.0, "a list with a stand-in is wholly there as far as that starts");
+        assert_eq!((from(96.0, 200.0), batch_near(&costs, 7, [-96.0, 0.0, 0.0], 60.0)), (94.0, 94.0), "no nearer if it reaches that far, or has none");
         costs.clumps[1].rides = 1;
         assert_eq!(near(&costs, 50.0), (0.0, 0.0), "what rides may be anywhere in the box");
     }
@@ -644,24 +675,24 @@ mod tests {
         let (s, costs) = wood();
         assert_eq!((s.model(1), s.top_of(1), s.model(2), s.top_of(2)), (1, 0, 0, 1));
         // Between its two batches, inside the box round all copies.
-        assert_eq!((s.nearest_list(&costs, 1, [-25.0, 0.0, 0.0], &|b| batch_near(&costs, b, [-25.0, 0.0, 0.0])).near, s.nearest_list(&costs, 1, [0.0, 40.0, 0.0], &|b| batch_near(&costs, b, [0.0, 40.0, 0.0])).near), (22.0 - FIRST_M, 37.0 - FIRST_M));
+        assert_eq!((s.nearest_list(&costs, 1, [-25.0, 0.0, 0.0], &|b| batch_near(&costs, b, [-25.0, 0.0, 0.0], f32::INFINITY)).near, s.nearest_list(&costs, 1, [0.0, 40.0, 0.0], &|b| batch_near(&costs, b, [0.0, 40.0, 0.0], f32::INFINITY)).near), (22.0 - FIRST_M, 37.0 - FIRST_M));
         for x in -90..150 {
             let at = [x as f32, 1.0, 0.0];
-            assert!(s.nearest_list(&costs, 1, at, &|b| batch_near(&costs, b, at)).near <= s.nearest(&costs, 1, at, Some(0.0)).near, "a finer group hangs from it, at {x} m");
+            assert!(s.nearest_list(&costs, 1, at, &|b| batch_near(&costs, b, at, f32::INFINITY)).near <= s.nearest(&costs, 1, at, Some(0.0)).near, "a finer group hangs from it, at {x} m");
         }
         // The first batch says where its copies stand, at 0 and 100 m, and both are gone at 30.
         let ends = |c: &Clump| Clump { gone_at: 30.0, ..*c };
         let mut told = Costs { clumps: costs.clumps.iter().map(ends).collect(), groups: vec![Default::default(); 9], ..Costs::default() };
         told.groups[7] = crate::costs::GroupCost { first_clump: 0, clumps: 2, fill: 5, ..Default::default() };
         let middle = [50.0, 0.0, 0.0];
-        assert_eq!(s.nearest_list(&costs, 1, middle, &|b| batch_near(&costs, b, middle)), Least::BOX, "in its box");
+        assert_eq!(s.nearest_list(&costs, 1, middle, &|b| batch_near(&costs, b, middle, f32::INFINITY)), Least::BOX, "in its box");
         // The second batch has a copy at -50, and what it says comes last.
         told.groups[8] = crate::costs::GroupCost { first_clump: 2, clumps: 1, fill: 5, ..Default::default() };
         assert_eq!((batch_until(&told, 7, middle), batch_until(&told, 8, middle)), (48.0 - 5.0 - 30.0, 98.0 - 5.0 - 30.0));
-        assert_eq!((s.until(&told, 1, middle), s.nearest_list(&told, 1, middle, &|b| batch_near(&told, b, middle)).until), (13.0, 13.0 - FIRST_M));
+        assert_eq!((s.until(&told, 1, middle), s.nearest_list(&told, 1, middle, &|b| batch_near(&told, b, middle, f32::INFINITY)).until), (13.0, 13.0 - FIRST_M));
         for x in -90..150 {
             let at = [x as f32, 1.0, 0.0];
-            let (top, finer, list) = (s.nearest_list(&told, 1, at, &|b| batch_near(&told, b, at)), s.nearest(&told, 1, at, Some(0.0)), Least { near: batch_near(&told, 7, at), until: batch_until(&told, 7, at) });
+            let (top, finer, list) = (s.nearest_list(&told, 1, at, &|b| batch_near(&told, b, at, f32::INFINITY)), s.nearest(&told, 1, at, Some(0.0)), Least { near: batch_near(&told, 7, at, f32::INFINITY), until: batch_until(&told, 7, at) });
             for reach in [5.0, 15.0, 30.0, 400.0] {
                 let last = top.from(0.0, reach);
                 assert!(last <= list.from(box_dist(at, &s.boxes[1]), reach) && last <= finer.from(0.0, reach), "both wait for it, at {x} m");

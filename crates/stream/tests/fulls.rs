@@ -5,6 +5,7 @@ use stream::costs::{Clump, Costs, Curves, GroupCost, STEPS};
 use stream::fulls::rises;
 use stream::layout::{Rng, mix};
 use stream::meta::Placement;
+use stream::nearest::Stands;
 use stream::pos::{V3, WorldPos, len, sub};
 use stream::sim::flight::Rig;
 use stream::sim::host::Net;
@@ -27,7 +28,7 @@ struct Tree {
 }
 
 /// Trees round the middle of each group of one step, and what the streamer is told about them.
-fn wood(z: &Zone, seed: u64) -> (Vec<Tree>, Costs) {
+fn wood(z: &Zone, seed: u64) -> (Vec<Tree>, (Costs, Stands)) {
     let mut rng = Rng(seed);
     let mut groups = vec![GroupCost::default(); z.pages() as usize];
     let ball = |at, radius, thin_from, gone_at| Clump { at, radius, count: 5.0, thin_from, gone_at, ..Clump::default() };
@@ -52,7 +53,9 @@ fn wood(z: &Zone, seed: u64) -> (Vec<Tree>, Costs) {
     let mut costs = Costs { groups, clumps, curves: Curves::of(&[[[1.0, 90.0]; STEPS]]), ..Costs::default() };
     costs.mark();
     assert_eq!(costs.full.len() * 5, trees.len());
-    (trees, costs)
+    // Its groups are off by a little more than that.
+    let lists: Vec<_> = (0..).zip(&costs.groups).filter(|(_, g)| g.clumps > 0).map(|(group, _)| (group, 0.87 * (1 << TIER) as f32 / 32.0)).collect();
+    (trees, (costs, Stands::of_batches(lists)))
 }
 
 /// `ws_starts` in cut.wgsl.
@@ -92,7 +95,8 @@ fn fly(cfg: Config) -> Seen {
     let mut rig = Rig::new(cfg, Net { bytes_per_s: 60.0e6, ..Net::local() }, &world, 7);
     rig.step = 1.0 / 60.0;
     let dt = rig.step as f32;
-    for (content, costs) in (0..).zip(costs) {
+    for (content, (costs, stands)) in (0..).zip(costs) {
+        rig.brain.set_stands(content, stands);
         rig.brain.set_costs(content, costs);
     }
     let slide = cfg.ease_s.max(cfg.late_most_s[0]).max(cfg.late_most_s[1]);

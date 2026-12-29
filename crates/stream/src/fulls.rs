@@ -35,18 +35,27 @@ pub struct Full {
     pub model: u32,
     pub at: V3,
     pub radius: f32,
+    /// They begin to go so many metres off. Their stand-ins start there, or up to a tenth nearer by.
+    pub starts: f32,
 }
 
 impl Full {
     /// Metres from the eye that no foot of any of its copies is nearer than. The balls lie round their shapes, and the shader
     /// measures to the foot, which lies under them or inside: no higher than their top, and no further to the side.
-    fn away(&self, eye: V3) -> f32 {
+    pub(crate) fn away(&self, eye: V3) -> f32 {
         let side = (self.at[0] - eye[0]).hypot(self.at[2] - eye[2]) - self.radius;
         side.max(0.0).hypot((eye[1] - self.at[1] - self.radius).max(0.0))
     }
 }
 
 impl Costs {
+    /// What of a batch has a stand-in.
+    pub(crate) fn stood_for(&self, group: u32) -> &[Full] {
+        let from = self.full.partition_point(|f| f.group < group);
+        let many = self.full[from..].partition_point(|f| f.group == group);
+        &self.full[from..from + many]
+    }
+
     /// Finds what the stand-ins of the file stand for: [`Costs::full`]. The file has no word for it. But the cook lets a stand-in
     /// start only where everything at its place begins to thin out. So that is what thins out from there on and
     /// reaches into the same patch of land. Something else may be among it, and then a shape is drawn that needn't be.
@@ -63,7 +72,7 @@ impl Costs {
                     (p.thin_from * LATER[0]..=p.thin_from * LATER[1]).contains(&c.thin_from) && far <= c.radius + p.radius
                 };
                 if c.gone_at > 0.0 && plain.iter().any(stands_for) {
-                    self.full.push(Full { group, model: c.curve, at: c.at, radius: c.radius });
+                    self.full.push(Full { group, model: c.curve, at: c.at, radius: c.radius, starts: c.thin_from });
                 }
             }
         }
