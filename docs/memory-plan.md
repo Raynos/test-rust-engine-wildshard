@@ -1,5 +1,7 @@
 # The memory plan: from 5 GB to 1.5
 
+> **Replaced on 29 December 2026 by [the 1 GB plan](memory-1gb-plan.md):** its marks and its order no longer hold. What was measured and tried here stays.
+
 > Written by: Claude, 27 December 2026. Jake: "Lets turn that stuff into a mega plan to get the memory usage RAM & VRAM under
 > control". Part of [Engine 2.6](engine-2.6.md), objective 5. The measurements behind it are in [memory.md](memory.md).
 
