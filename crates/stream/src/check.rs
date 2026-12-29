@@ -963,6 +963,27 @@ pub fn absent(b: &Brain) -> (u32, f32) {
     (count, most)
 }
 
+/// All that is drawn, for telling what changes while one stands still: number, cell, group, weight, does it slide by the clock, does it move
+/// by itself, pixels that its whole slide is worth, is it in view.
+pub struct Drawn {
+    pub id: u32,
+    pub cell: u32,
+    pub group: u32,
+    pub w: f32,
+    pub eases: bool,
+    pub wakes: bool,
+    pub px: f32,
+    pub seen: bool,
+    pub tris: u32,
+}
+
+pub fn drawn(b: &Brain, mut f: impl FnMut(Drawn)) {
+    for (id, n) in b.nodes.iter().enumerate().filter(|(_, n)| n.is(USED) && n.is(ON) && !n.is(FIXED)) {
+        let d = box_dist(b.local(n.cell), &n.bx).max(b.nearest(b.local(n.cell), n.cell, n.group, false).near);
+        f(Drawn { id: id as u32, cell: n.cell, group: n.group, w: n.w, eases: n.is(EASING), wakes: n.wakes, px: b.change_px(n, n.reach, d), seen: b.sees(n.cell, &n.bx), tris: n.net.max(0.0) as u32 });
+    }
+}
+
 /// Tries [`absent`] itself: takes groups that stand in view away, one at a time, with nothing finer on them, and puts each back.
 /// With `coarser`, while far less is loaded for than is shown. Returns how many it took, and for how many exactly that one
 /// was found on top of what is missing anyway.

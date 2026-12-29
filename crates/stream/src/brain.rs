@@ -188,6 +188,9 @@ pub struct Config {
     /// The least it gives in flight, and until [`crate::steer::STOOD_S`] after: what nobody sees then isn't loaded so fine.
     /// Turning on the spot isn't flight. 0: no other least.
     pub behind_in_flight: f32,
+    /// What moves by the clock counts as near as it ever comes, all the time. Else it goes by where it is, needs fewer pages
+    /// while it is far off, and changes its shapes before somebody who only stands there.
+    pub whole_round: bool,
     pub sabotage: Sabotage,
 }
 
@@ -249,6 +252,7 @@ impl Config {
             fill_gaps: Fill::InTurns,
             behind: crate::winners::BEHIND,
             behind_in_flight: 0.0,
+            whole_round: false,
             sabotage: Sabotage::None,
         }
     }
