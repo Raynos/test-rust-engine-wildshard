@@ -38,8 +38,10 @@ export default defineZone({ slug: 'driftwood', name: 'Driftwood', seed: 1717, so
 
   // the sea and the Trench are one water; the Dry Deep under them has air, and a sky of water
   const wet = (name: 'sea' | 'trench', box: [number, number, number, number, number, number]): Space => zone.space(name, { box, exposure: EXPOSURE, glow: .27, grade: shown() }, (s) => {
+    // (what is painted knows only this one haze: with the sea's, the Trench was bright turquoise on phones, where the room is nearly black blue)
+    const air = name === 'trench' ? VEIL.trench.colour : HAZE.sea.colour;
     s.sun({ towards: DAY.towards, colour: light(DAY.sun) }); s.ambient(light(DAY.ambSky), light(DAY.ambGround));
-    s.sky({ zenith: plain(WATER.shallow), horizon: plain(HAZE.sea.colour), ground: plain(WATER.deep), shader: dome }); s.fog({ colour: plain(HAZE.sea.colour), density: HAZE.sea.density, most: HAZE.sea.most, veil: { colour: plain(VEIL[name].colour), density: VEIL[name].density } });
+    s.sky({ zenith: plain(WATER.shallow), horizon: plain(air), ground: plain(WATER.deep), shader: dome }); s.fog({ colour: plain(air), density: HAZE.sea.density, most: HAZE.sea.most, veil: { colour: plain(VEIL[name].colour), density: VEIL[name].density } });
   });
   // (it goes on to the beach round the room, src/beach.ts)
   const W = 250 + SEA_PAST, sea = wet('sea', [-W, CEIL, -W, W, SEA, W]);
