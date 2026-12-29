@@ -18,36 +18,50 @@ fn ws_four(at: u32, bit: u32, wide: vec4u, low: u32) -> u32 {
   return low + (extractBits(v, 0u, wide.x) | (extractBits(v, after.x, wide.y) << 8u) | (extractBits(v, after.y, wide.z) << 16u)
                 | (extractBits(v, after.z, wide.w) << 24u));
 }
+// Where point `i` is, from the lowest corner of its cluster's points on, and its end: 61 bits at most, so three words hold them all.
+// Shifted down after each number, the next one starts at bit 0. A number of where has 18 bits at most, so no shift goes over 31.
+fn ws_near_corner(at: u32, bit: u32, wide: vec4u) -> vec4u {
+  let i = at + (bit >> 5u);
+  let s = bit & 31u;
+  let w1 = ws_pages[i + 1u];
+  let l0 = (ws_pages[i] >> s) | ((w1 << 1u) << (31u - s));
+  let h0 = (w1 >> s) | ((ws_pages[i + 2u] << 1u) << (31u - s));
+  let l1 = (l0 >> wide.x) | ((h0 << 1u) << (31u - wide.x));
+  let h1 = h0 >> wide.x;
+  let l2 = (l1 >> wide.y) | ((h1 << 1u) << (31u - wide.y));
+  let l3 = (l2 >> wide.z) | (((h1 >> wide.y) << 1u) << (31u - wide.z));
+  return vec4u(extractBits(l0, 0u, wide.x), extractBits(l1, 0u, wide.y), extractBits(l2, 0u, wide.z), extractBits(l3, 0u, wide.w));
+}
 fn ws_raw(c: Cluster, i: u32) -> Raw {
   let t = c.points_at;
   let at = c.triangles_at;
-  let geo = (vec4u(ws_pages[t]) >> vec4u(0u, 5u, 10u, 25u)) & vec4u(31u, 31u, 31u, 7u);   // x, y, z, end
-  let map = (vec2u(ws_pages[t]) >> vec2u(15u, 20u)) & vec2u(31u);
-  let look = (vec4u(ws_pages[t + 1u]) >> vec4u(0u, 4u, 8u, 12u)) & vec4u(15u);
-  let light = (vec4u(ws_pages[t + 1u]) >> vec4u(16u, 20u, 24u, 28u)) & vec4u(15u);
+  let w0 = ws_pages[t];
+  let w1 = ws_pages[t + 1u];
   let l0 = ws_pages[t + 2u];
   let l1 = ws_pages[t + 3u];
   let lies = ws_pages[t + 7u];
-  let b0 = ((lies >> 8u) & 4095u) + i * (lies & 255u);
-  let b1 = b0 + geo.x;
-  let b2 = b1 + geo.y;
-  let b3 = b2 + geo.z;
-  let b4 = b3 + geo.w;
-  let b5 = b4 + map.x;
-  let b6 = b5 + map.y;
+  let geo = (vec4u(w0) >> vec4u(0u, 5u, 10u, 25u)) & vec4u(31u, 31u, 31u, 7u);   // x, y, z, end
+  let map = (vec2u(w0) >> vec2u(15u, 20u)) & vec2u(31u);
+  let look = (vec4u(w1) >> vec4u(0u, 4u, 8u, 12u)) & vec4u(15u);
+  let light = (vec4u(w1) >> vec4u(16u, 20u, 24u, 28u)) & vec4u(15u);
+  let first = ((lies >> 8u) & 4095u) + i * (lies & 255u);
+  let there = ws_near_corner(at, first, geo);
+  let b4 = first + geo.x + geo.y + geo.z + geo.w;
+  let b6 = b4 + map.x + map.y;
   let b7 = b6 + look.x + look.y + look.z + look.w;
+  let uv = ws_take(at, b4, map.x + map.y);
   let low = vec3u(l0 & 0x3ffffu, (l0 >> 18u) | ((l1 & 15u) << 14u), (l1 >> 4u) & 0x3ffffu);
-  return Raw(low + vec3u(ws_take(at, b0, geo.x), ws_take(at, b1, geo.y), ws_take(at, b2, geo.z)),
+  return Raw(low + there.xyz,
              ws_four(at, b6, look, ws_pages[t + 5u]), ws_four(at, b7, light, ws_pages[t + 6u]) ^ 0x8080u,
-             ws_pages[t + 4u] + (ws_take(at, b4, map.x) | (ws_take(at, b5, map.y) << 16u)),
-             select(ws_take(at, b3, geo.w), i, geo.w == 0u || i >= c.points));
+             ws_pages[t + 4u] + (extractBits(uv, 0u, map.x) | (extractBits(uv, map.x, map.y) << 16u)),
+             select(there.w, i, geo.w == 0u || i >= c.points));
 }
 fn ws_end(c: Cluster, i: u32) -> u32 {
   let wide = ws_pages[c.points_at];
   let lies = ws_pages[c.points_at + 7u];
-  let n = (wide >> 25u) & 7u;
-  if (n == 0u || i >= c.points) { return i; }
-  return ws_take(c.triangles_at, ((lies >> 8u) & 4095u) + i * (lies & 255u) + (wide & 31u) + ((wide >> 5u) & 31u) + ((wide >> 10u) & 31u), n);
+  let geo = (vec4u(wide) >> vec4u(0u, 5u, 10u, 25u)) & vec4u(31u, 31u, 31u, 7u);
+  if (geo.w == 0u || i >= c.points) { return i; }
+  return ws_take(c.triangles_at, ((lies >> 8u) & 4095u) + i * (lies & 255u) + geo.x + geo.y + geo.z, geo.w);
 }
 fn ws_tri(c: Cluster, t: u32) -> u32 {
   let n = (ws_pages[c.points_at] >> 28u) & 7u;

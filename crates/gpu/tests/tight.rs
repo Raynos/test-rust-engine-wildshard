@@ -8,7 +8,8 @@ use format::zone::today::{PAGE_WORDS, Today};
 use gpu::wgsl::{WORLD, in_two, tight};
 use wgpu::util::DeviceExt as _;
 
-/// For each cluster: 64 points with four words, the same of their ends, whether the first two have one end, and 96 triangles.
+/// For each cluster: 64 points with five words, the same of their ends, four yes or no about the end, and 96 triangles. What a point outside
+/// the cluster turns into isn't asked: no shader reads it, and packed it turns into itself.
 const ROW: usize = 64 * 11 + 96;
 const _: () = assert!(ROW >= 800);
 const READ: &str = "
@@ -28,7 +29,7 @@ fn put(at: u32, r: Raw) {
     put(row + i * 11u + 5u, ws_raw(c, r.end));
     let next = ws_raw(c, min(i + 1u, c.points - 1u));
     told[row + i * 11u + 10u] = select(0u, 1u, r.end == next.end) | select(0u, 2u, ws_end(c, i) == r.end)
-      | select(0u, 4u, ws_raw(c, r.end).end == r.end) | select(0u, 8u, all(ws_grid(c, i) == vec3f(r.grid)));
+      | select(0u, 4u, r.end < c.points && ws_raw(c, r.end).end == r.end) | select(0u, 8u, all(ws_grid(c, i) == vec3f(r.grid)));
   }
   for (var t = 0u; t < c.triangles; t++) { told[row + 64u * 11u + t] = ws_tri(c, t); }
 }
@@ -180,7 +181,8 @@ fn the_card_reads_the_same_from_packed_pages() {
         for halves in [None, Some(half)] {
             let from_packed = read(&device, &queue, "main", &tight(WORLD), halves, &packed, asks);
             let wrong = from_plain.iter().zip(&from_packed).position(|(a, b)| a != b);
-            assert!(wrong.is_none(), "cluster {} word {} in {halves:?}", wrong.unwrap_or(0) / ROW, wrong.unwrap_or(0) % ROW);
+            let said = wrong.map(|w| (w / ROW, w % ROW, from_plain[w], from_packed[w]));
+            assert_eq!(said, None, "cluster, word, plain and packed, in {halves:?}");
         }
         // What the plain text reads is what the page says.
         for (k, &at) in asks.iter().enumerate() {
