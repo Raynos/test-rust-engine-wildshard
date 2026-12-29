@@ -7,14 +7,15 @@
 import { sleep, type Chrome } from "./chrome.ts";
 import type { Picture } from "./picture.ts";
 
-/** How fast files come in and are unpacked, in bytes a second. One after the other, as the engine's one
- *  loading worker does it. */
+/** How fast files come in and are unpacked, in bytes a second. One line for all loaders, since the first of them downloads for the
+ *  others, and what is wanted most goes first. */
 export interface Delivery { wire: number; unpack: number }
 /** A piece of a zone that came in: what was asked for, and when, by the engine's clock in milliseconds. */
 export interface Piece { kind: number; what: number; tiles: number; near: number; bytes: number; asked: number; came: number }
 // The shares of a page and of a texture tile that go over the line, and the answer time of the server, as
 // crates/stream's own simulation has them (Net::local in sim/host.rs).
 const PAGE_WIRE = 0.41, TILE_WIRE = 0.6, LATENCY_MS = 4;
+const ANSWERS_MS = 4000;
 
 // Runs in every worker of the page. Only the one that asks for frames is taken over.
 export const HOOK = `(() => {
@@ -31,52 +32,77 @@ export const HOOK = `(() => {
   const texture = GPUCanvasContext.prototype.getCurrentTexture;
   GPUCanvasContext.prototype.getCurrentTexture = function () { s.canvas = this.canvas; return texture.call(this); };
   s.hold = () => { s.clock = performance.now(); s.held = true; s.wireFree = s.unpackFree = s.clock; };
-  // The loading worker's answers. While the clock is held and a delivery is set, each waits until a line of
-  // that speed, and then the unpacking, would have been done with it.
-  s.asks = []; s.came = []; s.delivery = null; s.wireFree = s.unpackFree = 0;
+  // The loaders' answers. While the clock is held and a delivery is set, each waits until a line of that speed, and then the
+  // unpacking, would have been done with it.
+  s.asks = []; s.came = []; s.delivery = null; s.wireFree = s.unpackFree = 0; s.slow = 0;
+  // A loader that starts again is asked first, and only then gets the engine's own listener. That one stays behind this hook.
+  const native = Object.getOwnPropertyDescriptor(Worker.prototype, "onmessage"), key = (m) => m[0] + "/" + m[1];
+  Object.defineProperty(Worker.prototype, "onmessage", {
+    configurable: true, enumerable: true,
+    get() { return this.__held ? this.__own : native.get.call(this); },
+    set(f) { hear(this); this.__own = f; },
+  });
+  // The loaders share their work, so any of them may answer: turn and ticket say to which question, as in the engine's own book.
+  const hear = (w) => {
+    if (w.__held) return;
+    w.__own = native.get.call(w); w.__held = true;
+    native.set.call(w, (e) => {
+      const its = Array.isArray(e.data) ? s.asks.filter((a) => a.key === key(e.data)) : [], a = its.find((a) => !a.e);
+      // Two loaders may have been asked. The engine takes the first answer, and that one is still held back here.
+      if (!a) return its.length ? undefined : w.__own?.call(w, e);
+      a.e = e; a.of = w; a.bytes = e.data[2]?.byteLength ?? 0;
+      if (!s.held || !s.delivery) hand(a);
+      s.got1?.();
+    });
+  };
+  const hand = (a) => { s.asks.splice(s.asks.indexOf(a), 1); a.of.__own?.call(a.of, a.e); };
   const post = Worker.prototype.postMessage;
   Worker.prototype.postMessage = function (m, ...rest) {
-    if (Array.isArray(m) && m.length === 6) {
-      if (!this.__held) {
-        const w = this.__held = this, hand = w.onmessage;
-        s.hand = (e) => hand.call(w, e);
-        w.onmessage = (e) => {
-          const a = s.asks.find((a) => !a.e && a.key === e.data[0] + "/" + e.data[1]);
-          if (!a) return s.hand(e);
-          a.e = e; a.bytes = e.data[2]?.byteLength ?? 0;
-          if (!s.held || !s.delivery) { s.asks.splice(s.asks.indexOf(a), 1); s.hand(e); }
-          s.got1?.();
-        };
+    hear(this);
+    // Turn and ticket come first in all of them. With nothing else a question is given up, with one part more it only has another
+    // rank, and whatever is longer is a question. test/stepper.test.ts reads that in the engine's source.
+    if (Array.isArray(m) && m.length >= 2) {
+      const old = s.asks.find((a) => !a.e && a.key === key(m));
+      if (m.length === 2) { if (old) { s.asks.splice(s.asks.indexOf(old), 1); s.got1?.(); } }
+      else if (m.length === 3) { if (old) old.rank = m[2]; }
+      else {
+        // Asked anew, since its loader rests or has died: only the last one counts.
+        if (old) s.asks.splice(s.asks.indexOf(old), 1);
+        s.asks.push({ of: this, key: key(m), kind: m[2], what: m[3], tiles: m[4], near: m[5], rank: m[6] ?? 0, asked: performance.now(), e: null });
       }
-      s.asks.push({ key: m[0] + "/" + m[1], kind: m[2], what: m[3], tiles: m[4], near: m[5], asked: performance.now(), e: null });
     }
     return post.call(this, m, ...rest);
   };
-  // Nothing may depend on how long the loading worker really took: wait until it has answered everything.
-  const answered = () => new Promise((done, fail) => {
-    const late = setTimeout(() => fail(new Error("the loading worker gave no answer in 30 s")), 30000);
-    s.got1 = () => { if (s.asks.every((a) => a.e)) { clearTimeout(late); s.got1 = null; done(); } };
+  // Nothing may depend on how long the loaders really took: wait until they have answered everything. Some they keep until a zone
+  // opens. Those are counted after ${ANSWERS_MS / 1000} s without an answer, and come when they come.
+  const answered = () => new Promise((done) => {
+    const over = () => { clearTimeout(late); s.got1 = null; done(); };
+    const late = setTimeout(() => { for (const a of s.asks) if (!a.e && !a.slow) { a.slow = true; s.slow++; } over(); }, ${ANSWERS_MS});
+    s.got1 = () => { if (s.asks.every((a) => a.e || a.slow)) over(); };
     s.got1();
   });
   s.deliver = async (until) => {
     if (!s.delivery) return;
     await answered();
     const d = s.delivery;
-    for (const a of s.asks) if (a.due === undefined) {
-      s.wireFree = Math.max(s.wireFree, a.asked + ${LATENCY_MS}) + a.bytes * (a.tiles ? ${TILE_WIRE} : ${PAGE_WIRE}) / d.wire * 1000;
+    for (;;) {
+      const open = s.asks.filter((a) => a.e && a.due === undefined), from = Math.max(s.wireFree, Math.min(...open.map((a) => a.asked)) + ${LATENCY_MS});
+      if (!open.length || from > until) break;
+      const a = open.filter((a) => a.asked + ${LATENCY_MS} <= from).sort((a, b) => a.rank - b.rank)[0];
+      s.wireFree = from + a.bytes * (a.tiles ? ${TILE_WIRE} : ${PAGE_WIRE}) / d.wire * 1000;
       s.unpackFree = Math.max(s.unpackFree, s.wireFree) + a.bytes / d.unpack * 1000;
       a.due = s.unpackFree;
     }
-    while (s.asks.length && s.asks[0].due <= until) {
-      const { e, key, due, ...piece } = s.asks.shift();
+    for (const a of s.asks.filter((a) => a.due <= until).sort((a, b) => a.due - b.due)) {
+      const { e, key, of, due, rank, ...piece } = a;
       s.came.push({ ...piece, came: due });
-      s.hand(e);
+      hand(a);
     }
   };
   // The engine's clock goes on from where it stood; it never sees the time in between.
   s.release = () => {
     s.off = s.clock - now(); s.held = false;
-    for (const a of s.asks.filter((a) => a.e)) { s.asks.splice(s.asks.indexOf(a), 1); s.hand(a.e); }
+    for (const a of s.asks.filter((a) => a.e)) hand(a);
     kick();
   };
   // Of the picture only one part, grey, and another as a small file: much less to hand over than all of it.
@@ -132,9 +158,10 @@ export class Stepper {
   /** Null: files come as fast as the Mac gives them, which in fixed steps is at once. */
   async delivery(d: Delivery | null) { await run(this.#chrome, this.#worker, `void (self.__steps.delivery = ${JSON.stringify(d)})`); }
 
-  /** The pieces that came in by a delivery since the last call, and how many bytes are still on their way. */
-  async pieces(): Promise<{ came: Piece[]; coming: number; clock: number }> {
-    return run(this.#chrome, this.#worker, "(() => { const s = self.__steps, came = s.came; s.came = []; return { came, coming: s.asks.reduce((n, a) => n + (a.bytes ?? 0), 0), clock: s.clock }; })()");
+  /** The pieces that came in by a delivery since the last call, how many bytes are still on their way, and how many questions so far
+   *  had no answer in time, so that they didn't go by the delivery. */
+  async pieces(): Promise<{ came: Piece[]; coming: number; clock: number; slow: number }> {
+    return run(this.#chrome, this.#worker, "(() => { const s = self.__steps, came = s.came; s.came = []; return { came, coming: s.asks.reduce((n, a) => n + (a.bytes ?? 0), 0), clock: s.clock, slow: s.slow }; })()");
   }
 
   async hold() {
