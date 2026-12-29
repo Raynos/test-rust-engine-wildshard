@@ -1,5 +1,8 @@
 //! The world as far as bots need it: what is solid in each kind of zone, and what there is to do there.
 
+use client::steeds::{Spot, Steed};
+use client::traits::Told;
+use client::who::Who;
 use format::solid::{SLOT, Solid};
 use format::world::zone_name;
 use format::worldfile::{WORLD_MAJOR, WorldFront};
@@ -8,10 +11,8 @@ use format::{ClipKey, Mover};
 use glam::Vec3;
 use std::path::Path;
 use std::sync::Mutex;
-use client::traits::Told;
-use client::who::Who;
 use touch::mover::Pose;
-use touch::{Ask, AtHome, Carries, Loose, Near, Pages, Touch, Water, Winds, ZONES};
+use touch::{Ask, AtHome, Carries, Loose, Mount, Near, OnWater, Pages, Touch, Water, Winds, ZONES};
 
 /// Metres between the middles of two cells.
 pub const PITCH: f32 = format::GROUND_CELL;
@@ -251,6 +252,18 @@ impl Kind {
     pub fn mounts(&self) -> &[AtHome] {
         self.winds.as_ref().map_or(&[], |w| w.mounts())
     }
+    /// The one of them that bots ride over land. Where there is none they have their boards.
+    pub fn steed(&self) -> Option<&'static Mount> {
+        let can = |s: &Steed| s.mount.water != OnWater::Floats && s.mount.flies.is_none();
+        Steed::of(self.mounts(), Spot::Land, can).map(|s| s.mount)
+    }
+    /// Metres of water that it wades through. None: it goes over water, as boards do.
+    pub fn wades(&self) -> Option<f32> {
+        match self.steed()?.water {
+            OnWater::Wades(deep) => Some(deep),
+            _ => None,
+        }
+    }
     pub fn is_solid(&self) -> bool {
         self.asks || !self.packs.is_empty()
     }
@@ -409,10 +422,7 @@ impl World {
         let (names, cells) = plan(&file).map_err(|e| format!("{name}.wsworld: {e}"))?;
         drop(file);
         let mut world = World::of(
-            names
-                .iter()
-                .map(|n| Kind::empty(zone_name(n)))
-                .collect(),
+            names.iter().map(|n| Kind::empty(zone_name(n))).collect(),
             cells,
         );
         world.stay(home, wide);
@@ -724,6 +734,24 @@ pub mod made {
         let mut world = World::of(vec![Kind::made("made", tables, vec![raw.into()])], vec![0]);
         world.stay([0, 0], 0);
         world.meet("world 1\nhero spirit\nhero smith\nhero elf\nhero cook\nhero fox\nzone made\ntraits 1\nhero smith Smith");
+        world
+    }
+
+    /// The floor with a pond from x = 5 to 15, 40 m long, and a ditch from side to side at x = 60, both 1.5 m deep, and
+    /// a ford before them at x = -20, 0.5 m deep. `own`: a mount of the zone's own.
+    pub fn ponds(own: &str) -> World {
+        let mut water = "zone made\nwater 1\ncell 1\n".to_string();
+        for z in -90..=90 {
+            if (-20..=20).contains(&z) {
+                water += &format!("row 5 {z} -0.5 1.5*11\n");
+            }
+            water += &format!("row 58 {z} -0.5 1.5*5\nrow -22 {z} -0.5 0.5*5\n");
+        }
+        let winds = format!("zone made\nwinds 1\nmount {own} 1 0 0 0\n");
+        let mut world = world(&floor());
+        let mut notes = Vec::new();
+        world.kinds[0].hear([&winds, &water, ""], &mut notes);
+        assert!(notes.is_empty(), "{notes:?}");
         world
     }
 

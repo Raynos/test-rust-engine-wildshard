@@ -6,11 +6,10 @@ use crate::data::{PITCH, Spots, World};
 use crate::finder::{Answer, Ask, Finder};
 use crate::paths::{Found, Goal, Need};
 use crate::ways::{Ways, What};
-use client::steeds::{Spot, Steed};
 use glam::Vec3;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
-use touch::{BOARD, OnWater};
+use touch::BOARD;
 
 /// So long it rests where people meet, in seconds.
 const RESTS: [f32; 2] = [20.0, 60.0];
@@ -455,13 +454,8 @@ impl Bot {
             Travels::Steed if now.world.only_boards => Pace::Rides(&BOARD),
             Travels::Runs => Pace::Runs,
             Travels::Board => Pace::Rides(&BOARD),
-            Travels::Steed => {
-                let steed = Steed::of(now.world.kinds[kind].mounts(), Spot::Land, |s| {
-                    s.mount.water != OnWater::Floats && s.mount.flies.is_none()
-                });
-                // Where the zone has none, they take their board.
-                Pace::Rides(steed.map_or(&BOARD, |s| s.mount))
-            }
+            // Where the zone has none, they take their board.
+            Travels::Steed => Pace::Rides(now.world.kinds[kind].steed().unwrap_or(&BOARD)),
         };
         let goal = Goal {
             at: gate(side, 2.0),
