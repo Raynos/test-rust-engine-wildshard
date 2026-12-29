@@ -1,6 +1,6 @@
 //! Which kinds of zone are open, and which ones to open next: those that stand in the 5 x 5 cells round
 //! the player, the nearest first, and those that will once the flight has gone one cell further. When nothing of these is
-//! missing, or as soon as they are open while the first picture gets sharp, the others follow, the nearest first: of them comes only the opening, their front, their
+//! missing, or at the start as soon as they are open, the others follow, the nearest first: of them comes only the opening, their front, their
 //! tables and their coarse look. Until a kind is open its far shape from the world file stands there.
 //!
 //! At the start the zone that the player is in has the line for itself, until one can fly there.
