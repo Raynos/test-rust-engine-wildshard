@@ -182,7 +182,7 @@ pub struct Params {
     /// far off as it would show.
     pub apart: bool,
     /// 0: each page on the card takes 16 KiB. 1: only as many pieces of 2 KiB as it needs. 2: the same, and what lies there can
-    /// be checked, see `right_pages`. Without a word 1 on computers: see `Params::in_pieces`.
+    /// be checked, see `right_pages`. Without a word 1: see `Params::in_pieces`.
     pub pieces: Option<u32>,
     /// `Config::far_first` near a very large kind, for trials: 0.75 as everywhere else, 0 where all detail gives way alike.
     pub far_first: Option<f32>,
@@ -365,9 +365,9 @@ impl Params {
         !self.low && self.shafts.unwrap_or(!self.phone)
     }
 
-    /// See `pieces`. Phones have whole pages until somebody has weighed the others there.
+    /// See `pieces`. Phones too: in the same 8,192 pages Sky Reach, a night market and a wood of pines come out much finer.
     pub fn in_pieces(&self) -> u32 {
-        self.pieces.unwrap_or(u32::from(!self.phone))
+        self.pieces.unwrap_or(1)
     }
 
     pub fn sizes(&self, share: Share) -> gpu::rows::PoolSizes {
@@ -1024,6 +1024,13 @@ mod tests {
         assert_eq!([own(&iphone, true, "?low"), own(&mac, false, ""), own(android, true, "")], [(None, 74); 3]);
         assert_eq!(["?own=22", "?own=32", "?own=80"].map(|q| own(&iphone, true, q).1), [21, 30, 74]);
         // The address goes before it.
+        // Its pages lie in pieces, as a computer's: more shapes in the same room.
+        let pieces = |query: &str, phone| {
+            let mut p = Params::parse(query).unwrap();
+            p.on_machine(&iphone, phone);
+            p.in_pieces()
+        };
+        assert_eq!([pieces("?low=1", true), pieces("", true), pieces("", false), pieces("?pieces=0", true)], [1, 1, 1, 0]);
         let mut p = Params::parse("?pages=12288&loaders=4&gently=0&makers=0").unwrap();
         p.on_machine(&iphone, true);
         assert_eq!((p.sizes(Share::named("iphone").unwrap()).pages, p.loaders, p.gently, p.makers), (12_288, Some(4), Some(false), Some(0)));
