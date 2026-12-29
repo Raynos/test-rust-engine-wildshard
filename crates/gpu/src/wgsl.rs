@@ -813,8 +813,9 @@ pub fn own() -> Vec<Own> {
 
 /// `ws_sun` of entry.wgsl with what it names, for the texts that lay a body's shadow on the ground: they take away the sun that
 /// the ground's own pixel has there. It is cut out of there, so there is only one, and the world's own texts stay as they are.
+/// And how much light is left without it.
 pub(crate) fn sun_read() -> String {
-    SUN_PARTS.iter().map(|part| cut_out(part).expect("entry.wgsl has it")).collect()
+    SUN_PARTS.iter().map(|part| cut_out(part).expect("entry.wgsl has it")).chain([include_str!("wgsl/ground_sky.wgsl")]).collect()
 }
 const SUN_PARTS: [[&str; 2]; 3] = [
     ["@group(0) @binding(15) var ws_sun_picture", "\n// What a corner hands on"],
@@ -956,7 +957,7 @@ mod tests {
     fn whoever_lays_a_shadow_asks_for_the_sun_as_the_ground_does() {
         let ground = group(&[], Alpha::Solid);
         let read = sun_read();
-        assert_eq!((read.matches("\nfn ").count() + read.starts_with("fn ") as usize, read.matches("@binding").count()), (1, 2), "{read}");
+        assert_eq!((read.matches("\nfn ").count() + read.starts_with("fn ") as usize, read.matches("@binding").count()), (2, 2), "{read}");
         for part in SUN_PARTS {
             assert!(ground.contains(cut_out(&part).unwrap()), "{part:?}");
         }

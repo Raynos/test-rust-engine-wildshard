@@ -227,7 +227,7 @@ struct Fallen {
   // Never less than none: the sum of both divides below. Two bodies that each multiply by a large number below zero, as
   // when somebody gets off a mount, would leave a pixel thousands of times as bright.
   let light = max(v.light, vec2f(0.0));
-  let sky = mix(z.amb_down.rgb, z.amb_up.rgb, n.y * 0.5 + 0.5) * light.y;
+  let sky = ws_ground_sky(n.y, light.y, z);
   let at = hero_in_sun(v.pos);
   // Away from the body the edge of the shadow is softer, and at last it is gone.
   let behind = dot(HERO_MIDDLE - v.pos, hero.sun.xyz);
