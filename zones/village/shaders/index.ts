@@ -85,7 +85,12 @@ fn far_village_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Far {
   // The haze is light of its own and a tone only multiplies, so it is told as a part of the light that comes from here. Next door's air has none of it.
   let light = (mix(z.amb_down.rgb, z.amb_up.rgb, p.nrm.y * 0.5 + 0.5) * p.sky + z.sun_col.rgb * p.sun * max(dot(p.nrm, z.sun_dir.xyz), 0.0)) * 0.3183;
   let hazy = vec3f(0.5, 0.7, 0.95) * (1.0 - exp(-0.00027 * max(min(p.dist, p.air + 60.0) - 30.0, 0.0)));
-  tone += min(hazy / max(p.col.rgb * light, vec3f(0.02)), vec3f(3.0));
+  // How much light that is depends on the paint, which p.col is only while the finer page isn't there; else it's white, and a fifth of the haze came. So the paint is
+  // worked out from the land's own picture, as the cook sees it from 400 m: grass, corn, vegetables.
+  let corn = smoothstep(0.6, 0.9, k.a); let grown = smoothstep(0.02, 0.11, k.r * ${n1(TALLEST)}); let bed = smoothstep(0.3, 0.45, k.a) * (1.0 - corn) * (1.0 - smoothstep(0.2, 0.6, grown));
+  let paint = ws_tex(m, $colour, p.pos.xz / 500.0 + 0.5, p.ddx_pos.xz / 500.0, p.ddy_pos.xz / 500.0).rgb
+    * mix(vec3f(1.0), ${vec(AIR.grass.map((v, i) => +(v * GRASS.stored[i]!).toFixed(3)))}, grown) * mix(vec3f(1.0), vec3f(1.3, 1.39, 1.8), corn) * mix(vec3f(1.0), vec3f(0.89, 2.04, 1.68), bed);
+  tone += min(hazy / max(paint * light, vec3f(0.015)), vec3f(3.0));
   return Far(vec3f(0.0), tone, 0.0);
 }
 // Ears of corn seen from the air: one in each cell of 36 cm. They stand, so each is long in the direction that runs up the screen.
@@ -145,7 +150,7 @@ ${FIELDS_FROM_AFAR}  // A cloud's shade takes some of the sun and leaves the sky
 ${MATT}  return s;
 }`,
 });
-export const groundMaterial = (colour: Texture, mask: Texture, grain: Texture): SurfaceMaterial => surface(ground, { colour, mask, grain }, { far: { look: 'land', turns: { mask: 1 / 500 } } });
+export const groundMaterial = (colour: Texture, mask: Texture, grain: Texture): SurfaceMaterial => surface(ground, { colour, mask, grain }, { far: { look: 'land', turns: { colour: 1 / 500, mask: 1 / 500 } } });
 
 /** Takes from the sun all but `left`, and nothing from the sky. */
 const SHADED = `  if (left < 1.0) {
