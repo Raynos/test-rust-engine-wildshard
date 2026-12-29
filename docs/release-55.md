@@ -1,6 +1,6 @@
 # Release 55
 
-Built and checked on 28 December 2026, not yet online.
+Online since 28 December 2026, 21:28.
 
 Nine Dragon City whole on most computers, and faster on phones, on top of [release 54](release-54.md).
 
