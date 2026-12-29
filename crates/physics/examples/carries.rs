@@ -15,7 +15,8 @@
 //! With `ALL=16`: `PLACE="0.71 -1.06 stands"` rides only from that place on the deck, `LAST=1` tells the last 2.4 seconds
 //! of a ride that went wrong (`LAST=300` the last 30), `DECK=1` only what a film from the page needs to know, `HEIGHTS=1` only which floor it
 //! takes, `OLD=1` begins where it used to, on a cage perhaps on its roof. `SOLID=file`: the solids of another file, such
-//! as those of a zone that isn't cooked yet.
+//! as those of a zone that isn't cooked yet. Whoever rides the board stood there on foot for half a second before, as every
+//! player did; `THROWN=1` puts it down at rest in the world, also on a deck that goes at 5 m/s, as this program used to.
 
 mod zone;
 
@@ -120,6 +121,23 @@ impl World<'_> {
 }
 
 impl World<'_> {
+    /// The board under somebody who stood on that mover, there, at that time.
+    fn boards(&mut self, index: usize, begin: f64, place: Vec3) -> Rider {
+        if std::env::var("THROWN").is_ok() {
+            return Rider::new(place, Vec3::ZERO, 0.0);
+        }
+        const STOOD: f64 = 0.5;
+        let pose = |w: &Self, s: f64| w.touch.carries(0).expect("its movers").list(s)[index].2;
+        let (then, now) = (pose(self, begin - STOOD), pose(self, begin));
+        let from = then.pos + then.turn * (now.turn.inverse() * (place - now.pos));
+        self.fetch(from);
+        self.touch.set_time(begin - STOOD);
+        let mut w = Walker::new(from + Vec3::Y * EYES, Vec3::ZERO);
+        self.walk(&mut w, begin - STOOD, STOOD - DT as f64 * 0.5, Vec3::ZERO);
+        self.touch.set_time(begin);
+        self.fetch(place);
+        Rider::new(w.feet(), w.velocity(), 0.0).with_ride(w.ride())
+    }
     /// Walks one way for `secs` seconds from a time on.
     fn walk(&mut self, w: &mut Walker, from: f64, secs: f64, way: Vec3) {
         let mut t = 0.0;
@@ -380,7 +398,7 @@ fn everywhere(
                     continue;
                 }
                 let mut who = if how == "board" {
-                    Who::Board(Box::new(Rider::new(*place, Vec3::ZERO, 0.0)))
+                    Who::Board(Box::new(world.boards(i, begin, *place)))
                 } else {
                     Who::Foot(Box::new(Walker::new(*place + Vec3::Y * EYES, Vec3::ZERO)))
                 };
@@ -801,7 +819,7 @@ fn main() {
             world.touch.set_time(begin);
             world.fetch(place);
             let mut who = if how == "board" {
-                Who::Board(Box::new(Rider::new(place, Vec3::ZERO, 0.0)))
+                Who::Board(Box::new(world.boards(i, begin, place)))
             } else {
                 Who::Foot(Box::new(Walker::new(place + Vec3::Y * EYES, Vec3::ZERO)))
             };
