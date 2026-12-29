@@ -62,6 +62,11 @@ impl Hiding {
 pub struct Trial {
     /// While on, a single frame in so many goes without. 0: none does, and `hides` says when it leaves.
     leaves: u64,
+    /// With so many clusters in the newest frame that had it, none goes without, as if it paid. That one frame would have the most
+    /// corners of all, and the driver never gives back the room it took for them: in Pine Hollow's wood up to 250 MB for one frame.
+    heavy: u32,
+    /// Clusters of the newest frame with it.
+    with: u32,
     /// While off, so many frames in a row have it when it is tried.
     tries: u64,
     /// Clusters it has to save to come, and to stay: less, or it would come and go near the limit.
@@ -96,7 +101,7 @@ impl Trial {
     /// Trunks, rocks and houses: `gpu::trunks`.
     pub fn of_trunks() -> Trial {
         // Some ten seconds.
-        Trial { leaves: 600, tries: 1, worth: [WORTH, WORTH / 2], pays: true, was_on: 0, last: None, least: 0, without: 0, waits: COME_EVERY, next: 0, failed: 0, began: None }
+        Trial { leaves: 600, heavy: 45_000, with: u32::MAX, tries: 1, worth: [WORTH, WORTH / 2], pays: true, was_on: 0, last: None, least: 0, without: 0, waits: COME_EVERY, next: 0, failed: 0, began: None }
     }
 
     /// The world in two passes: `View::two_passes`. The first frame has no names to go by yet, so three are tried. What the
@@ -108,12 +113,12 @@ impl Trial {
 
     /// Which frames had it stays known: some of them are still being counted.
     pub fn jumped(&mut self) {
-        (self.pays, self.last, self.began) = (true, None, None);
+        (self.pays, self.last, self.began, self.with) = (true, None, None, u32::MAX);
     }
 
     pub fn now(&mut self, frame: u64) -> bool {
         let on = match self.pays {
-            true => self.leaves == 0 || !frame.is_multiple_of(self.leaves),
+            true => self.leaves == 0 || self.with >= self.heavy || !frame.is_multiple_of(self.leaves),
             false if self.least == 0 => frame % COME_EVERY < self.tries,
             false => self.tries_now(frame),
         };
@@ -156,9 +161,8 @@ impl Trial {
             self.last = None;
             return;
         }
-        if !self.was_on(frame) {
-            self.without = clusters;
-        }
+        let newest = if self.was_on(frame) { &mut self.with } else { &mut self.without };
+        *newest = clusters;
         if let Some((before, then)) = self.last.replace((frame, clusters))
             && frame.saturating_sub(before) <= NEAR_BY
             && self.was_on(frame) != self.was_on(before)
@@ -198,15 +202,15 @@ mod tests {
             on
         };
         // Pine Hollow's wood, Driftwood's camp, and the wood again.
-        assert_eq!(stand(&mut t, 1..1201, 180_000, 138_600), 1198);
+        assert_eq!(stand(&mut t, 1..1201, 180_000, 138_600), 1200, "no frame of a heavy place goes without");
         t.jumped();
         assert!(stand(&mut t, 1201..2401, 19_444, 19_390) < 620);
         assert_eq!(stand(&mut t, 2401..3601, 19_444, 19_390), 20);
         assert!(stand(&mut t, 3601..4801, 180_000, 138_600) > 1190);
         // Between the two limits they stay as they are.
-        assert!(stand(&mut t, 4801..6001, 100_000, 90_000) > 1190);
-        assert!(stand(&mut t, 6001..7201, 100_000, 93_000) < 620);
-        assert_eq!(stand(&mut t, 7201..8401, 100_000, 90_000), 20);
+        assert!(stand(&mut t, 4801..6001, 40_000, 30_000) > 1190);
+        assert!(stand(&mut t, 6001..7201, 40_000, 33_000) < 620);
+        assert_eq!(stand(&mut t, 7201..8401, 40_000, 30_000), 20);
     }
 
     #[test]
