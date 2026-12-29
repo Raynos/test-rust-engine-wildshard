@@ -1596,6 +1596,7 @@ impl App {
             let wrong = world.and_then(|w| {
                 company.go(
                     r,
+                    self.hero.files(),
                     seated,
                     others,
                     sight,
