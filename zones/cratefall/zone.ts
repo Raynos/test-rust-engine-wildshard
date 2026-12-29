@@ -47,6 +47,8 @@ export default defineZone({ slug: 'cratefall', name: 'Cratefall', seed: 5447, so
   // The cook makes solid what is drawn, and at these drops the room holds people with walls that nobody sees: there they stand again.
   const rims = unseenWalls(shapes, { name: 'walls at deep drops', surface: 'metal', ground: (x, z) => (Math.max(Math.abs(x), Math.abs(z)) > 249 ? [] : top(x, z)), only: DROPS.map(([x, y, z, radius]) => ({ at: [x, y, z], radius })) });
   zone.add(rims.mesh!); console.log(`cratefall: ${rims.metres.toFixed(0)} m of the room's unseen walls at ${rims.places.length} places`);
+  // Poles of 5 cm are too thin for the cook: people walked through the rails of the scaffolds.
+  const { decks, scaffoldRails } = await import('./src/rails.ts'), rails = scaffoldRails(room.physics); if (rails) zone.add(rails); console.log(`cratefall: rails at ${decks(room.physics).length} decks of scaffolds`);
   for (const g of walls(rim(land))) zone.add(solid(Object.assign(new Mesh(g, land[0].material), { name: 'cut edge' }), { surface: 'stone' }));
   // One trail is steeper than a walker here climbs: ground for the feet only, never drawn.
   const { geometry: under, tell: lifted } = (await import('./src/footing.ts')).footing(room.terrain), sheet = solid(new Mesh(under), { surface: 'ground', always: true }); sheet.name = 'footing'; sheet.visible = false; zone.add(sheet);
