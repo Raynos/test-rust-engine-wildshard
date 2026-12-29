@@ -40,6 +40,7 @@ Mossgate's rope bridges can be crossed, Brasscap has its evening sun again, and 
 - **Steep gullies can still hold somebody for some seconds,** one chance walk in twenty in the Village; that comes with 58
 - **On computers with little graphics memory Nine Dragon City stays the plainer one**
 - **On computers with a middling amount of graphics memory a large shadow beside the city's arrival square is missing.** What throws it stands 157 m off and is let go at 143 m. Seen after the release, by the code it was so in 56.1 too
+- **In the woods of Pine Hollow the browser takes about 0.5 GB more than with 56.1:** 5.4 GB instead of 4.9, the middle of three visits each. At the start and in the Night Market there is no clear difference. Measured after the release; 0.1 GB of it is explained, the rest is being looked for
 - **The Mac app doesn't compile from this release's sources:** one comparison in crates/gpu/src/timers.rs is unknown there. The cure comes right after
 
 ## For those who work on it
