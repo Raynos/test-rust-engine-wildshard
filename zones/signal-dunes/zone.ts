@@ -1,12 +1,12 @@
 // Signal Dunes: a desert crossroads at the hour of src/hour.ts, with an old town at its well, red mesas, a salt lake and a mountain that sleeps.
 import './src/cuts/browser.ts';
-import { BufferAttribute, BufferGeometry, Color, Matrix4, Mesh, type Texture } from 'three';
-import { castsShadow, defineZone, far, solid, surface, type Space, type Zone } from '@engine2/sdk';
+import { BufferAttribute, BufferGeometry, Color, Matrix4, Mesh, type Material, type Texture } from 'three';
+import { castsShadow, defineZone, far, solid, unseenWalls, type Space, type Zone } from '@engine2/sdk';
 import source from './source.json' with { type: 'json' };
 import { AMB_GROUND, AMB_SKY, FOG, HORIZON, MOOD, SUN, SUN_DIR, ZENITH } from './shaders/common.ts';
 import { fireMaterial, flames } from './shaders/fire.ts';
 import { groundMaterial } from './shaders/ground.ts';
-import { grade, sky } from './shaders/sky.ts';
+import { grade } from './shaders/grade.ts';
 import { buildRoom } from './src/build-room.ts';
 import { convert, cutAt } from './src/convert.ts';
 import { clip, SIDES, walls, type Cut, type Side } from './src/edge.ts';
@@ -23,14 +23,16 @@ import { GRID_N } from './src/room/world/height.ts';
 import { ROCK_PALETTES } from './src/room/world/rocks.ts';
 import { PLAYER_START } from './src/room/world/zone.ts';
 import { solidShapes } from './src/room/core/physics.ts';
-import { beyond } from './src/beyond.ts';
 import { camels } from './src/camels.ts';
 import { haze, MOST } from './src/haze.ts';
 import { HOUR, MOOD_NAME } from './src/hour.ts';
+import { drift } from './src/drift.ts';
 import { doors, undercroft } from './src/undercroft.ts';
 
 /** The bloom, by the room's own share for the hour. */
 const GLOW = +(0.1 * MOOD.bloom).toFixed(4);
+/** Where people got past the room's walls at a deep drop, 18 to 48 m, seen on release 56: a place on the floor, and how far round it. */
+const DROPS = [[176.5, 26.7, -12.3, 3.2], [157.2, 30.4, 84.7, 2.7], [110.2, 7.4, -61.5, 2.2], [175.1, 35.6, -19.3, 1.8], [203.6, 28.5, -13.6, 1.8], [176.4, 43.2, 33.8, 1.6], [180.4, 43.2, 28.6, 0.9], [180.8, 25.1, 23, 0.9]] as const;
 /** Linear light, not a screen colour. */
 const light = (c: readonly number[], k = 1): Color => new Color(c[0] * k, c[1] * k, c[2] * k);
 
@@ -39,7 +41,6 @@ export default defineZone({ slug: 'signal-dunes', name: 'Signal Dunes', seed: 7,
   // The room's own shaders multiply a colour by its light as it is; the engine divides by pi first.
   zone.sun({ towards: SUN_DIR, colour: light(SUN), intensity: Math.PI });
   zone.ambient(light(AMB_SKY), light(AMB_GROUND), Math.PI);
-  const clouds = makeNoiseTexture(512, true);
   zone.sky({ zenith: light(ZENITH), horizon: light(HORIZON), ground: light(FOG) });
   const air = haze(); console.log(`hour ${HOUR}, ${MOOD_NAME}; haze ${JSON.stringify(air)}`);
   zone.fog({ colour: light(air.colour), density: air.density, low: air.low, most: MOST, sun: { colour: light(air.sun.colour), power: air.sun.power }, beyond: 1 });
@@ -60,13 +61,20 @@ export default defineZone({ slug: 'signal-dunes', name: 'Signal Dunes', seed: 7,
   // The salt flats wear their part of the sand's shader under a name of their own, so Low has their plates there and ripples on the sand.
   const kinds = t.splatA.image as { width: number; data: Uint8Array }, last = kinds.width - 1;
   split(survey, (x, z) => { const [i, j] = [x, z].map((v) => Math.min(last, Math.max(0, Math.round((v / 500 + 0.5) * last)))) as [number, number]; return kinds.data[(j * kinds.width + i) * 4 + 1]! / 255; });
-  const sand = new Mesh(survey, [groundMaterial(paints, fires), groundMaterial(paints, fires, true)]);
+  const loose = groundMaterial(paints, fires), sand = new Mesh(survey, [loose, groundMaterial(paints, fires, true)]);
   sand.name = 'sand'; zone.add(solid(sand, { surface: 'sand' }));
   const cuts: Record<Side, Cut[]> = { west: [], east: [], north: [], south: [] }; cutAt(sand.geometry, new Matrix4(), cuts, true);
-  const later: ((space: Space) => void)[] = [], past: Mesh[] = [], told = convert(room, maps, (m) => zone.add(m), cuts, later, past);
-  told['cut edges'] = edges(zone, cuts, maps);
+  const later: ((space: Space) => void)[] = [], told = convert(room, maps, (m) => zone.add(m), cuts, later);
+  told['cut edges'] = edges(zone, cuts, maps, loose);
   solids(zone);
+  // Where the salt meets the bank of the road: from the foot of Kestrel mesa to the corner, and from there to the dunes in the south.
+  for (const [side, from] of [['east', 76], ['south', 72]] as const) { const m = new Mesh(drift(side, from, (x, z) => room.terrain.heightAt(x, z)), groundMaterial(paints, fires, false, true)); m.name = `blown sand, ${side}`; zone.add(solid(m, { surface: 'sand' })); }
   const height = (x: number, z: number): number => room.terrain.heightAt(x, z);
+  // The cook makes solid what is drawn, and at these drops the room holds people with walls that nobody sees: there they stand again.
+  const rims = unseenWalls(solidShapes.map((s) => ({ points: s.pos, index: s.idx })), {
+    name: 'walls at deep drops', tall: 2.6, surface: 'stone', ground: (x, z) => (Math.max(Math.abs(x), Math.abs(z)) > 249 ? [] : height(x, z)), only: DROPS.map(([x, y, z, radius]) => ({ at: [x, y, z], radius })),
+  });
+  zone.add(rims.mesh!); console.log(`signal-dunes: ${rims.metres.toFixed(0)} m of the room's unseen walls at ${rims.places.length} places`);
   zone.spawn([PLAYER_START.x, height(PLAYER_START.x, PLAYER_START.z) + 0.1, PLAYER_START.z], PLAYER_START.yaw);
   // One by the start, one beside the room's road near each other border, and one north of the town. [name, x, z, facing, seed]
   camels(zone, noise, height, [['south', PLAYER_START.x + 3.5, PLAYER_START.z - 4, PLAYER_START.yaw, 1], ['north', 0.5, -230, Math.PI, 3], ['east', 229, 2.5, Math.PI / 2, 2], ['west', -230, -2, -Math.PI / 2, 5], ['crossing', -8, -46, -2.2, 7]]);
@@ -81,12 +89,11 @@ export default defineZone({ slug: 'signal-dunes', name: 'Signal Dunes', seed: 7,
   } fires.forEach(([x, y, z], i) => { const m = new Mesh(flame, hot); m.name = `flames ${i + 1}`; m.position.set(x, y, z); castsShadow(m, false); zone.add(far(m, 'none', { gone: 85, thin: 60 })); });
   kites(zone, height);
   zone.mount('camel', { where: ['land'] });
-  // Last, for they show what stands: the pools with their banks, and the sky with the country past the square.
+  // Last, for they show what stands: the pools with their banks.
   for (const make of later) make(zone);
-  const { near, far: behind } = beyond(zone, room, past); zone.sky({ zenith: light(ZENITH), horizon: light(HORIZON), ground: light(FOG), shader: surface(sky, { cloud: clouds, country: near.picture, wall: near.wall, tall: near.tall, behind: behind.picture, wall2: behind.wall, tall2: behind.tall }) });
   console.log(`${fires.length} fires`);
   for (const lost of [
-    'far mountains and dunes beyond the square as solid land: they are a picture of that land in the sky',
+    'the mountains, islands and dunes beyond the square: other zones stand there, and the one sky shows no land',
     'the Undercroft\'s single grains of dust, its chests, its counterweight\'s and doors\' movement, and the lantern one carries there', `sandstorms and the room\'s day: it is always ${HOUR} o\'clock, ${MOOD_NAME}`,
     'people, animals and raiders; the camels stand still', 'light shafts, contact shadows, the dark frame, grain and sharpening',
     'footprints and the wind\'s streaming sand', 'shadows the room paints on the ground under its market', 'the pools mirror their bank as it stands still, and nobody who comes by',
@@ -98,11 +105,13 @@ export default defineZone({ slug: 'signal-dunes', name: 'Signal Dunes', seed: 7,
 });
 
 /** Sandstone where the square cuts dunes and mesas open: red by the canyon, pale elsewhere. */
-function edges(zone: Zone, cuts: Record<Side, Cut[]>, maps: { noise: Texture; beds: Texture }): { meshes: number; triangles: number } {
+function edges(zone: Zone, cuts: Record<Side, Cut[]>, maps: { noise: Texture; beds: Texture }, sand: Material): { meshes: number; triangles: number } {
   const look = (p: { dark: Color; light: Color; dust: Color; strata: number; dustAmount: number }, name: string) => rockMaterial(name, { ...p, facet: 0.22 }, maps, false), red = look(palette('red'), 'cut red'), tan = look(palette('tan'), 'cut tan'); let meshes = 0, triangles = 0;
   for (const side of SIDES) for (const w of walls(side, cuts[side])) {
-    const g = new BufferGeometry(), n = w.points.length / 3; g.setAttribute('position', new BufferAttribute(Float32Array.from(w.points), 3)); g.setIndex(w.index); g.computeVertexNormals(); g.setAttribute('aDust', new BufferAttribute(new Float32Array(n), 1)); g.setAttribute('aHollow', new BufferAttribute(new Float32Array(n * 2), 2));
-    const m = new Mesh(g, side === 'east' && w.points[2] < 115 ? red : tan); m.name = `${side} edge`; zone.add(solid(m, { surface: 'stone' })); meshes++; triangles += w.index.length / 3;
+    const g = new BufferGeometry(), n = w.points.length / 3; g.setAttribute('position', new BufferAttribute(Float32Array.from(w.points), 3)); g.setIndex(w.index); g.computeVertexNormals();
+    // All of it below the salt's shore: the foot of the road's bank there, which is sand, and so this is too.
+    const foot = w.points.every((v, i) => i % 3 !== 1 || v < -10); g.setAttribute('aDust', new BufferAttribute(new Float32Array(n), 1)); g.setAttribute('aHollow', new BufferAttribute(new Float32Array(n * 2), 2));
+    const m = new Mesh(g, foot ? sand : side === 'east' && w.points[2] < 115 ? red : tan); m.name = `${side} edge`; zone.add(solid(m, { surface: 'stone' })); meshes++; triangles += w.index.length / 3;
   }
   return { meshes, triangles };
 }

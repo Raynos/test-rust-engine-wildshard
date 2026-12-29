@@ -50,15 +50,15 @@ class Part {
 }
 const visible = (o: Object3D): boolean => { for (let p: Object3D | null = o; p; p = p.parent) if (!p.visible) return false; return true; };
 
-/** `later`: what can only be made once all else stands, such as water, which mirrors it. `past`: the rock that stands or reaches past the square, whole. */
-export function convert(room: Room, maps: Maps, add: (m: Mesh) => void, cuts?: Record<Side, Cut[]>, later: ((space: Space) => void)[] = [], past: Mesh[] = []): Report {
+/** `later`: what can only be made once all else stands, such as water, which mirrors it. */
+export function convert(room: Room, maps: Maps, add: (m: Mesh) => void, cuts?: Record<Side, Cut[]>, later: ((space: Space) => void)[] = []): Report {
   const report: Report = {}, made = new Map<string, SurfaceMaterial>(); room.scene.updateMatrixWorld(true);
   const once = (key: string, make: () => SurfaceMaterial): SurfaceMaterial => { let m = made.get(key); if (!m) made.set(key, (m = make())); return m; };
   /** Whether the mesh at hand throws a shadow in the room: into three's own sun map, or into the room's second one for what stands far. The Sleeper's stones do it through their batches. */
   const throws = (o: Object3D): boolean => { if (o.castShadow || o.userData.sunCaster) return true; for (let p: Object3D | null = o; p; p = p.parent) if (p === room.sleeper) return true; return false; };
   let casts = true;
   const put = (what: string, name: string, whole: BufferGeometry, m: SurfaceMaterial, at: Matrix4): void => {
-    const g = clip(whole, at); if (g !== whole && what === 'rock') { const all = new Mesh(whole, m); at.decompose(all.position, all.quaternion, all.scale); all.updateMatrixWorld(true); past.push(all); } if (!g) return;
+    const g = clip(whole, at); if (!g) return;
     const mesh = new Mesh(g, m); mesh.name = name; at.decompose(mesh.position, mesh.quaternion, mesh.scale);
     if (cuts && what === 'rock' && g !== whole) cutAt(g, at, cuts);
     const r = (report[what] ??= { meshes: 0, triangles: 0 }); r.meshes++; r.triangles += g.index!.count / 3; add(casts ? mesh : castsShadow(mesh, false));
