@@ -162,5 +162,8 @@ const online_ = today(join(out, 'data'));
 // Last of all: the page names what the files hold as they go out.
 for (const [name, text] of Object.entries(online(dist, join(out, 'data')))) writeFileSync(join(out, 'site', name), text);
 console.log(`${names.length + stay.length} files, ${(bytes / 1e6).toFixed(0)} MB: ${names.map((n) => online_.get(n) ?? n).join(' ')}${stay.length ? `; from the release before: ${stay.join(' ')}` : ''}`);
-// GitHub Pages takes sites up to 1 GB.
-if (bytes > 950e6) throw new Error('too big for GitHub Pages');
+// GitHub Pages takes sites up to 1 GB, and nobody knows how it counts. A release that has to go over 950 MB names its own limit, SITE_MB, and is told so each time.
+const LIMIT = 950, most = Number(process.env.SITE_MB || LIMIT);
+if (!(most > 0)) throw new Error(`SITE_MB is no number: ${process.env.SITE_MB}`);
+if (most !== LIMIT) console.log(`THE LIMIT FOR GITHUB PAGES IS NAMED BY THIS RELEASE: ${most} MB instead of ${LIMIT}, and the world's files have ${(bytes / 1e6).toFixed(1)} MB`);
+if (bytes > most * 1e6) throw new Error(`too big for GitHub Pages: ${(bytes / 1e6).toFixed(1)} MB, the limit is ${most}`);
