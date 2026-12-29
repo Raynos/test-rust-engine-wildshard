@@ -1,11 +1,10 @@
-// What lies on the ground: the finds, and the river's stones for phones.
+// What lies on the ground: the finds, and the river's bars.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import '../src/node-world.ts';
-import { MeshBasicMaterial, Vector3 } from 'three';
+import { BufferAttribute, BufferGeometry, Vector3 } from 'three';
 import { finds } from '../src/finds.ts';
-import { rng } from '../src/chance.ts';
-import { BARS, RINGS, drawn, over, patch, seated, stony } from '../src/gravel.ts';
+import { bars } from '../src/gravel.ts';
 import { getZone, newSurface } from '../src/room/world/layout.ts';
 
 const land = getZone(), ground = (x: number, z: number): number => land.heightAt(x, z);
@@ -25,30 +24,19 @@ test('every find that the room shows at this hour stands on its ground, once', (
   assert.equal(triangles, 17686);
 });
 
-test('a patch of river stones looks up, and its rim is in the ground wherever it can lie', () => {
-  const g = patch(new MeshBasicMaterial()).geometry, p = g.getAttribute('position'), v = [0, 1, 2].map(() => new Vector3());
-  for (let t = 0; t < g.index!.count; t += 3) { v.forEach((o, k) => o.fromBufferAttribute(p, g.index!.getX(t + k))); assert.ok(v[1]!.clone().sub(v[0]!).cross(v[2]!.clone().sub(v[0]!)).y > 0); }
-  // Laid out over every bar as the card does it, at 20 places a square metre: where the map lets one stand, no rim may be out of the land.
-  const s = newSurface(), on = drawn(ground), sits = seated(on), r = rng('patches'); let bars = 0, kept = 0, laid = 0, off = 0, worst = -Infinity, step = -Infinity; 
-  const thick = (x: number, z: number): number => { land.surfaceAt(x, z, s); return stony(s.gravel, 0, land.waterDepthAt(x, z)); };
-  for (const [, { centre, size }] of BARS) for (let x = centre[0] - size[0] / 2 + 3; x < centre[0] + size[0] / 2 - 3; x++) for (let z = centre[1] - size[1] / 2; z < centre[1] + size[1] / 2 - 1; z++) {
-    const at = [[x, z], [x + 1, z], [x, z + 1], [x + 1, z + 1]] as const, bar = thick(x + .5, z + .5) >= .5, there = at.map(([a, b]) => (thick(a, b) > 0 ? sits(a, b) : 0));
-    if (bar) { bars++; kept += (there[0]! + there[1]! + there[2]! + there[3]!) / 4; }
-    if (!there.some((v) => v)) continue;
-    for (let k = 0; k < 20; k++) { const u = r(), v = r(), px = x + u, pz = z + v; laid++; const o = over(on, px, pz, RINGS[1]); worst = Math.max(worst, o); step = Math.max(step, over(on, px, pz, RINGS[0])); if (o > 0) off++; }
+test('the bars are a piece of the land: every triangle is there once, in one of the two, and no stone lies outside', () => {
+  const step = 2, n = 250, at: number[] = [], index: number[] = [], s = newSurface(), gravel = (x: number, z: number): number => { land.surfaceAt(x, z, s); return s.gravel; };
+  for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) at.push(i * step - 250, ground(i * step - 250, j * step - 250), j * step - 250);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const a = j * (n + 1) + i, b = a + n + 1; index.push(a, b, a + 1, b, b + 1, a + 1); }
+  const whole = new BufferGeometry(); whole.setAttribute('position', new BufferAttribute(Float32Array.from(at), 3)); whole.setAttribute('uv', new BufferAttribute(new Float32Array(at.length / 3 * 2), 2)); whole.setIndex(index); whole.computeVertexNormals();
+  const list = (g: BufferGeometry): string[] => { const p = g.getAttribute('position'), nr = g.getAttribute('normal'), out: string[] = []; for (let t = 0; t < g.index!.count; t += 3) out.push([0, 1, 2].map((k) => { const i = g.index!.getX(t + k); return [p.getX(i), p.getY(i), p.getZ(i), nr.getX(i), nr.getY(i), nr.getZ(i)].join(' '); }).join('|')); return out; };
+  const before = list(whole), own = bars(whole, gravel, (x, z) => land.waterDepthAt(x, z)), after = [...list(whole), ...list(own)];
+  assert.deepEqual(after.sort(), before.sort());
+  const p = own.getAttribute('position'), there = new Set<string>(); for (let t = 0; t < own.index!.count; t += 3) { const m = [0, 0]; for (let k = 0; k < 3; k++) { m[0]! += p.getX(own.index!.getX(t + k)) / 3; m[1]! += p.getZ(own.index!.getX(t + k)) / 3; } there.add(`${Math.round(m[0]! * 3)} ${Math.round(m[1]! * 3)}`); }
+  let dry = 0, lost = 0; for (let x = -243.5; x < 244; x++) for (let z = -243.5; z < 244; z++) {
+    if (gravel(x, z) < .45 || land.waterDepthAt(x, z) > .05) continue; dry++;
+    const i = Math.floor(x / 2) * 2, j = Math.floor(z / 2) * 2, first = (x - i) + (z - j) <= 2, mx = i + (first ? 2 / 3 : 4 / 3), mz = j + (first ? 2 / 3 : 4 / 3); if (!there.has(`${Math.round(mx * 3)} ${Math.round(mz * 3)}`)) lost++;
   }
-  console.log(`${bars} m2 of bars, ${kept.toFixed(0)} with patches; ${off} of ${laid} patches have a corner in the air, the worst corner is ${worst.toFixed(3)} m over the land, the highest step ${step.toFixed(3)} m`);
-  assert.ok(bars > 12000); assert.ok(kept > bars * .5); assert.equal(off, 0); assert.ok(step < .19);
-});
-
-test('every bar is in one of the fields', () => {
-  const s = newSurface();
-  for (let x = -247.5; x < 248; x++) for (let z = -247.5; z < 248; z++) {
-    land.surfaceAt(x, z, s); if (stony(s.gravel, 0, land.waterDepthAt(x, z)) < .5) continue;
-    assert.ok(BARS.some(([, { centre, size }]) => Math.abs(x - centre[0]) <= size[0] / 2 && Math.abs(z - centre[1]) <= size[1] / 2), `a bar at ${x}, ${z} is in no field`);
-  }
-});
-
-test('no stones in the water, on a road or in the grass', () => {
-  assert.equal(stony(1, 0, 0), 1); assert.equal(stony(1, 0, .2), 0); assert.equal(stony(1, .6, 0), 0); assert.equal(stony(.4, 0, 0), 0);
+  console.log(`${own.index!.count / 3} of ${before.length} triangles are bars; ${lost} of ${dry} m2 of dry stones lie outside them`);
+  assert.ok(own.index!.count / 3 < 12000); assert.ok(lost < dry * .01);
 });
