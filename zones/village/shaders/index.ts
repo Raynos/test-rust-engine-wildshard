@@ -287,23 +287,30 @@ ${foot}  s.glow = leaf * (z.sun_col.rgb * p.sun * ${turned ? '' : 'left * '}thro
 ${turned ? '' : SHADED.replaceAll('p.nrm', 's.nrm')}${foot ? FOOT_LIGHT : ''}  s.color = col; s.alpha = 1.0; s.metal = 0.0; s.lit = 0.0;
 ${MATT}  return s;
 }`;
-/** Everything thin that the wind bends and the sun shines through. `swing` says how freely a point moves. */
+/** The seeds on a stalk from afar: metres that they grow thicker, between which distances, and how much paler they are then. The trailer has one or two long heads there
+ *  with a radius of 7 to 14 mm. Ours of 3 mm were less than a pixel from 10 m on, and its pale ears were missing in the whole meadow. */
+export const EARS = { by: [0.005, 0.01], from: [6, 14, 40], paler: [1.3, 1.4, 2.1] } as const;
+/** Everything thin that the wind bends and the sun shines through. `swing` says how freely a point moves. Over 1 it is a seed's of `EARS`, and 1 more than it moves. */
 const plant = wgsl({
-  name: 'village_plant', matt: true, params: { through: 0.5, lift: 0, sway: 1, grown: 0, tip: 0, corn: 0, air: '#ffffff' }, extra: ['swing'], maxOffset: 1.3,
+  name: 'village_plant', matt: true, params: { through: 0.5, lift: 0, sway: 1, grown: 0, tip: 0, ears: 0, corn: 0, air: '#ffffff' }, extra: ['swing'], maxOffset: 1.3,
   code: /* wgsl */ `${gust('village_plant')}${tufts('village_plant')}
 fn move_village_plant(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
   // A plant of a field bends by so many of its own heights. Counted in metres, short grass would lie flat.
   let own = $grown > 0.5; let tall = select(1.0, max(v.pos.y - v.origin.y, 0.0), own);
-  let much = select(v.extra.x, sqrt(max(v.extra.x, 0.0)), own) * $sway; let g = village_plant_gust(v.origin.xz + (v.pos.xz - v.origin.xz) * 0.5, v.time);
+  let seed = $ears > 0.5 && v.extra.x > 1.05; let free = select(v.extra.x, v.extra.x - 1.0, seed); let away = distance(v.eye, v.pos);
+  let thick = select(0.0, ${EARS.by[0]} * smoothstep(${EARS.from[0].toFixed(1)}, ${EARS.from[1].toFixed(1)}, away) + ${(EARS.by[1] - EARS.by[0]).toFixed(4)} * smoothstep(${EARS.from[1].toFixed(1)}, ${EARS.from[2].toFixed(1)}, away), seed);
+  let much = select(free, sqrt(max(free, 0.0)), own) * $sway; let g = village_plant_gust(v.origin.xz + (v.pos.xz - v.origin.xz) * 0.5, v.time);
   let phase = v.seed * 6.28 + dot(v.pos, vec3f(0.9, 0.7, 1.1));
   let f = sin(v.time * 5.2 + phase) * 0.5 + sin(v.time * 8.7 + phase * 1.93) * 0.3;
   var bend = (vec2f(0.9, -0.42) * (0.12 + g + f * (0.05 + 0.14 * g)) + vec2f(0.42, 0.9) * f * (0.03 + 0.1 * g)) * much; var up = 0.0;
   if (own) { let tuft = village_plant_tuft(v.origin.xz); bend += tuft.xy * 0.3 * much; up = (tuft.z - 1.0) * tall; ${FLAT} }
-  return clamp(vec3f(bend.x, -0.35 * dot(bend, bend), bend.y) * tall + vec3f(0.0, up, 0.0), vec3f(-0.75), vec3f(0.75));
+  return clamp(vec3f(bend.x, -0.35 * dot(bend, bend), bend.y) * tall + vec3f(v.nrm.x * thick, up, v.nrm.z * thick), vec3f(-0.75), vec3f(0.75));
 }
-${leafy('village_plant', false, `  if ($corn > 0.5) { col *= ${afar(CORN)}; }\n` + deep('$tip'), '', FOOT_DARK.replace('0.2 + 0.8 *', 'select(1.0, 0.2, $grown > 0.5) + select(0.0, 0.8, $grown > 0.5) *'))}`,
+${leafy('village_plant', false, `  if ($ears > 0.5 && p.extra.x > 1.05) { col *= mix(vec3f(1.0), ${vec(EARS.paler)}, smoothstep(${EARS.from[0].toFixed(1)}, ${EARS.from[1].toFixed(1)}, p.dist)); }
+  if ($corn > 0.5) { col *= ${afar(CORN)}; }
+` + deep('$tip'), '', FOOT_DARK.replace('0.2 + 0.8 *', 'select(1.0, 0.2, $grown > 0.5) + select(0.0, 0.8, $grown > 0.5) *'))}`,
 });
-export const plantMaterial = (name: string, o: { through: number; lift?: number; sway?: number; grown?: boolean; /** How bright its tips are at your feet, where its foot is half as bright. Without it nothing changes there. */ tip?: number; /** It is the corn's. */ corn?: boolean; air?: readonly [number, number, number] }): SurfaceMaterial => surface(plant, { air: new Color(...(o.air ?? [1, 1, 1])), through: o.through, tip: o.tip ?? 0, corn: o.corn ? 1 : 0, lift: o.lift ?? 0, sway: o.sway ?? 1, grown: o.grown ? 1 : 0 }, { name, side: 'double' });
+export const plantMaterial = (name: string, o: { through: number; lift?: number; sway?: number; grown?: boolean; /** How bright its tips are at your feet, where its foot is half as bright. Without it nothing changes there. */ tip?: number; /** It has seeds of `EARS`. */ ears?: boolean; /** It is the corn's. */ corn?: boolean; air?: readonly [number, number, number] }): SurfaceMaterial => surface(plant, { air: new Color(...(o.air ?? [1, 1, 1])), through: o.through, tip: o.tip ?? 0, ears: o.ears ? 1 : 0, corn: o.corn ? 1 : 0, lift: o.lift ?? 0, sway: o.sway ?? 1, grown: o.grown ? 1 : 0 }, { name, side: 'double' });
 
 /** Metres that half a blade gains with distance, and between which distances. Close to you see how thin grass is. Farther off fewer blades stand, and thin ones would be less than a pixel. */
 export const WIDEN = { by: 0.0042, from: 4, to: 20 } as const;
