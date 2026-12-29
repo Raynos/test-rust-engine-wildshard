@@ -27,9 +27,9 @@ const LEAVES: Record<string, { gone: number; thin: number }> = {
 /** Up to where the room draws the full tree (world/flora.ts `stand`): past that it has crossed cards with the tree's own side view, here `far trees`. That view has a trunk and
  *  boughs painted in, so a card inside a full tree shows as brown boards. The shader hides the cards as far as the full tree stands, and each tree changes over by itself.
  *  With less detail on, the engine runs no zone's shaders past 27 m or more, and there the cards show inside the tree. The cook closes them to four triangles, so they never leave. */
-// A far card stays away while its full tree stands there anyway, which goes one by one from 180 m on. The room changes over at 95, 90 and 150 m. An elm's cards come at 100 here: with full lists of copies
-// the engine draws all distances in, and down to six tenths of them no tree is bare for that (counted for each tree, 5 to 200 m, in High and Low).
-const TO: Record<string, number> = { spruce: 95, poplar: 90, elm: 100 }, whole = (tree: string): { shown: number; thin: number; gone: number } => ({ shown: TO[tree.split('-')[0]!]!, thin: 180, gone: 430 });
+// A far card stays away while its full tree stands there anyway, which goes one by one from 180 m on. The room changes over at 95, 90 and 150 m. A phone's list of copies ends nearer: the engine draws the full
+// tree up to 72 m there, and with cards from 90 m on nothing stood between them. 65 m, since each tree starts up to a tenth later. Only at full detail: with less, a phone's full trees leave sooner still.
+const SHOWN = 65, whole = { shown: SHOWN, thin: 180, gone: 430 };
 /** The same for the walls and the scree (world/cliffs.ts: `midIn`), whose far build is the room's own. */
 const WALL = { shown: 24, thin: 250, gone: 500 }, ROCK = { thin: 130, gone: 300 }, ROCK_LAST = { thin: 600, gone: 1100 };
 const HALF = 250, f32 = (n: number): Float32Array => new Float32Array(n);
@@ -91,7 +91,7 @@ export async function convert(room: Room, zone: Zone, maps: Meadow, world: Objec
     const b = copies('wood', plain(wood, 'aColor', ['uv', 'aTree']), material(plants.bark, { base: map(`bark_${tree.bark}_base`), detail: map(`bark_${tree.bark}_nrm`), bend, limb: conifer ? .05 : .09 }), at, tint);
     if (b) kind(b, 'tree');
     if (!m || !b) return;
-    const { shown, ...go } = whole(name); far(m, 'none', go); far(b, 'none', go);
+    const { shown, ...go } = whole; far(m, 'none', go); far(b, 'none', go);
     const cards = plain(tree.levels[2].leaf, 'aColor', ['uv', 'aTree']), rest = copies('far trees', leaves(conifer ? cards : halved(cards), { islands: true }), cutCards(look({ shown })), at, tint);
     if (rest) throwsShade(kind(rest, 'tree'), false);
   });
