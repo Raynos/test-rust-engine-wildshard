@@ -90,6 +90,7 @@ pub fn config(sizes: &PoolSizes, shapes: u32, detail: f32, (back, view): (f32, b
         back_px_per_s: back,
         view_first: view,
         whole_round: sizes.is_large(),
+        begins_least: sizes.pages == PoolSizes::SMALL.pages,
         far_first: far_first(false),
         // Without it mountains stay cones after a turn. But in a phone's pool what comes back during a turn takes the room
         // of something else: models among floating islands lost 15 % of their distance. So there it waits until the camera rests, and

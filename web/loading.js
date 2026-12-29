@@ -1158,7 +1158,7 @@
     const comes = grows(now);                // asked for in any case: it remembers when that was
     if (!real || (!total() && !(rest && !reading()))) return null;
     if (!comes && (rest?.missing || reading())) return null;
-    if (rest?.missing) return steady.is && restRate ? rest.missing / restRate * 1000 : null;
+    if (rest?.missing) return steady.is && restRate ? (rest.missing + (rest.further ?? 0)) / restRate * 1000 : null;
     const zone = reading();
     if (zone) {
       // By all the time the files took so far, with the unpacking.

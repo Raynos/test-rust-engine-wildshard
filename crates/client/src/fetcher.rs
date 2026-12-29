@@ -234,6 +234,8 @@ pub struct Fetcher {
     view_until: Cell<Option<f64>>,
     /// Until when somebody waits for the first picture to get sharp.
     sharp_until: Cell<Option<f64>>,
+    /// All that PLAY waits for was here once. After that nobody waits for a zone further out.
+    all_came: Cell<bool>,
     /// So many zones were open in the last picture that stood still, see `look_from`.
     still: Cell<u32>,
     /// Since when the first zone is open, while the other zones wait for the one at the start.
@@ -322,6 +324,7 @@ impl Fetcher {
             eye: Cell::new(([0.0; 3], 0.0)),
             view_until: Cell::new(None),
             sharp_until: Cell::new(None),
+            all_came: Cell::new(false),
             still: Cell::new(0),
             alone_from: Cell::new(None),
             looked: Cell::new(None),
@@ -836,10 +839,13 @@ impl Fetcher {
         }
     }
 
-    /// Has zones further out opened while the line has nothing else to do.
+    /// Has zones further out opened while the line has nothing else to do. At the start as soon as all near ones
+    /// are open: PLAY waits for those zones too. A city that lay two cells too far off was asked for last, 28 s after the
+    /// start, when all else was there, and then the line stood half empty for 3.4 s behind its many small pieces.
     fn open_far(&self) {
         let near = self.begun.get() && self.heard.get() && !self.openings.borrow().is_busy();
-        if !near || !self.line.borrow().is_idle() {
+        let starts = !self.all_came.get() && !self.openings.borrow().holds();
+        if !near || !starts && !self.line.borrow().is_idle() {
             return;
         }
         let mut line = self.line.borrow_mut();
@@ -1071,6 +1077,9 @@ impl Fetcher {
         }
         drop(line);
         self.open_far();
+        if !self.all_came.get() && self.running.get() == 0 && self.begun.get() && self.heard.get() && self.missing() == 0 && self.stands() {
+            self.all_came.set(true);
+        }
         // Something was given up, or doesn't come twice any more, and no request will say so.
         if self.running.get() == 0 && self.missing() != self.told.get() {
             self.tell_rest(0.0);
