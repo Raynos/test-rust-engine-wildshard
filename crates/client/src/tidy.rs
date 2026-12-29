@@ -1,0 +1,53 @@
+//! Gives the browser a reason to tidy up.
+//!
+//! Every picture leaves small objects of WebGPU behind, and each holds memory in the browser's graphics process until the browser
+//! looks through its own. Nobody can free them by hand. Safari's engine looks when its objects have grown enough by its own
+//! count, and there these hardly count: with a page that only draws, its graphics process went from 243 to 291 MB in 40 s and
+//! no end was seen. With this one it fell to 233 within 10 s and stayed there.
+
+use wasm_bindgen::JsValue;
+
+/// Memory of a size that counts, let go of at once. Nobody touches it, so it takes no room itself.
+const PAGES: u32 = 2_048;
+
+/// When the browser was last given a reason.
+#[derive(Default)]
+pub struct Tidy {
+    last: f64,
+}
+
+impl Tidy {
+    /// Whether it is time again at `now`, in ms, if it is to be every `every` seconds. 0: never.
+    fn is_due(&mut self, now: f64, every: f64) -> bool {
+        let due = every > 0.0 && now - self.last >= every * 1000.0;
+        if due {
+            self.last = now;
+        }
+        due
+    }
+
+    pub fn go(&mut self, now: f64, every: f64) {
+        // The app has no browser around it.
+        if self.is_due(now, every) && cfg!(target_arch = "wasm32") {
+            let size = js_sys::Object::new();
+            for of in ["initial", "maximum"] {
+                let _ = js_sys::Reflect::set(&size, &of.into(), &JsValue::from(PAGES));
+            }
+            // Where there is no room for it, there is nothing to do.
+            let _ = js_sys::WebAssembly::Memory::new(&size);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn it_is_due_every_few_seconds_and_never_with_nothing() {
+        let (mut t, mut never) = (Tidy::default(), Tidy::default());
+        let due: Vec<u32> = (1..=600).filter(|&i| t.is_due(i as f64 * 16.0, 3.0)).collect();
+        assert_eq!(due, [188, 376, 564]);
+        assert!((1..=600).all(|i| !never.is_due(i as f64 * 16.0, 0.0)));
+    }
+}
