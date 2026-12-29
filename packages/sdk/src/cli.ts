@@ -8,7 +8,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { comparePacks, touching, type Look, type Move, type Spot } from './compare.ts';
-import { carriesOf, type CarryList } from './carries.ts';
+import { carriesOf, holdsNobody, type CarryList } from './carries.ts';
 import { compareWithLast } from './fingerprint.ts';
 import { comparePlaces, compareThings, GROUND, type Change, type Most, type Place } from './places.ts';
 import type { HeroRecipe } from './hero-kit.ts';
@@ -152,7 +152,8 @@ const saveMap = (folder: string, pack: string): void => { const from = join(fold
 /** Beside the pack, or away with an old one if nothing carries people there. */
 async function saveCarries(open: OpenPack, folder: string, pack: string): Promise<void> {
   const to = pack.replace(/\.wspack$/, '') + '.carries', from = [join(folder, 'src', 'carries.ts'), join(folder, 'carries.ts')].find((f) => existsSync(f));
-  const text = from ? carriesOf(open, ((await import(from)) as { carries: CarryList }).carries) : undefined;
+  const list = from ? ((await import(from)) as { carries: CarryList }).carries : {}, text = carriesOf(open, list), through = holdsNobody(open, list);
+  if (through.length) print('WARNING: what moves holds nobody by itself', through);
   if (!text) { rmSync(to, { force: true }); return; }
   writeFileSync(to, text); console.log(`  wrote ${to}: ${text.split('\nmover ').length - 1} that carry people, ${thousands(text.length)} bytes`);
 }

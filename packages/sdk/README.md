@@ -384,7 +384,8 @@ zone.mover('skiff', skiff, { kind: 'craft' });
 `phase` is a fraction of the loop, 0 to 1. A loop has to end where it starts, unless you say
 `jump: true`.
 
-People fall through a mover unless `src/carries.ts` (or `carries.ts` beside `zone.ts`) names it:
+People fall through a mover, also one marked with `solid()`, unless `src/carries.ts` (or `carries.ts` beside
+`zone.ts`) names it. `build` and `carries` warn of those that are marked and not named:
 
 ```ts
 export const carries: CarryList = {
