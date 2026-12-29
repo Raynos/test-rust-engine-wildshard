@@ -8,7 +8,7 @@
 
 // A lamp, in the metres of its zone. `cone` holds the cosines of the inner and outer half angles;
 // an outer one of -2 means it shines all round.
-struct LampRow { pos: vec3f, range: f32, color: vec3f, live: i32, dir: vec3f, pulse_min: f32, cone: vec2f, pulse_rate: f32, spare: f32 }
+struct LampRow { pos: vec3f, range: f32, color: vec3f, live: i32, dir: vec3f, pulse_min: f32, cone: vec2f, pulse_rate: f32, slower: f32 }
 @group(0) @binding(12) var ws_sky_picture: texture_2d<f32>;   // a small picture of nothing but the sky, while there is mist
 @group(0) @binding(14) var<storage, read> ws_lamps: array<LampRow>;
 @group(0) @binding(17) var ws_numbers: texture_2d_array<f32>;   // tiles of numbers, not colours: one channel, no loss
@@ -369,7 +369,7 @@ fn ws_light_from(to: vec3f, strength: vec3f, s: Surface, view: vec3f) -> vec3f {
   let fresnel = f0 + (1.0 - f0) * pow(1.0 - max(dot(view, h), 0.0), 5.0);
   return strength * ndl * (s.color * (1.0 - s.metal) + fresnel * (vis * a2 / (d * d))) / PI;
 }
-// Falls off as 1 / d2, and smoothly to nothing at the lamp's range, as in three.js.
+// Falls off as 1 / d2, or slower where its zone says so, and smoothly to nothing at the lamp's range, as in three.js.
 fn ws_lamp(l: LampRow, s: Surface, p: PixelIn) -> vec3f {
   let away = l.pos - p.pos;
   let d2 = dot(away, away);
@@ -378,6 +378,7 @@ fn ws_lamp(l: LampRow, s: Surface, p: PixelIn) -> vec3f {
   let to = away / sqrt(max(d2, 1e-6));
   let edge = 1.0 - near * near;
   var strength = l.color * (edge * edge / max(d2, 0.01));
+  if (l.slower > 0.0) { strength *= pow(max(d2, 0.01), l.slower); }
   strength *= smoothstep(l.cone.y, l.cone.x, dot(-to, l.dir));
   strength *= mix(1.0, l.pulse_min, 0.5 - 0.5 * cos(p.time * l.pulse_rate));
   if (l.live >= 0) { strength *= ws_live_values[l.live]; }

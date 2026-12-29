@@ -571,7 +571,9 @@ pub struct LampRow {
     pub cone: [f32; 2],
     /// Radians a second.
     pub pulse_rate: f32,
-    pub spare: f32,
+    /// How much slower its light falls off than by the square of the distance: that is divided by, to the power of so much less
+    /// than 1. 0 is the square itself, as in nature.
+    pub slower: f32,
 }
 
 /// A lamp shines on a cluster only if it's at most so many rows behind the first that reaches it: `ws_lamp_put` in
