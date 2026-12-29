@@ -645,7 +645,7 @@ impl Brain {
             let more = self.cfg.tile_lead_s * self.speed + if have { 10.0 } else { 0.0 };
             // The sharper ones wait until the picture is that good, and so do those of zones further off.
             // But nobody stands in the dark for that long: lamps wait only next door.
-            let here = t.tiles & WHOLE != 0 && at[0].abs().max(at[2].abs()) <= PITCH * 0.5;
+            let here = t.tiles & WHOLE != 0 && at[0].abs().max(at[2].abs()) <= PITCH * 0.5 && self.cfg.sabotage != Sabotage::LampsWait;
             let good = have || here || self.wanted_px() < SKY_PX[1];
             let is_coarse = t.reach > SKY_SHARP;
             let reach = if is_coarse && good { SKY_AHEAD } else { t.reach };
@@ -948,7 +948,7 @@ impl Brain {
     fn tex_reach(&self, id: u32, t: &TexRef) -> f32 {
         let reach = if t.is_near() {
             self.live[1] * self.line_share
-        } else if t.tiles & WHOLE != 0 {
+        } else if t.tiles & WHOLE != 0 && self.cfg.sabotage != Sabotage::LampsWait {
             -LAMPS_PX
         } else if t.tiles & SKY != 0 {
             -SKY_PX[usize::from(t.reach <= SKY_SHARP)]

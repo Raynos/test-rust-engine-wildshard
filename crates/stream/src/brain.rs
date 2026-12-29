@@ -65,6 +65,8 @@ pub enum Sabotage {
     BeginAtFull,
     /// After a jump the sky waits behind all large shapes.
     SkyWaits,
+    /// Load the lamps of the zone one stands in behind all that is only finer, and let one go before they light.
+    LampsWait,
     /// A sweep takes as long as it takes, however little a slow processor leaves it.
     SweepAsItComes,
 }
