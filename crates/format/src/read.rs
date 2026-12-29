@@ -314,20 +314,6 @@ pub struct Tables<'a> {
 }
 
 impl<'a> Tables<'a> {
-    /// Checks the links between tables. `near` parts may be empty if not loaded yet.
-    pub fn new(
-        root: &Root<'_>,
-        models: &'a [Model],
-        groups: Split<'a, Group>,
-        edges: Split<'a, u32>,
-        pages: Split<'a, PageEntry>,
-        segments: Split<'a, Segment>,
-    ) -> Result<Self> {
-        let t = Self { models, groups, edges, pages, segments };
-        t.check(root.header)?;
-        Ok(t)
-    }
-
     fn edge_range(&self, first: u32, count: u32) -> Option<&'a [u32]> {
         let (a, n) = (first as usize, count as usize);
         let far = self.edges.far.len();
@@ -356,7 +342,8 @@ impl<'a> Tables<'a> {
         self.edge_range(m.first_root, m.root_count).unwrap_or(&[])
     }
 
-    fn check(&self, h: &Header) -> Result<()> {
+    /// Checks the links between tables. `near` parts may be empty if not loaded yet. `paged`: the page table is here too. Without it nobody can say whether it goes with the groups.
+    fn check(&self, h: &Header, paged: bool) -> Result<()> {
         let near = !self.groups.near.is_empty();
         let bad = |s| Err(Error::Bad(s));
         let full = |t: usize, far: u32, all: u32| t == far as usize || t == all as usize;
@@ -396,12 +383,12 @@ impl<'a> Tables<'a> {
                 return bad("group model or tier");
             }
             let pages = if far { h.far_pages } else { h.page_count };
-            if g.page_count == 0
-                || g.first_page.checked_add(g.page_count as u32).is_none_or(|e| e > pages)
-            {
+            let end = g.first_page.checked_add(g.page_count as u32);
+            if g.page_count == 0 || end.is_none_or(|e| paged && e > pages) {
                 return bad("group pages");
             }
-            for p in g.first_page..g.first_page + g.page_count as u32 {
+            let own = if paged { g.first_page..g.first_page + g.page_count as u32 } else { 0..0 };
+            for p in own {
                 let e = self.pages.get(p).ok_or(Error::Bad("group pages"))?;
                 if e.kind == page_kind::NEAR
                     || i < e.first_group
@@ -782,21 +769,33 @@ impl<'a> Shard<'a> {
     /// The same from the first [`Root::front_len`] bytes alone. Pages, tiles and solid pages then
     /// have to come from elsewhere: `solid_pages` is empty, and `segment_bytes` finds nothing.
     pub fn parse_front(file: &'a [u8]) -> Result<Self> {
+        Self::front(file, true)
+    }
+
+    /// The same for a front that `zone::today` made up without its table of pages. Its groups still say how many they have.
+    pub fn parse_unpaged(file: &'a [u8]) -> Result<Self> {
+        Self::front(file, false)
+    }
+
+    fn front(file: &'a [u8], paged: bool) -> Result<Self> {
         let root = Root::parse(file)?;
+        if !paged && root.header.page_count > 0 {
+            return Err(Error::Bad("a table of pages where none belongs"));
+        }
         fn both<'a, T: Pod>(root: &Root<'a>, tag: [u8; 4], file: &'a [u8]) -> Result<Split<'a, T>> {
             Ok(Split {
                 far: root.chunk_in_file(tag, 0, file)?,
                 near: root.chunk_in_file(tag, 1, file)?,
             })
         }
-        let tables = Tables::new(
-            &root,
-            root.chunk_in_file(tag::MODL, 0, file)?,
-            both(&root, tag::GRUP, file)?,
-            both(&root, tag::EDGE, file)?,
-            both(&root, tag::PTAB, file)?,
-            both(&root, tag::SEGS, file)?,
-        )?;
+        let tables = Tables {
+            models: root.chunk_in_file(tag::MODL, 0, file)?,
+            groups: both(&root, tag::GRUP, file)?,
+            edges: both(&root, tag::EDGE, file)?,
+            pages: both(&root, tag::PTAB, file)?,
+            segments: both(&root, tag::SEGS, file)?,
+        };
+        tables.check(root.header, paged)?;
         let far = root.chunk_in_file::<crate::world::FarRecord>(tag::WRLD, 0, file)?;
         fn get<'a, T: Pod>(root: &Root<'a>, tag: [u8; 4], file: &'a [u8]) -> Result<&'a [T]> {
             root.chunk_in_file(tag, 0, file)

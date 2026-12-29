@@ -66,6 +66,9 @@ export interface LookOptions {
   /** How dark the thin lines are where things meet: a post on the ground, a book on a shelf, a stair and the next. 1 is plain, 2 the most. Left
    *  out there are none. Phones have none either. */
   contact?: number;
+  /** By which power of the distance the light of the zone's lamps gets weaker, 1 to 2: the last number of three.js's `PointLight`, for a room that
+   *  gives another one than 2 there. It counts for every lamp of the zone, in all its spaces. Left out, 2. */
+  lampFade?: number;
   /** How strong the shafts are that the sun throws between trees and over edges: what is far brighter than white is drawn out over the picture,
    *  away from the sun. 1 is plain. Needs the sun of `zone.sun`; there are none in the zone's halls, and none on phones in Low. */
   shafts?: number;
@@ -231,6 +234,7 @@ export class Traits {
     } else if (o.eye === false && isTrial) put('eye', 0);
     if (o.wideGlow !== undefined) put('wide', within('wideGlow', o.wideGlow, 0, 10));
     if (o.outside !== undefined) put('outside', within('outside', o.outside, .01, 1));
+    if (o.lampFade !== undefined) put('lamp_fade', within('lampFade', o.lampFade, 1, 2));
     if (o.contact !== undefined) put('contact', within('contact', o.contact, 0, 2));
     if (o.shafts !== undefined) put('shafts', within('shafts', o.shafts, 0, 4));
     if (o.beams) {

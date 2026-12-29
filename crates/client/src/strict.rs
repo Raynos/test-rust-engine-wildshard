@@ -31,10 +31,10 @@ fn may(what: &str) -> Option<May> {
 }
 
 /// Those from `shade` on are `Look::WORDS`.
-const TRAITS: [&str; 35] = [
+const TRAITS: [&str; 36] = [
     "called", "hero", "mount", "field", "underfoot", "afar", "ground", "land", "steepest", "must", "view", "music", "inside", "menu", "phones", "trial", "shade", "back",
     "crowns", "wide", "frame", "shadows", "shadows_from", "even", "tall", "glow_from", "lens", "outside", "shafts", "below", "evening", "eye", "eye_halls", "contact",
-    "beams",
+    "beams", "lamp_fade",
 ];
 /// The page takes the first such line of a zone and the engine the last, so there may be no two.
 const ONCE: [&str; 8] = ["steepest", "called", "hero", "view", "music", "inside", "menu", "phones"];
@@ -234,7 +234,7 @@ mod tests {
             inside in the mill\nfield 7 moss whole 45 phone_reach 0 shapes 2 phone_shapes 1 dark ed9ad4e3\nunderfoot mill_ground\n\
             afar low\nground low\nland coarse\nsteepest 42\nshadows_from 280\nmust shade hides\nmenu early\nphones none\n\
             mount dragon like ship\nmount dragon speed 14 9\nshafts 1.3\nbelow 1\nevening 0.4\ntall 1\nglow_from 3.432\nlens 1 0.057 0.516 1.5\noutside 0.45\n\
-            eye 0.42 0 0.66 0.16 0.24 1.7 1.5 3\neye_halls 0.1 0.3 0.8 0.1 0.3 1.4\ncontact 0.8\nbeams 1.3 1 0.815 0.51 44 14 34\n";
+            eye 0.42 0 0.66 0.16 0.24 1.7 1.5 3\neye_halls 0.1 0.3 0.8 0.1 0.3 1.4\ncontact 0.8\nlamp_fade 1.6\nbeams 1.3 1 0.815 0.51 44 14 34\n";
         [
             ("traits", traits.into()),
             ("winds", "winds 1\nmount elk 1 0 0 0\ndeep pit -300\nlost well 1 2 3 4 5\n".into()),
@@ -329,7 +329,7 @@ mod tests {
             "trial hero x X", "trial shade 7", "shade NaN", "view 1 2 3 4 1e9", "menu", "menu late", "menu early none", "phones", "phones none iphone",
             "phones iphone <b>", "field 7 moss singing 3", "field 7 moss whole 9000", "field 7 moss whole NaN", "field 7 moss phone_reach", "outside 2",
             "afar", "afar high", "ground low low", "land", "land fine", "shadows_from 50",
-            "lens 1 0.057", "eye 0.1 0 0.66 0.2 0 1.7 1 1", "eye 1", "eye_halls 1 1", "contact 2.1", "beams 1.3 1 1 1 44 34 14", "beams 9 1 1 1 44 14 34", "mount dragon like ship\nmount dragon speed 9 14", "called A\ncalled B", "hero elf Elf\nhero cook Cook", "menu early\nmenu none",
+            "lens 1 0.057", "eye 0.1 0 0.66 0.2 0 1.7 1 1", "eye 1", "eye_halls 1 1", "contact 2.1", "lamp_fade 0.5", "lamp_fade 3", "beams 1.3 1 1 1 44 34 14", "beams 9 1 1 1 44 14 34", "mount dragon like ship\nmount dragon speed 9 14", "called A\ncalled B", "hero elf Elf\nhero cook Cook", "menu early\nmenu none",
         ];
         for odd in traits {
             assert!(fault("traits", &format!("traits 1\n{odd}\n")).is_some(), "{odd}");

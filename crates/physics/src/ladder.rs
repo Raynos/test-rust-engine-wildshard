@@ -63,6 +63,9 @@ const STALLS: [f32; 3] = [0.1, 0.3, 0.08];
 const BACK: f32 = 0.6;
 const AWAY: f32 = 0.25;
 const BACKS: u8 = 6;
+/// Metres that whoever touches something in the middle comes away from it, once, before all else. A way counts only if it
+/// is free there and back, and the way back to a place where they touch something never is.
+const SPARE: f32 = 0.01;
 /// Metres that they then stay in its middle past what held them up, also if they keep pressing to a side: else that
 /// leads them back to it, and round and round.
 const CLEAR: f32 = 1.0;
@@ -261,7 +264,8 @@ impl Held {
                     (close, best) = (Some((*face, n.at, out, aside, behind, false)), fits);
                 }
                 // Or on the floor there, on their way to it.
-                let on_top = down && who.ground && into < -TOWARDS && (p.y - face.head.y).abs() < 0.4;
+                let on_top =
+                    down && who.ground && into < -TOWARDS && (p.y - face.head.y).abs() < 0.4;
                 let on_top = on_top
                     && (out > -FROM_TOP || {
                         let edge = face.at(face.head.y) - face.out * FROM_TOP + n.at;
@@ -582,6 +586,20 @@ impl Held {
         if up < 0.0 && (above <= 0.02 || above < NEAR_TOP && stands(0.06)) {
             return Goes::Off;
         }
+        // In its middle they go neither out nor back. But they may touch what is beside them.
+        let waits = self.stalls.waits;
+        let crosses = |secs: f32| waits > secs && waits - dt <= secs;
+        if up != 0.0 && homes.is_none() && self.stalls.tries == 1 && crosses(STALLS[1]) {
+            let wide = Body {
+                radius: body.radius + SPARE,
+                ..*body
+            };
+            let out = touch.out_of(near, &wide, feet + middle);
+            let to = if out.length() < 0.1 { feet + out } else { feet };
+            self.out = self.face.off(to)[0].max(OUT[0]);
+            (self.pace, self.speed) = (0.0, [0.0; 2]);
+            return Goes::On(to);
+        }
         let y = (feet.y + rise * dt).clamp(
             self.face.foot.y.min(feet.y),
             (self.face.head.y - 0.02).max(feet.y),
@@ -615,9 +633,11 @@ impl Held {
             *o = (dodge, OUT[0] + ROUND[i % ROUND.len()], false);
         }
         others.sort_unstable_by(|a, b| (a.0.abs() + a.1).total_cmp(&(b.0.abs() + b.1)));
-        // Last, straight up from where they are, if they hang out there with no place nearer in that has room.
+        // Last, straight on from where they are, if they hang out there with no place nearer in that has room. On the way
+        // down too: a key to the side leads the places above away from them, up to its edge, and all of those may lie in a
+        // rock beside them while there is nothing under their feet.
         let here = self.face.off(feet);
-        let here = (up > 0.0 && here[0] <= OUT[2]).then_some((here[1] - aside, here[0], false));
+        let here = (up != 0.0 && here[0] <= OUT[2]).then_some((here[1] - aside, here[0], false));
         for (dodge, out, straight) in first.chain(others.iter().copied()).chain(here) {
             let place = self.face.side() * (aside + dodge) + self.face.out * out;
             let goal = self.face.at(y) + place;

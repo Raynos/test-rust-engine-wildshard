@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Group } from 'three';
 import { solid } from '../src/index.ts';
-import { carriesOf } from '../src/carries.ts';
+import { carriesOf, holdsNobody } from '../src/carries.ts';
 import { box, build } from './helpers.ts';
 
 const lift = { seconds: 26, wait: 3, back: true, path: [[4, 1, 0], [4, 9, 0]] as [number, number, number][] };
@@ -38,9 +38,31 @@ test('planks side by side are one box, and loose bits are left out', async () =>
   assert.equal(faces({}), 48); assert.equal(faces({ least: .5 }), 36); assert.equal(faces({ least: .5, boxed: true }), 12);
 });
 
+test('an unseen shape that always holds people is there beside what is drawn', async () => {
+  const faces = async (how: { always?: boolean; onFoot?: boolean }): Promise<number> => {
+    const open = await build((zone) => {
+      const deck = new Group(), rail = solid(box('rail'), { surface: 'wood', ...how }); rail.visible = false; rail.position.y = 1.5; deck.add(box('deck'), rail);
+      zone.mover('lift', deck, lift);
+    });
+    return (carriesOf(open, { lift: { from: 'drawn', surface: 'wood' } })!.split('\n')[3]!.split(' ').length - 3) / 3;
+  };
+  assert.equal(await faces({ always: true }), 24); assert.equal(await faces({}), 12); assert.equal(await faces({ onFoot: true }), 12);
+});
+
 test('a name that is not there and a mover with nothing solid are refused', async () => {
   const open = await build((zone) => { zone.mover('lift', box('b'), lift); });
   assert.throws(() => carriesOf(open, { ferry: { from: 'drawn' } }), /no mover with this name/);
   assert.throws(() => carriesOf(open, { lift: { from: 'solid' } }), /nothing of it is solid/);
   assert.equal(carriesOf(open, {}), undefined);
+});
+
+test('what moves, is marked solid and is in no list is told, for people go through it', async () => {
+  const open = await build((zone) => {
+    for (const n of [1, 2, 3]) zone.mover(`plank ${n}`, solid(box('b')), lift);
+    const rail = solid(box('rail'), { always: true }), boat = new Group(); rail.visible = false; boat.add(box('hull'), rail); zone.mover('boat', boat, lift);
+    zone.mover('raft', solid(box('b')), lift); zone.mover('bird', box('b'), lift); zone.mover('ghost', solid(box('b'), false), lift); zone.add(solid(box('wall')));
+  });
+  const told = holdsNobody(open, { raft: { from: 'solid' } });
+  assert.equal(told.length, 2); assert.match(told[0]!, /^'plank 1' and 2 more like it: /); assert.match(told[1]!, /^'boat': /);
+  assert.deepEqual(holdsNobody(open, { 'plank *': { from: 'solid' }, boat: { from: 'solid' }, raft: { from: 'solid' } }), []);
 });
