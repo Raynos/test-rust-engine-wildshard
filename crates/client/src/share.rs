@@ -137,9 +137,14 @@ impl Taken {
         Taken::begin(Machine { memory, phone, card: None }, false, known, died, ends).0.has_few()
     }
 
-    /// Too few pages for a large city in full.
+    /// Too few pages for a large city in full, or small and it has been in trouble: then less is the safe way.
     fn has_few(self) -> bool {
-        self.share.is_small() || !self.may_grow()
+        self.share.is_tiny() || !self.may_grow() || self.share.is_small() && self.was_lost()
+    }
+
+    /// A card was lost, or visits ended by themselves, and not enough good ones have followed.
+    fn was_lost(self) -> bool {
+        self.strikes > 0 || self.again || self.down || self.without > 0
     }
 
     /// Whether the pages that come late may be asked for: with the middle size not right after a loss, since they may have been why.
@@ -400,9 +405,14 @@ impl Share {
         self.size > other.size
     }
 
-    /// Too few pages for a large city in full, whatever comes late.
+    /// What a computer with little memory begins with, or less.
     pub fn is_small(self) -> bool {
         self.size >= SMALL
+    }
+
+    /// Too few pages for a large city in full, whatever happens.
+    pub fn is_tiny(self) -> bool {
+        self.size > SMALL
     }
 
     pub fn sizes(self) -> PoolSizes {
@@ -443,6 +453,23 @@ mod tests {
         Machine { memory, ..Machine::default() }
     }
 
+    /// A small size begins with the whole files. Once the card is lost there, the next visit takes the plainer ones, until enough went well.
+    #[test]
+    fn a_small_size_takes_the_plainer_files_only_after_a_loss() {
+        let begin = |known: Option<&str>| Taken::begin(computer(Some(4.0)), false, known, None, 0).0;
+        let plainer = |known: Option<&str>| Taken::takes_plainer(Some(4.0), false, known, None, 0);
+        let first = begin(None);
+        assert!(first.share.is_small() && !plainer(None) && !plainer(Some(&first.proven().to_remember())));
+        let mut lost = first;
+        for n in 0..3 {
+            lost = lost.less().unwrap();
+            assert!(plainer(Some(&lost.to_remember())), "after {} losses", n + 1);
+        }
+        // One visit that ended while it loaded may have been closed by somebody. Two are a sign.
+        let ended = |ends| Taken::takes_plainer(Some(4.0), false, None, Some("small"), ends);
+        assert_eq!([ended(1), ended(2)], [false, true]);
+    }
+
     /// The files are asked for before the card is known, and a plainer one goes with a small size only.
     #[test]
     fn whether_a_size_is_small_is_known_without_the_card() {
@@ -458,7 +485,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!([Some(4.0), Some(8.0), None].map(|gb| Taken::takes_plainer(gb, false, None, None, 0)), [true, false, false]);
+        assert_eq!([Some(4.0), Some(8.0), None].map(|gb| Taken::takes_plainer(gb, false, None, None, 0)), [false; 3]);
     }
 
     /// Once lost, the card isn't asked for the late pages again, and never a large city in full with the few that are left.
