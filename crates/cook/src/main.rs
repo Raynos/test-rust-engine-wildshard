@@ -4,6 +4,8 @@
 //! a zone holds many times over without saying that they are copies.
 //! `cook <in.wspack> <out.wshard> rounded` keeps places only as fine as they can be seen, for the new form.
 //! `cook <in.wspack> <out.wshard> near=x,z,60` makes a trial file of what lies within 60 m of a place, for a quick look.
+//! `cook <in.wspack> <out.wshard> outside` is for a pack from somebody one doesn't know: it is refused if it asks for more memory than any
+//! zone needs, or lies in a neighbour's cell. See `room`.
 //! `cook holes <in.wspack>...` reads packs before they are cooked: whether the zone's own shape is shut at the line where the
 //! road ring begins. It ends with 1 if one has a hole, and with 3 if none has but one can't be judged.
 //! `cook compare <old.wshard> <new.wshard>` sets their sizes and costs side by side. It refuses files that were cooked with other
@@ -12,17 +14,27 @@
 //! `cook back <zone file> <out.wshard>` writes the shard that a loader makes from the new form; `cook check-back` compares
 //! it with the one the zone came from, and `cook check-made` runs the crack proof on it.
 //! `cook life <in.lifein> <out.wslife>` writes what lives in a zone, from the chunks that `wshard life` makes, and refuses
-//! what a page couldn't draw.
+//! what a page couldn't draw. `cook people <file.wslife> [file.wsvoice]` looks at finished ones that come from
+//! outside. It ends with 0 if they may come, with 1 and a line for each fault if not, and with 2 if a file can't be read.
 //! `cook repack <in.wshard> <out.wshard>` packs a finished file's pages as this cook would,
 //! without cooking it again; with `alone` behind it, each page and tile by itself.
 
 use std::process::ExitCode;
 
+/// A file can't be read or written, or a disk is full: that says nothing about what is in it. So it ends with 2, where 1 means that
+/// something is refused, and whoever sent that in would be blamed.
+fn stops(path: &str, e: std::io::Error) -> ! {
+    eprintln!("cook: {path}: {e}");
+    cook::store::close();
+    std::process::exit(2)
+}
+
 /// Written beside and moved, so that a watcher never sees half a file.
 fn write(path: &str, bytes: &[u8]) -> Result<(), String> {
     let part = format!("{path}.part");
-    std::fs::write(&part, bytes).map_err(|e| format!("{part}: {e}"))?;
-    std::fs::rename(&part, path).map_err(|e| format!("{path}: {e}"))
+    std::fs::write(&part, bytes).unwrap_or_else(|e| stops(&part, e));
+    std::fs::rename(&part, path).unwrap_or_else(|e| stops(path, e));
+    Ok(())
 }
 
 /// What the zone says of itself: the `.traits` beside its file.
@@ -32,7 +44,7 @@ fn traits_of(zone: &str) -> Result<String, String> {
 }
 
 fn run(args: &[String]) -> Result<(), String> {
-    let read = |p: &str| std::fs::read(p).map_err(|e| format!("{p}: {e}"));
+    let read = |p: &str| -> Result<Vec<u8>, String> { Ok(std::fs::read(p).unwrap_or_else(|e| stops(p, e))) };
     match args {
         // Does all of a pack find a place in its zone? Before a cook that takes an hour.
         [cmd, path, how @ ..] if cmd == "places" && how.len() < 2 && how.iter().all(|h| h.starts_with("lists=")) => {
@@ -235,8 +247,15 @@ fn run(args: &[String]) -> Result<(), String> {
             println!("{}", world.report);
             Ok(())
         }
-        [input, output, how @ ..] if how.iter().all(|h| h == "rounded" || h == "shut" || h.starts_with("near=") || h.starts_with("shut=") || h.starts_with("held=") || h.starts_with("light=") || h.starts_with("lists=") || h.starts_with("merged=")) => {
+        [input, output, how @ ..] if how.iter().all(|h| h == "rounded" || h == "shut" || h == "outside" || h.starts_with("near=") || h.starts_with("shut=") || h.starts_with("held=") || h.starts_with("light=") || h.starts_with("lists=") || h.starts_with("merged=")) => {
             let light = how.iter().find_map(|h| h.strip_prefix("light=")).map(read).transpose()?.map(std::sync::Arc::new);
+            let pack = read(input)?;
+            // Before anything else reads them: `shut` looks at the pack's border even before the cook begins.
+            if how.iter().any(|h| h == "outside") {
+                cook::room::may_cook(&pack)?;
+                cook::shader::may_stand(&cook::wspack::Pack::read(&pack)?)?;
+                light.iter().try_for_each(|l| cook::room::may_cook(l).map_err(|e| format!("light=: {e}")))?;
+            }
             let mut options = cook::Options { progress: true, rounded: how.iter().any(|h| h == "rounded"), light, lists: lists(how)?, merged: merged(how)?, ..Default::default() };
             // `near=x,z,60`: a quick look at what lies round that place, see `near`. The borders of so little don't matter.
             options.near = how.iter().find_map(|h| h.strip_prefix("near=")).map(cook::near::Near::read).transpose()?;
@@ -244,7 +263,6 @@ fn run(args: &[String]) -> Result<(), String> {
             if let Some(h) = how.iter().find_map(|h| h.strip_prefix("held=")) {
                 options.open = cook::rim::named(&String::from_utf8_lossy(&read(h)?))?;
             }
-            let pack = read(input)?;
             // `shut`: cooks again where a border opens, with the outline held there. As many cooks more as that takes.
             // `shut=<file>`: that file is what this cook made of the pack before, so the first one is done.
             let (file, report) = match how.iter().find(|h| h.starts_with("shut") && options.near.is_none()) {
@@ -255,7 +273,7 @@ fn run(args: &[String]) -> Result<(), String> {
             println!("{report}");
             Ok(())
         }
-        _ => Err("usage: cook <in.wspack> <out.wshard> [rounded] [shut or shut=<the file it made before>] [held=<open borders>] [near=x,z,metres for a trial] [lists=0.75,1.3: how wide lists of copies are] [merged=60000,20000: with how few triangles together copies join the zone's shape, far off and at once] | cook check <file.wshard> | cook border <file.wshard> | cook holes <in.wspack>... \
+        _ => Err("usage: cook <in.wspack> <out.wshard> [rounded] [shut or shut=<the file it made before>] [held=<open borders>] [near=x,z,metres for a trial] [lists=0.75,1.3: how wide lists of copies are] [merged=60000,20000: with how few triangles together copies join the zone's shape, far off and at once] [outside: for a pack from somebody one doesn't know] | cook check <file.wshard> | cook border <file.wshard> | cook holes <in.wspack>... \
                   | cook compare <old.wshard> <new.wshard> [anyway] \
                   | cook world <layout.json> <out.wsworld> | cook pieces <in.wspack> \
                   | cook repack <in.wshard> <out.wshard> [alone] | cook renew <in.wshard> <out.wshard> [its pack, for smaller pictures] [--near-first] \
@@ -279,6 +297,31 @@ fn merged(how: &[String]) -> Result<[usize; 2], String> {
     let Some(said) = how.iter().find_map(|h| h.strip_prefix("merged=")) else { return Ok(cook::Options::default().merged) };
     let two: Vec<usize> = said.split(',').map_while(|n| n.parse().ok()).collect();
     <[usize; 2]>::try_from(two).map_err(|_| format!("merged={said}: two numbers of triangles are expected"))
+}
+
+/// Whether they may come: 0, or 1 with a line for each fault. 2: a file can't be read, which says nothing about them.
+fn people(paths: &[String]) -> ExitCode {
+    let mut files = Vec::new();
+    for p in paths {
+        match std::fs::read(p) {
+            Ok(file) => files.push(file),
+            Err(e) => {
+                eprintln!("{p}: {e}");
+                return ExitCode::from(2);
+            }
+        }
+    }
+    let [life, voice @ ..] = &files[..] else { return ExitCode::from(2) };
+    let looked = cook::outside::people(life, voice.first().map(|v| &v[..]));
+    looked.dear.iter().for_each(|w| println!("WARNING: {}: {w}", paths[0]));
+    for (path, faults) in paths.iter().zip(&looked.faults) {
+        faults.iter().for_each(|f| eprintln!("{path}: {f}"));
+    }
+    if !looked.may_come() {
+        return ExitCode::FAILURE;
+    }
+    println!("{}: {}", paths[0], looked.is);
+    ExitCode::SUCCESS
 }
 
 /// Reads every pack. The worst verdict counts.
@@ -309,13 +352,23 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         });
     }
+    if let [cmd, paths @ ..] = &args[..]
+        && cmd == "people"
+    {
+        if (1..=2).contains(&paths.len()) {
+            return people(paths);
+        }
+        eprintln!("usage: cook people <file.wslife> [file.wsvoice]");
+        return ExitCode::from(2);
+    }
     let done = run(&args);
     cook::store::close();
     match done {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("cook: {e}");
-            ExitCode::FAILURE
+            // Asked for in a wrong way: nothing was looked at.
+            if e.starts_with("usage: ") { ExitCode::from(2) } else { ExitCode::FAILURE }
         }
     }
 }

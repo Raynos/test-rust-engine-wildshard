@@ -57,11 +57,11 @@ export function pose(bones: Bones, turns: Turns, up = 0): Float32Array {
 
 /** A leg: hip, knee and ankle by their bones' names, when in a round it steps, and which way its knee bends. */
 export interface Leg { hip: string; knee: string; ankle: string; begins: number; bends: 1 | -1 }
-export interface Gait { speed: number; seconds: number; /** The part of a round that a foot stays on the ground. */ down: number; /** How high it is lifted, and how much lower than at rest the body goes. */ lift: number; sink: number; bob: number }
+export interface Gait { speed: number; seconds: number; /** The part of a round that a foot stays on the ground. */ down: number; /** How high it is lifted, and how much lower than at rest the body goes. */ lift: number; sink: number; bob: number; /** In a round; 24 a second if left out. */ moments?: number }
 
 /** A round of walking. A foot on the ground goes back exactly as fast as the body goes on, so it stays where it is. */
 export function walk(name: string, bones: Bones, legs: readonly Leg[], gait: Gait, rest: (round: number) => Turns): Move {
-  const many = Math.round(gait.seconds * 24), stride = gait.speed * gait.seconds * gait.down;
+  const many = gait.moments ?? Math.round(gait.seconds * 24), stride = gait.speed * gait.seconds * gait.down;
   return { name, seconds: gait.seconds, loops: true, speed: gait.speed, moments: Array.from({ length: many }, (_, i) => {
     const u = i / many, up = -gait.sink - gait.bob * Math.cos(4 * Math.PI * u), turns = rest(u);
     for (const { hip, knee, ankle, begins, bends } of legs) {

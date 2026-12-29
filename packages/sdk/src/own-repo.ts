@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HOME, isPacked } from './kit.ts';
+import { unfitSlug } from './limits.ts';
 import { repoRoot } from './run.ts';
 
 /** Whether this is the engine's own repository, where zones lie side by side in `zones/`. */
@@ -32,12 +33,13 @@ export function packedSdk(from: string): string {
 /** `wshard new`. In the engine's repository it goes to the others. Anywhere else a zone is a folder of its own, right here. */
 export function createZone(slug: string): number {
   if (!/^[a-z][a-z0-9-]*$/.test(slug)) throw new Error(`'${slug}' can't name a zone.\n  Fix: use small letters, digits and dashes`);
+  const unfit = unfitSlug(basename(slug)); if (unfit) throw new Error(unfit);
   const root = repoRoot(process.cwd()), ours = isOurs(root), folder = ours ? join(root, 'zones', slug) : resolve(slug), template = fileURLToPath(new URL('../template/', import.meta.url));
   if (existsSync(folder)) throw new Error(`${folder} is already there.\n  Fix: choose another slug`);
   const sdk = ours ? 'workspace:*' : `file:${slashes(relative(folder, packedSdk(process.cwd())))}`;
   mkdirSync(folder, { recursive: true });
-  mkdirSync(join(folder, 'people'));
-  for (const name of ['zone.ts', 'tsconfig.json', 'people/index.ts', 'people/bodies.ts', ...(ours ? [] : ['credits.txt'])]) writeFileSync(join(folder, name), readFileSync(join(template, `${name}.txt`), 'utf8').replaceAll('SLUG', basename(folder)));
+  for (const own of ['people', 'heroes']) mkdirSync(join(folder, own));
+  for (const name of ['zone.ts', 'tsconfig.json', 'people/index.ts', 'people/bodies.ts', 'heroes/walker.ts', ...(ours ? [] : ['credits.txt'])]) writeFileSync(join(folder, name.replace('heroes/', `heroes/${basename(folder)}-`)), readFileSync(join(template, `${name}.txt`), 'utf8').replaceAll('SLUG', basename(folder)));
   const list = JSON.parse(readFileSync(join(template, 'package.json.txt'), 'utf8').replaceAll('SLUG', basename(folder)).replace('workspace:*', sdk)) as Record<string, unknown>;
   // The packed SDK brings the one three.js that fits it, the types and the compiler. A second three.js here would only be in its way.
   if (!ours) { list.name = basename(folder); list.dependencies = { '@engine2/sdk': sdk }; delete list.devDependencies; }

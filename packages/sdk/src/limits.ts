@@ -38,6 +38,21 @@ export const SPACES = 255, TEXTURE = 8192;
 /** Things in a zone that can be pushed over. One message to a page has room for so many, and the server leaves out a zone with more. */
 export const THINGS = 64;
 
+/** Names of files that belong to the world, or will. */
+export const OURS = /^(world|worlds|roads|music|menu|moves|index|client|cook|taken|begin|names|lean)(-|$)/;
+/** Why no zone can be called this, though it is a good name for a file: online, one of its files would be taken for one of another zone. */
+export function unfitSlug(slug: string): string | undefined {
+  const no = (why: string, fix: string): string => `The slug "${slug}" ${why}. ${fix}`, other = 'Choose another';
+  if (slug.length > SLUG) return `The zone's slug "${slug}" has ${slug.length} letters, and ${SLUG} is the most. Give it a shorter one in zone.ts; its \`name\` may stay long.`;
+  if (OURS.test(slug)) return no("is one of the world's own names", `${other}.`);
+  // tools/pages/names.ts: `mill-50.tables` and `mill-123456789.floor` are the mill's.
+  const number = /-(\d{2,3}|\d{9})$/.exec(slug);
+  if (number) return no(`ends like the names that files get online, with ${number[0]}`, `${other}, such as "${slug.slice(0, number.index)}${number[1]}".`);
+  // web/zones.sh and names.ts: the mill's wide picture is `mill-wide.webp`, and the one for the map `above-mill.webp`.
+  if (/^above-|-(wide|missing)$/.test(slug)) return no('is what a file of another zone may be called online', `${other}: without "above-" before it, and without "-wide" or "-missing" behind it.`);
+  return undefined;
+}
+
 const size = (n: number): string => (n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.ceil(n / 100) / 10} KB`);
 const count = (n: number): string => n.toLocaleString('en-US');
 
@@ -83,7 +98,7 @@ export function limits(files: readonly HandedIn[], open: OpenPack, traits = '', 
   const out: string[] = [], { pack: p } = open, { slug } = p.zone, there = new Map<string, HandedIn>(), kinds = new Set<Kind>();
   const most = (what: string, has: number, may: number, fix: string): void => { if (has > may) out.push(`${what}: ${count(has)}, and ${count(may)} is the most, so ${count(has - may)} too many. ${fix}`); };
 
-  if (slug.length > SLUG) out.push(`The zone's slug "${slug}" has ${slug.length} letters, and ${SLUG} is the most. Give it a shorter one in zone.ts; its \`name\` may stay long.`);
+  const unfit = unfitSlug(slug); if (unfit) out.push(unfit);
   for (const f of files) {
     if (there.has(f.path)) { out.push(`${f.path} is there twice. Leave one out.`); continue; }
     there.set(f.path, f);
@@ -104,7 +119,7 @@ export function limits(files: readonly HandedIn[], open: OpenPack, traits = '', 
   // A world has the words of all its zones in one text, with a line `zone name` before each.
   if (/^\s*zone(\s|$)/m.test(traits)) out.push(`${slug}.traits has a line that begins with "zone", and there the words of another zone would begin. Build it again, and leave the file as it is.`);
   const says = (word: string): string[] => traits.split('\n').map((l) => l.trim().split(/\s+/)).filter(([w]) => w === word).map(([, first]) => first ?? '');
-  for (const hero of says('hero')) if (![...there.keys()].some((f) => f.split('/').at(-1) === `${hero}.wshero`)) out.push(`${hero}.wshero is missing, and the zone says that ${hero} lives there. \`wshard hero\` makes it, or take zone.hero('${hero}') out.`);
+  for (const hero of says('hero')) if (![...there.keys()].some((f) => f.split('/').at(-1) === `${hero}.wshero`)) out.push(`${hero}.wshero is missing, and the zone says that ${hero} lives there. Make it with \`npx wshard hero ${slug}/heroes/${hero}.ts\`, or take zone.hero('${hero}') out.`);
   if (says('music').length && !kinds.has('m4a')) out.push('The music is missing: the zone says how long its loop is, and there is no .m4a. Put it in, or take zone.music() out.');
 
   most('Materials', p.materials.length, TABLES.materials, 'Let things share a material, and put what differs into their colours.');

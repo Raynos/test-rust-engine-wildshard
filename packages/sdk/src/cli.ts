@@ -48,8 +48,9 @@ wshard carries <pack>   writes only the .carries beside a pack: the solid shapes
 wshard inspect <pack>   lists what a pack holds
 wshard compare <old pack> <new pack>   finds surface that is gone, new or moved, for a zone that was made lighter
 wshard places <old pack> <new pack> <places.json>   finds named places that moved or were covered, and what went from where
-wshard hero <recipe.ts> --room <folder>   records a body of a game with its movements, out/heroes/<name>.wshero (docs/hero-format.md).
-                        A zone's hero has its recipe in heroes/<name>.ts of the zone's folder; the name alone does for the SDK's own
+wshard hero <recipe.ts>   makes a body with its movements, out/heroes/<name>.wshero (docs/hero-format.md). --png <file> draws it.
+                        A zone's hero has its recipe in heroes/<name>.ts of the zone's folder; the name alone does for the SDK's own.
+                        --room <folder>: the game that they come out of, if they do
 wshard life <zone>      people, animals and talks, by the zone's own people/index.ts, on the ground of its last build:
                         out/<slug>.wslife, and .wslite for phones (docs/life-format.md). --room <folder>: the game that they come out of, if they do
 wshard voice <zone> --from <folder>   what they say aloud, for the .wslife that is there: one Ogg Opus file a line, of one
@@ -123,7 +124,8 @@ async function build(): Promise<number> {
   print(`Losses (${pack.losses.length})`, pack.losses);
   const refused = shaders(out);
   if (refused) { console.error(refused); return 1; }
-  return flags['no-cook'] ? 0 : cook(root, out, out.replace(/\.wspack$/, '.wshard'));
+  // Whoever takes a zone in asks its cook for more than ours have to keep. So its author hears it here, and not weeks later.
+  return flags['no-cook'] ? 0 : cook(root, out, out.replace(/\.wspack$/, '.wshard'), ...(isOurs(root) ? [] : ['outside']));
 }
 
 /** What Chrome's own compiler refuses of the pack's shaders. naga, which the cook uses, lets some of it through, and a browser then draws nothing there. */
@@ -324,21 +326,27 @@ function places(): number {
 async function hero(): Promise<number> {
   const name = basename(target ?? '', '.ts'), file = target?.endsWith('.ts') ? resolve(target) : fileURLToPath(new URL(`../heroes/${name}.ts`, import.meta.url));
   if (!/^[a-z][a-z0-9-]*$/.test(name) || !existsSync(file)) throw new Error(`There is no recipe '${target}'.\n  Fix: name its file, such as heroes/${name || 'fox'}.ts in the zone's folder`);
-  if (!flags.room) throw new Error('A hero comes out of a game.\n  Fix: add --room and the folder of the game');
-  const [{ openRoom }, { encodeHero, decodeHero }] = await Promise.all([import('./hero-room.ts'), import('./hero.ts')]), start = now(), of = async (path: string): Promise<HeroRecipe | ((like: HeroRecipe) => HeroRecipe)> => ((await import(pathToFileURL(path).href)) as { default: HeroRecipe }).default;
+  const [{ openRoom }, { encodeHero, decodeHero }, { lacks, tooMuch }] = await Promise.all([import('./hero-room.ts'), import('./hero.ts'), import('./hero-code.ts')]), start = now(), of = async (path: string): Promise<HeroRecipe | ((like: HeroRecipe) => HeroRecipe)> => ((await import(pathToFileURL(path).href)) as { default: HeroRecipe }).default;
   const own = await of(file), like = flags.like && (await of(resolve(flags.like)));
   if (typeof own === 'function' && (!like || typeof like === 'function')) throw new Error(`'${name}' is made like somebody else.\n  Fix: add --like and the file of their recipe`);
   const recipe = typeof own === 'function' ? own(like as HeroRecipe) : own;
+  if (recipe.imports && !flags.room) throw new Error(`'${name}' comes out of a game.\n  Fix: add --room and the folder of the game`);
   if (recipe.also && !flags.also) throw new Error(`Part of '${name}' comes out of a second game.\n  Fix: add --also and the folder of that game`);
   if (recipe.from && !flags.from) throw new Error(`Part of '${name}' comes from somewhere else.\n  Fix: add --from and ${recipe.from}`);
   // The hero's own game last: files are asked for from the one that was opened last.
-  const also = recipe.also ? await openRoom(flags.also!, recipe.also, flags.room) : undefined, room = await openRoom(flags.room, recipe.imports);
-  const made = await recipe.make(room, resolve(flags.room), also, flags.from && resolve(flags.from)), bytes = encodeHero(made), out = resolve(flags.out ?? join(repoRoot(process.cwd()), 'out', 'heroes', `${name}.wshero`));
+  const also = recipe.also ? await openRoom(flags.also!, recipe.also, flags.room) : undefined, room = recipe.imports ? await openRoom(flags.room!, recipe.imports) : undefined;
+  const made = await recipe.make(room, resolve(flags.room ?? dirname(file)), also, flags.from && resolve(flags.from)), bytes = encodeHero(made), out = resolve(flags.out ?? join(repoRoot(process.cwd()), 'out', 'heroes', `${name}.wshero`));
+  const much = tooMuch(made); if (much.length) throw new Error(`This hero is too large:\n  ${much.join('\n  ')}`);
   mkdirSync(dirname(out), { recursive: true });
   writeFileSync(out, bytes);
   console.log(`${made.name}: ${mb(bytes.length)}, ${made.levels.map((l) => thousands(l.index.length / 3)).join(' and ')} triangles, ${thousands(made.surface.paint.length)} corners, ${made.bones.length} bones, ${made.tall.toFixed(2)} m tall`);
   for (const c of made.clips) console.log(`  ${c.name}: ${c.samples} samples in ${c.seconds.toFixed(2)} s by ${c.drive}${c.speed ? `, ${c.speed} m/s` : ''}${c.stride ? `, ${c.stride.toFixed(2)} m a stride` : ''}${c.added ? ', on top of another' : ''}`);
   console.log(`  wrote ${out} in ${((now() - start) / 1000).toFixed(1)} s, sha256 ${createHash('sha256').update(bytes).digest('hex').slice(0, 16)}`);
+  if (!recipe.imports) {
+    const { lent, without } = lacks(made);
+    if (lent.length) console.log(`  the engine lends them ${lent.join(', ')}`);
+    if (without.length) console.log(`  they do without ${without.join(', ')}`);
+  }
   if (flags.png) writeFileSync(resolve(flags.png), (await import('./hero-picture.ts')).heroSheet(decodeHero(bytes)));
   return 0;
 }

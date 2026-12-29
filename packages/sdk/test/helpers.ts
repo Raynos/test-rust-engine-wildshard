@@ -51,3 +51,17 @@ export const box = (name: string, material: THREE.Material | THREE.Material[] = 
   mesh.name = name;
   return mesh;
 };
+
+/** Numbers as an `.m4a` has them. */
+export const be32 = (...all: number[]): Buffer => { const b = Buffer.alloc(4 * all.length); all.forEach((v, i) => b.writeUInt32BE(v, 4 * i)); return b; };
+export const part = (tag: string, ...all: Uint8Array[]): Buffer => { const own = Buffer.concat(all); return Buffer.concat([be32(own.length + 8), Buffer.from(tag, 'latin1'), own]); };
+/** An `.m4a` as ffmpeg writes one for a loop of so many seconds, with four empty bytes for each packet. `odd`: what a test makes of a part's insides, by the part's name. */
+export function m4a(seconds: number, odd: Readonly<Record<string, (own: Buffer) => Uint8Array>> = {}): Buffer {
+  const box = (tag: string, ...all: Uint8Array[]): Buffer => { const own = Buffer.concat(all); return part(tag, odd[tag]?.(own) ?? own); }, hex = (text: string): Buffer => Buffer.from(text, 'hex');
+  const first = 1024, samples = first + Math.round((seconds + 0.5) * 32_000), packets = Math.ceil(samples / 1024), last = samples - (packets - 1) * 1024, ms = Math.ceil((samples - first) / 32), size = 4;
+  const movie = (at: number): Buffer => box('moov', box('mvhd', be32(0, 0, 0, 1000, ms), Buffer.alloc(80)), box('trak', box('tkhd', be32(0, 0, 0, 1, 0, ms), Buffer.alloc(60)), box('edts', box('elst', be32(0, 1, ms, first, 0x10000))), box('mdia', box('mdhd', be32(0, 0, 0, 32_000, samples, 0)), box('hdlr', Buffer.alloc(37)), box('minf', box('smhd', Buffer.alloc(8)), box('dinf', hex('0000001c6472656600000000000000010000000c75726c2000000001')), box('stbl',
+    box('stsd', be32(0, 1), box('mp4a', be32(0, 1, 0, 0, 0x20010, 0, 32_000 * 65_536), box('esds', hex('000000000380808022000100048080801440150000000001771000017710058080800212900680808001' + '02')))),
+    box('stts', be32(0, 2, packets - 1, 1024, 1, last)), box('stsc', be32(0, 1, 1, packets, 1)), box('stsz', be32(0, 0, packets), Buffer.alloc(size * packets, be32(size))), box('stco', be32(0, 1, at)))))));
+  const head = box('ftyp', Buffer.from('M4A \0\0\x02\0M4A isom', 'latin1'));
+  return Buffer.concat([head, movie(head.length + movie(0).length + 8), box('mdat', Buffer.alloc(size * packets))]);
+}

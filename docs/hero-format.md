@@ -14,8 +14,58 @@ and `ship.ts`.
 
 ## 1. Making one
 
-The recipes named here lie in the engine's own repository. A recipe takes a body out of a browser game, so without such a
-game's folder there is none to make; a zone doesn't need one.
+### In plain code
+
+```text
+node packages/sdk/src/cli.ts hero mill/heroes/mill-walker.ts [--out file] [--png file]
+```
+
+`wshard new` puts such a recipe into the zone, and its body is made of the same rounded sticks as the zone's people. It says
+`imports: ''`, and `make` gives back what `heroOf` of `@engine2/sdk/hero-code` returns. That takes the bones, the corners, four
+lists of triangles (near, from 20 m, and two for a crowd) and the movements, all as in `people/index.ts`. The 17 joints of
+section 2 are found by the names of the bones, such as `upper arm left`, so all of them have to be there.
+
+A movement is moments of all bones, evenly in its seconds. The engine finds it by its name:
+
+| Name | Goes on by | What it is for |
+| --- | --- | --- |
+| `idle` | seconds | stands |
+| `jump` | speed upwards | goes up; its highest hands reach for an edge |
+| `second jump` | speed upwards | jumps again in the air, or else as before |
+| `fall` | speed downwards | falls; goes round after its beginning |
+| `land` | seconds, on top | gives in the knees after a fall |
+| `glide` | seconds, lent | lies on the air |
+| `tread` | seconds, lent | stays in one place in the water |
+| `swim` | seconds, lent | swims on top of the water |
+| `hover` | seconds, lent | stays in one place under water |
+| `dive` | seconds, lent | swims under water |
+| `ride` | seconds | stands sideways on their own board |
+| `ride left` | seconds, on top | a curve to the left on it |
+| `ride right` | seconds, on top | a curve to the right on it |
+| `ride fast` | seconds, on top | full speed on it |
+| `ride low` | seconds, on top | deep in the knees on it |
+| `turn left` | seconds, on top | a boat: the helm to the left |
+| `turn right` | seconds, on top | a boat: the helm to the right |
+| `sail left` | seconds, on top | a boat: the sail to the left |
+| `sail right` | seconds, on top | a boat: the sail to the right |
+
+- **Walking** isn't in the list: up to four movements with any other name are ways of walking, such as `walk`, `run` and
+  `sprint`. Each goes round and has its `speed`, and the engine mixes the two that are nearest. The left foot comes down as the
+  round begins, the right one half a round later, and `down` is the part of a round for which a foot stays. On foot one goes
+  5 m a second, and 10 running.
+- **On top**: such a movement is added to whatever they do, so it holds only what differs from the resting body.
+- **Upwards** and **downwards**: `speed` says how fast, in metres a second. A jump begins with 7.6 and is over when nothing is
+  left of it. A fall goes round from the moment `from` on, once it is as fast as its `speed`.
+- **Lent**: whoever lacks one of these gets the engine's, fitted to their joints. That shows only online: in `wshard look` one
+  walks through the water and falls instead of gliding.
+- Whatever else is missing, they do without. The command says at its end what is lent and what is missing.
+- `ride` and the four on top of it are for a hero who brings a board, with a bone called `board`. The last four are for boats.
+
+At most: 60,000 corners, 100,000 triangles in all levels together, 72 bones, 64 colours, 32 movements, 3 MB.
+
+### Out of a browser game
+
+The recipes named here lie in the engine's own repository. Such a recipe takes a body out of a game, whose folder one needs.
 
 ```text
 node packages/sdk/src/cli.ts hero zones/cratefall/heroes/rook.ts --room <the game's folder> --also <Sky Reach's folder> \

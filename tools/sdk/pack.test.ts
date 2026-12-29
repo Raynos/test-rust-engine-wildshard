@@ -20,7 +20,7 @@ const { SDK_READY: ready, SDK_PAGE: page, SDK_KEEP: keep } = process.env, whole 
 const commands = [...readFileSync(join(import.meta.dirname, '../../docs/build-a-zone.md'), 'utf8').matchAll(/^```sh\n([\s\S]*?)^```/gm)].flatMap(([, block]) => block!.trim().split('\n'));
 
 test('the page has the commands that the test below runs', () => {
-  assert.deepEqual(commands.map((c) => (c.startsWith('npx') ? c.split(' ').slice(2).filter((w) => /^[a-z-]+$/.test(w) && w !== 'mill').join(' ') : c)), ['git init', 'npm init -y', 'npm install ./engine2-sdk-0.1.0.tgz', 'new', 'build', 'life', 'look', 'inspect --png --from --to', 'check', 'map', 'look --pictures', 'hand-in']);
+  assert.deepEqual(commands.map((c) => (c.startsWith('npx') ? c.split(' ').slice(2).filter((w) => /^[a-z-]+$/.test(w) && w !== 'mill').join(' ') : c)), ['git init', 'npm init -y', 'npm install ./engine2-sdk-0.1.0.tgz', 'new', 'build', 'hero', 'life', 'look', 'inspect --png --from --to', 'check', 'map', 'look --pictures', 'hand-in']);
 });
 
 /** `wshard look` goes on until it is ended. What it prints has the address. */

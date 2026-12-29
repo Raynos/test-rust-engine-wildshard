@@ -8,7 +8,11 @@
 //!
 //! `name.shade` beside a zone says how much light its models lose in shade: see `dark_of`. It isn't put online.
 //! `name.traits`, `name.winds`, `name.water` and `name.carries` beside a zone go into the world's own, if a world file is given, and
-//! `name.loose` goes into its winds: see `write_texts`.
+//! `name.loose` goes into its winds: see `write_texts`. `strict` looks at each of them first. When a zone comes from
+//! outside, give these files and its heroes by name: then they are looked at, and nothing is written.
+//!
+//! It ends with 0 if nothing is refused, with 1 and a line `file: why` for each that is, and with 2 if it was asked for something it
+//! doesn't know or a file can't be read, which says nothing about the files.
 //!
 //! It opens each zone as a loader does, and fails if that takes too much memory. A loader's memory
 //! never shrinks, so what is needed for a moment is gone from a phone until the page is closed.
@@ -35,6 +39,7 @@ use client::plants::Needs;
 use client::pushed;
 use client::reads::OwnSky;
 use client::steeds;
+use client::strict;
 use client::traits::{Told, Traits};
 use client::zone::{Body, Head, Zone, check_all};
 use format::Shard;
@@ -369,33 +374,8 @@ fn write_kinds(name: &str, only_check: bool) -> Result<(), String> {
     Ok(())
 }
 
-/// What a zone's text of that kind has wrong.
-type Fault = fn(&str) -> Option<String>;
-/// Texts that a world has in one file, those of all its zones.
-const TEXTS: [(&str, Fault); 5] = [
-    ("traits", |t| Traits::read(t).err()),
-    ("winds", |t| touch::Winds::read(t).err()),
-    ("water", |t| touch::Water::read(t).err()),
-    ("carries", |t| touch::Carries::read(t).err()),
-    ("map", |t| fault_of_map(t)),
-];
-
-/// The line of a zone's text, if there is one, that would begin another zone's once all are in one file. What a word means
-/// that nobody knows is no fault, so each reader would pass it.
-fn speaks_for_another(text: &str) -> Option<String> {
-    let line = text.lines().find(|l| l.split_whitespace().next() == Some("zone"))?;
-    Some(format!("`{}` would begin the text of another zone", line.trim()))
-}
-
-/// What a zone is from above, as `tools/map/pictures.ts` writes it. Only the page's map and the app's read it.
-fn fault_of_map(text: &str) -> Option<String> {
-    if text.lines().next() != Some("map 1") {
-        return Some("it doesn't begin with `map 1`".into());
-    }
-    let lacks = |what: &&str| !text.lines().any(|l| l.split_once(' ').is_some_and(|(w, _)| w == *what));
-    let what = ["colour", "wide", "roads", "low", "step", "tops", "stands"].into_iter().find(lacks)?;
-    Some(format!("it says nothing of its {what}"))
-}
+/// Texts that a world has in one file, those of all its zones. `strict` says what may be in them.
+const TEXTS: [&str; 5] = ["traits", "winds", "water", "carries", "map"];
 
 /// The head of `world.traits`: where people meet, and whom one can be, each with a place that stays. It is written by hand
 /// in `world.head` beside the world file. Heroes of zones that aren't in there come last, by their names, so that
@@ -486,7 +466,7 @@ fn begins_at_home(head: &str, middle: Option<&str>) -> Result<(), String> {
 
 /// Writes or checks `name.traits`, `name.winds`, `name.water`, `name.carries` or `name.map` for a world: those of all its zones that have any, each with its
 /// name before it. The winds have the loose things too.
-fn write_texts(name: &str, (what, fault): (&str, Fault), only_check: bool) -> Result<(), String> {
+fn write_texts(name: &str, what: &str, only_check: bool) -> Result<(), String> {
     let path = Path::new(name);
     let file = std::fs::read(path).map_err(|e| e.to_string())?;
     let to = path.with_extension(what);
@@ -510,14 +490,14 @@ fn write_texts(name: &str, (what, fault): (&str, Fault), only_check: bool) -> Re
             continue;
         }
         let own = own.unwrap_or_else(|| "winds 1\n".into());
-        if let Some(e) = speaks_for_another(&own).or_else(|| fault(&own)) {
+        if let Some(e) = strict::fault(what, &own) {
             return Err(said(what, e));
-        }
-        if let Some(e) = loose.as_deref().and_then(speaks_for_another) {
-            return Err(said("loose", e));
         }
         out += &format!("zone {}\n{own}", f.name);
         if let Some(text) = loose {
+            if let Some(e) = strict::fault("loose", &text) {
+                return Err(said("loose", e));
+            }
             let body = std::fs::read(from("wshard")).map_err(|e| said("wshard", e.to_string()))?;
             let mut start = Start::read(&body)?;
             let found = pushed::look_up(&text, &mut start, &body);
@@ -667,6 +647,42 @@ fn check_page(name: &str) -> Result<(), String> {
         .ok_or(why.into())
 }
 
+/// What a file beside a zone's is, if it is one of the small ones.
+fn small(name: &str) -> Option<&str> {
+    let (_, what) = name.rsplit_once('.')?;
+    (what == "loose" || what == "wshero" || TEXTS.contains(&what)).then_some(what)
+}
+
+/// A file that comes with a zone, before anything of it goes into a world.
+fn check_small(path: &Path, what: &str) -> Result<(), String> {
+    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    let fault = if what == "wshero" {
+        hero::strict::fault(&bytes)
+    } else {
+        String::from_utf8(bytes).map_or(Some("it isn't text".into()), |text| strict::fault(what, &text))
+    };
+    fault.map_or(Ok(()), Err)
+}
+
+/// Whether there is anything to be done with a file of this name.
+fn is_known(name: &str, only_check: bool) -> bool {
+    small(name).is_some() || name.ends_with(".wshard") || name.ends_with(".wsworld") || only_check && name.ends_with(".wasm")
+}
+
+/// Every hero and mount beside a world. Names all that are wrong.
+fn check_heroes(world: &str) -> Result<(), String> {
+    let folder = Path::new(world).parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let mut faults = Vec::new();
+    for file in std::fs::read_dir(folder).map_err(|e| e.to_string())? {
+        let path = file.map_err(|e| e.to_string())?.path();
+        if path.extension().is_some_and(|e| e == "wshero") {
+            faults.extend(check_small(&path, "wshero").err().map(|e| format!("{}: {e}", path.display())));
+        }
+    }
+    faults.sort();
+    if faults.is_empty() { Ok(()) } else { Err(faults.join("\n")) }
+}
+
 fn main() {
     let mut names: Vec<String> = std::env::args().skip(1).collect();
     let only_check = names.first().is_some_and(|n| n == "check");
@@ -686,7 +702,18 @@ fn main() {
     if names.is_empty() {
         eprintln!("tables <file.wshard> ... [file.wsworld]");
         eprintln!("tables check [client_bg.wasm] <file.wshard> ... [file.wsworld]");
+        eprintln!("tables <file.traits, .winds, .water, .loose, .carries, .map or .wshero> ...");
         std::process::exit(2);
+    }
+    for name in &names {
+        if !is_known(name, only_check) {
+            eprintln!("{name}: nobody knows what to do with such a file");
+            std::process::exit(2);
+        }
+        if let Err(e) = File::open(name) {
+            eprintln!("{name}: {e}");
+            std::process::exit(2);
+        }
     }
     let mut failed = false;
     let (mut taken, mut tiles) = (Vec::new(), Vec::new());
@@ -704,6 +731,9 @@ fn main() {
                     .iter()
                     .try_for_each(|t| write_texts(name, *t, only_check))
             })
+            .and_then(|()| check_heroes(name))
+        } else if let Some(what) = small(name) {
+            check_small(Path::new(name), what)
         } else {
             let numbers = write(name, only_check).and_then(|()| check_memory(name, &mut taken));
             numbers.map(|n| tiles.push((name.clone(), n)))
@@ -717,11 +747,13 @@ fn main() {
         say_all(&taken);
     }
     // A phone's pool is smaller, and draws fewer of the fine tiles.
-    match numbers::fit(&tiles, PoolSizes::LAPTOP.numbers) {
-        Ok(said) => println!("{said}"),
-        Err(e) => {
-            eprintln!("{e}");
-            failed = true;
+    if !tiles.is_empty() {
+        match numbers::fit(&tiles, PoolSizes::LAPTOP.numbers) {
+            Ok(said) => println!("{said}"),
+            Err(e) => {
+                eprintln!("{e}");
+                failed = true;
+            }
         }
     }
     std::process::exit(failed as i32);
@@ -781,10 +813,14 @@ mod tests {
     }
 
     #[test]
-    fn no_text_of_a_zone_begins_another_ones() {
-        let of = |text: &str| speaks_for_another(text).is_some();
-        assert!(of("winds 1\nblast x 1 2 3 4 5 6 7 8\nzone mill\nwinds 1\n") && of("map 1\n\tzone  mill"));
-        assert!(!of("winds 1\nblast zone 1 2 3 4 5 6 7 8\nzones 3\n") && !of(""));
+    fn it_knows_what_it_is_given() {
+        for name in ["mill.traits", "mill.winds", "mill.water", "mill.loose", "mill.carries", "mill.map", "a/miller.wshero", "lean_mill.wshard", "world.wsworld"] {
+            assert!(is_known(name, false) && is_known(name, true), "{name}");
+        }
+        for name in ["mill", "mill.wslife", "mill.map.txt", "mill.traits/", ""] {
+            assert!(!is_known(name, false), "{name}");
+        }
+        assert!(is_known("client_bg.wasm", true) && !is_known("client_bg.wasm", false));
     }
 
     #[test]

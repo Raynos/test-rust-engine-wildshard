@@ -412,6 +412,37 @@ json! {
     Route { name: String, pts: Ref, width: f32, from: Edge, to: Edge, }
 }
 
+/// A pack's JSON, and the data behind it. Nothing in them is looked at yet.
+pub(crate) fn halves(bytes: &[u8]) -> Result<(&[u8], &[u8])> {
+    if bytes.len() < 16 || &bytes[..8] != MAGIC {
+        return Err("not a scene pack: it doesn't start with WSPACK1".into());
+    }
+    let word = |at: usize| u32::from_le_bytes([0, 1, 2, 3].map(|i| bytes[at + i]));
+    let len = word(8) as usize;
+    if word(12) != 0 {
+        return Err("scene pack header: the word at 12 must be zero".into());
+    }
+    let end = 16 + len;
+    let text = bytes.get(16..end).ok_or("scene pack ends inside its JSON")?;
+    let data_at = end.next_multiple_of(16);
+    if bytes.len() < data_at || bytes[end..data_at].iter().any(|&b| b != 0) {
+        return Err("scene pack: the gap after the JSON must be zeros".into());
+    }
+    Ok((text, &bytes[data_at..]))
+}
+
+/// The bytes that a reference names, with so many for each of its elements.
+pub(crate) fn within<'a>(data: &'a [u8], r: Ref, element: usize, what: &str) -> Result<&'a [u8]> {
+    if !r.at.is_multiple_of(16) {
+        return Err(format!("{what}: array at {} isn't on a multiple of 16", r.at));
+    }
+    let end = (r.n as u128) * element as u128 + r.at as u128;
+    if end > data.len() as u128 {
+        return Err(format!("{what}: array at {} with {} elements ends outside the file", r.at, r.n));
+    }
+    Ok(&data[r.at as usize..end as usize])
+}
+
 /// A pack whose references have all been checked.
 #[derive(Clone)]
 pub struct Pack {
@@ -456,22 +487,9 @@ impl Pack {
         list.collect()
     }
     pub fn read(bytes: &[u8]) -> Result<Self> {
-        if bytes.len() < 16 || &bytes[..8] != MAGIC {
-            return Err("not a scene pack: it doesn't start with WSPACK1".into());
-        }
-        let word = |at: usize| u32::from_le_bytes([0, 1, 2, 3].map(|i| bytes[at + i]));
-        let len = word(8) as usize;
-        if word(12) != 0 {
-            return Err("scene pack header: the word at 12 must be zero".into());
-        }
-        let end = 16 + len;
-        let text = bytes.get(16..end).ok_or("scene pack ends inside its JSON")?;
-        let data_at = end.next_multiple_of(16);
-        if bytes.len() < data_at || bytes[end..data_at].iter().any(|&b| b != 0) {
-            return Err("scene pack: the gap after the JSON must be zeros".into());
-        }
+        let (text, data) = halves(bytes)?;
         let json: Json = serde_json::from_slice(text).map_err(|e| format!("scene pack: {e}"))?;
-        let pack = Self { json, data: bytes[data_at..].to_vec() };
+        let pack = Self { json, data: data.to_vec() };
         pack.check()?;
         Ok(pack)
     }
@@ -485,14 +503,7 @@ impl Pack {
     }
 
     fn raw<const N: usize>(&self, r: Ref, element: usize, what: &str) -> Result<&[[u8; N]]> {
-        if !r.at.is_multiple_of(16) {
-            return Err(format!("{what}: array at {} isn't on a multiple of 16", r.at));
-        }
-        let end = (r.n as u128) * element as u128 + r.at as u128;
-        if end > self.data.len() as u128 {
-            return Err(format!("{what}: array at {} with {} elements ends outside the file", r.at, r.n));
-        }
-        Ok(self.data[r.at as usize..end as usize].as_chunks::<N>().0)
+        Ok(within(&self.data, r, element, what)?.as_chunks::<N>().0)
     }
     pub fn floats(&self, r: Ref, size: usize, what: &str) -> Result<Vec<f32>> {
         let v: Vec<f32> =

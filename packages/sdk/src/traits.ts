@@ -3,6 +3,7 @@
 import type { FieldOptions } from './author.ts';
 import { ZoneError } from './errors.ts';
 import { MOUNTS, ownMount, type OwnMount } from './winds.ts';
+import { LONGEST } from './music-file.ts';
 
 /** How bright the picture is on the whole, and the brightest eighth of it, at which an eye begins to go one way, and how far it goes. Both are the
  *  brightness to the eye that the light has after `zone.exposure`: 1 is white, and sunlit ground is often .2 to .6. */
@@ -135,7 +136,7 @@ export class Traits {
   }
   /** See `Zone.music`. */
   music(seconds: number): void {
-    if (!(seconds > 0 && seconds < 3600)) throw new ZoneError('zone.music()', `it lasts ${seconds} s`, 'give the seconds of its loop');
+    if (!(seconds > 0 && seconds <= LONGEST)) throw new ZoneError('zone.music()', `it lasts ${seconds} s`, `give the seconds of its loop, ${LONGEST} at most`);
     this.once('zone.music()', 'music', String(seconds));
   }
   /** See `Zone.menu`. */

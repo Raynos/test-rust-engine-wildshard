@@ -5,10 +5,11 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { fitsWorld } from './fits-world.ts';
-import { bareWebp, BESIDE, foldersIn, FORM, MADE_LATER, openHandIn, PICTURES, refusedName, writeHandIn } from './hand-in.ts';
+import { bareWebp, BESIDE, folderIn, FORM, MADE_LATER, openHandIn, PICTURES, refusedName, writeHandIn } from './hand-in.ts';
 import { HOME, isPacked, program } from './kit.ts';
 import { limits, warnings } from './limits.ts';
 import { softNotes } from './soft.ts';
+import { musicFault } from './music-file.ts';
 import { readPack } from './read.ts';
 import { findZone, heroPlaces, repoRoot } from './run.ts';
 
@@ -46,7 +47,7 @@ export async function handIn(target: string, { check, build }: { check: () => nu
   if (existsSync(join(folder, 'menu'))) for (const n of readdirSync(join(folder, 'menu'))) if (!n.startsWith('.') && !(PICTURES as readonly string[]).includes(`menu/${n}`)) faults.push(refusedName(`menu/${n}`, slug)!);
   const credits = existsSync(join(folder, 'credits.txt')) ? readFileSync(join(folder, 'credits.txt'), 'utf8') : '';
   if (credits.includes(TO_WRITE)) faults.push(`credits.txt isn't written yet: name every picture, model, sound and text that you didn't make, with who made it, where it is from and its licence. If there is none, say that all of it is yours`);
-  else if (credits.trim()) files.set('credits.txt', Buffer.from(credits));
+  else if (credits.trim()) files.set('credits.txt', Buffer.from(credits.replaceAll('\r\n', '\n')));
 
   // Whom and what the zone names in its own words has to come along.
   const traits = existsSync(at('traits')) ? readFileSync(at('traits'), 'utf8') : '', has = (path: string, places: string[], what: string): void => {
@@ -55,9 +56,11 @@ export async function handIn(target: string, { check, build }: { check: () => nu
   };
   for (const [, name] of traits.matchAll(/^hero (\S+)/gm)) has(`${name}.wshero`, heroPlaces(name!, out, folder), `the zone says zone.hero('${name}')`);
   for (const [, name] of traits.matchAll(/^mount (\S+) like /gm)) has(`${name}.wshero`, heroPlaces(name!, out, folder), `the zone says zone.mount('${name}') with numbers of its own`);
-  if (/^music /m.test(traits)) {
+  const loop = /^music (\S+)/m.exec(traits)?.[1];
+  if (loop) {
     const name = `music-${slug}.m4a`;
     has(name, [join(folder, name), join(out, name), join(out, 'music', name)], 'the zone says zone.music(...)');
+    const tune = files.get(name), why = tune && musicFault(tune, Number(loop)); if (why) faults.push(`${name}: ${why}.`);
   }
 
   // Sizes, and what has to be there: whoever takes it in asks the same.
@@ -67,7 +70,7 @@ export async function handIn(target: string, { check, build }: { check: () => nu
 
   // Nothing of the author's own computer goes along.
   const mine = [...new Set([homedir(), root, folder, tmpdir(), HOME.replace(/[\\/]$/, '')])];
-  for (const [path, b] of files) { const found = foldersIn(b, mine); if (found.length) faults.push(`${path} holds a folder of this computer, ${found[0]}: take it out of the names and texts of the zone`); }
+  for (const [path, b] of files) { const found = folderIn(b, mine); if (found) faults.push(`${path} holds a folder of this computer, ${found}: take it out of the names and texts of the zone`); }
 
   const proof = spawnSync(cook.path, ['check', at('wshard')], { encoding: 'utf8', maxBuffer: 1 << 26 }), told = proof.stdout.split('\n').filter(Boolean);
   if (proof.status !== 0) faults.push(`the cook's own check fails: ${(proof.stderr || proof.stdout || String(proof.error?.message)).trim()}`);
