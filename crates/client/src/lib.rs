@@ -91,6 +91,7 @@ pub mod share;
 pub mod shelf;
 pub mod shown;
 pub mod rest;
+pub mod rests;
 pub mod heaven;
 pub mod skies;
 pub mod spots;

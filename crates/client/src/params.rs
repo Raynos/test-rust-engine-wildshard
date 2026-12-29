@@ -65,6 +65,10 @@ pub struct Params {
     /// What stands behind the names of the world's files and the tables online, such as "-43": the page says so,
     /// `tools/pages/names.ts` has it, and no address can. Empty on a page that isn't online.
     pub made: String,
+    /// What held in this browser on earlier visits: `rests.rs`.
+    pub rested: String,
+    /// `remembers=0`: detail grows from as little as it did before anybody remembered, to compare.
+    pub remembers: bool,
     /// The zones fill `copies` x `copies` cells, shuffled.
     pub copies: i32,
     /// How long to measure, in seconds; 0 goes on for ever.
@@ -262,6 +266,8 @@ impl Default for Params {
             zones: Vec::new(),
             world: None,
             made: String::new(),
+            rested: String::new(),
+            remembers: true,
             copies: 1,
             secs: 0.0,
             pipelines: 48,
@@ -651,6 +657,7 @@ impl Params {
             "copied" => self.copied = Some(between(value, 64.0, 4096.0)? as u32),
             "behind" => self.behind = between(value, 0.0, 2.0)?,
             "swift" => self.swift = Some(between(value, 0.25, 1.0)?),
+            "remembers" => self.remembers = on()?,
             "regain" => self.regain = between(value, 0.5, 20.0)?,
             "early" => self.early = on()?,
             "between" => self.between = between(value, 0.0, 4.0)? as u32,

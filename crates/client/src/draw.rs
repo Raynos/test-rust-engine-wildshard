@@ -1213,6 +1213,9 @@ impl App {
                     .post_message(&obj(&[ready, ("sharp", false.into())]));
             }
         }
+        if let Some(all) = self.world.as_mut().and_then(World::rested) {
+            tell(&self.scope, "rested", &all);
+        }
         let Some(settled) = self.settled_at else {
             return;
         };
@@ -2432,6 +2435,7 @@ async fn run(
     let word = |name| get(data, name).as_string().unwrap_or_default();
     let mut params = Params::on_page(&word("query"), get(data, "low").is_truthy(), &word("picked"))?;
     params.made = get(data, "made").as_string().unwrap_or_default();
+    params.rested = get(data, "rested").as_string().unwrap_or_default();
     if let Ok(pose) = Pose::try_from(numbers_in(data, "at"))
         && pose.iter().all(|n| n.abs() < 1e6)
     {

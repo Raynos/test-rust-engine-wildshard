@@ -166,6 +166,40 @@ fn in_a_place_that_is_too_large_detail_only_grows() {
     }
 }
 
+/// What held on one visit is known on the next, in another brain: nearly all the detail is there from the first picture on, and it
+/// neither falls nor grows for long. A picture of twice the rows needs twice as much there, and knows that too.
+#[test]
+fn what_held_on_the_last_visit_is_there_at_once() {
+    let world = world();
+    for pages in [3400, 3000] {
+        let mut r = rig(&world, pages, Sabotage::None);
+        r.brain.is_too_large(LARGE, true);
+        assert!(!r.brain.has_rested_anew());
+        let first = arrive(&mut r, TO, false);
+        assert!(r.brain.has_rested_anew(), "{pages} pages: nobody has moved yet, and who closes the page now never will");
+        assert!(!r.brain.has_rested_anew(), "it is said once");
+        let known: Vec<_> = r.brain.known_rests().filter(|k| k.0 == LARGE).map(|k| k.1).collect();
+        assert_eq!(known.len(), 1);
+        let mut r = rig(&world, pages, Sabotage::None);
+        r.brain.is_too_large(LARGE, true);
+        known.iter().for_each(|k| r.brain.knows_rest(LARGE, k));
+        let again = arrive(&mut r, TO, false);
+        say(&format!("{pages} pages, first visit"), &first);
+        say("  next visit", &again);
+        assert!(again.fell() > 0.99, "{pages} pages: it fell to {}", again.fell());
+        assert!(again.detail[0] > first.end() * 0.75, "{pages} pages: begins at {}, and {} held", again.detail[0], first.end());
+        assert!(again.detail[0] > first.detail[0] * 1.5, "{pages} pages: begins at {}, and at {} before", again.detail[0], first.detail[0]);
+        assert!(again.end() > first.end() * 0.9 && again.rest < first.rest, "{pages} pages: rests at {} after {} s", again.end(), again.rest);
+
+        let mut fine = rig(&world, pages, Sabotage::None);
+        fine.brain.is_too_large(LARGE, true);
+        fine.brain.set_picture(config(pages, Sabotage::None).rows * 2.0, 1.5);
+        known.iter().for_each(|k| fine.brain.knows_rest(LARGE, k));
+        let down = fine.brain.known_rests().map(|k| k.1.down).collect::<Vec<_>>();
+        assert!((down[0] - known[0].down).abs() < 1e-3, "the same in every picture: {down:?} and {}", known[0].down);
+    }
+}
+
 /// Whoever walks off and looks once all round as soon as they may: other views need more, but there is no fall from full detail.
 #[test]
 fn who_walks_off_meanwhile_sees_no_great_fall() {

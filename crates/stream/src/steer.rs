@@ -524,6 +524,11 @@ impl Sizes {
         self.changed_at
     }
 
+    /// For so many seconds the camera has stood still and nothing was on its way.
+    pub fn quiet_s(&self) -> f32 {
+        self.quiet_s
+    }
+
     /// When the last sweep of the place where the camera is began.
     pub(crate) fn begun_here(&self) -> f64 {
         self.begun_here
@@ -1437,6 +1442,7 @@ impl Brain {
                 // What slides loads no further ahead than it gets in a few seconds.
                 let slow = !self.settling && !grows && (self.cfg.back_px_per_s == 0.0 || may_rise(MUCH_ROOM[0]) >= halvings);
                 let most = if slow { self.sizes.raise.min(RAISE_FLYING) } else if by_need { GROWS * 0.5 } else if grows && (unseen > 0.02 || may_rise(LEAPS_TO) > halvings - 2.0 * GROWS) { self.sizes.raise.min(GROWS) } else { self.sizes.raise };
+                let most = if grows && self.arrive.is_near { most.min(GROWS * 0.5) } else { most };
                 new = may_rise(if grows { fills_to } else { RAISE_TO }).clamp(halvings - most, halvings).max(self.sizes.barred.min(halvings));
                 // What it takes comes out of the margin.
                 let [wide, narrow] = [0, 1].map(|k| (at(&self.sizes.pools[k], new) + least[k]) * scale);
