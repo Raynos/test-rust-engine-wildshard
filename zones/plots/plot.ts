@@ -137,7 +137,9 @@ function build(zone: Zone, plot: Placed, o: PlotOptions): void {
     shared('banners', kinds.get('banner'), surface(look.banner), painted, (m) => solid(m, false));
   }
   const glows = take('Glow');
-  if (glows) { const by = sorted(glows, (i) => (glows.col[i * 3 + 1] < 1 / 300 ? 'motes' : 'glow')); const lit = surface(look.glow); shared('glow', by.get('glow'), lit, painted, soft); things('Glow', 'light', lit, soft); add('motes', by.get('motes'), surface(look.motes), painted, soft); }
+  if (glows) { const by = sorted(glows, (i) => (glows.col[i * 3 + 1] >= 1 / 300 ? 'glow' : glows.col[i * 3] > 0.5 ? 'motes' : 'fireflies')); const lit = surface(look.glow); shared('glow', by.get('glow'), lit, painted, soft); things('Glow', 'light', lit, soft); add('motes', by.get('motes'), surface(look.motes), painted, soft);
+    // A firefly between two blinks is black. By night nobody sees that; by day it has to be nothing at all, so it only adds light.
+    add('fireflies', by.get('fireflies'), surface(look.motes, {}, { alpha: 'add', fog: false }), painted, soft); }
   // A lamp's glass and its post stand at the same places, and leave together: the larger one says when.
   for (const all of placed.values()) { const size = Math.max(...all.map(sizeOf)); for (const m of all) leaves(m, size); }
   const pools = take('Pool');
