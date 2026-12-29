@@ -198,15 +198,15 @@ mod tests {
             on
         };
         // Pine Hollow's wood, Driftwood's camp, and the wood again.
-        assert_eq!(stand(&mut t, 1..1201, 180_000, 138_600), 1198);
+        assert_eq!(stand(&mut t, 1..1201, 180_000, 138_600), 1200, "no frame of a heavy place goes without");
         t.jumped();
         assert!(stand(&mut t, 1201..2401, 19_444, 19_390) < 620);
         assert_eq!(stand(&mut t, 2401..3601, 19_444, 19_390), 20);
         assert!(stand(&mut t, 3601..4801, 180_000, 138_600) > 1190);
         // Between the two limits they stay as they are.
-        assert!(stand(&mut t, 4801..6001, 100_000, 90_000) > 1190);
-        assert!(stand(&mut t, 6001..7201, 100_000, 93_000) < 620);
-        assert_eq!(stand(&mut t, 7201..8401, 100_000, 90_000), 20);
+        assert!(stand(&mut t, 4801..6001, 40_000, 30_000) > 1190);
+        assert!(stand(&mut t, 6001..7201, 40_000, 33_000) < 620);
+        assert_eq!(stand(&mut t, 7201..8401, 40_000, 30_000), 20);
     }
 
     #[test]
