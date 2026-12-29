@@ -426,7 +426,7 @@ impl Actors {
         let is_in = |one: &One, actor: &Actor| {
             let form = &life.forms[actor.form as usize];
             let (off, round) = (one.from_eye, form.round * actor.size);
-            let near = shadows && off.length() < SUN_TO;
+            let near = shadows && form.throws() && off.length() < SUN_TO;
             !one.now.hidden
                 && (cone.sees(off + Vec3::Y * (form.tall * actor.size / 2.0), round)
                     || (near && cone.sees_near(off, light(one.now.at).1, round)))
@@ -487,7 +487,7 @@ impl Actors {
             }
             let seen = cone.sees(one.from_eye + Vec3::Y * (tall / 2.0), form.round * actor.size);
             let (space, to_sun) = light(one.now.at);
-            let sun = match shadows && to_sun.y > 0.0 {
+            let sun = match shadows && form.throws() && to_sun.y > 0.0 {
                 true => one.there() * sun_share(one.from_eye.length(), dark_to),
                 false => 0.0,
             };
@@ -761,6 +761,17 @@ mod tests {
         }
     }
     const EYE: Vec3 = Vec3::new(0.0, 1.6, 0.0);
+
+    #[test]
+    fn whoever_throws_no_shadow_is_drawn_and_costs_none() {
+        let mut s = Stage::new();
+        s.frames(60, EYE);
+        let drawn = s.scene.draws().len();
+        assert!(drawn > 0 && !s.scene.shapes().is_empty());
+        s.life.forms.iter_mut().for_each(|f| f.shadow = 0.0001);
+        s.frames(1, EYE);
+        assert!(s.scene.draws().len() >= drawn.min(1) && s.scene.shapes().is_empty());
+    }
 
     #[test]
     fn nobody_is_asked_before_their_voice_is_here() {
