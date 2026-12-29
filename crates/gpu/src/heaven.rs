@@ -15,7 +15,7 @@ use web_sys::{GpuRenderPipeline, GpuTexture};
 const LARGE: &[u8] = include_bytes!("heaven/heaven.webp");
 const SMALL: &[u8] = include_bytes!("heaven/heaven-low.webp");
 const FORMAT: &str = "rgba8unorm";
-/// Rows that go to the card at once, 5 MiB: as much as the picture of a hero, so both find room in the same memory.
+/// Rows that go to the card at once, 5 MiB.
 const STRIP: usize = 320;
 /// Copied to, read, and drawn to.
 const USES: [u32; 2] = [0x2 | 0x4 | 0x10, 0x4 | 0x10];
@@ -76,7 +76,7 @@ pub(crate) async fn clouds(gpu: &Gpu) -> Result<GpuTexture, String> {
     let mips = (h / 4).ilog2().min(7) + 1;
     let (apart, clouds) = (texture("clouds, apart", h, 1, USES[0])?, texture("clouds", h / 4, mips, USES[1])?);
     // In strips, each once the one before is on the card. Chrome puts a picture's numbers into memory that the page shares with the
-    // graphics process, as much as one copy needs, and never gives it back: whole, this picture left 42 MiB there, in strips 6.
+    // graphics process, as much as one copy needs, and never gives it back: whole, this picture left 42 MB there, in strips two pieces of 5 and 6.
     for y in (0..h).step_by(STRIP) {
         let at = Array::of2(&0.into(), &y.into());
         let from = obj(&[("source", bitmap.clone()), ("origin", at.clone().into())]);
