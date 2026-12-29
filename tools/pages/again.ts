@@ -28,6 +28,7 @@ import { parseArgs } from 'node:util';
 import { takeTurn } from '../flight/src/steps.ts';
 import { temporary } from '../flight/src/temp.ts';
 import { serve, type Asked } from './line.ts';
+import { noWayOut, stayInside } from '../flight/src/inside.ts';
 
 /** Of what a visit loads, so much may come twice within it. */
 export const TWICE = 0.02;
@@ -84,9 +85,9 @@ if (import.meta.main) {
     // An address of its own: Safari's engine keeps files by address beside the profile.
     const site = await serve(o.before ?? page, o.with ?? data, work), profile = mkdtempSync(join(work, 'profile-')), safari = browser === 'safari';
     for (let said = ''; ;) { const b = takeTurn(o.turn ?? join(root, 'out/flight/running'), undefined, 'timing'); if (!b) break; if (b.other !== said) console.log(`waiting for ${said = b.other}`); await sleep(2000); }
-    const ctx = await pw[safari ? 'webkit' : 'chromium'].launchPersistentContext(profile, { headless: true, ...(safari
+    const ctx = await pw[safari ? 'webkit' : 'chromium'].launchPersistentContext(profile, { headless: true, ...(safari ? noWayOut() : {}), ...(safari
       ? { ignoreHTTPSErrors: true, viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true, userAgent: PHONE, ...(process.env.WEBKIT ? { executablePath: process.env.WEBKIT } : {}) }
-      : { channel: 'chrome', args: ['--mute-audio', '--use-mock-keychain', '--password-store=basic', site.trust], viewport: { width: 1280, height: 720 } }) });
+      : { channel: 'chrome', args: ['--mute-audio', '--use-mock-keychain', '--password-store=basic', ...stayInside(), site.trust], viewport: { width: 1280, height: 720 } }) });
     try {
       // No report leaves this computer.
       await ctx.addInitScript(`{ const real = window.fetch; if (real) window.fetch = (to, ...more) => String(to?.url ?? to).includes('workers.dev') ? Promise.reject(new Error('a test')) : real.call(window, to, ...more); }`);

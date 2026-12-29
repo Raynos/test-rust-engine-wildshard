@@ -11,6 +11,7 @@ import { createRequire } from 'node:module';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { lengths } from '../music/lengths.ts';
+import { noWayOut, stayInside } from '../flight/src/inside.ts';
 
 const root = join(import.meta.dirname, '../..'), words = process.argv.slice(2), ENGINES = ['chromium', 'webkit', 'firefox'] as const;
 const only = words.find((w) => (ENGINES as readonly string[]).includes(w)), files = words.find((w) => w !== only) ?? join(root, 'out/music');
@@ -111,8 +112,8 @@ function deaf(wants: boolean) {
 
 let bad = 0;
 for (const engine of ENGINES.filter((e) => !only || e === only)) {
-  const args = engine === 'chromium' ? ['--mute-audio', '--disable-gpu', '--use-mock-keychain', '--password-store=basic', '--autoplay-policy=user-gesture-required'] : [];
-  const browser = await pw[engine].launch({ headless: true, args, ...(engine === 'firefox' ? { firefoxUserPrefs: { 'media.volume_scale': '0.0' } } : {}) });
+  const args = engine === 'chromium' ? ['--mute-audio', '--disable-gpu', '--use-mock-keychain', '--password-store=basic', ...stayInside(), '--autoplay-policy=user-gesture-required'] : [];
+  const browser = await pw[engine].launch({ headless: true, args, ...(engine === 'chromium' ? {} : noWayOut()), ...(engine === 'firefox' ? { firefoxUserPrefs: { 'media.volume_scale': '0.0' } } : {}) });
   const check = (what: string, right: boolean, seen: unknown = '') => {
     if (!right) bad++;
     console.log(`${right ? 'ok   ' : 'WRONG'} ${engine}: ${what}${seen === '' ? '' : ` (${typeof seen === 'string' ? seen : JSON.stringify(seen)})`}`);

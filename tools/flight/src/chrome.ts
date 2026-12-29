@@ -3,6 +3,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { Cdp, type Params } from "./cdp.ts";
+import { mustBeOpen, stayInside } from "./inside.ts";
 import { temporary } from "./temp.ts";
 
 /** CHROME names another one, such as tools/shaders/soft-chrome.sh, which keeps off the graphics card. Ask the page which adapter it got before drawing without a turn on the card. */
@@ -56,7 +57,7 @@ export class Chrome {
     // window can't be seen has to show up as such, not be papered over.
     const args = [
       `--user-data-dir=${profile}`, "--remote-debugging-port=0",
-      "--mute-audio", "--use-mock-keychain", "--password-store=basic",
+      "--mute-audio", "--use-mock-keychain", "--password-store=basic", ...stayInside(),
       "--no-first-run", "--no-default-browser-check", "--disable-search-engine-choice-screen",
       "--disable-sync", "--disable-component-update", "--disable-extensions",
       // Without the first, a page that was left stays alive in memory, and its worker goes on drawing.
@@ -135,6 +136,7 @@ export class Chrome {
   }
 
   async goto(url: string) {
+    mustBeOpen(url);
     const loaded = this.cdp.once("Page.loadEventFired", 60_000);
     loaded.catch(() => {});
     const r = await this.send("Page.navigate", { url });

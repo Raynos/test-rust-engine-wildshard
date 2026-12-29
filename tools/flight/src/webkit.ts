@@ -4,6 +4,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { Readable, Writable } from "node:stream";
+import { mustBeOpen, noWayOut } from "./inside.ts";
 
 export function findWebKit(): string {
   const folder = join(homedir(), "Library/Caches/ms-playwright");
@@ -16,6 +17,7 @@ export function findWebKit(): string {
 export interface WebKit { version: string; picture: () => Promise<Buffer>; close: () => void }
 
 export async function openWebKit(url: string): Promise<WebKit> {
+  mustBeOpen(url);
   const folder = findWebKit();
   const child = spawn(join(folder, "Playwright.app/Contents/MacOS/Playwright"), ["--inspector-pipe", "--headless", "--no-startup-window"], {
     stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"],
@@ -52,7 +54,8 @@ export async function openWebKit(url: string): Promise<WebKit> {
   };
   try {
     await send("Playwright.enable");
-    const { browserContextId } = await send("Playwright.createContext");
+    const { proxy } = { proxy: undefined, ...noWayOut() };
+    const { browserContextId } = await send("Playwright.createContext", proxy ? { proxyServer: proxy.server, proxyBypassList: proxy.bypass } : {});
     const { pageProxyId } = await send("Playwright.createPage", { browserContextId });
     await send("Playwright.navigate", { url, pageProxyId });
     const picture = async () => {

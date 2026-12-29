@@ -10,6 +10,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { heldByParent, takeTurn } from '../flight/src/steps.ts';
+import { stayInside } from '../flight/src/inside.ts';
 const ROOT = join(import.meta.dirname, '../..'), RUN = process.env.RUNNING ?? join(ROOT, 'out/flight/running'), SERVER = process.env.SERVER ?? join(ROOT, 'target/release/server'), CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', [out, ...sides] = process.argv.slice(2) as [string, ...string[]];
 const shots = JSON.parse(readFileSync(process.env.SHOTS!, 'utf8')) as { name: string; at?: number; poses: (number[] | null)[]; plants?: boolean }[], sizeOf = (side = '') => (process.env['SIZE_' + side] ?? process.env.SIZE ?? '2938x1670').split('x').map(Number) as [number, number], sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 if (!heldByParent(RUN) && !heldByParent(RUN, process.ppid)) while (takeTurn(RUN, undefined, 'picture')) await sleep(1000);
@@ -17,7 +18,7 @@ const running = new Set<ChildProcess>(), t0 = Date.now(); process.on('exit', () 
 setTimeout(() => { console.log('OVER TIME'); process.exit(1); }, Number(process.env.LIMIT ?? 290) * 1000).unref();
 mkdirSync(out, { recursive: true });
 const prof = mkdtempSync(join(tmpdir(), 'shots-')); let bad = 0;
-const chrome = spawn(CHROME, ['--headless=new', '--mute-audio', '--use-mock-keychain', '--password-store=basic', '--no-first-run', '--no-default-browser-check', `--user-data-dir=${prof}`, '--remote-debugging-port=0', 'about:blank'], { stdio: 'ignore' }); running.add(chrome);
+const chrome = spawn(CHROME, ['--headless=new', '--mute-audio', '--use-mock-keychain', '--password-store=basic', ...stayInside(), '--no-first-run', '--no-default-browser-check', `--user-data-dir=${prof}`, '--remote-debugging-port=0', 'about:blank'], { stdio: 'ignore' }); running.add(chrome);
 try {
   let l: any[] = []; for (let i = 0; i < 200 && !l.length; i++) { try { l = await (await fetch(`http://127.0.0.1:${readFileSync(join(prof, 'DevToolsActivePort'), 'utf8').split('\n')[0]}/json`)).json() as any[]; } catch { /* not yet */ } await sleep(100); }
   const ws = new WebSocket(l.find((t) => t.type === 'page').webSocketDebuggerUrl); await new Promise((r) => (ws.onopen = r));

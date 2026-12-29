@@ -24,6 +24,7 @@ import { fileURLToPath } from 'node:url';
 import { takeTurn } from '../flight/src/steps.ts';
 import { KINDS, kindAt } from './kinds.ts';
 import { temporary } from '../flight/src/temp.ts';
+import { noWayOut, stayInside } from '../flight/src/inside.ts';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const root = join(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -145,7 +146,7 @@ let bad = 0;
 async function visit(name: string, engine: string, [size, width, height]: readonly [string, number, number], run: (v: Visit) => Promise<void>, before = '', disk = false) {
   const phone = size !== 'computer', where = `${name}, ${size}`;
   const how = {
-    headless: true, ...(engine === 'chromium' ? { channel: 'chrome', args: ['--mute-audio', '--use-mock-keychain', '--password-store=basic', ...(card ? [] : ['--disable-gpu'])] } : {}),
+    headless: true, ...(engine === 'chromium' ? { channel: 'chrome', args: ['--mute-audio', '--use-mock-keychain', '--password-store=basic', ...stayInside(), ...(card ? [] : ['--disable-gpu'])] } : noWayOut()),
     ...(engine === 'firefox' ? { firefoxUserPrefs: { 'dom.webgpu.enabled': true, 'media.volume_scale': '0.0' } } : {}),
   };
   const what = { viewport: { width, height }, deviceScaleFactor: phone ? 3 : 2, hasTouch: phone, ...(phone && engine !== 'firefox' ? { isMobile: true, userAgent: PHONE } : {}) };

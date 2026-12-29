@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os';
 import { extname, join } from 'node:path';
 import { after, test } from 'node:test';
 import { Chrome, sleep } from '../flight/src/chrome.ts';
+import { noWayOut } from '../flight/src/inside.ts';
 import { FRESH, isolation } from './headers.ts';
 import { online } from './online.ts';
 
@@ -49,7 +50,7 @@ async function site(gone: { is: boolean }) {
 interface Tab { goto(url: string): Promise<unknown>; evaluate<T>(what: string): Promise<T>; close(): Promise<unknown> }
 async function tab(): Promise<Tab> {
   if (!process.env.WEBKIT) return await Chrome.start({ headed: false, width: 800, height: 600, flags: ['--disable-gpu'] }) as unknown as Tab;
-  const { webkit } = createRequire(import.meta.url)(process.env.PLAYWRIGHT ?? 'playwright-core'), browser = await webkit.launch(process.env.WEBKIT === '1' ? {} : { executablePath: process.env.WEBKIT }), page = await browser.newPage();
+  const { webkit } = createRequire(import.meta.url)(process.env.PLAYWRIGHT ?? 'playwright-core'), browser = await webkit.launch({ ...noWayOut(), ...(process.env.WEBKIT === '1' ? {} : { executablePath: process.env.WEBKIT }) }), page = await browser.newPage();
   return { goto: (url) => page.goto(url, { waitUntil: 'commit' }), evaluate: (what) => page.evaluate(what), close: () => browser.close() };
 }
 const untilIn = (t: Tab) => async (what: string, ms = 20_000) => {

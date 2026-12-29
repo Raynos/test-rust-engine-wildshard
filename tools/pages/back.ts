@@ -28,6 +28,7 @@ import { sums } from './fits.ts';
 import { ASKED, asked, madeOf } from './names.ts';
 import { renamed } from './online.ts';
 import { temporary } from '../flight/src/temp.ts';
+import { noWayOut, stayInside } from '../flight/src/inside.ts';
 
 const [now, was] = process.argv.slice(2);
 if (!now) throw new Error('Usage: back.ts <site> [the site that is online now]');
@@ -49,7 +50,7 @@ export const page_main = () => {
 };
 `;
 const STAND_IN: Record<string, string> = { 'client.js': ENGINE, 'worker.js': 'postMessage({ here: true });', 'client_bg.wasm': '' };
-const BROWSERS = [['chrome', 'chromium', { channel: 'chrome', args: ['--mute-audio', '--use-mock-keychain', '--password-store=basic', '--disable-gpu'] }], ['safari', 'webkit', {}], ['firefox', 'firefox', {}]] as const;
+const BROWSERS = [['chrome', 'chromium', { channel: 'chrome', args: ['--mute-audio', '--use-mock-keychain', '--password-store=basic', ...stayInside(), '--disable-gpu'] }], ['safari', 'webkit', noWayOut()], ['firefox', 'firefox', noWayOut()]] as const;
 
 /** The new site with other engine code, as after the next release. */
 const NEXT = 'next', LOST = 'loaded again after a file stopped coming', SOON = 'a release while the old files are still in the cache', LEFT = 'beside a tab left open on the page that is online now', BUSY = 'while the server refuses';

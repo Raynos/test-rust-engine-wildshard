@@ -15,6 +15,7 @@ import { tmpdir } from 'node:os';
 import { join, normalize } from 'node:path';
 import { parseArgs } from 'node:util';
 import { rooms } from './rooms.ts';
+import { stayInside } from '../flight/src/inside.ts';
 
 const HERE = import.meta.dirname;
 const { values: opt, positionals: [out = join(HERE, '../../out/music')] } = parseArgs({
@@ -71,7 +72,7 @@ function seam(d: Float32Array, n: number, bars: number): { bend: number; level: 
 
 const tmp = mkdtempSync(join(tmpdir(), 'music-'));
 const pw = createRequire(import.meta.url)(process.env.PLAYWRIGHT ?? 'playwright-core');
-const browser = await pw.chromium.launch({ headless: true, args: ['--mute-audio', '--disable-gpu', '--use-mock-keychain', '--password-store=basic'] });
+const browser = await pw.chromium.launch({ headless: true, args: ['--mute-audio', '--disable-gpu', '--use-mock-keychain', '--password-store=basic', ...stayInside()] });
 const table: Record<string, string> = {};
 mkdirSync(out, { recursive: true });
 try {

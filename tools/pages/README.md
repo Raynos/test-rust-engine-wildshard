@@ -6,6 +6,10 @@ tests with a stand-in for the engine, so they need no graphics card:
 `node --no-warnings --test tools/pages/*.test.ts`. The other tools here open the real page, and each
 says at its top what it asks and how to run it.
 
+No browser that a tool starts reaches more than this computer (`tools/flight/src/inside.ts`): old pages have the
+address of the server for people built in. Only a look at a page online needs `MAY_GO_OUT=1`, as
+`MAY_GO_OUT=1 node tools/pages/visit.ts --at <address>`.
+
 ## No release that is worse than the one online
 
 `publish.sh` measures both pages in turns, at the start, in Pine Hollow's wood and in the city's

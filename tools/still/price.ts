@@ -12,6 +12,7 @@ import { heldByParent, takeTurn } from '../flight/src/steps.ts';
 import { plain } from '../pages/plain.ts';
 import { lying } from '../pages/names.ts';
 import { poseOf } from '../world/src/stands.ts';
+import { stayInside } from '../flight/src/inside.ts';
 const ROOT = resolve(import.meta.dirname, '../..'), RUN = process.env.RUNNING ?? join(ROOT, 'out/flight/running'), CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const [places, out] = process.argv.slice(2), sleep = (ms: number) => new Promise((r) => setTimeout(r, ms)), now = () => new Date().toTimeString().slice(0, 8);
 if (!places || !out || !process.env.OLD || !process.env.NEW) { console.log('OLD=page:data NEW=page:data node price.ts PLACE,PLACE FOLDER, see README.md'); process.exit(2); }
@@ -28,7 +29,7 @@ const POSES = Object.fromEntries(['old', 'new'].map((n) => { const world = readF
 for (const n of ['old', 'new']) address[n] = (await plain(SIDES[n]![0]!, SIDES[n]![1]!)).url;
 const others = await watch(), card = clock(); await card.lap();
 const prof = mkdtempSync(join(tmpdir(), 'passes-')), port = 9400 + Math.floor(Math.random() * 400);
-const chrome = spawn(CHROME, ['--headless=new', '--mute-audio', '--use-mock-keychain', '--password-store=basic', '--no-first-run', '--no-default-browser-check', '--disable-gpu-vsync', '--disable-frame-rate-limit', `--user-data-dir=${prof}`, `--remote-debugging-port=${port}`, 'about:blank'], { stdio: 'ignore' }); running.add(chrome);
+const chrome = spawn(CHROME, ['--headless=new', '--mute-audio', '--use-mock-keychain', '--password-store=basic', ...stayInside(), '--no-first-run', '--no-default-browser-check', '--disable-gpu-vsync', '--disable-frame-rate-limit', `--user-data-dir=${prof}`, `--remote-debugging-port=${port}`, 'about:blank'], { stdio: 'ignore' }); running.add(chrome);
 let bad = 0;
 try {
   let l: any[] = []; for (let i = 0; i < 150 && !l.length; i++) { l = await fetch(`http://127.0.0.1:${port}/json`).then((r) => r.json() as any).catch(() => []); await sleep(100); }

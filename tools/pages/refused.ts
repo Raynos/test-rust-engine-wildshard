@@ -18,6 +18,7 @@ import { parseArgs } from 'node:util';
 import { takeTurn } from '../flight/src/steps.ts';
 import { temporary } from '../flight/src/temp.ts';
 import { serve, type Asked } from './line.ts';
+import { noWayOut, stayInside } from '../flight/src/inside.ts';
 
 const { values: o, positionals } = parseArgs({ allowPositionals: true, options: { turn: { type: 'string' }, mbit: { type: 'string', default: '50' } } });
 const ENGINES = [['chrome', 'chromium'], ['safari', 'webkit']] as const;
@@ -67,7 +68,7 @@ async function visit(name: string, engine: string): Promise<string[]> {
     return !!now;
   });
   const context = await pw[engine].launchPersistentContext(mkdtempSync(join(work, 'profile-')), { headless: true, viewport: { width: 1280, height: 720 }, ...(chrome
-    ? { channel: 'chrome', args: ['--mute-audio', '--use-mock-keychain', '--password-store=basic', site.trust, `--host-resolver-rules=MAP ${HOST} 127.0.0.1`] } : { ignoreHTTPSErrors: true }) });
+    ? { channel: 'chrome', args: ['--mute-audio', '--use-mock-keychain', '--password-store=basic', site.trust, ...stayInside(`MAP ${HOST} 127.0.0.1`)] } : { ignoreHTTPSErrors: true, ...noWayOut() }) });
   try {
     await context.addInitScript(`Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => false });
       { const real = window.fetch; window.fetch = (to, how) => (/^https:.*[?&]kind=/.test(String(to)) ? (console.debug("REPORT " + String(to).replace(/.*kind=/, "") + ": " + how?.body), Promise.resolve(new Response(""))) : real(to, how)); }`);

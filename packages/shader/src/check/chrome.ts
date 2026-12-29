@@ -23,6 +23,9 @@ export function findChrome(): string {
 }
 const nap = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** It reaches this computer and nothing else, as every browser of tools/ (tools/flight/src/inside.ts has why). */
+const INSIDE = '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1 , EXCLUDE localhost';
+
 export class Chrome {
   #child: ChildProcess; #dir: string; #server: http.Server; #socket!: WebSocket;
   #id = 0; #wait = new Map<number, { ok: (v: any) => void; no: (e: Error) => void }>();
@@ -34,7 +37,7 @@ export class Chrome {
     const server = http.createServer((_, res) => { res.writeHead(200, { 'content-type': 'text/html' }); res.end('<!doctype html><title>shader check</title>'); });
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
     const dir = mkdtempSync(join(tmpdir(), 'shader-chrome-')), page = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
-    const child = spawn(app, [...more, '--headless=new',`--user-data-dir=${dir}`, '--mute-audio', '--use-mock-keychain', '--password-store=basic', '--no-first-run', '--no-default-browser-check', '--disable-background-networking', '--disable-extensions', '--remote-debugging-port=0', 'about:blank'], { stdio: 'ignore' });
+    const child = spawn(app, [...more, '--headless=new',`--user-data-dir=${dir}`, '--mute-audio', '--use-mock-keychain', '--password-store=basic', INSIDE, '--no-first-run', '--no-default-browser-check', '--disable-background-networking', '--disable-extensions', '--remote-debugging-port=0', 'about:blank'], { stdio: 'ignore' });
     const me = new Chrome(child, dir, server);
     try {
       let port = '';
