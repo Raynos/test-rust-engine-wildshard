@@ -1,6 +1,6 @@
 # Release 55
 
-Online since DATE.
+Built and checked on 28 December 2026, not yet online.
 
 Nine Dragon City whole on most computers, and faster on phones, on top of [release 54](release-54.md).
 
@@ -42,9 +42,15 @@ Nine Dragon City whole on most computers, and faster on phones, on top of [relea
 
 As Jake wished on 28 December: five minutes before the release, the rest is mended forward.
 
-- SMOKE
-- WEIGHT
+- A real first visit in Chrome and in Safari's engine, two players who see each other, and one look into each of the ten zones: green on 28 December at 21:19, on the
+  first run, and the ten pictures were looked at. They differ from 54's in 0.04 to 0.11 % of the pixels where compared: Mossgate, the village, Sky Reach, Nine Dragon City
+- The tests of the page, the streaming and the drawing: all green on exactly this state
+- The borders of Driftwood and of Nine Dragon City on computers are shut at 250 m, but for the city's two road gates
+- Every file of the world by its sum: 90 are as online, 21 are new, and each new one was expected
+- The download by its sums: 731.1 MB for computers, 0.4 less than 54; 564.5 for phones, 13.6 less
 
 ## Not run before the release
 
+- The phone parts were tried one by one, on an iPhone 13 or in the phone's form on a Mac. The finished page was not looked at on a phone
+- The whole browser's memory is not measured against 54
 - Long walks, the page in every browser and size, who comes back after 54, the Mac app
