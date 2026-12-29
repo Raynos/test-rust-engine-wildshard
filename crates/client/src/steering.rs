@@ -64,6 +64,13 @@ pub fn wants_all_pages(needs: &Needs) -> bool {
     needs[MODELS][PART_SHAPES] > LARGE
 }
 
+/// Does whoever is `cells` off such a kind take those pages now? In its cell or right beside it. A computer never gives them back, and
+/// where nearly every place has a city in its 5 x 5, each visit would hold them from its first minutes on. If detail runs short of pages
+/// before that, they come all the same, `World::open_pages`.
+pub fn takes_all_pages(cells: i32) -> bool {
+    cells <= 1
+}
+
 /// `Config::whole_round`. Counted with a computer's page for a whole round, looking two ways from two places in each of the ten zones: 0.3 %
 /// more triangles, up to 34 MB more pages needed, and what moves keeps its shape at 35 of the 36 views away from a city.
 ///
@@ -169,6 +176,11 @@ mod tests {
         let way = [None, Some(2), Some(1), Some(2), Some(1), Some(0), Some(1), Some(2), None, Some(2), None];
         let mut is = true;
         assert_eq!(way.map(|large| { is = whole_round(large, is); is }), [true, true, false, false, false, false, false, false, true, true, true]);
+    }
+
+    #[test]
+    fn all_pages_come_beside_a_large_kind_and_not_two_cells_off() {
+        assert_eq!([0, 1, 2].map(takes_all_pages), [true, true, false]);
     }
 
     #[test]
