@@ -1,8 +1,9 @@
 // Turns what the room built into what the engine can carry: its packed cells, sorted by paint; its loose parts; its stones, cloth and water.
 import { BufferAttribute, BufferGeometry, ClampToEdgeWrapping, Color, Group, InstancedMesh, Matrix4, Mesh, Object3D, Vector3, type Material, type Texture } from 'three';
-import { around, far, kind, leaves, shareRepeats, surface, type Shader, type Space, type SurfaceMaterial, throwsShade } from '@engine2/sdk';
+import { around, far, kind, leaves, shareRepeats, solid, surface, type Shader, type Space, type SurfaceMaterial, throwsShade } from '@engine2/sdk';
 import { WIDE, rows, sift, type Goes } from './petty.ts';
 import { SQUARES, trimmed } from './firs.ts';
+import { airOf } from './air.ts';
 import * as W from '../shaders/world.ts';
 import * as things from '../shaders/things.ts';
 import { land } from '../shaders/land.ts';
@@ -114,7 +115,13 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>,
   const shadeless = (m: Mesh): void => { m.userData.shadeless = true; throwsShade(m, false); };
   for (const [key, h] of [...heaps].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
     const [at, l, s, way] = key.split(' ') as [Place, string, string, string], layer = Number(l), name = `${way === '1' ? 'way ' : ''}${nameOf(layer)}${s === '1' && layer < 100 ? ' that sways' : ''}`, own = new Group(); heaps.delete(key);
-    own.add(Object.assign(new Mesh(shape(h), paint(layer, at, 1, s === '1')), { name }));
+    const whole = shape(h), air = airOf(whole);
+    if (air) {
+      const mesh = solid(Object.assign(new Mesh(air, paint(layer, at, 1, s === '1')), { name: `${name}, air` }), false);
+      if (at !== 'outside') { far(mesh, 'none', { ...leavesIn(at), from: 'own middle' }); if (at !== 'arena') shadeless(mesh); }
+      worlds[at].add(mesh); tell(`${at}, air`, air.index!.count / 3, 1);
+    }
+    own.add(Object.assign(new Mesh(whole, paint(layer, at, 1, s === '1')), { name }));
     // What the room built again and again is stored once. A copy shows the first one's shade in its creases, and its place in the paint.
     // (A way down is seen from the air as well, straight down its open shaft: it stays in one piece at every distance, and gets coarser as the yard does.)
     if (way === '1') { const mesh = own.children[0] as Mesh; if (at !== 'arena') shadeless(mesh); worlds[at].add(mesh); tell(`${at} ${name}`, h.I.length / 3, 1); continue; }
