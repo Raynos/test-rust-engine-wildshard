@@ -172,7 +172,7 @@ export async function convert(room: Room, zone: Zone, maps: Meadow, world: Objec
   scene.traverse((o: any) => {
     if (!o.isMesh || o.isInstancedMesh) return;
     const u = (o.material as ShaderMaterial).uniforms ?? {}, a = o.geometry.attributes, defines = (o.material as ShaderMaterial).defines ?? {};
-    const put = (name: string, g: BufferGeometry, m: Material): void => { const mesh = add(name, higherLine(g.applyMatrix4(o.matrixWorld)), m); if (name === 'barrow') under.add(mesh); };
+    const put = (name: string, g: BufferGeometry, m: Material): void => { g.applyMatrix4(o.matrixWorld); const line = name === 'props' ? dryingLine(g) : null; if (line) solid(add('drying line', line, m), false); const mesh = add(name, g, m); if (name === 'barrow') under.add(mesh); };
     if (o === w.props.barrowDoor || o === (room.barrow as any).goldDoor) { door(o, u); return; }
     if (u.uLamp) put('barrow', plain(o.geometry, 'aColor', ['aData']), material(things.cave, { laid: 'MASONRY' in defines ? 1 : 0 }, { fog: false }));
     else if (a.aKit && a.aColor) put('camp', plain(o.geometry, 'aColor', ['uv', 'aKit']), material(things.camp));
@@ -180,11 +180,12 @@ export async function convert(room: Room, zone: Zone, maps: Meadow, world: Objec
     else if (u.uMode) water(o, u);
   });
 
-  /** The camp's drying line hangs 1.97 m over the ground, as high as a rider's head: a millimetre of ground decides whether it stops one. It and its cloths hang 4 cm higher, still under the tops of its posts. */
-  function higherLine(g: BufferGeometry): BufferGeometry {
-    const p = g.attributes.position!;
-    for (let i = 0; i < p.count; i++) if (p.getX(i) > 25.9 && p.getX(i) < 31.1 && p.getZ(i) > 80.4 && p.getZ(i) < 84.1 && p.getY(i) > 1.2 && p.getY(i) < 2.5) p.setY(i, p.getY(i) + .04);
-    return g;
+  /** The camp's drying line, taken out of the props: a cord 2 cm thick at the height of a rider. As part of the props it is solid or not by chance, since the solids are made simpler to within 8 cm. */
+  function dryingLine(g: BufferGeometry): BufferGeometry | null {
+    const p = g.attributes.position!, I = [...g.index!.array], on = (i: number): boolean => p.getX(i) > 25.9 && p.getX(i) < 31.1 && p.getZ(i) > 80.4 && p.getZ(i) < 84.1 && p.getY(i) > 2.43 && p.getY(i) < 2.47;
+    const cord: number[] = [], rest: number[] = []; for (let t = 0; t < I.length; t += 3) { const f = I.slice(t, t + 3); (f.every(on) ? cord : rest).push(...f); }
+    if (!cord.length) return null;
+    g.setIndex(rest); const line = g.clone().setIndex(cord).toNonIndexed(); return line.setIndex([...Array(cord.length).keys()]);
   }
 
   /** The two doors sink into the floor to open: the barrow's own by 3.3 m, the gold one by 4.3 m. They stand open, since nobody can work a switch yet. */
