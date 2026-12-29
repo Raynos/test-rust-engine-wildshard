@@ -10,7 +10,8 @@
 //   --in <folder>      where the command runs
 //   --file <file>      the place; otherwise RUNNING, or out/flight/running of the repo in REPO or of this one.
 //                      A copy of the repo has no line of its own: its place leads to the repo it was copied from
-//   --since <number>   stands in the line as if it had asked then: for the same job begun anew. Small numbers only with the chief's word
+//   --since <number>   stands in the line as if it had asked then: for the same job begun anew. At least 1: copies of this tool from before 29 December
+//                      read whole numbers only, and took 0.9 for no number at all. Small numbers only with the chief's word
 //
 // "picture": the result is the same whatever runs beside it; up to three run side by side. "timing": milliseconds, clocks,
 // memory or late frames; it has the card alone. When in doubt: timing.
@@ -29,7 +30,7 @@ import { oneLine, takeTurn } from "./src/steps.ts";
 const words = process.argv.slice(2), cut = words.indexOf("--"), command = cut < 0 ? [] : words.slice(cut + 1);
 const { values: o, positionals: [said] } = parseArgs({ args: cut < 0 ? words : words.slice(0, cut), allowPositionals: true, options: { limit: { type: "string", default: "300" }, wait: { type: "string", default: "0" }, in: { type: "string" }, file: { type: "string" }, since: { type: "string" }, long: { type: "string" } } });
 const limit = Number(o.limit), wait = Number(o.wait), since = o.since === undefined ? undefined : Number(o.since);
-if ((said !== "picture" && said !== "timing") || !command.length || !(limit > 0) || !(wait >= 0) || (since !== undefined && !(since > 0))) {
+if ((said !== "picture" && said !== "timing") || !command.length || !(limit > 0) || !(wait >= 0) || (since !== undefined && !(since >= 1))) {
   console.error("Usage: turn.ts picture|timing [--limit 300] [--long <why>] [--wait 0] [--in <folder>] [--file <place>] [--since <number>] -- <command> <words ...>");
   process.exit(2);
 }
