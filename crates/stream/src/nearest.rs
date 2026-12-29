@@ -335,7 +335,7 @@ impl Stands {
         match (self.model(group), self.top_of(group)) {
             (0, 0) => Least { until: batch_until(costs, group, at), ..Least::BOX },
             (0, m) => self.nearest_list(costs, m, at),
-            (m, _) => self.nearest(costs, m, at, clock),
+            (m, _) => self.nearest(costs, m, at, Some(clock)),
         }
     }
 
@@ -392,19 +392,29 @@ impl Stands {
         if least == f32::MAX { f32::NEG_INFINITY } else { least - f32::from(foot) }
     }
 
-    /// How far a model's copies count as, now and in the next [`AHEAD_S`].
-    fn nearest(&self, costs: &Costs, model: usize, at: V3, clock: f64) -> Least {
+    /// How far a model's copies count as, now and in the next [`AHEAD_S`]. Without a clock: as near as they ever come.
+    fn nearest(&self, costs: &Costs, model: usize, at: V3, clock: Option<f64>) -> Least {
         Least { near: self.copy_from(costs, model, at, clock), until: self.until(costs, model, at) }
     }
 
-    /// Metres to the nearest copy of a model, or a little less, now and in the next [`AHEAD_S`].
-    fn copy_from(&self, costs: &Costs, model: usize, at: V3, clock: f64) -> f32 {
+    /// Metres to the nearest copy of a model, or a little less, now and in the next [`AHEAD_S`], or without a clock at any time.
+    fn copy_from(&self, costs: &Costs, model: usize, at: V3, clock: Option<f64>) -> f32 {
         let (from, to) = (self.first[model] as usize, self.first[model + 1] as usize);
         let away = |&i: &u32| {
             if i & MOVES != 0 {
                 let w = &self.ways[(i & !MOVES) as usize];
-                let part = if w.period > 0.0 { ((clock / f64::from(w.period)).rem_euclid(1.0) * f64::from(w.parts)) as u32 } else { 0 };
-                return box_dist(at, &self.boxes[(w.first + part.min(w.parts - 1)) as usize]);
+                let to = |part: u32| box_dist(at, &self.boxes[(w.first + part) as usize]);
+                if w.parts == 1 || w.period <= 0.0 {
+                    return to(0);
+                }
+                let period = f64::from(w.period);
+                let Some(clock) = clock else {
+                    // Each box also holds the seconds after its part, so a few of them hold the whole way.
+                    let apart = 1 + (AHEAD_S * f64::from(w.parts) / period).min(1.0e6) as usize;
+                    return (0..w.parts).step_by(apart).map(to).fold(f32::MAX, f32::min);
+                };
+                let part = ((clock / period).rem_euclid(1.0) * f64::from(w.parts)) as u32;
+                return to(part.min(w.parts - 1));
             }
             costs.clumps.get(i as usize).map_or(0.0, |c| (len(sub(c.at, at)) - c.radius).max(0.0))
         };
@@ -492,7 +502,7 @@ impl Brain {
             }
         }
         let (stands, costs, model) = (&self.stands[content], &self.costs[content], model as usize);
-        let least = if top > 0 { stands.nearest_list(costs, model, at) } else { stands.nearest(costs, model, at, self.clock) };
+        let least = if top > 0 { stands.nearest_list(costs, model, at) } else { stands.nearest(costs, model, at, (!self.cfg.whole_round).then_some(self.clock)) };
         place.set(Known { key, at, least, beat });
         least
     }
@@ -511,8 +521,12 @@ impl Brain {
     }
 
     /// What moves by itself comes nearer though the camera stands still, and then no travelled metre wakes it. So
-    /// once a second, or when the clock is put to another time, it is all looked at again.
+    /// once a second, or when the clock is put to another time, it is all looked at again. With `Config::whole_round`
+    /// nothing hangs on the clock.
     pub(crate) fn go_with_the_clock(&mut self, clock: f64) {
+        if self.cfg.whole_round {
+            return;
+        }
         self.clock = clock;
         let beat = clock.rem_euclid(1.0e9) as u32;
         if std::mem::replace(&mut self.beat, beat) == beat {
@@ -528,6 +542,14 @@ impl Brain {
                     self.cut_due.push(n);
                 }
             }
+        }
+    }
+
+    /// From now on what moves goes by [`Config::whole_round`](crate::Config::whole_round), or not.
+    pub fn goes_round(&mut self, whole: bool) {
+        if std::mem::replace(&mut self.cfg.whole_round, whole) != whole {
+            self.nearest.forget();
+            self.wake(true, true);
         }
     }
 
@@ -556,7 +578,7 @@ mod tests {
     #[test]
     fn the_nearest_copy_counts_and_a_mover_all_along_its_way() {
         let (s, costs) = wood();
-        let near = |costs: &Costs, model, x| s.nearest(costs, model, [x, 0.0, 0.0], 0.0);
+        let near = |costs: &Costs, model, x| s.nearest(costs, model, [x, 0.0, 0.0], Some(0.0));
         assert_eq!(near(&costs, 1, 60.0), Least { near: 38.0, ..Least::BOX });
         assert_eq!(near(&costs, 1, 101.0), Least::BOX);
         assert_eq!(near(&costs, 2, 150.0), Least::BOX, "it may be there by now");
@@ -572,7 +594,7 @@ mod tests {
         assert_eq!((s.nearest_list(&costs, 1, [-25.0, 0.0, 0.0]).near, s.nearest_list(&costs, 1, [0.0, 40.0, 0.0]).near), (22.0 - FIRST_M, 37.0 - FIRST_M));
         for x in -90..150 {
             let at = [x as f32, 1.0, 0.0];
-            assert!(s.nearest_list(&costs, 1, at).near <= s.nearest(&costs, 1, at, 0.0).near, "a finer group hangs from it, at {x} m");
+            assert!(s.nearest_list(&costs, 1, at).near <= s.nearest(&costs, 1, at, Some(0.0)).near, "a finer group hangs from it, at {x} m");
         }
         // The first batch says where its copies stand, at 0 and 100 m, and both are gone at 30.
         let ends = |c: &Clump| Clump { gone_at: 30.0, ..*c };
@@ -586,7 +608,7 @@ mod tests {
         assert_eq!((s.until(&told, 1, middle), s.nearest_list(&told, 1, middle).until), (13.0, 13.0 - FIRST_M));
         for x in -90..150 {
             let at = [x as f32, 1.0, 0.0];
-            let (top, finer, list) = (s.nearest_list(&told, 1, at), s.nearest(&told, 1, at, 0.0), Least { until: batch_until(&told, 7, at), ..Least::BOX });
+            let (top, finer, list) = (s.nearest_list(&told, 1, at), s.nearest(&told, 1, at, Some(0.0)), Least { until: batch_until(&told, 7, at), ..Least::BOX });
             for reach in [5.0, 15.0, 30.0, 400.0] {
                 let last = top.from(0.0, reach);
                 assert!(last <= list.from(box_dist(at, &s.boxes[1]), reach) && last <= finer.from(0.0, reach), "both wait for it, at {x} m");
@@ -631,7 +653,7 @@ mod tests {
                 let (mut near, mut far) = (f32::MAX, 0.0f32);
                 for k in 0..1000 {
                     let now = 5.0e8 + f64::from(k) * 0.1;
-                    let says = s.nearest(&costs, 1, eye, now).near;
+                    let says = s.nearest(&costs, 1, eye, Some(now)).near;
                     // A second of that is for `Brain::beat`.
                     for later in 0..=70 {
                         let t = now + f64::from(later) * 0.1;
@@ -643,6 +665,37 @@ mod tests {
                 }
                 // Its whole way would count as near all the time.
                 assert!(far > near + 100.0, "{near} to {far}");
+            }
+        }
+    }
+
+    /// A whale's shapes were swapped every few seconds before somebody who only stood there, by where it was just then.
+    #[test]
+    fn with_the_whole_round_nothing_changes_before_who_stands_still() {
+        let (movers, paths) = round();
+        let stood = [paths(0, 0.0).unwrap(); 2];
+        let c = Clump { at: carry(&stood[0], [4.0, 1.0, 0.0]), radius: 2.0, rides: 1, ..Clump::default() };
+        let (boxes, period) = boxes_along(&c, &movers, &stood, &paths).expect("it goes by the clock");
+        let ways = vec![Way { first: 0, parts: boxes.len() as u32, period: period as f32 }];
+        let s = Stands { model: vec![0, 1], first: vec![0, 0, 1], clumps: vec![MOVES], ways, boxes, wakes: vec![false, true], ..Stands::default() };
+        let world = crate::sim::model::World::nine_kinds(1, 1, true, 650);
+        for whole_round in [true, false] {
+            let mut b = Brain::new(crate::Config { whole_round, ..crate::Config::laptop() }, &world).unwrap();
+            let content = b.places[0].content;
+            b.costs[content as usize].clumps = vec![c];
+            b.set_stands(content, s.clone());
+            // From the middle it is about as far off all the time.
+            for (eye, ever) in [([100.0, 0.0, 0.0], 0.0), ([-90.0, 5.0, 20.0], 0.0), ([0.0, 0.0, -300.0], 194.0)] {
+                let (mut near, mut far, mut really) = (f32::MAX, 0.0f32, f32::MAX);
+                for k in 0..1000 {
+                    let now = 5.0e8 + f64::from(k) * 0.1;
+                    b.go_with_the_clock(now);
+                    let says = b.recall(eye, 0, [1, 0], true, false).near;
+                    (near, far) = (near.min(says), far.max(says));
+                    really = really.min((len(sub(carry(&paths(0, now).unwrap(), [4.0, 1.0, 0.0]), eye)) - c.radius).max(0.0));
+                }
+                assert!(near <= really + 1.0e-3 && near >= ever - 45.0, "{near} m, and it comes to {really}");
+                assert_eq!(near == far, whole_round, "{near} to {far} m while somebody stands still");
             }
         }
     }
@@ -676,7 +729,7 @@ mod tests {
         costs.clumps[3] = Clump { at: [12.0, 0.0, 0.0], radius: 24.0, ..costs.clumps[3] };
         s.boxes = vec![all_along(way, &costs.clumps[3])];
         // One of its copies may stand at x = 36.
-        assert!(s.nearest(&costs, 2, [40.0, 0.0, 0.0], 0.0).near <= 4.0);
+        assert!(s.nearest(&costs, 2, [40.0, 0.0, 0.0], Some(0.0)).near <= 4.0);
         assert_eq!(all_along([0.0, 0.0, 0.0, 90.0, 9.0, 9.0], &Clump { at: [5.0; 3], radius: 2.0, ..Clump::default() }), [0.0, 0.0, 0.0, 90.0, 9.0, 9.0]);
     }
 
@@ -704,7 +757,7 @@ mod tests {
                 w[i] = bad;
                 // Refused, or harmless.
                 if let Some(s) = Stands::from_words(&w) {
-                    (0..s.model.len() as u32).map(|g| s.model(g)).filter(|&m| m > 0).for_each(|m| _ = s.nearest(&wood().1, m, [1.0; 3], 5.0));
+                    (0..s.model.len() as u32).map(|g| s.model(g)).filter(|&m| m > 0).for_each(|m| _ = [Some(5.0), None].map(|clock| s.nearest(&wood().1, m, [1.0; 3], clock)));
                     (0..s.model.len() as u32).map(|g| s.top_of(g)).filter(|&m| m > 0).for_each(|m| _ = s.nearest_list(&wood().1, m, [1.0; 3]));
                 }
             }
