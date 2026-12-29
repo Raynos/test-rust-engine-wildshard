@@ -1144,10 +1144,10 @@ mod tests {
             assert_eq!(of(browser, touch_points, true, true, ""), (("iphone", 8_192, 4_352, 1), gentle));
             assert_eq!(of(browser, touch_points, true, true, "density=2&sun=1&aa=4"), (("iphone", 8_192, 4_352, 1), gentle));
         }
-        // All others have what they had.
+        // All others hold as much as they did, packed into five eighths of the pages.
         let full = (Some(4), Some(false), Some(0));
-        assert_eq!(of(&mac, 0, true, false, ""), (("large", 62_000, 16_384, 4), full));
-        assert_eq!(of(&mac, 0, true, true, ""), (("large", 54_000, 8_192, 1), (Some(1), Some(true), Some(0))));
+        assert_eq!(of(&mac, 0, true, false, ""), (("large", 38_750, 16_384, 4), full));
+        assert_eq!(of(&mac, 0, true, true, ""), (("large", 33_750, 8_192, 1), (Some(1), Some(true), Some(0))));
         assert_eq!(of(android, 5, false, false, high), (("phone", 16_384, 6_144, 1), full));
         assert_eq!(of(android, 5, false, true, ""), (("phone", 16_384, 4_352, 1), full));
         // Nor do more of the zones' own shaders stay than a few: only there, and not in low graphics, which make hardly any.
