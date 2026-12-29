@@ -172,13 +172,20 @@ export async function convert(room: Room, zone: Zone, maps: Meadow, world: Objec
   scene.traverse((o: any) => {
     if (!o.isMesh || o.isInstancedMesh) return;
     const u = (o.material as ShaderMaterial).uniforms ?? {}, a = o.geometry.attributes, defines = (o.material as ShaderMaterial).defines ?? {};
-    const put = (name: string, g: BufferGeometry, m: Material): void => { const mesh = add(name, g.applyMatrix4(o.matrixWorld), m); if (name === 'barrow') under.add(mesh); };
+    const put = (name: string, g: BufferGeometry, m: Material): void => { const mesh = add(name, higherLine(g.applyMatrix4(o.matrixWorld)), m); if (name === 'barrow') under.add(mesh); };
     if (o === w.props.barrowDoor || o === (room.barrow as any).goldDoor) { door(o, u); return; }
     if (u.uLamp) put('barrow', plain(o.geometry, 'aColor', ['aData']), material(things.cave, { laid: 'MASONRY' in defines ? 1 : 0 }, { fog: false }));
     else if (a.aKit && a.aColor) put('camp', plain(o.geometry, 'aColor', ['uv', 'aKit']), material(things.camp));
     else if (a.aData && u.uBrush) put(u.uSway.value ? 'cloth' : 'props', plain(o.geometry, 'aColor', ['aData']), material(things.paint, { sway: u.uSway.value, wrap: u.uWrap.value, sheen: u.uSheen.value, brush: u.uBrush.value.x, scale: u.uBrush.value.y, glow: u.uEmissive.value }, { side: o.material.side === 2 ? 'double' : 'front' }));
     else if (u.uMode) water(o, u);
   });
+
+  /** The camp's drying line hangs 1.97 m over the ground, as high as a rider's head: a millimetre of ground decides whether it stops one. It and its cloths hang 4 cm higher, still under the tops of its posts. */
+  function higherLine(g: BufferGeometry): BufferGeometry {
+    const p = g.attributes.position!;
+    for (let i = 0; i < p.count; i++) if (p.getX(i) > 25.9 && p.getX(i) < 31.1 && p.getZ(i) > 80.4 && p.getZ(i) < 84.1 && p.getY(i) > 1.2 && p.getY(i) < 2.5) p.setY(i, p.getY(i) + .04);
+    return g;
+  }
 
   /** The two doors sink into the floor to open: the barrow's own by 3.3 m, the gold one by 4.3 m. They stand open, since nobody can work a switch yet. */
   function door(o: Mesh, u: Settings): void {
