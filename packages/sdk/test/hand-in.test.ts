@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { gunzipSync, gzipSync } from 'node:zlib';
-import { bareWebp, foldersIn, LIST, openHandIn, refusedName, writeHandIn, type HandIn } from '../src/hand-in.ts';
+import { bareWebp, folderIn, LIST, MADE_LATER, openHandIn, readHandIn, refusedName, writeHandIn, type HandIn } from '../src/hand-in.ts';
 
 const about = { slug: 'mill', sdk: '0.1.0', node: '24.18.1', pack: 'WSPACK1', cook: { by: 'cooked by 01234567', sha256: 'a'.repeat(64), options: [] as string[] } };
 const files = (): Map<string, Uint8Array> => new Map(Object.entries({ 'mill.wspack': 'pack', 'mill.traits': 'traits 1\n', 'mill.wshard': 'zone', 'mill.map': 'map 1\n', 'menu/card.webp': 'x'.repeat(700), 'credits.txt': 'All mine.\n' }).map(([n, t]) => [n, Buffer.from(t)]));
@@ -70,12 +70,42 @@ test('an archive that was changed on its way, or made to do harm, is refused', (
   assert.throws(() => openHandIn(gzipSync(Buffer.concat([gunzipSync(good()), Buffer.from('more')]))), /behind its last file/);
 });
 
+test('nothing is unpacked past what the list may announce', () => {
+  const announced = (bytes: number, path = 'mill.wspack'): Buffer => forged((l) => { l.files.find((f) => f.path === path)!.bytes = bytes; });
+  assert.throws(() => openHandIn(announced(801e6)), /mill\.wspack has 801,000,000 bytes, and 800,000,000 is the most/);
+  assert.throws(() => openHandIn(announced(20_001, 'mill.map')), /mill\.map has 20,001 bytes, and 20,000 is the most/);
+  assert.throws(() => openHandIn(announced(5)), /mill\.wspack isn't what the list says: it has 4 bytes and not 5/);
+  // Small on its way and large behind it: refused by its head, before there is any room made for it.
+  assert.throws(() => openHandIn(forged((_, all) => { all.set('mill.wspack', Buffer.alloc(30e6)); })), /it has 30,000,000 bytes and not 4/);
+  assert.throws(() => openHandIn(tar(entry(LIST, ' '.repeat(100_001)))), /hand-in\.json has 100,001 bytes, and 100,000 is the most/);
+  assert.throws(() => openHandIn(forged((l) => { for (let i = 0; i < 40; i++) l.files.push({ path: `h${i}.wshero`, bytes: 1, sha256: 'a'.repeat(64), from: "the author's" }); })), /names 46 files, and 40 is the most/);
+  assert.throws(() => openHandIn(forged((l) => { l.files[0]!.bytes = 800e6; for (let i = 0; i < 30; i++) l.files.push({ path: `h${i}.wshero`, bytes: 3e6, sha256: 'a'.repeat(64), from: "the author's" }); l.files.find((f) => f.path === 'mill.wshard')!.bytes = 80e6; l.files.push({ path: 'cook/held', bytes: 50e6, sha256: 'a'.repeat(64), from: "the author's" }); })), /more than 1000 MB together/);
+});
+
+test('piece by piece it is the same, and it stops at the first fault', async () => {
+  async function* cut(b: Buffer, n: number, seen = { bytes: 0 }): AsyncGenerator<Buffer> { for (let at = 0; at < b.length; at += n) { seen.bytes = at; yield b.subarray(at, at + n); } }
+  const whole = openHandIn(good());
+  for (const n of [1, 7, 512, 1e6]) assert.deepEqual(await readHandIn(cut(good(), n)), whole, `${n} bytes at a time`);
+  await assert.rejects(readHandIn(cut(Buffer.from('no archive'), 3)), /no \.tgz/);
+  await assert.rejects(readHandIn(cut(good().subarray(0, 300), 100)), /no \.tgz|cut off/);
+  await assert.rejects(readHandIn(cut(gzipSync(Buffer.alloc(1024)), 9)), /it is empty/);
+  // A head that lies, and 60 MB of noise behind it, which no packing makes smaller.
+  const noise = Buffer.alloc(60e6); for (let i = 0, v = 1; i < noise.length; i += 4) { v = (Math.imul(v, 1664525) + 1013904223) | 0; noise.writeInt32LE(v ^ (v >>> 15), i); }
+  const seen = { bytes: 0 }, large = forged((_, all) => { all.set('mill.wspack', noise); });
+  await assert.rejects(readHandIn(cut(large, 65_536, seen)), /and not 4/); assert.ok(seen.bytes < 5e6, `${seen.bytes} bytes were read`);
+});
+
+test('what others can make again does not come along', () => {
+  for (const e of MADE_LATER) assert.match(refusedName(`mill.${e}`, 'mill')!, /knows no file that ends in/, e);
+  assert.ok(MADE_LATER.includes('wslite'), 'it has the shading and the words of the .wslife once more, and nobody would look at them');
+});
+
 test('folders of a computer are found in texts and in the names of a pack', () => {
-  assert.deepEqual(foldersIn(Buffer.from('{"name":"/Users/ann/zones/mill/bark.png"}')), ['/Users/ann/zones']);
-  assert.deepEqual(foldersIn(Buffer.from('from /home/ann/zones')), ['/home/ann/zones']);
-  assert.equal(foldersIn(Buffer.from(JSON.stringify({ name: 'C:\\Users\\ann\\bark.png' }))).length, 1);
-  assert.deepEqual(foldersIn(Buffer.from('kept in /srv/mine/mill'), ['/srv/mine']), ['/srv/mine']);
-  assert.deepEqual(foldersIn(Buffer.from('the road /home/ and textures/bark.png'), ['/srv/mine']), []);
+  assert.equal(folderIn(Buffer.from('{"name":"/Users/ann/zones/mill/bark.png"}')), '/Users/ann/zones');
+  assert.equal(folderIn(Buffer.from('from /home/ann/zones')), '/home/ann/zones');
+  assert.ok(folderIn(Buffer.from(JSON.stringify({ name: 'C:\\Users\\ann\\bark.png' }))));
+  assert.equal(folderIn(Buffer.from('kept in /srv/mine/mill'), ['/srv/mine']), '/srv/mine');
+  assert.equal(folderIn(Buffer.from('the road /home/ and textures/bark.png'), ['/srv/mine']), undefined);
 });
 
 test('a picture loses what cameras write beside it, and nothing else', () => {
@@ -85,4 +115,7 @@ test('a picture loses what cameras write beside it, and nothing else', () => {
   assert.ok(webp(flags(0), picture).equals(Buffer.from(bareWebp(webp(flags(0x0c), picture, chunk('EXIF', Buffer.from('where it was')), chunk('XMP ', Buffer.from('who took it')))))));
   assert.ok(webp(picture).equals(Buffer.from(bareWebp(webp(picture)))));
   assert.throws(() => bareWebp(Buffer.from('\x89PNG')), /no WebP/);
+  assert.ok(webp(picture).equals(Buffer.from(bareWebp(webp(picture, chunk('odd ', Buffer.from('a letter')))))), 'nor what nobody here knows');
+  for (const moves of [webp(flags(2), chunk('ANIM', Buffer.alloc(6)), chunk('ANMF', Buffer.alloc(24))), webp(picture, chunk('ANMF', Buffer.alloc(24)))]) assert.throws(() => bareWebp(moves), /it moves/);
+  assert.throws(() => bareWebp(webp(picture, picture)), /holds 2 pictures/); assert.throws(() => bareWebp(webp(flags(0))), /holds 0 pictures/);
 });

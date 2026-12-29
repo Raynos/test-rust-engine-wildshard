@@ -719,7 +719,7 @@ fn stands(pack: &Pack, c: &Collider) -> Result<Vec<Affine3A>> {
 }
 
 /// Metres between the points at which [`through`] looks.
-const GRID: f32 = 0.5;
+pub(crate) const GRID: f32 = 0.5;
 /// Square metres from which it says so.
 const HOLE: usize = 4;
 
