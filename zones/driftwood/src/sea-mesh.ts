@@ -76,7 +76,8 @@ export function water(world: GameWorld, shore: Shore) {
   return {
     above: sheet(2, true, wet, swell, hole && MAELSTROM.rWall, SEA_PAST), below: sheet(2, false, wet, swell, hole && MAELSTROM.rWall, SEA_PAST), throat: hole ? throat() : null,
     floor: sheet(10, true, (x, z, c) => !inTrench(x, z) && c.some(([a, b]) => bed(a, b) < CEIL + 1), () => ({ y: CEIL }), hole),
-    // (squares of 10 m: its shortest wave is 34 m long. A phone holds all of it at once, and at 5 m it took 60 pages more. Whether a square is there is still asked every 5 m)
-    ceiling: sheet(10, false, (x, z, c) => { const all: [number, number][] = [...c, [x, z], [x - 5, z], [x + 5, z], [x, z - 5], [x, z + 5]]; return all.some(([a, b]) => !inTrench(a, b)) && all.some(([a, b]) => land.upperRawAt(a, b) < CEIL + 1.5); }, (x, z) => ({ y: CEIL - sagAt(x, z) }), hole),
+    // (squares of 10 m: its shortest wave is 34 m long. A phone holds all of it at once, and at 5 m it took 60 pages more. It lies under the islands too: where their roots
+    // leave a gap one would else look up into the sea, and what is painted there knows nothing of its haze, so in Low an island hung in the ceiling in daylight)
+    ceiling: sheet(10, false, (x, z, c) => [...c, [x, z], [x - 5, z], [x + 5, z], [x, z - 5], [x, z + 5]].some(([a, b]) => !inTrench(a, b)), (x, z) => ({ y: CEIL - sagAt(x, z) }), hole),
   };
 }
