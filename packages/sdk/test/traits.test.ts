@@ -32,6 +32,13 @@ test('a zone may say from how far things throw a live shadow', () => {
   for (const m of [99, 801, NaN]) assert.throws(() => zone().look({ sunShadows: true, shadowsFrom: m }), /shadowsFrom is/);
 });
 
+test('a zone may say how its lamps fade', () => {
+  const z = zone();
+  z.look({ lampFade: 1.6 });
+  assert.deepEqual(z.traits.text().trimEnd().split('\n'), ['traits 1', 'lamp_fade 1.6']);
+  for (const p of [.9, 2.1, NaN]) assert.throws(() => zone().look({ lampFade: p }), /lampFade is/);
+});
+
 test('a look may have an eye that gets used to dark and bright', () => {
   const z = zone(), bright = { at: .42, to: .66 }, dark = { at: .16, top: .24, to: 1.7 };
   z.look({ eye: { bright, dark, closes: 3, halls: { bright: { at: .1, top: .3, to: .8 }, dark: { at: .1, top: .3, to: 1.4 } } } });

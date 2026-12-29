@@ -19,7 +19,7 @@ use crate::zone::Body;
 type Part<'a> = dyn Fn(usize, &mut [u8]) -> Result<(), String> + 'a;
 
 pub struct Start {
-    /// Everything but the pages, as `Shard::parse_front` reads it. Made up for a zone file.
+    /// Everything but the pages, as `Shard::parse_front` reads it. Made up for a zone file, and then its table of pages may be missing.
     words: Arc<Vec<u32>>,
     len: usize,
     /// Of a zone file: finds its packs.
@@ -144,15 +144,32 @@ pub fn cut(front: &[u8]) -> Vec<u8> {
     }
 }
 
+/// The tables in the front of a file. `today` is what came with a made-up one.
+pub(crate) fn shard_of<'a>(front: &'a [u8], today: Option<&Today>) -> Result<Shard<'a>, String> {
+    let is_paged = today.is_none_or(Today::is_paged);
+    let shard = if is_paged { Shard::parse_front(front) } else { Shard::parse_unpaged(front) };
+    shard.map_err(|e| e.to_string())
+}
+
 impl Start {
     /// Opens the start of a file. `body` needn't have more of it than `front_len` says.
     pub fn read(body: &dyn Body) -> Result<Start, String> {
+        Start::read_as(body, true)
+    }
+
+    /// `paged`: the made-up front of a zone file gets its table of pages. It takes that to work out the zone's tables, and not to
+    /// open a zone that has them.
+    fn read_as(body: &dyn Body, paged: bool) -> Result<Start, String> {
         let bad = |e: format::Error| e.to_string();
         let mut root = vec![0; (body.size() as usize).min(16)];
         body.read(0, &mut root)?;
         if is_zone_file(&root) {
             let mut read = |at, out: &mut [u8]| body.read(at, out);
-            let (words, today) = Today::open(&mut read, body.size()).map_err(|e| e.to_string())?;
+            let opened = match paged {
+                true => Today::open(&mut read, body.size()),
+                false => Today::open_unpaged(&mut read, body.size()),
+            };
+            let (words, today) = opened.map_err(|e| e.to_string())?;
             return Ok(Start {
                 len: words.len() * 4,
                 words,
@@ -180,7 +197,7 @@ impl Start {
         Ok(start)
     }
 
-    /// The same for a front in memory, of a file that isn't here as a whole.
+    /// The same for a front in memory, of a file that isn't here as a whole. Of a zone file it takes less room than `read`.
     pub fn of(front: &[u8]) -> Result<Start, String> {
         let part = |at: usize, out: &mut [u8]| {
             out.copy_from_slice(&front[at..at + out.len()]);
@@ -232,7 +249,7 @@ impl Start {
                 Ok(())
             }
         }
-        Start::read(&Beginning { len, part, hole })
+        Start::read_as(&Beginning { len, part, hole }, false)
     }
 
     /// The front, for a shard just as it lies in the file.
@@ -246,7 +263,14 @@ impl Start {
     }
 
     pub fn shard(&self) -> Result<Shard<'_>, String> {
-        Shard::parse_front(self.bytes()).map_err(|e| e.to_string())
+        shard_of(self.bytes(), self.today.as_deref())
+    }
+
+    pub fn groups(&self) -> Result<u32, String> {
+        match &self.today {
+            Some(today) => Ok(today.group_count()),
+            None => Ok(self.shard()?.tables.groups.len() as u32),
+        }
     }
 
     /// The words of the front, how many bytes of them count, and what finds the packs.
