@@ -841,7 +841,7 @@ impl Fetcher {
     /// start, when all else was there, and then the line stood half empty for 3.4 s behind its many small pieces.
     fn open_far(&self) {
         let near = self.begun.get() && self.heard.get() && !self.openings.borrow().is_busy();
-        let sharpens = self.sharp_until.get().is_some_and(|until| now_ms() / 1000.0 < until);
+        let sharpens = self.sharp_until.get().is_some_and(|until| now_ms() / 1000.0 < until) && !self.openings.borrow().holds();
         if !near || !sharpens && !self.line.borrow().is_idle() {
             return;
         }
