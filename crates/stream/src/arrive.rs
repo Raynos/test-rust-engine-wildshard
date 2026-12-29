@@ -184,6 +184,12 @@ impl Brain {
         self.arrive.is_told &= self.moved == 0.0 && !self.jump;
     }
 
+    /// The store holds as much as one with so many whole pages: packed ones take less room, so there it isn't the room that says how
+    /// large it is. Without this a computer's store counted as a small one, and began at the lowest detail there is.
+    pub fn holds_as_much_as(&mut self, whole_pages: u32) {
+        self.arrive.has_room_for(whole_pages);
+    }
+
     fn kind_at(&self, at: &WorldPos) -> Option<u32> {
         self.places.iter().find(|p| p.origin.cell == at.cell).map(|p| p.content)
     }
@@ -271,6 +277,8 @@ mod tests {
             let mut b = Brain::new(crate::Config { page_slots: slots, page_limit: slots, ..crate::Config::laptop() }, &world).unwrap();
             b.place_pages(rooms, rooms / 100 * 92, 0).unwrap();
             assert_eq!(b.arrive.low, low, "{rooms}");
+            b.holds_as_much_as(62_000);
+            assert_eq!(b.arrive.low, LOW_IN_A_LARGE_STORE, "{rooms} rooms with as much in them as 62,000 whole pages");
         }
     }
 
