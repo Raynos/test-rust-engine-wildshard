@@ -29,7 +29,7 @@ fn far_@(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Far {
   let sun = 3.2 * max(dot(p.nrm, ${SUN}), 0.0);
   return Far(vec3f(0.0), mix(vec3f(1.0), clamp(here / max(round, vec3f(.01)), vec3f(.4), vec3f(2.0)), 1.0 - smoothstep(.5, .9, p.nrm.y)), sun / (sun + .9));
 }`;
-/** The point colour is the light of the lamps and what the rock throws back, and how open the point stands. `uv.x` is what it is made of: 0 rock, 1 packed earth, 2 the railway's bore, 3 a mine, 4 the Mother Lode, 5 the river's bed. */
+/** The point colour is the light of the lamps and what the rock throws back, and how open the point stands. `uv.x` is what it is made of: 0 rock, 1 packed earth, 2 the railway's bore, 3 a mine, 4 the Mother Lode, 5 the river's bed; `uv.y` how high it stands over the ground before it, 0 to 1 from where the beds are calm to where they are loud (src/light.ts, `overGround`). */
 export const EXTRA = ['aTone', 'aWest', 'aSky', 'aShade'];
 export const lands = Object.fromEntries(Object.entries(ROCK).map(([name, { textures, code }]) => [name, shader({
   name, textures, extra: EXTRA,
