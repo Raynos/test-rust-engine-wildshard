@@ -1444,7 +1444,7 @@ mod tests {
             .collect();
         play.people = vec![WorldPos::new([0, 0], Vec3::new(30.0, 0.0, 0.0))];
         // Long enough that a stretch which gets shorter at each turn would be used up.
-        for turn in 0..9 {
+        for turn in 0..12 {
             let (mut low, mut high) = (f32::MAX, f32::MIN);
             for _ in 0..20 * 20 {
                 play.go(&mut bot);

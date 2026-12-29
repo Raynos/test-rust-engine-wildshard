@@ -21,7 +21,7 @@ const HIGH: f32 = 30.0;
 /// What a net says that knows much ground, but no way.
 const SOME: usize = 1000;
 /// A piece of a way that is longer, seen from above, is a flight with a wind: `paths::straight` makes none so long.
-const FLIGHT: f32 = 36.0;
+const FLIGHT: f32 = 52.0;
 
 fn level(v: Vec3) -> f32 {
     v.x.hypot(v.z)

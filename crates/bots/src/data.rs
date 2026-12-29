@@ -128,6 +128,12 @@ impl Stream {
     }
 }
 impl Spots {
+    /// Whether there may be a wind's mouth a step from there.
+    pub fn is_by_mouth(&self, at: Vec3) -> bool {
+        let near = |s: &Stream| s.gone <= MOUTH && s.at(at).0 < s.round + 2.0;
+        self.streams.iter().any(near)
+    }
+
     /// Where the wind puts somebody down who stands at a place and goes this way, if one takes them for sure.
     pub fn blows(&self, at: Vec3, way: Vec3) -> Option<Vec3> {
         let sure = |s: &Stream| Some((s.lifts(at, way)?, s.lands));

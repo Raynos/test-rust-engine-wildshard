@@ -144,6 +144,12 @@ impl Feeler<'_> {
     /// Where a wind puts somebody down who takes this step and stands in its mouth then. It is a way like others, but
     /// there is none back.
     fn flies(&mut self, from: Vec3, to: Vec2) -> Option<Ground> {
+        if !self.world.kinds[self.near[0].zone as usize]
+            .spots
+            .is_by_mouth(from)
+        {
+            return None;
+        }
         let way = Vec3::new(to.x - from.x, 0.0, to.y - from.z).normalize_or_zero();
         let mut here = from;
         let mut lands = None;
