@@ -13,13 +13,29 @@ import { CLOTH, clamp, DYED, HAIR, HELD, LOCK, OVER, PAINTED, root, SCALE, thing
 import { at, BEAT, nearest, streams, type P2 } from './streams.ts';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
+/** Who walks in the streets round the market, by the game's own plan of each street: those of its people whose whole way has a floor here, too, and
+ * nothing in it. Computers only */
+const STREETS: readonly (readonly [street: string, who: readonly string[]])[] = [
+  ['riverside', ['to-the-shops', 'carries-fish']],
+  ['river-bank', ['bars']],
+  ['hum-street', ['fetches', 'shopper', 'brings-a-set']],
+  ['low-road-east', ['gathers']],
+  ['low-road', ['walks-home', 'pole']],
+  ['sparrow-town', ['kegs', 'planks']],
+  ['lantern-terrace', ['porter', 'sea-walk', 'lane']],
+  ['drowned-market', ['ring-round', 'ring-back']],
+  ['kite-makers', ['paper', 'cane', 'lip']],
+  ['temple-street', ['brings-coils', 'along-the-rail']],
+  ['first-station', ['round', 'stores-1']],
+];
 export const crowdImports = `
 export { STREAMS, FLOWS, SELLERS, BUYERS, DINERS, PLAYERS, SINGERS, AUDIENCE, LOOKERS, OUTSIDE, TABLES, BENCHES, VIEWS, MIDDLE, ROUND } from './src/night/life';
 export { QUEUES, ABOVE, RING } from './src/night/loud';
 export { nightDye } from './src/crowd/wardrobe';
 export { hash2 } from './src/core/rng';
 export { planOf } from './src/zone/people';
-export { people as HUM_STREET } from './src/districts/hum-street/people';`;
+export { people as HUM_STREET } from './src/districts/hum-street/people';${STREETS.map(([name], i) => `
+export { people as STREET_${i} } from './src/districts/${name}/people';`).join('')}`;
 
 /** Where the light that falls on those who walk stands in the picture (look.wgsl has the same numbers): one dot a metre, three by two tiles for +x -x +y / -y +z -z */
 export const FIELD = { x: -40, z: 54, wide: 96, deep: 96, up: 1.2, most: 20, at: { x: 1024, y: 1024 } } as const;
@@ -120,14 +136,27 @@ export async function crowd(room: Room, folder: string, ground: Ground, voices: 
   if (THIN) { const nth = new Map<string, number>(), stay = people.filter((p) => { const kind = p.id.slice(0, p.id.lastIndexOf('-')), n = nth.get(kind) ?? 0; nth.set(kind, n + 1); return kind === 'roams' ? n % 3 !== 2 : !['hears', 'looks', 'outside', 'above', 'queues'].includes(kind) || n % 2 === 0; }); console.log(`  thinner: ${stay.length} of ${people.length} people; before that ${[...nth].map(([k, n]) => `${k} ${n}`).join(', ')}`); people.length = 0; people.push(...stay); }
   // Those on the bridge come out of the game's own plan of that street: what they wear, how fast they go and how long they stay hangs on their place in its whole list
   const bridge = (room.planOf(room.HUM_STREET, 'hum-street', { rain: true }) as Plan), taken = new Set<number>(), DOWN: number = room.LIES.y - floor;
+  type Resident = Plan['plan']['residents'][number];
+  const spot = (p: { x: number; y: number; z: number }, face: number): Spot => ({ x: p.x, y: yOf(p.x, p.z, p.y - DOWN), z: p.z, face });
+  const legsOf = (r: Resident): { legs: Goes[]; lit: Spot[] } => {
+    const legs = r.stops.flatMap((s, k): Goes[] => { const w = r.walks[k]?.pts, stays: Goes = { at: spot(s.spot, s.spot.face), seconds: Math.min(s.secs, 60) }; if (!w) return [stays]; const pts = Array.from({ length: w.length / 4 }, (_, i) => ({ x: w[i * 4]!, y: w[i * 4 + 1]!, z: w[i * 4 + 2]! })); return [stays, { way: pts.map((p, i) => { const a = pts[Math.min(i, pts.length - 2)]!, b = pts[Math.min(i + 1, pts.length - 1)]!; return spot(p, Math.atan2(b.x - a.x, b.z - a.z)); }) }]; });
+    return { legs, lit: legs.flatMap((l) => ('at' in l ? [l.at] : l.way.slice(1, -1))) };
+  };
+  const dayOf = (r: Resident): number => r.stops.reduce((s, q) => s + q.secs, 0) + r.walks.reduce((s, w) => s + w.length / r.pace, 0);
   for (const id of ON_BRIDGE) {
     const r = bridge.plan.residents.find((q) => q.id === `hum-street/${id}`), hands = bridge.own.get(`hum-street/${id}`)?.way; if (!r || !hands) throw new Error(`Hum Street has no '${id}' any more`); if (!here(r.stops[0]!.spot.x, r.stops[0]!.spot.z)) continue;
     // (there too each gets the first of their kind that is left. The first ones of these kinds wear in the streets what they wear in the market)
     const look: string = room.lookOf(r.voice), slot = into.roster.findIndex((o, n) => o.look === look && !taken.has(n)); if (slot < 0) throw new Error(`Nobody looks like '${look}'`); taken.add(slot);
-    const spot = (p: { x: number; y: number; z: number }, face: number): Spot => ({ x: p.x, y: yOf(p.x, p.z, p.y - DOWN), z: p.z, face }), legs = r.stops.flatMap((s, k): Goes[] => { const w = r.walks[k]?.pts, stays: Goes = { at: spot(s.spot, s.spot.face), seconds: Math.min(s.secs, 60) }; if (!w) return [stays]; const pts = Array.from({ length: w.length / 4 }, (_, i) => ({ x: w[i * 4]!, y: w[i * 4 + 1]!, z: w[i * 4 + 2]! })); return [stays, { way: pts.map((p, i) => { const a = pts[Math.min(i, pts.length - 2)]!, b = pts[Math.min(i + 1, pts.length - 1)]!; return spot(p, Math.atan2(b.x - a.x, b.z - a.z)); }) }]; });
-    const day = r.stops.reduce((s, q) => s + q.secs, 0) + r.walks.reduce((s, w) => s + w.length / r.pace, 0);
-    people.push({ id: `hum-street-${id}`, seed: r.seed, look, pose: hands.pose, holds: [...hands.holds], ahead: hash2(r.seed, 3) * (r.walks.length ? day : 40), goes: { slot, pace: r.walks.length ? r.pace : 0, legs, lit: legs.flatMap((l) => ('at' in l ? [l.at] : l.way.slice(1, -1))) } });
+    people.push({ id: `hum-street-${id}`, seed: r.seed, look, pose: hands.pose, holds: [...hands.holds], ahead: hash2(r.seed, 3) * (r.walks.length ? dayOf(r) : 40), goes: { slot, pace: r.walks.length ? r.pace : 0, ...legsOf(r) } });
   }
+  // And so do those who walk in the streets round it. They take a body that is there anyway, wherever one of their kind already holds the same
+  const strolls = new Set<Someone>(); if (!PHONES) STREETS.forEach(([street, who], i) => {
+    const plan = room.planOf(room[`STREET_${i}`], street, { rain: true }) as Plan;
+    for (const id of who) {
+      const r = plan.plan.residents.find((q) => q.id === `${street}/${id}`), hands = plan.own.get(`${street}/${id}`)?.way; if (!r || !hands || !r.walks.length) throw new Error(`Nobody called '${id}' walks in ${street} any more`);
+      const p: Someone = { id: `${street}-${id}`, seed: r.seed, look: room.lookOf(r.voice), pose: hands.pose, holds: [...hands.holds], ahead: hash2(r.seed, 3) * dayOf(r), goes: { slot: -1, pace: r.pace, ...legsOf(r) } }; strolls.add(p); people.push(p);
+    }
+  });
   if (lanes.length) console.log(`  on all rings two middles are ${free.d.toFixed(2)} m apart at the least (${free.who})`);
 
   // On phones all of them are there too, but few bodies do what they do: of all who stand, sit or walk in one way only the most frequent looks stay, and the others take one of those. Their clothes stay their own.
@@ -138,8 +167,13 @@ export async function crowd(room: Room, folder: string, ground: Ground, voices: 
 
   // ---- which body each gets. A movement belongs to a body, so whatever few of them do, one body does
   const kinds = new Map<string, Someone[]>(); for (const p of people) { if (p.goes) continue; const key = `${p.look} ${p.pose} ${loadOf(p)} ${p.seat ?? ''} ${p.lane ?? ''}`, l = kinds.get(key); if (l) l.push(p); else kinds.set(key, [p]); }
-  const slots = new Map<Someone, number>(); let turn = 0; for (const p of people) if (p.goes) slots.set(p, p.goes.slot);
+  const slots = new Map<Someone, number>(); let turn = 0; for (const p of people) if (p.goes && !strolls.has(p)) slots.set(p, p.goes.slot);
   for (const group of kinds.values()) { const own = into.roster.flatMap((o, n) => (o.look === group[0]!.look ? [n] : [])), most = PHONES ? 1 : Math.min(own.length, Math.ceil(group.length / 3)); if (!own.length) throw new Error(`Nobody looks like '${group[0]!.look}'`); group.forEach((p, k) => slots.set(p, own[(turn + k % most) % own.length]!)); turn++; }
+
+  for (const p of strolls) {
+    const own = into.roster.flatMap((o, n) => (o.look === p.look ? [n] : [])), there = [...slots].filter(([, s]) => own.includes(s)); if (!own.length) throw new Error(`Nobody looks like '${p.look}'`);
+    slots.set(p, (there.find(([q]) => loadOf(q) === loadOf(p)) ?? there[0])?.[1] ?? own[0]!);
+  }
 
   // ---- bodies
   const { sheet } = into; interface Cast { body: any; tall: number; own: number; forms: Map<string, number>; moves: Map<string, number> } const casts = new Map<number, Cast>(); let bytes = 0;
