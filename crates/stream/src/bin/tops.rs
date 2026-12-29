@@ -18,6 +18,7 @@ fn main() -> ExitCode {
     }
     let shod = args.iter().position(|a| a == "--barefoot").map(|i| args.remove(i)).is_none();
     let mut good = true;
+    let reach = stream::Config::laptop().reach();
     for path in &args {
         let file = std::fs::read(path).expect("a file");
         let mut words = vec![0u32; file.len().div_ceil(4)];
@@ -80,7 +81,7 @@ fn main() -> ExitCode {
             let mut said = (u32::MAX, 0.0);
             for &(batch, foot, gone_at) in &feet {
                 if said.0 != batch {
-                    said = (batch, stands.away(&costs, batch, at, 0.0).until);
+                    said = (batch, stands.away(&costs, batch, at, 0.0, reach).until);
                 }
                 let d = if gone_at > 0.0 { stream::pos::len(stream::pos::sub(foot, at)) - gone_at } else { f32::NEG_INFINITY };
                 if said.1 > d + 1.0e-3 {
@@ -92,7 +93,7 @@ fn main() -> ExitCode {
                 }
             }
             for ((batch, top, bx, clumps), own) in hang.iter().zip(&boxes) {
-                let last = stands.away(&costs, *top, at, 0.0);
+                let last = stands.away(&costs, *top, at, 0.0, reach);
                 let d = box_dist(at, bx).max(last.near);
                 looked += 1;
                 nearer += u64::from(d > box_dist(at, bx) + 1.0 || last.until > 0.0);
@@ -101,7 +102,7 @@ fn main() -> ExitCode {
                 let finer = costs.clumps[clumps.clone()].iter().map(clump).fold(f32::MAX, f32::min).max(box_dist(at, bx));
                 let least = box_dist(at, own).min(finer);
                 let end = |c: &stream::costs::Clump| if c.rides > 0 || c.gone_at <= 0.0 { f32::NEG_INFINITY } else { stream::pos::len(stream::pos::sub(c.at, at)) - c.radius - c.gone_at };
-                let ends = costs.clumps[clumps.clone()].iter().map(end).fold(stands.away(&costs, *batch, at, 0.0).until, f32::min);
+                let ends = costs.clumps[clumps.clone()].iter().map(end).fold(stands.away(&costs, *batch, at, 0.0, reach).until, f32::min);
                 let (d, least) = if last.until > ends { (last.until, ends) } else { (d, least) };
                 if d > least + 1.0e-3 {
                     if wrong == 0 {

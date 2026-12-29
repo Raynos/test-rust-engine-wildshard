@@ -130,3 +130,23 @@ fn where_it_just_fits_textures_get_sharp_once_and_stay_so() {
     assert!((3..12).contains(&fit), "{fit} of 12 fit: the test says nothing");
     assert!(faults.is_empty(), "limit, sharp before and after each half, ups, downs, the last in seconds, fits: {faults:?}");
 }
+
+/// A pool so small that only the least sharp textures fit: then those come, all of them, and nothing waits for room that never comes.
+/// What one stands in the middle of is 0 m away, and gives way like all else.
+#[test]
+fn where_only_the_least_sharp_fit_nothing_waits() {
+    let world = world();
+    let mut free = rig(&world, 11_000);
+    let (needs, ..) = stand(&mut free, 20);
+    let [whole, half, least] = [1.0, 0.5, 1.0 / 64.0].map(|sharp| check::tiles_at(&free.brain, sharp));
+    println!("{needs} needed, by the count {whole} whole, {half} at half, {least} at the least");
+    assert!(whole == needs && half < whole && least < half, "the test says nothing");
+    for limit in [least + least / 50, (least + half) / 2] {
+        let mut rig = rig(&world, limit);
+        let (now, sharp, changes, asks) = stand(&mut rig, 60);
+        let s = &rig.brain.stats;
+        println!("{limit}: {now} needed, sharp {sharp:.3}, {changes} changes, {asks} asks, {} queued, {} on the way, {} without room", s.queued, s.in_flight, s.no_room);
+        assert!(now <= limit && sharp < 1.0, "{now} of {limit} at {sharp}");
+        assert_eq!((changes, asks, s.queued, s.in_flight, s.no_room), (0, 0, 0, 0, 0), "{limit}");
+    }
+}
