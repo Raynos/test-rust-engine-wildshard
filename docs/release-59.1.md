@@ -1,6 +1,6 @@
 # Release 59.1
 
-Built and checked on 29 December 2026, not yet online.
+Online since 29 December 2026, 09:51.
 
 Pine Hollow draws faster on computers and keeps more of itself on phones, on top of [release 59](release-59.md).
 
