@@ -27,7 +27,8 @@ Nine Dragon City has its evening sun inside too, and small computers can't lose 
 
 ## Known
 
-- **The journey into the city by the menu takes 7 to 10 seconds the first time** until one can walk, much as with 56. In one of two rounds 56.1 took 10 s the second time too, where 56 took 5; the other round didn't show it
+- **The journey into the city by the menu takes 7 to 10 seconds the first time** until one can walk, much as with 56. In one of two rounds 56.1 took 10 s the second time too, where 56 took 5; the other round didn't show it.
+  In one jump of four the market's people weren't there yet when one could walk; they stood there 4 s later
 - **The city's phone file is the one of 55:** nothing of the new evening light is in it
 - **Seen from Signal Dunes, one round tower in the middle of Nine Dragon has no windows.** The cure comes with 57
 - **From 340 m on some of the city's lit squares lie on beams and on the temple**
