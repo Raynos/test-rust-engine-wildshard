@@ -101,6 +101,8 @@ pub struct Params {
     pub loaders: Option<u32>,
     /// Pieces of docs/memory-1gb-plan.md, all off: `tight`, `thin`, `most`, `shows`, `hidefolk`, `fixed` and `ring` in the address.
     pub trials: gpu::rows::Trials,
+    /// Whether shapes are packed while loading, `trials.tight`. Without a word phones and tablets do, and computers don't: `on_machine`.
+    pub tight: Option<bool>,
     /// Millions of bytes that may be on their way at once: answers, downloads and zones that are being opened. 0: as before.
     pub way: u32,
     /// Whether shapes that lay on the card stay ready in memory for when one comes back.
@@ -300,6 +302,7 @@ impl Default for Params {
             late: 1,
             loaders: None,
             trials: gpu::rows::Trials::default(),
+            tight: None,
             way: 0,
             ready: false,
             gives: false,
@@ -468,6 +471,7 @@ impl Params {
         self.loaders.get_or_insert(on.loaders);
         self.rests.get_or_insert(on.rests);
         self.gently.get_or_insert(on.gently);
+        self.trials.tight = *self.tight.get_or_insert(phone);
         if phone && self.low {
             self.hold.get_or_insert(PHONES_HOLD);
         }
@@ -625,7 +629,10 @@ impl Params {
             "pieces" => self.pieces = Some(between(value, 0, 2)?),
             "farfirst" => self.far_first = Some(between(value, 0.0, 1.0)?),
             "loaders" => self.loaders = Some(between(value, 1, 4)?),
-            "tight" => self.trials.tight = on()?,
+            "tight" => {
+                self.trials.tight = on()?;
+                self.tight = Some(self.trials.tight);
+            }
             "thin" => self.trials.thin = on()?,
             "most" => self.trials.most = between(value, 0, 20_000)?,
             "shows" => self.trials.shows = between(value, 0, 2)?,
@@ -1011,6 +1018,18 @@ mod tests {
         assert_eq!([swift("?low=1&swift=1", "iphone"), swift("?swift=.7", "phone")], [1.0, 0.7]);
         // Somebody else's options aren't ours, and take nothing away.
         assert_eq!(of("?fbclid=low", true), low);
+    }
+
+    /// One store, one form, for all zones of a visit: phones pack, computers only for who asks, and the address has the last word.
+    #[test]
+    fn phones_pack_their_shapes_and_computers_do_not() {
+        let packs = |query: &str, phone: bool| {
+            let mut p = Params::on_page(query, phone, "").unwrap();
+            p.on_machine("", phone);
+            p.sizes(Share::named(if phone { "iphone" } else { "large" }).unwrap()).trials.tight
+        };
+        assert_eq!([packs("", true), packs("?low=0", true), packs("", false), packs("?low=1", false)], [true, true, false, false]);
+        assert_eq!([packs("?tight=0", true), packs("?tight=1", false)], [false, true]);
     }
 
     #[test]
