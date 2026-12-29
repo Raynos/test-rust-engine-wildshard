@@ -34,7 +34,9 @@ pub struct Cooked {
 
 /// Merged copies of one model may add this many triangles to the zone's own shape before
 /// they have to wait for a coarser step.
-const MERGED_TRIANGLES: usize = 60_000;
+pub const MERGED_TRIANGLES: usize = 60_000;
+/// Copies of one model with fewer triangles together are no model at all: they lie in the zone's own shape from the finest step on.
+pub const LIGHT_COPIES: usize = 20_000;
 
 /// The commit this cook was built from, and 1 if its source had other changes.
 const BUILT: (u32, u32) = (number(env!("COOK_COMMIT")), number(env!("COOK_CHANGED")));
@@ -183,7 +185,7 @@ pub fn cook_again(bytes: &[u8], options: &Options, again: &mut dyn FnMut(&[u8]) 
         .iter()
         .enumerate()
         .filter_map(|(i, s)| (!taken[i]).then_some(s))
-        .partition(|s| json.meshes[s.mesh].leaves.is_none() && belongs_to_body(s, &src[s.mesh]));
+        .partition(|s| json.meshes[s.mesh].leaves.is_none() && belongs_to_body(s, &src[s.mesh], options.merged[1]));
     // Whatever a rule says, the light before and after one shape takes over from others is looked at here.
     let points: Vec<bool> = all.iter().map(|a| body.iter().any(|s| std::ptr::eq(*s, a))).collect();
     let [lines, jumps] = swaps(
@@ -1599,14 +1601,14 @@ fn trees(all: &[Set], baker: &mut Baker<'_>, options: &Options) -> (Vec<bool>, V
 }
 
 /// One of a kind, or so few and light that copies cost less than a model.
-pub(crate) fn belongs_to_body(s: &Set, src: &Source) -> bool {
+pub(crate) fn belongs_to_body(s: &Set, src: &Source, light: usize) -> bool {
     // Only a copy has a distance.
     if s.mover.is_some() || s.kind == Kind::Plant || s.far == Far::None || s.starts.is_some() {
         return false;
     }
     let (n, tris) = (s.list.len(), src.tris.len());
     let radius = (src.max - src.min).length() / 2.0;
-    n < 3 || (n * tris < 20_000 && (s.kind == Kind::Static || large_rock(s, tris))) || (radius > 20.0 && n <= 8)
+    n < 3 || (n * tris < light && (s.kind == Kind::Static || large_rock(s, tris))) || (radius > 20.0 && n <= 8)
 }
 
 #[derive(Clone)]
@@ -1781,7 +1783,7 @@ fn build_model(
                 break crown;
             }
         }
-        if !merges || left * set.list.len() <= MERGED_TRIANGLES || last >= 6 {
+        if !merges || left * set.list.len() <= options.merged[0] || last >= 6 {
             break dag;
         }
         last += 1;
@@ -1841,7 +1843,7 @@ fn sketched(mut src: Vec<Source>, all: &[Set]) -> Vec<Source> {
     const FEW: usize = 24;
     let mut leaves = vec![true; src.len()];
     for s in all {
-        leaves[s.mesh] &= s.leave.is_some() && s.far == Far::None && s.mover.is_none() && !belongs_to_body(s, &src[s.mesh]);
+        leaves[s.mesh] &= s.leave.is_some() && s.far == Far::None && s.mover.is_none() && !belongs_to_body(s, &src[s.mesh], LIGHT_COPIES);
     }
     for (s, _) in src.iter_mut().zip(leaves).filter(|(s, leaves)| *leaves && s.leaf.is_none() && s.tris.len() > FEW) {
         let n = s.tris.len();

@@ -117,9 +117,13 @@ const EACH: usize = 2;
 pub fn grain(zones: &[(Vec<u8>, Vec<u8>, String)]) -> Result<Vec<u8>> {
     use format::coder::grain::{EVEN, MOST, Row, write};
     let (mut rows, mut all) = (Vec::new(), Vec::new());
+    // Zones that one generator makes have the same floor, with the same numbers. They share its tile, for the card has room for few.
+    let mut made: Vec<(String, u32)> = Vec::new();
     for (pack, zone, traits) in zones {
         let pack = Pack::read(pack)?;
         let shader = |m: usize| pack.json.materials[m].surface.as_ref().map(|s| s.shader);
+        // A picture is this zone's own, so a ground that reads one is like no other.
+        let same = |m: usize| pack.json.materials[m].surface.as_ref().filter(|s| s.textures.is_empty()).map(|s| format!("{:?} {}", s.params, pack.json.shaders[s.shader].wgsl));
         let mut tiles = tiles(&pack, &crate::floor::underfoot(traits))?;
         tiles.retain(|t| (FAINTEST..COARSEST).contains(&t.strength));
         tiles.sort_by(|a, b| b.area.total_cmp(&a.area));
@@ -128,9 +132,14 @@ pub fn grain(zones: &[(Vec<u8>, Vec<u8>, String)]) -> Result<Vec<u8>> {
         let mut own: Vec<(Option<usize>, u32)> = Vec::new();
         for t in &tiles {
             let known = own.iter().find(|o| o.0 == shader(t.material)).map(|o| o.1);
-            let Some(tile) = known.or_else(|| (own.len() < EACH).then_some(all.len() as u32)) else { continue };
+            let like = same(t.material);
+            let there = made.iter().find(|m| Some(&m.0) == like.as_ref()).map(|m| m.1);
+            let Some(tile) = known.or_else(|| (own.len() < EACH).then_some(there.unwrap_or(all.len() as u32))) else { continue };
             if known.is_none() {
                 own.push((shader(t.material), tile));
+            }
+            if known.is_none() && there.is_none() {
+                made.extend(like.map(|l| (l, tile)));
                 all.push(t.grain.iter().map(|g| (g * EVEN).round().clamp(0.0, 255.0) as u8).collect());
             }
             eprintln!("cook: {:13} {:40} {:7.0} m2, strength {:.3}, tile {tile}", pack.json.zone.slug, t.name, t.area, t.strength);

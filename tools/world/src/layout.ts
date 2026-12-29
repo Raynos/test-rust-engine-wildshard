@@ -20,10 +20,13 @@ export function build(plan: Plan, kinds: readonly Kind[]): World {
   const used = new Set(cells);
   for (const k of kinds) if (k.gates && used.has(names.indexOf(k.name))) for (const s of SIDES) if (!k.gates[s].open) notes.push(`${k.name}: the road doesn't meet its ${s} gate. ${k.gates[s].height === null ? 'There is no ground there.' : `The land is at ${k.gates[s].height!.toFixed(2)} m, and the most is ${GATE_STEP} m.`}`);
   if (plan.turn && grid.repeats) { const left = repeats(cells.map((c, i) => c * 4 + turns[i]), size); notes.push(`Counting which way each zone stands, ${left} blocks of 3 x 3 have come before.`); }
-  // One row of the world to a line, so that two layouts can be compared by eye.
+  return { ...grid, notes, turns, text: written(plan.seed, grid, turns, plan.shard) };
+}
+
+/** The file that `cook world` reads. One row of the world to a line, so that two can be compared by eye. */
+export function written(seed: number, { size, cells, names }: Grid, turns: readonly number[] = [], shard = (name: string): string => `${name}.wshard`): string {
   const rows = Array.from({ length: size }, (_, z) => '    ' + cells.slice(z * size, z * size + size).map((c, x) => { const t = turns[z * size + x]; return t ? `{"shard":${c},"turn":${t}}` : `{"shard":${c}}`; }).join(', '));
-  const text = `{\n  "seed": ${plan.seed},\n  "half": ${mid},\n  "shards": ${JSON.stringify(names.map(plan.shard))},\n  "cells": [\n${rows.join(',\n')}\n  ]\n}\n`;
-  return { ...grid, notes, turns, text };
+  return `{\n  "seed": ${seed},\n  "half": ${(size - 1) / 2},\n  "shards": ${JSON.stringify(names.map(shard))},\n  "cells": [\n${rows.join(',\n')}\n  ]\n}\n`;
 }
 
 export function show(w: World): string {

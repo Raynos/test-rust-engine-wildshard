@@ -123,10 +123,14 @@ pub struct Options {
     /// times further may lie what fills it up. The tighter, the fewer shapes are held for copies that nobody sees, and the
     /// more lists there are, each with a group and a page. See `cook::fill_up`.
     pub lists: [f64; 2],
+    /// Copies of one model become part of the zone's own shape at the step where they have so few triangles together, and those with fewer than
+    /// the second number at their finest are part of it from the start. The lower, the smaller the file, since a copy costs only its place, and
+    /// the more copies are drawn one by one.
+    pub merged: [usize; 2],
 }
 impl Default for Options {
     fn default() -> Self {
-        Self { source_error: 0.002, color_tolerance: 0.12, progress: false, rounded: false, open: vec![], light: None, near: None, places: false, crowded: false, lists: [0.75, 1.3] }
+        Self { source_error: 0.002, color_tolerance: 0.12, progress: false, rounded: false, open: vec![], light: None, near: None, places: false, crowded: false, lists: [0.75, 1.3], merged: [crate::cook::MERGED_TRIANGLES, crate::cook::LIGHT_COPIES] }
     }
 }
 

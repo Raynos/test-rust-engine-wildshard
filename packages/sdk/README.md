@@ -604,6 +604,8 @@ const found = shareRepeats(zone.scene);   // { things, copies, before, after }: 
 - The points of one thing must follow each other in the merged shape, in the same order each
   time. That is so when a builder writes prop after prop.
 - Things under 48 triangles (`least`) or in fewer than 3 places (`copies`) stay merged.
+- The longest runs win: a row of stalls that comes three times is one thing. `most: 500` keeps things under 500
+  triangles, so that the single stall is found sixty times.
 - All point data must agree. Name what may differ in `ignore`: most often `uv`, when it is
   the place in metres. A copy then shows the first one's.
 - It runs before you turn on movement: it swaps each mesh's geometry, and hangs the copies
