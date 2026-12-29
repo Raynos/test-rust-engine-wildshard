@@ -177,6 +177,7 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
 
   // ---- everything built ----
   const LATER = /^(under$|under:|underfires|sky$|grass$|flames$|water$|far-country$|contact)/;      // (what lies under the hills has its own part)
+  const STAYS = 'stays';      // (ropes over the bridges of the Canopy Walk, 1 m over the deck: people go through them, as in the room)
   const walk = (o: any, set: string): void => {
     if (LATER.test(o.name) || o === w.flora.field.group || o === w.particles.group || o === w.millWheel || o === w.glowworms) return;
     if (o.isLOD) { walk(o.levels[0].object, 'road stones'); return; }
@@ -188,7 +189,7 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
     } else if (o.isMesh) {
       const m = o.material as ShaderMaterial, g = o.geometry as BufferGeometry;
       if (m.uniforms?.uBiomeTex) { if ('EXPOSED_GRANITE' in m.defines) add('granite', plain(g, null).applyMatrix4(o.matrixWorld), material(landing.ground, { granite: 1 })); }      // (the land itself is the zone's ground)
-      else if (g.getAttribute('position') && m.uniforms) { const paint = paintOf(m); add(here, shapeOf(g, paint).applyMatrix4(o.matrixWorld), paint.m); }
+      else if (g.getAttribute('position') && m.uniforms) { const paint = paintOf(m), mesh = add(o.name === STAYS ? STAYS : here, shapeOf(g, paint).applyMatrix4(o.matrixWorld), paint.m); if (o.name === STAYS) solid(mesh, false); }
       else console.log('mossgate: left out', here, m.type);
     }
     for (const c of o.children) walk(c, here);
@@ -198,7 +199,7 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
   scene.updateMatrixWorld(true);
   for (const c of scene.children) walk(c, '');
   // What was built again and again and then merged is stored once. Of the rest, small loose pieces leave with distance (nobody sees a pot from 500 m).
-  const SMALL = 1.5, built = world.children.filter((o: any) => o.isMesh && !o.isInstancedMesh && !['granite'].includes(o.name)) as Mesh[], own = new Group(); own.name = 'built';
+  const SMALL = 1.5, built = world.children.filter((o: any) => o.isMesh && !o.isInstancedMesh && !['granite', STAYS].includes(o.name)) as Mesh[], own = new Group(); own.name = 'built';
   for (const m of built) own.add(m);
   world.add(own); const found = shareRepeats(own); report['built, shared again'] = { shapes: found.things, copies: found.copies, triangles: found.after - found.before };
   for (const m of [...own.children] as Mesh[]) {
