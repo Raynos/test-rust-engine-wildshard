@@ -179,8 +179,9 @@ export function convert(room: Room, world: Object3D, T: Record<string, Texture>)
     if (!m) made.set(key, (m = surface(s, { ...Object.fromEntries(s.textures.filter((t) => t in T && !(t in settings)).map((t) => [t, T[t]])), ...settings } as any, look as any)));
     return m;
   };
-  /** The rock that stands and slopes keeps its beds far away (`far_` in shaders/land.ts); `turns`: the picture of the beds is 512 m high. */
-  const rockOf = (what: string): SurfaceMaterial => material(land.lands[what], {}, what === 'wall' || what === 'slope' ? { far: { look: 'mesa', turns: { strata: 1 / 512 } } } : {});
+  /** The rock that stands and slopes keeps its beds far away (`far_` in shaders/land.ts); `turns`: the picture of the beds is 512 m high. What stands steep, cliffs and needles, wears its shader in Low graphics
+   *  too: with one colour a point they look like melted wax there. Slopes, slabs and soil stay as they were. */
+  const rockOf = (what: string): SurfaceMaterial => material(land.lands[what], {}, what === 'wall' || what === 'slope' ? { far: { look: 'mesa', turns: { strata: 1 / 512 } }, ...(what === 'wall' ? { painted: false } : {}) } : {});
   const tell = (what: string, tris: number, copies: number): void => { const r = (report[what] ??= { shapes: 0, copies: 0, stored: 0, placed: 0 }); r.shapes++; r.copies += copies; r.stored += tris; r.placed += tris * copies; };
   /** Whether the mesh at hand throws a shadow in the room, which says so by layers (room/render/shadows.ts), and not at all for low plants, small stones and what stands in the mines. The rock inside
    *  the mines throws one here all the same: it lies under rock that does. */
