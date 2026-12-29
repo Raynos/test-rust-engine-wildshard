@@ -138,6 +138,28 @@ fn surface_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   params: { level: 0 },
 });
 
+/**
+ * The river's stones on their bars once more, for phones: low graphics paint the ground from one averaged picture, half a metre a texel, and there the
+ * bars are plain brown. It is the ground's own picture at the ground's own place, so where the ground shows its stones as well, each lies on itself.
+ */
+export const gravel = shader({
+  name: 'gravel', uses: ['shade', 'lit', 'end'], textures: ['stones', 'cover', 'lines', 'noise'],
+  code: /* wgsl */ `
+fn surface_gravel(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
+  let xz = p.pos.xz;
+  let gx = p.ddx_pos.xz;
+  let gy = p.ddy_pos.xz;
+  let st = ws_tex(m, $stones, xz / ${STONES}.0, gx / ${STONES}.0, gy / ${STONES}.0);
+  let what = ws_tex(m, $cover, xz / ${MAP}.0 + .5, gx / ${MAP}.0, gy / ${MAP}.0);
+  let line = ws_tex(m, $lines, xz / ${MAP}.0 + .5, gx / ${MAP}.0, gy / ${MAP}.0);
+  let slow = ws_tex(m, $noise, xz * .045, gx * .045, gy * .045).b;
+  let damp = 1.0 - smoothstep(.6, 3.6, line.b * 8.0);
+  let c = st.rgb * mix(.9, 1.1, slow) * mix(vec3f(1.0), vec3f(.6, .61, .64), damp);
+  let lit = @lit(c, p.nrm, .12, 0.0, 0.0, 1.0 - line.a * .45, p.sun * @clouds(p, m), 0.0, p, z);
+  return @end(lit, st.a * smoothstep(.4, .5, what.g), p.nrm, p, z);
+}`,
+});
+
 /** Every rock, cliff and scree piece (the room: world/rocks.ts). Point colour: r how open, g the bed's tone, b a worn edge, a bare of snow. */
 export const rock = shader({
   name: 'rock', uses: ['shade', 'lit', 'shine', 'end'], textures: ['soil', 'noise'], params: { granite: 0, joints: 1, wetTop: [0, -9999, 0], wetFoot: [0, -9999, 0], shown: 0 },

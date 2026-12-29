@@ -52,6 +52,9 @@ export interface Meadow {
   cover: (x: number, z: number) => number;
   tall: (x: number, z: number) => number;
   blade: (x: number, z: number) => C;
+  /** River stones, 0 to 1: they lie from .45 on. And bare earth, trodden or driven. */
+  gravel: (x: number, z: number) => number;
+  dirt: (x: number, z: number) => number;
   /** Flowers: how thick a drift is here, and which of the six kinds it is. */
   drift: (x: number, z: number) => [thick: number, kind: number];
   /** Tall grass, 0 to 1. */
@@ -104,21 +107,22 @@ export function meadow(): Meadow {
   const T = 1024, pebble = reader(G.uStoneTex.value!, true), stones = new Uint8Array(T * T * 4), len = Math.hypot(DAY.towards[0], DAY.towards[2]), sx = DAY.towards[0] / len, sz = DAY.towards[2] / len;
   for (let j = 0; j < T; j++) for (let i = 0; i < T; i++) {
     const x = (i + .5) / T, z = (j + .5) / T, grit = noise(x * 2, z * 2)[1];
-    let c = blend(paintOf(150, 146, 140), paintOf(190, 184, 172), edge(.5, grit)), lit = 0, dark = 0;
+    let c = blend(paintOf(150, 146, 140), paintOf(190, 184, 172), edge(.5, grit)), lit = 0, dark = 0, there = 0;
     for (const [often, few, ox, oz] of [[STONES / 1.25, 0, 0, 0], [STONES / 2.5, .84, .37, .61], [1, .94, .71, .23]]) {
       const u = x * often + ox, v = z * often + oz, a = pebble(u, v), b = pebble(u + sx * .26 / STONE_N, v + sz * .26 / STONE_N), ha = a[0] >= few ? a[1] : 0, hb = b[0] >= few ? b[1] : 0, here = edge(.1, ha);
       let k = blend(paintOf(178, 174, 170), paintOf(230, 224, 212), Math.floor(a[0] * 2.999) * .5);
       if (fract(a[0] * 7.31) > .86) k = blend(k, paintOf(200, 180, 152), .7);
       if (fract(a[0] * 5.37) > .9) k = blend(k, paintOf(122, 120, 128), 1);
-      c = blend(c, k, here); lit = Math.max(lit, edge(.07, ha - hb) * here); dark = Math.max(dark, edge(.07, hb - ha) * Math.max(here, edge(.1, hb)));
+      c = blend(c, k, here); there = Math.max(there, here); lit = Math.max(lit, edge(.07, ha - hb) * here); dark = Math.max(dark, edge(.07, hb - ha) * Math.max(here, edge(.1, hb)));
     }
     c = times(c, 1 + lit * .08 - dark * .28);
-    stones.set([screen(c[0]), screen(c[1]), screen(c[2]), 255], (j * T + i) * 4);
+    // (the fourth: where a stone is, and not the grit between them. The ground doesn't read it; `gravel` in shaders/land.ts does)
+    stones.set([screen(c[0]), screen(c[1]), screen(c[2]), byte(there)], (j * T + i) * 4);
   }
   const map = (data: Uint8Array, n: number, name: string, srgb = false, wrap: 'clamp' | 'repeat' = 'clamp'): Texture => asIs(pixels(data, n, n, { srgb, wrap, name }));
   return {
     textures: { meadow: map(grass, N, 'meadow', true), cover: map(cover, N, 'what lies where'), lines: map(line, N, 'roads and shores'), relief: map(lean, S, 'soil relief', false, 'repeat'), stones: map(stones, T, 'river stones', true, 'repeat'), soil, noise: G.uNoiseTex.value!, clouds: G.uCloudTex.value! },
-    cover: coverAt, drift: driftAt, wild: (x, z) => m2(uv(x), uv(z))[0],
+    cover: coverAt, drift: driftAt, gravel: (x, z) => m1(uv(x), uv(z))[1], dirt: (x, z) => m1(uv(x), uv(z))[0], wild: (x, z) => m2(uv(x), uv(z))[0],
     tall: (x, z) => {
       const a = m2(uv(x), uv(z)), b = m3(uv(x), uv(z)), tall = a[0];
       let h = mix(.42, 1.2, tall) * mix(1, .72, b[0]) * mix(1, .6, b[2]) * mix(1, .55, a[2]) * mix(1, 1.25, a[3] * (1 - tall));

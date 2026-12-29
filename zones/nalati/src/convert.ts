@@ -6,6 +6,8 @@ import * as land from '../shaders/land.ts';
 import * as plants from '../shaders/plants.ts';
 import * as things from '../shaders/things.ts';
 import type { buildRoom } from './build-room.ts';
+import { PAINTS, finds } from './finds.ts';
+import { BARS, drawn, even, patch, stony } from './gravel.ts';
 import { FLOWERS, bled, type Meadow } from './maps.ts';
 import { CLIFF_NAMES } from './room/world/cliffs.ts';
 import { rockKit } from './room/world/rocks.ts';
@@ -148,6 +150,12 @@ export async function convert(room: Room, zone: Zone, maps: Meadow, world: Objec
     if (mesh && (piece === 'fern' || piece === 'herb')) undergrowth(mesh);
   }
 
+  // ---- what lies there to be found, each as itself. Nobody stands on them or bumps into them, as in the room ----
+  for (const { kind: what, paint, shape, at } of finds((x, z) => w.ground(x, z))) {
+    const [settings, look] = PAINTS[paint], mesh = copies(what, plain(shape, 'aColor', ['aData']), material(things.paint, settings, look), at);
+    if (mesh) solid(mesh, false);
+  }
+
   // ---- what is left: camps, props, cloth, the barrow and the water, by the program each was drawn with ----
   // The barrow under the mounds is a place of its own: no sun, no sky, and torchlight the room baked into its stone. (Its box ends under the land, which begins at 4.1: a hero in it has its light.)
   const barrow = zone.space('barrow', { box: [100, -34, 15, 186, 4, 106] }), under = barrow.part('barrow');
@@ -237,7 +245,7 @@ export async function convert(room: Room, zone: Zone, maps: Meadow, world: Objec
 
   vapours(zone, barrow, room, material, (g, m) => tell('smoke and fire', g.index!.count / 3, 1));
   for (const make of last) make();
-  meadowPlants(zone, maps, material);
+  meadowPlants(zone, maps, material, w.zone);
   return report;
 }
 const fract = (v: number): number => v - Math.floor(v);
@@ -305,7 +313,7 @@ class Plant {
 const RINGS = [{ name: '', perM2: 150 / 8, whole: 8, reach: 11, wide: .012, spread: .19, blades: 8, parts: 4, from: 0 }, { name: 'far ', perM2: 22 / 7, whole: 48, reach: 60, wide: .03, spread: .22, blades: 7, parts: 2, from: 1 }];
 /** Flowers to a square metre in the near ring, and the far ring's share of them. */
 const HEADS = 12;
-function meadowPlants(zone: Zone, maps: Meadow, material: (s: Shader, settings?: Settings, look?: object) => SurfaceMaterial): void {
+function meadowPlants(zone: Zone, maps: Meadow, material: (s: Shader, settings?: Settings, look?: object) => SurfaceMaterial, valley: { heightAt: (x: number, z: number) => number; waterDepthAt: (x: number, z: number) => number }): void {
   const r = rng('meadow'), pick = (a: number, b: number): number => a + r() * (b - a), smooth = (a: number, b: number, x: number): number => { const v = Math.min(1, Math.max(0, (x - a) / (b - a))); return v * v * (3 - 2 * v); };
   // A plant is drawn at its height, its spread with it, so short grass and tall grass are two plants: `real` is the height each is made for.
   const clump = (ring: typeof RINGS[number], real: number, tall: boolean, m: Material): Mesh => {
@@ -362,6 +370,13 @@ function meadowPlants(zone: Zone, maps: Meadow, material: (s: Shader, settings?:
   zone.field('seed stalks', stalk(), {
     // (a map each 2 m, as the ground has a point each 2 m: 1 m only for the near ring, whose edges one stands at. The maps of all fields are 152 blocks so, not 320)
     perM2: HEADS, whole: 48, reach: 60, onPhones: { reach: 30, whole: 7.5 }, shapes: 1, size: [.42, 1.2], step: 2, tint, density: (x, z) => seeds(x, z) * Math.min(1, Math.max(0, (maps.cover(x, z) - .36) / .3)), tall: (x, z) => maps.wild(x, z),
+  });
+  // The river's stones for phones alone. Whole to 28 m, in low graphics to a third of that; computers have them on the ground itself.
+  // A map each metre, of the land as it is drawn: from one each 2 m a patch would hang in the air or be buried wherever two triangles meet in a crease.
+  const flat = even(valley.heightAt), bars = material(land.gravel, {}, { alpha: 'mask', cutoff: .5 });
+  for (const [where, area] of BARS) zone.field(`gravel of ${where} for phones`, patch(bars), {
+    perM2: 1.3, whole: .1, reach: 30, onPhones: { reach: 30, whole: 28 }, shapes: 1, size: [.85, 1.25], step: 1, upright: 0, casts: false, area, height: drawn(valley.heightAt),
+    density: (x, z) => stony(maps.gravel(x, z), maps.dirt(x, z), valley.waterDepthAt(x, z)) * flat(x, z),
   });
   // Grass for phones alone, of the near ring's own plants; the near ring itself isn't there. All of it stands to 15 m, in low graphics to a third of that, 5 m,
   // as many plants as the meadow had there before, and the last is gone at 60 m. Its reach stays 120 m, whose eighth is the same 15 m, for a page that doesn't know
