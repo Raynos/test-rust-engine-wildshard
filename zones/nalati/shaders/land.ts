@@ -158,7 +158,9 @@ fn surface_gravel(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let ao = 1.0 - line.a * .45;
   let shadow = p.sun * @clouds(p, m);
   let lit = @lit(c, p.nrm, .12, 0.0, 0.0, ao, shadow, 0.0, p, z) + @shine(p.nrm, mix(.9, .35, damp), ao, shadow, p, z);
-  return @end(lit, st.a * smoothstep(.4, .5, what.g), p.nrm, p, z);
+  // Stones are a third of the picture, so where a pixel is as wide as one, all would be hole. There the patch closes, and has the picture's mean, as the ground.
+  let closed = .25 * smoothstep(.015, .08, max(length(gx), length(gy)));
+  return @end(lit, (st.a + closed) * smoothstep(.4, .5, what.g), p.nrm, p, z);
 }`,
 });
 
