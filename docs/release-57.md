@@ -1,6 +1,6 @@
 # Release 57
 
-Built and checked on 29 December 2026, not yet online.
+Online since 29 December 2026, 03:24.
 
 The lamps are lit when a jump by the menu ends, Mossgate's rope bridges can be crossed, and Brasscap has its evening sun again, on top of [release 56.1](release-56.1.md).
 
