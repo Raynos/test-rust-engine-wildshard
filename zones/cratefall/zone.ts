@@ -37,7 +37,7 @@ export default defineZone({ slug: 'cratefall', name: 'Cratefall', seed: 5447, so
   zone.halo(plain(room.light.sky.horizon));
   // The dark corners of the room's last step, fitted to its own formula. Not decided yet: only with ?looks=1.
   zone.view([-10, 3, 1.5], 1.541, 0.08); zone.music(114.2856875);
-  zone.underfoot('land', 'paving');
+  zone.underfoot('land', 'paving', 'thing'); // the square's top layer wears 'thing', as signs do
   // As in the room, nothing but the zone's own shaders dims the light of sky and ground. Without this a shadow is black where the cook found no open sky.
   zone.look({ shade: 'undimmed', sunShadows: true });
   zone.hero('rook'); zone.tryLook({ frame: { dark: .166, from: .2 } });
