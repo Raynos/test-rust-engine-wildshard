@@ -102,6 +102,9 @@ const PLANTS: Record<string, { shader: 'built' | 'plant' | 'leaf'; set: Look }> 
 const PRINTS: Leaving = { gone: 153, thin: 122 }, PRINTS_ACROSS = 16;
 /** What is built or grows is drawn from both sides: with one state for all of it, the engine needs fewer groups of shaders. */
 const BOTH: Look = { side: 'double' };
+/** The cliffs, the boulders on the shores and the Crown Stones keep their own shader in Low too. All that makes them stone, its cracks and layers, is in
+ * their pictures: painted on their few points they are smooth walls of one colour. */
+const STONY: Look = { ...BOTH, painted: false };
 /** The room stops drawing what is small between 60 and 320 m away, and the grid leaves it out from 500 m: what the room draws no further than this, and stones and props with a smaller radius than this. */
 const NEAR = 340, SMALL = 1.4;
 /** The radius of a shape's largest copy. */
@@ -289,7 +292,7 @@ export function convert(room: Room, spaces: Record<Where, Space>, make: Maker, s
     if (back.determinant() < 0) for (let t = 0; t < rows.n; t += 3) { const a = rows.data.slice((t + 1) * W, (t + 2) * W); rows.data.copyWithin((t + 1) * W, (t + 2) * W, (t + 3) * W); rows.data.set(a, (t + 2) * W); }
     // (the hut's cloth lies 0 to 12 cm over two dark boards: from afar and in the low graphics the coarser cloth let them through as blotches)
     if (key.startsWith('nana-hut ')) for (let t = 0; t < rows.n; t += 3) { const under = [0, 1, 2].every((k) => Math.abs(Math.abs(rows.data[(t + k) * W]) - 2.7) < .01 && rows.data[(t + k) * W + 1] > 2.2); if (under) for (let k = 0; k < 3; k++) rows.data[(t + k) * W + 1] -= .12; }
-    retile(rows, p.lower ? 'deep' : 'air', w); const g = lighter(rows.geometry(), w !== 'air'), look = make(things.BUILT[w], {}, BOTH), by = new Map<Where, Matrix4[]>();
+    retile(rows, p.lower ? 'deep' : 'air', w); const g = lighter(rows.geometry(), w !== 'air'), look = make(things.BUILT[w], {}, key.startsWith('shore-boulder-') ? STONY : BOTH), by = new Map<Where, Matrix4[]>();
     for (const c of p.at) { let l = by.get(c.where); if (!l) by.set(c.where, (l = [])); l.push(c.m); let cut = gone.get(c.of); if (!cut) gone.set(c.of, (cut = [])); cut.push([c.from, c.to]); }
     // (one more boulder: it fills a corner between two of Mossback's cliff rocks that a walker could squeeze into)
     if (!plugged && key.startsWith('shore-boulder-b ') && w === 'air') plugged = !!by.get(p.at[0].where)!.push(new Matrix4().makeRotationY(.7).multiply(new Matrix4().makeScale(1.7, 1.7, 1.7)).setPosition(ISLES.mossback.x + 45.1, 1.9, ISLES.mossback.z + 1.6));
@@ -300,21 +303,21 @@ export function convert(room: Room, spaces: Record<Where, Space>, make: Maker, s
   }
 
   // ---- what is built, and the stones laid by hand
-  const built = (g: BufferGeometry, lower: boolean, what: string): void => {
+  const built = (g: BufferGeometry, lower: boolean, what: string, look: Look = BOTH): void => {
     // (a tile's number depends on the place, so each place reads the shape itself)
     const parts = deal(rowsOf(g, 'built', lower ? 'deep' : 'air', kitHigh, undefined, gone.get(g)), lower);
     for (const [w, part] of Object.entries(parts) as [Where, Soup][]) {
       retile(part, lower ? 'deep' : 'air', lit(w));
-      add2(what, w, part, make(things.BUILT[lit(w)], {}, BOTH), true);
+      add2(what, w, part, make(things.BUILT[lit(w)], {}, look), true);
     }
   };
-  for (const site of room.sites) built(site.mesh.geometry, site.layer === 'lower', 'buildings and props');
+  for (const site of room.sites) built(site.mesh.geometry, site.layer === 'lower', 'buildings and props', site.name === 'crown' ? STONY : BOTH);
   // the cliffs' own skin, and the turf that hangs from its lips. What a body walks into there is the land as the room has it, which it draws
   // let down out of the rock's way, and the walls of the two bedded coasts
   for (const o of room.cliffs.children as Mesh[]) if (o.geometry) {
     const g = o.geometry, P = g.attributes.position, N = g.attributes.normal, C = g.attributes.color, K = g.attributes.aRk, rock = new Soup(ROCK), turf = new Soup(ROCK);
     for (let t = 0; t < P.count; t += 3) { const to = K.getZ(t) > STONE.fringe - .5 ? turf : rock; for (let i = t; i < t + 3; i++) { const l = Math.hypot(N.getX(i), N.getY(i), N.getZ(i)) || 1; to.row([P.getX(i), P.getY(i), P.getZ(i), N.getX(i) / l, N.getY(i) / l, N.getZ(i) / l, C.getX(i), C.getY(i), C.getZ(i), K.getX(i), K.getY(i), K.getZ(i)]); } }
-    for (const [w, part] of Object.entries(deal(rock, false)) as [Where, Soup][]) if (part.n && w !== 'deep') add(o.castShadow ? 'the sea arch' : 'skin of the cliffs', w, part.geometry(), make(SKIN[w === 'air' ? 'air' : 'sea'], {}, BOTH), o.castShadow);
+    for (const [w, part] of Object.entries(deal(rock, false)) as [Where, Soup][]) if (part.n && w !== 'deep') add(o.castShadow ? 'the sea arch' : 'skin of the cliffs', w, part.geometry(), make(SKIN[w === 'air' ? 'air' : 'sea'], {}, STONY), o.castShadow);
     const { air } = deal(turf, false); if (air?.n) for (const b of apart(air.geometry(), Infinity, false, 48).blocks) add('fringe of the cliffs', 'air', b, make(fringe, {}, { ...BOTH, alpha: 'mask', cutoff: .5 }), false, true);
   }
   { const strips = new Soup(GROUND), shown = (['air', 'sea'] as const).flatMap((w) => (spaces[w].scene.children as Mesh[]).filter((o) => /^(ground|ground in deep water|skin of the cliffs)$/.test(o.name))), solid = [...shown.filter((o) => o.name !== 'skin of the cliffs').map((o) => o.geometry), landUnder(room), room.walls], { metres, strips: many } = hem(shown.map((o) => o.geometry), solid, room.world.terrain, beach, (r) => strips.row(r)); ours('stone under the peaks', strips);
