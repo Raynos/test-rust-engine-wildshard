@@ -419,10 +419,16 @@ mod card {
         b: &[u8],
         usage: u32,
     ) -> Result<GpuBuffer, String> {
-        let mut whole = b.to_vec();
-        whole.resize(b.len().next_multiple_of(4), 0);
-        let made = buffer(gpu, name, whole.len() as u64, usage | COPY_DST)?;
-        pools.write(&made, 0, &whole);
+        let made = buffer(gpu, name, b.len().next_multiple_of(4) as u64, usage | COPY_DST)?;
+        // Straight from where it lies. A copy of a body's corners is up to 1 MB: now and then it found no hole that large, and the worker's
+        // memory, which never shrinks, grew by it.
+        let (whole, rest) = b.split_at(b.len() / 4 * 4);
+        pools.write(&made, 0, whole);
+        if !rest.is_empty() {
+            let mut last = [0; 4];
+            last[..rest.len()].copy_from_slice(rest);
+            pools.write(&made, whole.len() as u32, &last);
+        }
         Ok(made)
     }
 

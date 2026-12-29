@@ -25,6 +25,8 @@ pub const TABLES: usize = MAX_TABLES / 4;
 const SLOTS: usize = (31 * 1024 * 1024 / 4 - ZONES * TABLES) / SLOT;
 /// Slots whose memory is taken together: 512 KiB.
 const BLOCK: usize = 32;
+/// Tables take memory in steps of 64 KiB. Ours have 70 to 130 KB, and the largest may have 512.
+const HEAD: usize = 16 * 1024;
 /// Metres round the camera in which pages are wanted, and seconds ahead of it.
 pub const ROUND: f32 = 200.0;
 const AHEAD: f32 = 2.0;
@@ -629,8 +631,9 @@ impl Pages {
             return;
         }
         let len = len / 4;
-        if self.heads[t].is_empty() {
-            self.heads[t] = vec![0; TABLES].into_boxed_slice();
+        if self.heads[t].len() < len {
+            self.heads[t] = Box::default();
+            self.heads[t] = vec![0; len.next_multiple_of(HEAD).min(TABLES)].into_boxed_slice();
         }
         fill(cast_slice_mut(&mut self.heads[t][..len]));
         self.tables[t].len = len;
