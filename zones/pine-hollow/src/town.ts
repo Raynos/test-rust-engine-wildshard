@@ -14,7 +14,10 @@ import { Kit, type Lamp } from './room/world/kit.ts';
 /** Rails, ropes and beads are gone first, then posts, planks and beams. Decks, roofs and the dark undersides of the bridges stay.
  *  Nothing comes into the third by its width: `stays` puts there what a phone lacked. Its places are small, so that no eye loads one for a post at its far end.
  *  The first two are gone before a flight 400 m over the road, which is 230 to 270 m over the decks. */
-const FINE = [{ wide: 0.13, gone: 120 }, { wide: 0.5, gone: 215 }, { wide: 0.5, gone: 850, thin: 530 }, ...SLIM];
+const FINE = [{ wide: 0.13, gone: 120 }, { wide: 0.5, gone: 215 }, { wide: 0.5, gone: 850, thin: 530 }, ...SLIM, { wide: 0.5, gone: 380 }, { wide: 0.5, gone: 600 }];
+/** The last two of FINE, for `stays` alone: two heaps of many triangles that the falls loaded for nothing at 850 m. From the plaza their edges are 55 and 91 m away, and a phone loads up to
+ *  a sixth of a heap's own end: 71 and 105 m. They stand last, so that no other heap changes. */
+const NEAR_PLAZA = 5, EAST_WOOD = 6;
 /** The rope bridge in the east and the rail of the deck it hangs on, as seen from the plaza 120 m away: a phone loads what is gone at 120 m up to 20 m only, and what is gone
  *  at 215 up to 36. These go with the wider wood round them, which it loads up to 140. */
 const EAST = { low: new Vector3(60, 130, 59), high: new Vector3(102, 142, 108) }, inEast = (low: Vector3, high: Vector3): boolean => low.x > EAST.low.x && low.y > EAST.low.y && low.z > EAST.low.z && high.x < EAST.high.x && high.y < EAST.high.y && high.z < EAST.high.z;
@@ -24,8 +27,9 @@ const EAST = { low: new Vector3(60, 130, 59), high: new Vector3(102, 142, 108) }
 const HOLES = new Set(['1,0', '-2,-1', '-1,-2']);
 export function stays(name: string, low: Vector3, high: Vector3, fits: number): number {
   const x = (low.x + high.x) / 2, z = (low.z + high.z) / 2, west = x < 0 && x > -120, rope = /^(kitrope|spar)/.test(name), pale = /^wood_pale/.test(name);
-  if (/^(wood_pale|kitrope)/.test(name) && inEast(low, high)) return 2;
-  if (fits === 1) return rope ? (west && z > 0 && z < 60 ? 4 : 2) : pale && HOLES.has(`${Math.floor(x / 60)},${Math.floor(z / 60)}`) ? 2 : 0;
+  if (/^(wood_pale|kitrope)/.test(name) && inEast(low, high)) return pale && fits >= 0 && fits < 2 ? EAST_WOOD : 2;
+  const square = `${Math.floor(x / 60)},${Math.floor(z / 60)}`;
+  if (fits === 1) return rope ? (west && z > 0 && z < 60 ? 4 : 2) : pale && HOLES.has(square) ? (square === '1,0' ? NEAR_PLAZA : 2) : 0;
   return fits === 3 && pale && west && z < 0 && z > -120 ? 4 : 0;
 }
 /** Seven heaps load further than they are drawn: a phone loads a sixth of the metres given, a twelfth once its store is small, and across the plaza the town showed gaps where they

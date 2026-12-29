@@ -32,8 +32,8 @@ test('a heap begins to shrink so far from its outermost piece, and is no higher 
 
 test('what a phone lacked from the plaza and the pond stays longer, and only that', () => {
   const at = (name: string, x: number, z: number, fits: number): number => stays(name, new Vector3(x - 1, 134, z - 1), new Vector3(x + 1, 136, z + 1), fits);
-  assert.equal(at('wood_pale in all tints', 90, 30, 1), 2); assert.equal(at('wood_pale in all tints', -80, -30, 1), 2); assert.equal(at('wood_pale in all tints', -30, -90, 1), 2);
+  assert.equal(at('wood_pale in all tints', 90, 30, 1), 5); assert.equal(at('wood_pale in all tints', -80, -30, 1), 2); assert.equal(at('wood_pale in all tints', -30, -90, 1), 2);
   assert.equal(at('wood_pale in all tints', 30, -30, 1), 0); assert.equal(at('wood_pale in all tints', 90, 30, 0), 0); assert.equal(at('wood_pale in all tints', 90, 30, 3), 0);
-  assert.equal(at('wood_pale in all tints', -50, -50, 3), 4); assert.equal(at('wood_pale in all tints', 80, 80, 0), 2);
+  assert.equal(at('wood_pale in all tints', -50, -50, 3), 4); assert.equal(at('wood_pale in all tints', 80, 80, 0), 6); assert.equal(at('wood_pale in all tints', 80, 80, 1), 6); assert.equal(at('wood_pale in all tints', 80, 80, 3), 2); assert.equal(at('kitrope 80705c', 80, 80, 1), 2);
   assert.equal(at('kitrope 80705c', 30, -90, 1), 2); assert.equal(at('spar in all tints', -90, 30, 1), 4); assert.equal(at('kitrope 80705c', 30, -90, 0), 0); assert.equal(at('metal_plate in all tints', 90, 30, 1), 0);
 });
