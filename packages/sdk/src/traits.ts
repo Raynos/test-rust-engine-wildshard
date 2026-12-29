@@ -82,6 +82,10 @@ export interface LookOptions {
   /** For a zone that is lit for the evening: so much of its light the sky has over it, .05 to 1, with the same clouds and a little violet. It
    *  comes on slowly, from a whole zone's width before the border on. */
   evening?: number;
+  /** So small a computer's picture may get here, as a part of the screen's width and height, .5 to .7. Only for a zone where the usual
+   *  smallest, .7, isn't enough for a smooth picture: it goes no further than about 93 pictures a second need, and back up as soon as
+   *  there is room. Writing on the page stays as sharp as it is. Signs in the world get coarser, and thin lines flicker more. */
+  least?: number;
 }
 
 /** How the menu shows a zone. */
@@ -245,6 +249,7 @@ export class Traits {
     } else if (o.beams === false && isTrial) put('beams', 0);
     if (o.below) put('below', 1);
     if (o.evening !== undefined) put('evening', within('evening', o.evening, .05, 1));
+    if (o.least !== undefined) put('least', within('least', o.least, .5, .7));
     this.looks.set(before, lines);
   }
   /** What each field says of itself, in the order of the zone's file: a field is known there by its seed, which is the zone's and its place. */

@@ -76,6 +76,8 @@ export default defineZone({ slug: 'nine-dragon-v2', name: 'Nine Dragon City', se
     outside: .45,
     // The world's sky over it is dimmed to its evening: its clouds have four fifths of the brightness on the screen that they have by day.
     evening: .55,
+    // The Night Market is too much for the card at the usual smallest picture. Here it is to be faster and less sharp.
+    least: .55,
   });
   /* (its places are counted from the top) */ const upright = (t: Texture): Texture => { t.flipY = false; return t; };
   const own = { ownLight: true } as const, double = { ...own, side: 'double' } as const, sun = suns(), sunny = { ...lit, ...sun };

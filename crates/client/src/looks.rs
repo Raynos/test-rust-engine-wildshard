@@ -64,13 +64,16 @@ pub struct Look {
     pub below: bool,
     /// It is lit for the evening, and so much of the light the sky has over it; 0 is day, like everywhere.
     pub evening: f32,
+    /// So small a computer's picture may get, as a part of the screen's width and height, where the usual smallest isn't enough:
+    /// `fit::Pace::may_go_to`. 0: the zone says nothing.
+    pub least: f32,
 }
 
 impl Look {
     /// All that `read` knows.
-    pub const WORDS: [&str; 20] = [
+    pub const WORDS: [&str; 21] = [
         "shade", "back", "crowns", "wide", "frame", "shadows", "shadows_from", "even", "tall", "glow_from", "lens", "outside", "shafts", "below", "evening",
-        "eye", "eye_halls", "contact", "beams", "lamp_fade",
+        "eye", "eye_halls", "contact", "beams", "lamp_fade", "least",
     ];
 
     /// One line of a zone's traits. None if its numbers are wrong; a word of a later version is left out.
@@ -87,6 +90,7 @@ impl Look {
             "tall" => self.tall = numbers(rest)? != [0.0],
             "below" => self.below = numbers(rest)? != [0.0],
             "evening" => [self.evening] = numbers(rest).filter(|[n]| *n == 0.0 || (0.05..=1.0).contains(n))?,
+            "least" => [self.least] = numbers(rest).filter(|[n]| (0.5..=crate::fit::SMALLEST).contains(n))?,
             "lens" if rest == ["0"] => self.lens = None, // a trial without the zone's own
             "lens" => {
                 let [exposure, key, share, most] = numbers(rest).filter(|n: &[f32; 4]| n.iter().all(|n| *n > 0.0))?;
@@ -203,6 +207,11 @@ impl Looks {
     /// How much of its light the sky has over a zone that is lit for the evening.
     pub fn evening(&self) -> Option<f32> {
         Some(self.now(TRIAL.load(Relaxed)).evening).filter(|&e| e > 0.0)
+    }
+
+    /// How small a computer's picture may get in a zone, if it says so.
+    pub fn least(&self) -> Option<f32> {
+        Some(self.now(TRIAL.load(Relaxed)).least).filter(|&l| l > 0.0)
     }
 
     /// Whether a zone's own sky is seen below the horizon.

@@ -9,6 +9,14 @@ pub const SMALLEST: f32 = 0.7;
 /// The most that its size changes at once, down and up. Once a second.
 const SMALLER: f32 = 0.05;
 const LARGER: f32 = 0.02;
+/// A zone may let the picture get smaller than `SMALLEST` where that isn't enough: `Pace::may_go_to`. Then a frame may take so
+/// much longer than the usual aim, 8.7 ms and not 6, which is 93 to 97 pictures a second on an M5 Max. It goes no further down than
+/// that needs: with 8 ms a street that had 103 at `SMALLEST` lost sharpness and won nothing.
+const SOFTER: f32 = 1.45;
+/// Down there it changes by so much at once, since every dot is larger.
+const FINE: f32 = 0.02;
+/// Seconds between two such steps on the way back, for whoever has left that zone.
+const BACK: f32 = 0.25;
 /// Seconds that the smallest picture may take too long before the canvas itself gets smaller.
 const STUCK: u32 = 3;
 /// No canvas gets smaller than so many pixels because of time.
@@ -95,6 +103,8 @@ pub struct Pace {
     /// The picture's width and height, as a part of the screen's.
     pub part: f32,
     pub smallest: f32,
+    /// How small it may get here.
+    floor: f32,
     /// It holds so many pictures a second, see `held`, and doesn't just give way to what takes too long. The smallest it gets then.
     holds: Option<f32>,
     /// The times of the frames that are judged together, where the one in the middle counts.
@@ -150,6 +160,7 @@ impl Pace {
             aim,
             part: 1.0,
             smallest: 1.0,
+            floor: SMALLEST,
             quickest: f32::INFINITY,
             frames: 0,
             seconds: 0.0,
@@ -165,6 +176,26 @@ impl Pace {
             wait: TRIES[0],
             tried: false,
         }
+    }
+    /// How small the picture may get in the zone that one is in, or None for as small as anywhere. A phone, which holds its
+    /// pictures a second, has a floor of its own.
+    pub fn may_go_to(&mut self, least: Option<f32>) {
+        self.floor = least.map_or(SMALLEST, |l| l.clamp(HELD_SMALLEST, SMALLEST));
+    }
+    /// One is somewhere else at once, and sees another picture anyway.
+    pub fn jumped(&mut self, next: u64) {
+        if self.is_too_small() {
+            self.part = self.floor;
+            self.begins_anew(next);
+        }
+    }
+    fn is_too_small(&self) -> bool {
+        self.holds.is_none() && self.part < self.floor
+    }
+    fn begins_anew(&mut self, next: u64) {
+        (self.since, self.quickest, self.frames, self.seconds) = (next, f32::INFINITY, 0, 0.0);
+        self.beats = self.beats.map(|_| [0; 2]);
+        (self.slow, self.calm, self.tried) = (0, 0, false);
     }
     /// For a program that hears each beat of its screen, once for each. `has_room`: the card is not so far
     /// behind that this one gets no picture.
@@ -203,7 +234,7 @@ impl Pace {
             (self.slow, self.calm, self.stuck) = (0, 0, 0);
         } else if left_out > LEFT_OUT {
             (self.slow, self.calm) = (self.slow + 1, 0);
-            self.stuck = if was == SMALLEST { self.stuck + 1 } else { 0 };
+            self.stuck = if was <= SMALLEST { self.stuck + 1 } else { 0 };
             if self.slow > PATIENCE || self.tried {
                 if std::mem::take(&mut self.tried) {
                     self.wait = (self.wait * 2).min(TRIES[1]);
@@ -215,7 +246,7 @@ impl Pace {
                     (self.part, self.slow, self.stuck, self.wait) = (1.0, 0, 0, TRIES[0]);
                     self.rest = [self.rest[1], (self.rest[1] * 2).min(RESTS[1])];
                 } else {
-                    self.part = (self.part - SMALLER).max(SMALLEST);
+                    self.part = if was > SMALLEST { (was - SMALLER).max(SMALLEST) } else { (was - FINE).max(self.floor) };
                 }
             }
         } else {
@@ -226,7 +257,7 @@ impl Pace {
             }
             if self.part < 1.0 && !self.tried && self.calm >= self.wait {
                 (self.tried, self.calm) = (true, 0);
-                self.part = (self.part + SMALLER).min(1.0);
+                self.part = if was < SMALLEST { (was + FINE).min(SMALLEST) } else { (was + SMALLER).min(1.0) };
             }
         }
         self.smallest = self.smallest.min(self.part);
@@ -238,6 +269,14 @@ impl Pace {
     /// Once for every frame, `seconds` after the last. `next` is the number of the next one drawn.
     pub fn passed(&mut self, seconds: f32, next: u64) {
         self.seconds += seconds;
+        if self.is_too_small() {
+            // It was let get so small only for the zone it comes from.
+            if self.seconds >= BACK {
+                self.part = (self.part + FINE).min(self.floor);
+                self.begins_anew(next);
+            }
+            return;
+        }
         if let Some(beats) = self.beats {
             if self.seconds >= 1.0 {
                 let is_long = self.has_line(self.seconds * 1000.0 / beats[0].max(1) as f32);
@@ -260,12 +299,20 @@ impl Pace {
         let over = self.quickest / self.aim;
         (self.quickest, self.frames, self.seconds) = (f32::INFINITY, 0, 0.0);
         let was = self.part;
-        self.stuck = if over > 1.15 && was == SMALLEST {
+        self.stuck = if over > 1.15 && was <= SMALLEST {
             self.stuck + 1
         } else {
             0
         };
-        if over > 1.05 {
+        if was < SMALLEST || was == SMALLEST && over > 1.05 {
+            let larger = (was + FINE).min(SMALLEST);
+            if over > SOFTER * 1.03 {
+                self.part = (was - FINE).max(self.floor);
+            } else if over * larger / was < SOFTER * 0.98 {
+                // Only about half of a frame's time there goes by the picture's size.
+                self.part = larger;
+            }
+        } else if over > 1.05 {
             // Not every part of a frame shrinks with the picture, so this never goes too far.
             let fits = self.part * (1.0 / over).sqrt();
             self.part = fits.max(self.part - SMALLER).max(SMALLEST);
@@ -411,6 +458,93 @@ mod tests {
             let once = std::cell::Cell::new(true);
             let (pictures, seconds) = after_a_jump(|now| if once.replace(false) { now + 12_000.0 } else { now }, most);
             assert!(pictures >= 58 && (0.9..1.1).contains(&seconds), "at {most}: {pictures}, {seconds} s");
+        }
+    }
+
+    /// A computer whose card takes `fixed` ms for each picture, and `whole` more for a whole one. All parts that the picture had.
+    fn on_a_computer(pace: &mut Pace, fixed: f32, whole: f32, seconds: f32) -> Vec<f32> {
+        let (mut now, mut n, mut all) = (0.0, pace.since + 1, vec![pace.part]);
+        while now < seconds {
+            let ms = fixed + whole * pace.part * pace.part;
+            pace.took(n, ms);
+            pace.passed((ms + 2.5) / 1000.0, n + 1);
+            (now, n) = (now + (ms + 2.5) / 1000.0, n + 1);
+            if *all.last().unwrap() != pace.part {
+                all.push(pace.part);
+            }
+        }
+        all
+    }
+
+    #[test]
+    fn only_a_zone_that_lets_it_gets_a_picture_under_the_smallest() {
+        // The Night Market's start: 10.2 ms at 0.70 and 8.0 at 0.55.
+        let (fixed, whole) = (4.55, 11.5);
+        let mut pace = Pace::new(6.0);
+        assert_eq!(on_a_computer(&mut pace, fixed, whole, 60.0).last(), Some(&SMALLEST));
+        pace.may_go_to(Some(0.55));
+        let down = on_a_computer(&mut pace, fixed, whole, 60.0);
+        assert!(down.windows(2).all(|w| w[1] < w[0] && w[0] - w[1] < FINE + 1e-4), "{down:?}");
+        let at = *down.last().unwrap();
+        assert!((0.59..0.64).contains(&at), "{at}");
+        // It stays where it is.
+        assert_eq!(on_a_computer(&mut pace, fixed, whole, 120.0), [at]);
+        // Lighter by 1.5 ms, and it needs less.
+        let up = on_a_computer(&mut pace, fixed - 1.5, whole, 60.0);
+        assert!(*up.last().unwrap() > at + 0.02 && up.windows(2).all(|w| w[1] > w[0]), "{up:?}");
+        // With room for the usual smallest it goes back to that, and with more beyond it.
+        assert_eq!(on_a_computer(&mut pace, 1.0, 11.5, 60.0).last(), Some(&SMALLEST));
+        assert_eq!(on_a_computer(&mut pace, 1.0, 3.0, 60.0).last(), Some(&1.0));
+    }
+
+    #[test]
+    fn a_street_with_pictures_enough_keeps_the_usual_smallest_and_gets_it_back() {
+        // 8.3 ms at 0.70, 103 pictures a second.
+        let (fixed, whole) = (2.7, 11.5);
+        let mut pace = Pace::new(6.0);
+        pace.may_go_to(Some(0.55));
+        assert_eq!(on_a_computer(&mut pace, fixed, whole, 60.0).last(), Some(&SMALLEST));
+        assert_eq!(pace.smallest, SMALLEST);
+        // And so it does for whoever comes from the fullest place.
+        assert_eq!(on_a_computer(&mut pace, 20.0, 20.0, 30.0).last(), Some(&0.55));
+        assert_eq!(on_a_computer(&mut pace, fixed, whole, 60.0).last(), Some(&SMALLEST));
+        // Where a frame goes by the picture's size alone it doesn't swing either.
+        for whole in [17.0, 19.0, 21.0, 23.0, 25.0, 27.0] {
+            on_a_computer(&mut pace, 0.0, whole, 30.0);
+            assert_eq!(on_a_computer(&mut pace, 0.0, whole, 60.0).len(), 1, "{whole}");
+        }
+    }
+
+    #[test]
+    fn whoever_leaves_that_zone_gets_the_usual_picture_back_however_heavy_it_is() {
+        let mut pace = Pace::new(6.0);
+        pace.may_go_to(Some(0.55));
+        assert_eq!(on_a_computer(&mut pace, 20.0, 20.0, 60.0).last(), Some(&0.55));
+        let mut jumps = Pace { part: 0.55, ..Pace::new(6.0) };
+        pace.may_go_to(None);
+        let back = on_a_computer(&mut pace, 20.0, 20.0, 2.6);
+        assert!(back.last() == Some(&SMALLEST) && back.windows(2).all(|w| w[1] - w[0] < FINE + 1e-4), "{back:?}");
+        jumps.jumped(7);
+        assert_eq!((jumps.part, jumps.since), (SMALLEST, 7));
+        // A phone's own floor stays, whatever the zone says.
+        let mut phone = Pace::held(30.0, 0.0);
+        phone.may_go_to(Some(0.55));
+        let was = phone.part;
+        phone.jumped(3);
+        assert_eq!(phone.part, was);
+    }
+
+    #[test]
+    fn a_program_that_counts_beats_keeps_to_the_same_floor() {
+        for (least, floor) in [(None, SMALLEST), (Some(0.55), 0.55)] {
+            let mut pace = Pace::new(6.0);
+            pace.may_go_to(least);
+            for n in 0..60 * 60 {
+                // A smaller picture helps, and never enough.
+                pace.beat(n % 10 > (4.0 * pace.part) as i32);
+                pace.passed(1.0 / 60.0, n as u64);
+            }
+            assert_eq!(pace.smallest, floor);
         }
     }
 

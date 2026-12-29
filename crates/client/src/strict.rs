@@ -31,10 +31,10 @@ fn may(what: &str) -> Option<May> {
 }
 
 /// Those from `shade` on are `Look::WORDS`.
-const TRAITS: [&str; 36] = [
+const TRAITS: [&str; 37] = [
     "called", "hero", "mount", "field", "underfoot", "afar", "ground", "land", "steepest", "must", "view", "music", "inside", "menu", "phones", "trial", "shade", "back",
     "crowns", "wide", "frame", "shadows", "shadows_from", "even", "tall", "glow_from", "lens", "outside", "shafts", "below", "evening", "eye", "eye_halls", "contact",
-    "beams", "lamp_fade",
+    "beams", "lamp_fade", "least",
 ];
 /// The page takes the first such line of a zone and the engine the last, so there may be no two.
 const ONCE: [&str; 8] = ["steepest", "called", "hero", "view", "music", "inside", "menu", "phones"];
@@ -233,7 +233,7 @@ mod tests {
         let traits = "traits 1\ncalled An Old Mill\nhero miller The Miller\nshade 2\ntrial frame 0.2 0.3\nview 1 2 3 0.5 -0.1\nmusic 96.5\n\
             inside in the mill\nfield 7 moss whole 45 phone_reach 0 shapes 2 phone_shapes 1 dark ed9ad4e3\nunderfoot mill_ground\n\
             afar low\nground low\nland coarse\nsteepest 42\nshadows_from 280\nmust shade hides\nmenu early\nphones none\n\
-            mount dragon like ship\nmount dragon speed 14 9\nshafts 1.3\nbelow 1\nevening 0.4\ntall 1\nglow_from 3.432\nlens 1 0.057 0.516 1.5\noutside 0.45\n\
+            mount dragon like ship\nmount dragon speed 14 9\nshafts 1.3\nbelow 1\nevening 0.4\nleast 0.55\ntall 1\nglow_from 3.432\nlens 1 0.057 0.516 1.5\noutside 0.45\n\
             eye 0.42 0 0.66 0.16 0.24 1.7 1.5 3\neye_halls 0.1 0.3 0.8 0.1 0.3 1.4\ncontact 0.8\nlamp_fade 1.6\nbeams 1.3 1 0.815 0.51 44 14 34\n";
         [
             ("traits", traits.into()),

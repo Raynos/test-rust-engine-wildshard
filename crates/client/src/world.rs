@@ -1374,6 +1374,12 @@ impl World {
         (space, glam::Vec3::from_slice(&sun_dir[..3]))
     }
 
+    /// How small a computer's picture may get in the zone of a cell, if it says so: `fit::Pace::may_go_to`.
+    pub fn least_picture(&self, cell: [i32; 2]) -> Option<f32> {
+        let place = *self.place_at.get(&cell)? as usize;
+        self.kinds[self.layout.places[place].kind as usize].traits.looks.least()
+    }
+
     /// The first and last cell that hold a zone.
     pub fn places(&self) -> &[Place] {
         &self.layout.places
