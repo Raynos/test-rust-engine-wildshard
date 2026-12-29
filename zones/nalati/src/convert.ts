@@ -23,10 +23,13 @@ type Settings = Record<string, any>;
 /** What nobody misses from far away. Ferns alone were a fifth of the zone's weight at 1 km.
  *  Not rocks: what is told to leave stays in full detail until it goes, and the cook makes those cheap by itself. Shrubs and junipers leave too, later than in the room, where they shrink away before
  *  170 m (world/bushes.ts `REACH`): their coarse steps are painted, without the holes of their leaves, and a juniper's cards are only a quarter leaf, so from afar it was four times as thick.
+ *  The herbs one picks end too: without an end each was welded into the land, and at the thickest finds an iPhone had 143 pages more to load. On a computer they are 4 pixels tall where they go; the
+ *  room's phone lets them go at 70 m (play/worldviews.ts `pickupR`), and 420 is 70 m on an iPhone.
  *  An iPhone loads a sixth as far (328 rows of 1,964): with 240 m alone they'd be gone at 40 m there. With 600 it's 100 m, where the room's own phone lets them go. */
 const LEAVES: Record<string, { gone: number; thin: number; loads?: number }> = {
   ...Object.fromEntries(['juniper', 'shrub'].map((name) => [name, { thin: 180, gone: 240, loads: 600 }])),
   ...Object.fromEntries(['fern', 'herb', 'reeds', 'ledge grass', 'fallen blocks'].map((name) => [name, { thin: 250, gone: 500 }])),
+  ...Object.fromEntries(['wormwood', 'thyme', 'buckthorn', 'currant'].map((name) => [name, { thin: 300, gone: 400, loads: 420 }])),
 };
 /** Up to where the room draws the full tree (world/flora.ts `stand`): past that it has crossed cards with the tree's own side view, here `far trees`. That view has a trunk and
  *  boughs painted in, so a card inside a full tree shows as brown boards. The shader hides the cards as far as the full tree stands, and each tree changes over by itself.
