@@ -8,10 +8,10 @@
   },
   "solids": {
     "landmark, default": [1, 79365],
-    "lanes, stone": [1, 373529],
+    "lanes, stone": [1, 207653],
     "thing #, default": [1080, 82748],
     "walls/walls, default": [1, 18844],
-    "water, water": [1, 29309]
+    "water, water": [1, 28717]
   },
   "movers": {},
   "water": {},
@@ -21,27 +21,27 @@
   },
   "plants": {},
   "materials": {
-    "plot_floor": [11296],
+    "plot_floor": [13768],
     "plot_glow": [9128],
-    "plot_lagoon": [200],
+    "plot_lagoon": [392],
     "plot_landmark": [13012],
     "plot_motes": [256],
     "plot_plain": [275048],
     "plot_pool": [6112],
-    "plot_poster": [16],
+    "plot_poster": [1024],
     "plot_steam": [1152]
   },
   "meshes": {
     "glow/glow": [264, 1],
     "landmark": [13012, 1],
-    "lanes": [11296, 1],
+    "lanes": [13768, 1],
     "light #": [8144, 696],
     "motes": [256, 1],
     "pools/pools": [1408, 1],
-    "posters": [16, 1],
+    "posters": [1024, 1],
     "steam/steam": [480, 1],
     "thing #": [280432, 1219],
     "walls/walls": [712, 1],
-    "water": [200, 1]
+    "water": [392, 1]
   }
 }

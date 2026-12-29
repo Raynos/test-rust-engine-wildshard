@@ -2,6 +2,7 @@
 import { BufferAttribute, BufferGeometry, Color, Group, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, type Material, type Texture } from 'three';
 import { defineZone, far, image, shareRepeats, solid, surface, throwsShade, tone, type Zone, type ZoneDefinition } from '@engine2/sdk';
 import { pinOf, plotFolder, readPlot, type Corners, type Plot, type Rgb } from './read.ts';
+import { openUnder } from './sheets.ts';
 import { placed, type Placed } from './parts.ts';
 import * as look from './shaders.ts';
 
@@ -28,9 +29,12 @@ const BACK = 400;
 /** From `THINS` metres for each metre of its size a thing is under 12 pixels large, on the tallest picture that counts: from there one after the other leaves, and at
  *  `LEAVES` the last. In their shard small things leave much sooner. What would stay past `LARGE` never leaves: it gets coarser with the plot. */
 const THINS = 145, LEAVES = 190, LARGE = 1100;
-function leaves(m: InstancedMesh): void {
+function sizeOf(m: InstancedMesh): number {
   m.geometry.computeBoundingSphere(); const at = new Matrix4(); let most = 0; for (let i = 0; i < m.count; i++) { m.getMatrixAt(i, at); most = Math.max(most, at.getMaxScaleOnAxis()); }
-  const gone = Math.max(60, Math.round(2 * m.geometry.boundingSphere!.radius * most * LEAVES)); if (gone <= LARGE) far(m, 'none', { gone, thin: Math.round((gone * THINS) / LEAVES) });
+  return 2 * m.geometry.boundingSphere!.radius * most;
+}
+function leaves(m: InstancedMesh, size = sizeOf(m)): void {
+  const gone = Math.max(60, Math.round(size * LEAVES)); if (gone <= LARGE) far(m, 'none', { gone, thin: Math.round((gone * THINS) / LEAVES) });
 }
 /** What the builder draws itself, a fence or a bridge, is stored once as well. Longer runs, such as a row of fences, would hide the single fence. */
 const SHARED = { shade: 0.2, most: 500 };
@@ -55,6 +59,18 @@ export function shape(c: Corners, keep: { colour?: boolean; uv?: boolean } = {})
   return g;
 }
 
+/** A picture's first row is its top there and its bottom here. */
+const upright = (c: Corners): Corners => ({ ...c, uv: c.uv.map((v, i) => (i % 2 ? 1 - v : v)) });
+
+/** Each triangle as four, so many times over. From afar no shader of ours runs, and a board shows only the colours at its points. */
+function finer(c: Corners, times: number): Corners {
+  if (!times) return c; const out: Corners = { pos: [], nrm: [], col: [], uv: [] };
+  for (const [list, to, n] of [[c.pos, out.pos, 3], [c.nrm, out.nrm, 3], [c.col, out.col, 3], [c.uv, out.uv, 2]] as const) for (let i = 0; i < list.length; i += 3 * n) {
+    const [a, b, d] = [0, 1, 2].map((k) => list.slice(i + k * n, i + k * n + n)) as [number[], number[], number[]], half = (p: number[], q: number[]): number[] => p.map((v, k) => (v + q[k]) / 2), [x, y, z] = [half(a, b), half(b, d), half(d, a)];
+    to.push(...a, ...x, ...z, ...x, ...b, ...y, ...z, ...y, ...d, ...x, ...y, ...z);
+  }
+  return finer(out, times - 1);
+}
 /** Sorts triangles by what `kind` says of each, given its first corner. */
 export function sorted<K extends string>(c: Corners, kind: (i: number) => K, moved = (u: number): number => u): Map<K, Corners> {
   const out = new Map<K, Corners>();
@@ -87,6 +103,7 @@ function light(zone: Zone, plot: Plot): void {
 
 function build(zone: Zone, plot: Placed, o: PlotOptions): void {
   light(zone, plot);
+  openUnder(plot.parts);
   const parts = new Map(plot.parts), take = (name: string): Corners | undefined => { const c = parts.get(name); parts.delete(name); return c; };
   const add = (name: string, c: Corners | undefined, material: Material, keep: { colour?: boolean; uv?: boolean }, more: (m: Mesh) => void = () => {}): void => {
     if (!c?.pos.length) return; const m = new Mesh(shape(c, keep), material); m.name = name; more(m); zone.add(m);
@@ -96,10 +113,12 @@ function build(zone: Zone, plot: Placed, o: PlotOptions): void {
     if (!c?.pos.length) return; const all = new Group(), m = new Mesh(shape(c, keep), material); all.name = m.name = name; more(m); all.add(m); shareRepeats(all, SHARED); all.traverse((q) => { if (q instanceof InstancedMesh) leaves(q); }); zone.add(all);
   };
   /** The kit's models: a tree, a stall, a lamp, each stored once. */
+  const placed = new Map<string, InstancedMesh[]>();
   const things = (part: string, name: string, material: Material, more: (m: Mesh) => void): void => {
     for (const [i, t] of plot.things.filter((q) => q.part === part).entries()) {
       const m = new InstancedMesh(shape(t.shape, painted), material, t.places.length); m.name = `${name} ${i}`; more(m);
-      t.places.forEach((p, k) => { m.setMatrixAt(k, p.matrix); if (t.places.some((q) => q.tint.some((v) => v < 0.98))) m.setColorAt(k, new Color(...p.tint)); }); leaves(m); zone.add(m);
+      t.places.forEach((p, k) => { m.setMatrixAt(k, p.matrix); if (t.places.some((q) => q.tint.some((v) => v < 0.98))) m.setColorAt(k, new Color(...p.tint)); }); zone.add(m);
+      const where = [m.count, ...[0, m.count - 1].flatMap((k) => t.places[k].matrix.elements.slice(12, 15).map((v) => v.toFixed(3)))].join(); placed.set(where, [...(placed.get(where) ?? []), m]);
     }
   };
   const painted = { colour: true }, both = { colour: true, uv: true }, soft = (m: Mesh): void => { solid(m, false); throwsShade(m, false); };
@@ -117,6 +136,8 @@ function build(zone: Zone, plot: Placed, o: PlotOptions): void {
   }
   const glows = take('Glow');
   if (glows) { const by = sorted(glows, (i) => (glows.col[i * 3 + 1] < 1 / 300 ? 'motes' : 'glow')); const lit = surface(look.glow); shared('glow', by.get('glow'), lit, painted, soft); things('Glow', 'light', lit, soft); add('motes', by.get('motes'), surface(look.motes), painted, soft); }
+  // A lamp's glass and its post stand at the same places, and leave together: the larger one says when.
+  for (const all of placed.values()) { const size = Math.max(...all.map(sizeOf)); for (const m of all) leaves(m, size); }
   const pools = take('Pool');
   if (pools) { const by = sorted(pools, (i) => (pools.col[i * 3 + 2] - pools.col[i * 3] > 0.5 ? 'steam' : 'pools')); for (const [name, s] of [['pools', look.pool], ['steam', look.steam]] as const) shared(name, by.get(name), surface(s, {}, { alpha: 'add', fog: false }), painted, soft); }
   add('water', take('Water'), o.water ? surface(look[o.water]) : surface(look.water), painted, (m) => solid(m, { surface: 'water', always: true }));
@@ -124,13 +145,17 @@ function build(zone: Zone, plot: Placed, o: PlotOptions): void {
   const mark = take('Landmark');
   if (mark) {
     const own = Object.fromEntries((['ambient', 'skyFill', 'sunColour', 'sunDirection', 'sunGain', 'trim', 'uplight', 'uplightHeight', 'crimson', 'crimsonEdge'] as const).map((k) => [k, plot.setting('Landmark', k)]).filter(([, v]) => v !== undefined)) as Record<string, number>;
-    add('landmark', mark, surface(look.landmark, { ...own, paint: drawn('Landmark') }), { uv: true }, (m) => solid(m));
+    add('landmark', upright(mark), surface(look.landmark, { ...own, paint: drawn('Landmark') }), { uv: true }, (m) => solid(m));
   }
-  const board = take('Poster'); if (board) add('posters', board, surface(look.poster, { paint: drawn('Poster') }, { fog: false }), { uv: true }, (m) => solid(m, false));
+  const board = take('Poster');
+  // `painted: false`: near by, phones run this one shader too, as no board is a board without its picture.
+  if (board) add('posters', finer(upright(board), 3), surface(look.poster, { paint: drawn('Poster') }, { fog: false, painted: false }), { uv: true }, (m) => solid(m, false));
   parts.delete('LandmarkCoarse'); parts.delete('ws.far');
   if (parts.size) throw new Error(`${o.slug} has materials nobody knows: ${[...parts.keys()].join(', ')}`);
 
-  const { x, y, z, yaw } = plot.spawn; zone.spawn([x, y, z], yaw);
+  // Where people start is the same place in every plot. Two landmarks are so large that it lies inside them: there one starts in front.
+  const { x, y, z, yaw } = plot.spawn; let foot = 0; if (mark) for (let i = 0; i < mark.pos.length; i += 3) if (mark.pos[i + 1] < 3 && Math.abs(mark.pos[i] - x) < 8) foot = Math.min(foot, mark.pos[i + 2]);
+  zone.spawn([x, y, Math.min(z, Math.round(foot) - 10)], yaw);
   const [eye, to] = VIEWS[o.view]; zone.view(eye, Math.PI, Math.atan2(to[1] - eye[1], to[2] - eye[2]));
   zone.underfoot('plot_floor'); zone.look({ shade: 'undimmed', sunShadows: true }); zone.inside(o.inside);
   zone.loss('people, creatures and games: left out; only the place is here');
