@@ -33,11 +33,12 @@
     "plot_water": [40]
   },
   "meshes": {
+    "fireflies": [128, 1],
     "glow/glow": [300, 1],
     "landmark": [21962, 1],
     "lanes": [12371, 1],
     "light #": [12964, 578],
-    "motes": [240, 1],
+    "motes": [112, 1],
     "pools/pools": [1214, 1],
     "posters": [1280, 1],
     "ring": [8, 1],

@@ -32,11 +32,12 @@
     "plot_steam": [2304]
   },
   "meshes": {
+    "fireflies": [1104, 1],
     "glow/glow": [1078, 1],
     "landmark": [21620, 1],
     "lanes": [10168, 1],
     "light #": [22124, 570],
-    "motes": [1392, 1],
+    "motes": [288, 1],
     "pools/pools": [1744, 1],
     "posters": [1024, 1],
     "steam/steam": [920, 1],
