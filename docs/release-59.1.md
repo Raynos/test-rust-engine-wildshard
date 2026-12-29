@@ -21,7 +21,7 @@ Pine Hollow draws faster on computers and keeps more of itself on phones, on top
 ## Known
 
 - **While the world is drawn in two passes, the graphics process needs about 400 MB more** (measured in Pine Hollow's wood with 58: 2,681 against 2,278 MB, middle of three visits each). Jake knew of a cost of this size and said yes to it
-- **Pine Hollow's shafts of sun are laid another way** where the two passes are on: a little less of them on what is near, a little more on what is far. In two looks towards the sun beside 59 no difference could be seen, but neither had a strong shaft in it. Nothing else in the picture is meant to change
+- **Pine Hollow's shafts of sun are laid another way** where the two passes are on: a little less of them on what is near, a little more on what is far. In five looks towards the sun beside 59, one of them with strong shafts, no difference could be seen by eye. Somebody close by in front of the sun wasn't looked at. Nothing else in the picture is meant to change
 - **Four places in Pine Hollow aren't whole yet** and get closed when the zone is next built: the large hole in Glimmer's cave, which is an old one, the hall's end wall from far off, and small gaps at the deep lift and the foundry
 - **The fish hall's ropes aren't visible from the south**
 - **The computer's own riders still go into deep water,** as with 58: in Mossgate into the village pond, where a horse stops. The cure isn't ready: with it, bots stood stuck in a pool of Pine Hollow
