@@ -46,7 +46,9 @@ fn surface_fountain(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let c = @lit(p.col.rgb + .2 * edge + .12 * smoothstep(.7, .94, lace), p.nrm, .2, .34, 1.0, sun, p, z);
   return @end(c, .25 + .42 * edge + .24 * smoothstep(.18, .94, lace), p.nrm, p, z);
 }` });
-/** A lamp's light, or the day's, seen in the air of the arena: a cone, strongest where the light comes in and where it is looked into deepest. */
+/** A lamp's light, or the day's, seen in the air of the arena: a cone, strongest where the light comes in and where it is looked into deepest.
+ * It is only ever added, so colour times opacity is all that counts, and the opacity stands in the colour: Low has a paint of the colour alone, and
+ * the beams stood there as solid cones. */
 export const beam = shader({
   name: 'beam', uses: ['noise'], params: { strength: .2, flip: 0 },
   code: `
@@ -55,7 +57,7 @@ fn surface_beam(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let y = clamp(mix(p.uv.y, 1.0 - p.uv.y, $flip), 0.0, 1.0);
   let dust = @n(m, vec2f(p.uv.x, y), vec2f(2.0, .5), vec2f(0.0, -p.time * .06), p.ddx_uv, p.ddy_uv).r;
   let a = deep * (.4 + .6 * dust) * pow(max(1.0 - y, .0001), 1.3) * $strength;
-  return Surface(p.col.rgb, clamp(a, 0.0, 1.0), p.nrm, 1.0, vec3f(0.0), 0.0, 1.0);
+  return Surface(p.col.rgb * clamp(a, 0.0, 1.0), 1.0, p.nrm, 1.0, vec3f(0.0), 0.0, 1.0);
 }` });
 /** The slag that falls from the sluice in the slag yard (the room: world/dressing/ambient.ts). Its own light, holes at its edges. */
 export const slagfall = shader({
