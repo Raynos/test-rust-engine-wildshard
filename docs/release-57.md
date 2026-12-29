@@ -29,7 +29,7 @@ Mossgate's rope bridges can be crossed, Brasscap has its evening sun again, and 
 
 ## Known
 
-- **Some far towers still have no windows;** they come with 58. The round tower in the middle of Nine Dragon, seen from Signal Dunes, is one of them: 56.1's notes had promised it for 57
+- **The round tower in the middle of Nine Dragon has no windows from about 900 m on.** Up to 700 m, and so from the ground in Signal Dunes, all towers have theirs, as seen in pictures after the release
 - **Some large buildings of the city still vanish from afar;** that comes with 58
 - **From about 1,100 m on the city's outer wall is as pale as before,** and turns dark as one comes nearer, down to 700 m
 - **The first journey into the city by the menu still takes 6 to 10 seconds** until one can walk
@@ -39,6 +39,7 @@ Mossgate's rope bridges can be crossed, Brasscap has its evening sun again, and 
 - **White flecks on Cratefall's lake on phones** are still there
 - **Steep gullies can still hold somebody for some seconds,** one chance walk in twenty in the Village; that comes with 58
 - **On computers with little graphics memory Nine Dragon City stays the plainer one**
+- **On computers with a middling amount of graphics memory a large shadow beside the city's arrival square is missing.** What throws it stands 157 m off and is let go at 143 m. Seen after the release, by the code it was so in 56.1 too
 - **The Mac app doesn't compile from this release's sources:** one comparison in crates/gpu/src/timers.rs is unknown there. The cure comes right after
 
 ## For those who work on it

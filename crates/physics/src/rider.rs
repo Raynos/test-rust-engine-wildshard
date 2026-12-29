@@ -30,6 +30,9 @@ const HOLDS: f32 = 0.8;
 const AHEAD: f32 = 0.12;
 const SEES: [f32; 2] = [0.7, 3.0];
 const CLIMBS: f32 = 0.5;
+/// Legs look so many metres on for the next tread of a flight, which goes up no steeper than this: 50 degrees.
+const TREADS: f32 = 0.2;
+const FLIGHTS: f32 = 1.19;
 /// How it follows the height that it wants: per second, and the most down and up.
 const SPRINGS: f32 = 11.0;
 const LIFTS: [f32; 2] = [-9.0, 14.0];
@@ -823,6 +826,28 @@ impl Rider {
         wish + faces * into
     }
 
+    /// How steeply steps go up under the nose, as far as `long`. None: there are none, or something among them is higher
+    /// than what legs go up.
+    fn flight(&self, touch: Here, near: &[Near], ahead: Vec3, long: f32) -> Option<f32> {
+        let ball = Body::ball(THIN);
+        let from = self.at.y - self.on.hovers;
+        let (mut high, mut edge) = (from, false);
+        for i in 1..=(long / TREADS).ceil() as u32 {
+            let over = (self.at + ahead * (i as f32 * TREADS).min(long)).with_y(high + CLIMBS + THIN);
+            let next = touch.sweep(near, &ball, over, Vec3::Y * -2.0 * CLIMBS)?;
+            // It may meet the edge of a tread, but a slope that is too steep is one everywhere.
+            let stands = next.normal.y > STANDS;
+            if !stands && edge {
+                return None;
+            }
+            edge = !stands;
+            if stands {
+                high = next.point.y;
+            }
+        }
+        Some((high - from) / long).filter(|up| (0.1..=FLIGHTS).contains(up))
+    }
+
     /// The nose stays out of walls, softly.
     fn keep_off(&mut self, touch: Here, near: &[Near]) {
         let ahead = way_of(self.yaw);
@@ -834,10 +859,20 @@ impl Rider {
             0.0
         };
         let from = middle(self.at) + Vec3::Y * 0.1;
-        let way = (ahead + Vec3::Y * rise) * long;
-        let Some(h) = touch.sweep(near, &body(), from, way) else {
+        let meets = |rise: f32| touch.sweep(near, &body(), from, (ahead + Vec3::Y * rise) * long);
+        let Some(mut h) = meets(rise) else {
             return;
         };
+        if self.on.paces.is_some() && self.rides && h.normal.y.abs() <= STANDS {
+            // A long nose meets a flight of steps before the body goes up. That is no wall: the nose goes up with the steps.
+            if let Some(up) = self.flight(touch, near, ahead, long).filter(|up| *up > rise) {
+                let Some(other) = meets(up) else {
+                    self.wall = self.wall.filter(|w| w.dot(-ahead) < 0.5);
+                    return;
+                };
+                h = other;
+            }
+        }
         let Some(n) = h.normal.with_y(0.0).try_normalize() else {
             return;
         };

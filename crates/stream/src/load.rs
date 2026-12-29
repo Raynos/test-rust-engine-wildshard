@@ -525,8 +525,11 @@ impl Brain {
         // What is drawn needs them, whatever it is held for.
         let own = if on { f32::MAX } else { self.loads_from([n.reach, n.cap], seen).min(loads_to(self.held_worn(n, false))) };
         let live = self.live[1];
-        let (gap, lead) = (self.shown_at(n), self.live_lead);
-        let gap = gap - live.min(own) - lead - self.keeps(0.0, have);
+        let (shown, lead) = (self.shown_at(n), self.live_lead);
+        // The last group of a model comes on by how far its batches are, and what hangs from it waits. By its nearest copy it may
+        // be out of reach, and yet that copy lies within `live`: then it waits for these pages, so somebody has to ask for them.
+        let counts = if on || self.cfg.sabotage == Sabotage::OnlyItsCopyAsks { shown } else { box_dist(at, &n.bx).max(self.nearest(at, n.cell, n.group, false).near) };
+        let gap = (shown - live).max(counts - own) - lead - self.keeps(0.0, have);
         let (want, slack) = (gap <= 0.0, gap.abs());
         if bare <= 0.0 || !self.stays_replaced(n) {
             return (want, slack); // a finer group that comes or goes wakes it
