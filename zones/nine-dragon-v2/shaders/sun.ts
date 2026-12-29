@@ -17,5 +17,8 @@ fn @sun(m: MaterialRow, p: vec3f, n: vec3f, dist: f32) -> f32 {
   let g = clamp((p + n * 2.4) / ${f(SUNS.cell)} + ${v3([SUNS.n / 2, MIDDLE / SUNS.cell, SUNS.n / 2])}, vec3f(.5), vec3f(${f(SUNS.n - .6)}));
   let k = floor(g.y - .5);
   return smoothstep(.08, .7, mix(@slice(m, g.xz, k), @slice(m, g.xz, k + 1.0), g.y - .5 - k)) * mix(1.0, ${f(HOUR.dusk)}, smoothstep(55.0, 160.0, dist));
-}`;
+}
+// The same with the page's own picture of shadows, for what is near. That picture is drawn by the DISTRICTS' sun, 4 degrees lower than the plain city's: over 30 m a house
+// throws its shadow some metres too high by it, and the flags and signs at the end of a street stood dark where the room has them in the evening sun. So from 24 m on it gives way to the cells
+fn @shade(m: MaterialRow, p: PixelIn, n: vec3f) -> f32 { return mix(p.sun, 1.0, smoothstep(24.0, 48.0, p.dist)) * @sun(m, p.pos, n, p.dist); }`;
 export function suns(): { suns: Texture } { const t = image('assets/suns.png', { srgb: false, wrap: 'clamp' }); t.flipY = false; return { suns: t }; }

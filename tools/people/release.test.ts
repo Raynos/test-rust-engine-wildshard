@@ -25,6 +25,7 @@ const HEAD = 'world 1\nhome a\nhero spirit\nhero smith\nzone a\nhero nobody\n';
 put('was/data/world-123456789.traits', HEAD);
 put('work/in/all.traits', HEAD.replace('zone a', 'zone b'));
 put('work/in/more.traits', HEAD.replace('zone a', 'hero elk\nzone a'));
+put('work/in/grid.traits', HEAD.replace('zone a', 'grid 1f\nzone a'));
 
 const asks = (...a: string[]) => { const r = spawnSync(process.execPath, ['--no-warnings', join(root, 'tools/people/release.ts'), ...a], { encoding: 'utf8' }); return [r.status, r.stdout + r.stderr] as const; };
 test('the page may change, the shared code may not, not even in a comment', () => {
@@ -39,6 +40,8 @@ test('other heroes are another release, other zones aren\'t', () => {
   const [end, said] = asks(first, page, '--heroes', was, join(root, 'work/in/more.traits'));
   assert.equal(end, 3);
   assert.match(said, /other heroes: 2 before, 3 now/);
+  const [other, why] = asks(first, page, '--heroes', join(root, 'was/data/world-123456789.traits'), join(root, 'work/in/grid.traits'));
+  assert.deepEqual([other, /another grid/.test(why)], [3, true]);
 });
 
 /** Only that part of publish.sh, with everything before it made up. */

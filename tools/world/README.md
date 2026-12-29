@@ -121,6 +121,19 @@ node tools/world/look.ts sides <zone's pack> west 170 182    # verge, cliff and 
 
 ## 2. Lay out the world
 
+**The big world, by a plan.** `plan.json` says which zone stands alone in the middle, how often each of the others comes, who stands round
+the middle, and which heavy zone keeps its distance. Its world comes out in under a second, the same to the byte each time:
+
+```bash
+node tools/world/world.ts deal world.json            # tools/world/plan.json, or --plan FILE
+node tools/world/world.ts deal world.json --check    # what a finished world breaks of the plan
+```
+
+Nobody stands beside a copy of itself, corners included, no 3 x 3 block comes twice, and each zone has its share to the cell.
+`apart` keeps two of a heavy zone so many cells from each other and from the middle; `company` limits how many kinds stand round it.
+
+**Small worlds, by hand:**
+
 ```bash
 node tools/world/world.ts layout out/v2/roads/world-5.json --size 5 \
   --kinds village,glowfen --packs out/v2/roads --ending ""

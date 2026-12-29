@@ -201,6 +201,8 @@ repeats what they say.
 | `renew`         | 1        | iPhones and iPads: loaded again so many times, |
 |                 |          | the page goes by `fresh.html`, for a new       |
 |                 |          | process of Safari's; 1: each time, 0: never    |
+| `music`         | 1        | 0: a computer unpacks each piece of music as a |
+|                 |          | whole, up to 31 MB, and not while it plays     |
 | `clock`         | 0        | 1 times the card's passes once all is loaded   |
 | `lose`          | none     | Kills the graphics device after these seconds  |
 | `lose_at`       | none     | The same, since the page was opened: `8,12`    |
@@ -427,7 +429,8 @@ section 5. `voices.now()` tells which line is on, how long it was waited for and
 - **Under the menu** it plays quieter, and in a hidden tab, in the benchmark and at volume 0 not at all.
   The volume is in the settings and is kept in `engine2-settings` as `music`, from 0 to 1.
 - **What it loads:** `data/music-<kind>.m4a`, one at a time, when the player is in that cell and all of the
-  world is here. At most two are unpacked at once, 31 MB at most each. At volume 0 nothing is loaded.
+  world is here. It is unpacked while it plays, two seconds at a time, and at most 8 s ahead: 3 MB, where a whole
+  piece takes up to 31. A browser that can't do that unpacks it whole. At volume 0 nothing is loaded.
 - **What may go wrong ends in silence:** a missing file is asked for again after a minute.
 - **On an iPhone** it counts as background music: the phone's silent switch turns it off, and another
   app's music goes on. After a call or a locked screen it goes on by itself or at the next touch.

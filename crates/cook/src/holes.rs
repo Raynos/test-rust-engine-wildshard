@@ -8,7 +8,7 @@
 //! `defineZone`. It is told, and is no hole.
 
 use crate::across::{Met, Sight};
-use crate::cook::{HALF_LAND, belongs_to_body};
+use crate::cook::{HALF_LAND, LIGHT_COPIES, belongs_to_body};
 use crate::mesh::Grid;
 use crate::prove::{Drawn, Outline, SPOTS};
 use crate::scene::{Set, Source, sets, sources};
@@ -275,7 +275,7 @@ pub fn read(pack: &[u8]) -> Result<Told, String> {
     let src = sources(&pack)?;
     let all = sets(&pack)?;
     let still: Vec<&Set> = all.iter().filter(|s| s.mover.is_none()).collect();
-    let is_body = |s: &&Set| pack.json.meshes[s.mesh].leaves.is_none() && belongs_to_body(s, &src[s.mesh]);
+    let is_body = |s: &&Set| pack.json.meshes[s.mesh].leaves.is_none() && belongs_to_body(s, &src[s.mesh], LIGHT_COPIES);
     let body: Vec<&Set> = still.iter().copied().filter(is_body).collect();
     let (min, max) = crate::cook::still_bounds(&all, &src);
     let grid = Grid::fit(min, max);

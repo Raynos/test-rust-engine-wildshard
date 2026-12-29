@@ -19,7 +19,7 @@ test('two districts with every kind of thing go through the SDK', { timeout: 600
   for (const id of TWO) assert.ok(Object.keys(room.districts).some((k) => k.split('/').at(-2) === id), `the room has no district ${id} any more`);
   const materials = { stuff: worn('stuff', things.stuff), paved: worn('paved', things.paved), glow: worn('glow', things.lantern), leaf: worn('leaf', things.leaf, 'double'), cloth: worn('cloth', things.cloth, 'double'), awning: worn('awning', things.awning, 'double'), goods: worn('goods', things.cloth), rock: worn('rock', things.rock) };
   const leaves = await leafPicture(), dressed = dress((id) => TWO.includes(id)), world = new Group(); world.name = 'world'; convert(dressed, world, materials, leaves);
-  const built = await runZone(defineZone({ slug: 'nine-small', name: 'Small', seed: 9, budget: { groups: 9, why: 'as the city' } }, (zone) => { zone.add(world); }));
+  const built = await runZone(defineZone({ slug: 'nine-small', name: 'Small', seed: 9, budget: { groups: 9, steps: 1350, why: 'as the city' } }, (zone) => { zone.add(world); }));
   const there = new Set(world.children.flatMap((o) => KINDS.filter((k) => (o as unknown as { material?: { name: string } }).material?.name === k)));
   assert.deepEqual(KINDS.filter((k) => !there.has(k)), [], 'these kinds are not in the two districts any more: take others');
   for (const way of ['once ', 'little ', 'thing ', 'small ']) assert.ok(world.children.some((o) => o.name.startsWith(way)), `nothing here is put down as '${way.trim()}'`);

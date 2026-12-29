@@ -9,7 +9,7 @@ fn @soft(a: f32, b: f32, x: f32) -> f32 { let t = clamp((x - a) / (b - a), 0.0, 
 fn @box(x: f32, a: f32, b: f32, w: f32) -> f32 { return @soft(a - w, a + w, x) * (1.0 - @soft(b - w, b + w, x)); }
 /** thin lines, \`wide\` of the way from one to the next; from afar their mean. \`w\`: how much of \`at\` one dot covers */
 fn @lines(at: f32, wide: f32, w: f32) -> f32 { return mix(1.0 - @soft(wide * .5, w + wide * .5, abs(fract(at) - .5)), wide, @soft(.25, .8, w)); }
-struct @Old { mid: vec4f, grit: vec4f, stain: f32, patch_: f32, runs: f32 }
+struct @Old { mid: vec4f, grit: vec4f, stain: f32, patch_: f32, runs: f32, by: f32 }
 fn @old(m: MaterialRow, on: vec2f, y: f32, level: bool, g: f32) -> @Old {
   let q = vec2f(on.x * .81 - on.y * .59, on.x * .59 + on.y * .81);
   let one = ws_once(m, $noise, 0u);   // (looked up once: finding the picture costs more than reading it)

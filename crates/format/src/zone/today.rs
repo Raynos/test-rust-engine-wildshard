@@ -194,57 +194,135 @@ fn briefs(groups: &Groups, made: &[crate::types::Group]) -> Result<(Vec<Brief>, 
     Ok((out, coarser))
 }
 
-/// The page table.
+/// The page table as a shard has it.
 enum Pages {
     /// In the front that `open` returned too: where in it both parts lie.
     Front(Arc<Vec<u32>>, [Range<usize>; 2]),
     /// For the cook, which changes them: see [`Today::count`].
     Own(Vec<PageEntry>),
-    /// Without what nobody asks once the zone is open: see [`Today::let_go`].
-    Lean(Vec<Lean>),
 }
 
-/// What of a [`PageEntry`] it takes to make the page and to check it.
+/// What of a [`PageEntry`] it takes to make the page and to check it, in a third of the room. Near pages have no row of their
+/// own: they say what their owners do.
 #[derive(Clone, Copy)]
 struct Lean {
     near_page: u32,
-    first_group: u32,
+    first_group: u16,
     group_count: u16,
     /// Clusters, points and triangles.
     counts: [u16; 3],
-    kind: u8,
-    tier: u8,
-    flags: u8,
+    /// The step, and `PINNED_ROW` and `COPIES_ROW`.
+    what: u8,
     space: u8,
 }
+const PINNED_ROW: u8 = 1 << 6;
+const COPIES_ROW: u8 = 1 << 7;
+const _: () = assert!(STEPS <= PINNED_ROW && size_of::<Lean>() == 16);
+
 impl Lean {
-    fn of(e: &PageEntry) -> Self {
-        Self {
+    fn of(e: &PageEntry) -> Result<Self> {
+        let pinned = if e.flags & page_flags::PINNED != 0 { PINNED_ROW } else { 0 };
+        let copies = if e.kind == page_kind::INSTANCES { COPIES_ROW } else { 0 };
+        Ok(Self {
             near_page: e.near_page,
-            first_group: e.first_group,
+            // `Front::parse` takes no file with more groups.
+            first_group: u16::try_from(e.first_group).map_err(|_| Error::Bad("page rows"))?,
             group_count: e.group_count,
             counts: [e.cluster_count, e.point_count, e.triangle_count],
-            kind: e.kind,
-            tier: e.tier,
-            flags: e.flags,
+            what: e.tier | pinned | copies,
             space: e.space,
-        }
+        })
     }
     fn entry(&self) -> PageEntry {
         let [cluster_count, point_count, triangle_count] = self.counts;
         PageEntry {
             near_page: self.near_page,
-            first_group: self.first_group,
+            first_group: self.first_group.into(),
             group_count: self.group_count,
             cluster_count,
             point_count,
             triangle_count,
-            kind: self.kind,
-            tier: self.tier,
-            flags: self.flags,
+            kind: if self.what & COPIES_ROW != 0 { page_kind::INSTANCES } else { page_kind::GEOMETRY },
+            tier: self.what & (PINNED_ROW - 1),
+            flags: if self.what & PINNED_ROW != 0 { page_flags::PINNED } else { 0 },
             space: self.space,
             ..Default::default()
         }
+    }
+}
+
+/// Pages of one step and sort: first those with rows, then the near ones of them.
+#[derive(Clone, Copy)]
+struct RowRun {
+    first_page: u32,
+    first_row: u32,
+    first_near: u32,
+}
+
+/// The page table, as short as it gets.
+#[derive(Default)]
+struct Rows {
+    rows: Vec<Lean>,
+    /// By row: which cluster of its first group is its first one.
+    first_cluster: Vec<u16>,
+    /// The rows that have near pages, in the order of those.
+    near: Vec<u32>,
+    runs: Vec<RowRun>,
+}
+enum Place {
+    Row(usize),
+    /// The near page of this row.
+    Near(usize),
+}
+impl Rows {
+    fn len(&self) -> usize {
+        self.rows.len() + self.near.len()
+    }
+    /// Begins a run of so many rows. Tells the number of its first page.
+    fn begin(&mut self) -> u32 {
+        let run = RowRun { first_page: self.len() as u32, first_row: self.rows.len() as u32, first_near: self.near.len() as u32 };
+        self.runs.push(run);
+        run.first_page
+    }
+    fn place(&self, page: u32) -> Option<Place> {
+        let at = self.runs.partition_point(|r| r.first_page <= page).checked_sub(1)?;
+        let (run, next) = (self.runs[at], self.runs.get(at + 1));
+        let i = (page - run.first_page) as usize;
+        let rows = next.map_or(self.rows.len(), |n| n.first_row as usize) - run.first_row as usize;
+        let near = next.map_or(self.near.len(), |n| n.first_near as usize) - run.first_near as usize;
+        match i.checked_sub(rows) {
+            None => Some(Place::Row(run.first_row as usize + i)),
+            Some(k) if k < near => Some(Place::Near(self.near[run.first_near as usize + k] as usize)),
+            Some(_) => None,
+        }
+    }
+    /// What the page table says of a page, but for its ball, its error and its segment.
+    fn entry(&self, page: u32) -> Option<PageEntry> {
+        let row = match self.place(page)? {
+            Place::Row(row) => return Some(self.rows[row].entry()),
+            Place::Near(row) => row,
+        };
+        let e = self.rows[row].entry();
+        let run = self.runs[self.runs.partition_point(|r| r.first_row as usize <= row) - 1];
+        Some(PageEntry {
+            near_page: NONE,
+            first_group: run.first_page + (row as u32 - run.first_row),
+            point_count: e.point_count,
+            kind: page_kind::NEAR,
+            tier: e.tier,
+            flags: e.flags,
+            space: e.space,
+            ..Default::default()
+        })
+    }
+    fn first_cluster(&self, page: u32) -> u16 {
+        match self.place(page) {
+            Some(Place::Row(row)) => self.first_cluster[row],
+            _ => 0,
+        }
+    }
+    fn bytes(&self) -> usize {
+        size_of_val(&self.rows[..]) + size_of_val(&self.first_cluster[..]) + size_of_val(&self.near[..]) + size_of_val(&self.runs[..])
     }
 }
 
@@ -266,9 +344,9 @@ pub struct Today {
     first_solid: u32,
     groups: Vec<Brief>,
     coarser: Vec<u16>,
-    pages: Pages,
-    /// By page: which cluster of its first group is its first one.
-    first_cluster: Vec<u16>,
+    rows: Rows,
+    /// Only after [`Self::open`], and until [`Self::let_go`].
+    pages: Option<Pages>,
     kit: Kit,
     pub maker: Maker,
     stored: Vec<u8>,
@@ -510,6 +588,14 @@ impl Today {
     /// Opens a zone file. `read` is asked for everything but the packs, in the order of the file.
     /// Returns the front of a shard with the same groups and pages too.
     pub fn open(read: &mut Read<'_>, size: u64) -> Done<(Arc<Vec<u32>>, Self)> {
+        Self::open_as(read, size, true)
+    }
+    /// The same, but that front lacks its table of pages, which was half of it, so only `Shard::parse_unpaged` takes it. Whoever
+    /// opens a zone to draw it asks [`Self::entry`] instead.
+    pub fn open_unpaged(read: &mut Read<'_>, size: u64) -> Done<(Arc<Vec<u32>>, Self)> {
+        Self::open_as(read, size, false)
+    }
+    fn open_as(read: &mut Read<'_>, size: u64, paged: bool) -> Done<(Arc<Vec<u32>>, Self)> {
         let mut start = vec![0u32; (size.min(FIRST_BLOCK as u64) as usize).div_ceil(4)];
         let len = size.min(FIRST_BLOCK as u64) as usize;
         read(0, &mut cast_slice_mut(&mut start)[..len]).map_err(Trouble::Read)?;
@@ -577,7 +663,7 @@ impl Today {
             good?;
         }
         let page = front.find(part::PAGE, 0).ok_or(Error::MissingChunk(part::PAGE))?;
-        let rows = open(part::PAGE, 0)?;
+        let page_part = open(part::PAGE, 0)?;
         let (tables, more) = (open(part::TABL, 0)?, open(part::MORE, 0)?);
         // They come last, and nobody sees them from afar.
         let (fields, lacks_plants) = match open(part::FELD, 0) {
@@ -591,7 +677,7 @@ impl Today {
         let things = Things::of(near, more, fields_of(&fields))?;
         things.check(front.head.tiles)?;
 
-        let bytes: &[u8] = cast_slice(&rows);
+        let bytes: &[u8] = cast_slice(&page_part);
         let count = page.count as usize;
         let sizes = [count * size_of::<Row>(), groups.records.len() * 16, things.materials.len() * 8];
         if page.lanes as usize != size_of::<Row>() || bytes.len() != sizes.iter().sum::<usize>().next_multiple_of(4) {
@@ -607,18 +693,22 @@ impl Today {
             })
         };
         let tints: &[[u16; 4]] = cast_slice(&rest[..sizes[2]]);
-        let mut made = tables_of(front.head, &groups, cast_slice(rows), &ball, near)?;
+        let tints = tints.iter().map(|t| t.map(half::decode)).collect();
+        let made = tables_of(front.head, &groups, cast_slice(rows), &ball, near, paged)?;
+        drop(page_part);
         let solid_len = pieces[first_solid as usize..].iter().map(Lies::piece).filter(|p| matches!(p.of, Of::Solid(_)));
         let solid_len: u64 = solid_len.map(|p| p.entry.len as u64).sum();
         let (briefs, coarser) = briefs(&groups, &made.groups)?;
         drop(groups);
         let words = Arc::new(made.front(front.head, &far, &things, more, solid_len)?);
-        let bytes: &[u8] = cast_slice(&words);
-        let table = crate::Shard::parse_front(bytes)?.tables.pages;
-        let pages = [table.far, table.near].map(|rows| place(bytes, rows));
+        let pages = paged.then(|| {
+            let bytes: &[u8] = cast_slice(&words);
+            let table = crate::Shard::parse_front(bytes)?.tables.pages;
+            Ok::<_, Error>(Pages::Front(words.clone(), [table.far, table.near].map(|rows| place(bytes, rows))))
+        });
+        let pages = pages.transpose()?;
         pieces.shrink_to_fit();
         of_group.shrink_to_fit();
-        made.first_cluster.shrink_to_fit();
         let today = Self {
             head: *front.head,
             lacks_plants,
@@ -628,12 +718,12 @@ impl Today {
             first_solid,
             groups: briefs,
             coarser,
-            pages: Pages::Front(words.clone(), pages),
-            first_cluster: made.first_cluster,
+            rows: made.rows,
+            pages,
             kit: Kit {
                 models: made.models.iter().map(|m| Grid { origin: m.origin, log2: m.grid_log2 }).collect(),
                 materials: things.materials.to_vec(),
-                tints: tints.iter().map(|t| t.map(half::decode)).collect(),
+                tints,
                 spaces: things.spaces.to_vec(),
                 lights: things.lights.to_vec(),
                 live: things.live.to_vec(),
@@ -651,28 +741,39 @@ impl Today {
     pub fn piece(&self, number: u32) -> Option<Piece> {
         self.pieces.get(number as usize).map(Lies::piece)
     }
-    /// The page table, as in the front. Empty after [`Self::let_go`].
+    pub fn group_count(&self) -> u32 {
+        self.groups.len() as u32
+    }
+    /// How many pages there are, near ones too.
+    pub fn page_count(&self) -> u32 {
+        self.rows.len() as u32
+    }
+    /// Whether the front that came along has its table of pages.
+    pub fn is_paged(&self) -> bool {
+        self.pages.is_some()
+    }
+    /// The page table, as in the front. Empty after [`Self::open_unpaged`] and [`Self::let_go`].
     pub fn pages(&self) -> Split<'_, PageEntry> {
         match &self.pages {
-            Pages::Front(front, places) => {
+            Some(Pages::Front(front, places)) => {
                 let front: &[u8] = cast_slice(front);
                 let [far, near] = [0, 1].map(|k| cast_slice(&front[places[k].clone()]));
                 Split { far, near }
             }
-            Pages::Own(own) => Split { far: own, near: &[] },
-            Pages::Lean(_) => Split { far: &[], near: &[] },
+            Some(Pages::Own(own)) => Split { far: own, near: &[] },
+            None => Split { far: &[], near: &[] },
         }
     }
     /// Lets go of the front, for whoever has read all else in it. From now on [`Self::entry`] knows neither the
     /// ball of a page nor its error nor its segment.
     pub fn let_go(&mut self) {
-        self.pages = Pages::Lean(self.pages().iter().map(Lean::of).collect());
+        self.pages = None;
     }
     /// What the page table says of a page.
     pub fn entry(&self, page: u32) -> Option<PageEntry> {
         match &self.pages {
-            Pages::Lean(all) => all.get(page as usize).map(Lean::entry),
-            _ => self.pages().get(page).copied(),
+            None => self.rows.entry(page),
+            Some(_) => self.pages().get(page).copied(),
         }
     }
     /// The pages of a group, but for the near ones.
@@ -683,12 +784,9 @@ impl Today {
     }
     /// How many bytes it holds, but for the kit.
     pub fn bytes(&self) -> usize {
-        let pages = match &self.pages {
-            Pages::Lean(all) => size_of_val(&all[..]),
-            _ => size_of::<PageEntry>() * self.pages().len(),
-        };
+        let pages = self.rows.bytes() + size_of::<PageEntry>() * self.pages().len();
         let groups = size_of_val(&self.groups[..]) + size_of_val(&self.of_group[..]) + size_of_val(&self.coarser[..]);
-        pages + size_of_val(&self.first_cluster[..]) + groups + size_of_val(&self.pieces[..])
+        pages + groups + size_of_val(&self.pieces[..])
     }
     /// The coarser groups of a group that are of its own model.
     fn coarser(&self, group: u32) -> impl Iterator<Item = u32> {
@@ -780,7 +878,7 @@ impl Today {
             page,
             near: page != owner,
             owner: of,
-            first_cluster: self.first_cluster[owner as usize],
+            first_cluster: self.rows.first_cluster(owner),
             members: Vec::with_capacity(8),
             packs: Vec::with_capacity(16),
         };
@@ -1636,11 +1734,12 @@ struct Made {
     groups: Vec<crate::types::Group>,
     edges: Vec<u32>,
     far_edges: u32,
+    rows: Rows,
+    /// The same as a shard has them. Empty if nobody wants them.
     pages: Vec<PageEntry>,
-    first_cluster: Vec<u16>,
 }
 
-fn tables_of(head: &ZoneHead, groups: &Groups, rows: &[Row], ball: &dyn Fn(usize) -> [f32; 4], near: Bundle<'_>) -> Result<Made> {
+fn tables_of(head: &ZoneHead, groups: &Groups, rows: &[Row], ball: &dyn Fn(usize) -> [f32; 4], near: Bundle<'_>, paged: bool) -> Result<Made> {
     let models: Vec<Model> = near.get(tag::MODL)?.to_vec();
     let roots: &[u32] = near.get(tag::EDGE)?;
     if models.len() != head.models as usize {
@@ -1737,25 +1836,28 @@ fn tables_of(head: &ZoneHead, groups: &Groups, rows: &[Row], ball: &dyn Fn(usize
     if next as usize != n {
         return Err(Error::Bad("page rows"));
     }
-    let all = plain.len() + plain.iter().filter(|p| p.1).count();
-    let (mut pages, mut first_cluster): (Vec<PageEntry>, Vec<u16>) = (Vec::with_capacity(all), Vec::with_capacity(all));
+    let (own, nears) = (plain.len(), plain.iter().filter(|p| p.1).count());
+    let mut short = Rows { rows: Vec::with_capacity(own), first_cluster: Vec::with_capacity(own), near: Vec::with_capacity(nears), runs: vec![] };
+    let mut pages: Vec<PageEntry> = Vec::with_capacity(if paged { own + nears } else { 0 });
     for run in plain.chunk_by(|a, b| (a.0.tier, a.0.flags) == (b.0.tier, b.0.flags)) {
-        let first = pages.len() as u32;
+        let (first, first_row) = (short.begin(), short.rows.len() as u32);
         let mut near = first + run.len() as u32;
-        for (e, has_near, at) in run {
-            let page = pages.len() as u32;
+        for ((e, has_near, at), page) in run.iter().zip(first..) {
             for g in &mut out[e.first_group as usize..][..e.group_count as usize] {
                 if g.page_count == 0 {
                     g.first_page = page;
                 }
                 g.page_count = g.page_count.checked_add(1).ok_or(Error::Bad("page rows"))?;
             }
-            pages.push(PageEntry { near_page: if *has_near { near } else { NONE }, ..*e });
-            first_cluster.push(*at);
+            let entry = PageEntry { near_page: if *has_near { near } else { NONE }, ..*e };
+            short.rows.push(Lean::of(&entry)?);
+            short.first_cluster.push(*at);
             near += *has_near as u32;
+            pages.extend(paged.then_some(entry));
         }
         for (k, (e, ..)) in run.iter().enumerate().filter(|(_, r)| r.1) {
-            pages.push(PageEntry {
+            short.near.push(first_row + k as u32);
+            pages.extend(paged.then(|| PageEntry {
                 sphere: e.sphere,
                 near_page: NONE,
                 first_group: first + k as u32,
@@ -1766,14 +1868,13 @@ fn tables_of(head: &ZoneHead, groups: &Groups, rows: &[Row], ball: &dyn Fn(usize
                 space: e.space,
                 error: e.error,
                 ..Default::default()
-            });
-            first_cluster.push(0);
+            }));
         }
     }
     for (s, run) in segment_runs(&pages).into_iter().enumerate() {
         pages[run].iter_mut().for_each(|p| p.segment = s as u32);
     }
-    Ok(Made { models, groups: out, edges, far_edges, pages, first_cluster })
+    Ok(Made { models, groups: out, edges, far_edges, rows: short, pages })
 }
 
 /// A ball round balls, not the least one.
@@ -1871,11 +1972,11 @@ impl Today {
             return Ok(None);
         }
         let counts = counts.map(|n| n as u16);
-        if !matches!(self.pages, Pages::Own(_)) {
-            self.pages = Pages::Own(self.pages().iter().copied().collect());
+        if !matches!(self.pages, Some(Pages::Own(_))) {
+            self.pages = Some(Pages::Own(self.pages().iter().copied().collect()));
         }
-        if let Pages::Own(own) = &mut self.pages {
-            let e = &mut own[owner as usize];
+        if let Some(Pages::Own(own)) = &mut self.pages {
+            let e = own.get_mut(owner as usize).ok_or(Error::Bad("opened without its pages"))?;
             (e.cluster_count, e.point_count, e.triangle_count) = (counts[0], counts[1], counts[2]);
         }
         self.page(owner, read, &mut out)?;
@@ -1886,6 +1987,45 @@ impl Today {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The short table says of every page what the long one did.
+    #[test]
+    fn a_page_is_found_among_rows_and_near_pages() {
+        let (mut short, mut long) = (Rows::default(), Vec::new());
+        let mut group = 65_500;
+        // By run: its step, whether it is pinned, and which of its rows have a near page.
+        let runs: [(u8, bool, &[bool]); 4] = [(11, true, &[true, false, true]), (5, false, &[false, false]), (3, false, &[true]), (0, false, &[false, true])];
+        for (tier, pinned, rows) in runs {
+            let (first, first_row) = (short.begin(), short.rows.len() as u32);
+            assert_eq!(first as usize, long.len());
+            let flags = if pinned { page_flags::PINNED } else { 0 };
+            let mut near = first + rows.len() as u32;
+            for (i, has_near) in rows.iter().enumerate() {
+                let n = i as u16;
+                let near_page = if *has_near { near } else { NONE };
+                let kind = if *has_near || i % 2 == 0 { page_kind::GEOMETRY } else { page_kind::INSTANCES };
+                let counts = (40 + n, 500 + n, 900 + n);
+                let e = PageEntry { near_page, first_group: group, group_count: 2, cluster_count: counts.0, point_count: counts.1, triangle_count: counts.2, kind, tier, flags, space: 7, ..Default::default() };
+                short.rows.push(Lean::of(&e).unwrap());
+                short.first_cluster.push(100 + n);
+                long.push(e);
+                (group, near) = (group + 2, near + u32::from(*has_near));
+            }
+            for (i, _) in rows.iter().enumerate().filter(|r| *r.1) {
+                short.near.push(first_row + i as u32);
+                let first_group = first + i as u32;
+                long.push(PageEntry { near_page: NONE, first_group, point_count: 500 + i as u16, kind: page_kind::NEAR, tier, flags, space: 7, ..Default::default() });
+            }
+        }
+        assert_eq!((short.len(), long.len()), (12, 12));
+        for (page, e) in (0..).zip(&long) {
+            assert_eq!(bytemuck::bytes_of(&short.entry(page).unwrap()), bytemuck::bytes_of(e), "page {page}");
+        }
+        assert!([12, 13, u32::MAX].iter().all(|&p| short.entry(p).is_none()));
+        assert_eq!([0, 2, 3, 5, 6].map(|p| short.first_cluster(p)), [100, 102, 0, 100, 101]);
+        let too_far = PageEntry { first_group: 65_536, ..Default::default() };
+        assert!(Lean::of(&too_far).is_err());
+    }
 
     /// Two clusters with different textures become the same coarser form. Each place is an end of both, which is
     /// more than the page has room for unless they share. They may if they are the same, and never otherwise.

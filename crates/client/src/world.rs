@@ -990,9 +990,9 @@ impl World {
             };
             let kind = self.layout.places[place as usize].kind;
             if steering::wants_all_pages(&self.source.needs[kind as usize]) {
-                self.wants_pages = true;
-                self.brain.gives_way(self.far_first.unwrap_or(steering::far_first(true)));
                 let off = (cell[0] - x).abs().max((cell[1] - z).abs());
+                self.wants_pages |= steering::takes_all_pages(off);
+                self.brain.gives_way(self.far_first.unwrap_or(steering::far_first(true)));
                 large = Some(large.map_or(off, |l: i32| l.min(off)));
             }
             if !std::mem::replace(&mut self.was_near[kind as usize], true) {

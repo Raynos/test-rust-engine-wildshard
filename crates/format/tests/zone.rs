@@ -7,7 +7,7 @@ use format::group::*;
 use format::read::write_bundle;
 use format::types::{Model, Space, group_flags, tag};
 use format::zone::*;
-use format::{BAKED, Error, Instance, InstanceRun, NEVER, NONE};
+use format::{BAKED, Error, Instance, InstanceRun, NEVER, NONE, Shard};
 
 struct Rng(u64);
 impl Rng {
@@ -527,6 +527,38 @@ fn what_a_linked_group_may_lead_into() {
     assert_eq!(made(&chain(1), &[2, 1, 0]), [false, true, true]);
     // More than a group can name: refused before they are all opened.
     assert_eq!(made(&chain(200), &[200, 0]), [false, true]);
+}
+
+#[test]
+fn a_front_without_its_pages_opens_the_same_zone() {
+    use format::zone::today::Today;
+    let file = chain(3);
+    let mut read = |at: u64, to: &mut [u8]| {
+        to.copy_from_slice(&file[at as usize..][..to.len()]);
+        Ok(())
+    };
+    let size = file.len() as u64;
+    let (paged, mut whole) = Today::open(&mut read, size).map_err(|e| e.to_string()).unwrap();
+    let (short, less) = Today::open_unpaged(&mut read, size).map_err(|e| e.to_string()).unwrap();
+    // No longer, and in so small a zone no shorter either: the large part of a file begins at a multiple of 4096 bytes.
+    assert!(short.len() <= paged.len() && whole.is_paged() && !less.is_paged());
+    let (a, b): (&[u8], &[u8]) = (bytemuck::cast_slice(&paged), bytemuck::cast_slice(&short));
+    // Neither passes for the other.
+    assert!(Shard::parse_front(b).is_err() && Shard::parse_unpaged(a).is_err());
+    let (a, b) = (Shard::parse_front(a).unwrap(), Shard::parse_unpaged(b).unwrap());
+    assert!(!a.tables.pages.is_empty() && b.tables.pages.is_empty());
+    let words = |s: &Shard| s.tables.groups.iter().flat_map(|g| bytemuck::bytes_of(g).to_vec()).collect::<Vec<_>>();
+    assert!(words(&a) == words(&b) && a.tables.edges.iter().eq(b.tables.edges.iter()) && a.wgsl == b.wgsl);
+    assert_eq!((less.page_count(), less.group_count()), (a.tables.pages.len() as u32, a.tables.groups.len() as u32));
+    let table: Vec<_> = whole.pages().iter().copied().collect();
+    whole.let_go();
+    for (page, e) in (0..).zip(table) {
+        let e = format::PageEntry { sphere: [0.0; 4], error: 0.0, segment: 0, ..e };
+        for today in [&whole, &less] {
+            assert_eq!(bytemuck::bytes_of(&today.entry(page).unwrap()), bytemuck::bytes_of(&e));
+        }
+    }
+    assert!(less.entry(less.page_count()).is_none());
 }
 
 #[test]

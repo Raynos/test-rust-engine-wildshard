@@ -30,10 +30,10 @@ export function release(commit?: string): number {
   return print;
 }
 
-/** Whom one can be: what stands before the first zone, as crates/net/src/heroes.rs reads it. */
+/** Whom one can be, and which zone stands where: what stands before the first zone, as crates/net/src/heroes.rs reads it. */
 export function heroes(traits: string): string[] {
   const lines = traits.split(/\r?\n/), end = lines.findIndex((l) => l.startsWith('zone '));
-  return (end < 0 ? lines : lines.slice(0, end)).filter((l) => l.startsWith('hero ')).map((l) => l.slice(5).trim()).filter(Boolean);
+  return (end < 0 ? lines : lines.slice(0, end)).filter((l) => /^(hero|grid) /.test(l)).map((l) => l.replace(/^hero /, '').trim()).filter(Boolean);
 }
 
 if (import.meta.main) {
@@ -43,7 +43,7 @@ if (import.meta.main) {
   const [a, b] = [release(before), release(now)];
   console.log(`${before}: ${a}\n${now ?? 'here'}: ${b}`);
   const [was, is] = lists.map((f) => heroes(readFileSync(f, 'utf8'))), same = was?.join('\n') === is?.join('\n');
-  if (!same) console.log(`other heroes: ${was!.length} before, ${is!.length} now`);
+  if (!same) { const people = (l: string[]) => l.filter((h) => !h.startsWith('grid ')), [a, b] = [people(was!), people(is!)]; console.log(a.join('\n') === b.join('\n') ? 'another grid: zones stand in other cells' : `other heroes: ${a.length} before, ${b.length} now`); }
   console.log(a === b && same ? 'They fit: the server may stay, and pages of both meet.' : 'Another release: first the server, right after it the page.');
   process.exitCode = a === b && same ? 0 : 3;
 }

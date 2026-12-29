@@ -1,0 +1,49 @@
+{
+  "light": {
+    "outside": [1.27, 1.45, 2.06]
+  },
+  "lamps": {},
+  "ways": {
+    "spawns": [1]
+  },
+  "solids": {
+    "landmark, default": [1, 3995],
+    "lanes, stone": [1, 201715],
+    "ring, stone": [1, 7444],
+    "thing #, default": [2572, 139123],
+    "walls/walls, default": [1, 15364],
+    "water, water": [1, 23030]
+  },
+  "movers": {},
+  "water": {},
+  "textures": {
+    "landmark": [1048576, 0.147, 1],
+    "poster": [589824, 0.348, 1]
+  },
+  "plants": {},
+  "materials": {
+    "plot_floor": [11356],
+    "plot_glow": [81906],
+    "plot_landmark": [20747],
+    "plot_motes": [2192],
+    "plot_plain": [443400],
+    "plot_pool": [5792],
+    "plot_poster": [1280],
+    "plot_steam": [2384],
+    "plot_water": [120]
+  },
+  "meshes": {
+    "fireflies": [2192, 1],
+    "glow/glow": [300, 1],
+    "landmark": [20747, 1],
+    "lanes": [11348, 1],
+    "light #": [80406, 4593],
+    "pools/pools": [120, 1],
+    "posters": [1280, 1],
+    "ring": [8, 1],
+    "steam/steam": [1136, 1],
+    "thing #": [450470, 2743],
+    "walls/walls": [1050, 1],
+    "water": [120, 1]
+  }
+}

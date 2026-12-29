@@ -1,0 +1,18 @@
+{
+  "size": 81,
+  "seed": 81,
+  "middle": "village",
+  "zones": {
+    "brasscap": 3, "cratefall": 3, "driftwood": 3, "mossgate": 3, "nalati": 3, "nine-dragon-v2": 3, "pine-hollow": 3, "signal-dunes": 3, "sky-reach": 3,
+    "alien-plain": 1, "clockwork-canyon": 1, "coral-drift": 1, "desert-ruin": 1, "ember-forge": 1, "fossil-badlands": 1, "frostline-peaks": 1, "jungle-ziggurat": 1, "lantern-bayou": 1,
+    "mosslight-ruins": 1, "night-market": 1, "patchwork-fairground": 1, "saltwind-lighthouse": 1, "sky-harbor": 1, "sky-race": 1, "starfall-observatory": 1, "thin-ice": 1
+  },
+  "around": {
+    "cratefall": [-1, -1], "pine-hollow": [0, -1], "mossgate": [1, -1],
+    "signal-dunes": [-1, 0], "nalati": [1, 0],
+    "brasscap": [-1, 1], "sky-reach": [0, 1], "driftwood": [1, 1]
+  },
+  "first": { "cells": 2, "megabytes": 446 },
+  "apart": { "nine-dragon-v2": 3 },
+  "company": { "nine-dragon-v2": 8 }
+}

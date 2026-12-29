@@ -1,0 +1,38 @@
+{
+  "light": {
+    "outside": [4.54, 1.03, 0.79]
+  },
+  "lamps": {},
+  "ways": {
+    "spawns": [1]
+  },
+  "solids": {
+    "asphalt, asphalt": [1, 8182],
+    "lamp foot, metal": [20, 22.1],
+    "lamp post, metal": [20, 56.1],
+    "verge high, grass": [1, 11570],
+    "verge low, grass": [1, 11570]
+  },
+  "movers": {},
+  "water": {},
+  "textures": {},
+  "plants": {},
+  "materials": {
+    "asphalt": [1584],
+    "lamp head": [240],
+    "lamp light": [240],
+    "lamp steel": [2640],
+    "verge": [7624]
+  },
+  "meshes": {
+    "asphalt": [288, 1],
+    "kerb": [1296, 1],
+    "lamp arm": [1680, 20],
+    "lamp foot": [640, 20],
+    "lamp head": [240, 20],
+    "lamp pane": [240, 20],
+    "lamp post": [320, 20],
+    "verge high": [3812, 1],
+    "verge low": [3812, 1]
+  }
+}

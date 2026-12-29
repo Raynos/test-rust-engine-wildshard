@@ -27,6 +27,9 @@ pub fn switches(o: &crate::Options) -> String {
     if o.lists != usual.lists {
         on.push(format!("lists of copies {} and {}", o.lists[0], o.lists[1]));
     }
+    if o.merged != usual.merged {
+        on.push(format!("copies merge under {} triangles, {} from the start", o.merged[0], o.merged[1]));
+    }
     if let Some(n) = &o.near {
         on.push(format!("A TRIAL: only {} m round {}, {}", n.reach, n.at.x, n.at.y));
     }
@@ -35,8 +38,8 @@ pub fn switches(o: &crate::Options) -> String {
 
 /// The bits of the header's `cook_changed` behind the first: that a file tells its switches at all, and each of them.
 const TOLD: u32 = 2;
-const NAMES: [&str; 6] =
-    ["rounded", "light of another pack", "borders held", "another source_error or color_tolerance", "A TRIAL round one place, not for a release", "lists of copies of another width"];
+const NAMES: [&str; 7] =
+    ["rounded", "light of another pack", "borders held", "another source_error or color_tolerance", "A TRIAL round one place, not for a release", "lists of copies of another width", "copies merge under another number of triangles"];
 /// The fifth of them: see `near`.
 pub const TRIAL: u32 = 1 << 6;
 
@@ -44,7 +47,7 @@ pub const TRIAL: u32 = 1 << 6;
 pub fn bits(o: &crate::Options) -> u32 {
     let usual = crate::Options::default();
     let other = (o.source_error, o.color_tolerance) != (usual.source_error, usual.color_tolerance);
-    let on = [o.rounded, o.light.is_some(), !o.open.is_empty(), other, o.near.is_some(), o.lists != usual.lists];
+    let on = [o.rounded, o.light.is_some(), !o.open.is_empty(), other, o.near.is_some(), o.lists != usual.lists, o.merged != usual.merged];
     on.into_iter().enumerate().fold(TOLD, |all, (i, on)| all | u32::from(on) << (i + 2))
 }
 

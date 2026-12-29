@@ -138,6 +138,8 @@ in from another zone sees that share of its light. Left out, all of it. The lens
 most }`, by the room's own numbers. `glowFrom` lets light glow whole from that brightness on, and `tall: true` beside
 `sunShadows` keeps live shadows for a flyer among houses that go up as far as one flies. `shadowsFrom: 280` beside it leaves out
 the shadows of whatever stands more than 280 m from the camera towards the sun; without it that is 800 m.
+`lampFade: 1.6` is for a room whose lamps get weaker by that power of the distance and not by its square: the last number of its
+`PointLight`s. With 2 such a hall stays much too dark away from its lamps. It counts for all lamps of the zone and needs no new cook.
 
 A space has the same calls as the zone, from `part` to `mover`.
 
@@ -384,7 +386,8 @@ zone.mover('skiff', skiff, { kind: 'craft' });
 `phase` is a fraction of the loop, 0 to 1. A loop has to end where it starts, unless you say
 `jump: true`.
 
-People fall through a mover unless `src/carries.ts` (or `carries.ts` beside `zone.ts`) names it:
+People fall through a mover, also one marked with `solid()`, unless `src/carries.ts` (or `carries.ts` beside
+`zone.ts`) names it. `build` and `carries` warn of those that are marked and not named:
 
 ```ts
 export const carries: CarryList = {
@@ -393,8 +396,8 @@ export const carries: CarryList = {
 };
 ```
 
-`from: 'solid'` takes what is marked with `solid()`, `'drawn'` all that is seen, and `boxes` adds your
-own. `boxed` turns each loose piece into a box, which is right for planks and bars and far cheaper;
+`from: 'solid'` takes what is marked with `solid()`, `'drawn'` all that is seen and unseen shapes that are
+`solid(…, { always: true })`, and `boxes` adds your own. `boxed` turns each loose piece into a box, which is right for planks and bars and far cheaper;
 `least` leaves out pieces shorter than that many metres; `coarse: [.5, .15]` joins corners that lie that
 near to each other, sideways and in height, for ships and beasts. `wshard carries <pack>` writes the shapes to
 `name.carries` beside the pack without a cook, and `build` does it too.
@@ -647,6 +650,8 @@ const found = shareRepeats(zone.scene);   // { things, copies, before, after }: 
 - The points of one thing must follow each other in the merged shape, in the same order each
   time. That is so when a builder writes prop after prop.
 - Things under 48 triangles (`least`) or in fewer than 3 places (`copies`) stay merged.
+- The longest runs win: a row of stalls that comes three times is one thing. `most: 500` keeps things under 500
+  triangles, so that the single stall is found sixty times.
 - All point data must agree. Name what may differ in `ignore`: most often `uv`, when it is
   the place in metres. A copy then shows the first one's.
 - It runs before you turn on movement: it swaps each mesh's geometry, and hangs the copies

@@ -24,6 +24,8 @@ pub struct Look {
     /// Where `shade` doesn't hold: the zone's own shaders give things in the shade this part of the sky's light back, less
     /// than 1.
     pub back: f32,
+    /// By which power of the distance its lamps get weaker, 1 to 2. 0: the zone says nothing, and it is 2, as in nature.
+    pub lamp_fade: f32,
     /// It takes the sun from the shadow picture and not from what the cook stored at the corners of triangles.
     pub shadows: bool,
     /// With `shadows`: its houses go up as far as one flies. Elsewhere who flies high has only roofs and ground below, and the
@@ -66,9 +68,9 @@ pub struct Look {
 
 impl Look {
     /// All that `read` knows.
-    pub const WORDS: [&str; 19] = [
+    pub const WORDS: [&str; 20] = [
         "shade", "back", "crowns", "wide", "frame", "shadows", "shadows_from", "even", "tall", "glow_from", "lens", "outside", "shafts", "below", "evening",
-        "eye", "eye_halls", "contact", "beams",
+        "eye", "eye_halls", "contact", "beams", "lamp_fade",
     ];
 
     /// One line of a zone's traits. None if its numbers are wrong; a word of a later version is left out.
@@ -81,6 +83,7 @@ impl Look {
             "wide" => [self.wide] = numbers(rest)?,
             "glow_from" => [self.glow_from] = numbers(rest).filter(|[n]| *n >= 0.0)?,
             "shadows_from" => [self.shadows_from] = numbers(rest).filter(|[n]| (100.0..=gpu::sun::ABOVE).contains(n))?,
+            "lamp_fade" => [self.lamp_fade] = numbers(rest).filter(|[n]| (1.0..=2.0).contains(n))?,
             "tall" => self.tall = numbers(rest)? != [0.0],
             "below" => self.below = numbers(rest)? != [0.0],
             "evening" => [self.evening] = numbers(rest).filter(|[n]| *n == 0.0 || (0.05..=1.0).contains(n))?,
@@ -192,6 +195,11 @@ impl Looks {
         Some(self.now(TRIAL.load(Relaxed)).shadows_from).filter(|&m| m > 0.0).unwrap_or(gpu::sun::ABOVE)
     }
 
+    /// `LampRow::slower` of a zone's lamps.
+    pub fn lamps_slower(&self) -> f32 {
+        Some(self.now(TRIAL.load(Relaxed)).lamp_fade).filter(|&p| p > 0.0).map_or(0.0, |p| 1.0 - p / 2.0)
+    }
+
     /// How much of its light the sky has over a zone that is lit for the evening.
     pub fn evening(&self) -> Option<f32> {
         Some(self.now(TRIAL.load(Relaxed)).evening).filter(|&e| e > 0.0)
@@ -301,6 +309,17 @@ mod tests {
         own.read("contact", &["0.8"]).unwrap();
         assert_eq!(Looks { own, ..Looks::default() }.contact(), 0.8);
         assert!(own.read("contact", &["2.1"]).is_none() && Params::default().contact.is_none());
+    }
+
+    #[test]
+    fn a_zone_may_say_how_its_lamps_fade() {
+        let mut own = Look::default();
+        assert_eq!(Looks::default().lamps_slower(), 0.0, "what every zone has that says nothing");
+        own.read("lamp_fade", &["1.6"]).unwrap();
+        assert!((Looks { own, ..Looks::default() }.lamps_slower() - 0.2).abs() < 1e-6);
+        for odd in [&["0.9"][..], &["2.1"], &["0"], &["NaN"], &["1.6", "2"], &[]] {
+            assert!(own.read("lamp_fade", odd).is_none(), "{odd:?}");
+        }
     }
 
     #[test]

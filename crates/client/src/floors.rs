@@ -2,17 +2,23 @@
 //! ground wears the zone's own shader. Those of the four zones nearest by are on the card: so many meet at a corner.
 
 use std::cell::RefCell;
+use std::io::Read;
 use std::rc::Rc;
 
 use format::coder::floor::{self, Row};
 use format::coder::grain;
 use gpu::rows::{FLOOR_LAYERS, MaterialRow};
+use ruzstd::decoding::StreamingDecoder;
 
 use crate::params::Params;
+use crate::pieces::ZSTD;
 
 /// Metres to a zone whose floor is fetched. The picture ends 220 m away: `FLOOR_ENDS` in floor.wgsl.
 pub const NEAR: f32 = 300.0;
 const LAYERS: usize = FLOOR_LAYERS as usize;
+/// Bytes that are unpacked at once, and how many a file may have in all: a damaged one could go on for ever.
+const PIECE: usize = 64 << 10;
+const MOST: usize = 4 << 20;
 
 /// What a kind of zone has of it.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -54,6 +60,27 @@ pub struct Came {
 
 /// A file of floors, or why it didn't come.
 type Answer = Result<Vec<u8>, String>;
+
+/// What the release has packed, `tools/pages/prepare.ts`, as it was before. Anything else stays as it is. Piece by piece with a `pause`
+/// after each, because two megabytes at once would cost a phone a picture. None: it is damaged.
+#[cfg_attr(not(any(test, target_arch = "wasm32")), allow(dead_code))]
+async fn unpacked(file: Vec<u8>, pause: impl AsyncFn()) -> Option<Vec<u8>> {
+    if !file.starts_with(&ZSTD) {
+        return Some(file);
+    }
+    let mut from = StreamingDecoder::new(&file[..]).ok()?;
+    let (mut all, mut piece) = (Vec::new(), vec![0; PIECE]);
+    loop {
+        match from.read(&mut piece).ok()? {
+            0 => return Some(all),
+            n => all.extend_from_slice(&piece[..n]),
+        }
+        if all.len() > MOST {
+            return None;
+        }
+        pause().await;
+    }
+}
 
 #[derive(Default)]
 pub struct Floors {
@@ -184,7 +211,12 @@ impl Floors {
         let p = Params { made: self.made.clone(), ..Params::default() };
         let (url, got) = (p.beside(name, ending), self.got.clone());
         wasm_bindgen_futures::spawn_local(async move {
-            let file = crate::hero::fetch(&url, false).await;
+            let mut file = crate::hero::fetch(&url, false).await;
+            if let Ok(packed) = file {
+                let pause = async || _ = wasm_bindgen_futures::JsFuture::from(crate::steps::sleep(0)).await;
+                // An empty file can't be read, and that is what the report says then.
+                file = Ok(unpacked(packed, pause).await.unwrap_or_default());
+            }
             got.replace(Some(file));
         });
     }
@@ -244,6 +276,21 @@ mod tests {
         assert!(f.step(&[3, 2, 1, 9], about).is_none() && f.asked.is_none(), "nobody asks twice");
         f.forget();
         assert_eq!(bring(&mut f, &[9], Ok(file(3))).unwrap().left, None);
+    }
+
+    #[test]
+    fn a_packed_floor_comes_out_as_it_went_in() {
+        let plain: Vec<u8> = (0..300_000u32).map(|i| (i / 7 % 251) as u8).collect();
+        let packed = ruzstd::encoding::compress_to_vec(&plain[..], ruzstd::encoding::CompressionLevel::Fastest);
+        let pauses = std::cell::Cell::new(0);
+        let out = |file: &[u8]| pollster::block_on(unpacked(file.to_vec(), async || pauses.set(pauses.get() + 1)));
+        assert_eq!(out(&plain[1..]).as_deref(), Some(&plain[1..]), "as it is");
+        assert_eq!(pauses.get(), 0);
+        assert!(packed.len() < plain.len() && out(&packed) == Some(plain.clone()));
+        assert!(pauses.get() >= plain.len() / PIECE, "never all at once");
+        assert_ne!(out(&packed[..packed.len() / 2]), Some(plain));
+        let long = ruzstd::encoding::compress_to_vec(&vec![0u8; MOST + PIECE][..], ruzstd::encoding::CompressionLevel::Fastest);
+        assert_eq!(out(&long), None);
     }
 
     #[test]

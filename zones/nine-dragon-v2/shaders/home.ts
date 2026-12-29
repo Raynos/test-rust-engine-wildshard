@@ -11,12 +11,17 @@ const C = ATLAS.size + 2 * ATLAS.rim, W = ATLAS.wide * C, H = ATLAS.tall * C;
 const PLASTERS = [9, 2, 0, 10, 2, 11, /* and those of a wall that is only painted, by its own die (its src/look/near/near.ts, MADE) */ 9, 11, 3].flatMap((k) => [((k % ATLAS.wide) * C + ATLAS.rim) / W, (Math.floor(k / ATLAS.wide) * C + ATLAS.rim) / H, SCANS[k]!.metres, ...SCANS[k]!.mean]);
 /** m from the eye: here the things before a wall sink into it, and it takes on their picture */
 export const PAINTED = [92, 112] as const;
+/** The same in a small window or with less detail, where the zone's own look ends sooner (at 43 m in a window 745 rows high): the fronts are in their wall, and the wall is painted, before that. Without it they came back
+ *  out where the own look gave way, for nothing moves past it, and stood there in the painted look, black */
+export const within = (d: string): string => `${d} * max(${f(PAINTED[1] / .9)} / ws_own_look(), 1.0)`;
 
 /** the mean of @front's far walls, and of the light in them: what a point keeps past 240 m, and what far_home divides by */
 const WALLS = v3([.2, .19, .155]), LAMPS = v3([.251, .179, .121]), DYE = [.42, .39, .33] as const;
+/** The same light on the houses past the border (src/outside.ts), as one sees it and not as it adds up: their lit windows are many times brighter than white, and the plain mean of that stood at 1,100 m twice as bright as the same houses at 700 m. In the city its own dark air lies before the walls, there the plain mean is right. */
+const OUTER_LAMPS = v3([.11, .1, .085]), lampsAt = (p: string): string => `select(${LAMPS}, ${OUTER_LAMPS}, max(abs(${p}.x), abs(${p}.z)) > 250.012)`;
 
 export const home = shader({
-  name: 'home', uses: ['air', 'falls', 'odd', 'end', 'comes'], textures: ['suns', 'noise', 'colour', 'slope', 'streaks'], extra: ['aKind', 'aAcross', 'aUp', 'aOwn'], kinds: ['aKind'],
+  name: 'home', uses: ['air', 'falls', 'dayed', 'odd', 'end', 'comes'], textures: ['suns', 'noise', 'colour', 'slope', 'streaks'], extra: ['aKind', 'aAcross', 'aUp', 'aOwn'], kinds: ['aKind'],
   code: WALL + FIELDS + /* wgsl */ `${SUN_AT}
 ${TONES}
 fn @rained(c: vec3f, o: @Old, pores: f32) -> vec3f { return c * mix(vec3f(1.06, 1.05, 1.03), vec3f(.6, .6, .56), o.stain) * ((1.0 - o.runs * .42) * (o.mid.a * .16 + .92) * pores); }
@@ -91,7 +96,7 @@ fn @front(p: PixelIn, base: vec3f, n: vec3f, no: i32, across: f32, storey: i32, 
   let hood = @rect(across, high, x0 - .06, x1 + .06, y1 + .06, y1 + .24, side, soft) * step(.62, @more(H, 101.0)) * (1.0 - balcony) * some;
   q = mix(q, mix(vec3f(.3, .33, .32), gay * .8, step(.5, @more(H, 103.0))) * (1.0 - @lines(across * 18.0, .3, side * 18.0) * .3), hood * (1.0 - far * .8));
   // whose light is on: a flat is two windows wide
-  let flat_ = @pcg(i32(floor(f32(no) / 2.0)) + storey * 29 + own * 53 + 7);
+  let flat_ = @pcg((no >> 1u) + storey * 29 + own * 53 + 7);
   let l91 = @more(flat_, 91.0);
   let hue = select(select(select(vec3f(.5, 1.0, .74), vec3f(1.0, .24, .12), l91 < .9), vec3f(.62, .86, 1.0), l91 < .8), mix(vec3f(1.0, .48, .17), vec3f(1.0, .72, .4), @more(flat_, 37.0)), l91 < .62);
   let half = step(@more(flat_, 17.0) * 1.6, k);
@@ -113,6 +118,7 @@ fn @aged(m: MaterialRow, on: vec2f, g: f32, near: f32, dist: f32, pores: ptr<fun
   let close = near * (1.0 - @soft(6.0, 45.0, dist));
   let by = near * (1.0 - @soft(4.0, 18.0, dist));
   var o: @Old;
+  o.by = by;
   o.mid = @noise(one, q * .13 + vec2f(.31, .17), g * .13);
   o.grit = @noise(one, q * .37 + vec2f(.53, .29), g * .37);
   o.stain = @soft(.4, .68, big.r * .6 + o.mid.r * .4 + ((o.grit.g - .5) * close + (fine.r - .5) * by) * .2);
@@ -138,11 +144,11 @@ fn surface_home(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let up = y / tall - select((kind - 64.0) / 12.0, 0.0, back);
   let storey = i32(floor(up));
   let high = fract(up) * tall;
-  let no = i32(floor(p.extra.y));
+  let no = i32(p.extra.y);
   let across = fract(p.extra.y);
   let dot_ = abs(p.ddx_pos) + abs(p.ddy_pos);
   let soft = max(dot_.y, .02);
-  let away = max(@soft(${f(PAINTED[0])}, ${f(PAINTED[1])}, p.dist), painted);
+  let away = max(@soft(${f(PAINTED[0])}, ${f(PAINTED[1])}, ${within('p.dist')}), painted);
   let H = @house(no, storey, i32(own));
   var c = vec3f(0.0);
   var wall = c;
@@ -150,19 +156,19 @@ fn surface_home(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   var bent = n;
   if (away < 1.0) {
     let base = @wash(p.col.rgb, H, @soft(70.0, 300.0, y));
-    let dull = dot(base, vec3f(.3, .55, .15)) * .45 + .1;
-    wall = (base * .27 + dull * vec3f(.6789, .7227, .803)) * .66;
+    let dull = dot(base, vec3f(.135, .2475, .0675)) + .1;
+    wall = base * .1782 + dull * vec3f(.448074, .476982, .52998);
     c = @rained(@bricks(wall, H, high, tall, along, soft, o.patch_ * @soft(18.0, 34.0, p.dist), .35) * (1.0 - @course(high, tall, soft) * .26), o, pores);
   }
   if (away > 0.0) {
-    let q = @front(p, p.col.rgb, n, no, across, storey, high, tall, i32(own), along, max(select(dot_.x, dot_.z, side) / 2.9, .004), soft, o, painted * (1.0 - @soft(4.0, 18.0, p.dist)), 0.0, vec3f(0.0));
+    let q = @front(p, p.col.rgb, n, no, across, storey, high, tall, i32(own), along, max(select(dot_.x, dot_.z, side) / 2.9, .004), soft, o, o.by, 0.0, vec3f(0.0));
     c = mix(c, @rained(q.colour, o, select(1.0, pores, painted > 0.0)), away);
     if (painted > 0.0) { c = @fields(c, p, m, vec2f(along, y), own, p.extra.z, p.col.a * 63.75, o.stain, o.patch_); }
     shine = q.shine * (away * ${f(HOUR.lit)} * mix(1.0, 3.5, @soft(55.0, 160.0, p.dist)));
     // Past this shader a point keeps the mean of all walls in its own light, which is smooth, and far_home lays the houses and their windows out in it.
     let gone = @soft(225.0, 245.0, p.dist);
     c = mix(c, ${WALLS}, gone);
-    shine = mix(shine, ${LAMPS}, gone);
+    shine = mix(shine, ${lampsAt('p.pos')}, gone);
   }
   // The plaster itself, scanned, in the house's colour: on a house's back wall too, and as far as the room has its real fronts (45 m). What is only painted has it right before it
   let near = 1.0 - @soft(32.0, 45.0, p.dist + painted * 18.0);
@@ -181,7 +187,7 @@ fn surface_home(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
     let skin = ws_tex(m, $colour, at, dx, dy).rgb / vec3f(all[k + 3], all[k + 4], all[k + 5]);
     let grain = mix(vec3f(dot(skin, vec3f(.3, .55, .15))), skin, .8 - painted * .45);
     if (painted > 0.0) {
-      let dirt = (1.0 - relief.b) * .45 * (o.stain * .7 + .5);
+      let dirt = (1.0 - relief.b) * (o.stain * .315 + .225);
       c = mix(c, min(c * (grain * .6 + .4) * (1.0 - dirt * vec3f(.6, .64, .69)) * (1.18 - o.runs * .215), vec3f(.9)), near);
     } else {
       // (its dirt, number for number the room's scans/material.ts for a front, make.ts 'coat': runs from under each floor, long faint ones down the whole height, soot along the foot, and most of it in the hollows)
@@ -189,7 +195,7 @@ fn surface_home(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
       let thin = @noise(one, on * vec2f(.31, .017), g * .31).b;
       let long = @noise(one, on * vec2f(.083, .0037), g * .083).b;
       let streak = ws_wide(ws_once(m, $streaks, 0u), vec2f(on.x * .31 + o.mid.g * .05, clamp(1.0 - (tall - high) / mix(1.1, 3.6, o.mid.r), .002, .998)), g * .31).r;
-      var soot = streak * 1.15 + exp(high * -3.2) * (o.grit.g * 1.3 + .15) + @soft(.42, .95, (long + o.mid.r - .5) * .6 + thin * .4) * .55;
+      var soot = streak * 1.15 + exp(high * -3.2) * (o.grit.g * 1.3 + .15) + @soft(.72, 1.25, (long + o.mid.r) * .6 + thin * .4) * .55;
       var boards = 1.0;
       if (k == 12) {
         // (cast concrete shows the boards it was cast in from across the street: PIECES there)
@@ -206,7 +212,7 @@ fn surface_home(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
     bent = normalize(n + t * slope.x + vec3f(0.0, slope.y, 0.0));
   }
   // (what end and comes would do, put together once)
-  return Surface(max(c * @falls(@air(m, p.pos, n, ${f(CELLS.off)}), bent, p.sun * @sun(m, p.pos, n, p.dist)) + shine, vec3f(0.0)), @comes(p, m), n, .9, vec3f(0.0), 0.0, 1.0);
+  return Surface(c * @dayed(@falls(@air(m, p.pos, n, ${f(CELLS.off)}), bent, p.sun * @sun(m, p.pos, n, p.dist)), p.pos, n) + shine, @comes(p, m), n, .9, vec3f(0.0), 0.0, 1.0);
 }
 fn far_home(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Far {
   let n = p.nrm;
@@ -232,8 +238,10 @@ fn far_home(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Far {
   let gap = @soft(12.2 - blur, 12.2 + blur, abs(front)) * far;
   let base = ${v3(DYE)};
   let block = ${tone('grounds', 'ground')} * ((@more(B, 31.0) * .7 + .65) * (min(dot(base, vec3f(.3, .55, .15)), .5) * .9 + .72));
-  let high = fract(y / 3.0) * 3.0;
-  let q = @front(p, base, n, i32(floor(along / 2.9)), fract(along / 2.9), i32(floor(y / 3.0)), high, 3.0, own, along, across_, soft, o, 0.0, far, block);
+  let up = y / 3.0;
+  let pane = along / 2.9;
+  let high = fract(up) * 3.0;
+  let q = @front(p, base, n, i32(floor(pane)), fract(pane), i32(floor(up)), high, 3.0, own, along, across_, soft, o, 0.0, far, block);
   // from afar the lamps burn in groups; the windows of a stairwell stand one over the other, and down the edge of one house in four hangs a long sign
   let group = @pcg(i32(floor(along / 11.0)) * 7 + i32(floor(y / 9.0)) * 983 + i32(floor(B * 97.0)) + 6500);
   let well = (@more(B, 13.0) - .5) * 13.0;
@@ -243,8 +251,8 @@ fn far_home(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Far {
   let sign = @rect(front, down, 10.1, 11.7, 8.0, foot, blur, soft) * step(.74, @more(B, 29.0));
   let homes = select(vec3f(.7, .86, 1.0), vec3f(1.0, .58, .27), fract(group * 23.0) < .78) * (step(.52, group) * step(.3, fract(q.flat_ * 131.0)) * q.hole * (fract(group * 57.0) * .5 + .5) * .85);
   let lamps = mix(mix(homes, mix(vec3f(1.0, .66, .36), vec3f(.72, 1.0, .82), step(.6, @more(B, 19.0))) * .62, climbs), ${tone('tubes', '@more(B, 67.0)')} * ((@box(fract(down / 1.7), .14, .86, soft / 1.7) * .75 + .25) * .8), sign);
-  let light = @falls(@air(m, p.pos, n, ${f(CELLS.off)}), n, @sun(m, p.pos, n, 200.0));
+  let light = @dayed(@falls(@air(m, p.pos, n, ${f(CELLS.off)}), n, @sun(m, p.pos, n, 200.0)), p.pos, n);
   let seen = min(mix(q.colour, q.colour * .09, gap), vec3f(.9)) * (.95 - o.stain * .3) * light + mix(q.shine, lamps * (1.0 - gap), far) * ${f(HOUR.lit * 3.5)};
-  return Far(vec3f(0.0), seen / (${WALLS} * light + ${LAMPS}), 0.0);
+  return Far(vec3f(0.0), seen / (${WALLS} * light + ${lampsAt('p.pos')}), 0.0);
 }`,
 });

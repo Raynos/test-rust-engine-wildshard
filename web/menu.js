@@ -163,7 +163,15 @@
   }
   /** Whom one can be in this world: name, text and the zone where they live. The spirit is everywhere the first. */
   function heroes() {
-    const lives = new Map([...traits].flatMap(([zone, lines]) => (zone ? lines.filter(([what]) => what === "hero").map(([, name, ...text]) => [name, [text.join(" "), says(zone, "called")?.join(" ") ?? ""]]) : [])));
+    // A hero may live in several zones: the first one is called their home, and how many more there are.
+    const lives = new Map(), more = new Map();
+    for (const [zone, lines] of traits) {
+      const [, name, ...text] = (zone && lines.find(([what]) => what === "hero")) || [];
+      if (!name) continue;
+      if (lives.has(name)) more.set(name, (more.get(name) ?? 0) + 1);
+      else lives.set(name, [text.join(" "), says(zone, "called")?.join(" ") ?? ""]);
+    }
+    for (const [name, n] of more) lives.get(name)[1] += ` and ${n} more ${n === 1 ? "zone" : "zones"}`;
     const names = new Set(["spirit", ...(traits.get("") ?? []).filter(([what]) => what === "hero").map(([, name]) => name), ...lives.keys()]);
     return [...names].map((name) => [name, ...(name === "spirit" ? ["Spirit", ""] : lives.get(name) ?? [nameOf(name), ""])]);
   }
@@ -1301,14 +1309,23 @@
     if (crossOriginIsolated) sessionStorage.removeItem("engine2.back");
   } catch { /* no storage */ }
   if (Math.abs(Date.now() - back?.at) > BACK_MOST_MS) back = before = null;      // release 51.2 writes no time: that counts
-  // The engine begins there, `page.rs`: else it would load the first view of the start, and then that of this place.
-  if (back?.pose) window.startsAt = back.pose;
   if (before) chosen = before;
   void still(chosen);
   choose(chosen);
   document.body.append(root);
   const named = option("world") ?? WORLD, onPage = option("zone") ? null : zonesOnPage(named);
   if (onPage) useZones(onPage, named);
+  if (back?.pose) {
+    // A new release may have laid the world out anew, and in that cell stands another zone, with a wall where one stood. So one comes
+    // back to the same spot of the same zone, in its nearest cell. If the zone is gone, one begins at home.
+    const cell = back.pose.slice(1, 3);
+    if (onPage && back.kind && kindAt(cell) !== back.kind) {
+      const number = numberOf(back.kind);
+      if (number < 0) back = before = null; else back.pose.splice(1, 2, ...nearest(cell)[number]);
+    }
+    // The engine begins there, `page.rs`: else it would load the first view of the start, and then that of this place.
+    if (back) window.startsAt = back.pose;
+  }
   if (before) setMode("waiting");
   else if (IS_LONG) void measure();
   else play.focus({ preventScroll: true });

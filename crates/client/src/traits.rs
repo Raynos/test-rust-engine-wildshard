@@ -75,6 +75,8 @@ pub struct Told {
     pub mounts: Vec<String>,
     /// The zone where people meet.
     pub home: Option<String>,
+    /// `net::heroes::grid`: page and server must have the same.
+    pub grid: Option<String>,
     /// Seconds of the loop of music for the roads.
     pub roads: Option<f64>,
     pub zones: Vec<(String, Traits)>,
@@ -86,7 +88,7 @@ impl Traits {
     /// - `shade n`: how things in the shade are lit, `Look::shade`
     /// - `back share`, `crowns share`, `wide strength`, `outside share`, `shafts strength`, `contact strength`, `frame dark from`: the numbers of `Look`
     /// - `shadows 1`, `even 1`, `tall 1`: `Look::shadows`, `Look::even` and `Look::tall`
-    /// - `shadows_from metres`: `Look::shadows_from`
+    /// - `shadows_from metres`, `lamp_fade power`: `Look::shadows_from` and `Look::lamp_fade`
     /// - `glow_from brightness`, `lens exposure key share most`: `Look::glow_from` and `Look::lens`
     /// - `beams strength red green blue reach from to`: `Look::beams`, or `beams 0`
     /// - `eye above top to below top to up down`, `eye_halls above top to below top to`: `Look::eye`, or `eye 0` for none in a trial
@@ -183,7 +185,7 @@ impl Told {
     /// see `net::heroes`; single zones have none.
     pub fn read(text: &str) -> Result<Told, String> {
         let [heroes, mounts] = [net::heroes::names(text), net::heroes::mounts(text)].map(|l| l.into_iter().map(String::from).collect());
-        let home = net::heroes::home(text).map(String::from);
+        let [home, grid] = [net::heroes::home(text), net::heroes::grid(text)].map(|l| l.map(String::from));
         let at = if text.starts_with("zone ") { Some(0) } else { text.find("\nzone ").map(|at| at + 1) };
         let head = &text[..at.unwrap_or(text.len())];
         let roads = head.lines().find_map(|l| l.strip_prefix("music roads ")?.trim().parse().ok());
@@ -191,7 +193,7 @@ impl Told {
             return Err("it doesn't begin with `world 1` or a zone".into());
         }
         let Some(first) = at.and_then(|at| text[at..].strip_prefix("zone ")) else {
-            return Ok(Told { heroes, mounts, home, roads, zones: Vec::new() });
+            return Ok(Told { heroes, mounts, home, grid, roads, zones: Vec::new() });
         };
         let one = |part: &str| {
             let (name, own) = part.split_once('\n').unwrap_or((part, ""));
@@ -200,7 +202,7 @@ impl Told {
             Ok((name, own))
         };
         let zones = first.split("\nzone ").map(one).collect::<Result<_, String>>()?;
-        Ok(Told { heroes, mounts, home, roads, zones })
+        Ok(Told { heroes, mounts, home, grid, roads, zones })
     }
 }
 

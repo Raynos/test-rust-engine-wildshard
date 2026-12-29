@@ -8,7 +8,7 @@ import type { OpenPack } from './read.ts';
 
 /** What of a mover is solid. */
 export interface Carry {
-  /** `solid`: what the zone marked with `solid()`. `drawn`: all that is seen of it. Boxes alone if left out. */
+  /** `solid`: what the zone marked with `solid()`. `drawn`: all that is seen of it, and unseen shapes that are solid `always`. Boxes alone if left out. */
   from?: 'solid' | 'drawn';
   /** Meshes whose name has one of these words in it are air. */
   without?: readonly string[];
@@ -97,18 +97,31 @@ function placed(open: OpenPack, mesh: number, xf: Float32Array | null): Vec3[][]
   return out;
 }
 
+/** The mover that a solid shape hangs on. */
+const moverOf = ({ pack }: OpenPack, c: OpenPack['pack']['colliders'][number]): number | undefined => c.mover ?? (c.instances === undefined ? undefined : pack.instances[c.instances]!.mover);
+
+/** What moves and is marked solid, but is in no list: the cook makes nothing solid that moves, so people go through it. Names that differ only in their numbers are one line. */
+export function holdsNobody(open: OpenPack, list: CarryList): string[] {
+  const listed = (name: string): boolean => Object.keys(list).some((w) => (w.endsWith('*') ? name.startsWith(w.slice(0, -1)) : name === w)), alike = new Map<string, string[]>();
+  const marked = new Set(open.pack.colliders.map((c) => moverOf(open, c)));
+  for (const [i, { name }] of open.pack.movers.entries()) if (marked.has(i) && !listed(name)) { const kind = name.replace(/\d+/g, '#'); alike.set(kind, [...(alike.get(kind) ?? []), name]); }
+  return [...alike.values()].map(([one, ...more]) => `'${one}'${more.length ? ` and ${more.length} more like it` : ''}: marked solid, but it moves and carries.ts doesn't name it, so people go through it. Name it there, or say solid(it, false)`);
+}
+
 function skins(open: OpenPack, mover: number, carry: Carry): Skin[] {
   const { pack } = open, out: Skin[] = [], air = (name: string): boolean => !!carry.without?.some((w) => name.includes(w));
   const add = (surface: string, both: boolean, tris: Vec3[][]): void => {
     const s = out.find((o) => o.surface === surface && o.both === both);
     if (s) s.tris.push(...tris); else out.push({ surface, both, tris });
   };
-  if (carry.from === 'solid') for (const c of pack.colliders) if ((c.mover ?? (c.instances === undefined ? undefined : pack.instances[c.instances]!.mover)) === mover) {
+  if (carry.from === 'solid') for (const c of pack.colliders) if (moverOf(open, c) === mover) {
     add(carry.surface ?? c.surface, false, placed(open, c.mesh, c.instances === undefined ? null : open.f32(pack.instances[c.instances]!.xf, 12)));
   }
   if (carry.from === 'drawn') for (const s of pack.instances) if (s.mover === mover && !air(pack.meshes[s.mesh]!.name)) {
     add(carry.surface ?? 'other', pack.materials[s.material]!.side === 'double', placed(open, s.mesh, open.f32(s.xf, 12)));
   }
+  // What holds people whatever is drawn there, `solid()` with `always`, is there too, though nobody sees it. Not what holds only whoever is on foot: this file can't say so.
+  if (carry.from === 'drawn') for (const c of pack.colliders) if (c.always && !c.onFoot && c.mover === mover && !air(pack.meshes[c.mesh]!.name)) add(carry.surface ?? c.surface, false, placed(open, c.mesh, null));
   if (carry.least) for (const s of out) s.tris = large(s.tris, carry.least);
   if (carry.coarse) for (const s of out) s.tris = coarser(s.tris, carry.coarse, s.both);
   if (carry.boxed) for (const s of out) { s.tris = boxed(s.tris); s.both = false; }

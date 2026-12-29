@@ -10,6 +10,7 @@ import { extname, join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { Chrome, sleep } from '../flight/src/chrome.ts';
 import { isolation } from './headers.ts';
+import { lettersOf } from './online.ts';
 
 const WEB = join(import.meta.dirname, '../../web'), TYPES: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.webp': 'image/webp' };
 /** Somewhere in the zone east of home, on foot. */
@@ -41,8 +42,11 @@ const server = createServer((ask, answer) => {
   if (file === '/client.js') return void answer.end(ENGINE);
   if (file === '/worker.js') return void answer.end('postMessage({ here: true });');
   if (file === '/client_bg.wasm') return void answer.end();
+  if (file === '/index.html' && grid) return void answer.end(readFileSync(join(WEB, file), 'utf8').replace('</head>', `<script type="application/json" id="zones">${grid}</script></head>`));
   try { answer.end(readFileSync(join(WEB, file))); } catch { answer.writeHead(404).end(); }
 });
+/** What the page says online of its world: which zone stands in which cell. Empty: it says nothing, as on this computer. */
+let grid = '';
 let chrome: Chrome, home = '';
 before(async () => {
   await new Promise<void>((up) => server.listen(0, '127.0.0.1', up));
@@ -121,4 +125,24 @@ test('a place of long ago doesn\'t count, and one of a page that wrote no time d
     await until(`menu.mode() === "${counts ? 'flying' : 'title'}"`, `${ago === null ? 'without a time' : `${ago / 60_000} minutes`}: ${JSON.stringify(await now())}`);
     assert.deepEqual((await now()).began, counts ? THERE : null);
   }
+});
+
+/** 9 x 9 cells of `wood`, home in the middle, and `cratefall` where it is said. */
+function laid(...at: [number, number][]): string {
+  const cells = Array(81).fill(1), names = ['village.wshard', 'wood.wshard', 'cratefall.wshard']; cells[40] = 0;
+  for (const [x, z] of at) cells[(z + 4) * 9 + x + 4] = 2;
+  return JSON.stringify({ names, sizes: names.map(() => 1e6), cells: lettersOf(cells), traits: `world 1\nhome village\n${['village', 'wood', 'cratefall'].map((n) => `zone ${n}\ntraits 1\ncalled ${n}\nview 0 2 9 0 0\n`).join('')}` });
+}
+test('after a new release with another grid one comes back to the same spot of the same zone', async () => {
+  try {
+    for (const [now, began] of [[laid([1, 0]), THERE], [laid([-4, 4], [3, 2]), [0, 3, 2, ...THERE.slice(3)]], [laid(), null]] as const) {
+      grid = laid([1, 0]);
+      await fliesThere();
+      grid = now;
+      await ask('states.stood("slept"), location.reload(), 1').catch(() => {});
+      await newPage();
+      await until(`menu.mode() === "${began ? 'flying' : 'title'}"`, `${JSON.stringify(began)}: ${JSON.stringify(await ask('menu.mode()'))}`);
+      assert.deepEqual(await ask('trial.began'), began);
+    }
+  } finally { grid = ''; }
 });

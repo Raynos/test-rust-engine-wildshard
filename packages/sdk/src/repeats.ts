@@ -6,6 +6,8 @@ export interface RepeatOptions {
   only?: (mesh: Mesh) => boolean;
   /** A thing with fewer triangles stays merged: a copy costs about as much as this many. */
   least?: number;
+  /** A thing has no more triangles than this. Without it the longest runs win: a whole row of stalls three times, not one stall sixty times. */
+  most?: number;
   /** A thing that stands in fewer places stays merged. */
   copies?: number;
   /** Metres a point of a copy may lie from where it was. */
@@ -32,7 +34,7 @@ const P1 = 67108859, P2 = 67108837, B1 = 48611, B2 = 60013;
  * the mesh it came from, and leaves that mesh. Nothing moves by more than `error`. Call it on finished scenery, before zone.add() or after.
  */
 export function shareRepeats(root: Object3D, options: RepeatOptions = {}): RepeatReport {
-  const { least = 48, copies: fewest = 3, error = 0.004, shade = 0.1, ignore = [], same, only, tint = (c) => c } = options;
+  const { least = 48, most: largest = Infinity, copies: fewest = 3, error = 0.004, shade = 0.1, ignore = [], same, only, tint = (c) => c } = options;
   const sources = new Map<BufferGeometry, Source>(), groups = new Map<string, number>(), report: RepeatReport = { things: 0, copies: 0, before: 0, after: 0 };
   root.traverse((o) => {
     const mesh = o as Mesh & { isInstancedMesh?: boolean; isSkinnedMesh?: boolean };
@@ -107,7 +109,7 @@ export function shareRepeats(root: Object3D, options: RepeatOptions = {}): Repea
     let w1 = 1, w2 = 1; for (let k = 1; k < L; k++) { w1 = times(w1, B1, P1); w2 = times(w2, B2, P2); }
     const seen = new Map<number, number[]>(), once = new Map<number, number>();
     for (let i = 0; i + L <= total; i++) {
-      if (run[i] < L || sum[i + L] - sum[i] < least) continue;
+      if (run[i] < L || sum[i + L] - sum[i] < least || sum[i + L] - sum[i] > largest) continue;
       const a = (h1[i + L] - times(h1[i + 1], w1, P1) + P1) % P1, b = (h2[i + L] - times(h2[i + 1], w2, P2) + P2) % P2, key = (a * 8388608 + ((b ^ Math.imul(shapeOf[i], 0x2545f491)) & 8388607)), before = once.get(key);
       if (before === undefined) once.set(key, i); else (seen.get(key) ?? seen.set(key, [before]).get(key)!).push(i);
     }
@@ -129,8 +131,9 @@ export function shareRepeats(root: Object3D, options: RepeatOptions = {}): Repea
         const starts = fits.map((f) => f.i), taking = new Set<number>(); for (const i of starts) for (let k = 0; k < L; k++) taking.add(i + k);
         const open = (at: number, by: number): boolean => at >= 0 && at < total && !used[at] && !taking.has(at) && home[at] === home[by];
         let after = 0, before = 0;
-        while (starts.every((i) => open(i + L + after, i) && link[i + L + after] === link[lead + L + after])) { for (const i of starts) taking.add(i + L + after); after++; }
-        while (starts.every((i) => open(i - before - 1, i) && link[i - before] === link[lead - before] && shapeOf[i - before - 1] === shapeOf[lead - before - 1])) { before++; for (const i of starts) taking.add(i - before); }
+        const fits1 = (): boolean => sum[lead + L + after + 1] - sum[lead - before] <= largest, fits0 = (): boolean => sum[lead + L + after] - sum[lead - before - 1] <= largest;
+        while (starts.every((i) => open(i + L + after, i) && link[i + L + after] === link[lead + L + after]) && fits1()) { for (const i of starts) taking.add(i + L + after); after++; }
+        while (starts.every((i) => open(i - before - 1, i) && link[i - before] === link[lead - before] && shapeOf[i - before - 1] === shapeOf[lead - before - 1]) && fits0()) { before++; for (const i of starts) taking.add(i - before); }
         if (after + before) { const more = alike(starts.map((i) => i - before), L + after + before); if (!more.rest.length) { fits = more.fits; N = L + after + before; } }
         took = true; report.things++;
         const { shape, middle } = taken(fits[0].i, N), most = [0, 1, 2].map((k) => Math.max(...fits.map((f) => f.tint.toArray()[k]))), colour = shape.getAttribute('color');

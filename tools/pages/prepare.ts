@@ -140,10 +140,11 @@ await Promise.all(names.map(async (name) => {
   const from = of.get(name) ?? join(data, name);
   const as = (bytes: Buffer) => { const n = called(name, createHash('sha256').update(bytes).digest('hex')); own.push(n); return join(out, 'data', n); };
   let to = join(out, 'data', name);
-  if (/\.(wsworld|tables)$/.test(name)) {
+  if (/\.(wsworld|tables|floor)$/.test(name)) {
     // GitHub Pages packs with gzip, which looks back 32 KB, and these repeat themselves over much longer stretches: the
     // world file is 2.4 MB so, and 0.4 with zstd. The engine unpacks it, and has to be told the length. Whoever unpacks
-    // needs memory for as far as it looks back: 2 MB of that cost 40 KB more, and save a phone 12 MB.
+    // needs memory for as far as it looks back: 2 MB of that cost 40 KB more, and save a phone 12 MB. The pictures of the
+    // floors are 2.1 MB each and mostly the same few colours: 0.3 to 1.2 are left.
     const plain = readFileSync(from), packed = await pack(plain, { params: { [LEVEL]: 19, [SUM]: 1, [BACK]: 21 }, pledgedSrcSize: plain.length });
     if (!zstdDecompressSync(packed).equals(plain)) throw new Error(`${name} doesn't come out of its packing as it went in`);
     writeFileSync(to = as(packed), packed);

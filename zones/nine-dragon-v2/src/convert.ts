@@ -24,6 +24,12 @@ export const PICTURED: ReadonlySet<Stuff> = new Set(['leaf', 'cloth', 'awning', 
 export const LEAF = { open: .498 } as const;
 /** The room opens a district only close by: from across the river it shows the plain city's form of these, pale boards of cast concrete, and close by their own, stained nearly black. Ours stand at every distance, so their concrete goes from the one to the other on the way (CODE.pale: shaders/things.ts) */
 const PALE: ReadonlySet<string> = new Set(['temple-stair the western stair']);
+/** Its parapets and pillars wear two scans nearly as black as tar (8, and 19 where it stands upright: on the ground that one is what he walks on), and are pale from afar too: so they get the stained concrete (2), and a paint that much darker that they look the same close by */
+export function cast(p: Piece): Piece {
+  if (!PALE.has(p.name)) return p; const S = p.geometry.getAttribute('aSurf'), C = p.geometry.getAttribute('aTint'), N = p.geometry.getAttribute('normal'), g = p.geometry.clone(), s = S.clone(), c = C.clone();
+  for (let i = 0; i < S.count; i++) { const was = S.array[i * 4]!; if (was !== 8 && (was !== 19 || Math.abs(N.getY(i)) > .5)) continue; s.array[i * 4] = 2; for (let e = 0; e < 3; e++) c.array[i * 4 + e] = Math.round(C.array[i * 4 + e]! * SCANS[was]!.mean[e]! / SCANS[2]!.mean[e]!); }
+  g.setAttribute('aSurf', s); g.setAttribute('aTint', c); return { ...p, geometry: g };
+}
 export const CODE = { paint: 24, metal: 25, /** the stained concrete that is pale from afar */ pale: 31, wet: 32, turned: 128, round: 256, askew: 512, /* two bits: how damp a level face is kept (0 to 3); of all others how brightly they shine by themselves, in 255ths of what a tube gives (0 to 3): a wall under eaves, a lamp's back. It is no light, and no step of a shape is kept for it */ more: 1024 } as const;
 /** m: dirt runs down so far from an edge at most, and climbs so far from a foot */
 const TOP = 4, FOOT = 2;
@@ -211,6 +217,7 @@ export const ALWAYS = 'skyline';
 const isInside = (m: Matrix4): boolean => Math.max(Math.abs(m.elements[12]!), Math.abs(m.elements[14]!)) <= 256 && m.elements[13]! >= -252;
 /** Everything the districts draw. `stays`: it is there at every distance, and nothing of it is a copy */
 export function convert(from: Dressed, into: Group, materials: Record<Stuff, Material> & { bar?: Material }, leaves: LeafPicture, stays = false, wanted = stays ? { least: Infinity, saves: Infinity, copies: Infinity } : { least: 14, saves: 1500, copies: 2 }): Told {
+  from = { ...from, pieces: from.pieces.map(cast) };
   const told: Told = {}, tell = (what: string, stored: number, copies: number): void => { const t = (told[what] ??= { shapes: 0, copies: 0, stored: 0, placed: 0 }); t.shapes++; t.copies += copies; t.stored += stored; t.placed += stored * copies; };
   // (leaves and stems go by themselves, as numbers, and none is a copy. What is left of a plant are a few stems of many points)
   const { things, rest } = share(from.pieces.filter((p) => !p.places && !p.grown), wanted), move = new Matrix4(), back = new Matrix4();

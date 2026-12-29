@@ -1,6 +1,7 @@
 // What the districts are built of (the room: src/look/scans/material.ts, src/look/green/leaf-material.ts).
 import { ATLAS } from '../src/atlas.ts';
 import { CODE, LEAF } from '../src/convert.ts';
+import lines from '../assets/lines.json' with { type: 'json' };
 import lying from '../assets/lying.json' with { type: 'json' };
 import { CELLS, f, HOUR, MIDDLE, SHEET, shader, v3 } from './common.ts';
 import { SUN_AT } from './sun.ts';
@@ -8,17 +9,23 @@ import { SCANS } from './scans.ts';
 
 /** the number of the roofs' tiles */
 const ROOF = SCANS.findIndex((s) => s.id === 'roof-tiles');
-const C = ATLAS.size + 2 * ATLAS.rim, W = ATLAS.wide * C, H = ATLAS.tall * C, BRIGHTEST = 22;
+const C = ATLAS.size + 2 * ATLAS.rim, W = ATLAS.wide * C, H = ATLAS.tall * C;
+/** how bright a glow of 1 is */
+export const BRIGHTEST = 22;
 /** how often a scan is read at most where one looks along it */
 const SLANT = 4;
 const table = (row: (s: (typeof SCANS)[number]) => readonly number[]): string => `array<f32, 104>(${[...SCANS, { metres: 2, mean: [.2101, .1991, .179], lift: 1, grid: true }, { metres: 2, mean: [.2101, .1991, .179], lift: 1, grid: true }].flatMap((s) => row(s as never).map(f)).join(', ')})`;
 /** how brightly the air's light lies in wet ground */
 const STREAK = .04;
 /** the lamps that lie in the Night Market's floor: place, colour, and half their breadth (tools/lying.ts) */
+/** and those that lie in the damp paving of the other streets (tools/lines.ts): eight numbers for each district, the box of its damp ground, its first lamp and how many; and eight for each lamp, its place, its reach, its colour and how wide a thing shines. Every place is counted from 250 m west, down and north of the middle, so that none is below nought */
+const STREETS = lines.districts.flatMap((d) => [d.box[0]! + 250, d.box[1]!, d.box[2]! + 250, d.box[3]! + 250, d.box[4]!, d.box[5]! + 250, d.first * 8, (d.first + d.many) * 8].map((v) => +v.toFixed(1))), LINES = lines.lamps.map((v, i) => +(i % 8 === 0 || i % 8 === 2 ? v + 250 : v).toFixed(3));
 const LYING_AT = lying.map((v, i) => (i % 7 === 1 ? v - MIDDLE : v)), ON = SHEET.lying;
 /** A dot of a scanned surface, with fifty years on it. 't' runs along it and 'b' up; 'pt' and 'pb' are the ways its picture is counted; 'top' and 'foot_': m from its upper and its lower edge */
 export const SCAN = /* wgsl */ `
 const @LYING = array<f32, ${LYING_AT.length}>(${LYING_AT.map((v) => f(+v.toFixed(4))).join(', ')}); //lines
+const @STREETS = array<f32, ${STREETS.length}>(${STREETS.join(',')}); //street
+const @LINES = array<f32, ${LINES.length}>(${LINES.join(',')}); //street
 const @MEAN = ${table((s) => [...s.mean, s.lift ?? 1])};
 fn @mean(k: u32) -> vec4f { let i = min(k, 25u) * 4u; return vec4f(@MEAN[i], @MEAN[i + 1u], @MEAN[i + 2u], @MEAN[i + 3u]); }
 const @OWN = ${table((s) => [s.metres, s.grid ? 0 : 1, s.grid ? 0 : s.blotches ? .6 : .12, s.rusts ? 1 : 0])};
@@ -26,6 +33,7 @@ fn @own(k: u32) -> vec4f { let i = min(k, 25u) * 4u; return vec4f(@OWN[i], @OWN[
 var<private> @coat: f32; //dry
 var<private> @thin: f32;
 var<private> @boards: f32; //walls
+var<private> @pale: f32; //walls
 fn @laid(p: PixelIn, m: MaterialRow, layer: u32, wet: f32, n: vec3f, level: bool, t: vec3f, b: vec3f, pt: vec3f, pb: vec3f, dye: vec3f, dirt: f32, top: f32, foot_: f32, soaked: f32) -> Surface {
   let damp_ = soaked > .5;
   // how soaked it is: stone that is hardly damp is stone (3; the room asks for it by 'stone', on the square alone), other damp paving counts as soaked all over
@@ -152,7 +160,7 @@ fn @laid(p: PixelIn, m: MaterialRow, layer: u32, wet: f32, n: vec3f, level: bool
   if ($city > .5) { //either
     let e = 1.0 - max(dot(nn, p.view), 0.0); //city
     let mirror = @plain(m, $air, P + reflect(-p.view, nn) * 2.5).rgb * (${f(HOUR.thrown / Math.PI)} * select(wet * .6 * smoothstep(.2, .6, high), .55, steel)); //city
-    return @end(albedo * @falls(@plain(m, $air, P + nn), nn, p.sun * @sun(m, P, p.nrm, p.dist)) + mirror * mix(select(vec3f(.04), albedo, steel), vec3f(1.0), e * e * e * e * .7), nn); //city
+    return @end(albedo * @falls(@plain(m, $air, P + nn), nn, @shade(m, p, p.nrm)) + mirror * mix(select(vec3f(.04), albedo, steel), vec3f(1.0), e * e * e * e * .7), nn); //city
   } //either
   //only the city's ends here
   @bare = max(metal, .04); //dry
@@ -168,11 +176,15 @@ fn @laid(p: PixelIn, m: MaterialRow, layer: u32, wet: f32, n: vec3f, level: bool
   let open_ = flat_ * .16; //lines
   let dye_ = albedo * (1.0 - metal); //dry
   let dye_ = albedo; //lines
-  let got = @lit(m, P, nn, P + p.view * p.dist, p.sun, false);
+  var got = @lit(m, P, nn, P + p.view * p.dist, p.sun, false);
+  // (and what wears the plain city's concrete from afar has that city's light there, as in the room: in its district's own light the western stair stayed nearly black) //street
+  if (@pale > 0.0) { got = mix(got, @falls(@plain(m, $air, P + nn), nn, 0.0), @pale); } //street
   let shines = @glossy(m, P, nn, p.view, mix(vec3f(.04), albedo, metal), open_); //dry
   let shines = @glossy(m, P, nn, p.view, vec3f(.04), open_); //lines
   var light = dye_ * (got - @comes * ((1.0 - open_ * @keeps) * ${f(1 / Math.PI)})) + @floor(albedo, nn) + shines;
-  if (film > .02) {
+  if (film > .02) { //lines
+  if (film > .02 && !damp_) { //street
+  if (film > .02) { //pole
     let much = mix(film * .6, 1.0, pool); //dry
     let level_ = 1.0 - clamp(p.view.y, 0.0, 1.0);
     let eye = mix(.5, 2.6, level_ * level_);
@@ -212,12 +224,44 @@ fn @laid(p: PixelIn, m: MaterialRow, layer: u32, wet: f32, n: vec3f, level: bool
     let way = reflect(-p.view, normalize(vec3f(tilt.x, 1.0, tilt.y))); //dry
     light += (@open(m, P + way * 3.0).rgb + @open(m, P + way * 7.0).rgb) * (eye * mix(much, much * much, .5) * ${f(STREAK / HOUR.thrown)}); //dry
   }
+  // Damp paving shows no picture of the street, but each lamp of its own district lies in it as a long line that runs toward the eye (the room: lines() in src/look/light/lines.ts). The real lights end where they light little, and their shine lies halfway to them, past that end: what they give already is left out //street
+  if (damp_ && !plain) { //street
+    let Q = P + 250.0; //street
+    let eye = Q + p.view * p.dist; //street
+    let up = normalize(vec3f(bend.x * 1.7, 1.0, bend.y * 1.7)); //street
+    let nv = max(dot(up, p.view), .04); //street
+    let own_ = @rough * @rough * .3844; //street
+    var sum = vec3f(0.0); //street
+    for (var i = 0u; i < ${STREETS.length}u; i += 8u) { //street
+      if (any(Q < vec3f(@STREETS[i], @STREETS[i + 1u], @STREETS[i + 2u])) || any(Q > vec3f(@STREETS[i + 3u], @STREETS[i + 4u], @STREETS[i + 5u]))) { continue; } //street
+      for (var k = u32(@STREETS[i + 6u]); k < u32(@STREETS[i + 7u]); k += 8u) { //street
+        let at = vec3f(@LINES[k], @LINES[k + 1u], @LINES[k + 2u]); //street
+        let seen = min((46.0 - distance(at, eye)) / 12.0, 1.0); //street
+        if (seen <= 0.0) { continue; } //street
+        let to = at - Q; //street
+        let dd = max(dot(to, to), .2); //street
+        let off = sqrt(dd); //street
+        let way = to / off; //street
+        let half = normalize(way + p.view); //street
+        let nl = clamp(dot(up, way), 0.0, 1.0); //street
+        let nh = clamp(dot(up, half), 0.0, 1.0); //street
+        // (a big thing shines as if the ground were rougher, and no brighter in all) //street
+        let a = clamp(own_ + @LINES[k + 7u] / (off * 2.0), .02, 1.0); //street
+        let q = nh * nh * (a * a - 1.0) + 1.0; //street
+        let s = a * .5; //street
+        let w = min(dd / (@LINES[k + 3u] * @LINES[k + 3u]), 1.0); //street
+        let rest = 1.0 - (1.0 - w * w) * (1.0 - w * w); //street
+        sum += vec3f(@LINES[k + 4u], @LINES[k + 5u], @LINES[k + 6u]) * (seen * rest * own_ * own_ * nl * (pow(1.0 - max(dot(p.view, half), 0.0), 5.0) * .96 + .04) / (12.566 * q * q * mix(nl, 1.0, s) * mix(nv, 1.0, s) * dd)); //street
+      } //street
+    } //street
+    light += min(sum, vec3f(1.2)) * (mix(.9, 1.6, soak) * mix(flat_ * flat_ * flat_, 1.0, soak)); //street
+  } //street
   return @end(light, nn);
 }`;
 /** Everything built of scanned surfaces, of paint or of metal. Its picture lies where it stands. */
 const without = (marks: readonly string[], code: string): string => code.split('\n').filter((l) => !marks.some((mark) => l.includes(`//${mark}`))).join('\n');
 /** What each leaves out of the one text above: paving all that is dry, a bar the boards of a wall. A wall is lit either as a district's or as the plain city's, each by a shader of its own (a bar asks), and what only the other needs isn't in it */
-const LEAVES = { stuff: ['lines', 'pole', 'either', 'city'], outer: ['lines', 'pole', 'either'], bar: ['lines', 'walls'], paved: ['dry', 'pole', 'walls', 'either', 'city'] } as const;
+const LEAVES = { stuff: ['lines', 'pole', 'either', 'city'], outer: ['lines', 'pole', 'either', 'street'], bar: ['lines', 'walls', 'street'], paved: ['dry', 'street', 'pole', 'walls', 'either', 'city'] } as const;
 const cut = (name: keyof typeof LEAVES): string => { const all = without(LEAVES[name], SCAN), [first, rest] = all.split("  //only the city's ends here\n"); return name === 'outer' ? `${first}}` : first! + rest!; };
 const built = (name: keyof typeof LEAVES) => shader({
   name, district: name === 'paved', uses: ['air', 'lit', 'falls', 'end'], textures: [...(name === 'paved' ? [] : ['suns']), 'colour', 'slope', 'rough', 'noise', 'streaks'], extra: ['aCode', 'aTop', 'aFoot', 'aYaw'], kinds: ['aCode'],
@@ -230,6 +274,7 @@ ${name === 'stuff' || name === 'outer' ? `  // (some concrete is stained nearly 
   let turns = (code & 31u) == ${CODE.pale}u;
   let layer = select(code & 31u, 2u, turns);
   let afar = smoothstep(16.0, 34.0, p.dist) * f32(turns);
+  @pale = afar;
   @boards = select(smoothstep(3.0, 14.0, p.dist) * f32(layer == 0u || layer == 13u), afar, turns);
   let wet = mix(f32((code / ${CODE.wet}u) & 3u) / 3.0, .33, afar);
   let dye = mix(p.col.rgb * 2.0, ${v3([1.16, 1.145, 1.18])}, afar);
@@ -344,7 +389,7 @@ fn surface_cloth(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   }
   var light: vec3f;
   var shines = vec3f(0.0);
-  if ($city > .5) { light = @there(m, p.pos, n, p.sun * @sun(m, p.pos, n, p.dist)); } else { light = @lit(m, p.pos, n, p.pos + p.view * p.dist, p.sun, true); shines = @glossy(m, p.pos, n, p.view, vec3f(.04), open); }
+  if ($city > .5) { light = @there(m, p.pos, n, @shade(m, p, n)); } else { light = @lit(m, p.pos, n, p.pos + p.view * p.dist, p.sun, true); shines = @glossy(m, p.pos, n, p.view, vec3f(.04), open); }
   return @end(own * (light - @comes * ((1.0 - open * @keeps) * ${f(1 / Math.PI)} * step($city, .5))) + own * @behind * ($through * open * mix(1.0, .667, $city)) + @floor(own, n) + shines, n);
 }`,
 });
@@ -398,7 +443,7 @@ fn surface_awning(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let open = mix(.35, 1.0, p.col.a);
   var light_: vec3f;
   var shines = vec3f(0.0);
-  if ($city > .5) { light_ = @there(m, p.pos, n, p.sun * @sun(m, p.pos, face, p.dist)); } else { light_ = @lit(m, p.pos, n, p.pos + p.view * p.dist, p.sun, true); shines = @glossy(m, p.pos, n, p.view, vec3f(.04), open); }
+  if ($city > .5) { light_ = @there(m, p.pos, n, @shade(m, p, face)); } else { light_ = @lit(m, p.pos, n, p.pos + p.view * p.dist, p.sun, true); shines = @glossy(m, p.pos, n, p.view, vec3f(.04), open); }
   let got = light_ - @comes * ((1.0 - open * @keeps) * ${f(1 / Math.PI)} * step($city, .5));
   return @end(own * got + through * @behind + @floor(own, n) + shines + (cloth + least) * vec3f(1.0, .62, .3) * lamp, n);
 }`,
@@ -420,6 +465,6 @@ fn surface_rock(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let moss = smoothstep(.01, .09, both.g - max(both.r, both.b));
   let tone = mix(vec3f(.7, .75, .8), vec3f(1.18, 1.09, .98), sin(W.x * .043 + W.z * .061 - W.y * .052 + 2.1) * .3 + drift * .2 + .5);
   let own = mix(both, vec3f(.92, .98, .46) * dot(both, grey), moss * .75) * tone;
-  return @end(own * 1.25 * @falls(@air(m, p.pos, p.nrm, ${f(CELLS.off)}), p.nrm, p.sun * @sun(m, p.pos, p.nrm, p.dist)), p.nrm);
+  return @end(own * 1.25 * @falls(@air(m, p.pos, p.nrm, ${f(CELLS.off)}), p.nrm, @shade(m, p, p.nrm)), p.nrm);
 }`,
 });
