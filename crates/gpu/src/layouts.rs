@@ -160,6 +160,8 @@ pub enum Painter {
     Glow,
     /// `wgsl/shafts.wgsl`. Only its last step reads the world's depth.
     Shafts,
+    /// `wgsl/beams.wgsl`: the first step reads the shadow picture, the second what the first has found.
+    Beams,
     Tone,
     /// The same with dark lines where things meet, `wgsl::contact`. It reads the world's depth too.
     Contact,
@@ -246,6 +248,15 @@ impl Painter {
                 vec![row(&[(COMPUTE, Kind::DepthSamples), level, level, level, level])]
             }
             Painter::Glow => vec![row(&[looks[0], looks[1], (FRAGMENT, Uniform)])],
+            Painter::Beams => {
+                let mut all = vec![(0, FRAGMENT, Kind::DepthSamples), (1, FRAGMENT, Uniform)];
+                if entry == "march" {
+                    all.extend([(2, FRAGMENT, Kind::DepthTiles), (3, FRAGMENT, Kind::Nearer)]);
+                } else {
+                    all.push((4, FRAGMENT, Kind::Picture));
+                }
+                vec![Layout { parts: all }]
+            }
             Painter::Shafts => {
                 let mut all = vec![looks[0], looks[1], (FRAGMENT, Uniform)];
                 all.extend((entry == "lay").then_some((FRAGMENT, Kind::DepthSamples)));

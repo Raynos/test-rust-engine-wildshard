@@ -13,6 +13,8 @@ const STARTS: f32 = 250.0;
 /// A zone's lens, and how far the eye is open for who looks in from outside, change the light of the whole picture. On the narrow strip
 /// of the road one would see that as a step, so they come on evenly, from so many metres before the border to so many past it.
 pub const LENS_WAY: [f32; 2] = [250.0, 150.0];
+/// A zone's eye: nothing at its border, so that no neighbour's picture is touched, and all of it so many metres inside.
+pub const EYE_WAY: [f32; 2] = [0.0, 60.0];
 /// Seconds a sky needs to come or go at the least, for jumps and very fast flight.
 const LEAST: f32 = 0.3;
 /// The same for one that comes late, before everybody's eyes.

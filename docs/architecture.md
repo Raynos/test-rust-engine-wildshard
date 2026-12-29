@@ -416,6 +416,17 @@ fn haze_NAME(light: vec3f, p: PixelIn, m: MaterialRow, z: ZoneRow) -> vec3f   //
   the original's own numbers. What it measures stays on the card. It multiplies light and glow before the grade, all over
   the picture, and at a border it goes by the share of the sky. A still settles at once. All other zones pay nothing.
   `outside` beside it says how much of the zone's light an eye in another zone sees, since there its lens is off.
+- **Sunbeams.** `beams` in `zone.look`: the air between the eye and what stands there shines where the live shadow picture says
+  that the sun gets to it. 8 steps a pixel of a quarter-size picture, begun at nine places in turn and never moving, then
+  laid on the glow's half-size picture along the edges of things. It goes with the share of the sky at a border, in halls, and where the
+  shadow picture is read less far than the beams reach. No second picture of the crowns and nothing in the files.
+  `crates/gpu/src/beams.rs`, `wgsl/beams.wgsl`. None on phones and in Low so far; `?beams=1` and `?beams=0` say it for one page.
+- **Eye.** Another rule for the same, `eye` in `zone.look`: it closes above one brightness, opens below another, and leaves the
+  picture alone between them. A second pair holds in the zone's halls. It measures every eighth picture and follows in each, so the
+  light never makes a step, and its limits grow from nothing at the zone's own border to whole 60 m inside: a neighbour that says
+  nothing keeps its picture to the bit, but for 4 s after somebody flew out faster than the eye follows. Pictures to compare are
+  measured each by itself before they are shown. An eye and a neighbour's lens never count both; the one goes on from where the
+  other was. `crates/gpu/src/eye.rs`, `wgsl/eye.wgsl`. None on phones and in Low so far; `?eye=1` and `?eye=0` say it for one page.
 - Helpers the engine supplies: `ws_noise2(vec2f)`, `ws_noise3(vec3f)`, `ws_hash2(vec2f)`,
   `ws_hash3(vec3f)`, `ws_fbm2(vec2f, i32)` (all return 0 to 1), and
   `ws_tex(m, slot, uv, ddx, ddy) -> vec4f`, `ws_live(index: u32) -> f32`. `ws_sure(m, slot, uv) -> vec4f` is for

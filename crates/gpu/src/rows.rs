@@ -5,6 +5,8 @@ use bytemuck::{Pod, Zeroable};
 use format::{NearPoint, PageHeader, page_kind};
 use glam::{Mat4, Quat, Vec3, Vec4};
 
+use crate::beams::Beams;
+use crate::eye::Eye;
 use crate::sun::STRIPS;
 
 /// Metres from one cell's centre to the next.
@@ -201,6 +203,8 @@ pub struct Looks {
     used: usize,
     /// Of the zones the camera sees. How far it is open only the card knows, in the last row but one.
     pub lens: Option<Lens>,
+    /// The eye of the zone that the camera is in: `eye.rs`. Not both at once.
+    pub eye: Option<Eye>,
 }
 
 impl Default for Looks {
@@ -211,6 +215,7 @@ impl Default for Looks {
             rows,
             used: 0,
             lens: None,
+            eye: None,
         }
     }
 }
@@ -282,6 +287,11 @@ impl Looks {
     pub fn set_lens(&mut self, lenses: [(Option<Lens>, f32); SKIES]) -> bool {
         let lens = Lens::mix(lenses);
         std::mem::replace(&mut self.lens, lens) != lens
+    }
+
+    /// Gives whether it is another than before.
+    pub fn set_eye(&mut self, eye: Option<Eye>) -> bool {
+        std::mem::replace(&mut self.eye, eye) != eye
     }
 
     /// The rows as the card gets them: pieces, each with the number it starts at. `holds`: somebody's lens or eye is at work, and how
@@ -1138,6 +1148,8 @@ pub struct View {
     pub contact: f32,
     /// Where the camera is has shafts of sun: the way to that sun, and how strong they are. Needs bloom.
     pub shafts: Option<(Vec3, f32)>,
+    /// Where the camera is has sunbeams in the air. Needs bloom, and `sun`.
+    pub beams: Option<Beams>,
     /// Metres from the camera down to the ground, more or less, and 0 for whoever is on foot: from high up that
     /// picture is of less use.
     pub high: f32,
@@ -1377,6 +1389,7 @@ pub(crate) mod tests {
             sun_edge: 4096,
             contact: 0.0,
             shafts: None,
+            beams: None,
             high: 0.0,
             settle: false,
         }
@@ -1755,7 +1768,7 @@ pub(crate) mod tests {
         "hero corners", "hero indexes", "kind of a crowd", "crowd", "moments of a crowd", "bones of a crowd",
         "where the pages go", "pages that came later", "ground under a crowd", "light of a crowd", "whose light", "order of a crowd",
         "shafts", "bodies", "corners of bodies", "indexes of bodies", "moments of bodies", "bones of bodies", "order of bodies",
-        "light of bodies", "whose light, of bodies", "shadows of bodies", "under the shadows of bodies", "lens", "dark lines", "eye",
+        "light of bodies", "whose light, of bodies", "shadows of bodies", "under the shadows of bodies", "lens", "dark lines", "beams", "now of the eye", "eye",
     ];
 
     /// So that nobody makes a buffer that no budget knows of.

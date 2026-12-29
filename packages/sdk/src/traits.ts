@@ -4,6 +4,26 @@ import type { FieldOptions } from './author.ts';
 import { ZoneError } from './errors.ts';
 import { MOUNTS, ownMount, type OwnMount } from './winds.ts';
 
+/** How bright the picture is on the whole, and the brightest eighth of it, at which an eye begins to go one way, and how far it goes. Both are the
+ *  brightness to the eye that the light has after `zone.exposure`: 1 is white, and sunlit ground is often .2 to .6. */
+export interface EyeSide { /** The mean of the picture; what is in its middle counts double. */ at: number; /** The mean of its brightest eighth. Left out, nobody asks for it. */ top?: number;
+  /** What the light is multiplied by at most: under 1 where it closes, over 1 where it opens. */ to: number }
+/** An eye that gets used to dark and bright. It closes when the picture is brighter than `bright.at`, or its brightest eighth than `bright.top`, and opens
+ *  when it is darker than `dark.at`, as long as the brightest eighth stays under `dark.top`. In between it leaves the picture as it is. */
+export interface EyeOptions { bright: EyeSide; dark: EyeSide;
+  /** How fast it opens and closes: each second it covers 1 - e^-x of what is left. Left out, 1.5: three quarters in a second. */
+  opens?: number; closes?: number;
+  /** What holds in the zone's own halls, the spaces of `zone.space`. Left out, the same as under the open sky. */
+  halls?: { bright: EyeSide; dark: EyeSide } }
+
+/** Sunbeams in the air: wherever the sun gets through leaves, beams or a gate, the air between that place and the eye shines a little. */
+export interface BeamOptions { /** 1 is plain, up to 8. */ strength: number;
+  /** Its colour, each part 0 to 1. Left out, a warm white. */ colour?: readonly [number, number, number];
+  /** Metres from the eye, 8 to 80. Left out, 44. */ reach?: number;
+  /** Heights in the zone's metres: from the first on the air has less of it, above the second nothing. Set it to where the crowns or roofs are, for
+   *  above them all air is sunny, and that is a veil and no beam. */
+  high: readonly [number, number] }
+
 /** How the engine finishes a zone's light and picture. Left out, all of it is off, and nothing is dimmed or added. */
 export interface LookOptions {
   /** How things in the shade are lit. `'undimmed'`: by the whole light of sky and ground, as a plain hemisphere light does it. `'sky'`: by the
@@ -33,6 +53,10 @@ export interface LookOptions {
    *  `exposure` is what the room multiplies its light by before it measures, as far as `zone.exposure` hasn't got it; `key` the brightness it
    *  would like to see; `share` how much of the way there it goes; `most` how many stops it opens or closes at most, up to 3.75. */
   lens?: { exposure: number; key: number; share: number; most: number };
+  /** An eye that gets used to dark and bright, while the camera is in the zone. It begins at the zone's border and is all there 60 m inside, and it
+   *  never goes in a step. Not together with `lens`, which is another original's rule for the same thing. None on phones and in Low, so far. In
+   *  `zone.tryLook`, `false` leaves out the one that the zone has. */
+  eye?: EyeOptions | false;
   /** How strong a wide, soft glow round bright things is, on top of `zone.glow`. */
   wideGlow?: number;
   /** How far the eye is open for who looks in from another zone: this share of the zone's light, up to 1. For a zone whose room
@@ -44,6 +68,10 @@ export interface LookOptions {
   /** How strong the shafts are that the sun throws between trees and over edges: what is far brighter than white is drawn out over the picture,
    *  away from the sun. 1 is plain. Needs the sun of `zone.sun`; there are none in the zone's halls, and none on phones in Low. */
   shafts?: number;
+  /** Sunbeams in the air, by the zone's live shadows, so only with `sunShadows`. `shafts` draws out what is bright on the screen; these are there with
+   *  the sun at one's side too, and under a roof of leaves with a few gaps. None in halls, on phones and in Low. In `zone.tryLook`, `false` leaves out
+   *  those that the zone has. */
+  beams?: BeamOptions | false;
   /** Below the horizon one sees what the zone's own sky shader paints there, such as a sea of cloud. Left out, the world's sky is there too,
    *  as it is above the horizon for everybody: a zone's own sky only tints that. */
   below?: boolean;
@@ -185,10 +213,26 @@ export class Traits {
     }
     if (o.glowFrom !== undefined) put('glow_from', within('glowFrom', o.glowFrom, least(.001), 100));
     if (o.lens) put('lens', within('lens.exposure', o.lens.exposure, .001, 100), within('lens.key', o.lens.key, .001, 10), within('lens.share', o.lens.share, .001, 1), within('lens.most', o.lens.most, .001, 3.75));
+    if (o.eye) {
+      const sides = (what: string, { bright, dark }: { bright: EyeSide; dark: EyeSide }): number[] => {
+        if (dark.at > bright.at || (bright.top && (dark.top ?? Infinity) > bright.top)) throw new ZoneError(who, `${what}.dark begins above ${what}.bright`, 'then it would open and close at once: give dark the lower numbers, or the same');
+        return [within(`${what}.bright.at`, bright.at, .001, 99), within(`${what}.bright.top`, bright.top ?? 0, 0, 99), within(`${what}.bright.to`, bright.to, .125, 1),
+          within(`${what}.dark.at`, dark.at, .001, 99), within(`${what}.dark.top`, dark.top ?? 0, 0, 99), within(`${what}.dark.to`, dark.to, 1, 8)];
+      };
+      if (o.lens) throw new ZoneError(who, 'it says eye and lens', 'both say how the picture follows the light: say one of them');
+      put('eye', ...sides('eye', o.eye), within('eye.opens', o.eye.opens ?? 1.5, .05, 20), within('eye.closes', o.eye.closes ?? 1.5, .05, 20));
+      if (o.eye.halls) put('eye_halls', ...sides('eye.halls', o.eye.halls));
+    } else if (o.eye === false && isTrial) put('eye', 0);
     if (o.wideGlow !== undefined) put('wide', within('wideGlow', o.wideGlow, 0, 10));
     if (o.outside !== undefined) put('outside', within('outside', o.outside, .01, 1));
     if (o.contact !== undefined) put('contact', within('contact', o.contact, 0, 2));
     if (o.shafts !== undefined) put('shafts', within('shafts', o.shafts, 0, 4));
+    if (o.beams) {
+      const { strength, colour = [1, .9, .75], reach = 44, high: [from, to] } = o.beams;
+      if (!o.sunShadows && !isTrial) throw new ZoneError(who, 'beams is said without sunShadows', 'the live shadows say where the beams are: say both, or neither');
+      if (!(from < to)) throw new ZoneError(who, `beams.high goes from ${from} to ${to}`, 'give the lower height first');
+      put('beams', within('beams.strength', strength, 0, 8), ...colour.map((v) => within('beams.colour', v, 0, 1)), within('beams.reach', reach, 8, 80), from, to);
+    } else if (o.beams === false && isTrial) put('beams', 0);
     if (o.below) put('below', 1);
     if (o.evening !== undefined) put('evening', within('evening', o.evening, .05, 1));
     this.looks.set(before, lines);

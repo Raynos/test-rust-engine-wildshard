@@ -63,7 +63,7 @@ use crate::report::{Parts, part};
 use crate::floors::{self, Floors, Worn};
 use crate::rooms::{News, Room, Rooms, Rows, Took, Want};
 use crate::heaven::{self, Air};
-use crate::skies::{LENS_WAY, Own, Skies, come};
+use crate::skies::{EYE_WAY, LENS_WAY, Own, Skies, come};
 use crate::steering;
 use crate::steps::group_name;
 use crate::waiting::{Call, REACH, Taken};
@@ -450,12 +450,16 @@ pub struct World {
     contact: f32,
     /// `View::shafts`.
     shafts: Option<(glam::Vec3, f32)>,
+    /// `View::beams`.
+    beams: Option<gpu::beams::Beams>,
     /// 1 under the open sky, 0 in a hall under the ground, where the sun throws no shafts. It takes a second.
     open: f32,
     sky_look: f32,
     looks: Looks,
     /// The picture gets darker towards its corners, where the zone's original does.
     pub frames: bool,
+    /// Zones that ask for an eye have one: `Params::has_eye`.
+    pub eyes: bool,
     /// Nothing may take time, for comparing pictures.
     pub still: bool,
     /// For `View::whole_to`.
@@ -731,10 +735,12 @@ impl World {
             sun_share: 0.0,
             contact: 0.0,
             shafts: None,
+            beams: None,
             open: 1.0,
             sky_look: 0.0,
             looks: Looks::default(),
             frames: true,
+            eyes: true,
             still: false,
             whole_to: 0.0,
             showed: vec![NO_PART; entries],
@@ -1468,7 +1474,7 @@ impl World {
         self.heaven_row = self.heaven.step(here, inside, air, evening, dt.filter(|_| !self.jumped), time);
         let (mut shaders, mut skies_of) = ([None; SKIES], [NONE; SKIES]);
         self.sky_views = Default::default();
-        (self.to_sun, self.sun_share, self.stands_high, self.shafts) = (None, 0.0, false, None);
+        (self.to_sun, self.sun_share, self.stands_high, self.shafts, self.beams) = (None, 0.0, false, None, None);
         let mut frames = [([0.0; 2], 0.0); SKIES];
         let mut wide = 0.0;
         self.contact = 0.0;
@@ -1478,8 +1484,15 @@ impl World {
         let near = near.filter(|&(n, _)| looks(n).lens().is_some() || looks(n).seen(0.0) != 1.0);
         self.lens_here = near.filter(|n| n.1 > 0.0).max_by(|a, b| a.1.total_cmp(&b.1));
         let mut lenses = [(None, 0.0); SKIES];
+        // An eye is only where the camera itself is. It and a neighbour's lens say the same thing: whoever has more of it here.
+        let own = come([0, 0], inside, EYE_WAY);
+        let mut eye = kind_of(here).filter(|_| self.eyes).and_then(|n| looks(n).eye(own, self.open));
         if let Some((n, share)) = self.lens_here {
-            lenses[0] = (looks(n).lens(), share);
+            let lens = looks(n).lens();
+            if lens.is_some() && share >= own {
+                eye = None;
+            }
+            lenses[0] = (lens.filter(|_| eye.is_none()), share);
         }
         for (i, s) in self.skies.shown.iter().enumerate() {
             let Some(kind) = kind_of(s.cell).filter(|_| s.share > 0.0) else {
@@ -1517,6 +1530,10 @@ impl World {
             if strength > 0.0 {
                 self.shafts = self.heaven.sun().map(|sun| (sun, strength));
             }
+            // They go by the zone's exposure, as all its light does, and by the sun of its own shadows.
+            if let Some(b) = k.traits.looks.beams(shafts_at(1.0, s.share) * self.open * row.sun_col[3]) {
+                self.beams = Some(b);
+            }
             let frame = if self.frames { k.traits.looks.frame() } else { [0.0; 2] };
             frames[i] = (frame, s.share);
             wide += k.traits.looks.wide() * s.share;
@@ -1530,7 +1547,8 @@ impl World {
         let framed = self.looks.frame(frames);
         let widened = self.looks.set_wide(wide);
         let other_lens = self.looks.set_lens(lenses);
-        if turned || framed || widened || other_lens {
+        let other_eye = self.looks.set_eye(eye);
+        if turned || framed || widened || other_lens || other_eye {
             r.write_looks(&self.looks);
         }
     }
@@ -1563,6 +1581,11 @@ impl World {
     /// Shafts of sun where the camera is: `View::shafts`.
     pub fn shafts(&self) -> Option<(glam::Vec3, f32)> {
         self.shafts
+    }
+
+    /// Sunbeams in the air where the camera is: `View::beams`.
+    pub fn beams(&self) -> Option<gpu::beams::Beams> {
+        self.beams
     }
 
     /// The mist in the next picture: see `View::mist`.

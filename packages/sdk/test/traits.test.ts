@@ -32,6 +32,25 @@ test('a zone may say from how far things throw a live shadow', () => {
   for (const m of [99, 801, NaN]) assert.throws(() => zone().look({ sunShadows: true, shadowsFrom: m }), /shadowsFrom is/);
 });
 
+test('a look may have an eye that gets used to dark and bright', () => {
+  const z = zone(), bright = { at: .42, to: .66 }, dark = { at: .16, top: .24, to: 1.7 };
+  z.look({ eye: { bright, dark, closes: 3, halls: { bright: { at: .1, top: .3, to: .8 }, dark: { at: .1, top: .3, to: 1.4 } } } });
+  z.tryLook({ eye: false });
+  assert.deepEqual(z.traits.text().trimEnd().split('\n'), ['traits 1', 'eye 0.42 0 0.66 0.16 0.24 1.7 1.5 3', 'eye_halls 0.1 0.3 0.8 0.1 0.3 1.4', 'trial eye 0']);
+  assert.throws(() => zone().look({ eye: { bright, dark: { ...dark, at: .5 } } }), /dark begins above/);
+  assert.throws(() => zone().look({ eye: { bright: { ...bright, to: 1.2 }, dark } }), /eye.bright.to is 1.2/);
+  assert.throws(() => zone().look({ eye: { bright, dark }, lens: { exposure: 1, key: .057, share: .5, most: 1.5 } }), /eye and lens/);
+});
+
+test('a look may have sunbeams in the air, by its live shadows', () => {
+  const z = zone(), beams = { strength: 1.3, colour: [1, .815, .51], high: [14, 34] } as const;
+  z.look({ sunShadows: true, beams });
+  assert.deepEqual(z.traits.text().trimEnd().split('\n'), ['traits 1', 'shadows 1', 'beams 1.3 1 0.815 0.51 44 14 34']);
+  assert.throws(() => zone().look({ beams }), /without sunShadows/);
+  assert.throws(() => zone().look({ sunShadows: true, beams: { ...beams, high: [34, 14] } }), /from 34 to 14/);
+  assert.throws(() => zone().look({ sunShadows: true, beams: { ...beams, strength: 9 } }), /strength is 9/);
+});
+
 test('a look may have a lens, a glow and shadows of its own', () => {
   const z = zone(), lens = { exposure: 1, key: .057, share: .516, most: 1.5 };
   z.look({ sunShadows: true, tall: true, glowFrom: 3.432, lens });

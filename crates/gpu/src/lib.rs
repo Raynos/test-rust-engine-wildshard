@@ -24,7 +24,9 @@ extern crate stand as wasm_bindgen_futures;
 extern crate stand as web_sys;
 
 pub mod crowd;
+pub mod beams;
 pub mod bodies;
+pub mod eye;
 pub mod hero;
 pub mod late;
 pub mod layouts;
@@ -38,9 +40,13 @@ pub mod sun;
 pub mod wgsl;
 
 #[cfg(any(target_arch = "wasm32", feature = "native"))]
+pub(crate) mod beams_picture;
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
 pub(crate) mod cover;
 #[cfg(any(target_arch = "wasm32", feature = "native"))]
 pub mod device;
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
+pub(crate) mod eye_meter;
 #[cfg(any(target_arch = "wasm32", feature = "native"))]
 mod floors;
 #[cfg(any(target_arch = "wasm32", feature = "native"))]

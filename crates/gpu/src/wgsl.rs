@@ -50,6 +50,8 @@ pub const TONE: &str = concat!(
     include_str!("wgsl/tone.wgsl")
 );
 pub const LENS: &str = include_str!("wgsl/lens.wgsl");
+/// The same for a zone's eye: `Painter::Lens` too.
+pub const EYE: &str = include_str!("wgsl/eye.wgsl");
 /// Of `TONE` only what a picture needs that is as large as the screen and has no test tool in it: a phone makes it sooner.
 /// Until the whole one is there. In such a picture both give the same colours. `samples` of a pixel: with one there is no edge where
 /// two spaces are mixed, so each pixel says its own look, and nobody asks those beside it.
@@ -76,6 +78,8 @@ pub const BLOOM: &str = concat!(
     include_str!("wgsl/bloom.wgsl")
 );
 
+/// Sunbeams through the air: `Painter::Beams`.
+pub const BEAMS: &str = include_str!("wgsl/beams.wgsl");
 /// The steps that draw out shafts of sun: `Painter::Shafts`.
 pub const SHAFTS: &str = include_str!("wgsl/shafts.wgsl");
 
@@ -833,9 +837,11 @@ pub fn own() -> Vec<Own> {
     put("pyramid".into(), PYRAMID.into(), Painter::Pyramid);
     put("bloom".into(), BLOOM.into(), Painter::Glow);
     put("shafts of sun".into(), SHAFTS.into(), Painter::Shafts);
+    put("sunbeams".into(), BEAMS.into(), Painter::Beams);
     put("tone".into(), TONE.into(), Painter::Tone);
     put("tone with dark lines".into(), contact(), Painter::Contact);
     put("lens".into(), LENS.into(), Painter::Lens);
+    put("eye".into(), EYE.into(), Painter::Lens);
     put("tone of the first pictures".into(), first_tone(4), Painter::Tone);
     put("tone of the first pictures, one sample a pixel".into(), first_tone(1), Painter::Tone);
     for (pools, sizes) in [
@@ -1030,7 +1036,9 @@ mod tests {
         let zones = alphas.iter().map(|&a| (format!("a zone's group, {a:?}"), group(&zone, a)));
         let more = [("a zone's sky".to_string(), sky(Some(&zone[1])))];
         let mut had = 0;
-        for (name, code) in own().into_iter().map(|o| (o.name, o.code)).chain(zones).chain(more) {
+        // Sunbeams are made of the shadow picture: where none is drawn the renderer makes none of their steps (`has_beams`).
+        let own = own().into_iter().filter(|o| !matches!(o.painter, Painter::Beams));
+        for (name, code) in own.map(|o| (o.name, o.code)).chain(zones).chain(more) {
             let less = without_sun(&code);
             let (reads, lists) = (code.contains("(ws_sun_picture, "), code.contains("\nfn fill("));
             assert_eq!(SUN_READ.map(|(from, _)| code.matches(from).count()), [reads, reads, lists].map(usize::from), "{name}");
@@ -1466,7 +1474,9 @@ mod tests {
         // All others have a line there that says nothing.
         assert_eq!(TONE.lines().filter(|l| l.contains("@contact")).collect::<Vec<_>>(), ["//@contact"]);
         check(LENS);
+        check(EYE);
         check(SHAFTS);
+        check(BEAMS);
     }
 
     #[test]
@@ -1636,7 +1646,7 @@ mod tests {
     fn every_shader_of_the_engine_becomes_a_pipeline() {
         let all = own();
         let one = all.iter().filter(|o| !o.name.ends_with("pages in two")).count();
-        assert_eq!(one, 124, "a text more or less than before: is every one that the engine makes a module of in `own`?");
+        assert_eq!(one, 126, "a text more or less than before: is every one that the engine makes a module of in `own`?");
         for Own { name, code, given, .. } in all {
             pipeline(&code, given).unwrap_or_else(|e| panic!("{name}: {e}"));
         }

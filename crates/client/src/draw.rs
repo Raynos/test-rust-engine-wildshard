@@ -433,6 +433,10 @@ struct App {
     contact: Option<f32>,
     /// Shafts of sun where a zone has them: `Params::has_shafts`.
     shafts: bool,
+    /// The same for sunbeams in the air.
+    beams: bool,
+    /// An eye where a zone asks for one: `Params::has_eye`.
+    eyes: bool,
     names: bool,
     /// Colours that a zone's own shader lacks: `View::show_missing` and `View::lose_near`.
     show_missing: bool,
@@ -559,6 +563,8 @@ impl App {
             self.contact = n("contact").map(|c| c as f32).or(self.params.contact);
             // The same page with and without them, to find out what they cost. Where `Params::has_shafts` says no there are none.
             self.shafts = self.params.has_shafts() && n("shafts").is_none_or(|s| s != 0.0);
+            self.beams = self.params.has_beams() && n("beams").is_none_or(|b| b != 0.0);
+            self.eyes = n("eye").map_or(self.params.has_eye(), |e| e != 0.0);
             self.part = n("size").filter(|&s| s > 0.0).map(|s| s as f32);
             self.between = n("between").map_or(self.params.between, |b| b.clamp(0.0, 4.0) as u32);
             // The same: a place in one pass and in two, beside each other.
@@ -1719,6 +1725,7 @@ impl App {
         {
             w.still = self.still;
             w.frames = self.frames;
+            w.eyes = self.eyes;
             w.look(turn * Vec3::NEG_Z);
             // If its file fails, nobody comes, and the one that stands there stays.
             let wants = self.horses && self.walking && self.hero.have_horse(self.steed) != GONE;
@@ -1840,6 +1847,7 @@ impl App {
             sun_edge: self.sun_edge.unwrap_or(if small { 2048 } else { 4096 }),
             contact: if self.params.low { 0.0 } else { self.contact.unwrap_or_else(|| world.as_deref().map_or(0.0, World::contact)) },
             shafts: world.as_deref().and_then(World::shafts).filter(|_| self.shafts),
+            beams: world.as_deref().and_then(World::beams).filter(|_| self.beams),
             high: (world.as_deref())
                 .filter(|w| !self.walking && !w.stands_high())
                 .map_or(0.0, |w| w.surface(self.camera.at)),
@@ -2690,6 +2698,8 @@ async fn run(
         frames: params.frame,
         contact: params.contact,
         shafts: params.has_shafts(),
+        beams: params.has_beams(),
+        eyes: params.has_eye(),
         names: false,
         show_missing: false,
         lose_near: false,

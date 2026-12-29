@@ -226,6 +226,10 @@ pub struct Params {
     pub contact: Option<f32>,
     /// Shafts of sun, in zones whose original has them, if the address says something of them: `Params::has_shafts`.
     pub shafts: Option<bool>,
+    /// Sunbeams in the air, if the address says something of them: `Params::has_beams`.
+    pub beams: Option<bool>,
+    /// The eye that gets used to dark and bright, in zones that ask for one: `Params::has_eye`.
+    pub eye: Option<bool>,
     /// Mips that low graphics read a texture from: 1, or 2 as high ones always do, to compare. `Setup::one_mip`.
     pub mips: u32,
     /// What the card counts as not having, so that any Mac shows what a lesser one would.
@@ -340,6 +344,8 @@ impl Default for Params {
             frame: true,
             contact: None,
             shafts: None,
+            beams: None,
+            eye: None,
             mips: 1,
             lacks: Lacks::default(),
             fresh: 0,
@@ -373,6 +379,16 @@ impl Params {
     /// their price is known there.
     pub fn has_shafts(&self) -> bool {
         !self.low && self.shafts.unwrap_or(!self.phone)
+    }
+
+    /// The same for sunbeams in the air.
+    pub fn has_beams(&self) -> bool {
+        !self.low && self.beams.unwrap_or(!self.phone)
+    }
+
+    /// Whether a zone that asks for an eye has one. On phones and in low graphics only for who asks for it, until its price is known.
+    pub fn has_eye(&self) -> bool {
+        self.eye.unwrap_or(!self.low && !self.phone)
     }
 
     /// See `pieces`. Phones too: in the same 8,192 pages floating islands, a night market and a wood of pines come out much finer.
@@ -642,6 +658,8 @@ impl Params {
             "frame" => self.frame = on()?,
             "contact" => self.contact = Some(between(value, 0.0, 2.0)?),
             "shafts" => self.shafts = Some(on()?),
+            "beams" => self.beams = Some(on()?),
+            "eye" => self.eye = Some(on()?),
             "mips" => self.mips = between(value, 1, 2)?,
             "looks" => self.looks = between(value, 0, 2)?,
             "wide" => self.wide = between(value, 0.0, 4.0)?,
@@ -1091,6 +1109,15 @@ mod tests {
         assert_eq!(asked(false, true), [false, false, true]);
         assert_eq!([asked(true, false), asked(true, true)], [[false; 3]; 2]);
         assert!(!has("?low&shafts=1", false, false));
+        let beams = |query: &str, phone| Params { phone, ..Params::parse(query).unwrap() }.has_beams();
+        assert_eq!([beams("", false), beams("?beams=0", false), beams("?low&beams=1", false), beams("", true), beams("?beams=1", true)], [true, false, false, false, true]);
+    }
+
+    #[test]
+    fn a_zones_eye_is_for_computers_until_a_phone_has_been_asked_what_it_costs() {
+        let has = |query: &str, phone| Params { phone, ..Params::parse(query).unwrap() }.has_eye();
+        assert_eq!([has("", false), has("?eye=0", false), has("?low", false), has("", true)], [true, false, false, false]);
+        assert!(has("?eye=1", true) && has("?low&eye=1", false));
     }
 
     /// One mip is for low graphics alone, and the address can take it back there. High ones mix two whatever it says.
