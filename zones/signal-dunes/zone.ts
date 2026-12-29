@@ -101,8 +101,10 @@ export default defineZone({ slug: 'signal-dunes', name: 'Signal Dunes', seed: 7,
 function edges(zone: Zone, cuts: Record<Side, Cut[]>, maps: { noise: Texture; beds: Texture }): { meshes: number; triangles: number } {
   const look = (p: { dark: Color; light: Color; dust: Color; strata: number; dustAmount: number }, name: string) => rockMaterial(name, { ...p, facet: 0.22 }, maps, false), red = look(palette('red'), 'cut red'), tan = look(palette('tan'), 'cut tan'); let meshes = 0, triangles = 0;
   for (const side of SIDES) for (const w of walls(side, cuts[side])) {
-    const g = new BufferGeometry(), n = w.points.length / 3; g.setAttribute('position', new BufferAttribute(Float32Array.from(w.points), 3)); g.setIndex(w.index); g.computeVertexNormals(); g.setAttribute('aDust', new BufferAttribute(new Float32Array(n), 1)); g.setAttribute('aHollow', new BufferAttribute(new Float32Array(n * 2), 2));
-    const m = new Mesh(g, side === 'east' && w.points[2] < 115 ? red : tan); m.name = `${side} edge`; zone.add(solid(m, { surface: 'stone' })); meshes++; triangles += w.index.length / 3;
+    const g = new BufferGeometry(), n = w.points.length / 3; g.setAttribute('position', new BufferAttribute(Float32Array.from(w.points), 3)); g.setIndex(w.index); g.computeVertexNormals();
+    // All of it below the salt's shore: the foot of the road's bank there, which is sand, and so this lies under dust.
+    const foot = w.points.every((v, i) => i % 3 !== 1 || v < -10); g.setAttribute('aDust', new BufferAttribute(new Float32Array(n).fill(foot ? 1 : 0), 1)); g.setAttribute('aHollow', new BufferAttribute(new Float32Array(n * 2), 2));
+    const m = new Mesh(g, side === 'east' && w.points[2] < 115 && !foot ? red : tan); m.name = `${side} edge`; zone.add(solid(m, { surface: 'stone' })); meshes++; triangles += w.index.length / 3;
   }
   return { meshes, triangles };
 }

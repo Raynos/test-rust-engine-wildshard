@@ -161,6 +161,9 @@ ${off(/* wgsl */ `  // The road: packed bed, half-buried flagstones, wheel ruts.
   let sh = p.sun; let shade = 1.0 - sh * sunward; let ndv = max(dot(Nd, V), 0.0); let fres = pow(1.0 - ndv, 4.0); let ndh = max(dot(Nd, normalize(L + V)), 0.0); let back = max(dot(-V, L), 0.0);
   // The room's light from around is a little weaker than ours, and bluer in the shade of sand. So the colour is that much darker, and the sun gets its share back.
   let ns = normalize(Nd * vec3f(1.0, 0.88, 1.0)); let around = min((0.60 + 0.43 * ao) * mix(ONE, vec3f(0.88, 0.86, 1.036), sandy * shade), vec3f(1.0));
+${off(/* wgsl */ `  // The room has a low hill of sand where the road's bank stands, and morning lies on it. The bank is steep and turns its back on the sun, so in its shade
+  // its colour is lifted to what that hill shows from close by and from across the salt.
+  if (bank) { c *= mix(ONE, vec3f(1.5, 1.72, 1.6), shade); }`)}
   let lit = SUNC * sh; let warm = c * SUNC; var g = warm * sh * max(dot(ns, L), 0.0) * (1.0 - around);
   g += warm * (${hex(0xc69a6a)} * 0.05 * (1.0 - sh) * max(0.5 - dot(Nd.xz, L.xz) * 0.5, 0.0) + (vec3f(0.108, 0.044, 0.019) * narrows * (0.36 + 0.64 * ao) + vec3f(0.093, 0.047, 0.026) * town * (0.44 + 0.56 * ao)) * shade);
   let flakes = smoothstep(0.79, 0.93, quartz.a) * 0.77 + smoothstep(0.845, 0.93, grains.a) * 0.54;
