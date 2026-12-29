@@ -20,7 +20,7 @@ const light = (c: readonly number[]): Color => plain(c).multiplyScalar(Math.PI);
 /** The room's groups of solid things that hold people (physics/physics.ts): the world, what moves, guards, and fences with a fall past them. */
 const HOLDS = new Set([1, 2, 16, 17]);
 /** Where people got past the room's walls at a deep drop, seen on release 56: a place on the floor, and how far round it. The first two are the two sides of the road over the gorge. */
-const DROPS = [[-132.8, 1.3, -100.1, 28.1], [-129.2, 1.3, -95.2, 26.2], [-32.4, -129.4, 27.1, 7.8], [-23.4, -200.3, 27.1, 6.8], [-112.6, 8.3, -10.5, 4.3], [-111.8, -0.7, -48.6, 3.4], [114.3, -229.9, -77.2, 3.4], [120.6, -229.9, -77.6, 3.4], [76.4, 0.1, -128.6, 3.0], [180.6, 0.1, -181.7, 2.6], [-6.2, 0.4, -84.0, 2.5], [-136.5, -0.4, -65.6, 2.3], [-116.4, -0.1, 9.7, 2.0], [-134.2, 1.9, -134.0, 1.9], [146.2, -2.2, 38.2, 1.6], [-118.0, -0.1, -50.2, 1.6], [20.7, -0.1, -94.1, 1.5], [82.7, -0.1, -135.4, 1.0]] as const;
+const DROPS = [[-132.8, 1.3, -100.1, 28.1], [-129.2, 1.3, -95.2, 26.2], [-32.4, -129.4, 27.1, 7.8], [-23.4, -200.3, 27.1, 6.8], [-112.6, 8.3, -10.5, 4.3], [-111.8, -0.7, -48.6, 3.4], [114.3, -229.9, -77.2, 3.4], [120.6, -229.9, -77.6, 3.4], [76.4, 0.1, -128.6, 3.0], [180.6, 0.1, -181.7, 2.6], [-6.2, 0.4, -84.0, 2.5], [-136.5, -0.4, -65.6, 2.3], [-116.4, -0.1, 9.7, 2.0], [-134.2, 1.9, -134.0, 1.9], [146.2, -2.2, 38.2, 1.6], [-118.0, -0.1, -50.2, 1.6], [20.7, -0.1, -94.1, 1.5], [82.7, -0.1, -135.4, 1.0], [-133.4, 0.1, -63.7, 1.0]] as const;
 
 export default defineZone({ slug: 'brasscap', name: 'Brasscap', seed: 1881, source: source.commit, ground: 0, budget: { groups: 11, steps: 1560, why: "its rock and ground wear the room's own shader code, one group for each of nine kinds" },
   open: [{ side: 'south', from: 166, to: 168, why: 'the rim of the cliff, 155 m up, dips by 19 cm there: land and edge share their points, and only the sky is behind' }] }, async (zone) => {
@@ -49,7 +49,7 @@ export default defineZone({ slug: 'brasscap', name: 'Brasscap', seed: 1881, sour
   solids(zone, room.physics.solids);
   // The room's fences reach up to 2.1 m, unseen, and its guards at deep drops hold nobody but people. The cook makes solid what is drawn, and rails 1.05 m high are run over; so at these places the room's own walls stand again.
   const walls = unseenWalls(room.physics.solids.filter((s) => HOLDS.has(s.group >>> 16)).map((s) => ({ points: Float32Array.from(s.verts, (v) => v - MIDDLE), index: s.index })), {
-    name: 'guards at deep drops', surface: 'wood', ground: (x, z) => (Math.max(Math.abs(x), Math.abs(z)) > 249 ? [] : room.terrain.heightAt(x + MIDDLE, z + MIDDLE) - MIDDLE), only: DROPS.map(([x, y, z, radius]) => ({ at: [x, y, z], radius })),
+    name: 'guards at deep drops', surface: 'wood', tall: 2.6, ground: (x, z) => (Math.max(Math.abs(x), Math.abs(z)) > 249 ? [] : room.terrain.heightAt(x + MIDDLE, z + MIDDLE) - MIDDLE), only: DROPS.map(([x, y, z, radius]) => ({ at: [x, y, z], radius })),
   });
   zone.add(walls.mesh!); console.log(`brasscap: ${walls.metres.toFixed(0)} m of the room's unseen walls at ${walls.places.length} places`);
   const moving = surface(mover, { cloud: T.cloud, air: T.air, thrown: T.thrown } as any);
