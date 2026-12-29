@@ -152,8 +152,8 @@ function roadPictures(roads: Texture): { roads: Texture; roadHeight: Texture; ro
 /** The room's own tint of all that is built (world/dress.ts). */
 const TINT = new Color(0xe5e5e5).r;
 const near = (v: number, by = 1000): number => Math.round(v * by);
-/** Whether a point lies on the zone's outer line. There the land says of its beds what the walls outside say: they share their points only while all they say is the same, and the cook holds the line shut only then. */
-const atLine = (x: number, z: number): boolean => Math.max(Math.abs(x - MIDDLE), Math.abs(z - MIDDLE)) > MIDDLE - .01;
+/** On the zone's outer line the land says of its beds what the walls outside say (`uv.y` 1): they share their points only while all they say is the same, and the cook holds the line shut only then. Said after the cut, for the cut mixes a new point from the rock on both sides of the line. */
+const atLine = (s: Shape): Shape => { const W = s.width; for (let i = 0; i < s.row.length; i += W) if (Math.max(Math.abs(s.row[i]), Math.abs(s.row[i + 2])) > MIDDLE - .01) s.row[i + 11] = 1; return s; };
 
 export function convert(room: Room, world: Object3D, T: Record<string, Texture>): { report: Report; rock: Mesh[] } {
   const rock: Mesh[] = [];
@@ -190,12 +190,12 @@ export function convert(room: Room, world: Object3D, T: Record<string, Texture>)
       s.index.push(...at.map(([x, y, z], k) => { const i = I[t + k]; return s.point(`${nth} ${i}`, () => {
         const n = [N.getX(i), N.getY(i), N.getZ(i)], l = Math.hypot(...n) || 1; for (let q = 0; q < 3; q++) n[q] /= l;
         shed(x, y, z, n[0], n[1], n[2], light); const back = thrownBack(y, n, A.getY(i), A.getX(i)), stuff = Math.round(A.getZ(i) * 255);
-        return [x - MIDDLE, y - MIDDLE, z - MIDDLE, ...n, light[0] + back[0], light[1] + back[1], light[2] + back[2], A.getX(i), stuff === 7 ? 0 : stuff, atLine(x, z) ? 1 : over(x, y, z, n), A.getW(i), N.getW(i), sky(x, y, z), shade(x + n[0], y + n[1], z + n[2])];
+        return [x - MIDDLE, y - MIDDLE, z - MIDDLE, ...n, light[0] + back[0], light[1] + back[1], light[2] + back[2], A.getX(i), stuff === 7 ? 0 : stuff, over(x, y, z, n), A.getW(i), N.getW(i), sky(x, y, z), shade(x + n[0], y + n[1], z + n[2])];
       }); }));
     }
   }
   for (const [key, s] of grounds) {
-    const [what, deep] = key.split('|'); cutsOf(s.clip().row, s.width, s.index, cuts);
+    const [what, deep] = key.split('|'); cutsOf(atLine(s.clip()).row, s.width, s.index, cuts);
     const m = (deep ? fading : add)(`${deep ? 'deep ' : ''}${what === 'under' ? 'mine' : 'land'}`, s.geometry(), rockOf(what)); if (m) rock.push(m);
   }
   // ---- the cut at the zone's edge. Outside it the room had more rock, so the light there is made up: open sky, and the sun wherever it reaches ----
