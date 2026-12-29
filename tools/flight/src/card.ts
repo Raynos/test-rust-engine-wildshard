@@ -93,7 +93,7 @@ export function stand(file: string, kind: Kind, since?: number): number {
   const line = `${file}.line`, own = join(line, String(process.pid));
   mkdirSync(line, { recursive: true });
   let asked = since ?? Date.now();
-  if (since === undefined) try { if (Date.now() - statSync(own).mtimeMs < PATIENCE) asked = parseInt(readFileSync(own, "utf8")) || asked; } catch { /* new */ }
+  if (since === undefined) try { if (Date.now() - statSync(own).mtimeMs < PATIENCE) asked = parseFloat(readFileSync(own, "utf8")) || asked; } catch { /* new */ }
   if (!leaves) { leaves = true; process.on("exit", () => rmSync(own, { force: true })); }
   replace(file, own, `${asked} ${process.argv.slice(2).join(" ")} [${kind}]`);
   return asked;
@@ -107,7 +107,7 @@ function others(file: string, alive: (pid: number) => boolean): Waits[] {
       if (!alive(pid) || Date.now() - statSync(path).mtimeMs > PATIENCE) { rmSync(path, { force: true }); continue; }
       // An old copy empties its file for a moment when it asks again.
       let text = readFileSync(path, "utf8"); for (let i = 0; i < 20 && !(parseInt(text) >= 0); i++) { nap(1); text = readFileSync(path, "utf8"); }
-      const asked = parseInt(text), kind = /\[(picture|timing)\]\s*$/.exec(text)?.[1] as Kind | undefined;
+      const asked = parseFloat(text), kind = /\[(picture|timing)\]\s*$/.exec(text)?.[1] as Kind | undefined;
       all.push({ pid, asked: asked >= 0 ? asked : 0, kind: kind ?? "timing", text: `${pid}${text.slice(String(asked).length)}, first in the line`, old: !kind });
     } catch { /* just gone */ }
   }

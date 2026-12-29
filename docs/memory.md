@@ -25,7 +25,7 @@ by the size of its regions in macOS's `footprint -v`: a buffer or a texture of o
 | **All**                                   | 4,368 |                        |
 
 Since 52 the pool of textures on computers has 16,384 tiles and not 13,312, which is 50 MB more in the first line, by the code: 16 KB
-and a little more for each tile. Why stands in [the plan](memory-plan.md).
+and a little more for each tile. Why stands in [the plan of 27 December](memory-plan.md).
 
 - **The page weighs 0.6 GB, not 1.3.** 580 to 670 MB in every run at rest, 851 at most while loading. Where 1.2 to 1.4
   came from is not found. A long flight through many zones has not been weighed yet.
@@ -232,5 +232,5 @@ and the whole page process:
 
 ## Where it has to go, and the steps
 
-That is [the memory plan](memory-plan.md) since 27 December. This file keeps what was measured. Of the first five steps of
+That was [the memory plan](memory-plan.md) of 27 December; since the 29th [the 1 GB plan](memory-1gb-plan.md) holds. This file keeps what was measured. Of the first five steps of
 26 December, the split, the alarm and the thin corners are done; the page and the buffers are pieces 2 and 3 of the new plan.

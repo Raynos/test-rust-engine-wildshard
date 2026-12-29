@@ -22,7 +22,7 @@ in the table below are estimates of each objective, half-done work included, so 
 | 2 | Faster first download           | 100%  | 49              |
 | 3 | 120 FPS                         | 70%   | 50              |
 | 4 | Windows and the Intel Mac       | 100%  | 47              |
-| 5 | Less memory, 5 GB to 2.5        | 40%   | 50 and on       |
+| 5 | Less memory: 1 GB + 1 GB        | open  | 60.1 and on     |
 | 6 | A real iPhone 13                | 90%   | 50              |
 | 7 | Everything from the code review | 2%    | after 53.1      |
 | 8 | Nine Dragon City, from outside  | 90%   | 53, then better |
@@ -53,16 +53,13 @@ in the table below are estimates of each objective, half-done work included, so 
 
 ### 5. Less memory
 
-- **Done when:** a computer needs 2.5 GB in all at the heaviest place, about 5 today, and the iPhone's page stays under 700 MB.
-  Then nothing grows with time or with the number of zones, and a test keeps it so. Jake's 1.5 GB comes after that, with pairs.
-- **The plan:** [from 5 GB to 1.5](memory-plan.md), seven pieces of work with a budget for each. What was measured: [memory.md](memory.md).
-- **Now:** the alarm and the thin corners are online since 47, about 1 GB less in Pine Hollow's wood. 48 took off about 120 MB more. In
-  50, opening a zone takes about half of what it did, and the pictures' buffer is 50 MB smaller.
-- **Tried on 27 December:** corners of two numbers cost three times the time, so they are out. Corners of 56 bytes in place of 80 took a
-  third less in a test page. Tighter pages of shapes: 520 MB in place of 805 by count, with no number coarser and no new files.
-- **Next:** weigh 51 in full and Pine Hollow's wood directly, 33 MB less on the iPhone (52), the smaller buffers and the loaders, then
-  the thin corners and the tighter shapes. The room they give goes to the original zones' detail first. 2.5 GB is in doubt until the
-  wood is weighed.
+- **Done when:** on a computer the page never takes more than 1 GB of RAM and 1 GB of graphics memory, at any moment: loading, arriving, a far jump, fast
+  flight, the market, an hour of play. And the picture looks better than on 29 December 2026, not plainer (Jake). The iPhone's page stays under 700 MB.
+- **The plan:** [the 1 GB plan](memory-1gb-plan.md), fourteen pieces with files, tests, the order of commits, who owns which file, and when to stop. What was
+  measured: [memory.md](memory.md). The plan before, [from 5 GB to 1.5](memory-plan.md), is replaced.
+- **Measured on 29 December** at the highest moment, on the flight into Nine Dragon: up to 1,256 MB of RAM and 5,111 MB of graphics memory.
+- **Now:** waves 1 and 2, which change no picture. They end at about 1,300 to 1,450 MB of graphics memory, reckoned. Wave 3 has to find the rest and make the
+  picture better at once; it is being thought out anew.
 
 ### 6. A real iPhone 13
 
@@ -141,7 +138,7 @@ in the table below are estimates of each objective, half-done work included, so 
 9. **The city goes online** when size, speed and pictures hold.
 10. **A clean engine:** everything from the code review, objective 7.
 
-**Beside all of these runs [the memory plan](memory-plan.md).** Its steps ride with whichever release they are ready for.
+**Beside all of these runs [the 1 GB plan](memory-1gb-plan.md).** Its steps ride with whichever release they are ready for.
 
 ## Jake's wishes after playing release 53 (28 December)
 
