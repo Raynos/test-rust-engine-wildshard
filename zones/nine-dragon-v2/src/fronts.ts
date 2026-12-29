@@ -2,16 +2,17 @@
 // here every one is drawn once too, and sorted by what the room's own number makes of it (src/builds.ts). Of each build a form or a few are kept, and copies of them
 // hang on the walls, in their own paint and their own width and depth, for whoever is within some 20 m. Farther off they are plain boxes (src/flats.ts), whose glass stays when the copies come.
 // A wall keeps its own face and has no holes: what the room sets back into the wall stands a hand's breadth before it, in a frame.
-import { Color, InstancedMesh, Matrix4, Vector3, type Group, type Material } from 'three';
+import { Color, InstancedMesh, Matrix4, Vector3, type BufferGeometry, type Group, type Material } from 'three';
 import { castsShadow, far, throwsShade } from '@engine2/sdk';
 import { lookOf, sorted, type Look } from './builds.ts';
 import { EDGE, shapesOf, type LeafPicture, type Stuff } from './convert.ts';
 import { piecesOf, plainer, type Piece } from './dressed.ts';
+import { bayOf } from './overstairs.ts';
 import { hasFronts, room, type City } from './room.ts';
 import { NEAR } from './leaves.ts';
 
 /** a build that fewer copies have goes to the one most like it, and the more triangles it has the more copies it needs; copies for a second form of it, and for each one more; forms at most; m a front's hole is deep here at most */
-const LEAST = 12, HEAVY = 12, MANY = 250, MOST = 3, DEEP = .16;
+const LEAST = 12, HEAVY = 12, MANY = 250, MOST = 3, DEEP = .08, /* and so wide is the frame round it: twice both, each window looked as if it had two, one in the other */ ROUND = .045;
 /** bytes that a triangle and a copy take in the file, about */
 const TRIANGLE = 13, COPY = 10;
 /** of what looks different nearly every time (a lit doorway): forms in all, and copies that are enough for one */
@@ -22,6 +23,12 @@ const LEAVES = NEAR;
 interface Want { is: string; key: string; at: Matrix4; draw: (b: any) => void; size: readonly [number, number]; /** the light behind its glass */ behind?: { lit: number; colour: readonly [number, number, number]; room: number }; seed: number; frame: boolean; /** as the room draws it: its box and its words */ box?: Float32Array; boards?: any[] }
 const half = (v: number): number => Math.round(v * 2.5);
 
+/** m: nobody looks out of a wall from less far before it */ const BACK = .1;
+/** Does this triangle look at the wall right behind it? Its skin has one side, so no eye before the wall sees it */
+function toWall(g: BufferGeometry, a: number, b: number, c: number): boolean {
+  const P = g.getAttribute('position'), x = (i: number): number => P.getX(i) - P.getX(a), y = (i: number): number => P.getY(i) - P.getY(a), z = (i: number): number => P.getZ(i) - P.getZ(a); if (Math.max(P.getZ(a), P.getZ(b), P.getZ(c)) > BACK) return false;
+  const nx = y(b) * z(c) - z(b) * y(c), ny = z(b) * x(c) - x(b) * z(c), nz = x(b) * y(c) - y(b) * x(c); return nz < -.999 * Math.hypot(nx, ny, nz);
+}
 export function fronts(city: City, into: Group, materials: Record<Stuff, Material>, leaves: LeafPicture, boards: any[], within: (x: number, y: number, z: number) => boolean = () => true): Record<string, number> {
   plainer(); const told: Record<string, number> = {}, tell = (k: string, n = 1): void => { told[k] = (told[k] ?? 0) + n; }, all = new Map<string, Want[]>(), walls = (b: any): boolean => city.kind(b) === 'wall';
   const list = new room.CityFronts(room.packFronts(city.solids, undefined, new Set(), room.feetOf(city.solids, walls))), turn = new Matrix4(), rooms = room.ROOMS as Record<string, number>;
@@ -30,7 +37,8 @@ export function fronts(city: City, into: Group, materials: Record<Stuff, Materia
   for (const cell of list.cells) for (const f of list.in(cell)) {
     if (!built.has(room.keyOf(f))) { tell('fronts only painted'); continue; }
     const frame = new Matrix4().makeRotationY(f.turn * Math.PI / 180).setPosition(f.at[0], f.at[1], f.at[2]), edge = (x: number): boolean => { const a = f.turn * Math.PI / 180, r = 1.4; return Math.max(Math.abs(f.at[0] + x * Math.cos(a)), Math.abs(f.at[2] - x * Math.sin(a))) > EDGE - r; }, place = (x: number, y: number, z = 0): Matrix4 => frame.clone().multiply(turn.makeTranslation(x, y, z)); tell('fronts');
-    for (const b of f.bays) {
+    for (const own of f.bays) {
+      const b = bayOf(f, own);
       if (edge(b.x) || edge(b.x + b.wide)) continue; const m0 = place(b.x + b.wide / 2, b.y + b.high / 2).elements; if (!within(m0[12]!, m0[13]!, m0[14]!)) continue;
       const here = { level: 0 as 0 | 1, deep: .3, out: f.reach, up: b.y, street: !!b.walk, phone: false, wall: NIGHT }; tell('bays');
       if (b.fill.is !== 'wall' && b.fill.is !== 'own') {
@@ -73,12 +81,12 @@ export function fronts(city: City, into: Group, materials: Record<Stuff, Materia
       const lead = l[lead_]!, block = drawn(lead), s = block.walls, mine = l.flatMap((_, i) => ((i < own ? by.form[i] : i % by.forms.length) === f ? [i] : [])), was = new Map(piecesOf(drawn(lead), key).map((q, k) => [q.skin, { k, n: q.geometry.getAttribute('position').count }])), low = Math.min(0, lead.box![2]!);
       // round a hole a frame, for here it has no wall to lie in. Its glass and the room behind it are those of src/flats.ts
       const deep = lead.frame ? Math.min(DEEP, -low) : 0, k = low < 0 ? deep / -low : 1; // (what lies in the wall is squeezed into the frame; what stands before it only moves)
-      if (deep > .03) { const [w, h] = lead.size; for (const e of [-1, 1]) s.box([e < 0 ? -w / 2 - .08 : w / 2, -.02, 0], [e < 0 ? -w / 2 : w / 2 + .08, h + .07, deep], FRAME, { skip: 'z' }); s.box([-w / 2, h, 0], [w / 2, h + .07, deep], FRAME, { skip: 'zxX' }); }
+      if (deep > .03) { const [w, h] = lead.size; for (const e of [-1, 1]) s.box([e < 0 ? -w / 2 - ROUND : w / 2, -.02, 0], [e < 0 ? -w / 2 : w / 2 + ROUND, h + ROUND, deep], FRAME, { skip: 'z' }); s.box([-w / 2, h, 0], [w / 2, h + ROUND, deep], FRAME, { skip: 'zxX' }); }
       const pieces = piecesOf(block, key);
       for (const piece of pieces) { const a = piece.geometry.getAttribute('position'); for (let i = 0; i < a.count; i++) { const z = a.getZ(i); a.setZ(i, z < 0 ? (z - low) * k + .012 : z > deep ? z : Math.max(z, .004)); } if (piece.skin === 'scan' && deep > .03) for (let i = 0; i < a.count; i++) if (a.getZ(i) < .012) a.setZ(i, .012); piece.laid = []; }
       // What it wears of its own, and by itself what goes by the copy: white there, and each copy brings the paint
       const parts: Piece[][] = [[], ...by.share.map((): Piece[] => [])]; for (const q of pieces) {
-        const known = was.get(q.skin), ix = q.geometry.index!.array, lots: number[][] = parts.map(() => []); for (let i = 0; i < ix.length; i += 3) lots[known && ix[i]! < known.n ? by.dyeOf(known.k, ix[i]!) : 0]!.push(ix[i]!, ix[i + 1]!, ix[i + 2]!);
+        const known = was.get(q.skin), ix = q.geometry.index!.array, lots: number[][] = parts.map(() => []); for (let i = 0; i < ix.length; i += 3) { if (q.skin === 'scan' && toWall(q.geometry, ix[i]!, ix[i + 1]!, ix[i + 2]!)) { tell('backs left out'); continue; } lots[known && ix[i]! < known.n ? by.dyeOf(known.k, ix[i]!) : 0]!.push(ix[i]!, ix[i + 1]!, ix[i + 2]!); }
         lots.forEach((lot, d) => { if (!lot.length) return; const g = q.geometry.clone(); g.setIndex(lot); if (d) { const c = g.getAttribute('aTint'); for (const i of new Set(lot)) { const w = by.paintOf(known!.k, i); for (let a = 0; a < 3; a++) c.array[i * 4 + a] = w[a]!; } } parts[d]!.push({ ...q, geometry: g }); });
       }
       const L = lead.box!, [thin, gone] = LEAVES, places = mine.map((i) => { const w = l[i]!, B = w.box!, fit = (a: number): readonly [number, number] => { const from = L[a + 3]! - L[a]!, to = B[a + 3]! - B[a]!, by_ = from > .03 && to > .03 ? to / from : 1; return [by_, B[a]! - L[a]! * by_]; };

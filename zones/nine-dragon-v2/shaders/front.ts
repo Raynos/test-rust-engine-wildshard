@@ -2,7 +2,7 @@
 // window, what stands out of the wall as plain boxes, and glass with a reckoned room behind it.
 import { CELLS, f, shader } from './common.ts';
 import { SUN_AT } from './sun.ts';
-import { PAINTED } from './home.ts';
+import { PAINTED, within } from './home.ts';
 import { FURNISHED, LAMPS, ROOM_WALLS, SHELVES, SIGN_LIGHT, TINTS } from '../src/behind.ts';
 import { WALL } from './wall.ts';
 
@@ -10,6 +10,8 @@ import { WALL } from './wall.ts';
 export const IS = { wall: 0, glass: 1, part: 2, bars: 3, stripes: 4, ribs: 5, glows: 6, top: 7 } as const;
 /** m from the eye: what stands out of a wall comes out of it here. Nearer than that a copy of the real thing is there (src/fronts.ts) */
 export const COMES = [40, 56] as const;
+/** m: a lit shop's sign stands as a bar in its trade's colour from here on, before the board with its words, as in the room, which changes its forms at some 20 m; and how far before it */
+const SIGNS = [16, 26] as const, BEFORE = .04;
 /** m: while a copy of the real thing may stand there too (src/fronts.ts, `LEAVES`, and some metres for the width of a bay), all of this lies so far behind its own place, along its normals. Many faces of both lie in one plane, and which
  *  of them one saw was chance. It is one step of the corners, and not two: with 8 mm the slats of a closed shutter, which lie 7 to 8 mm deeper, came into the plane instead (609 m2 in a quarter of the city) */
 const BEHIND = 1 / 256, BOTH = [62, 70] as const;
@@ -56,9 +58,10 @@ fn move_@(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
   let out = f32(select(select(w & 127u, w & 15u, wall), (w & 3u) + 1u, glass)) * .01;
   let a = f32(select((w >> 7u) | ((said.x & 56u) << 2u), w >> 4u, wall)) * ${f(Math.PI / 128)};
   let d = length(v.pos - v.eye);
-  let near = select(1.0 - smoothstep(${f(COMES[0])}, ${f(COMES[1])}, d), 0.0, glass);
-  let far = smoothstep($from, $to, d);
-  return -select(vec3f(sin(a), 0.0, cos(a)), v.nrm, glass) * (min(out + .06, 1.9) * max(near, far)) - v.nrm * (${f(BEHIND)} * (1.0 - smoothstep(${f(BOTH[0])}, ${f(BOTH[1])}, d)));
+  let sign = kind == ${IS.glows}u;
+  let near = select(1.0 - smoothstep(select(${f(COMES[0])}, ${f(SIGNS[0])}, sign), select(${f(COMES[1])}, ${f(SIGNS[1])}, sign), d), 0.0, glass);
+  let far = smoothstep($from, $to, ${within('d')});
+  return -select(vec3f(sin(a), 0.0, cos(a)), v.nrm, glass) * (min(out + .06, 1.9) * max(near, far) - select(0.0, ${f(BEFORE)}, sign)) - v.nrm * (${f(BEHIND)} * (1.0 - smoothstep(${f(BOTH[0])}, ${f(BOTH[1])}, d)));
 }`;
 const ROOM = /* wgsl */ `
 fn @seen(start: vec3f, dir: vec3f, lo: vec3f, hi: vec3f, which: i32, seed: f32, wide: f32, home: f32) -> vec3f {
@@ -158,7 +161,7 @@ fn @seen(start: vec3f, dir: vec3f, lo: vec3f, hi: vec3f, which: i32, seed: f32, 
 }`;
 
 export const front = shader({
-  name: 'front', uses: ['air', 'falls', 'end'], textures: ['suns', 'noise'], extra: [...extra], params: { from: PAINTED[0], to: PAINTED[1] }, maxOffset: 1.91,
+  name: 'front', uses: ['air', 'falls', 'end'], textures: ['suns', 'noise'], extra: [...extra], params: { from: PAINTED[0], to: PAINTED[1] }, maxOffset: 1.91, ends: 'own look',
   code: WALL + MOVE.replace('move_@', 'move_front') + ROOM + /* wgsl */ `${SUN_AT}
 struct @Seen { colour: vec3f, glow: vec3f }
 fn @glass(p: PixelIn, W: f32, H: f32, which: i32, someone: f32, hue: i32, drawn: f32, seed: f32, lit: f32) -> @Seen {
@@ -204,7 +207,7 @@ fn surface_front(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let more = f32((said.y >> 8u) | ((said.z >> 8u) << 4u));
   let last = p.col.a;
   let n = p.nrm;
-  let light = @falls(@air(m, p.pos, n, ${f(CELLS.off)}), n, p.sun * @sun(m, p.pos, n, p.dist));
+  let light = @falls(@air(m, p.pos, n, ${f(CELLS.off)}), n, @shade(m, p, n));
   if (kind == ${IS.glass}u) {
     let seed = (said.w >> 2u) | ((said.z >> 8u) << 10u) | ((said.y >> 11u) << 14u) | ((said.x >> 11u) << 15u);
     let seen = @glass(p, s0 / 40.0, s1 / 40.0, i32((said.x >> 3u) & 15u), f32((said.x >> 7u) & 1u), i32((said.y >> 8u) & 7u), f32((said.x >> 8u) & 7u) / 7.0, fract(f32(seed & 255u) * .00392 + f32(seed >> 8u) * .618 + .37), last);
@@ -250,7 +253,7 @@ fn surface_front(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 });
 /** What one looks through: cages and rails. By itself, for only it leaves dots out. */
 export const bars = shader({
-  name: 'bars', uses: ['air', 'falls', 'end'], textures: ['suns', 'noise'], extra: [...extra], params: { from: PAINTED[0], to: PAINTED[1] }, maxOffset: 1.91,
+  name: 'bars', uses: ['air', 'falls', 'end'], textures: ['suns', 'noise'], extra: [...extra], params: { from: PAINTED[0], to: PAINTED[1] }, maxOffset: 1.91, ends: 'own look',
   code: WALL + MOVE.replace('move_@', 'move_bars') + /* wgsl */ `${SUN_AT}
 fn surface_bars(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let W = f32(u32(p.extra.y + ${f(SMALLER + .5)}) & 255u) / 40.0;
@@ -263,7 +266,7 @@ fn surface_bars(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let y = p.pos.y + 250.0;
   let o = @old(m, select(vec2f(select(p.pos.x, p.pos.z, abs(n.x) > abs(n.z)), y), p.pos.xz, level), y, level, max(length(p.ddx_pos), length(p.ddy_pos)));
   let rusty = mix(p.col.rgb * p.col.rgb, mix(vec3f(.15, .06, .025), vec3f(.22, .1, .045), o.mid.a), o.patch_ * .28 + o.runs * .2);
-  let out = @end(@worn(rusty, o, 1.0) * p.col.a * @falls(@air(m, p.pos, n, ${f(CELLS.off)}), n, p.sun * @sun(m, p.pos, n, p.dist)), n);
+  let out = @end(@worn(rusty, o, 1.0) * p.col.a * @falls(@air(m, p.pos, n, ${f(CELLS.off)}), n, @shade(m, p, n)), n);
   return Surface(out.color, step(.5, bar), out.nrm, out.rough, out.glow, out.metal, out.lit);
 }`,
 });

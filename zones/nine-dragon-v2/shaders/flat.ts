@@ -83,7 +83,7 @@ fn surface_pane(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   // (and the dirt on it takes some light, and so does what hangs right behind it)
   let skin = mix(mix(vec3f(.012, .014, .016), vec3f(.05, .047, .04), film), mix(dye, vec3f(.5, .4, .26) * slat, blind), max(cloth, blind) * .5) * home;
   @take(m);
-  let r = @spot($high, p.pos + n * 1.1);
+  let r = @spot(m, $high, p.pos + n * 1.1);
   let a = @two(@kept[1], r);
   let l = @two(@kept[2], r).rgb;
   let lamps = l * l;
@@ -119,7 +119,8 @@ fn surface_print(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   // (a painted sign is as dull all over as its aOld says, below 0: only boards of words are lacquered)
   @rough = select(select(mix(.22, .6, spot), -p.extra.y, p.extra.y < 0.0), .62, paper);
   let got = @lit(m, p.pos, p.nrm, p.pos + p.view * p.dist, p.sun, false);
-  let shines = @glossy(m, p.pos, p.nrm, p.view, vec3f(.04), 1.0);
+  // (in the room only the few lamps next to him mirror in a board's lacquer. Here all do, and with all of it the theatre's golden words were lost in the glare, and on the prints, which say how dull they are, the great sign over its door)
+  let shines = @glossy(m, p.pos, p.nrm, p.view, vec3f(.04), 1.0) * select(.33, 1.0, paper);
   let out = @end(dye * (got - @comes * ((1.0 - @keeps) * ${f(1 / Math.PI)})) + @floor(dye, p.nrm) + shine + shines, p.nrm);
   return Surface(out.color, step(.5, there), out.nrm, out.rough, out.glow, out.metal, out.lit);
 }`,

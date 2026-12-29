@@ -1,6 +1,7 @@
 // Where one could look under the city from the road outside: the land steps up on the border there, or a thing is cut off by it. `tools/world/world.ts ring` finds
 // such places and says them in these words. Each gets a piece of rock just behind the border, looking out.
 import { BufferAttribute, BufferGeometry, Group, Mesh, type Material } from 'three';
+import { castsShadow } from '@engine2/sdk';
 import { MIDDLE } from '../shaders/common.ts';
 
 type Side = 'north' | 'east' | 'south' | 'west';
@@ -99,7 +100,7 @@ export const STEPS: [side: Side, ...line: [along: number, low: number, high: num
 /** A second wall all the way round, right on the border and as high as the land there: the ring's cliff is thrown by chance and has cracks where the land falls
  * steeply, and through those one saw into the city from outside. Measured on the finished pack; the two gates are
  * open as wide as the city's own floor there, z -4.5 to 3.5, and beside them the rock goes down to the road, which lies level up to 5 m from the middle. Along a side, from which height to which. */
-const ROUND: typeof STEPS = [
+export const ROUND: typeof STEPS = [
   ['north', [-249.94, 11.59, 199.95], [-242.69, 11.6, 199.95], [-239.56, 11.55, 151.09], [-239.44, 11.54, 149.95], [-196.94, 11.6, 149.95], [-196.81, 11.6, 148.82], [-194.19, 11.54, 106.71], [-194.06, 11.53, 105.01], [-193.94, 11.53, 102.7], [-192.69, 11.6, 82.65], [-192.56, 11.6, 80.83], [-192.44, 11.6, 78.64], [-192.31, 11.6, 76.91], [-192.19, 11.6, 74.95], [-145.94, 11.55, 74.95], [-145.81, 11.54, 74.45], [-145.69, 11.52, 72.65], [-145.56, 11.5, 70.32], [-144.06, 11.49, 45.9], [-143.94, 11.48, 44.04], [-143.81, 11.47, 41.84], [-142.19, 10.1, 15.38], [-141.81, 8.28, 9.28]],
   ['north', [-139.94, -.4, -.05], [-102.56, -.4, -.05], [-102.44, -.68, -.31], [-102.31, -1.27, -.45], [-99.94, -12.22, -.45], [-22.44, -11.88, -.45], [-21.44, -7.21, -.45], [-21.31, -6.63, -.06], [-19.56, -.43, -.06], [17.81, -1.86, -.06], [18.56, -5.38, -.06], [18.69, -5.97, -.45], [20.06, -12.15, -.45], [87.56, -11.97, -.45], [90.06, -3.08, -.45], [90.19, -2.9, -.05], [96.19, -.31, -.05], [127.44, -.4, -.05]],
   ['north', [129.94, 11.29, 12.72], [130.06, 11.6, 14.23], [131.81, 11.55, 41.88], [131.94, 11.56, 44.06], [132.06, 11.57, 45.83], [134.19, 11.55, 79.43], [134.31, 11.56, 79.95], [183.06, 11.6, 79.95], [183.19, 11.6, 81.21], [183.31, 11.6, 82.82], [187.06, 11.56, 140.15], [187.19, 11.57, 142.07], [187.31, 11.58, 144.61], [187.44, 11.59, 144.95], [237.19, 11.57, 144.95], [237.31, 11.6, 145.37], [240.44, 11.6, 193.11], [241.06, 11.52, 202.71], [241.19, 11.51, 204.95], [249.94, 11.59, 204.95]],
@@ -161,5 +162,5 @@ export function finer(given: { pos: readonly number[]; nrm: readonly number[] },
 export function edges(into: Group, material: Material): void {
   const { pos, nrm } = finer(pieces(), 36); for (let i = 1; i < pos.length; i += 3) pos[i]! += MIDDLE;
   const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3)); g.setAttribute('normal', new BufferAttribute(new Float32Array(nrm), 3)); g.setIndex(pos.flatMap((_, i) => (i % 3 ? [] : [i / 3])));
-  const mesh = new Mesh(g, material); mesh.name = 'land edges'; into.add(mesh);
+  const mesh = new Mesh(g, material); mesh.name = 'land edges'; /* (V2 ends at its border: these walls, up to 200 m high, kept its evening sun out of the whole city) */ castsShadow(mesh, false); into.add(mesh);
 }

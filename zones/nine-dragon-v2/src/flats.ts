@@ -6,6 +6,7 @@ import { IS, LAWS, packed, type Says } from '../shaders/front.ts';
 import { bakedFronts } from './baked.ts';
 import { EDGE } from './convert.ts';
 import { inHall } from './gates.ts';
+import { bayOf } from './overstairs.ts';
 import { hasFronts, room, type City, type Solid } from './room.ts';
 
 /** m: the widest that a tile of large things and one of small ones gets if it holds enough, and where each is gone. Small is what the room leaves out from some 50 m on: sills, sides, undersides, rods */
@@ -82,7 +83,8 @@ export function flats(city: City, into: Group, materials: { front: Record<Size, 
   const edge = (x: number, z: number): boolean => Math.max(Math.abs(x), Math.abs(z)) > EDGE - 1.4;
   for (const cell of list.cells) for (const f of list.in(cell)) {
     const rgb = dyes.get(room.keyOf(f)); if (rgb === undefined) { tell('fronts without a house'); continue; } const turn = f.turn * Math.PI / 180, cs = Math.cos(turn), sn = Math.sin(turn), at = (x: number): readonly [number, number] => [f.at[0] + x * cs, f.at[2] - x * sn];
-    for (const b of f.bays) {
+    for (const own of f.bays) {
+      const b = bayOf(f, own);
       const mid = at(b.x + b.wide / 2), y = f.at[1] + b.y + b.high / 2; if (!within(mid[0], y, mid[1]) || edge(...at(b.x)) || edge(...at(b.x + b.wide))) continue; tell('bays');
       const m = new room.Middle([0, 0, 0]); m.bay(f, b, rgb, false); takes(m, 'front', [mid[0], y, mid[1]], f.at, turn); takes(m.bars, 'bars', [mid[0], y, mid[1]], f.at, turn);
     }

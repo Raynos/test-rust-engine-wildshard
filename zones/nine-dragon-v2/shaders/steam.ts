@@ -1,5 +1,6 @@
 // Steam over the pots (the room: src/look/parts/steam.ts): soft cards that rise, widen and thin out, torn by the shared noise. It takes its colour from the lamps beside it when it is built.
 import { f, shader } from './common.ts';
+import { BURNS, MOVES, TONGUE } from './flame.ts';
 
 /** cards over one pot */
 export const PUFFS = 7;
@@ -11,7 +12,7 @@ export const steam = shader({
   code: /* wgsl */ `
 fn @own(x: f32, seed: f32) -> f32 { return fract(seed * 7.31 + x * 3.17); }
 fn @age(x: f32, own: f32, time: f32) -> f32 { return fract(x / ${f(PUFFS)} + time * .16 * (own * .4 + .8)); }
-fn move_steam(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
+fn move_steam(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {${MOVES}
   let card = floor(v.extra.x);
   let much = (v.extra.x - card) * 2.0;
   let own = @own(card, v.seed);
@@ -27,7 +28,8 @@ fn move_steam(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
   let size = foot * mix(.8, 2.4, age);
   return at + side * (off.x * size) + vec3f(0.0, off.y * size * 1.25, 0.0) - vec3f(off * .01, 0.0);
 }
-fn surface_steam(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
+${TONGUE}
+fn surface_steam(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {${BURNS}
   let card = floor(p.extra.x);
   let own = @own(card, p.seed);
   let age = @age(card, own, p.time);
