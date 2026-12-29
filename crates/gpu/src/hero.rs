@@ -1079,9 +1079,14 @@ mod card {
         let picture = make.names.by(name, || {
             let picture = device.create_texture(d.unchecked_ref()).map_err(text)?;
             let to = obj(&[("texture", (&picture).into())]);
-            let copied = queue.unchecked_ref::<FrameQueue>().copy_picture(&obj(&[("source", bitmap)]), &to, &size);
+            let copied = queue.unchecked_ref::<FrameQueue>().copy_picture(&obj(&[("source", bitmap.clone())]), &to, &size);
             copied.map_err(text).map(|_| picture)
-        })?;
+        });
+        // 5 MB of numbers for each figure would else wait for the browser to look for garbage.
+        if let Ok(close) = get(&bitmap, "close").dyn_into::<Function>() {
+            let _ = close.call0(&bitmap);
+        }
+        let picture = picture?;
         let encoder = device.create_command_encoder();
         let mip = |n: u32| -> Result<JsValue, String> {
             let d = obj(&[("baseMipLevel", n.into()), ("mipLevelCount", 1.into())]);

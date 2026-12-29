@@ -151,7 +151,7 @@
   /** A piece that is unpacked while it plays. Comes with its first part unpacked, and fails if this browser can't do that. */
   async function inParts(file, seconds) {
     const { packets, first, config } = opened(file), long = Math.round(seconds * RATE), from = first + EDGE * RATE, sources = new Set();
-    let decoder = null, take = null, to = null, began = 0, coming = 1, busy = false, over = false;
+    let decoder = null, take = null, to = null, began = 0, coming = 1, busy = false, over = false, fails = 0, rests = 0;
 
     /** Lets a decoder unpack the samples `at` to `at + n` of the file. `put` gets each with its place. */
     async function samples(at, n, put) {
@@ -226,7 +226,7 @@
       },
       /** Unpacks what will be heard soon, and nothing after `until`. */
       async feed(until = Infinity) {
-        if (busy || over || !to) return;
+        if (busy || over || !to || performance.now() < rests) return;
         busy = true;
         try {
           for (;;) {
@@ -236,8 +236,13 @@
             const buffer = await part(coming);
             if (over) break;
             put(coming++, buffer);
+            fails = 0;
           }
-        } catch { /* again at the next tick, with another decoder */ if (decoder?.state === "configured") decoder.close(); } finally { busy = false; }
+        } catch {
+          // Again with another decoder, but each time later: what a failed one leaves lies there until the browser counts it.
+          if (decoder?.state === "configured") decoder.close();
+          rests = performance.now() + Math.min(TICK_MS * 2 ** fails++, AGAIN_MS);
+        } finally { busy = false; }
       },
       stop() {
         over = true;

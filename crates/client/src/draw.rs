@@ -372,6 +372,7 @@ struct App {
     rests: bool,
     /// The beat of the last picture that was sent to the card.
     drawn_raf: f64,
+    tidy: crate::tidy::Tidy,
     /// Where the time of this frame went.
     parts: Parts,
     rows: usize,
@@ -1303,6 +1304,7 @@ impl App {
         let allocations = alloc::count();
         self.parts.begin(start);
         let dt = self.next_times(raf);
+        self.tidy.go(raf, self.params.tidy);
         let Some(r) = &mut self.renderer else {
             return true; // a new device is on its way
         };
@@ -2630,6 +2632,7 @@ async fn run(
         back_at: f64::NEG_INFINITY,
         rests: false,
         drawn_raf: 0.0,
+        tidy: Default::default(),
         parts: Parts::default(),
         rows: 0,
         job_rows: 0,

@@ -114,6 +114,8 @@ pub struct Params {
     pub gap: Option<u32>,
     /// Little is loaded ahead at once: `Line::gently`. Where nobody says anything about it the browser decides: `OnBrowser::gently`.
     pub gently: Option<bool>,
+    /// Every so many seconds the browser gets a reason to tidy up, for trials: see `tidy`. 0: never.
+    pub tidy: f64,
     /// The line that loads ahead knows where a zone's models stand: `Spots`. See `Params::knows`.
     pub stands: bool,
     /// What is wanted takes its neighbours along: `order::ALONG`. See `Params::rides`.
@@ -284,6 +286,7 @@ impl Default for Params {
             packs: None,
             gap: None,
             gently: None,
+            tidy: 0.0,
             stands: true,
             along: true,
             only: false,
@@ -570,6 +573,7 @@ impl Params {
             "packs" => self.packs = Some(between(value, 1, 64)?),
             "gap" => self.gap = Some(between(value, 0, 64)?),
             "gently" => self.gently = Some(value != "0"),
+            "tidy" => self.tidy = between(value, 0.0, 60.0)?,
             "stands" => self.stands = on()?,
             "along" => self.along = on()?,
             "only" => self.only = on()?,
