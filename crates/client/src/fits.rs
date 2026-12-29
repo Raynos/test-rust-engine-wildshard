@@ -236,23 +236,25 @@ pub fn crowded(layout: &Layout, needs: &[Needs], all: &Needs) -> Vec<String> {
     out
 }
 
-/// Two kinds with a picture that lies whole on the card, near enough to be wanted at once: the card has room for one such
-/// picture, so the second zone's shaders would read nothing. Such a world is refused. It is wanted within 581 m of its
-/// zone's middle, `SKY_WITHIN` in crates/stream/src/real.rs, so that is two cells to each side. `whole` by kind: whether
-/// it has one.
-pub fn wholes(layout: &Layout, whole: &[bool], names: &[&str]) -> Option<String> {
-    let all: Vec<_> = layout.places.iter().filter(|p| whole[p.kind as usize]).collect();
+/// What the pictures that lie whole on the card take where the most of them are wanted at once, if zones of more than one
+/// kind have one there. Each has room, but it comes on top of all else, so whoever puts such zones together should know. One
+/// is wanted within 581 m of its zone's middle, `SKY_WITHIN` in crates/stream/src/real.rs: in 3 x 3 cells at most. `tiles` by kind.
+pub fn wholes(layout: &Layout, tiles: &[u32], names: &[&str]) -> Option<String> {
     // Few zones of a world have one, and a world has thousands of cells.
-    let at: BTreeMap<[i32; 2], u32> = all.iter().map(|p| (p.cell, p.kind)).collect();
-    let (one, other, [x, z]) = all.iter().find_map(|p| {
-        let round = (-2..=2).flat_map(|z| (-2..=2).map(move |x| [p.cell[0] + x, p.cell[1] + z]));
-        round.filter_map(|c| at.get(&c)).find(|k| **k != p.kind).map(|&k| (p.kind, k, p.cell))
-    })?;
-    let [one, other] = [one, other].map(|k| names[k as usize]);
-    Some(format!(
-        "{one} and {other} both have a picture that lies whole in memory, `whole()`, and there is room for one where zones \
-         are near each other, as at ({x}, {z}). Take it out of one of them, or put three cells between them"
-    ))
+    let at: BTreeMap<[i32; 2], u32> = layout.places.iter().filter(|p| tiles[p.kind as usize] > 0).map(|p| (p.cell, p.kind)).collect();
+    let near = |c: &[i32; 2]| -> BTreeSet<u32> {
+        // The first cell of such a square needn't have one itself, so each is looked at from the middle.
+        (-1..=1).flat_map(|z| (-1..=1).map(move |x| [c[0] + x, c[1] + z])).filter_map(|c| at.get(&c).copied()).collect()
+    };
+    let middles = at.keys().flat_map(|c| (-1..=1).flat_map(move |z| (-1..=1).map(move |x| [c[0] + x, c[1] + z])));
+    let sum = |kinds: &BTreeSet<u32>| kinds.iter().map(|&k| tiles[k as usize]).sum::<u32>();
+    let (cell, kinds) = middles.map(|c| (c, near(&c))).filter(|(_, kinds)| kinds.len() > 1).max_by_key(|(_, kinds)| sum(kinds))?;
+    let each: Vec<_> = kinds.iter().map(|&k| format!("{} {:.1}", names[k as usize], whole_mb(tiles[k as usize]))).collect();
+    Some(format!("{:.1} MB of whole pictures at once round ({}, {}): {}", whole_mb(sum(&kinds)), cell[0], cell[1], each.join(", ")))
+}
+/// A tile adds 120 x 120 numbers to such a picture.
+pub fn whole_mb(tiles: u32) -> f32 {
+    tiles as f32 * 14_400.0 / 1e6
 }
 
 /// Whose own shaders don't all fit where zones meet: the furthest zone there then stands in the painted look, close by.
@@ -519,12 +521,13 @@ mod tests {
     }
 
     #[test]
-    fn two_zones_with_a_picture_that_lies_whole_keep_apart() {
-        let says = |kinds: &[u32]| wholes(&line(kinds), &[true, false, true], &["mill", "woods", "city"]);
+    fn neighbours_with_pictures_that_lie_whole_are_added_up() {
+        let says = |kinds: &[u32]| wholes(&line(kinds), &[1_000, 0, 500], &["mill", "woods", "city"]);
         for near in [&[0, 2][..], &[1, 0, 1, 2]] {
-            let said = says(near).expect("it is refused");
-            assert!(said.contains("mill") && said.contains("city") && !said.contains("woods"), "{said}");
+            let said = says(near).expect("two at once");
+            assert!(said.starts_with("21.6 MB") && said.contains("mill 14.4, city 7.2") && !said.contains("woods"), "{said}");
         }
+        // Three cells apart, the same one twice, or none.
         assert_eq!([says(&[0, 1, 1, 2]), says(&[0, 0, 1, 0]), says(&[1, 1])], [None, None, None]);
     }
 

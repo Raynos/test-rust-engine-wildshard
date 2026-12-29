@@ -160,10 +160,6 @@ impl Plants {
 }
 
 impl At {
-    /// Is it in the tables: may its shaders ask for its pictures?
-    pub fn tabled(&self) -> bool {
-        self.tables.is_some()
-    }
     /// The row of its first field, once its plants may be drawn.
     pub fn fields(&self) -> Option<u32> {
         self.plants.as_ref().map(|p| p.fields)
@@ -282,6 +278,7 @@ impl Tables {
                     group: None,
                     variant: v,
                     idle: false,
+                    of: NONE,
                 });
                 own = v;
             }
@@ -289,6 +286,7 @@ impl Tables {
                 group: None,
                 variant: own,
                 idle: true,
+                of: NONE,
             };
             let own_lists = OWN_LISTS[see_through as usize];
             lists.extend(std::iter::repeat_n(own, own_lists as usize));
@@ -525,7 +523,7 @@ impl World {
         k.write_materials(pools);
         k.request(r, k.shaders(self.own_shaders), TABLES, away);
         if !k.far_with_near {
-            k.show_far(r, &mut self.tables.far);
+            k.show_far(r, s.content, &mut self.tables.far);
         }
         k.light();
         k.write_bits(r, &self.tables.baked);
@@ -724,6 +722,7 @@ impl World {
                 group: job.copied().filter(|&h| h != Handle::NONE),
                 variant: Variant::from_bits(look.variant as u8),
                 idle: false,
+                of: n as u32,
             };
             r.set_list(k.through[i], list);
         }
@@ -737,12 +736,13 @@ impl World {
                 group: Some(k.jobs[i]).filter(|&h| h != Handle::NONE),
                 variant,
                 idle: false,
+                of: n as u32,
             };
             r.set_list(k.lists[i], list);
         }
         k.at.shaders = true;
         if k.far_with_near {
-            k.show_far(r, &mut self.tables.far);
+            k.show_far(r, n as u32, &mut self.tables.far);
             self.tables.change(n as u32, false);
         }
         k.write_bits(r, &self.tables.baked);
@@ -843,6 +843,7 @@ impl World {
                             group: None,
                             variant,
                             idle: true,
+                            of: NONE,
                         },
                     );
                     self.tables.lists[!solid(variant) as usize].push(list);
@@ -854,6 +855,7 @@ impl World {
                             group: None,
                             variant: Variant::from_bits(look.variant as u8),
                             idle: true,
+                            of: NONE,
                         };
                         r.set_list(list, list_of_none);
                         self.tables.lists[1].push(list);
@@ -949,7 +951,6 @@ impl World {
 
     /// Tells the tables which tiles came or went.
     pub(super) fn write_tiles(&mut self, r: &mut Renderer) {
-        let mut gone = false;
         for t in self.brain.tile_changes() {
             let mut slots = [NONE; stream::meta::MAX_PAGES];
             if t.loaded {
@@ -961,8 +962,8 @@ impl World {
                 let tile = t.first + i as u32;
                 if whole.is_some_and(|w| w.place(tile).is_some()) {
                     slots[i] = NONE; // nobody looks for it by its slot
-                    if !t.loaded && self.whole.left(t.content, tile) {
-                        gone = true;
+                    if !t.loaded && self.wholes.left(t.content, tile) {
+                        r.pools.drop_whole(t.content);
                     }
                 } else if !t.loaded {
                     self.numbers.left(slot);
@@ -982,13 +983,10 @@ impl World {
                 r.pools.write_tex_table(file.picture + at, slots);
             }
         }
-        if gone {
-            r.pools.drop_whole();
-        }
         // Shaders ask the picture's own row whether all of it is there.
         for (i, k) in self.kinds.iter_mut().enumerate() {
             let Some(w) = k.facts.whole() else { continue };
-            let is_whole = self.whole.is_whole(i as u32);
+            let is_whole = self.wholes.is_whole(i as u32);
             let row = &mut k.facts.textures[w.at][1];
             let now = *row & !WHOLE_HERE | if is_whole { WHOLE_HERE } else { 0 };
             if std::mem::replace(row, now) != now && let Some(t) = k.at.tables {
@@ -1039,12 +1037,12 @@ impl Kind {
     }
 
     /// Gives its look from afar a draw list, if it has one. Without a shader it is the painted look there too.
-    fn show_far(&mut self, r: &mut Renderer, lists: &mut Vec<u32>) {
+    fn show_far(&mut self, r: &mut Renderer, of: u32, lists: &mut Vec<u32>) {
         if let Some(i) = self.far_job().filter(|&i| self.jobs[i] != Handle::NONE)
             && let Some(list) = lists.pop()
         {
             self.lists[i] = list;
-            r.set_list(list, DrawList { group: Some(self.jobs[i]), variant: Variant::SOLID, idle: false });
+            r.set_list(list, DrawList { group: Some(self.jobs[i]), variant: Variant::SOLID, idle: false, of });
         }
     }
 
@@ -1052,7 +1050,7 @@ impl Kind {
         let Some(i) = self.far_job() else { return };
         let list = std::mem::replace(&mut self.lists[i], NONE);
         if list != NONE {
-            r.set_list(list, DrawList { group: None, variant: Variant::SOLID, idle: true });
+            r.set_list(list, DrawList { group: None, variant: Variant::SOLID, idle: true, of: NONE });
             lists.push(list);
         }
     }

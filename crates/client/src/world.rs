@@ -50,7 +50,7 @@ use crate::who::Who;
 use crate::maps;
 use crate::mover::{Pose, pose};
 use crate::needs::{self, SEATS, Shaders};
-use crate::numbers::{Lands, Numbers, WholeOne};
+use crate::numbers::{Numbers, Wholes};
 use crate::openings::BESIDE;
 use crate::order::AROUND;
 use crate::packed::Message;
@@ -76,6 +76,18 @@ pub use crate::loaders::Loading;
 
 /// Tickets the streamer has: an answer's place is its number, modulo this.
 const TICKETS: usize = 1024;
+/// What a ticket was asked for: a group of pages, or a block of tiles by its first.
+#[derive(Clone, Copy)]
+struct Asked {
+    kind: u32,
+    what: u32,
+    tiles: bool,
+}
+impl Default for Asked {
+    fn default() -> Self {
+        Self { kind: NONE, what: NONE, tiles: false }
+    }
+}
 /// Maps of fields that may come between two frames without a longer list for them.
 const MOST_MAPS: usize = SEATS[PLANTS] as usize * format::field::MAX_FIELDS;
 /// Entries this close together are sent in one go.
@@ -353,11 +365,11 @@ pub struct World {
     /// Copies that somebody has pushed.
     pub pushed: Pushed,
     /// By ticket: which kind of zone it asked, and for which group or first tile.
-    asked_of: Vec<[u32; 2]>,
+    asked_of: Vec<Asked>,
     /// Where tiles of numbers lie.
     pub numbers: Numbers,
-    /// The picture of numbers that is always whole on the card, and whose.
-    whole: WholeOne,
+    /// The pictures of numbers that are always whole on the card, and whose.
+    wholes: Wholes,
     /// `Params::detail`.
     detail: f32,
     /// `Params::back` and `Params::view`.
@@ -782,9 +794,9 @@ impl World {
             slides_until: 0.0,
             page_part: vec![NO_PART; brain.cfg.page_slots as usize],
             pushed: Pushed::new(brain.cfg.page_slots as usize),
-            asked_of: vec![[NONE; 2]; TICKETS],
+            asked_of: vec![Asked::default(); TICKETS],
             numbers: Numbers::new(brain.cfg.tile_slots, r.pools.sizes.numbers),
-            whole: WholeOne::default(),
+            wholes: Wholes::default(),
             grades: Grades::default(),
             grades_far: Vec::new(),
             grades_wait: false,
@@ -936,7 +948,7 @@ impl World {
         self.came.forget();
         self.pushed.forget();
         self.numbers.forget();
-        self.whole = WholeOne::default();
+        self.wholes = Wholes::default();
         self.floors.forget();
         self.solid_inbox.borrow_mut().clear();
         self.map_inbox.borrow_mut().clear();
@@ -1444,7 +1456,7 @@ impl World {
         };
         let evening = |cell| self.kinds[kind_of(cell)? as usize].traits.looks.evening();
         self.heaven_row = self.heaven.step(here, inside, air, evening, dt.filter(|_| !self.jumped), time);
-        let mut shaders = [None; SKIES];
+        let (mut shaders, mut skies_of) = ([None; SKIES], [NONE; SKIES]);
         self.sky_views = Default::default();
         (self.to_sun, self.sun_share, self.stands_high, self.shafts) = (None, 0.0, false, None);
         let mut frames = [([0.0; 2], 0.0); SKIES];
@@ -1477,6 +1489,7 @@ impl World {
                 row: Default::default(),
             };
             let from = k.sky_from(if s.cell == here { hall } else { 0 });
+            skies_of[i] = kind;
             shaders[i] = own.filter(|_| from != 0.0).and_then(|_| k.sky_job());
             self.heaven_row[9][i] = if shaders[i].is_some() { from } else { 0.0 };
             let shut = shut.map(|_| space_row(&k.brief.space, &k.brief.head.bounds));
@@ -1497,7 +1510,7 @@ impl World {
             wide += k.traits.looks.wide() * s.share;
         }
         self.move_seen(r);
-        r.set_skies(shaders);
+        r.set_skies(shaders, skies_of);
         let before = self.looks.sky_row();
         self.sky_look = self.looks.sky(self.heaven_look);
         let turned = self.looks.sky_row() != before;
@@ -1939,6 +1952,13 @@ impl World {
         for &t in self.brain.drops() {
             self.loaders.give_up(self.turn, t);
             self.came.let_go(t);
+            // Some of its tiles may lie in a whole picture already, and nobody says of those that they leave.
+            let Asked { kind, what, tiles } = self.asked_of[t as usize % TICKETS];
+            for tile in (what..what + stream::meta::MAX_PAGES as u32).take_while(|_| tiles) {
+                if self.wholes.left(kind, tile) {
+                    r.pools.drop_whole(kind);
+                }
+            }
         }
         for c in self.brain.copies() {
             let Some(made) = self.came.get(c.ticket) else {
@@ -1950,24 +1970,16 @@ impl World {
             };
             if c.tiles {
                 let from = c.part as u32 * TILE_BYTES;
-                let [kind, first] = self.asked_of[c.ticket as usize % TICKETS];
+                let Asked { kind, what: first, .. } = self.asked_of[c.ticket as usize % TICKETS];
                 let facts = &self.kinds[kind as usize].facts;
                 let tile = first + c.part as u32;
                 if let Some((w, at)) = facts.whole().and_then(|w| Some((w, w.place(tile)?))) {
-                    let tabled = |k: u32| self.kinds[k as usize].at.tabled();
-                    match self.whole.came(kind, w, tile, tabled) {
-                        Lands::New => {
-                            if let Err(e) = r.pools.make_whole(&r.gpu, w.tiles) {
-                                r.gpu.errors.borrow_mut().add(e);
-                            }
-                        }
-                        Lands::More => {}
-                        Lands::Taken => {
-                            r.gpu.errors.borrow_mut().add("two zones near each other have a whole picture, and there is room for one".into());
-                            continue;
-                        }
+                    if self.wholes.came(kind, w, tile)
+                        && let Err(e) = r.pools.make_whole(&r.gpu, kind, w.tiles)
+                    {
+                        r.gpu.errors.borrow_mut().add(e);
                     }
-                    r.pools.write_whole_from(at, made.bytes(), from);
+                    r.pools.write_whole_from(kind, at, made.bytes(), from);
                     continue;
                 }
                 let numbers = facts.holds_numbers(tile);
@@ -1998,7 +2010,7 @@ impl World {
                     _ => NO_PART,
                 };
                 let is_copies = stamp.what == PageUse::Copies as u32;
-                let [kind, _] = self.asked_of[c.ticket as usize % TICKETS];
+                let kind = self.asked_of[c.ticket as usize % TICKETS].kind;
                 let page = is_copies.then_some([kind, stamp.number]);
                 self.pushed.came(c.slot as u32, page);
             }
@@ -2085,7 +2097,7 @@ impl World {
                 false => a.due_in,
             };
             ask.set(6, rank.into());
-            self.asked_of[a.ticket as usize % TICKETS] = [a.content, a.what];
+            self.asked_of[a.ticket as usize % TICKETS] = Asked { kind: a.content, what: a.what, tiles: a.tiles };
             self.loaders.ask(a.content, ask);
         }
         for s in self.brain.sooner() {
