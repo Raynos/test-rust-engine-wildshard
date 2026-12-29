@@ -204,8 +204,10 @@ fn surface_water(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let Rf = reflect(-p.view, normalize(vec3f(rp.x * .15, 1.0, rp.y * .15)));
   let path = pow(max(dot(normalize(vec3f(Rf.x, Rf.y * .4, Rf.z)), normalize(vec3f(S.x, S.y * .4, S.z))), 0.0), 90.0);
   let swell = sin(dot(q, vec2f(1.7, .6)) + p.time * 1.3 + n1.r * 9.0) + sin(dot(q, vec2f(-.9, 2.3)) - p.time * 1.1 + n2.g * 7.0) + sin(dot(q, vec2f(2.9, -1.4)) + p.time * .7 + n1.b * 8.0);
-  let glint = path * smoothstep(.7, 1.5, swell) * 1.3;
-  let spec = pow(max(dot(R, S), 0.0), 220.0) * .3;
+  // Far off the lake is painted in one colour a point, 2 m apart, taken from 400 m: a glint in there is a fleck. The shader itself draws to 250 m.
+  let near_ = 1.0 - smoothstep(250.0, 390.0, p.dist);
+  let glint = path * smoothstep(.7, 1.5, swell) * 1.3 * near_;
+  let spec = pow(max(dot(R, S), 0.0), 220.0) * .3 * near_;
   let lap = fract(d * 1.7 + p.time * .11 + n1.g * .9);
   let line = smoothstep(0.0, .12, lap) * (1.0 - smoothstep(.12, .42, lap)) * (1.0 - smoothstep(.15, .85, d));
   let raft = smoothstep(.52, .72, n2.g + n1.b * .35 - d * .55) * (1.0 - smoothstep(.1, .7, d));
