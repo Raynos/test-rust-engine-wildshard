@@ -31,7 +31,7 @@ const FLAX = (FIELDS as unknown as { kind: string; at: number[]; half: number[];
 /** A field of flax from afar. The trailer thins its petals out to a seventh there, so it is hardly bluer than the meadow. */
 const FLAX_AFAR = { level: [0.165, 0.195, 0.16], down: [0.11, 0.15, 0.08], stored: [0.15, 0.21, 0.15] };
 const FIELDS_FROM_AFAR = `  if (k.a > 0.25 && p.dist > 30.0) {
-    let corn = smoothstep(0.6, 0.9, k.a); let bed = smoothstep(0.3, 0.45, k.a) * (1.0 - corn) * (1.0 - smoothstep(0.2, 0.6, grown)) * smoothstep(45.0, 110.0, p.dist);
+    let corn = smoothstep(0.6, 0.9, k.a); let bed = smoothstep(0.3, 0.45, k.a) * (1.0 - corn) * (1.0 - smoothstep(0.2, 0.6, grown)) * smoothstep(95.0, 150.0, p.dist);
     let pixel = max(length(p.ddx_pos), length(p.ddy_pos));
     if (corn > 0.0) {
       let ears = mix(0.3, 1.99 * village_ground_ears(p.pos.xz, p.ddy_pos.xz, pixel) - 0.094, 1.0 - smoothstep(0.09, 0.25, pixel)); let tufts = mix(0.5, ws_noise2(p.pos.xz * vec2f(1.9, 1.5) + 7.0), 1.0 - smoothstep(0.3, 0.9, pixel));
