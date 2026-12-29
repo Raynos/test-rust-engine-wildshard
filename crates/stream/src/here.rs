@@ -6,9 +6,9 @@
 //! It only looks at what is near, and asks the same questions as the streamer: would it be drawn at the detail that the
 //! steering allows now, and by how many pixels is the picture wrong without it? In every direction, as one turns at once.
 
-use crate::brain::{Brain, FIXED, ON, UNSEEN, USED, key};
+use crate::brain::{Brain, FIXED, ON, Sabotage, UNSEEN, USED, key};
 use crate::load::{BLUR_COUNTS, LADDER_PX};
-use crate::meta::{COPIES, MODEL, PICTURE, SKY};
+use crate::meta::{COPIES, MODEL, PICTURE, SKY, WHOLE};
 use crate::nearest::Least;
 use crate::pool::State;
 use crate::pos::{Box3, PITCH, V3, box_dist, len};
@@ -48,7 +48,24 @@ impl Brain {
             return false;
         }
         self.lacking = self.first_lacking(within).unwrap_or(NONE);
-        self.lacking == NONE
+        self.lacking == NONE && self.lamps_light()
+    }
+
+    /// Is the picture of its lamps all there in the zone one stands in? No shader reads it before that, and what they light is dark:
+    /// see [`crate::meta::WHOLE`]. True where there is none, and as long as the group that brings it isn't there.
+    pub(crate) fn lamps_light(&self) -> bool {
+        let mut here = (0..self.places.len() as u32).filter(|&c| self.is_beside(c, 0.0));
+        self.cfg.sabotage == Sabotage::LampsWait || here.all(|c| {
+            let content = self.places[c as usize].content;
+            let Some(id) = self.by_key.get(key(c, self.zones[content as usize].top.group)) else { return true };
+            let n = &self.nodes[id as usize];
+            if !n.is(ON) || n.asset == NONE {
+                return true;
+            }
+            let a = &self.pages.assets[n.asset as usize];
+            let mut at = Walk::from(a.tex);
+            (0..a.tex_n).map(|_| self.tex_lists.next_block(&mut at)).all(|t| t.is_near() || t.tiles & WHOLE == 0 || self.tile_block(content, t.block).is_some())
+        })
     }
 
     /// By how many pixels the coarsest thing is wrong that stands within so many metres, all round, against full detail: what it

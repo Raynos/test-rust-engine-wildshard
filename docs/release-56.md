@@ -23,7 +23,9 @@ Two zones look more like their rooms, and Nine Dragon City is whole again on com
 
 ## Known
 
-- **In the full city a computer with little graphics memory never has room for everything.** Fronts farther off can be missing, and the picture may keep changing its detail. That comes from the city's size, and there is no cure for it yet
+- **In the full city a computer with little graphics memory can lose the ground under its feet.** Seen after the release, in one of three visits to Hum Street, looking to the side:
+  the bridge, the track and the railings were missing for 45 s and didn't come back while we watched. 54 kept them in two visits of the same kind. Release 56.1 gives these computers the plainer city back,
+  until the full one always comes to rest there. Computers with more graphics memory, and phones, aren't affected
 - **Beyond 130 m the village's fields are about a quarter brighter than in the trailer,** seen from above. In Low graphics its grass is a little bluer at one's feet than before
 - **On phones the village asks for a little more of the store of shapes on its main path and lane,** 1.5 and 1.2 %. Counted by a program, the speed on a phone isn't measured
 - **Nalati's far water is still darker than in its room,** and in Low it shows darker streaks along the lake

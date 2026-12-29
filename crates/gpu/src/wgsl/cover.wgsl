@@ -13,6 +13,9 @@ struct Draw { points: u32, clusters: atomic<u32>, first: u32, first_cluster: u32
 override LEAST: f32;
 override MOST: f32;
 
+// In the table of materials only, `PlacedRow::ENDS`: nothing of it is drawn where its own look has begun to end.
+const ENDS = 0x1000000u;
+
 @compute @workgroup_size(64)
 fn cover(@builtin(global_invocation_id) id: vec3u) {
   if (id.x >= ws_frame.counts.y) { return; }
@@ -43,7 +46,10 @@ fn cover(@builtin(global_invocation_id) id: vec3u) {
     if (!ws_ball_in_view(at, ball.w)) { continue; }
     let material = ws_pages[c + 12u] >> 16u;
     // Past the blend nothing moves: see `keep` in entry.wgsl.
-    if (length(at) - ball.w < ws_frame.blend.y && material != BAKED && cell.materials != NONE && (ws_tables[8u + cell.materials + material] & 8u) != 0u) { continue; }
+    if (material != BAKED && cell.materials != NONE) {
+      let bits = ws_tables[8u + cell.materials + material];
+      if ((bits & ENDS) != 0u || ((bits & 8u) != 0u && length(at) - ball.w < ws_frame.blend.y)) { continue; }
+    }
     let mine = atomicAdd(&ws_hide_draw.clusters, 1u);
     if (mine >= arrayLength(&ws_hiders)) { return; }
     ws_hiders[mine] = PlacedRow(c, cell.instance, row | (e.kind & 0xffff0000u), 0u);

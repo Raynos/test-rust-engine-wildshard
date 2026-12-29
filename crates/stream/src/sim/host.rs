@@ -189,7 +189,8 @@ impl Host {
             ups: Vec::with_capacity(16),
             tables: Vec::new(),
             costs: Vec::new(),
-            table_bytes: [150.0e3, 200.0e3, 100.0e3, 120.0e3, 30.0e3],
+            // The last three are one zone's shaders, 30 KB, by how many of each sort the ten zones have: 20, 26 and 82.
+            table_bytes: [150.0e3, 200.0e3, 100.0e3, 120.0e3, 5.0e3, 6.0e3, 19.0e3],
             tables_came: 0,
             wire_bytes: 0.0,
             tile_bytes: 0.0,

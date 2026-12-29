@@ -27,3 +27,8 @@ touch.workspace = true
 [[example]]
 name = "push"
 required-features = ["flight-test"]
+
+# Its test asks whether a way through water is swum: `cargo test` leaves out the tests of examples unless told.
+[[example]]
+name = "routes"
+test = true

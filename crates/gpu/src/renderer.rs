@@ -23,6 +23,8 @@ use crate::gently::{LOT, Later, Making, Order, PICTURE, SOON, SPARE, When};
 use crate::heaves::Heaves;
 use crate::hero::{HeroPainter, SEATS};
 use crate::js::{FrameQueue, callback, get, list, message, now_ms, obj, set, with_halves};
+use crate::eye::{Eye, Follows, Step};
+use crate::eye_meter::EyeMeter;
 use crate::lens::Meter;
 use crate::layouts::{self, Painter};
 use crate::pipelines::{PipelineManager, Work, WorldDescriptor, blend_add};
@@ -31,7 +33,9 @@ use crate::reports::{KEPT, Reports, Silence};
 use crate::rows::*;
 use crate::scheduler::{Blame, Handle, Limits, State};
 use crate::timers::{GpuSample, NOTES, Pass, Ran, Timers};
+use crate::contact;
 use crate::shafts::{Shafts, come_in};
+use crate::beams_picture;
 use crate::shafts_picture::{Pictures, Steps};
 use crate::sun_picture::{self, HOLES, SOLID, SunPicture};
 use crate::wgsl::{self, Alpha, Variant};
@@ -122,14 +126,18 @@ struct Targets {
     /// What the main pass needs only while it runs.
     passing: Vec<GpuTexture>,
     main_pass: Object,
-    /// The world's second pass, and what the first one hides: `Setup::passes`.
+    /// The world's second pass, and what the first one hides: `Setup::passes`. Only while there are worlds in two passes, for
+    /// what is kept between them is large: `Renderer::keep_second`.
     second: Option<Second>,
+    /// The depth of every sample, while two passes or `lay` of shafts.wgsl, beams.wgsl or contact.wgsl read it. The main pass
+    /// draws into it as long as it is there.
+    deep: Option<Deep>,
+    /// The world's passes keep their depth for whoever reads it after them.
+    keeps: Cell<bool>,
     tone_bind: GpuBindGroup,
     /// Empty when bloom is off.
     glow: Vec<GlowPass>,
     glow_textures: Vec<GpuTexture>,
-    /// The world's passes keep their depth for the shafts of sun.
-    keeps: Cell<bool>,
     cover: cover::Screen,
     /// While there is mist: a picture of nothing but the sky.
     sky: Option<SkyPicture>,
@@ -142,6 +150,70 @@ struct Second {
     first: Object,
     pass: Object,
     grid: cover::Grid,
+    /// Every sample of the picture. The pass of a world in one go has its own, which takes no memory where the card can do that.
+    samples: GpuTexture,
+    /// The last frame that was drawn so.
+    used: u64,
+}
+
+/// See `Targets::deep`.
+struct Deep {
+    depth: GpuTexture,
+    /// The last frame that needed it.
+    used: u64,
+}
+
+impl Deep {
+    fn new(gpu: &Gpu, light: &GpuTexture) -> Result<Deep, String> {
+        let (size, usage) = ([light.width(), light.height()], RENDER_ATTACHMENT | TEXTURE_BINDING);
+        let depth = sampled_texture(gpu, "kept depth", "depth32float", size, usage, gpu.setup.samples)?;
+        Ok(Deep { depth, used: 0 })
+    }
+}
+
+/// Into which picture a pass draws its depth.
+fn draws_depth_into(pass: &Object, depth: &GpuTexture) {
+    if let Ok(view) = depth.create_view() {
+        set(&get(pass, "depthStencilAttachment").unchecked_into(), "view", &view.into());
+    }
+}
+
+/// Whether a pass leaves its depth behind.
+fn stores_depth(pass: &Object, on: bool) {
+    let depth: Object = get(pass, "depthStencilAttachment").unchecked_into();
+    set(&depth, "depthStoreOp", &if on { "store" } else { "discard" }.into());
+}
+
+/// So many frames after the last world that needed them the card gets the room of these back.
+const SECOND_STAYS: u64 = 240;
+
+impl Second {
+    fn new(
+        gpu: &Gpu,
+        engine: &Engine,
+        timers: &Timers,
+        cover: &Cover,
+        light: &GpuTexture,
+        depth: &GpuTexture,
+    ) -> Result<Option<Second>, String> {
+        let size = [light.width(), light.height()];
+        let usage = RENDER_ATTACHMENT | TEXTURE_BINDING;
+        let samples = sampled_texture(gpu, "kept samples", gpu.light_format, size, usage, gpu.setup.samples)?;
+        let Some(grid) = cover.grid(gpu, &engine.asked, Some(depth), size)? else {
+            samples.destroy();
+            return Ok(None);
+        };
+        let [first, pass] = world_in_two(light, &samples, depth)?;
+        timers.time(&first, Pass::Main, true, false);
+        timers.time(&pass, Pass::Main, false, true);
+        Ok(Some(Second { first, pass, grid, samples, used: 0 }))
+    }
+
+    fn destroy(&self, timers: &Timers) {
+        timers.forget_these(&[&self.first, &self.pass]);
+        self.grid.destroy();
+        self.samples.destroy();
+    }
 }
 
 /// Which part of the world is drawn: all of it, or the first or second pass of two.
@@ -296,11 +368,19 @@ pub struct Renderer {
     wide: Cell<bool>,
     /// The camera is where zones have a lens. What measures for it isn't made before.
     lens: Cell<Option<Lens>>,
+    /// The same for an eye, and how it follows.
+    eye: Cell<Option<Eye>>,
+    follows: Follows,
+    eye_meter: Option<EyeMeter>,
     meter: Option<Meter>,
     /// Made only once the camera is where a zone has shafts of sun.
     shafts: Shafts<Steps, Pictures>,
+    /// The same for sunbeams in the air.
+    beams: Shafts<beams_picture::Steps, beams_picture::Pictures>,
     // Reused every frame.
     cover: Cover,
+    /// As with the shafts, for dark lines where things meet: the last step with them, and what it reads.
+    contact: Shafts<contact::Step, GpuBindGroup>,
     /// Not on phones: it takes 10 MB, and nobody knows its price there.
     trunks: Option<Trunks>,
     cull_pass: Object,
@@ -546,9 +626,14 @@ impl Renderer {
             jobs: Vec::with_capacity(sizes.jobs as usize),
             wide: Cell::new(false),
             lens: Cell::new(None),
+            eye: Cell::new(None),
+            follows: Follows::default(),
+            eye_meter: None,
             meter: None,
             shafts: Shafts::default(),
+            beams: Shafts::default(),
             cover,
+            contact: Shafts::default(),
             trunks,
             cull_pass,
             cull_last,
@@ -613,6 +698,9 @@ impl Renderer {
             height,
         )?;
         self.drop_sky_picture();
+        if let Some(meter) = &mut self.eye_meter {
+            meter.forget();
+        }
         if let Some(meter) = &mut self.meter {
             meter.forget();
         }
@@ -624,15 +712,22 @@ impl Renderer {
         }
         old.cover.destroy();
         if let Some(second) = &old.second {
-            second.grid.destroy();
+            second.destroy(&self.timers);
+        }
+        if let Some(deep) = &old.deep {
+            deep.depth.destroy();
         }
         old.passing.iter().for_each(GpuTexture::destroy);
         for t in old.glow_textures {
             t.destroy();
         }
+        if let Some(pictures) = self.beams.forget() {
+            pictures.destroy();
+        }
         if let Some(pictures) = self.shafts.forget() {
             pictures.destroy();
         }
+        self.contact.forget();
         self.canvas.set_width(width);
         self.canvas.set_height(height);
         Ok(())
@@ -836,6 +931,7 @@ impl Renderer {
             self.engine.panel = texture(&self.gpu, "panel", PANEL_FORMAT, w, h, usage)?;
             let t = &mut self.targets;
             t.tone_bind = tone_bind(&self.gpu, &self.engine, &t.light, t.glow_textures.first())?;
+            self.contact.forget();
         }
         let from = obj(&[("source", picture.clone())]);
         let to = obj(&[
@@ -885,15 +981,22 @@ impl Renderer {
         self.lists.len()
     }
 
+    /// The sun that the shadow picture is drawn for, once it is read. Past a border it takes some pictures until the next one is.
+    pub fn sun_read(&self) -> Option<glam::Vec3> {
+        self.sun.as_ref().and_then(SunPicture::reads)
+    }
+
     pub fn frame_number(&self) -> u64 {
         self.frame
     }
 
     /// The looks whose codes the spaces have. Write both between the same two frames.
     pub fn write_looks(&self, looks: &Looks) {
-        self.pools.write(&self.engine.looks, 0, &looks.rows);
+        let holds = looks.lens.is_some() || looks.eye.is_some() || self.follows.is_on();
+        looks.pieces(holds).for_each(|(at, numbers)| self.pools.write(&self.engine.looks, at, numbers));
         self.wide.set(looks.wide() > 0.0);
         self.lens.set(looks.lens);
+        self.eye.set(looks.eye);
     }
 
     /// Puts a space's table of final colours into a place, counted from 1. [`Looks`] says
@@ -968,11 +1071,13 @@ impl Renderer {
         } else {
             8
         };
-        // What the main pass keeps between its two halves.
-        let kept = if self.targets.second.is_some() { (light + 4) * self.gpu.setup.samples as u64 } else { 0 };
+        // What the main pass keeps between its two halves, and for whoever reads the depth after it.
+        let per = |there: bool, bytes: u64| there as u64 * bytes * self.gpu.setup.samples as u64;
+        let kept = per(self.targets.second.is_some(), light) + per(self.targets.deep.is_some(), 4);
         let screen = self.targets.width as u64 * self.targets.height as u64;
         let shafts = self.shafts.pictures().into_iter().flat_map(|p| &p.textures);
-        let glow = self.targets.glow_textures.iter().chain(shafts);
+        let beams = self.beams.pictures().map(|p| &p.marched);
+        let glow = self.targets.glow_textures.iter().chain(shafts).chain(beams);
         let glow: u64 = glow.map(|t| t.width() as u64 * t.height() as u64 * 4).sum();
         screen * (light + 4 + kept) + glow
     }
@@ -1094,14 +1199,18 @@ impl Renderer {
         let sun = self.sun_due(view, &mut row, frame);
         let sunned = sun.is_some();
         let two = hiding && view.two_passes && self.repeat <= 1 && self.has_two_passes();
+        let reads = view.contact > 0.0 || glow && (view.shafts.is_some() || view.beams.is_some());
+        let two = self.keep_second(two, reads, frame);
         if two {
             self.worlds += !self.keep_names as u32;
             row.mist_from[3] = (self.worlds & 1) as i32;
         }
         self.pools.write(&self.pools.frame, 0, &[row]);
         self.write_test(view, number);
+        let contact = self.has_contact(view);
         let shafts = glow && self.has_shafts(view);
-        self.keep_depth(shafts);
+        let beams = glow && self.has_beams(view, &row);
+        self.keep_depth(contact || shafts || beams);
 
         let encoder = self.gpu.device.create_command_encoder();
         if let Some(sun) = sun {
@@ -1126,12 +1235,12 @@ impl Renderer {
         let part = if two { Part::Second } else { Part::Whole };
         self.draw_world(&encoder, view, frame, apart, part, &mut report);
         if glow {
-            self.draw_glow(&encoder, shafts);
+            self.draw_glow(&encoder, shafts, beams);
         }
         self.measure(&encoder, view.settle, false);
         self.last = apart.then_some(*view);
         if !apart {
-            self.draw_tone(&encoder, &self.targets.tone_bind);
+            self.draw_tone(&encoder, &self.targets.tone_bind, contact);
         } else if !ahead {
             self.show(&encoder, view, people);
         }
@@ -1207,7 +1316,7 @@ impl Renderer {
             names.draw(&pass);
         }
         pass.end();
-        self.draw_tone(encoder, &to.tone_bind);
+        self.draw_tone(encoder, &to.tone_bind, false);
     }
 
     /// What the shaders know of the view, and of the picture that they paint.
@@ -1292,9 +1401,57 @@ impl Renderer {
         Some(report)
     }
 
+    /// Whether all is made that two passes are drawn with. What they keep is made by the first world that is drawn so.
     pub fn has_two_passes(&self) -> bool {
         let culls = self.engine.culls.as_ref().is_some_and(|c| c.iter().all(Later::is_there));
-        culls && self.targets.second.as_ref().is_some_and(|s| s.grid.is_there())
+        culls && self.cover.sees_whole()
+    }
+
+    /// Makes what is kept between two passes, and the depth alone for a picture with something that `reads` it. Both are given
+    /// back once no world has needed them for a while. Whether this one can be drawn in two.
+    fn keep_second(&mut self, two: bool, reads: bool, frame: u64) -> bool {
+        let t = &mut self.targets;
+        let needs = two || reads && self.gpu.setup.two_passes();
+        if needs && t.deep.is_none() {
+            t.deep = Deep::new(&self.gpu, &t.light).ok();
+            if let Some(deep) = &t.deep {
+                draws_depth_into(&t.main_pass, &deep.depth);
+            }
+        }
+        if let Some(deep) = t.deep.as_mut().filter(|_| needs) {
+            deep.used = frame;
+        }
+        if let Some(deep) = t.deep.as_ref().filter(|_| two && t.second.is_none()) {
+            t.second = Second::new(&self.gpu, &self.engine, &self.timers, &self.cover, &t.light, &deep.depth).unwrap_or(None);
+            if let Some(second) = &t.second {
+                stores_depth(&second.pass, t.keeps.get());
+            }
+        }
+        if let Some(second) = t.second.as_mut().filter(|_| two) {
+            second.used = frame;
+        }
+        // It reads the depth, and is never used later than that: so it goes first.
+        if let Some(old) = t.second.take_if(|s| frame > s.used + SECOND_STAYS) {
+            old.destroy(&self.timers);
+        }
+        if let Some(old) = t.deep.take_if(|d| frame > d.used + SECOND_STAYS) {
+            // Nobody has asked for it all that time, so the main pass doesn't store it either.
+            stores_depth(&t.main_pass, false);
+            t.keeps.set(false);
+            if let Some(own) = t.passing.last() {
+                draws_depth_into(&t.main_pass, own);
+            }
+            old.depth.destroy();
+            // They read the old one.
+            if let Some(pictures) = self.beams.forget() {
+                pictures.destroy();
+            }
+            if let Some(pictures) = self.shafts.forget() {
+                pictures.destroy();
+            }
+            self.contact.forget();
+        }
+        two && self.targets.second.is_some()
     }
 
     /// The world's first pass, what it hides, and the lists of the second: see passes.wgsl.
@@ -1334,7 +1491,11 @@ impl Renderer {
                 STEP_BYTES,
             );
         }
-        encoder.clear_buffer_with_u32_and_u32(&self.pools.lists, 0, LIST_WORDS * 4);
+        // The second pass goes on counting what is seen where the first one ended, for people look for the ground in both.
+        let kept = if part == Part::Second { SEEN_AT..SEEN_AT + 1 } else { 0..0 };
+        for words in [0..kept.start, kept.end..LIST_WORDS].into_iter().filter(|w| !w.is_empty()) {
+            encoder.clear_buffer_with_u32_and_u32(&self.pools.lists, words.start * 4, (words.end - words.start) * 4);
+        }
         if !sun {
             encoder.clear_buffer_with_u32_and_u32(&self.pools.order, 0, ORDER_CLEARED * 4);
         }
@@ -1460,6 +1621,10 @@ impl Renderer {
             self.timers.forget(&[Pass::Sun]);
             self.pools.show_sun(None);
             old.destroy();
+            // They read the old one.
+            if let Some(pictures) = self.beams.forget() {
+                pictures.destroy();
+            }
         }
         let to_sun = to_sun?;
         if self.sun.is_none() {
@@ -1773,13 +1938,28 @@ impl Renderer {
         self.near_people().for_each(|n| n.draw_light(pass, &self.pools));
     }
 
+    /// Whether this picture has dark lines where things meet: `View::contact`. Never where the depth of a picture isn't
+    /// kept, as on phones: that of all samples would take 47 MB at 2532 x 1170.
+    fn has_contact(&mut self, view: &View) -> bool {
+        let wanted = view.contact > 0.0 && self.gpu.setup.two_passes() && self.engine.tone.is_there();
+        let (gpu, t, e) = (&self.gpu, &self.targets, &self.engine);
+        let picture = |step: &contact::Step| {
+            let deep = t.deep.as_ref().ok_or("no depth")?;
+            step.bind(gpu, &tone_parts(e, &t.light, t.glow_textures.first())?, &deep.depth)
+        };
+        let share = self.contact.at(wanted, now_ms(), || contact::Step::new(gpu), contact::Step::is_there, picture);
+        let Some(step) = self.contact.steps().filter(|_| share > 0.0) else { return false };
+        self.pools.write(&step.row, 0, &[view.contact_row(share, self.picture()[1])]);
+        true
+    }
+
     /// Whether this picture has shafts of sun: `View::shafts`. What they need is made where the camera first is in a zone that has
     /// them, also with the sun behind it, and nothing waits for it.
     fn has_shafts(&mut self, view: &View) -> bool {
         let wanted = view.shafts.is_some() && !self.targets.glow.is_empty() && self.engine.glows();
         let (gpu, t) = (&self.gpu, &self.targets);
         let pictures = |steps: &Steps| {
-            let depth = if gpu.setup.two_passes() { t.passing.last() } else { None };
+            let depth = t.deep.as_ref().map(|d| &d.depth);
             Pictures::new(gpu, steps, &t.light, depth, &t.glow_textures[0], [t.width, t.height])
         };
         let share = self.shafts.at(wanted, now_ms(), || Steps::new(gpu), Steps::are_there, pictures);
@@ -1794,25 +1974,43 @@ impl Renderer {
         true
     }
 
-    /// Storing the depth of all samples costs time, so it is only done while `lay` of shafts.wgsl reads it.
+    /// The same for sunbeams: `View::beams`. `row`: this picture's record, which knows by now where the shadow picture lies. They
+    /// need the world's depth, so there are none where that isn't kept.
+    fn has_beams(&mut self, view: &View, row: &FrameRow) -> bool {
+        let (gpu, t) = (&self.gpu, &self.targets);
+        let depth = t.deep.as_ref().map(|d| &d.depth);
+        let both = depth.zip(self.sun.as_ref().map(|s| &s.view));
+        let wanted = view.beams.is_some() && both.is_some() && !t.glow.is_empty() && self.engine.glows();
+        let pictures = |steps: &beams_picture::Steps| {
+            let (depth, sun) = both.ok_or("no depth or no shadow picture")?;
+            beams_picture::Pictures::new(gpu, steps, depth, sun, &t.glow_textures[0], [t.width, t.height])
+        };
+        let share = self.beams.at(wanted, now_ms(), || beams_picture::Steps::new(gpu), beams_picture::Steps::are_there, pictures);
+        let own = view.beams.and_then(|b| b.row(row, self.picture(), share));
+        let Some((own, pictures)) = own.zip(self.beams.pictures()) else { return false };
+        self.pools.write(&pictures.row, 0, &[own]);
+        true
+    }
+
+    /// Storing the depth of all samples costs time, so it is only done while `lay` of shafts.wgsl or beams.wgsl reads it.
     fn keep_depth(&self, on: bool) {
         let t = &self.targets;
         if !self.gpu.setup.two_passes() || t.keeps.replace(on) == on {
             return;
         }
-        for pass in [Some(&t.main_pass), t.second.as_ref().map(|s| &s.pass)].into_iter().flatten() {
-            let depth: Object = get(pass, "depthStencilAttachment").unchecked_into();
-            set(&depth, "depthStoreOp", &if on { "store" } else { "discard" }.into());
+        for pass in [t.deep.as_ref().map(|_| &t.main_pass), t.second.as_ref().map(|s| &s.pass)].into_iter().flatten() {
+            stores_depth(pass, on);
         }
     }
 
-    fn draw_glow(&self, encoder: &web_sys::GpuCommandEncoder, shafts: bool) {
+    fn draw_glow(&self, encoder: &web_sys::GpuCommandEncoder, shafts: bool, beams: bool) {
         if !self.engine.glows() {
             return;
         }
         let (down, up) = self.targets.glow.split_at((GLOW_SIZES + WIDE_SIZES).min(self.targets.glow.len()));
         let shafts = self.shafts.pictures().filter(|_| shafts).map_or(&[][..], |p| &p.passes[..]);
-        for g in down.iter().chain(shafts).chain(up).filter(|g| !g.wide || self.wide.get()) {
+        let beams = self.beams.pictures().filter(|_| beams).map_or(&[][..], |p| &p.passes[..]);
+        for g in down.iter().chain(shafts).chain(beams).chain(up).filter(|g| !g.wide || self.wide.get()) {
             let Ok(pass) = encoder.begin_render_pass(g.pass.unchecked_ref()) else {
                 return;
             };
@@ -1827,6 +2025,32 @@ impl Renderer {
         }
     }
 
+    /// `measure` for a zone with an eye. Where no zone has one, nothing is made and nothing done.
+    fn follow(&mut self, encoder: &web_sys::GpuCommandEncoder, settle: bool, at_end: bool) {
+        if settle == at_end {
+            return;
+        }
+        let (was_on, eye, now) = (self.follows.is_on(), self.eye.get(), now_ms());
+        let step = if settle { self.follows.at_once(eye, now) } else { self.follows.slowly(eye, now) };
+        let Some(step) = step else {
+            if was_on {
+                self.pools.write(&self.engine.looks, OPENING as u32, &[0.0f32]);
+                self.eye_meter.iter_mut().for_each(EyeMeter::stop);
+            }
+            return;
+        };
+        if self.eye_meter.is_none() {
+            self.eye_meter = EyeMeter::new(&self.gpu).ok();
+        }
+        let [_, _, x, y] = self.scaled;
+        let Some(meter) = &mut self.eye_meter else { return };
+        let (light, e) = (&self.targets.light, &self.engine);
+        let done = meter.run(&self.gpu, &self.pools, encoder, &step, light, [x, y], &e.smooth, &e.looks, None);
+        if let Err(e) = done {
+            self.gpu.errors.borrow_mut().add(e);
+        }
+    }
+
     /// How bright the picture is, for zones with a lens, before it is shown or at its end. It has no place of its own in
     /// the timers.
     fn measure(&mut self, encoder: &web_sys::GpuCommandEncoder, settle: bool, at_end: bool) {
@@ -1835,27 +2059,40 @@ impl Renderer {
             if let Some(meter) = &mut self.meter {
                 meter.anew();
             }
-            return;
+            return self.follow(encoder, settle, at_end);
         };
         if self.meter.is_none() {
             self.meter = Meter::new(&self.gpu).ok();
         }
         let [_, _, x, y] = self.scaled;
         let Some(meter) = &mut self.meter else { return };
+        let (light, e) = (&self.targets.light, &self.engine);
+        // Out of a zone with an eye the lens goes on from where that is.
+        if let Some((last, eye)) = self.follows.stop().zip(self.eye_meter.as_mut()) {
+            if !settle {
+                let to = Some((lens.share, meter.goes_on()));
+                let step = Step { eye: last, rates: [0.0; 2], measures: false };
+                let done = eye.run(&self.gpu, &self.pools, encoder, &step, light, [x, y], &e.smooth, &e.looks, to);
+                if let Err(e) = done {
+                    self.gpu.errors.borrow_mut().add(e);
+                }
+            }
+            eye.stop();
+        }
         if settle {
             meter.anew();
         }
         if !meter.is_due(at_end) {
             return;
         }
-        let (light, e) = (&self.targets.light, &self.engine);
         let done = meter.measure(&self.gpu, &self.pools, encoder, lens, light, [x, y], &e.smooth, &e.looks);
         if let Err(e) = done {
             self.gpu.errors.borrow_mut().add(e);
         }
     }
 
-    fn draw_tone(&self, encoder: &web_sys::GpuCommandEncoder, bind: &GpuBindGroup) {
+    /// `contact`: with dark lines where things meet, `has_contact`.
+    fn draw_tone(&self, encoder: &web_sys::GpuCommandEncoder, bind: &GpuBindGroup, contact: bool) {
         let Ok(screen) = self.context.get_current_texture() else {
             return;
         };
@@ -1866,7 +2103,11 @@ impl Renderer {
         let Ok(tone) = encoder.begin_render_pass(self.tone_pass.unchecked_ref()) else {
             return;
         };
-        if self.skip & part::TONE == 0 {
+        let with = self.contact.steps().zip(self.contact.pictures()).filter(|_| contact);
+        if self.skip & part::TONE != 0 {
+        } else if let Some((step, bind)) = with {
+            step.draw(&tone, bind);
+        } else {
             let first = || self.engine.first_tone.as_ref()?.get();
             if let Some(pipeline) = self.engine.tone.get().or_else(first) {
                 tone.set_pipeline(pipeline);
@@ -1938,17 +2179,17 @@ fn grade_size(tables: u32) -> Array {
 }
 
 /// The same in two passes: the first keeps every sample and the depth, the second goes on from there.
-fn world_in_two(light: &GpuTexture, kept: &[GpuTexture]) -> Result<[Object; 2], String> {
+fn world_in_two(light: &GpuTexture, samples: &GpuTexture, depth: &GpuTexture) -> Result<[Object; 2], String> {
     let view = |t: &GpuTexture| -> Result<JsValue, String> {
         Ok(t.create_view().map_err(|e| message(&e))?.into())
     };
     let half = |load: &str, keep: &str| -> Result<Object, String> {
-        let target = obj(&[("view", view(&kept[0])?), ("loadOp", load.into()), ("storeOp", keep.into())]);
+        let target = obj(&[("view", view(samples)?), ("loadOp", load.into()), ("storeOp", keep.into())]);
         if keep == "discard" {
             set(&target, "resolveTarget", &view(light)?);
         }
         let depth = obj(&[
-            ("view", view(&kept[1])?),
+            ("view", view(depth)?),
             ("depthLoadOp", load.into()),
             ("depthStoreOp", keep.into()),
             ("depthClearValue", 0.into()),
@@ -1967,9 +2208,7 @@ fn world_pass(gpu: &Gpu, light: &GpuTexture) -> Result<(Object, Vec<GpuTexture>)
     let size = [light.width(), light.height()];
     let setup = gpu.setup;
     let mut usage = RENDER_ATTACHMENT;
-    if setup.two_passes() {
-        usage |= TEXTURE_BINDING;
-    } else if setup.transient {
+    if setup.transient {
         usage |= TRANSIENT_ATTACHMENT;
     }
     let passing = |label, format| sampled_texture(gpu, label, format, size, usage, setup.samples);
@@ -2037,10 +2276,15 @@ fn tone_bind(
     light: &GpuTexture,
     glow: Option<&GpuTexture>,
 ) -> Result<GpuBindGroup, String> {
+    Ok(bind(gpu, &engine.tone_layout, &tone_parts(engine, light, glow)?))
+}
+
+/// What the last step reads.
+fn tone_parts(engine: &Engine, light: &GpuTexture, glow: Option<&GpuTexture>) -> Result<[JsValue; 7], String> {
     let view = |t: &GpuTexture| -> Result<JsValue, String> {
         Ok(t.create_view().map_err(|e| message(&e))?.into())
     };
-    let parts = [
+    Ok([
         view(light)?,
         view(glow.unwrap_or(&engine.black))?,
         (&engine.smooth).into(),
@@ -2048,8 +2292,7 @@ fn tone_bind(
         view(&engine.panel)?,
         view(&engine.grades)?,
         looks_of(engine),
-    ];
-    Ok(bind(gpu, &engine.tone_layout, &parts))
+    ])
 }
 
 impl SkyPicture {
@@ -2083,15 +2326,6 @@ impl Targets {
         let light = texture(gpu, "light", gpu.light_format, width, height, usage)?;
         let (main_pass, passing) = world_pass(gpu, &light)?;
         timers.time(&main_pass, Pass::Main, true, true);
-        let second = match cover.grid(gpu, &engine.asked, passing.last(), [width, height])? {
-            Some(grid) => {
-                let [first, pass] = world_in_two(&light, &passing)?;
-                timers.time(&first, Pass::Main, true, false);
-                timers.time(&pass, Pass::Main, false, true);
-                Some(Second { first, pass, grid })
-            }
-            None => None,
-        };
         let view = |t: &GpuTexture| -> Result<JsValue, String> {
             Ok(t.create_view().map_err(|e| message(&e))?.into())
         };
@@ -2180,11 +2414,12 @@ impl Targets {
             light,
             passing,
             main_pass,
-            second,
+            second: None,
+            deep: None,
+            keeps: Cell::new(false),
             tone_bind,
             glow,
             glow_textures,
-            keeps: Cell::new(false),
             cover: cover.screen(gpu, &engine.asked, width, height)?,
             sky: None,
             warp,
@@ -2450,7 +2685,7 @@ impl Engine {
                 gpu,
                 "looks",
                 16 * (LOOKS + SKIES + 1) as u64,
-                UNIFORM | COPY_DST,
+                UNIFORM | COPY_DST | 0x4, // COPY_SRC
             )?,
             panel: texture(gpu, "panel", PANEL_FORMAT, 1, 1, TEXTURE_BINDING)?,
             black,

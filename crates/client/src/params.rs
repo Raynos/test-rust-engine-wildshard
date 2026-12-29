@@ -65,6 +65,10 @@ pub struct Params {
     /// What stands behind the names of the world's files and the tables online, such as "-43": the page says so,
     /// `tools/pages/names.ts` has it, and no address can. Empty on a page that isn't online.
     pub made: String,
+    /// What held in this browser on earlier visits: `rests.rs`.
+    pub rested: String,
+    /// `remembers=0`: detail grows from as little as it did before anybody remembered, to compare.
+    pub remembers: bool,
     /// The zones fill `copies` x `copies` cells, shuffled.
     pub copies: i32,
     /// How long to measure, in seconds; 0 goes on for ever.
@@ -214,6 +218,7 @@ pub struct Params {
     /// The least size of a near trunk that hides things, in thousandths of half the screen's height. 0: none does.
     pub trunks: u32,
     /// The world in two passes, the second only what the first doesn't hide: `Setup::passes`. 1: where that pays, 2: always.
+    /// 0 until it is weighed: what it keeps on the card may come to 370 MB.
     pub passes: u32,
     /// 1: what zones are trying out in light and picture, 2: and shadows and an even glow in all of them. And how strong the wide glow is: `looks::try_out`.
     pub looks: u32,
@@ -222,8 +227,14 @@ pub struct Params {
     pub sun: u32,
     /// The picture gets darker towards its corners, in zones whose original does.
     pub frame: bool,
+    /// For trials: dark lines where things meet are so strong in every zone, or none with 0: `Look::contact`.
+    pub contact: Option<f32>,
     /// Shafts of sun, in zones whose original has them, if the address says something of them: `Params::has_shafts`.
     pub shafts: Option<bool>,
+    /// Sunbeams in the air, if the address says something of them: `Params::has_beams`.
+    pub beams: Option<bool>,
+    /// The eye that gets used to dark and bright, in zones that ask for one: `Params::has_eye`.
+    pub eye: Option<bool>,
     /// Mips that low graphics read a texture from: 1, or 2 as high ones always do, to compare. `Setup::one_mip`.
     pub mips: u32,
     /// What the card counts as not having, so that any Mac shows what a lesser one would.
@@ -262,6 +273,8 @@ impl Default for Params {
             zones: Vec::new(),
             world: None,
             made: String::new(),
+            rested: String::new(),
+            remembers: true,
             copies: 1,
             secs: 0.0,
             pipelines: 48,
@@ -336,7 +349,10 @@ impl Default for Params {
             wide: 1.0,
             sun: 1,
             frame: true,
+            contact: None,
             shafts: None,
+            beams: None,
+            eye: None,
             mips: 1,
             lacks: Lacks::default(),
             fresh: 0,
@@ -372,7 +388,17 @@ impl Params {
         !self.low && self.shafts.unwrap_or(!self.phone)
     }
 
-    /// See `pieces`. Phones too: in the same 8,192 pages Sky Reach, a night market and a wood of pines come out much finer.
+    /// The same for sunbeams in the air.
+    pub fn has_beams(&self) -> bool {
+        !self.low && self.beams.unwrap_or(!self.phone)
+    }
+
+    /// Whether a zone that asks for an eye has one. On phones and in low graphics only for who asks for it, until its price is known.
+    pub fn has_eye(&self) -> bool {
+        self.eye.unwrap_or(!self.low && !self.phone)
+    }
+
+    /// See `pieces`. Phones too: in the same 8,192 pages floating islands, a night market and a wood of pines come out much finer.
     pub fn in_pieces(&self) -> u32 {
         self.pieces.unwrap_or(1)
     }
@@ -628,7 +654,7 @@ impl Params {
             "back" => self.back = between(value, 0.0, 4.0)?,
             "view" => self.view = on()?,
             "low" => _ = on()?, // `on_page` has read it before all others
-            "own" => self.own = Some(between(value, 1, 80)?),
+            "own" => self.own = Some(between(value, 1, format::limits::SHADERS.most)?),
             "painted" => self.painted = between(value, 0, 4)?,
             "floors" => self.floors = on()?,
             "grain" => self.grain = on()?,
@@ -637,7 +663,10 @@ impl Params {
             "trunks" => self.trunks = between(value, 0, 1000)?,
             "passes" => self.passes = between(value, 0, 2)?,
             "frame" => self.frame = on()?,
+            "contact" => self.contact = Some(between(value, 0.0, 2.0)?),
             "shafts" => self.shafts = Some(on()?),
+            "beams" => self.beams = Some(on()?),
+            "eye" => self.eye = Some(on()?),
             "mips" => self.mips = between(value, 1, 2)?,
             "looks" => self.looks = between(value, 0, 2)?,
             "wide" => self.wide = between(value, 0.0, 4.0)?,
@@ -651,6 +680,7 @@ impl Params {
             "copied" => self.copied = Some(between(value, 64.0, 4096.0)? as u32),
             "behind" => self.behind = between(value, 0.0, 2.0)?,
             "swift" => self.swift = Some(between(value, 0.25, 1.0)?),
+            "remembers" => self.remembers = on()?,
             "regain" => self.regain = between(value, 0.5, 20.0)?,
             "early" => self.early = on()?,
             "between" => self.between = between(value, 0.0, 4.0)? as u32,
@@ -773,7 +803,7 @@ pub fn beside(made: &str, name: &str, ending: &str) -> String {
     }
 }
 
-/// Before the name of a file that stands in for another one on phones, and in low graphics anywhere: a zone that is too much for a phone has a
+/// Before the name of a file that stands in for another one on phones, on computers with little graphics memory, and in low graphics anywhere: a zone that is too much for a phone has a
 /// plainer file of its own, with tables of its own, and with it goes a world file that knows it. All else is the same for everybody.
 /// The zone keeps its name wherever one is said.
 const LEAN: &str = "lean_";
@@ -787,9 +817,10 @@ pub fn leaner(made: String) -> String {
 }
 
 /// The names that a page goes by. Low graphics take the plainer files, and a phone always does: it has no room for the others with
-/// high graphics either. This is the only place that decides it, so neither the menu nor the map nor the address can ask for another.
-pub fn files_for(made: String, low: bool, phone: bool) -> String {
-    if low || phone { leaner(made) } else { made }
+/// high graphics either. `share`: what the page begins with. With a small one a computer takes them too: in 24,000 pages the whole of a large city
+/// never came to rest, and houses 40 m off had no fronts. Nothing else decides it, so neither the menu nor the map can ask for another.
+pub fn files_for(made: String, low: bool, phone: bool, plainer: bool) -> String {
+    if low || phone || plainer { leaner(made) } else { made }
 }
 
 /// Whether a page that goes by these names takes a plainer file for this zone. It is there if its tables are.
@@ -865,13 +896,15 @@ mod tests {
     #[test]
     fn a_phone_never_gets_the_file_that_has_a_plainer_one() {
         let made = "world-11.wsworld lean_world-22.wsworld city-66.tables lean_city-77.tables sky-99.tables";
-        let file = |query: &str, low: bool, picked: &str, phone: bool| {
+        let share = |name| Share::named(name).unwrap();
+        let on = |query: &str, low: bool, picked: &str, phone: bool, share: Share| {
             let p = Params::on_page(query, low, picked).unwrap();
-            let made = files_for(made.into(), p.low, phone);
+            let made = files_for(made.into(), p.low, phone, p.pools.unwrap_or(share).is_small());
             let tables = beside(&made, "city", "tables");
             assert_eq!(tables.contains("lean_"), zone(&made, "city").contains("lean_"), "never one with the other's tables");
             zone(&made, "city")
         };
+        let file = |query: &str, low, picked: &str, phone| on(query, low, picked, phone, share("large"));
         let (plainer, whole) = ("./data/lean_city.wshard", "./data/city.wshard");
         for query in ["", "?zone=city", "?world=world", "?low=0", "?zone=city&low=0", "?low=0&pools=large", "?pools=large&pages=62000", "?density=2&sun=1&aa=4"] {
             for (low, picked) in [(true, ""), (false, ""), (false, "density=2")] {
@@ -880,6 +913,9 @@ mod tests {
         }
         assert_eq!([file("", true, "", false), file("?low=1", false, "", false)], [plainer; 2], "low graphics on a computer");
         assert_eq!([file("", false, "", false), file("?zone=city&low=0", true, "", false)], [whole; 2]);
+        // A computer with little graphics memory, in high graphics too, and the address may say which size it plays.
+        assert_eq!(["large", "middle", "small", "tiny"].map(|n| on("", false, "", false, share(n))), [whole, whole, plainer, plainer]);
+        assert_eq!([on("?pools=small", false, "", false, share("large")), on("?pools=large", false, "", false, share("small"))], [plainer, whole]);
     }
 
     #[test]
@@ -1051,8 +1087,8 @@ mod tests {
             (p.own, stream::seats::most_of(most))
         };
         assert_eq!([own(&iphone, true, ""), own(&mac, true, "")], [(Some(40), 37); 2]);
-        assert_eq!([own(&iphone, true, "?low"), own(&mac, false, ""), own(android, true, "")], [(None, 74); 3]);
-        assert_eq!(["?own=22", "?own=32", "?own=80"].map(|q| own(&iphone, true, q).1), [21, 30, 74]);
+        assert_eq!([own(&iphone, true, "?low"), own(&mac, false, ""), own(android, true, "")], [(None, 76); 3]);
+        assert_eq!(["?own=22", "?own=32", "?own=82"].map(|q| own(&iphone, true, q).1), [21, 30, 76]);
         // The address goes before it.
         // Its pages lie in pieces, as a computer's: more shapes in the same room.
         let pieces = |query: &str, phone| {
@@ -1081,6 +1117,15 @@ mod tests {
         assert_eq!(asked(false, true), [false, false, true]);
         assert_eq!([asked(true, false), asked(true, true)], [[false; 3]; 2]);
         assert!(!has("?low&shafts=1", false, false));
+        let beams = |query: &str, phone| Params { phone, ..Params::parse(query).unwrap() }.has_beams();
+        assert_eq!([beams("", false), beams("?beams=0", false), beams("?low&beams=1", false), beams("", true), beams("?beams=1", true)], [true, false, false, false, true]);
+    }
+
+    #[test]
+    fn a_zones_eye_is_for_computers_until_a_phone_has_been_asked_what_it_costs() {
+        let has = |query: &str, phone| Params { phone, ..Params::parse(query).unwrap() }.has_eye();
+        assert_eq!([has("", false), has("?eye=0", false), has("?low", false), has("", true)], [true, false, false, false]);
+        assert!(has("?eye=1", true) && has("?low&eye=1", false));
     }
 
     /// One mip is for low graphics alone, and the address can take it back there. High ones mix two whatever it says.

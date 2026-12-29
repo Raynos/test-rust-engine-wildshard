@@ -256,7 +256,7 @@ impl Strips {
             let number = first + i as i64;
             let layer = number.rem_euclid(STRIPS as i64) as f32;
             self.at(number).map_or([0.0; 4], |s| {
-                [(v - s.along) as f32, ((high - s.high + (DEEP - s.above)) / DEEP) as f32, layer, 1.0]
+                [(v - s.along) as f32, ((high - s.high + (DEEP - s.above)) / DEEP) as f32, layer, view.sun_there]
             })
         });
     }
@@ -319,6 +319,17 @@ mod tests {
             assert_eq!(one[0], two[0]);
             assert!((one[1] - two[1]).abs() < 0.01 && (one[2] - two[2]).abs() < 0.01, "{one:?} {two:?}");
             assert!((one[3] - two[3]).abs() < 1e-5 && (0.0..1.0).contains(&one[3]));
+        }
+    }
+
+    #[test]
+    fn all_strips_count_for_as_much_as_the_view_says() {
+        let v = view();
+        let s = full(&v);
+        for there in [1.0, 0.4, 0.0] {
+            let row = lies(&s, &View { sun_there: there, ..view() });
+            assert!(row.strips.iter().filter(|s| s[3] == there).count() >= 8, "{there}");
+            assert!(row.strips.iter().all(|s| s[3] == there || *s == [0.0; 4]), "{there}");
         }
     }
 

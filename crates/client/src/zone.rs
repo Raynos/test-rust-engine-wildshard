@@ -1021,8 +1021,11 @@ fn looks(shard: &Shard) -> Result<(Facts, Vec<String>), String> {
         if m.shader != NONE {
             let slot;
             (job, slot) = place(m.shader, variant)?;
-            let moves = shard.shader_functions[m.shader as usize].flags & 1;
-            bits = PlacedRow::bits(slot, moves != 0, 0, 0);
+            let flags = shard.shader_functions[m.shader as usize].flags;
+            bits = PlacedRow::bits(slot, flags & 1 != 0, 0, 0);
+            if flags & 1 != 0 && flags & 32 != 0 {
+                bits |= PlacedRow::ENDS;
+            }
         } else if m.kind == 0 {
             let [r, g, b] = m.color;
             let [x, y, z] = m.emissive;

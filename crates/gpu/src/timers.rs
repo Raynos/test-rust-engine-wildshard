@@ -223,6 +223,13 @@ impl Timers {
             .retain(|t| !passes.contains(&t.which));
     }
 
+    /// These single passes are gone.
+    pub(crate) fn forget_these(&self, passes: &[&Object]) {
+        // Two of them are equal only if they are the same one, in the browser as in `stand`.
+        let same = |a: &JsValue, b: &JsValue| a == b;
+        self.timed.borrow_mut().retain(|t| !passes.iter().any(|p| same(p.as_ref(), t.pass.as_ref())));
+    }
+
     /// Starts or stops the card's clock. Some Macs lose the card when passes are timed, so it
     /// stands still unless somebody wants to know.
     pub(crate) fn run(&self, on: bool) {
@@ -366,7 +373,8 @@ impl Timers {
             hiders: args[self.lists - NOTES].base as u32,
             short: args[self.lists - NOTES].first_instance,
             copies_looked_at: args[self.lists - NOTES + 1].count,
-            seen: args[self.lists - NOTES + 1].instances + args[self.lists - NOTES + 2].base as u32,
+            // In two passes those of the first are in it: `already` in wgsl/cut.wgsl.
+            seen: args[self.lists - NOTES + 1].instances,
             lost: args[self.lists - NOTES + 1].first,
             looked_at: args[self.lists - NOTES + 1].base as u32,
             copies: args[self.lists - NOTES + 1].first_instance,

@@ -34,6 +34,7 @@ mod steer;
 pub mod view;
 pub mod wheel;
 
+pub use arrive::Rested;
 pub use brain::{Brain, Config, DrawEntry, FrameInput, Sabotage, Stall, Stats, TileChange, NearChange, NEAR_LACKS, Softness, NEAR_POWER, WHOLE_WITHIN};
 pub use costs::Costs;
 pub use gaps::Fill;

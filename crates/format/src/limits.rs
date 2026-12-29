@@ -34,7 +34,9 @@ pub const FIELDS: Limit = four("fields of plants", 128);
 pub const PLANT_SHAPES: Limit = four("shapes of plants", 2_048);
 pub const PLANT_PAGES: Limit = four("pages of plants", 128);
 pub const MAP_BLOCKS: Limit = four("blocks of field maps", 832);
-pub const SHADERS: Limit = four("shaders of its own", 80);
+/// The page has 256 draw lists for all sorts together, and they are all given away: one more here is one less for what one sees
+/// through, `OWN_LISTS` in `client::world::seated`.
+pub const SHADERS: Limit = four("shaders of its own", 82);
 /// As many as kinds have a seat for their tables, so that each can have one. They come with the tables, far from their zone.
 pub const SKIES: Limit = nine("skies of its own", 24);
 pub const MODELS: Limit = nine("models", 65_536);

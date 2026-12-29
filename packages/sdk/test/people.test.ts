@@ -42,8 +42,8 @@ test('no foot goes into the ground or slides on it', async () => {
 
 test('where nothing is solid, one sentence says so', () => assert.rejects(make(new Ground()), /Nothing solid to stand on at 5\.0, 23\.0\.\n {2}Fix: /));
 
-test('without the folder the zone builds as before', async () => {
+test('without the folders of its people and its hero the zone builds as before', async () => {
   const file = join(at, 'mill/zone.ts'), built = async (): Promise<Buffer> => { const { pack, data } = await buildZone(file, { source: 'the same' }); return Buffer.concat(encodePack(pack, data)); };
-  const before = await built(); rmSync(join(at, 'mill/people'), { recursive: true });
+  const before = await built(); for (const f of ['people', 'heroes']) rmSync(join(at, 'mill', f), { recursive: true });
   assert.ok(before.equals(await built())); assert.deepEqual(quiet(() => typeFaults(join(at, 'mill'))), []);
 });

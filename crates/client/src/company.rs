@@ -15,6 +15,7 @@ use crate::crowd::{Herd, Kind, Others, PLACES, Sight};
 use crate::feet::Feet;
 use crate::hero::{BAKED, EASE, SUN};
 use crate::others::Other;
+use crate::reused::Reused;
 use crate::stable::Stable;
 use crate::steeds::{self, Steed};
 use hero::MOUNTS;
@@ -203,6 +204,7 @@ impl Company {
     pub fn go(
         &mut self,
         r: &mut Renderer,
+        files: &Reused,
         seated: [Option<Who>; SEATS],
         others: &[Other],
         sight: Sight,
@@ -213,10 +215,10 @@ impl Company {
     ) -> Option<String> {
         if others.is_empty() && self.people.is_empty() {
             // The mounts that nobody rides any more still have to go.
-            return self.stable.go(r, others, dt);
+            return self.stable.go(r, files, others, dt);
         }
         self.sit(seated);
-        let wrong = self.make(r).or_else(|| self.stable.go(r, others, dt));
+        let wrong = self.make(r).or_else(|| self.stable.go(r, files, others, dt));
         Self::teach(r);
         let ready: [bool; MOUNTS] = std::array::from_fn(|k| Stable::has(r, k));
         let Renderer {

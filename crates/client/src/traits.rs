@@ -84,10 +84,12 @@ impl Traits {
     /// The text of one zone. Its first line is `traits 1`, and then each says one thing, in any order. A word that this
     /// version doesn't know is left out, so that a later one can say more.
     /// - `shade n`: how things in the shade are lit, `Look::shade`
-    /// - `back share`, `crowns share`, `wide strength`, `outside share`, `shafts strength`, `frame dark from`: the numbers of `Look`
+    /// - `back share`, `crowns share`, `wide strength`, `outside share`, `shafts strength`, `contact strength`, `frame dark from`: the numbers of `Look`
     /// - `shadows 1`, `even 1`, `tall 1`: `Look::shadows`, `Look::even` and `Look::tall`
     /// - `shadows_from metres`: `Look::shadows_from`
     /// - `glow_from brightness`, `lens exposure key share most`: `Look::glow_from` and `Look::lens`
+    /// - `beams strength red green blue reach from to`: `Look::beams`, or `beams 0`
+    /// - `eye above top to below top to up down`, `eye_halls above top to below top to`: `Look::eye`, or `eye 0` for none in a trial
     /// - `called What People Say`, `hero name What The Menu Says`
     /// - `field seed name` and then any of `whole metres`, `phone_reach metres`, `phone_whole metres`, `shapes count`,
     ///   `phone_shapes count`, `dark hexadecimal`: see `Needs`
@@ -217,10 +219,10 @@ mod tests {
 
     #[test]
     fn a_zone_says_how_its_light_is_finished() {
-        let said = "traits 1\nshade 2\nback 0.75\nshadows 1\ntall 1\nglow_from 3.432\nlens 1 0.057 0.516 1.5\ncrowns 0.8\neven 1\nwide 1.4\noutside 0.45\nshafts 1.3\nbelow 1\nevening 0.4\nframe 0.246 0\ntrial frame 0.18 0.3\n";
+        let said = "traits 1\nshade 2\nback 0.75\nshadows 1\ntall 1\nglow_from 3.432\nlens 1 0.057 0.516 1.5\ncrowns 0.8\neven 1\nwide 1.4\noutside 0.45\nshafts 1.3\ncontact 0.8\nbelow 1\nevening 0.4\nframe 0.246 0\ntrial frame 0.18 0.3\n";
         let looks = Traits::read(said).unwrap().looks;
         let lens = Some(Lens { exposure: 1.0, key: 0.057, share: 0.516, most: 1.5 });
-        let own = Look { shade: 2.0, back: 0.75, shadows: true, tall: true, glow_from: 3.432, lens, crowns: 0.8, even: true, wide: 1.4, outside: 0.45, shafts: 1.3, below: true, evening: 0.4, frame: [0.246, 0.0], ..Look::default() };
+        let own = Look { shade: 2.0, back: 0.75, shadows: true, tall: true, glow_from: 3.432, lens, crowns: 0.8, even: true, wide: 1.4, outside: 0.45, shafts: 1.3, contact: 0.8, below: true, evening: 0.4, frame: [0.246, 0.0], ..Look::default() };
         assert_eq!(looks.own, own);
         assert_eq!(looks.trial, Look { frame: [0.18, 0.3], ..own });
         let off = Traits::read("traits 1\ntrial wide 0\ntrial lens 0\nwide 1.4\nlens 1 0.057 0.516 1.5\n").unwrap().looks;

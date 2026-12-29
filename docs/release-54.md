@@ -31,7 +31,7 @@ Nine Dragon City anew, with railings, on top of [release 53.5](release-53.5.md).
   about 3,800 tries through them, some 10 % fewer than before. A second stairs (Boat Yards to Riverside, 19 tries) stood here too: of 20 played again to their ends 14 stand on solid ground and 6 end in the middle of a jump
 - **The city's riverside costs more:** 64 FPS and 71 before, at 3456 x 2234 on this Mac, 12.7 ms a frame on the card and 10.9 before. The start on the
   Night Market costs the same, 43 to 45 FPS. The new city was loaded twice, the one online once
-- **More jumps that stay: 60 in the new city and 47 in the one before,** on the same flight, filmed on the same Mac with 1 MB a frame. 8 of the 13 come on the approach by air.
+- **More jumps that stay: 60 in the new city and 47 in the one before,** on the same flight, filmed on the same Mac with files that were there at once: the slow line of our film tool had no effect, so on a slow line it can be more. 8 of the 13 come on the approach by air.
   A jump that stays is a shape that changes at once and stays changed. All jumps together are 510, and 521 before. One cause is found: on the approach the window fronts of the plain
   towers come up tile by tile as black squares over their lit windows, in the city before as well. The cure is planned for release 56
 - **On many computers the city has holes, not on Macs with an Apple chip and more than 8 GB of memory.** The page picks one of three sizes for its stores of shapes. With the middle

@@ -27,7 +27,7 @@ use rayon::prelude::*;
 const FINE: usize = 4;
 const SIDE: usize = GROUND_MIPS[0] as usize * FINE;
 /// Metres between columns.
-const STEP: f32 = GROUND_CELL / SIDE as f32;
+pub(crate) const STEP: f32 = GROUND_CELL / SIDE as f32;
 /// Layers closer than this are one: a path on a field, tiles on a floor.
 const LAYER: f32 = 0.6;
 /// Neighbouring columns belong to one sheet if its slope leads from one to the other this well.

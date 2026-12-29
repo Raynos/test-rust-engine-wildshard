@@ -8,13 +8,14 @@ import type { BufferGeometry, Object3D, SkinnedMesh } from 'three';
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import { MeshoptSimplifier } from './meshopt.ts';
 import { poseHero, skin, type Drive, type Hero, type HeroBone, type HeroClip, type HeroLevel, type HeroPaint, type HeroPicture, type HeroSurface, type HeroTrack, type Joint } from './hero.ts';
+import { WHITE } from './life.ts';
 import { decodePng, encodePng, type Pixels } from './png.ts';
 
 export type { Hero, HeroBone, HeroClip, HeroPaint, HeroSurface, Joint } from './hero.ts';
 
 export interface HeroRecipe<Room = unknown> {
   name: string;
-  /** Lines that export what the recipe needs from the game. */
+  /** Lines that export what the recipe needs from the game. Empty: it comes out of none, and `heroOf` in `hero-code.ts` makes it. */
   imports: string;
   /** The same for a second game, if something comes from there: `--also <folder>`. */
   also?: string;
@@ -192,6 +193,8 @@ export function readWebp(file: string, size?: readonly [number, number]): Pixels
 }
 /** The pixels of a WebP picture that is in memory. */
 export function readWebpBytes(bytes: Uint8Array): Pixels {
+  // Whoever is made in code has this one, and needs no tools of Google's.
+  if (Buffer.from(bytes).equals(Buffer.from(WHITE, 'base64'))) return { data: new Uint8Array(4 * 4 * 4).fill(255), width: 4, height: 4 };
   const tmp = mkdtempSync(join(tmpdir(), 'hero-')), file = join(tmp, 'a.webp');
   try { writeFileSync(file, bytes); return readWebp(file); } finally { rmSync(tmp, { recursive: true, force: true }); }
 }

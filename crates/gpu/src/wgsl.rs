@@ -50,6 +50,8 @@ pub const TONE: &str = concat!(
     include_str!("wgsl/tone.wgsl")
 );
 pub const LENS: &str = include_str!("wgsl/lens.wgsl");
+/// The same for a zone's eye: `Painter::Lens` too.
+pub const EYE: &str = include_str!("wgsl/eye.wgsl");
 /// Of `TONE` only what a picture needs that is as large as the screen and has no test tool in it: a phone makes it sooner.
 /// Until the whole one is there. In such a picture both give the same colours. `samples` of a pixel: with one there is no edge where
 /// two spaces are mixed, so each pixel says its own look, and nobody asks those beside it.
@@ -66,12 +68,18 @@ pub fn first_tone(samples: u32) -> String {
     }
     out
 }
+/// `TONE` with dark lines where things meet: `Painter::Contact`.
+pub fn contact() -> String {
+    TONE.replacen("//@contact\n", "  light *= ws_contact(vec2i(p), light);\n", 1) + include_str!("wgsl/contact.wgsl")
+}
 pub const WARP: &str = include_str!("wgsl/warp.wgsl");
 pub const BLOOM: &str = concat!(
     include_str!("wgsl/looks.wgsl"),
     include_str!("wgsl/bloom.wgsl")
 );
 
+/// Sunbeams through the air: `Painter::Beams`.
+pub const BEAMS: &str = include_str!("wgsl/beams.wgsl");
 /// The steps that draw out shafts of sun: `Painter::Shafts`.
 pub const SHAFTS: &str = include_str!("wgsl/shafts.wgsl");
 
@@ -219,6 +227,19 @@ fn matt(shaders: &[ZoneShader]) -> Vec<usize> {
     shaders.iter().enumerate().filter(|(_, s)| says(s)).map(|(i, _)| i).collect()
 }
 
+/// Which of them say that their thing ends where its own look does.
+fn ending(shaders: &[ZoneShader]) -> Vec<usize> {
+    let says = |s: &ZoneShader| s.moves && shaders.iter().any(|t| format::far::ends_of(&t.wgsl, &s.name));
+    shaders.iter().enumerate().filter(|(_, s)| says(s)).map(|(i, _)| i).collect()
+}
+
+/// How much of a move is left where the own look gives way. What ends there stays where its move has brought it.
+const KEEP_MOVE: &str = "let keep = select(1.0 - smoothstep(ws_frame.blend.x, ws_frame.blend.y, length(v.pos + base)), 0.0, bare);";
+const HOLD_MOVE: &str = "let keep = select(select(1.0 - smoothstep(ws_frame.blend.x, ws_frame.blend.y, length(v.pos + base)), 1.0, held), 0.0, bare);";
+
+/// Only a zone that asks for it has this in its text.
+const OWN_LOOK: &str = include_str!("wgsl/own_look.wgsl");
+
 /// The whole module for a group. With no shaders it is the baked look.
 pub fn group(shaders: &[ZoneShader], alpha: Alpha) -> String {
     group_under(None, shaders, alpha)
@@ -261,6 +282,7 @@ fn assemble(
     let mut moves = String::new();
     let mut surfaces = String::new();
     let matt = matt(shaders);
+    let ending = ending(shaders);
     if shaders.is_empty() {
         surfaces.push_str("  let baked = ws_baked(v.baked, v.col.a, unlit, ws_finish(v.ids), p);\n  light = ws_shade(baked, p, z);\n");
         surfaces.push_str("  alpha = baked.alpha;\n");
@@ -296,8 +318,9 @@ fn assemble(
             if s.moves {
                 writeln!(
                     moves,
-                    "      case {i}u: {{ offset = move_{}(v, m, z); }}",
-                    s.name
+                    "      case {i}u: {{ offset = move_{}(v, m, z);{} }}",
+                    s.name,
+                    if ending.contains(&i) { " held = true;" } else { "" }
                 )
                 .unwrap();
             }
@@ -330,6 +353,10 @@ fn assemble(
         .replace("//@LOOK\n", look)
         .replace("//@MIST\n", mist);
     let mut entry = entry;
+    if !ending.is_empty() {
+        debug_assert_eq!(entry.matches(KEEP_MOVE).count(), 1);
+        entry = entry.replacen("    var offset = vec3f(0.0);\n", "    var offset = vec3f(0.0);\n    var held = false;\n", 1).replacen(KEEP_MOVE, HOLD_MOVE, 1);
+    }
     let texts = if text.is_empty() { shaders } else { text };
     if let Some(s) = sky.filter(|_| hazes(sky, texts)) {
         entry = entry.replacen("light = ws_fog(light, p, z);", "light = ws_zone_fog(light, p, z);", 1);
@@ -608,7 +635,10 @@ pub fn cull_in_two(sizes: &crate::rows::PoolSizes) -> [String; 2] {
             .replacen("const ASKS = true;", "const ASKS = false;", 1)
             .replacen("  //@first\n", &first, 1)
             .replacen("  //@drawn\n", "  if (!ws_fits(triangles)) { return; }\n  ws_put(DRAWN, name);\n", 1),
-        whole.replacen("  //@first\n", key, 1).replacen("  //@second\n", second, 1),
+        whole
+            .replacen("  //@begin\n", "  if (id.x == 0u) { ws_lists.already = atomicLoad(&ws_lists.names[FIRST]); }\n", 1)
+            .replacen("  //@first\n", key, 1)
+            .replacen("  //@second\n", second, 1),
     ]
 }
 
@@ -698,7 +728,7 @@ fn join(shaders: &[ZoneShader], sky: Option<&ZoneShader>, entry: &str) -> String
     out.push_str(SHADE);
     let screen = uses_screen(shaders);
     // A sky's text comes in with its haze, so it counts too.
-    for (name, text) in [("ws_whole", WHOLE), ("ws_once", ONCE)] {
+    for (name, text) in [("ws_whole", WHOLE), ("ws_once", ONCE), ("ws_own_look", OWN_LOOK)] {
         let reads = |s: &ZoneShader| s.wgsl.contains(name);
         if shaders.iter().any(reads) || hazes(sky, shaders) && sky.is_some_and(reads) {
             out.push_str(text);
@@ -810,8 +840,11 @@ pub fn own() -> Vec<Own> {
     put("pyramid".into(), PYRAMID.into(), Painter::Pyramid);
     put("bloom".into(), BLOOM.into(), Painter::Glow);
     put("shafts of sun".into(), SHAFTS.into(), Painter::Shafts);
+    put("sunbeams".into(), BEAMS.into(), Painter::Beams);
     put("tone".into(), TONE.into(), Painter::Tone);
+    put("tone with dark lines".into(), contact(), Painter::Contact);
     put("lens".into(), LENS.into(), Painter::Lens);
+    put("eye".into(), EYE.into(), Painter::Lens);
     put("tone of the first pictures".into(), first_tone(4), Painter::Tone);
     put("tone of the first pictures, one sample a pixel".into(), first_tone(1), Painter::Tone);
     for (pools, sizes) in [
@@ -1006,7 +1039,9 @@ mod tests {
         let zones = alphas.iter().map(|&a| (format!("a zone's group, {a:?}"), group(&zone, a)));
         let more = [("a zone's sky".to_string(), sky(Some(&zone[1])))];
         let mut had = 0;
-        for (name, code) in own().into_iter().map(|o| (o.name, o.code)).chain(zones).chain(more) {
+        // Sunbeams are made of the shadow picture: where none is drawn the renderer makes none of their steps (`has_beams`).
+        let own = own().into_iter().filter(|o| !matches!(o.painter, Painter::Beams));
+        for (name, code) in own.map(|o| (o.name, o.code)).chain(zones).chain(more) {
             let less = without_sun(&code);
             let (reads, lists) = (code.contains("(ws_sun_picture, "), code.contains("\nfn fill("));
             assert_eq!(SUN_READ.map(|(from, _)| code.matches(from).count()), [reads, reads, lists].map(usize::from), "{name}");
@@ -1206,6 +1241,32 @@ mod tests {
         let light = &SHADE[SHADE.find("fn ws_light_from(").unwrap()..];
         let ends = light.find("if (s.rough > 50.0) { return strength * ndl * s.color * (1.0 - s.metal) / PI; }").unwrap();
         assert!(ends < light.find("sqrt(").unwrap());
+    }
+
+    /// What ends with its own look stays sunk past it, and a zone without such a shader has the text it always had.
+    #[test]
+    fn what_ends_with_its_own_look_is_held_and_others_keep_their_code() {
+        assert!(ENTRY.contains(KEEP_MOVE));
+        let mut bars = shader("bars", true);
+        bars.wgsl = bars.wgsl.replace("v.time + v.seed", "v.time + v.seed + ws_own_look()") + "\n" + &format::far::ends_text("bars");
+        for alpha in [Alpha::Solid, Alpha::Mask] {
+            let before = group(&[shader("rock", false), shader("leaf", true)], alpha);
+            assert!(!before.contains("var held") && !before.contains("ws_own_look") && before.contains(KEEP_MOVE));
+            let code = group(&[shader("leaf", true), bars.clone()], alpha);
+            check(&code);
+            assert!(code.contains("offset = move_leaf(v, m, z); }") && code.contains("offset = move_bars(v, m, z); held = true; }"));
+            assert!(code.contains(HOLD_MOVE) && !code.contains(KEEP_MOVE));
+        }
+        // What nothing moves can't be out of sight, so the word alone does nothing. Nor does a neighbour's.
+        assert_eq!(super::ending(&[ZoneShader { moves: false, ..bars.clone() }, shader("bar", true), bars]), [2]);
+        use crate::rows::PlacedRow;
+        // The three steps that choose what is drawn read the mark out of the table, and none hands it on.
+        for (name, code) in [("cull", include_str!("wgsl/cull.wgsl")), ("cover", include_str!("wgsl/cover.wgsl")), ("trunks", include_str!("wgsl/trunks.wgsl"))] {
+            assert!(code.contains(&format!("const ENDS = {:#x}u;", PlacedRow::ENDS)), "{name}");
+            assert_eq!(code.matches("bits &= ~ENDS;").count(), (name != "cover") as usize, "{name}");
+        }
+        let others = PlacedRow::bits(7, true, 255, 255) | PlacedRow::NO_FOG | PlacedRow::MIRROR | PlacedRow::STANDARD | PlacedRow::KEEPS[0] | PlacedRow::KEEPS[1];
+        assert_eq!(others & PlacedRow::ENDS, 0);
     }
 
     /// The finish goes from a cluster's flags to its pixels, past all else that goes the same way: the layer of a floor and
@@ -1411,8 +1472,14 @@ mod tests {
             assert_eq!(first.contains("ws_nearest_look(here)"), samples > 1);
         }
         check(BLOOM);
+        check(&contact());
+        assert!(contact().contains("light *= ws_contact(") && !TONE.contains("ws_contact"));
+        // All others have a line there that says nothing.
+        assert_eq!(TONE.lines().filter(|l| l.contains("@contact")).collect::<Vec<_>>(), ["//@contact"]);
         check(LENS);
+        check(EYE);
         check(SHAFTS);
+        check(BEAMS);
     }
 
     #[test]
@@ -1582,7 +1649,7 @@ mod tests {
     fn every_shader_of_the_engine_becomes_a_pipeline() {
         let all = own();
         let one = all.iter().filter(|o| !o.name.ends_with("pages in two")).count();
-        assert_eq!(one, 123, "a text more or less than before: is every one that the engine makes a module of in `own`?");
+        assert_eq!(one, 126, "a text more or less than before: is every one that the engine makes a module of in `own`?");
         for Own { name, code, given, .. } in all {
             pipeline(&code, given).unwrap_or_else(|e| panic!("{name}: {e}"));
         }

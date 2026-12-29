@@ -278,7 +278,7 @@ fn fill(r: &mut Renderer, p: &Params, groups: &[Option<Handle>]) -> Result<u32, 
 struct App {
     scope: DedicatedWorkerGlobalScope,
     taken: Taken,
-    /// What the next visit begins with, if that is less than this one has: `Taken::after_late_pages`.
+    /// What the next visit begins with, if that is less than this one has: `Taken::too_short`.
     next: Option<Taken>,
     /// The device was given back only to open it with or without its clock.
     switching: bool,
@@ -429,8 +429,14 @@ struct App {
     sun_edge: Option<u32>,
     /// `Params::frame`, or what `testMode` says instead.
     frames: bool,
+    /// What a test wants of the dark lines where things meet: `Params::contact`.
+    contact: Option<f32>,
     /// Shafts of sun where a zone has them: `Params::has_shafts`.
     shafts: bool,
+    /// The same for sunbeams in the air.
+    beams: bool,
+    /// An eye where a zone asks for one: `Params::has_eye`.
+    eyes: bool,
     names: bool,
     /// Colours that a zone's own shader lacks: `View::show_missing` and `View::lose_near`.
     show_missing: bool,
@@ -554,12 +560,19 @@ impl App {
             self.sun = n("sun").map_or(self.params.sun, |s| s as u32);
             self.sun_edge = n("sunEdge").map(|e| e as u32).filter(|e| [1024, 2048, 4096].contains(e));
             self.frames = n("frame").map_or(self.params.frame, |f| f != 0.0);
+            self.contact = n("contact").map(|c| c as f32).or(self.params.contact);
             // The same page with and without them, to find out what they cost. Where `Params::has_shafts` says no there are none.
             self.shafts = self.params.has_shafts() && n("shafts").is_none_or(|s| s != 0.0);
+            self.beams = self.params.has_beams() && n("beams").is_none_or(|b| b != 0.0);
+            self.eyes = n("eye").map_or(self.params.has_eye(), |e| e != 0.0);
             self.part = n("size").filter(|&s| s > 0.0).map(|s| s as f32);
             self.between = n("between").map_or(self.params.between, |b| b.clamp(0.0, 4.0) as u32);
             // The same: a place in one pass and in two, beside each other.
-            self.passes = n("passes").map_or(self.params.passes, |p| p as u32);
+            let passes = n("passes").map_or(self.params.passes, |p| p as u32);
+            if std::mem::replace(&mut self.passes, passes) != passes {
+                // What was counted while they were forced says nothing about where they pay.
+                self.two = Trial::of_passes();
+            }
             self.early = n("early").map_or(self.params.early, |e| e != 0.0);
             self.writes = n("writes").map_or(0, |n| n.clamp(0.0, 5000.0) as u32);
             if let Some(w) = &mut self.world {
@@ -1213,9 +1226,16 @@ impl App {
                     .post_message(&obj(&[ready, ("sharp", false.into())]));
             }
         }
+        if let Some(all) = self.world.as_mut().and_then(World::rested) {
+            tell(&self.scope, "rested", &all);
+        }
         let Some(settled) = self.settled_at else {
             return;
         };
+        if self.next.is_none() && self.renderer.as_ref().is_some_and(|r| r.pools.stays_short(&r.gpu)) {
+            self.next = self.taken.too_short();
+            self.next.iter().for_each(|n| tell(&self.scope, "known", &n.to_remember()));
+        }
         if !self.proven && now - settled.max(self.opened_at) > WELL_MS {
             self.proven = true;
             self.taken = self.taken.proven();
@@ -1583,6 +1603,7 @@ impl App {
             let wrong = world.and_then(|w| {
                 company.go(
                     r,
+                    self.hero.files(),
                     seated,
                     others,
                     sight,
@@ -1712,6 +1733,7 @@ impl App {
         {
             w.still = self.still;
             w.frames = self.frames;
+            w.eyes = self.eyes;
             w.look(turn * Vec3::NEG_Z);
             // If its file fails, nobody comes, and the one that stands there stays.
             let wants = self.horses && self.walking && self.hero.have_horse(self.steed) != GONE;
@@ -1796,7 +1818,7 @@ impl App {
         let hiding = self.params.hiding && self.taken.hiding() && !self.show_hidden && pays;
         // Those come and go also while the time stands, or a price taken then wouldn't be what a player pays.
         let trunks = self.trunks.now(r.frame_number() + 1);
-        let two = r.has_two_passes() && self.two.now(r.frame_number() + 1);
+        let two = r.has_two_passes() && (self.passes == 2 || self.passes == 1 && self.two.now(r.frame_number() + 1));
         let small = !r.pools.sizes.is_large();
         let view = View {
             cell: here.cell,
@@ -1822,16 +1844,19 @@ impl App {
             copies_to: self.thin.now(next),
             whole_to: world.as_deref().map_or(0.0, |w| w.whole_to),
             hiding,
-            two_passes: self.passes == 2 || self.passes == 1 && two,
+            two_passes: two,
             trunks: (self.params.trunks > 0 && trunks).then_some(self.params.trunks as f32 / 1000.0),
             // Not on phones, until its price is known there.
             sun: world.as_deref().and_then(World::sun).filter(|_| self.sun > 0 && !self.phone),
             sun_from: world.as_deref().map_or(gpu::sun::ABOVE, World::sun_from),
+            sun_there: world.as_deref().map_or(0.0, World::sun_there),
             sun_always: self.sun == 2,
             settle: self.still || world.as_deref().is_some_and(World::arrives),
             // 32 MB, or 8 for a card that has less room.
             sun_edge: self.sun_edge.unwrap_or(if small { 2048 } else { 4096 }),
+            contact: if self.params.low { 0.0 } else { self.contact.unwrap_or_else(|| world.as_deref().map_or(0.0, World::contact)) },
             shafts: world.as_deref().and_then(World::shafts).filter(|_| self.shafts),
+            beams: world.as_deref().and_then(World::beams).filter(|_| self.beams),
             high: (world.as_deref())
                 .filter(|w| !self.walking && !w.stands_high())
                 .map_or(0.0, |w| w.surface(self.camera.at)),
@@ -1946,8 +1971,11 @@ impl App {
             self.hiding
                 .counted(s.frame, s.hidden + s.hidden_in_cull, s.hidden_copies, full);
             // In two passes trunks don't hide anything of their own.
-            self.trunks.counted(s.frame, s.seen, s.hidden > 0 && !(r.has_two_passes() && self.two.was_on(s.frame)));
-            self.two.counted(s.frame, s.seen, s.hidden > 0);
+            self.trunks.counted(s.frame, s.seen, s.hidden > 0 && !(r.has_two_passes() && (self.passes == 2 || self.passes == 1 && self.two.was_on(s.frame))));
+            if self.passes == 1 {
+                self.two.counted(s.frame, s.seen, s.hidden > 0);
+                self.two.hides(s.frame, s.seen, s.hidden);
+            }
             let settling = self.still || world.is_some_and(World::settles);
             let counts = thin::Counts { portions: s.portions, copies_looked_at: s.copies_looked_at, full };
             let load = thin::load(counts, &r.pools.sizes, r.first_copy(), copies);
@@ -2206,7 +2234,8 @@ impl App {
             (Now::SeatsTables, seats[1] as f64),
             (Now::SeatsPlants, seats[2] as f64),
             (Now::SeatsModels, seats[3] as f64),
-            (Now::SeatsShaders, seats[4] as f64),
+            // Kinds with shaders of any sort: three rungs, one line.
+            (Now::SeatsShaders, seats[4..].iter().copied().max().unwrap_or(0) as f64),
             (Now::SeatsFilled, w.seats_filled as f64),
             (Now::RowsVisited, w.visited() as f64),
             (Now::ModelRooms, w.rooms_used() as f64),
@@ -2324,7 +2353,7 @@ async fn restart(app: Rc<RefCell<App>>) {
             tell(&a.scope, "lost", &reason);
         }
         if let Some(less) = less {
-            let next = a.next.or_else(|| a.taken.after_late_pages().filter(|_| old.pools.has_grown()));
+            let next = a.next.or_else(|| a.taken.too_short().filter(|_| old.pools.has_grown()));
             a.next = next.filter(|n| n.share.is_below(less.share));
             a.taken = less;
             a.most_pixels = a.most_pixels.min(less.share.pixels());
@@ -2428,6 +2457,7 @@ async fn run(
     let word = |name| get(data, name).as_string().unwrap_or_default();
     let mut params = Params::on_page(&word("query"), get(data, "low").is_truthy(), &word("picked"))?;
     params.made = get(data, "made").as_string().unwrap_or_default();
+    params.rested = get(data, "rested").as_string().unwrap_or_default();
     if let Ok(pose) = Pose::try_from(numbers_in(data, "at"))
         && pose.iter().all(|n| n.abs() < 1e6)
     {
@@ -2441,7 +2471,11 @@ async fn run(
     let known = get(data, "known").as_string();
     let died = get(data, "died").as_string();
     let ends = get(data, "ends").as_f64().unwrap_or(0.0) as u32;
-    params.made = crate::params::files_for(params.made, params.low, phone);
+    let plainer = match params.pools {
+        Some(share) => share.is_small(),
+        None => Taken::takes_plainer(memory, phone, known.as_deref(), died.as_deref(), ends),
+    };
+    params.made = crate::params::files_for(params.made, params.low, phone, plainer);
     crate::looks::try_out(&params);
     if params.real() {
         params.pipelines = 0;
@@ -2676,7 +2710,10 @@ async fn run(
         sun: params.sun,
         sun_edge: None,
         frames: params.frame,
+        contact: params.contact,
         shafts: params.has_shafts(),
+        beams: params.has_beams(),
+        eyes: params.has_eye(),
         names: false,
         show_missing: false,
         lose_near: false,

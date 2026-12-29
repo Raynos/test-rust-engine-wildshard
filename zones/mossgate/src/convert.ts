@@ -89,7 +89,8 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
     const mottle = value('uMottle'), rim = value('uRim'), wind = value('uWindAmt'), leaf = { aSway: 1 };
     if ('MILL_WHEEL' in d) return { m: material(things.wheel, { water: value('uWheelWater') }, look), tint, keep: { aRest: 4 }, flat };
     if ('GRAIN' in d) return { m: material(things.wood, { mottle, rim, ...(cave ? { cave } : {}) }, look), tint, keep: { aGrain: 4 }, flat };
-    if ('CRACKS' in d || 'COURSE' in d || 'MOSS' in d) return { m: material(things.stone, { ...(cave ? { cave } : {}), moss: value('uMoss'), mottle, cracks: on('CRACKS'), course: on('COURSE'), boulder: on('FIELD_BOULDER'), mossy: (u.uMossCol.value as Color).toArray() }, look), tint, keep: { aGrain: 4 }, flat };
+    // (Low paints stone at its points: a pillar of cut stones was one pale block there, so what has courses keeps its shader)
+    if ('CRACKS' in d || 'COURSE' in d || 'MOSS' in d) return { m: material(things.stone, { ...(cave ? { cave } : {}), moss: value('uMoss'), mottle, cracks: on('CRACKS'), course: on('COURSE'), boulder: on('FIELD_BOULDER'), mossy: (u.uMossCol.value as Color).toArray() }, 'COURSE' in d ? { ...look, painted: false } : look), tint, keep: { aGrain: 4 }, flat };
     if ('ROOF_TURF' in d) return { m: material(plants.crown, { turf: 1, wind: 0, frond: picture(u.uTurfPigment.value) }, look), tint, keep: leaf, flat };
     if ('ANCIENT_CROWN' in d) return { m: material(plants.crown, { turf: 0, wind, frond: picture(u.uOakPigment.value) }, look), tint, keep: leaf, flat };
     if ('TREE' in d) return { m: material(plants.tree, { wind, rim, mottle, dabs: on('DABS'), oak: on('OAK_FOLIAGE'), pasture: on('PASTURE_OAK'), frond: u.uOakPigment ? picture(u.uOakPigment.value) : T.noise }, look), tint, keep: leaf, flat };
@@ -176,6 +177,7 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
 
   // ---- everything built ----
   const LATER = /^(under$|under:|underfires|sky$|grass$|flames$|water$|far-country$|contact)/;      // (what lies under the hills has its own part)
+  const STAYS = 'stays';      // (ropes over the bridges of the Canopy Walk, 1 m over the deck: people go through them, as in the room)
   const walk = (o: any, set: string): void => {
     if (LATER.test(o.name) || o === w.flora.field.group || o === w.particles.group || o === w.millWheel || o === w.glowworms) return;
     if (o.isLOD) { walk(o.levels[0].object, 'road stones'); return; }
@@ -187,7 +189,7 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
     } else if (o.isMesh) {
       const m = o.material as ShaderMaterial, g = o.geometry as BufferGeometry;
       if (m.uniforms?.uBiomeTex) { if ('EXPOSED_GRANITE' in m.defines) add('granite', plain(g, null).applyMatrix4(o.matrixWorld), material(landing.ground, { granite: 1 })); }      // (the land itself is the zone's ground)
-      else if (g.getAttribute('position') && m.uniforms) { const paint = paintOf(m); add(here, shapeOf(g, paint).applyMatrix4(o.matrixWorld), paint.m); }
+      else if (g.getAttribute('position') && m.uniforms) { const paint = paintOf(m), mesh = add(o.name === STAYS ? STAYS : here, shapeOf(g, paint).applyMatrix4(o.matrixWorld), paint.m); if (o.name === STAYS) solid(mesh, false); }
       else console.log('mossgate: left out', here, m.type);
     }
     for (const c of o.children) walk(c, here);
@@ -197,7 +199,7 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
   scene.updateMatrixWorld(true);
   for (const c of scene.children) walk(c, '');
   // What was built again and again and then merged is stored once. Of the rest, small loose pieces leave with distance (nobody sees a pot from 500 m).
-  const SMALL = 1.5, built = world.children.filter((o: any) => o.isMesh && !o.isInstancedMesh && !['granite'].includes(o.name)) as Mesh[], own = new Group(); own.name = 'built';
+  const SMALL = 1.5, built = world.children.filter((o: any) => o.isMesh && !o.isInstancedMesh && !['granite', STAYS].includes(o.name)) as Mesh[], own = new Group(); own.name = 'built';
   for (const m of built) own.add(m);
   world.add(own); const found = shareRepeats(own); report['built, shared again'] = { shapes: found.things, copies: found.copies, triangles: found.after - found.before };
   for (const m of [...own.children] as Mesh[]) {
@@ -388,8 +390,8 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
     zone.field('grass', name(new Mesh(blade, material(plants.blade, {}, { side: 'double' })), 'tuft'), {
       // (whole to 45 m, as in the room, which has it gone at 54. What it loses in shade comes from this zone's own shaders, run with sun and without)
       // Of the cook's coarser tufts the second is as good as the first. The last is one small triangle, and for low grass it came in from 20 m on: a bare lawn.
-      // An iPhone has 54 pictures a second with it, 47 in the worst one.
-      whole: 45, shapes: 2, onPhones: { whole: 45, shapes: 2 }, inShade: { sunny: [.89, .831, .604], turned: .929 },
+      // On phones with all its shapes: an iPhone has 54 pictures a second so, 47 in the worst one. Whole tufts are twice the triangles, untimed, and too bright in shade there.
+      whole: 45, shapes: 2, onPhones: { whole: 45 }, inShade: { sunny: [.89, .831, .604], turned: .929 },
       perM2: 13.8, reach: 60, size: [LOWEST, TALL], step: 1, density: (x, z) => land.grass(x, z).keep, tint: (x, z) => land.grass(x, z).colour.map((v) => v * 3) as [number, number, number],
       tall: (x, z) => { const t = land.grass(x, z); return top(.35 * (.75 + t.lush * .4) * (.55 + .85 * t.clump)); }, height: (x, z) => w.H.h(x, z) - 250.03,
     });
@@ -408,7 +410,8 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
       // (the kit takes a copy of a field's shape, and a copy isn't known as leaves any more: so it gets this one)
       if (k === 0) { leaves(g2, { each: 1, last: 4 }); g2.clone = () => g2; }
       const what = ['daisies', 'umbels', 'spikes'][k];
-      zone.field(what, name(new Mesh(g2, material(plants.flower, { close: k === 2 ? 0 : .28 }, { side: 'double' })), what), {
+      // (Low paints most things at their points and moves none: there the swollen bells stayed swollen, three times too large in front of your feet, and all one pale blue)
+      zone.field(what, name(new Mesh(g2, material(plants.flower, { close: k === 2 ? 0 : .28 }, { side: 'double', painted: false })), what), {
         // Of the coarser shapes the cook left the daisies and umbels a stalk without petals and the bells petals without a stalk.
         whole: 45, shapes: 1, onPhones: { shapes: 1 }, inShade: { sunny: [.682, .627, .518], turned: 1 },
         // (without `whole` the engine keeps every plant up to an eighth of the reach: 20 m, about where the room starts to fade them)

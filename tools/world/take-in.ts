@@ -14,10 +14,8 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { fitsWorld } from '../../packages/sdk/src/fits-world.ts';
 import { LIST, openHandIn, PICTURES, type HandIn } from '../../packages/sdk/src/hand-in.ts';
-import { limits, warnings } from '../../packages/sdk/src/limits.ts';
-import { checkPack, openPack } from '../../packages/sdk/src/read.ts';
+import { bodiesOf, judge } from '../taking/judge.ts';
 
 const ROOT = resolve(import.meta.dirname, '../..');
 export interface Places { out: string; zones: string; head: string; cook: string }
@@ -34,25 +32,18 @@ export function named(head: string, heroes: readonly string[], mounts: readonly 
 
 /** Checks and cooks a parcel, and says what goes where. It throws with all that is wrong, and writes only into a folder of its own that it takes away. */
 export function takeIn(parcel: Uint8Array, places: Places): Taken {
-  const { list, files } = openHandIn(parcel), { slug } = list, text = (ending: string): string => Buffer.from(files.get(`${slug}.${ending}`) ?? []).toString('utf8');
-  const open = openPack(files.get(`${slug}.wspack`)!), traits = text('traits'), faults = checkPack(open);
-  // The rest reads the pack as if it were whole.
-  if (faults.length) throw new Error(`Its pack breaks the contract:\n${faults.join('\n')}`);
-  if (open.pack.zone.slug !== slug) faults.push(`its pack is of the zone "${open.pack.zone.slug}", and it says that it is "${slug}"`);
-  const sizes = [...files].map(([path, b]) => ({ path, bytes: b.byteLength })), fits = fitsWorld(open), notes = [...fits.notes, ...warnings(sizes, open)];
-  faults.push(...limits(sizes, open, traits, 0, text('loose')), ...fits.faults);
+  // The same judge as for a parcel that goes to a page at once: tools/taking.
+  const { list, files, faults, notes } = judge(openHandIn(parcel)), { slug } = list;
 
   // What is here already belongs to somebody.
   const home = join(places.zones, slug), before = join(home, LIST), had = existsSync(before) ? new Set((JSON.parse(readFileSync(before, 'utf8')) as HandIn).files.map((f) => f.path)) : new Set<string>();
   if (existsSync(join(home, 'zone.ts'))) faults.push(`${home} has the source of a zone of this name: this one needs another slug`);
-  const says = (what: RegExp): string[] => [...new Set([...traits.matchAll(what)].map((m) => m[1]!))], heroes = says(/^hero (\S+)/gm), mounts = says(/^mount (\S+) like /gm);
+  const { heroes, mounts } = bodiesOf(Buffer.from(files.get(`${slug}.traits`)!).toString('utf8'));
   const head = readFileSync(places.head, 'utf8'), known = new Set([...head.matchAll(/^(?:hero|mount) (\S+)$/gm)].map((m) => m[1]!));
   for (const n of [...heroes, ...mounts]) {
     const file = `${n}.wshero`;
-    if (!files.has(file)) faults.push(`${file} is missing, and the zone says that it brings it`);
-    else if (!had.has(file) && (known.has(n) || existsSync(join(places.out, file)))) faults.push(`there is a ${n} in the world already: theirs needs another name`);
+    if (files.has(file) && !had.has(file) && (known.has(n) || existsSync(join(places.out, file)))) faults.push(`there is a ${n} in the world already: theirs needs another name`);
   }
-  for (const path of files.keys()) if (path.endsWith('.wshero') && ![...heroes, ...mounts].includes(path.slice(0, -'.wshero'.length))) faults.push(`${path} is in it, and the zone says nothing of it`);
   if (faults.length) throw new Error(faults.join('\n'));
 
   const work = mkdtempSync(join(tmpdir(), 'take-in-')), at = (name: string): string => join(work, name), to = new Map<string, Uint8Array>();
@@ -62,13 +53,13 @@ export function takeIn(parcel: Uint8Array, places: Places): Taken {
   };
   try {
     mkdirSync(at('cook'));
-    for (const [path, b] of files) if (/^cook\/|\.(wspack|wslife|wslite)$/.test(path)) writeFileSync(at(path), b);
+    for (const [path, b] of files) if (/^cook\/|\.(wspack|wslife)$/.test(path)) writeFileSync(at(path), b);
     cook(`${slug}.wspack`, 'new.wshard', ...list.cook.options);
     cook('check', 'new.wshard');
     const cooked = readFileSync(at('new.wshard')), theirs = files.get(`${slug}.wshard`)!;
     if (!Buffer.from(theirs).equals(cooked)) notes.push('this cook makes other bytes of the pack than its author\'s did. Ours count; look at the zone before it goes out');
-    // Who lives there on phones is made from the others: a file that isn't would show somebody else.
-    if (files.has(`${slug}.wslite`)) cook('lite', `${slug}.wslife`, `${slug}.wslite`, 'same');
+    // Who lives there on phones is made from the others, and never handed in: such a file could show somebody else.
+    if (files.has(`${slug}.wslife`)) { cook('lite', `${slug}.wslife`, `${slug}.wslite`); to.set(join(places.out, `${slug}.wslite`), readFileSync(at(`${slug}.wslite`))); }
     for (const [path, b] of files) {
       if (path.startsWith('cook/')) continue;
       const own = path === 'credits.txt' || (PICTURES as readonly string[]).includes(path);

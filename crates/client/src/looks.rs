@@ -5,6 +5,8 @@
 use crate::params::Params;
 use format::Space;
 use glam::Vec3;
+use gpu::beams::Beams;
+use gpu::eye::{Eye, Side};
 use gpu::rows::Lens;
 use crate::traits::numbers;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
@@ -44,11 +46,18 @@ pub struct Look {
     pub glow_from: f32,
     /// The lens that opens in the dark and closes in the light, for a zone whose original has one.
     pub lens: Option<Lens>,
+    /// The eye that gets used to dark and bright, for a zone that asks for one, and what is different in its halls.
+    pub eye: Option<Eye>,
+    pub eye_halls: Option<[Side; 2]>,
     /// How far the eye is open for who looks in from another zone, up to 1. 0: the zone says nothing, and it is as far open
     /// as inside. See `Looks::seen`.
     pub outside: f32,
+    /// How strong the dark lines are where things meet, contact.wgsl; 1 is plain, 0 is none.
+    pub contact: f32,
     /// How strong the shafts of sun are, `rays` in shafts.wgsl; 0 is none.
     pub shafts: f32,
+    /// Sunbeams in the air, for a zone that has `shadows`.
+    pub beams: Option<Beams>,
     /// Below the horizon it shows what its own sky's shader paints there, a sea of cloud. Above it all zones have the world's sky.
     pub below: bool,
     /// It is lit for the evening, and so much of the light the sky has over it; 0 is day, like everywhere.
@@ -56,6 +65,12 @@ pub struct Look {
 }
 
 impl Look {
+    /// All that `read` knows.
+    pub const WORDS: [&str; 19] = [
+        "shade", "back", "crowns", "wide", "frame", "shadows", "shadows_from", "even", "tall", "glow_from", "lens", "outside", "shafts", "below", "evening",
+        "eye", "eye_halls", "contact", "beams",
+    ];
+
     /// One line of a zone's traits. None if its numbers are wrong; a word of a later version is left out.
     pub fn read(&mut self, what: &str, rest: &[&str]) -> Option<()> {
         let share = |n: &f32| (0.0..1.0).contains(n);
@@ -74,8 +89,23 @@ impl Look {
                 let [exposure, key, share, most] = numbers(rest).filter(|n: &[f32; 4]| n.iter().all(|n| *n > 0.0))?;
                 self.lens = Some(Lens { exposure, key, share, most });
             }
+            "eye" if rest == ["0"] => self.eye = None,
+            "eye" => {
+                let [a, b, c, d, e, f, up, down] = numbers(rest)?;
+                let [bright, dark] = sides([a, b, c, d, e, f])?;
+                let speed = Some([up, down]).filter(|s| s.iter().all(|s| (0.05..=20.0).contains(s)))?;
+                self.eye = Some(Eye { bright, dark, speed });
+            }
+            "eye_halls" => self.eye_halls = Some(sides(numbers(rest)?)?),
             "outside" => [self.outside] = numbers(rest).filter(|[n]| *n > 0.0 && *n <= 1.0)?,
+            "contact" => [self.contact] = numbers(rest).filter(|[n]| (0.0..=2.0).contains(n))?,
             "shafts" => [self.shafts] = numbers(rest).filter(|[n]| (0.0..=4.0).contains(n))?,
+            "beams" if rest == ["0"] => self.beams = None,
+            "beams" => {
+                let [strength, r, g, b, reach, from, to] = numbers(rest)?;
+                let fits = (0.0..=8.0).contains(&strength) && [r, g, b].iter().all(|c| (0.0..=1.0).contains(c)) && (8.0..=80.0).contains(&reach) && from < to;
+                self.beams = Some(Beams { strength, colour: [r, g, b], reach, high: [from, to] }).filter(|_| fits)?.into();
+            }
             "frame" => self.frame = numbers(rest)?,
             "shadows" => self.shadows = numbers(rest)? != [0.0],
             "even" => self.even = numbers(rest)? != [0.0],
@@ -83,6 +113,15 @@ impl Look {
         }
         Some(())
     }
+}
+
+/// `above top to below top to` of a zone's eye: it closes above the one and opens below the other, which is no brighter. A top of 0 is
+/// none, and it goes to an eighth or to eight times the light at most.
+fn sides([above, high, least, below, low, most]: [f32; 6]) -> Option<[Side; 2]> {
+    let tops = |t: f32| if t > 0.0 { t } else { f32::INFINITY };
+    let fits = below > 0.0 && below <= above && above < 100.0 && high >= 0.0 && low >= 0.0 && tops(low) <= tops(high);
+    let goes = (0.125..=1.0).contains(&least) && (1.0..=8.0).contains(&most);
+    (fits && goes).then(|| [Side::new([above, high, least]), Side::new([below, low, most])])
 }
 
 /// What somebody has looked at in a zone, with the very file of it that goes online, and what is written down but not
@@ -173,6 +212,12 @@ impl Looks {
         self.now(TRIAL.load(Relaxed)).lens
     }
 
+    /// The eye of a zone for a camera that has come so far into it, and is under its open sky by `open`, 1, or in one of its halls, 0.
+    pub fn eye(&self, share: f32, open: f32) -> Option<Eye> {
+        let look = self.now(TRIAL.load(Relaxed));
+        look.eye.filter(|_| share > 0.0).map(|e| e.here(share, look.eye_halls.map(|h| (h, 1.0 - open))))
+    }
+
     /// How much of its light a zone shows to the camera, `share` of whose sky is the zone's: all of it inside, `outside` from
     /// elsewhere. On the way each step looks as large as the one before.
     pub fn seen(&self, share: f32) -> f32 {
@@ -185,9 +230,22 @@ impl Looks {
         self.now(TRIAL.load(Relaxed)).wide * f32::from_bits(WIDER.load(Relaxed))
     }
 
+    /// How strong the dark lines of a zone are where things meet, or 0.
+    pub fn contact(&self) -> f32 {
+        self.now(TRIAL.load(Relaxed)).contact
+    }
+
     /// How strong the shafts of sun of a zone are, or 0.
     pub fn shafts(&self) -> f32 {
         self.now(TRIAL.load(Relaxed)).shafts
+    }
+}
+
+impl Looks {
+    /// The sunbeams of a zone where they have so much of their strength, or none. Without live shadows nobody knows where they are.
+    pub fn beams(&self, share: f32) -> Option<Beams> {
+        let look = self.now(TRIAL.load(Relaxed));
+        look.beams.filter(|_| look.shadows && share > 0.0).map(|b| Beams { strength: b.strength * share, ..b })
     }
 }
 
@@ -235,6 +293,16 @@ mod tests {
         assert_eq!(asked(&p), asked(&Params::default()));
     }
 
+    /// `World::contact` adds up these, and at 0 the renderer makes nothing for them and takes the last step it always took.
+    #[test]
+    fn dark_lines_are_only_where_a_zone_asks_for_them() {
+        assert_eq!(Looks::default().contact(), 0.0);
+        let mut own = Look::default();
+        own.read("contact", &["0.8"]).unwrap();
+        assert_eq!(Looks { own, ..Looks::default() }.contact(), 0.8);
+        assert!(own.read("contact", &["2.1"]).is_none() && Params::default().contact.is_none());
+    }
+
     #[test]
     fn a_zone_may_say_from_how_far_things_throw_a_shadow() {
         let mut own = Look::default();
@@ -260,6 +328,24 @@ mod tests {
         let none = Looks::default();
         assert!(none.lens().is_none() && !none.stands_high() && none.glow_from() == 0.0);
         assert!(own.read("lens", &["1", "0.057", "0.516"]).is_none() && own.read("lens", &["1", "0", "1", "1"]).is_none());
+    }
+
+    #[test]
+    fn a_zone_may_have_an_eye_that_gets_used_to_dark_and_bright() {
+        let mut own = Look::default();
+        for (what, rest) in [("eye", "0.42 0 0.66 0.16 0.24 1.7 1.5 3"), ("eye_halls", "0.1 0.3 0.8 0.1 0.3 1.4")] {
+            own.read(what, &rest.split(' ').collect::<Vec<_>>()).unwrap();
+        }
+        let zone = Looks { own, ..Looks::default() };
+        let inside = zone.eye(1.0, 1.0).unwrap();
+        assert_eq!((inside.bright, inside.dark), (Side::new([0.42, 0.0, 0.66]), Side::new([0.16, 0.24, 1.7])));
+        assert_eq!((inside.speed, zone.eye(1.0, 0.0).unwrap().dark), ([1.5, 3.0], Side::new([0.1, 0.3, 1.4])));
+        assert!((zone.eye(0.5, 1.0).unwrap().dark.to * 2.0 - inside.dark.to).abs() < 1e-6, "half of it on the way in");
+        assert!(zone.eye(0.0, 1.0).is_none() && Looks::default().eye(1.0, 1.0).is_none());
+        for odd in ["0.1 0 0.66 0.2 0 1.7 1 1", "0.4 0 1.1 0.2 0 1.7 1 1", "0.4 0 0.5 0.2 0 0.9 1 1", "0.4 0.3 0.5 0.2 0.5 1 1 1", "0.4 0 0.5 0.2 0 1 0 1", "1 1"] {
+            assert!(own.read("eye", &odd.split(' ').collect::<Vec<_>>()).is_none(), "{odd}");
+        }
+        assert!(own.read("eye", &["0"]).is_some() && own.eye.is_none());
     }
 
     #[test]
@@ -311,6 +397,20 @@ mod tests {
         assert!(read("shade", &["3"]).is_none());
         assert!(read("frame", &["0.2"]).is_none());
         assert!(read("shafts", &["-1"]).is_none() && read("shafts", &["1.3"]).is_some());
+    }
+
+    #[test]
+    fn a_zone_with_live_shadows_may_have_sunbeams() {
+        let mut own = Look { shadows: true, ..Look::default() };
+        own.read("beams", &["1.3", "1", "0.815", "0.51", "44", "14", "34"]).unwrap();
+        let plain = Beams { strength: 1.3, colour: [1.0, 0.815, 0.51], reach: 44.0, high: [14.0, 34.0] };
+        let zone = Looks { own, ..Looks::default() };
+        assert_eq!((zone.beams(1.0), zone.beams(0.0)), (Some(plain), None));
+        assert_eq!(zone.beams(0.5).unwrap().strength, 0.65);
+        assert!(Looks { own: Look { shadows: false, ..own }, ..zone }.beams(1.0).is_none() && Looks::default().beams(1.0).is_none());
+        for odd in ["9 1 1 1 44 14 34", "1 1 1 1 4 14 34", "1 1 1 1 44 34 14", "1 2 1 1 44 14 34", "1"] {
+            assert!(own.read("beams", &odd.split(' ').collect::<Vec<_>>()).is_none(), "{odd}");
+        }
     }
 
     #[test]

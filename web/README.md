@@ -71,6 +71,14 @@ repeats what they say.
 |                 |          | zone that says so has; 0 on phones, where 1    |
 |                 |          | switches them on. Never in the low graphics,   |
 |                 |          | and none without `bloom`                       |
+| `beams`         | 1        | 0 leaves out the sunbeams in the air, which    |
+|                 |          | only a zone that says so has; 0 on phones,     |
+|                 |          | where 1 switches them on. Never in the low     |
+|                 |          | graphics, and none without `bloom`             |
+| `eye`           | 1        | 0: no eye gets used to dark and bright, which  |
+|                 |          | only a zone that says so has; 0 on phones,     |
+|                 |          | where 1 switches it on. Never in the low       |
+|                 |          | graphics                                       |
 | `mips`          | 1        | 2: the low graphics mix two mips of a texture, |
 |                 |          | as the full ones always do, to compare         |
 | `detail`        | 1        | share of the full distance at which every step |
@@ -322,7 +330,8 @@ open (`brief.rs`). With that the picture begins with only the kind at the start,
 one can fly. Only kinds within 150 m of the player open with it. Then the others in the 5 x 5
 cells round it open, the nearest first. In flight those open that come into the 5 x 5, and those that will after one more cell (`openings.rs`). Until then
 their far shape from the world file stands there. While kinds open in flight nothing is loaded ahead,
-for at most 10 s. When the line has nothing else to do, the other kinds open too, the nearest first; of
+for at most 10 s. When the line has nothing else to do, the other kinds open too, the nearest first, and at the
+start as soon as the 5 x 5 are open, for Play waits for them; of
 those comes only the coarse look, unless the whole world fits on the disk. Without a `.kinds` file that belongs to the world file and to this code, all kinds open
 at the start, and the console says so.
 
@@ -641,6 +650,8 @@ This page adds:
 ```ts
 state(): "loading" | "running" | "done" | "error" | "restarting"
 // `testMode` also takes `hide` and `within`, as in the address, `shafts`: 0 for none of the sun,
+// `beams`: 0 for no sunbeams in the air,
+// `eye`: 0 for none that gets used to dark and bright,
 // `bare`: no plants, and
 // `still`: wind, water, light and the steering of detail stand still, for comparing pictures.
 // `showHidden` draws also what near ground and buildings hide; the picture must stay the same.

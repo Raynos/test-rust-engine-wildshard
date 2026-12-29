@@ -221,6 +221,25 @@ const HURRIES: f32 = 0.4;
 const TILES: usize = 1;
 /// Quality moves in steps of so many halvings, a hundredth. Each is a twenty-fifth of a slide from one shape to the next.
 const SHOWN: f32 = 0.014;
+/// Where more is needed than there is, some of it never loads, and nobody knows what: it may be the ground. The levels of detail end
+/// somewhere, and what the ladder and the nearest things take gives way at none of them. So once that has lasted so many seconds, all
+/// distances shrink, those too, and again after each of so many more until everything fits.
+const STARVES_S: [f32; 2] = [2.5, 1.0];
+/// So many halvings at a time, and in all.
+const STARVES: [f32; 2] = [0.125, 0.5];
+const STARVED: f32 = 4.0;
+/// On the way they grow back, so many halvings a second, once the levels of detail have so many halvings to give again.
+const FEEDS: [f32; 2] = [0.25, 2.0];
+/// So many halvings smaller all distances begin with `Config::begins_least`. Everywhere in the largest city there is, the least detail
+/// needed at most 1.44 times a small store's pages. They grow by so many at a time once nothing has waited and the need has been the
+/// same for so many seconds.
+const STARVES_FIRST: f32 = 3.0;
+const FEED: f32 = 0.25;
+const FEED_S: f32 = 0.15;
+/// By so many halvings of the pages each halving of the distances counts, at least and at most. As at most until a step has told.
+const FEED_BRINGS: [f32; 2] = [1.0, 3.0];
+/// So small a share of what is needed may be on its way when nothing waits.
+const FEW_WAIT: f32 = 0.01;
 /// After a jump, detail goes straight to what fits until all has loaded, or until so many seconds
 /// of flight.
 const SETTLES_S: f32 = 5.0;
@@ -379,6 +398,7 @@ pub(crate) struct Sizes {
     taken_at: WorldPos,
     /// Seconds in which a pool has asked for more than there is.
     pub(crate) over_s: f32,
+    pub(crate) starving: Starving,
     /// So many nodes were told of the last change, and so many have still to hear of it: on a busy processor for many seconds.
     told: usize,
     pub(crate) to_hear: usize,
@@ -400,6 +420,25 @@ struct Rest {
     had: f32,
     asked: f32,
     turned: f32,
+}
+
+/// How far all distances have shrunk because not even the least detail fits.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Starving {
+    /// In halvings.
+    pub down: f32,
+    /// For so many seconds something has waited in vain.
+    waits_s: f32,
+    /// It gave way here, so nothing comes back before the camera moves.
+    gave: bool,
+    /// After a jump: the distances still grow, and detail waits for that.
+    pub feeds: bool,
+    /// The pages needed in the last frame, and for how many seconds as many while nothing waits.
+    needed: f32,
+    same_s: f32,
+    /// How full it was before the last step, and what such a step brings, see `FEED_BRINGS`.
+    was: f32,
+    brings: f32,
 }
 
 /// Turns "needs level x or finer" into "in use at level x".
@@ -493,6 +532,7 @@ impl Sizes {
             kept: Rest::default(),
             taken_at: WorldPos::default(),
             over_s: 0.0,
+            starving: Starving::default(),
             told: 0,
             to_hear: 0,
             filled: [0.0; 2],
@@ -522,6 +562,11 @@ impl Sizes {
 
     pub(crate) fn changed_at(&self) -> f64 {
         self.changed_at
+    }
+
+    /// For so many seconds the camera has stood still and nothing was on its way.
+    pub fn quiet_s(&self) -> f32 {
+        self.quiet_s
     }
 
     /// When the last sweep of the place where the camera is began.
@@ -1372,7 +1417,7 @@ impl Brain {
         // Shapes that haven't come yet bring more, and how much is anybody's guess: in the city, at the lowest detail there is,
         // 9,154 pages of them brought 10,800. So detail grows once only a few are left, and as if each brought four.
         // An old sweep doesn't know what has come since. Then all that still waits in line counts.
-        let missing = if by_need { (self.queued.len() as u32 + self.stats.in_flight) as f32 } else { at(&self.sizes.blind, halvings) };
+        let missing = if by_need || self.cfg.begins_least { (self.queued.len() as u32 + self.stats.in_flight) as f32 } else { at(&self.sizes.blind, halvings) };
         let unseen = missing / (self.pages.needed as f32).max(1.0);
         let fills_to = if by_need { FILLS_BY_NEED } else { ARRIVES_TO } / (1.0 + ARRIVAL_BRINGS * unseen);
         let (over, to) = match (self.settling, self.cfg.back_px_per_s > 0.0) {
@@ -1428,7 +1473,7 @@ impl Brain {
             let more = 1.0 + BLIND_BRINGS * blind / (self.pages.needed as f32).max(1.0);
             let most = pools.min(pools_least.max(real)).max(at(&drawn, halvings)).max(at(&entries, halvings)) * more;
             let guess = self.cfg.back_px_per_s > 0.0 && most < MUCH_ROOM[1];
-            let known = if grows { steady && needs_no_more && !self.settles_yet() && unseen <= FEW_UNSEEN && may_rise(fills_to) < halvings } else { blind <= 16.0 + 0.02 * self.pages.needed as f32 || guess };
+            let known = if grows { !self.sizes.starving.feeds && steady && needs_no_more && !self.settles_yet() && unseen <= FEW_UNSEEN && may_rise(fills_to) < halvings } else { blind <= 16.0 + 0.02 * self.pages.needed as f32 || guess };
             if known {
                 if may_rise(0.6) < halvings {
                     // So much room can't be the limit it ran into.
@@ -1436,7 +1481,8 @@ impl Brain {
                 }
                 // What slides loads no further ahead than it gets in a few seconds.
                 let slow = !self.settling && !grows && (self.cfg.back_px_per_s == 0.0 || may_rise(MUCH_ROOM[0]) >= halvings);
-                let most = if slow { self.sizes.raise.min(RAISE_FLYING) } else if by_need { GROWS * 0.5 } else if grows && (unseen > 0.02 || may_rise(LEAPS_TO) > halvings - 2.0 * GROWS) { self.sizes.raise.min(GROWS) } else { self.sizes.raise };
+                let most = if slow { self.sizes.raise.min(RAISE_FLYING) } else if by_need || grows && self.cfg.begins_least { GROWS * 0.5 } else if grows && (unseen > 0.02 || may_rise(LEAPS_TO) > halvings - 2.0 * GROWS) { self.sizes.raise.min(GROWS) } else { self.sizes.raise };
+                let most = if grows && self.arrive.is_near { most.min(GROWS * 0.5) } else { most };
                 new = may_rise(if grows { fills_to } else { RAISE_TO }).clamp(halvings - most, halvings).max(self.sizes.barred.min(halvings));
                 // What it takes comes out of the margin.
                 let [wide, narrow] = [0, 1].map(|k| (at(&self.sizes.pools[k], new) + least[k]) * scale);
@@ -1475,7 +1521,7 @@ impl Brain {
             new = halvings;
         }
         let looked = self.sizes.begun.min(self.sizes.begun_here) >= self.sizes.changed_at + 0.05;
-        if needs_no_more && !self.settles_yet() && looked && steady && unseen <= 0.02 && new >= halvings && may_rise(ARRIVES_TO) >= halvings - REST_STEP {
+        if needs_no_more && !self.sizes.starving.feeds && !self.settles_yet() && looked && steady && unseen <= 0.02 && new >= halvings && may_rise(ARRIVES_TO) >= halvings - REST_STEP {
             self.arrive.goes_on = false;
         }
         self.set_goal(new.min(LAST), new_m);
@@ -1698,22 +1744,88 @@ impl Brain {
         self.stats.seen_px[0] * land.max(models) <= self.cfg.limit_px * 1.02
     }
 
+    /// While something waits in vain because the pools are too small for all that is needed, everything gives way, step by step. And it
+    /// comes back only as far as that surely fits. Only with `Config::begins_least`: a roomier store has levels enough.
+    fn starve(&mut self) {
+        if !self.cfg.begins_least {
+            return;
+        }
+        let (full, needed) = (self.fullest(6), self.pages.needed as f32);
+        // Who hasn't heard of the last change yet still holds what was needed before it.
+        let heard = self.want_due.len() < 64;
+        // At rest what was let go comes back only below the mark, see `gaps.rs`. The levels of detail go there by themselves if they can.
+        let ends = self.rests() && self.now - self.sizes.changed_at > f64::from(STARVES_S[1]);
+        let most = if ends { MARK + MARK_IS_HELD } else { FULL };
+        let waits = self.queued.len() as f32 + self.stats.in_flight as f32 > needed * FEW_WAIT;
+        let begins = self.settles_yet();
+        let s = &mut self.sizes.starving;
+        if self.jump {
+            let least = if self.arrive.grows { STARVES_FIRST } else { 0.0 };
+            *s = Starving { down: least, feeds: least > 0.0, brings: FEED_BRINGS[1], ..Starving::default() };
+            return;
+        }
+        if self.moved > 0.0 {
+            (s.gave, s.feeds) = (false, false);
+        }
+        if full > most {
+            s.same_s = 0.0;
+            if heard {
+                s.waits_s += self.dt;
+                if s.waits_s >= STARVES_S[0] {
+                    s.waits_s -= STARVES_S[1];
+                    s.down = (s.down + (0.5 * (full / MARK).log2()).clamp(STARVES[0], STARVES[1])).min(STARVED);
+                    (s.gave, s.feeds) = (true, false);
+                }
+            }
+            return;
+        }
+        s.waits_s = 0.0;
+        if s.down <= 0.0 {
+            s.feeds = false;
+            return;
+        }
+        if self.moved > 0.0 {
+            if self.down < LAST - FEEDS[1] {
+                s.down = (s.down - FEEDS[0] * self.dt).max(0.0);
+            }
+            return;
+        }
+        let same = heard && !waits && !begins && (needed - s.needed).abs() <= needed * 0.01;
+        s.needed = needed;
+        s.same_s = if same { s.same_s + self.dt } else { 0.0 };
+        if s.same_s < FEED_S || s.gave {
+            return;
+        }
+        s.same_s = 0.0;
+        if s.was > 0.0 {
+            // What the last step brought says what the next one will, and a little more.
+            s.brings = ((full / s.was).log2() / FEED * 1.25).clamp(FEED_BRINGS[0], FEED_BRINGS[1]);
+        }
+        if full * (s.brings * FEED).exp2() <= MARK {
+            (s.was, s.down) = (full, (s.down - FEED).max(0.0));
+        } else {
+            (s.was, s.feeds) = (0.0, false);
+        }
+    }
+
     /// Lets detail follow the size of the canvas. All distances go by the same share, so what is
     /// coarser still reaches further.
     fn slide_rows(&mut self) {
         self.follow_line();
         let [at, to] = self.rows;
+        self.starve();
         let line = (-self.follow.down).exp2();
-        if at == to && self.cfg.rows == to * line {
+        let all = line * (-self.sizes.starving.down).exp2();
+        if at == to && self.cfg.rows == to * all {
             return;
         }
         let by = if to < at { self.cfg.coarser_per_s } else { self.cfg.finer_per_s };
         let step = if self.settling { f32::MAX } else { 1.0 + by * self.dt };
         self.rows[0] = to.clamp(at / step, at * step);
-        let want = self.rows[0] * line;
+        let want = self.rows[0] * all;
         let share = want / self.cfg.rows;
         let step = if self.settling { SHOWN * 8.0 } else { SHOWN };
-        if (self.rows[0] != to || self.follow.down > 0.0) && share.log2().abs() < step {
+        if (self.rows[0] != to || self.follow.down > 0.0 || self.sizes.starving.down > 0.0) && share.log2().abs() < step {
             return;
         }
         let blunter = line / self.line_share;

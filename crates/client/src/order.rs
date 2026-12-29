@@ -57,6 +57,10 @@ const ENOUGH_LEAST: u64 = 1 << 20;
 /// answer begins is under way: see `Line::fill`. That is just enough for a full line. More would hold up the small pieces,
 /// and each of them leads to the next ones: with twice as much their first byte took 0.15 s instead of 0.06.
 const FILLS: f64 = 1.0;
+/// Until the first picture is sharp, so many times as much. The speed of the line is only known by what came, so a line that is once
+/// half empty is taken for a slower one and stays so: at 200 Mbit/s and 0.1 s it brought 15 of 25 MB a second from second 2 to 18. Small
+/// pieces may take a little longer meanwhile: PLAY waits for the whole world, not for them.
+const FILLS_AT_FIRST: f64 = 2.0;
 /// Nothing has been wanted for so many seconds: then nobody waits any more. Between two lots of small pieces the streamer
 /// wants nothing for a moment, and large requests that went in it held up the next lot by half a second at 200 Mbit/s.
 const QUIET: f64 = 0.5;
@@ -952,7 +956,7 @@ impl Line {
         let too_many = !self.is_urgent() && unseen >= most_unseen;
         let is_full = may_wait && (coming >= self.enough() || too_many);
         let enough = match self.somebody_waits() {
-            true => self.fills(),
+            true => self.fills_now(),
             false => (self.rate * (self.first_byte * AHEAD[1]).max(AHEAD[0])) as u64,
         };
         let is_short = !wanted && !self.gently && self.under_way(false) < enough;
@@ -1176,11 +1180,19 @@ impl Line {
     /// Whether so much is under way that nothing is loaded ahead beside what is wanted.
     fn is_filled(&self) -> bool {
         let along: u64 = self.coming.iter().map(|c| c.rides).sum();
-        self.under_way(true) + self.under_way(false) + along >= self.fills()
+        self.under_way(true) + self.under_way(false) + along >= self.fills_now()
     }
 
     fn fills(&self) -> u64 {
         ((self.rate * self.first_byte * FILLS) as u64).max(LEAST)
+    }
+
+    /// So much may be under way in all. At first that is more, in more requests and not in larger ones.
+    fn fills_now(&self) -> u64 {
+        match self.sharpens {
+            true => (self.fills() as f64 * FILLS_AT_FIRST) as u64,
+            false => self.fills(),
+        }
     }
 
     /// For the first view, or for anything else that the streamer has asked for: near things, in view or behind one.
@@ -2457,12 +2469,13 @@ mod tests {
                 .map(|f| f.wanted)
                 .collect();
             let wanted = all.iter().filter(|&&w| w).count();
+            assert!(all[..wanted].iter().all(|&w| w), "what is wanted goes first: {all:?}");
             (wanted, all.len() - wanted)
         };
-        // 0.6 MB comes before an answer begins. That much is under way, and what is wanted counts first.
+        // 0.6 MB comes before an answer begins. Twice that is under way, and a request ahead brings just under 0.6.
         assert_eq!(kinds(&mut line(14), 1.0), (14, 0), "all of the line");
-        assert_eq!(kinds(&mut line(4), 1.0), (4, 1), "they leave it empty");
-        assert_eq!(kinds(&mut line(0), 1.0), (0, 2), "nobody asks");
+        assert_eq!(kinds(&mut line(4), 1.0), (4, 2), "they leave it empty");
+        assert_eq!(kinds(&mut line(0), 1.0), (0, 3), "nobody asks");
         let mut l = line(4);
         l.sharpens(false);
         assert!(kinds(&mut l, 30.0).1 > 0, "never for longer");
@@ -2980,6 +2993,19 @@ mod tests {
             let all = std::iter::from_fn(|| l.next(0.0)).take_while(|f| f.wanted);
             assert_eq!(all.count(), most);
         }
+    }
+
+    #[test]
+    fn until_the_picture_is_sharp_more_is_under_way_in_requests_as_small() {
+        let mut l = alike(1_000, false);
+        l.aim([0.0; 3], 100.0);
+        l.is_like(6.25e6, 0.1);
+        l.sharpens(true);
+        let all: Vec<Fetch> = std::iter::from_fn(|| l.next(0.0)).collect();
+        let largest = all.iter().map(|f| f.bytes.end - f.bytes.start).max().unwrap();
+        assert!(largest <= l.fills(), "{largest} bytes in one");
+        let (all, usual) = (l.under_way(false), l.fills());
+        assert!((2 * usual..=3 * usual).contains(&all), "{all} bytes under way, {usual} are usual");
     }
 
     #[test]

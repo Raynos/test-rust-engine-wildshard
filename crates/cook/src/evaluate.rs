@@ -62,6 +62,7 @@ var<private> ws_zone: ZoneRow;
 var<private> ws_mirror: bool;
 
 fn ws_live(index: u32) -> f32 { return ws_live_values[index]; }
+fn ws_own_look() -> f32 { return 160.0; }
 fn ws_texel(m: MipIn, at: vec2i) -> vec4f {
   let size = vec2i(i32(m.w), i32(m.h));
   let wrapped = ((at % size) + size) % size;

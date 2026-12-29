@@ -86,17 +86,37 @@ fn grouped(list: &[ShaderModule], ways: &[u32], most: usize, steps: u32) -> Vec<
 /// The first mark in a shader's text that this cook doesn't know. The kit writes marks as constants that begin with `ws_`, and one
 /// that is only passed on would be lost without a word: the page reads them where the cook has put them, not from the text.
 fn unknown_mark(s: &ShaderModule) -> Option<&str> {
-    let known = format::far::matt_of(&s.wgsl, &s.name).map(|_| format!("ws_matt_{}", s.name));
+    let matt = format::far::matt_of(&s.wgsl, &s.name).map(|_| format!("ws_matt_{}", s.name));
+    let ends = format::far::ends_of(&s.wgsl, &s.name).then(|| format!("ws_ends_{}", s.name));
     let marks = s.wgsl.match_indices("const ws_").map(|(at, _)| {
         let rest = &s.wgsl[at + 6..];
         &rest[..rest.find(|c: char| !c.is_ascii_alphanumeric() && c != '_').unwrap_or(rest.len())]
     });
-    marks.into_iter().find(|m| Some(*m) != known.as_deref())
+    marks.into_iter().find(|m| ![&matt, &ends].iter().any(|k| k.as_deref() == Some(*m)))
 }
 
 /// Fills the shader tables. Returns the function number of each of the pack's shaders.
 pub fn group_shaders(pack: &Pack, out: &mut ShardParts) -> Result<Vec<u32>> {
     group(&pack.json.shaders, &ways(pack), budget(pack)?, out)
+}
+
+/// Whether a pack from outside may have its shaders, by our own count and not by the number that it says itself. Ours aren't asked.
+pub fn may_stand(pack: &Pack) -> Result<()> {
+    let mut out = ShardParts::default();
+    let numbers = group_shaders(pack, &mut out)?;
+    for (i, s) in pack.json.shaders.iter().enumerate() {
+        crate::steps::may_cost(&s.name, &s.wgsl).map_err(|e| format!("shaders[{i}] ({}): {e}", s.name))?;
+    }
+    // And once more as they are written: where shaders share what they have in common, their texts were cut up and put together anew.
+    for (g, made) in out.shader_groups.iter().enumerate() {
+        let names: Vec<&str> = pack.json.shaders.iter().zip(&numbers).filter(|(_, n)| out.shader_functions[**n as usize].group == g as u32).map(|(s, _)| &s.name[..]).collect();
+        let text = &out.wgsl[made.wgsl_offset as usize..][..made.wgsl_len as usize];
+        let of_group = |e: String| format!("the shaders {} in one text: {e}", names.join(", "));
+        for costs in crate::steps::of_graphics(&names, text).map_err(of_group)?.iter().flatten() {
+            crate::steps::fits(costs).map_err(of_group)?;
+        }
+    }
+    Ok(())
 }
 
 /// The ways in which each shader's materials are drawn, one bit for each.
@@ -195,13 +215,14 @@ fn group(list: &[ShaderModule], ways: &[u32], (most, room): (usize, u32), out: &
             let moves = s.wgsl.contains(&format!("fn move_{}(", s.name));
             let far = s.wgsl.contains(&format!("fn far_{}(", s.name));
             let haze = s.wgsl.contains(&format!("fn haze_{}(", s.name));
+            let ends = moves && format::far::ends_of(&s.wgsl, &s.name);
             numbers[i] = out.shader_functions.len() as u32;
             out.shader_functions.push(ShaderFunction {
                 name,
                 group: g as u32,
                 nodes: s.nodes,
                 textures: s.textures as u16,
-                flags: moves as u16 | (s.animated as u16) << 1 | (!s.uses_extra.is_empty() as u16) << 2 | (far as u16) << 3 | (haze as u16) << 4,
+                flags: moves as u16 | (s.animated as u16) << 1 | (!s.uses_extra.is_empty() as u16) << 2 | (far as u16) << 3 | (haze as u16) << 4 | (ends as u16) << 5,
                 max_offset: s.max_offset,
                 ..Default::default()
             });
@@ -416,6 +437,10 @@ mod tests {
         }
     }
 
+    /// The smallest shading that is right.
+    fn shading(name: &str) -> String {
+        format!("fn surface_{name}(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {{ return Surface(p.nrm, 1.0, p.nrm, 1.0, vec3f(0.0), 0.0, 1.0); }}")
+    }
     /// A zone with this many shaders of so many steps: how many groups it gets, or what the cook says.
     fn cooked(count: usize, nodes: u32, budget: Option<(usize, u32, &str)>) -> Result<usize> {
         let mut b = PackBuilder::new("test", [0.0; 6]);
@@ -423,7 +448,7 @@ mod tests {
         b.json.shaders = (0..count)
             .map(|i| ShaderModule {
                 name: format!("s{i}"),
-                wgsl: format!("fn surface_s{i}() {{}}"),
+                wgsl: shading(&format!("s{i}")),
                 hash: String::new(),
                 nodes,
                 textures: 0,
@@ -443,7 +468,7 @@ mod tests {
             let mut b = PackBuilder::new("test", [0.0; 6]);
             b.json.shaders = vec![ShaderModule {
                 name: "sand".into(),
-                wgsl: format!("{mark}\nfn surface_sand() {{}}"),
+                wgsl: format!("{mark}\n{}", shading("sand")),
                 hash: String::new(),
                 nodes: 1,
                 textures: 0,
@@ -455,7 +480,8 @@ mod tests {
         };
         assert_eq!(says(""), Ok(()));
         assert_eq!(says("const ws_matt_sand = 31u;"), Ok(()));
-        for (mark, named) in [("const ws_glint_sand = 3u;", "ws_glint_sand"), ("const ws_matt_sand = 40u;", "ws_matt_sand"), ("const ws_matt_rock = 3u;", "ws_matt_rock")] {
+        assert_eq!(says("const ws_matt_sand = 31u;\nconst ws_ends_sand = 1u;"), Ok(()));
+        for (mark, named) in [("const ws_glint_sand = 3u;", "ws_glint_sand"), ("const ws_matt_sand = 40u;", "ws_matt_sand"), ("const ws_matt_rock = 3u;", "ws_matt_rock"), ("const ws_ends_rock = 1u;", "ws_ends_rock")] {
             assert!(says(mark).unwrap_err().contains(&format!("doesn't know its mark '{named}'")), "{mark}");
         }
     }
@@ -466,7 +492,7 @@ mod tests {
             let mut b = PackBuilder::new("test", [0.0; 6]);
             b.json.shaders = vec![ShaderModule {
                 name: "leaf".into(),
-                wgsl: format!("fn surface_leaf() {{{body}}}"),
+                wgsl: shading("leaf").replace("{ return", &format!("{{ {body} return")),
                 hash: String::new(),
                 nodes: 1,
                 textures: 0,
@@ -506,7 +532,7 @@ mod tests {
         for i in 0..6usize {
             b.json.shaders.push(ShaderModule {
                 name: format!("s{i}"),
-                wgsl: format!("fn surface_s{i}() {{}}"),
+                wgsl: shading(&format!("s{i}")),
                 hash: String::new(),
                 nodes: 100,
                 textures: 0,

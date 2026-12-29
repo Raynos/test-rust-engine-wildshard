@@ -46,7 +46,8 @@ const files = (data: string) => readdirSync(data).filter((n) => parts(n)).sort()
 
 /** The release before, as it was online: the sums of the world's files and tables under their names, and of each zone. */
 export interface Before { release: number; page: string; files: Record<string, string>; zones: Record<string, string> }
-const LIST = join(import.meta.dirname, 'before.json');
+/** `NAMES_BEFORE`: another list, for a page that goes to another place than the releases: tools/taking/lay.ts. */
+const LIST = process.env.NAMES_BEFORE ?? join(import.meta.dirname, 'before.json');
 export const BEFORE: Before = JSON.parse(readFileSync(LIST, 'utf8'));
 
 /** Nine digits that a file's sum gives. */

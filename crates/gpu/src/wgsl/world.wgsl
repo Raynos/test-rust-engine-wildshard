@@ -29,8 +29,8 @@ struct Frame {
   // metres of depth and pixels at its sides that its neighbour has too. Then to the sun; w = metres to a pixel, 0
   // while there is none.
   sun: array<vec4f, 4>,
-  // Of each: metres from its middle to the camera, along it; the camera's depth, 1 nearest to the sun; its layer; is
-  // it there?
+  // Of each: metres from its middle to the camera, along it; the camera's depth, 1 nearest to the sun; its layer; how
+  // much of it counts, and the rest is the baked sun: 0 while it isn't there, 1 but past a border.
   strips: array<vec4f, 11>,
   beyond: array<vec4f, 4>,   // of each zone in view whose haze lies on what stands past its border: how it does, `SkyView::beyond`
   copies: vec4f,             // x = metres up to which every thing is wholly there that a plain shape stands in for: `ws_starts`
@@ -74,10 +74,27 @@ struct PlacedRow { cluster: u32, instance: u32, material: u32, bits: u32 }
 const FROM_TABLE = 0xffffffffu;
 const STANDARD = 0x8000000u;
 const KEEPS = 0x30000000u;   // bits 28, 29: its material is the first or the second of the zone's looks that keep their picture far away
-// A cluster that is drawn. `lamps`: up to eight lamps that reach it, a byte each, counted from 1
-// after `lamp_base`. `tie`: see `ws_tie`; from bit 8 on its place among
-// the sheets, counted from 1.
+// A cluster that is drawn. `lamps` and `lamp_base`: up to eight lamps that reach it, see `ws_lamp_put`.
+// `tie`: see `ws_tie`; from bit 8 on its place among the sheets, counted from 1.
 struct SeenRow { cluster: u32, instance: u32, material: u32, bits: u32, lamps: vec2u, lamp_base: u32, tie: u32 }
+
+// The lamps of a cluster in three words, `lamps` and then `lamp_base`: the row of the first one, counted from 1, in 14 bits,
+// and how many rows further each of the others is, in 10 bits, never 0. So of a zone's lamps any may shine that is at
+// most LAMPS_AHEAD behind the first one that reaches the cluster. `rows::LAMPS_AHEAD` has the same numbers.
+const LAMPS_AHEAD = 1023u;
+fn ws_lamp_put(n: u32, ahead: u32) -> vec3u {
+  if (n == 1u) { return vec3u(0u, 0u, ahead << 14u); }
+  let put = ahead << (((n - 2u) % 3u) * 10u);
+  return select(vec3u(0u, put, 0u), vec3u(put, 0u, 0u), n < 5u);
+}
+// The row of its lamp `n`, counted from 1, or 0: there are no more.
+fn ws_lamp_row(lamps: vec3u, n: u32) -> u32 {
+  let first = lamps.z & 0x3fffu;
+  if (n == 0u) { return first; }
+  var ahead = lamps.z >> 14u;
+  if (n > 1u) { ahead = (select(lamps.y, lamps.x, n < 5u) >> (((n - 2u) % 3u) * 10u)) & LAMPS_AHEAD; }
+  return select(0u, first + ahead, ahead != 0u);
+}
 
 const CELL = 562.5;
 const NO_FOG = 0x4000u;

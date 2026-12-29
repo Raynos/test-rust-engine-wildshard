@@ -11,6 +11,7 @@ mod learn;
 mod play;
 mod pose;
 mod sit;
+pub mod strict;
 mod wave;
 
 pub use crowd::{Library, MOMENTS, MOUNTS, Mix, Moment, Walker, seat_in};

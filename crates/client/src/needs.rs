@@ -3,16 +3,19 @@
 
 use format::field::FieldRow;
 use format::limits as most;
+use gpu::rows::PlacedRow;
 use gpu::wgsl::{Alpha, Variant};
-use stream::seats::{FILE, MODELS, Needs, PLANTS, RUNGS, SHADERS, TABLES};
+use stream::seats::{FILE, MODELS, Needs, PLAIN, PLANTS, RUNGS, SHADERS, TABLES, THROUGH};
 
 use crate::maps;
-use crate::zone::{FAR, Facts, Job, SKY};
+use crate::zone::{FAR, Facts, SKY};
 
 const PAGE_WORDS: usize = gpu::rows::PAGE_BYTES as usize / 4;
 
-/// Kinds that may sit on each rung. On the last two the budgets say how many really do.
-pub const SEATS: [u32; RUNGS] = [640, 24, 16, 96, 24];
+/// Kinds that may sit on each rung. On the last four the budgets say how many really do.
+pub const SEATS: [u32; RUNGS] = [640, 24, 16, 96, 24, 24, 24];
+/// The rungs with shaders, which are one budget.
+pub const OWN: [usize; 3] = [SHADERS, THROUGH, PLAIN];
 
 /// On `FILE`.
 pub const SPACES: usize = 0;
@@ -36,7 +39,7 @@ pub const PART_SHAPES: usize = 1;
 /// Bytes of the engine's own text in a job's shader, at most. `KEPT` has only the zone's part, so its budget is less by this
 /// for every job that may sit.
 pub const ENGINE_TEXT: u32 = 64 << 10;
-const JOBS: u32 = 80 + 24 + 24;
+const JOBS: u32 = most::SHADERS.most + most::SKIES.most + SEATS[TABLES];
 
 /// Facts and shader text of all kinds with a seat, together with the engine's own text. The city alone has 15.2 MB, and one of each
 /// of the ten other kinds up to 12.5, and a twelfth of the budget is kept free (`fits`). Main memory, taken only as far as it is needed.
@@ -59,6 +62,9 @@ pub const BUDGETS: Needs = [
     ],
     [most::FIELDS.most, most::PLANT_SHAPES.most, most::PLANT_PAGES.most, most::MAP_BLOCKS.most, 0, 0, 0, 0],
     [most::MODELS.most, most::PARTS_SEATED[0], 0, 0, 0, 0, 0, 0],
+    // These three are one budget: `OWN`.
+    [most::SHADERS.most, 0, 0, 0, 0, 0, 0, 0],
+    [most::SHADERS.most, 0, 0, 0, 0, 0, 0, 0],
     [most::SHADERS.most, 0, 0, 0, 0, 0, 0, 0],
 ];
 
@@ -69,7 +75,9 @@ pub fn budgets(own: Option<u32>, sizes: &gpu::rows::PoolSizes) -> Needs {
     if sizes.parts_seated() < gpu::rows::PARTS_SEATED[0] {
         all[TABLES][KEPT] -= FACTS - FACTS_SMALL;
     }
-    all[SHADERS][0] = own.map_or(all[SHADERS][0], |n| n.min(all[SHADERS][0]));
+    for rung in OWN {
+        all[rung][0] = own.map_or(all[rung][0], |n| n.min(all[rung][0]));
+    }
     all
 }
 
@@ -93,7 +101,9 @@ pub fn of(f: &Facts) -> Needs {
     p[MAP_BLOCKS] = f.fields.iter().map(blocks).sum();
     needs[MODELS][MODEL_ROWS] = n(f.models.len());
     needs[MODELS][PART_SHAPES] = n(f.parts.len());
-    needs[SHADERS][0] = n(f.jobs.iter().filter(|j| rung_of(j) == SHADERS).count());
+    for rung in OWN {
+        needs[rung][0] = n((0..f.jobs.len()).filter(|&job| rung_of(f, job) == rung).count());
+    }
     needs
 }
 
@@ -171,6 +181,15 @@ impl Shaders {
         let its_own = f.never_painted.contains(&me) || ground && f.grounds.contains(&me);
         !matches!(self, Shaders::All | Shaders::None) && !its_kind && there && !its_own
     }
+
+    /// Whether a material ends with its own look, `PlacedRow::ENDS`. It goes by the shaders that are asked for and not by
+    /// those that are there, so a zone with a seat and one without look the same from afar. Where none is asked for, as in
+    /// Low graphics, the thing stays there painted.
+    pub fn ends(self, f: &Facts, material: usize, cut_by_picture: bool) -> bool {
+        let look = &f.looks[material];
+        let is_asked_for = || (look.job as usize) < f.jobs.len() && self.has(f, look.job as usize) && !self.passes_by(f, material);
+        look.bits & PlacedRow::ENDS != 0 && !cut_by_picture && is_asked_for()
+    }
 }
 
 /// Is this the job of one of these materials?
@@ -183,8 +202,28 @@ fn wears(f: &Facts, these: &[u32], job: u32) -> bool {
 ///
 /// So does the look of a zone from afar, its houses' windows or the beds of its rock. It is one shader of a zone and all
 /// that anybody sees of its own ones past 240 m. In one line with the near ones, a zone far down in that line had none.
-pub fn rung_of(job: &Job) -> usize {
-    if job.kind == SKY || job.kind & FAR != 0 { TABLES } else { SHADERS }
+///
+/// The near ones go by how far away they still draw, as cull.wgsl has it: what is cut out by a picture at any distance, and so
+/// does what has two sides in a zone with a haze of its own. What one sees through does in the 3 x 3 cells round the camera, and
+/// the solid rest up to 240 m. Beyond that they wear the painted look with a shader or without. But the one look that is
+/// never painted wears its near shader far away too, in low graphics: `CellRow::BY_NEAR`.
+pub fn rung_of(f: &Facts, job: usize) -> usize {
+    let kind = f.jobs[job].kind;
+    if kind == SKY || kind & FAR != 0 {
+        return TABLES;
+    }
+    let look = Variant::from_bits(kind as u8);
+    let stays = || look.double_sided && f.hazes() || f.never_far().is_some_and(|m| f.looks[m as usize].job == job as u32);
+    match look.alpha {
+        Alpha::Blend | Alpha::Add => THROUGH,
+        Alpha::Solid if !stays() => PLAIN,
+        _ => SHADERS,
+    }
+}
+
+/// All of a kind's own shaders that a view close by needs.
+pub fn shaders(needs: &Needs) -> u32 {
+    OWN.iter().map(|&rung| needs[rung][0]).sum()
 }
 
 /// A phone makes a zone's look from afar together with its near shaders, as it always has, and it counts as one of them:
@@ -246,12 +285,14 @@ pub const NAMES: [[&str; 8]; RUNGS] = [
     ],
     ["models", "parts of models", "", "", "", "", "", ""],
     ["shaders", "", "", "", "", "", "", ""],
+    ["shaders", "", "", "", "", "", "", ""],
+    ["shaders", "", "", "", "", "", "", ""],
 ];
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::zone::Look;
+    use crate::zone::{Job, Look};
 
     #[test]
     fn every_size_of_pools_has_the_rows_that_its_budget_allows() {
@@ -287,14 +328,32 @@ mod tests {
             jobs: vec![job(0), job(SKY), job(1), job(FAR)],
             ..Default::default()
         };
-        assert_eq!([0, 1, 2, 3].map(|i| rung_of(&f.jobs[i])), [SHADERS, TABLES, SHADERS, TABLES]);
+        assert_eq!([0, 1, 2, 3].map(|i| rung_of(&f, i)), [PLAIN, TABLES, SHADERS, TABLES]);
         let needs = of(&f);
-        assert_eq!((needs[TABLES][SKIES], needs[TABLES][FAR_LOOKS], needs[SHADERS][0]), (1, 1, 2));
+        assert_eq!((needs[TABLES][SKIES], needs[TABLES][FAR_LOOKS], needs[SHADERS][0], needs[PLAIN][0]), (1, 1, 1, 1));
         let phone = on_phone(needs);
-        assert_eq!((phone[TABLES][SKIES], phone[TABLES][FAR_LOOKS], phone[SHADERS][0]), (1, 0, 3));
+        assert_eq!((phone[TABLES][SKIES], phone[TABLES][FAR_LOOKS], phone[SHADERS][0], shaders(&phone)), (1, 0, 2, 3));
         assert_eq!(needs[PLANTS], [0; 8], "plants only sit in the 3 x 3 cells");
         // All that have a seat for their tables can have their skies.
         assert_eq!([SKIES, FAR_LOOKS].map(|n| BUDGETS[TABLES][n]), [SEATS[TABLES]; 2]);
+    }
+
+    #[test]
+    fn shaders_sit_by_how_far_away_they_draw() {
+        // Solid, cut out, seen through, adding light, and all of them from both sides.
+        let jobs = |more: &[u32]| [&[0, 1, 2, 3, 4, 5, 6, 7][..], more].concat().iter().map(|&kind| Job { kind, ..Default::default() }).collect::<Vec<_>>();
+        let rungs = |f: &Facts| (0..8).map(|j| rung_of(f, j)).collect::<Vec<_>>();
+        let f = Facts { jobs: jobs(&[]), ..Default::default() };
+        assert_eq!(rungs(&f), [PLAIN, SHADERS, THROUGH, THROUGH, PLAIN, SHADERS, THROUGH, THROUGH]);
+        // The painted look for what has two sides knows no haze but the world's.
+        let hazed = Facts { jobs: jobs(&[crate::zone::FAR_HAZED]), ..Default::default() };
+        assert!(hazed.hazes() && rungs(&hazed)[4] == SHADERS && rungs(&hazed)[0] == PLAIN);
+        // Neither does it know the one look that is never painted, and low graphics wear its near shader far away too.
+        let look = |job| Look { job, variant: 0, bits: 0 };
+        let water = Facts { looks: vec![look(0), look(4)], keeps: vec![1], never_painted: vec![1], ..f.clone() };
+        assert_eq!((rungs(&water)[0], rungs(&water)[4]), (PLAIN, SHADERS));
+        assert_eq!([&f, &hazed, &water].map(|f| shaders(&of(f))), [8; 3]);
+        assert!(OWN.iter().all(|&rung| BUDGETS[rung] == BUDGETS[SHADERS]), "they share one");
     }
 
     #[test]
@@ -344,6 +403,28 @@ mod tests {
         let passes_by = |s: Shaders| [0, 1, 2, 3].map(|m| s.passes_by(&f, m));
         assert_eq!([Shaders::Few, Shaders::Water].map(passes_by), [[false, false, true, false]; 2]);
         assert_eq!([Shaders::Ground, Shaders::GroundAndWater, Shaders::All].map(passes_by), [[false; 4]; 3]);
+    }
+
+    /// Whoever has been in a zone and left it, until its shaders are gone, sees it from afar as before: the answer has no way
+    /// to ask for a seat or for a shader that is there.
+    #[test]
+    fn what_ends_with_its_own_look_ends_with_and_without_a_seat() {
+        let look = |job, bits| Look { job, variant: 0, bits };
+        let mut f = Facts {
+            jobs: vec![Job::default(); 2],
+            looks: vec![look(0, PlacedRow::ENDS | 9), look(0, 9), look(1, PlacedRow::ENDS), look(u32::MAX, PlacedRow::ENDS)],
+            grounds: vec![1],
+            ..Default::default()
+        };
+        let ends = |f: &Facts, s: Shaders| [0, 1, 2, 3].map(|m| s.ends(f, m, false));
+        assert_eq!(ends(&f, Shaders::All), [true, false, true, false]);
+        assert!(!Shaders::All.ends(&f, 0, true), "cut by another zone's shader it is painted");
+        // Low graphics and phones: nothing ends, and what only shares the ground's shader is painted and stays.
+        for s in [Shaders::None, Shaders::Few, Shaders::Ground, Shaders::Water, Shaders::GroundAndWater] {
+            assert_eq!(ends(&f, s), [false; 4]);
+        }
+        f.never_painted = vec![0];
+        assert_eq!(ends(&f, Shaders::Few), [true, false, false, false]);
     }
 
     #[test]

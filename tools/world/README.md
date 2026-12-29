@@ -15,6 +15,19 @@ a release look for it: the pack, the cooked zone and the small files in `out/`, 
 `zones/<slug>/`, and a line for its hero and its own mounts at the end of `world.head`. Nothing out of the
 parcel is run. Read its `credits.txt` and look at the zone before it goes out.
 
+That is the way into a release. To see the zone in the world at once, on a test page on this computer, one line does
+it all: `tools/taking/zone-online.ts`. It asks the same judge (`tools/taking/judge.ts`), cooks the pack with a limit on
+what a stranger's pack may ask of this computer, puts the zone into a copy of the world, lays the page out and brings it
+to a server on 127.0.0.1. The world that it begins with stays as it is, and the list before is one line away:
+
+```bash
+ZONE_KEY=<16 signs or more> node tools/taking/shelf.ts <folder> --port 8300        # the test server, in a shell of its own
+ZONE_KEY=<the same> node tools/taking/zone-online.ts mill-hand-in.tgz --world <data folder> --page <built page> \
+  --out <new folder> --at 1,1 --to http://127.0.0.1:8300                           # says what would change
+```
+
+The same line with `--go` puts it there. No other address than this computer's is taken.
+
 ## 1. Give a zone its roads
 
 ```bash

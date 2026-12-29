@@ -18,6 +18,9 @@ struct Hide {
 @group(0) @binding(8) var<storage, read_write> ws_stand_indices: array<u32>;
 @group(0) @binding(9) var<storage, read_write> ws_hide: Hide;
 
+// In the table of materials only, `PlacedRow::ENDS`: nothing of it is drawn where its own look has begun to end.
+const ENDS = 0x1000000u;
+
 @compute @workgroup_size(64)
 fn trunks(@builtin(global_invocation_id) id: vec3u) {
   if (id.x >= min(ws_clusters_done[3], arrayLength(&ws_placed))) { return; }
@@ -45,6 +48,8 @@ fn trunks(@builtin(global_invocation_id) id: vec3u) {
   if (c.material != BAKED && zone.materials != NONE) {
     material = zone.materials + c.material;
     bits = ws_tables[8u + material];
+    if ((bits & ENDS) != 0u && length(at) - radius >= ws_frame.blend.x) { return; }
+    bits &= ~ENDS;
     // Past the blend nothing moves: see `keep` in entry.wgsl.
     if ((bits & 8u) != 0u && length(at) - radius < ws_frame.blend.y) {
       let own = ws_hide.slot_of[(bits >> 4u) & 0xffu];

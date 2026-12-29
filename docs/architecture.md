@@ -381,6 +381,9 @@ fn haze_NAME(light: vec3f, p: PixelIn, m: MaterialRow, z: ZoneRow) -> vec3f   //
 - `px` is the pixel's place on screen, for dither patterns. In the far bake it is 0, so a
   shader must look right on average without it.
 - Movement may depend on `eye`, for things that turn to face you, but never past `maxOffset`.
+- A move ends with the zone's own look, and the painted one shows the thing where it stood. For what a move hides with
+  distance, such as window fronts that sink into their wall, say `ends: 'own look'`: past that nothing of it is drawn.
+  `ws_own_look()` is where that begins, in metres from the eye, and the move must be done at nine tenths of it.
 - A live value reaches a shader as a parameter holding its index: `ws_live(u32(param))`.
 - **Less in low graphics:** `/*ws_high*/ this /*ws_low or that*/`, which the kit's `high(this, that)` writes. The page
   cuts one of the two out before the card gets the text, with the marks (`wgsl::for_graphics`). So high graphics have the
@@ -413,6 +416,17 @@ fn haze_NAME(light: vec3f, p: PixelIn, m: MaterialRow, z: ZoneRow) -> vec3f   //
   the original's own numbers. What it measures stays on the card. It multiplies light and glow before the grade, all over
   the picture, and at a border it goes by the share of the sky. A still settles at once. All other zones pay nothing.
   `outside` beside it says how much of the zone's light an eye in another zone sees, since there its lens is off.
+- **Sunbeams.** `beams` in `zone.look`: the air between the eye and what stands there shines where the live shadow picture says
+  that the sun gets to it. 8 steps a pixel of a quarter-size picture, begun at nine places in turn and never moving, then
+  laid on the glow's half-size picture along the edges of things. It goes with the share of the sky at a border, in halls, and where the
+  shadow picture is read less far than the beams reach. No second picture of the crowns and nothing in the files.
+  `crates/gpu/src/beams.rs`, `wgsl/beams.wgsl`. None on phones and in Low so far; `?beams=1` and `?beams=0` say it for one page.
+- **Eye.** Another rule for the same, `eye` in `zone.look`: it closes above one brightness, opens below another, and leaves the
+  picture alone between them. A second pair holds in the zone's halls. It measures every eighth picture and follows in each, so the
+  light never makes a step, and its limits grow from nothing at the zone's own border to whole 60 m inside: a neighbour that says
+  nothing keeps its picture to the bit, but for 4 s after somebody flew out faster than the eye follows. Pictures to compare are
+  measured each by itself before they are shown. An eye and a neighbour's lens never count both; the one goes on from where the
+  other was. `crates/gpu/src/eye.rs`, `wgsl/eye.wgsl`. None on phones and in Low so far; `?eye=1` and `?eye=0` say it for one page.
 - Helpers the engine supplies: `ws_noise2(vec2f)`, `ws_noise3(vec3f)`, `ws_hash2(vec2f)`,
   `ws_hash3(vec3f)`, `ws_fbm2(vec2f, i32)` (all return 0 to 1), and
   `ws_tex(m, slot, uv, ddx, ddy) -> vec4f`, `ws_live(index: u32) -> f32`. `ws_sure(m, slot, uv) -> vec4f` is for
@@ -496,13 +510,18 @@ A world of 9, 32, 100 or 1,000 kinds takes the same memory, disk and time. So:
    file. The first that would break a budget has no seat, nor has anybody behind it. Nobody
    jumps the line: the place where it ends then moves no faster than the camera, so things can
    thin out towards it unseen.
-4. **Five rungs, each with a line of its own:**
+4. **Seven rungs, each with a line of its own, but for the last three:**
    - *0, the file,* 640 kinds: its coarse groups (over 1 m wrong), its light, its ground's picture.
    - *1, the seat,* 24 kinds: all that isn't named elsewhere, own skies, and own looks from afar. So every zone near
      enough has its look from afar before any has its near shaders. On phones the look from afar comes with those.
    - *2, round the camera,* the 3 x 3 cells at any speed: plants.
    - *3, copies,* 96 kinds: rows of models and parts, for forests seen from afar.
-   - *4, own shaders,* within 1,000 m if one stays (under 150 m/s, or 3 s).
+   - *4, own shaders that draw at any distance,* within 1,000 m if one stays (under 150 m/s, or 3 s): what is cut out by a
+     picture, what has two sides in a zone with a haze of its own, and the look that is never painted.
+   - *5, those for what one sees through,* which draw only in the 3 x 3 cells round the camera.
+   - *6, plain ones,* the solid rest, which past 240 m wears the painted look anyway. 4 to 6 have one budget and one line. First
+     comes what draws something from here, the nearest first, and then what soon would. So nobody's leaves go without
+     for the shaders of a zone that draws nothing with them.
 5. **Without a seat a zone is never a hole.** On rung 0 its land streams in the shared look, which
    already draws all land past 240 m. Farther out its far record stands in, with its light and
    its picture of the ground: the nearest, three to a page, on a 24th of the page pool. Then
@@ -518,9 +537,9 @@ A world of 9, 32, 100 or 1,000 kinds takes the same memory, disk and time. So:
    Far records come from the first loader: `records(turn, kinds)`, then `record(turn, kind, bytes)`
    for each. An answer without bytes means broken for good; none yet means a slow line.
 9. **`tables` refuses a world whose neighbours need more of a budget than there is:** 3 x 3 zones
-   always sit, and 2 x 2 on rungs 2 and 4, where four meet at a corner. It also counts zones, blocks,
+   always sit, and 2 x 2 on rung 2 and on 4 to 6 together, where four meet at a corner. It also counts zones, blocks,
    parts and movers against their rows. Then `name.kinds` is missing, and no page is packed without
-   it. The cook only warns of a zone over a ninth of a budget, or a quarter on rungs 2 and 4: such a
+   it. The cook only warns of a zone over a ninth of a budget, or a quarter on rung 2 and on 4 to 6: such a
    zone is fine while its neighbours take less. A sky is one pipeline.
 10. **Known gaps:** a zone without `.tables` that fit opens late: its pages come first, and the loader
     works the tables out from them. Until the new files, rung 0 reads whole fronts and links, again

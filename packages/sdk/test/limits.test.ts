@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { LAMPS, FIELDS, FILES, limits, SHADERS, SPACES, TABLES, TEXTURE, THINGS, warnings, type HandedIn } from '../src/limits.ts';
+import { LAMPS, FIELDS, FILES, limits, SHADERS, SPACES, TABLES, TEXTURE, THINGS, unfitSlug, warnings, type HandedIn } from '../src/limits.ts';
 import { SLUG } from '../src/author.ts';
 import { BESIDE } from '../src/hand-in.ts';
 import type { OpenPack } from '../src/read.ts';
@@ -95,7 +95,8 @@ test('who lives in the zone comes along, with their voices', () => {
 
 test('every file that an archive can hold has a size, and the other way round', () => {
   const [own, others] = [Object.keys(FILES).filter((k) => !k.includes('.')), ['m4a', 'wshero']];
-  assert.deepEqual(own.filter((k) => !others.includes(k)).sort(), [...BESIDE].sort());
+  // The people's file for phones lies there too, and whoever takes a zone in makes it.
+  assert.deepEqual(own.filter((k) => !others.includes(k)).sort(), [...BESIDE, 'wslite'].sort());
 });
 
 test('a zone has no more loose things than the server keeps in step', () => {
@@ -105,12 +106,12 @@ test('a zone has no more loose things than the server keeps in step', () => {
   assert.equal(THINGS, Number(/MOST_THINGS: usize = (\d+)/.exec(readFileSync(join(import.meta.dirname, '../../../crates/net/src/things.rs'), 'utf8'))?.[1]));
 });
 
-test('a zone has no more lamps than the picture looks at', () => {
+test('a zone has no more lamps than its share of the table, and the picture looks at all of them', () => {
   assert.deepEqual(limits(parcel(), zone({ lights: Array(LAMPS).fill({}) })), []);
-  assert.match(limits(parcel(), zone({ lights: Array(299).fill({}) }))[0]!, /^The zone has 299 lamps, and only the first 255 shine: 44 too many\. Join lamps/);
-  const shader = readFileSync(join(import.meta.dirname, '../../../crates/gpu/src/wgsl/cull.wgsl'), 'utf8');
-  assert.equal(LAMPS, Number(/min\(lamps, (\d+)u\)/.exec(shader)?.[1]), 'cull.wgsl looks at as many');
-  assert.ok(LAMPS * 9 <= 8192 / 12 * 11, 'and nine such zones fit side by side, by format::limits::LAMPS');
+  assert.match(limits(parcel(), zone({ lights: Array(LAMPS + 44).fill({}) }))[0]!, /^The zone has 878 lamps, and 834 is the most: 44 too many\. Join lamps/);
+  const shader = (name: string): string => readFileSync(join(import.meta.dirname, '../../../crates/gpu/src/wgsl', name), 'utf8');
+  assert.doesNotMatch(shader('cull.wgsl'), /min\(lamps, \d+u\)/, 'cull.wgsl has no limit of its own');
+  assert.ok(LAMPS <= Number(/const LAMPS_AHEAD = (\d+)u;/.exec(shader('world.wgsl'))?.[1]), 'and the last lamp of a zone can stand behind the first');
 });
 
 test('the numbers are the engine\'s own', () => {
@@ -121,7 +122,7 @@ test('the numbers are the engine\'s own', () => {
   assert.deepEqual(TABLES, { materials: share('MATERIALS'), live: share('LIVE') });
   assert.equal(SHADERS, Math.floor(usable(number(list, /SHADERS: Limit = four\("[^"]+", (\d+)\)/)) / 4));
   assert.equal(FIELDS.blocks, Math.floor(usable(most('MAP_BLOCKS')) / 2));
-  assert.ok(LAMPS <= share('LAMPS'));
+  assert.equal(LAMPS, share('LAMPS'));
   assert.ok(FIELDS.many <= most('FIELDS') / 4 && SPACES <= share('SPACES'), 'what an author may have always fits');
   // Nobody has a list of their own: the page and the cook take theirs from there.
   assert.doesNotMatch(/BUDGETS: Needs = \[([\s\S]*?)\n\];/.exec(rust('client/src/needs.rs'))![1]!, /\d{2}/);
@@ -131,4 +132,19 @@ test('the numbers are the engine\'s own', () => {
   assert.deepEqual([...FIELDS.block], /FIELD_BLOCK: \[u32; 2\] = \[(\d+), (\d+)\]/.exec(rust('gpu/src/rows.rs'))!.slice(1).map(Number));
   const pack = rust('cook/src/wspack.rs'); assert.equal(TEXTURE, number(pack, /t\.w > (\d+)/)); assert.equal(SPACES, number(pack, /of them; 1 to (\d+) allowed/));
   assert.equal(SLUG, number(rust('format/src/world.rs'), /name: \[u8; (\d+)\]/) - 1 - '.wshard'.length);
+});
+
+test('no zone is called what a file of another zone, or of the world, may be called online', async () => {
+  for (const [slug, why] of [['mill-50', /such as "mill50"/], ['mill-441', /with -441/], ['mill-123456789', /such as "mill123456789"/], ['mill-wide', /another zone/], ['mill-missing', /another zone/], ['above-mill', /another zone/], ['world', /world's own names/], ['music-roads', /world's own names/], ['client', /world's own names/], ['begin', /world's own names/], ['names', /world's own names/], ['lean', /world's own names/], ['m'.repeat(SLUG + 1), /33 letters/]] as const) { assert.match(unfitSlug(slug) ?? '', why, slug); assert.match(limits(parcel(), zone({}, slug))[0]!, why, slug); }
+  for (const slug of ['mill', 'mill50', 'mill-5', 'mill-2024', 'mill-v2', 'worldly-mill', 'wide-mill', 'the-mill-above']) assert.equal(unfitSlug(slug), undefined, slug);
+  // What tools/pages takes apart stays whole for every name that is let through.
+  const { plain } = await import('../../../tools/pages/names.ts'), files = (slug: string): string[] => ['tables', 'floor', 'wslife', 'wslite', 'wsvoice'].map((e) => `${slug}.${e}`);
+  for (const f of ['mill5', 'mill-5', 'mill-2024', 'mill-v2'].flatMap(files)) assert.equal(plain(f), f); for (const f of ['mill-50', 'mill-441', 'mill-123456789'].flatMap(files)) assert.notEqual(plain(f), f);
+});
+
+test('people and their voices: how large, together, and whose they are', () => {
+  assert.deepEqual(limits(parcel({ 'mill.wslife': 5e6, 'mill.wsvoice': 3e6, 'credits.txt': 90 }), zone()), []);
+  assert.match(limits(parcel({ 'mill.wslife': 5.4e6 }), zone())[0]!, /^mill\.wslife has 5\.4 MB, and 5\.0 MB is the most/);
+  assert.match(limits(parcel({ 'mill.wslife': 1e6, 'mill.wsvoice': 1e6 }), zone())[0]!, /^credits\.txt is missing, and mill\.wsvoice needs a source and a licence/);
+  assert.match(limits(parcel({ 'mill.wsvoice': 1e6, 'credits.txt': 90 }), zone())[0]!, /^mill\.wsvoice is there, and mill\.wslife isn't/);
 });

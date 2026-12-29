@@ -160,7 +160,11 @@ pub enum Painter {
     Glow,
     /// `wgsl/shafts.wgsl`. Only its last step reads the world's depth.
     Shafts,
+    /// `wgsl/beams.wgsl`: the first step reads the shadow picture, the second what the first has found.
+    Beams,
     Tone,
+    /// The same with dark lines where things meet, `wgsl::contact`. It reads the world's depth too.
+    Contact,
     /// It measures the light for a lens that opens and closes.
     Lens,
     Warp,
@@ -171,6 +175,8 @@ impl Painter {
     /// `in_two` says that the pages lie in two buffers.
     pub fn groups(self, entry: &str, in_two: bool) -> Vec<Layout> {
         let looks = [(FRAGMENT, Kind::Picture), (FRAGMENT, Kind::Sampler)];
+        let volume = (FRAGMENT, Kind::Volume);
+        let tone = [looks[0], looks[0], looks[1], (FRAGMENT, Uniform), looks[0], volume, (FRAGMENT, Uniform)];
         match self {
             Painter::World => vec![world(in_two, false)],
             Painter::Floors => vec![world(in_two, true)],
@@ -242,20 +248,26 @@ impl Painter {
                 vec![row(&[(COMPUTE, Kind::DepthSamples), level, level, level, level])]
             }
             Painter::Glow => vec![row(&[looks[0], looks[1], (FRAGMENT, Uniform)])],
+            Painter::Beams => {
+                let mut all = vec![(0, FRAGMENT, Kind::DepthSamples), (1, FRAGMENT, Uniform)];
+                if entry == "march" {
+                    all.extend([(2, FRAGMENT, Kind::DepthTiles), (3, FRAGMENT, Kind::Nearer)]);
+                } else {
+                    all.push((4, FRAGMENT, Kind::Picture));
+                }
+                vec![Layout { parts: all }]
+            }
             Painter::Shafts => {
                 let mut all = vec![looks[0], looks[1], (FRAGMENT, Uniform)];
                 all.extend((entry == "lay").then_some((FRAGMENT, Kind::DepthSamples)));
                 vec![row(&all)]
             }
-            Painter::Tone => vec![row(&[
-                looks[0],
-                looks[0],
-                looks[1],
-                (FRAGMENT, Uniform),
-                looks[0],
-                (FRAGMENT, Kind::Volume),
-                (FRAGMENT, Uniform),
-            ])],
+            Painter::Tone => vec![row(&tone)],
+            Painter::Contact => {
+                let mut all = tone.to_vec();
+                all.extend([(FRAGMENT, Kind::DepthSamples), (FRAGMENT, Uniform)]);
+                vec![row(&all)]
+            }
             Painter::Lens => vec![row(&[(COMPUTE, Kind::Picture), (COMPUTE, Kind::Sampler), (COMPUTE, Uniform), (COMPUTE, Writes)])],
             Painter::Warp => vec![row(&[looks[0], (FRAGMENT, Kind::Depth), (FRAGMENT, Uniform)])],
         }
