@@ -38,12 +38,12 @@ pub const PART_SHAPES: usize = 1;
 
 /// Bytes of the engine's own text in a job's shader, at most. `KEPT` has only the zone's part, so its budget is less by this
 /// for every job that may sit.
-pub const ENGINE_TEXT: u32 = 64 << 10;
+pub const ENGINE_TEXT: u32 = 72 << 10;
 const JOBS: u32 = most::SHADERS.most + most::SKIES.most + SEATS[TABLES];
 
 /// Facts and shader text of all kinds with a seat, together with the engine's own text. The city alone has 15.2 MB, and one of each
 /// of the ten other kinds up to 12.5, and a twelfth of the budget is kept free (`fits`). Main memory, taken only as far as it is needed.
-const FACTS: u32 = 40 << 20;
+const FACTS: u32 = (40 << 20) + JOBS * (8 << 10);
 /// What low graphics and phones allow: they take the plainer city (`params::files_for`).
 const FACTS_SMALL: u32 = most::KEPT.most + JOBS * ENGINE_TEXT;
 
@@ -315,7 +315,7 @@ mod tests {
         assert_eq!([own(&PoolSizes::LAPTOP), own(&PoolSizes::IPHONE)], gpu::rows::PARTS_SEATED);
         // Only computers with high graphics open the whole city.
         let facts = |s: &PoolSizes| budgets(None, s)[TABLES][KEPT] + JOBS * ENGINE_TEXT;
-        assert_eq!([PoolSizes::LAPTOP, PoolSizes::MIDDLE, PoolSizes::SMALL, PoolSizes::IPHONE].map(|s| facts(&s) >> 20), [40, 40, 36, 36]);
+        assert_eq!([PoolSizes::LAPTOP, PoolSizes::MIDDLE, PoolSizes::SMALL, PoolSizes::IPHONE].map(|s| facts(&s) >> 20), [41, 41, 37, 37]);
     }
 
     #[test]
