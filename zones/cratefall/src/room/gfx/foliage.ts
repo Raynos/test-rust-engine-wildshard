@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { loadstats } from '../core/loadstats.ts';
+import { GU } from './material.ts';
 
 /**
  * Foliage cards: tree crowns, conifer boughs and shrubs are built from flat quads that carry a
@@ -47,8 +48,12 @@ function neutralise(d: Uint8ClampedArray, size: number) {
       const o = (y * size + x) * 4;
       // Unpremultiplied transparent canvas texels decode as black. Fill them before
       // mip generation so a distant spray keeps its pigment along the cut edge.
-      const tone = d[o+3] < 8 ? 192 : Math.min(250, 208 + (d[o]-mean)*0.94);
-      d[o]=tone; d[o+1]=tone; d[o+2]=tone;
+      // Cooler folds and warm translucent edges inside each painted spray.
+      // Keep the average close to neutral so the seasonal palette survives.
+      const relief = d[o+3] < 8 ? -14 : d[o]-mean;
+      const tone = Math.min(249, 207 + relief);
+      const warmth = Math.max(-9, Math.min(7, relief*.16));
+      d[o]=tone+warmth; d[o+1]=tone; d[o+2]=tone-warmth*1.35;
     }
   }
 }
@@ -143,19 +148,37 @@ export function foliageDepthMaterial(): THREE.MeshDepthMaterial {
   const m = depth = new THREE.MeshDepthMaterial();
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uLeaf = FOLIAGE.uLeaf;
+    sh.uniforms.uTime = GU.uTime;
+    sh.uniforms.uWind = GU.uWind;
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 aNL; varying float vCard; varying vec2 vCUv; varying vec2 vDap;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCard = aNL.w * 127.0; vCUv = uv;\n'
-        // where the vertex sits across the light (rotation only, so the pattern stays put as the cascade follows the player)
-        + 'vDap = (mat3(viewMatrix) * (modelMatrix * vec4(transformed, 1.0)).xyz).xy;');
+      .replace('#include <common>', `#include <common>
+attribute vec4 aNL; attribute float aSway;
+uniform float uTime; uniform vec4 uWind;
+varying float vCard; varying vec2 vCUv; varying vec2 vDap;`)
+      .replace('#include <begin_vertex>', /* glsl */ `#include <begin_vertex>
+vCard = aNL.w * 127.0; vCUv = uv;
+// Same flex as WorldMaterial. Packed leaf cells are already in metres.
+vec3 wp = (modelMatrix * vec4(transformed, 1.0)).xyz;
+float ph = wp.x * .13 + wp.z * .17 + uTime * 1.25;
+float gust = sin(ph) * .6 + sin(ph * 2.3 + 1.7) * .4;
+float amt = aSway * uWind.z;
+transformed.xz += uWind.xy * (gust * .55 + .5 + uWind.w) * amt;
+transformed.y += sin(ph * 3.3 + position.x * 3.0 + position.y * 2.0) * .045 * amt;
+// Use rotation alone so the dapple stays put when the shadow camera moves.
+vDap = (mat3(viewMatrix) * (modelMatrix * vec4(transformed, 1.0)).xyz).xy;`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform sampler2D uLeaf; varying float vCard; varying vec2 vCUv; varying vec2 vDap;')
-      .replace('#include <map_fragment>', '{ float la = texture2D(uLeaf, vCUv).a; if (vCard > 99.5 && la < 0.4) discard;\n'
-        // a crown lets the sun through in gaps, the same ones along every ray whatever card or core the ray
-        // meets, so the shade under a tree is dappled instead of one blot
-        + '  { vec2 c = vDap * 1.5, f = fract(c) - 0.5; float h = fract(sin(dot(floor(c), vec2(127.1, 311.7))) * 43758.5453);\n'
-        + '    if (h > 0.45 && dot(f, f) < 0.06 + 0.19 * fract(h * 7.0)) discard; } }');
+      .replace('#include <map_fragment>', /* glsl */ `
+float leafAlpha = texture2D(uLeaf, vCUv).a;
+if (vCard > 99.5) {
+  if (leafAlpha < .4) discard;
+  // Let sun through the same gaps on every layer of the crown. The trunk
+  // and other solid surfaces in a leaf cell still cast continuous shadows.
+  vec2 c = vDap * 1.5, f = fract(c) - .5;
+  float h = fract(sin(dot(floor(c), vec2(127.1,311.7))) * 43758.5453);
+  if (h > .45 && dot(f,f) < .06 + .19 * fract(h * 7.0)) discard;
+}`);
   };
-  m.customProgramCacheKey = () => 'foliage-depth-dapple2';
+  m.customProgramCacheKey = () => 'foliage-depth-wind';
   return m;
 }

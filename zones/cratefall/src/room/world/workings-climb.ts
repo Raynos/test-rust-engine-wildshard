@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { climbTips } from '../../cuts/game.ts';
 import { clamp, lerp, smooth } from '../core/util.ts';
 import type { Locomotion } from '../entities/humanoid/types.ts';
 import type { MoveMode, Player } from '../../cuts/types.ts';
@@ -101,9 +102,7 @@ class FaceClimb implements MoveMode {
 export function climbFaces(game: Game, faces: ClimbFace[], near: () => boolean) {
   (game as any).climbs.push(...faces);
   const pl = game.player;
-  let hinted = false;
-  const hint = () => { if (!hinted) { hinted = true; game.hud.toast('Climbing', 'info', 'Stick to climb · Jump to let go'); } };
-  const mode = new FaceClimb(game, hint);
+  const mode = new FaceClimb(game, climbTips(game));
   for (const s of faces) {
     const uOf = () => (pl.pos.x - s.x) * -s.nz + (pl.pos.z - s.z) * s.nx;
     game.interact.add({

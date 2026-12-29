@@ -4,7 +4,7 @@ import { refineScan } from '../gfx/paint-stream.ts';
 import { loadstats } from '../core/loadstats.ts';
 import { Rng, lerp, smooth } from '../core/util.ts';
 import type { Game } from '../../cuts/types.ts';
-import { sharedLoader } from '../gfx/models.ts';
+import { loadGeometry, modelUrl } from '../gfx/models.ts';
 import { CAMPS, ELITES } from '../data/enemies.ts';
 import { FLORA_KEEPOUT, freeGround } from './flora.ts';
 import { HALF, bandAt, ridgeAt, roadDist } from './layout.ts';
@@ -128,10 +128,10 @@ export function loadCliffs() {
 }
 
 async function fetchCliffs() {
-  const path = new URL('models/world/coastal-cliff.glb', document.baseURI).href;
+  const path = modelUrl(new URL('models/world/coastal-cliff.glb', document.baseURI).href);
   const job = loadstats.begin(path, 'models', 'coastal cliff');
   try {
-    const { scene } = await sharedLoader().loadAsync(path, (e) => job.progress(e.loaded, e.total));
+    const { scene } = await loadGeometry(path, (e) => job.progress(e.loaded, e.total));
     const near = scene.getObjectByName('Cliff') as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
     refineScan(near.material, path);
     job.end(true);

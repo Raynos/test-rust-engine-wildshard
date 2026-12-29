@@ -19,7 +19,7 @@
 import * as THREE from 'three';
 import { loadstats } from '../core/loadstats.ts';
 import type { Geo, PrimOpts } from '../gfx/geo.ts';
-import { sharedLoader } from '../gfx/models.ts';
+import { loadGeometry, modelUrl } from '../gfx/models.ts';
 import { T } from '../gfx/textures.ts';
 
 interface Part {
@@ -91,9 +91,9 @@ let loading: Promise<void> | null = null;
 /** Download and unpack the kit. Safe to call more than once; never rejects. */
 export function loadPieces(): Promise<void> {
   return (loading ??= (async () => {
-    const url = ROOT + FILE, t = loadstats.begin(url, 'models', 'world kit');
+    const url = modelUrl(ROOT + FILE), t = loadstats.begin(url, 'models', 'world kit');
     try {
-      const gltf = await sharedLoader().loadAsync(url, (e) => t.progress(e.loaded, e.total));
+      const gltf = await loadGeometry(url, (e) => t.progress(e.loaded, e.total));
       gltf.scene.traverse((o) => {
         const m = o as THREE.Mesh, kit = o.userData?.kit;
         if (!m.isMesh || typeof kit !== 'string') return;

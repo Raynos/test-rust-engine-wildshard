@@ -32,12 +32,9 @@ export function windowWall(g:Geo, width:number, exhaust:boolean) {
   }
 }
 
-/** The panes look into the quarry surrounding the upper drum. The far ridge stays continuous
- * across bays, while the deep sill and lead bars show parallax as the player crosses the hall. */
-export function hallGlazing() {
-  const shape=new THREE.Shape(arch(halfWidth+.02,sill-.02).map(([x,y])=>new THREE.Vector2(x,y)));
-  const plane=new THREE.ShapeGeometry(shape);
-  const material=new THREE.ShaderMaterial({
+/** Also used at shader warm-up, without starting the panorama request. */
+export function hallGlassMaterial() {
+  return new THREE.ShaderMaterial({
     side:THREE.DoubleSide,
     uniforms:{uHorizon:{value:null},uReady:{value:0},uCentre:{value:new THREE.Vector3(ARENA.x,ARENA.y,ARENA.z)}},
     vertexShader:`
@@ -74,6 +71,14 @@ export function hallGlazing() {
         gl_FragColor=vec4(mix(vec3(.7,.83,.93),glass,uReady),1.);
       }`,
   });
+}
+
+/** The panes look into the quarry surrounding the upper drum. The far ridge stays continuous
+ * across bays, while the deep sill and lead bars show parallax as the player crosses the hall. */
+export function hallGlazing() {
+  const shape=new THREE.Shape(arch(halfWidth+.02,sill-.02).map(([x,y])=>new THREE.Vector2(x,y)));
+  const plane=new THREE.ShapeGeometry(shape);
+  const material=hallGlassMaterial();
   const glazing=new THREE.InstancedMesh(plane,material,bays-1);
   glazing.name='Test hall quarry windows';
   glazing.layers.enable(MIRROR_LAYER);

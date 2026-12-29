@@ -1,3 +1,4 @@
+// engine2: this file stays as it was in the room at eef6244d. Not taken from V4, the rock beds: the room is about to cut its new ones again.
 import * as THREE from 'three';
 import { Rng } from '../core/util.ts';
 import type { Game } from '../../cuts/types.ts';

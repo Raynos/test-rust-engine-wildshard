@@ -8,8 +8,10 @@ import { STORIES } from '../stories.ts';
 import { crossingSetts, finishingBay, plateWagon, pressRoof, runwayColumn } from './rivet-works.ts';
 import { feederBed } from './arc-switchyard.ts';
 import { dockApron } from './dock-apron.ts';
+import { tideGates } from './tide-gates.ts';
 import { claimLighter, dockLighter } from './dock-lighter.ts';
-import { parkedTrolley, runDockHoist, yardCrane } from './berth-crane.ts';
+import { runDockHoist, yardCrane } from './berth-crane.ts';
+import { roadBrake, startRoadCrane } from './road-crane.ts';
 import { freightBox } from './dock-freight.ts';
 import { fulgurite } from './bands.ts';
 import { drum, floodlight, rails, rivetPile } from './kit.ts';
@@ -523,6 +525,7 @@ const DOCK_GROUND = { grass: 0, color: 0x7b7a76, k: 0.72, gravel: 0.9 };
 function palletDocks(c: Ctx) {
   const r = new Rng(202);
   dockLighter(c);
+  tideGates(c);
   // the berth
   {
     const { x, z, w, d } = BERTH;
@@ -560,8 +563,9 @@ function palletDocks(c: Ctx) {
       deck = mx + 0.05;
       for (const sx of [-1, 1]) g.box(1.6, deck - mn + 0.6, 9.4, { at: [sx * span / 2, -(deck - mn + 0.6) / 2, 0], color: PAL.concrete, layer: T.CONCRETE, uvScale: 0.22, col: true, grad: 0.7 });
       yardCrane(g, span, 9.8);
-      parkedTrolley(g, 9.8, BOX[3]);
+      roadBrake(g);
     });
+    startRoadCrane(c.game, x, deck, z, 9.8, BOX[3]);
   }
   for (const B of [ROADB]) {
     c.paintRect(B.x, B.z, B.w / 2 + 2, B.d / 2 + 2, B.yaw, DOCK_GROUND);

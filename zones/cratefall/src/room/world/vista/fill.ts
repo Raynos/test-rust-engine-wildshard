@@ -124,10 +124,13 @@ export function buildThinBands(game: Game) {
     const B = BANDS[b - 1], r = new Rng(3300 + b * 41), list = PIECES[b], tot = list.reduce((s, p) => s + p.w, 0);
     const cell = 15;
     for (let gx = B.x0 + 6; gx < B.x1 - 5; gx += cell) for (let gz = B.z0 + 6; gz < B.z1 - 5; gz += cell) {
-      const wx = gx + r.range(0, cell * 0.8), wz = gz + r.range(0, cell * 0.8);
+      let wx = gx + r.range(0, cell * 0.8), wz = gz + r.range(0, cell * 0.8);
       if (Math.abs(wx) > 238 || Math.abs(wz) > 238) continue;
       let k = r.range(0, tot), p = list[0];
       for (const q of list) { k -= q.w; if (k <= 0) { p = q; break; } }
+      // Leave a lane past the cog container for players and Jacks returning from Benchmark.
+      // Aim this rock at the flat shelf after the draw so the rest of the band stays put.
+      if (p.f === redRock && gx === 156 && gz === 116) { wx = 160.4; wz = 124; }
       let s = c.spot(wx, wz, p.r, 10, 1.8);
       // the ground is broken here: fall back to the band's smallest piece before giving up the cell
       if (!s) { p = list.reduce((a, q) => (q.r < a.r ? q : a)); s = c.spot(wx, wz, p.r, 10, 1.4); }

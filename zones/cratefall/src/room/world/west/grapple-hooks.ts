@@ -13,6 +13,7 @@
  *    to the place it started: the same band, the same side of the Blast Wall (`region`).
  */
 import * as THREE from 'three';
+import { keyFor } from '../../../cuts/game.ts';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clamp, clamp01, damp } from '../../core/util.ts';
 import type { Game } from '../../../cuts/types.ts';
@@ -43,7 +44,6 @@ type Hot = { kind: 'hook'; i: number } | { kind: 'mob'; m: Mob } | null;
 
 export function start(game: Game) {
   const g = game, st = g.state;
-  const desk = () => g.hud.layout?.form === 'desktop';
   const earned = () => !!st.flag('grapple_call') || !!st.flag('course_grapple');
   const pts = HOOKS.map((h) => new THREE.Vector3(h.x, h.y, h.z));
   const homes = HOOKS.map((h) => region(h.x, h.z));
@@ -55,7 +55,7 @@ export function start(game: Game) {
   st.events.on('course', (e: { id: string }) => {
     if (e.id !== 'grapple' || st.flag('grapple_call')) return;
     st.setFlag('grapple_call'); st.save();
-    g.hud.toast('Grapple earned', 'good', desk() ? 'Hook rings hang across the zone: aim at one and press Y' : 'Hook rings hang across the zone: aim at one and tap Grapple', 'grapple');
+    g.hud.toast('Grapple earned', 'good', () => g.hud.touchUi ? 'Face a lit ring and tap Grapple' : `Face a lit ring and press ${keyFor('grapple')}`, 'grapple');
   });
 
   // ---- the rings: the course's ring and its bead, one instanced mesh ----
@@ -91,6 +91,7 @@ export function start(game: Game) {
     return !g.physics.raycast(eye, _d.divideScalar(d), d - short);
   };
   const heavy = (m: Mob) => m.isBoss || m.cls === 'elite' || m.height >= 2.8 || m.radius >= 1.1;
+  const inCourse = () => Math.hypot(g.player.pos.x - COURSE.x, g.player.pos.z - COURSE.z) < COURSE.r;
   const usable = () => {
     const p = g.player;
     return earned() && !g.interior && !g.travelling && !p.dead && p.controllable && !g.panels?.isOpen
@@ -100,7 +101,7 @@ export function start(game: Game) {
   /** Pick what Grapple would fire at now: the ring or the robot nearest the middle of the view. */
   const pick = (): Hot => {
     const p = g.player;
-    if (!usable() || Math.hypot(p.pos.x - COURSE.x, p.pos.z - COURSE.z) < COURSE.r) return null;
+    if (!usable() || inCourse()) return null;
     const eye = _e.set(p.pos.x, p.pos.y + 1.6, p.pos.z);
     let best: Hot = null, bs = AIM.cone;
     // rings: in reach, above the eyes, in the picture, in sight; the one lit last frame holds a little
@@ -181,7 +182,8 @@ export function start(game: Game) {
       const p = g.player, t = g.time, inp = g.input;
       cd = Math.max(0, cd - dt);
       hot = pick();
-      if (inp.consume('grapple')) {
+      // Leave the same button for the training rings, including before unlock.
+      if (!inCourse() && inp.consume('grapple')) {
         if (hot) fire(hot);
         else if (!earned()) g.hud.toast('No grapple yet', 'warn', 'Finish the Grapple Course west of the range to earn it', 'grapple');
         else if (usable()) { g.sfx('ui_deny', { vol: 0.5 }); if (cd > 0 && g.mobs.inCombat > 0) g.hud.toast(`Grapple ready in ${Math.ceil(cd)} s`, 'info'); }

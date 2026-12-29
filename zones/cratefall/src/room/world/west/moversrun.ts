@@ -317,8 +317,8 @@ export function start(game: Game) {
   game.triggers.add({ x: START.x, y: Y + H1 + 1.2, z: BELT1.z0 + 1.0, half: [1.6, 1.6, 0.9], onEnter: () => { if (!course.running) { cpIdx = -1; course.start(); } } });
   CPS.forEach((c, i) => game.triggers.add({ x: c.x, y: Y + CPH[i] + 1.2, z: c.z, half: [1.7, 1.5, 1.7], onEnter: () => {
     if (!course.running || i <= cpIdx) return;
+    if (i !== cpIdx + 1) { game.hud.toast('Missed a checkpoint', 'warn', `Return to checkpoint ${cpIdx + 2}`); return; }
     cpIdx = i; course.checkpoint();
-    _v.set(c.x, Y + CPH[i] + 0.1, c.z); game.sfx('checkpoint', { pos: _v, pitch: .88 + .08*i });
     game.hud.toast(`Checkpoint ${i + 1} / 4`, 'pb');
   } }));
   game.triggers.add({ x: FIN.x + 0.6, y: Y + HF + 1.2, z: FIN.z, half: [2.4, 1.6, 2.0], onEnter: () => {
@@ -345,6 +345,6 @@ export function start(game: Game) {
 
   k.cog('cog_movers_hub', HUB.x, Y + H2 + 2.4, HUB.z, 'Top of the orbit hub');
   k.cog('cog_movers_under', START.x + 1.2, Y + 1.0, START.z + 1.4, 'Under the start deck');
-  game.pois.push({ id: 'movers', x: -70, z: 96, icon: 'swap', label: 'Movers Run', color: '#5ef0ff', big: true });
+  game.pois.push({ id: 'movers', x: START.x - 7.2, z: START.z, icon: 'swap', label: 'Movers Run', color: '#5ef0ff', big: true });
   if (game.dev) (window as any).waMovers = { course, cp: () => cpIdx, CPS, respawn, mine };
 }

@@ -81,16 +81,21 @@ export function countedNest(c:Ctx,x:number,z:number,yaw:number,index:number) {
       for(const p of [a,b,d,e])vertices.push(x+p[0]*cs+p[2]*sn,base+p[1],z-p[0]*sn+p[2]*cs);
       indices.push(start,start+1,start+2,start,start+2,start+3);
     };
-    const span=1.18+index*.075, front=1.17,back=-1.32, crown=1.57+index*.10;
-    const crest=(px:number,z:number)=>crown+.10*(px/span)-.16*(front-z)/(front-back);
+    const span=1.47+index*.065, front=1.17,back=-1.32;
+    const rise=(height(0,front)-height(0,back)+.16)/(front-back);
     // Battered earth shoulders and timber shoring. The centre stays open to the camp's patrols.
     for(const side of [-1,1]){
+      // Register the shored banks with the same steering and shove
+      // constraints as the supply crates. Leave both ends open.
+      const rx=side*(span+.54),rz=(front+back)*.5;
+      c.game.mobs.cribs.push({x:x+rx*cs+rz*sn,z:z-rx*sn+rz*cs,
+        y:base+height(rx,rz)-.53,yaw,halfX:.66,halfZ:1.42,col:true});
       const edge:Point[]=[], high:Point[]=[], middle:Point[]=[];
       for(let i=0;i<7;i++){
         const t=i/6,lz=back-.28+t*(front-back+.56), inset=Math.sin(t*Math.PI),lx=side*(span+.03);
         const ox=side*(span+.41+inset*.72+r.range(-.08,.13));
         edge.push([ox,height(ox,lz)-.06,lz]);
-        high.push([lx,crest(lx,lz)*(.30+.63*inset),lz]);
+        high.push([lx,height(lx,lz)+.21+1.06*inset,lz]);
         middle.push([(ox+lx)*.5,height((ox+lx)*.5,lz)+.16+.41*inset,lz]);
       }
       for(let i=1;i<edge.length;i++){
@@ -107,17 +112,18 @@ export function countedNest(c:Ctx,x:number,z:number,yaw:number,index:number) {
       }
       for(const lz of [back,0,front]){
         if(side===1 && lz===0)continue;
-        const lx=side*span,ground=height(lx,lz),top=crest(lx,lz);
-        g.box(.235,top-ground+.09,.235,{at:[lx,(ground+top-.09)/2,lz],color:0x786246,layer:T.TIMBER,col:true});
-        g.box(.258,.10,.258,{at:[lx,top-.24,lz],...iron});
+        const lx=side*span,ground=height(lx,lz);
+        g.box(.235,1.24,.235,{at:[lx,ground+.53,lz],color:0x786246,layer:T.TIMBER,col:true});
+        g.box(.258,.10,.258,{at:[lx,ground+.91,lz],...iron});
       }
       const slats=side<0?[[-.075,2.50]]:[[-.98,.68],[.92,.58]];
       for(const [centre,length] of slats){
+        const lx=side*(span+.064),floor=height(lx,centre);
         for(let j=0;j<4;j++){
-          const y=.29+j*.255,lx=side*(span+.064);
-          g.box(.105,.224,length,{at:[lx,y,centre],color:[0x73634d,0x907753,0x7a684e,0x9c805d][j],layer:T.TIMBER,col:'none'});
+          const y=floor+.135+j*.274;
+          g.box(.105,.24,length,{at:[lx,y,centre],rot:[-Math.atan(rise-.064),0,0],color:[0x73634d,0x907753,0x7a684e,0x9c805d][j],layer:T.TIMBER,col:'none'});
         }
-        g.colBox(.18,1.08,length,{at:[side*(span+.045),.54,centre]});
+        g.colBox(.18,1.18,length,{at:[side*(span+.045),floor+.49,centre],rot:[-Math.atan(rise-.064),0,0]});
       }
       // Grooved wheel tracks leave the opening. The grooves and broken dunnage are flush with the grade.
       for(let j=0;j<4;j++){
@@ -125,26 +131,41 @@ export function countedNest(c:Ctx,x:number,z:number,yaw:number,index:number) {
         g.beam([lx,height(lx,lz)+.018,lz],[lx-.10*side,height(lx-.10*side,lz+.21)+.018,lz+.21],.12,.025,{color:0x564b3b,layer:T.DIRT,col:'none'});
       }
     }
-    for(const lz of [front,back]){
-      const y=crest(0,lz);
-      g.beam([-span,crest(-span,lz),lz],[span,crest(span,lz),lz],.21,.22,wood);
-      for(const side of [-1,1]){
-        g.beam([side*span,y-.58,lz],[side*(span-.43),crest(side*(span-.43),lz)-.06,lz],.11,.13,wood);
-        g.cyl(.068,.068,.06,6,{at:[side*span,crest(side*span,lz),lz+(lz>0?.13:-.13)],rot:[Math.PI/2,0,0],...brass});
+    // Mites have gnawed straight through the crossbeams.
+    // Each broken half now rests on its own bank. Keep the survey
+    // numbers on the end grain, facing the two walkable approaches.
+    for (const side of [-1,1]) {
+      const px = side * (span+.025), z0=back-.10, z1=front+.11;
+      const lengthScale = side < 0 ? 1 : .90;
+      const y0 = height(px,z0)+1.13, y1 = height(px,z1)+1.18;
+      const y = (pz:number) => y0 + (y1-y0) * (pz-z0)/(z1-z0);
+      g.beam([px,y(z0),z0],[px,y(z1),z1],.28,.16,wood);
+      for(let j=0;j<7;j++){
+        const pz=z0+.19+j*.382;
+        if (side>0 && (j===2 || j===3 || j===4)) continue;
+        const len=(.53+.14*((index+j)%3))*lengthScale;
+        const high=y(pz)+.11;
+        const a:Point=[px-side*.14,high,pz], b:Point=[px+side*len,high-len*(.25+.14*(j%3)),pz+.047*(side*(j%2)-.5)];
+        g.beam(a,b,.34,.095,{color:[0x988064,0xa78b64,0x826d54][j%3],layer:T.TIMBER,col:'none'});
+      }
+      for(const end of [-1,1]){
+        const pz = end>0 ? front : back, fy=y(pz)+.12;
+        // Splinters still caught under the strap.
+        for (let j=0; j<3; j++) {
+          const p = px+side*(.075+j*.104);
+          g.beam([p,fy-.023*j,pz+end*.10],[p+side*(.23-.04*j),fy+(.23+.12*((j+index)%3)),pz+end*.04],.09,.075,wood);
+        }
+        g.box(.34,.11,.11,{at:[px,fy+.048,pz],...iron});
+        g.cylUp(.042,.042,.024,7,{at:[px,fy+.103,pz],...brass});
+        if (end!==side) continue;
+        g.box(.16,.235,.14,{at:[px,fy-.195,pz+end*.147],...iron});
+        g.at(px+side*.20,fy-.195,pz+end*.216,end>0?0:Math.PI,()=>{
+          g.box(.93,.34,.058,{color:0x354443,layer:T.PANEL,col:'none'});
+          for(const s of [-1,1])g.box(.044,.34,.068,{at:[s*.442,0,0],...brass});
+          g.at(0,0,.033,0,()=>pixelText(g,lots[index],.038,{color:CHALK}));
+        });
       }
     }
-    // Slats run between the two headers. Split ends and a shed board admit daylight through the lid.
-    const lidSlope=Math.atan2(.16,front-back);
-    for(let j=0;j<9;j++){
-      const lx=(j-4)*(2*span/8.6),end=front+(j===index+2?-.71:r.range(-.09,.13));
-      const y=crest(lx,(end+back)/2)+.147;
-      g.box(2*span/9.1,.094,(end-back)/Math.cos(lidSlope),{at:[lx,y,(end+back)/2],rot:[-lidSlope,0,0],color:[0x988064,0xa78b64,0x826d54][j%3],layer:T.TIMBER,col:true});
-    }
-    for(const lz of [-.83,.67])g.beam([-span-.12,crest(-span,lz)+.204,lz],[span+.12,crest(span,lz)+.204,lz],.088,.039,iron);
-    for(const side of [-1,1])g.at(0,crest(0,side>0?front:back)+.021,side>0?front+.14:back-.14,side>0?0:Math.PI,()=>{
-      g.box(.70,.23,.042,{color:0x555c4d,layer:T.PANEL,col:'none'});
-      g.at(0,0,.026,0,()=>pixelText(g,lots[index],.026,{color:CHALK}));
-    });
     // A riveted shell pierces the spoil on the road side. Its open mouth has depth even from the far bank.
     const rimX=span+1.06, throatX=span-.12, bed=height(rimX,0)-.07;
     const throatPoint=(x:number,angle:number,radius:number):Point=>[x,bed+radius*1.18*Math.sin(angle),radius*Math.cos(angle)];
@@ -171,8 +192,8 @@ export function countedNest(c:Ctx,x:number,z:number,yaw:number,index:number) {
     const dx=-span-1.02,lz=-.40;
     for(let i=0;i<4;i++){
       const px=dx-i*.17,pz=lz+i*.13,foot=height(px,pz);
-      g.beam([px,foot+.06,pz-.36],[dx+.62,crest(-span,lz)*.59+i*.042,.46+i*.08],.14,.085,{color:0xad9070,layer:T.TIMBER,col:'none'});
+      g.beam([px,foot+.06,pz-.36],[dx+.62,height(-span,lz)+.99+i*.042,.46+i*.08],.14,.085,{color:0xad9070,layer:T.TIMBER,col:'none'});
     }
     c.game.physics.addTrimesh(new Float32Array(vertices),new Uint32Array(indices));
-  },false,3.0);
+  },false,3.5);
 }

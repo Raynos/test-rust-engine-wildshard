@@ -166,7 +166,7 @@ export function startCinematics(game: Game): Cinematics {
       for (const g of gates) {
         if (!g.was && g.gate.want) {
           const def = BAND_GATES.find((b) => b.id === g.id)!;
-          if (auto && !st.flag('cine_gate_' + g.id)) pending.push({ name: 'gate:' + g.id, x: def.x, z: def.z, age: 0 });
+          if (auto && !game.hooks.storyScene && !st.flag('cine_gate_' + g.id)) pending.push({ name: 'gate:' + g.id, x: def.x, z: def.z, age: 0 });
           st.setFlag('cine_gate_' + g.id);
         }
         g.was = g.gate.want;
@@ -174,6 +174,8 @@ export function startCinematics(game: Game): Cinematics {
       const sf = st.found('vista_climb');
       if (sf && !summitWas && auto) pending.push({ name: 'summit', x: pl.pos.x, z: pl.pos.z, age: 0 });
       summitWas = sf;
+      // The Last Shift director owns arrival and the gate reveals when installed.
+      if (openWanted && game.hooks.storyScene) openWanted = false;
       if (openWanted && game.started) {
         // once per save, the moment START hands over (never on Continue: the save is past 2 s of play)
         openWanted = false; st.setFlag('cine_open'); st.save();
@@ -209,7 +211,10 @@ export function startCinematics(game: Game): Cinematics {
 
   return {
     play: (name) => { const s = shots[name]; if (!s || !canPlay() || cur) return false; begin(s); return true; },
-    get playing() { return cur?.shot.id ?? null; },
+    get playing() {
+      const scene = game.hooks.storyScene?.();
+      return cur?.shot.id ?? (scene === 'arrival' ? 'open' : scene ?? null);
+    },
     skip: finish,
   };
 }

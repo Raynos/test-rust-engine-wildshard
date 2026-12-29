@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { TAU, rand } from '../../core/util.ts';
 import type { Game } from '../../../cuts/types.ts';
 import { addCaustics } from '../../gfx/caustics.ts';
+import { boundWater } from '../../gfx/ssr.ts';
 import { lightWater, liquidMat } from '../../gfx/energy.ts';
 import { SP } from '../../gfx/fx.ts';
 import { Geo } from '../../gfx/geo.ts';
@@ -39,6 +40,7 @@ export function startAmbient(game: Game, info: DressInfo) {
   const water = liquidMat(0, 0x687965, 0x28474d, { depth: depthTex, x0: LAKE.x - LR, z0: LAKE.z - LR, size: LR * 2 });
   const lake = new THREE.Mesh(new THREE.CircleGeometry(LR, 56).rotateX(-Math.PI / 2), water);
   lake.position.set(LAKE.x, LAKE.level, LAKE.z); lake.renderOrder = 2;
+  boundWater(lake, { depth: dh, resolution: DN, radius: LR });
   // (water is drawn over the finished frame, which it bends and mirrors: gfx/ssr.ts)
   game.renderer.frame.water.add(lake);
   addCaustics(LAKE.x, LAKE.z, LAKE.r + 14, 0, LAKE.level, true, 1, LAKE.depth + 1);
@@ -69,7 +71,7 @@ export function startAmbient(game: Game, info: DressInfo) {
       vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
       fragmentShader: `uniform float uTime; uniform sampler2D uNoise; varying vec2 vUv;
         void main(){ float n = texture2D(uNoise, vec2(vUv.x * 0.6, vUv.y * 0.22 + uTime * 0.55)).r; float m = texture2D(uNoise, vec2(vUv.x * 1.7 + 0.3, vUv.y * 0.5 + uTime * 0.9)).g;
-          float streak = smoothstep(0.25, 0.75, n * 0.65 + m * 0.35); float edge = smoothstep(0.0, 0.08, vUv.x) * smoothstep(1.0, 0.92, vUv.x);
+          float streak = smoothstep(0.25, 0.75, n * 0.65 + m * 0.35); float edge = smoothstep(0.0, 0.08, vUv.x) * (1.0 - smoothstep(0.92, 1.0, vUv.x));
           vec3 c = mix(vec3(0.5, 0.07, 0.01), vec3(3.4, 1.25, 0.2), streak) * (0.75 + 0.25 * sin(uTime * 3.0 + vUv.y * 9.0));
           if (edge * (0.55 + streak) < 0.3) discard; gl_FragColor = vec4(c, 1.0); }`,
     });
@@ -169,7 +171,7 @@ export function startAmbient(game: Game, info: DressInfo) {
         let hot = false;
         for (const q of info.pools) { if (p.y < q.level + 0.3 && Math.hypot(p.x - q.x, p.z - q.z) < q.r && game.terrain.h(p.x, p.z) < q.level + 0.6) { hot = true; break; } }
         if (!hot && fall) { const dx = p.x - fall.x, dz = p.z - fall.z, c = Math.cos(fall.yaw), s = Math.sin(fall.yaw), lx = dx * c - dz * s, lz = dx * s + dz * c; hot = Math.abs(lx) < 1.7 && Math.abs(lz) < 0.6 && p.y < fall.y + 6; }
-        if (hot) { burnT = 0.55; game.combat.hurtPlayer(Math.round(5 + game.state.d.level * 1.1), _a.set(p.x, p.y - 1, p.z), 0, null, true); game.fx.emit({ x: p.x, y: p.y + 0.3, z: p.z }, { count: 8, speed: [1, 4], up: 3, life: [0.3, 0.7], size: [0.06, 0.14], color: 0xff7a1a, glow: 5, gravity: 6, sprite: SP.EMBER }); }
+        if (hot) { burnT = 0.55; game.combat.hurtPlayer(Math.round(5 + game.state.d.level * 1.1), _a.set(p.x, p.y - 1, p.z), 0, null, true, 'Hot slag', 'Leave the glowing ground'); game.fx.emit({ x: p.x, y: p.y + 0.3, z: p.z }, { count: 8, speed: [1, 4], up: 3, life: [0.3, 0.7], size: [0.06, 0.14], color: 0xff7a1a, glow: 5, gravity: 6, sprite: SP.EMBER }); }
         else burnT = 0.12;
       }
       // Rivet Row: torches at work throw sparks in bursts, floor vents breathe steam

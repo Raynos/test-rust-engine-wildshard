@@ -3,6 +3,8 @@ import { clamp, clamp01 } from '../core/util.ts';
 import { GU } from '../gfx/material.ts';
 import { T } from '../gfx/textures.ts';
 import { CASTER } from './chunks.ts';
+import { terrainBatch } from '../../cuts/batches.ts';
+import type { TerrainSlab } from '../../cuts/types.ts';
 import { cutLedges } from './ledges.ts';
 import { HALF, LAKE, groundAt, heightRaw } from './layout.ts';
 import { STORIES, STORY_GLSL, STORY_U } from './stories.ts';
@@ -332,6 +334,23 @@ ${STORY_GLSL}`)
   // The exposed loam loses the green tint of the surrounding meadow as freight wears through it.
   alb = mix(alb, soilLuma*vec3(.84,.65,.47),wearN*dW*(1.0-rw)*.74);
   gTerrR = mix(sA.a, rA.a, rw);
+  // The south dock's flood bank is faced with coursed stone. Project onto
+  // the batter itself so every shot and footfall still meets the same ground.
+  if (vWPos.z > 222. && vWPos.x < 83. && vWPos.x > 12. && vWPos.y < 14.) {
+    float h = vWPos.y;
+    vec2 course = vec2(vWPos.x, .62*h + .75*(vWPos.z-224.));
+    float flank = min(vWPos.x-12., 83.-vWPos.x);
+    float margin = min(flank, min((14.-h)*.55, (vWPos.z-222.)*.6));
+    float dressed = smoothstep(.16, 1.1, margin + .58*(macro2-.5));
+    vec3 ashlar = texture(uTexA,vec3(course * vec2(.168,.204), ${T.BRICK}.0)).rgb;
+    float surge = h+.4*macro2+.18*run;
+    vec3 tint = mix(vec3(.30,.63,.57), vec3(.93,.90,.76), smoothstep(.45,2.1,surge));
+    float chalk = (1.-smoothstep(.056,.124,abs(surge-2.55))) * smoothstep(.22,.73,macro2);
+    float patina = mix(.59, 1.32, macro2) * (1.-.24*runWet);
+    vec3 faced = ashlar * tint * patina + chalk * vec3(.24,.18,.095);
+    alb = mix(alb, faced, dressed*.9);
+    gTerrR = mix(gTerrR, mix(.59,.86,smoothstep(0.,2.,h)), dressed);
+  }
   // leaf litter under the crowns: the painted litter tile, keeping only its leaves, thinning to the rim
   if (st.a > 0.02) {
     vec4 lt = texture(uTexA, vec3(uvG * 0.7, ${T.LITTER}.0));
@@ -443,6 +462,7 @@ ${STORY_GLSL}`)
 
     // ---- chunk meshes
     const CH = 5, CS = TN / CH;
+    const slabs: TerrainSlab[] = [];
     for (let cz = 0; cz < CH; cz++) for (let cx = 0; cx < CH; cx++) {
       const n = CS + 1;
       const pos = new Float32Array(n * n * 3), nor = new Float32Array(n * n * 3);
@@ -503,31 +523,8 @@ ${STORY_GLSL}`)
         for (let q = 0; q < rim.length; q++) { idx[k++] = mid; idx[k++] = rim[q]; idx[k++] = rim[(q + 1) % rim.length]; }
       }
       const coarse = k - fine;
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-      g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
-      g.setIndex(new THREE.BufferAttribute(idx, 1));
-      g.computeBoundingSphere(); g.computeBoundingBox();
-      const m = new THREE.Mesh(g, mat);
-      // the ground stays a shadow caster: at low sun the hills and the rim shade whole fields.
-      // A box fits a 100 m slab of ground far better than the default sphere, which keeps the
-      // slab out of shadow cascades (and views) it only brushes.
-      m.receiveShadow = true; m.castShadow = true;
-      const box = g.boundingBox!;
-      // (the far set from TERRAIN_FAR metres; a shadow is always thrown by the near one)
-      // (and only by the head of it: the cells that can)
-      const casters = castN;
-      let drawn = 0;
-      g.setDrawRange(0, fine);
-      const set = (w: number) => { if (w !== drawn) { drawn = w; g.setDrawRange(w === 1 ? fine : 0, w === 1 ? coarse : w === 2 ? casters : fine); } };
-      m.onBeforeRender = (_r, _s, camera) => set(box.distanceToPoint(camera.position) > Terrain.FAR ? 1 : 0);
-      m.onBeforeShadow = () => set(2);
-      m.intersectsFrustum = (f) => (f === CASTER.frusta[0] || f === CASTER.frusta[1] ? casters > 0 && (f as THREE.Frustum).intersectsBox(castBox) : (f as THREE.Frustum).intersectsBox(box));
-      m.matrixAutoUpdate = false;
-      // after every other opaque mesh: the ground shader is the costliest per pixel and most of it
-      // is covered by props, characters and grass. Only the sky (1000) draws later.
-      m.renderOrder = 900;
-      this.group.add(m);
+      slabs.push({pos, nor, indices: idx.subarray(0, fine + coarse), fine, castN, castBox});
     }
+    this.group.add(terrainBatch(slabs, mat, () => Terrain.FAR, () => CASTER.frusta));
   }
 }

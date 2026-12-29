@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { ASHLAR, BRASS, IRON, weighingPan, weighStand } from './millwork.ts';
 import { G_PROP, RAPIER } from '../../core/physics.ts';
-import { Rng, clamp, damp, easeInOut } from '../../core/util.ts';
+import { Rng, clamp, damp, easeInOut, fmtTime } from '../../core/util.ts';
 import type { Game } from '../../../cuts/types.ts';
 import type { Geo } from '../../gfx/geo.ts';
 import { T } from '../../gfx/textures.ts';
 import { Course } from '../../systems/world.ts';
+import { playDt } from '../../systems/playclock.ts';
 import { PADS, PAL } from '../layout.ts';
 import { barrel, bench, crate, crateStack, gear, lampPost, pixelText, workbench } from '../props.ts';
 import { arch, courseBoard, deck, dynMesh, hazardStrip, kit, near, stairs } from './kitA.ts';
@@ -35,6 +36,22 @@ const BALL_R = 0.85;
 const SAW_Y = 1.25, SAW_Z = -80, SAW_L = 6.6, SAW_W = 1.9;
 const SAWS = [{ x: -134.6 }, { x: -145.4 }];
 const _v = new THREE.Vector3(), _q = new THREE.Quaternion(), _e = new THREE.Euler();
+const RESET = { x: -133, z: -88.5 };
+
+/** The yard weighs three live circuits. A foot can test a plate, but only
+ * cargo can hold all three while the keeper walks through the gate. */
+class LockupRun extends Course {
+  held = 0;
+  hint = '';
+  private yard: Game;
+  constructor(yard: Game) { super(yard, 'physics', 'Lock-up Puzzle'); this.yard = yard; }
+  override get progress() { return this.held; }
+  override update(dt: number) {
+    if (!this.running) return;
+    this.time += playDt(this.yard, dt);
+    this.yard.hud.setTimer(this.hint || this.name, fmtTime(this.time), `${this.held}/${PLATES.length}`, undefined, this);
+  }
+}
 
 export function build(game: Game) {
   const { chunks } = game, rng = new Rng(9021);
@@ -43,6 +60,13 @@ export function build(game: Game) {
   let g = chunks.solid(-119, -100);
   g.at(-118.6, Y - 0.05, -100, Math.PI / 2, () => arch(g, 6, 4.4, 'PHYSICS YARD'));
   g.at(-123.5, Y - 0.05, -94.6, Math.PI / 2 - 0.25, () => courseBoard(g, 'PHYSICS YARD', ['WEIGH THREE PLATES', 'TWO CRATES AND A BALL', 'OPEN THE LOCK-UP'], { w: 5.2 }));
+  g.at(RESET.x, Y, RESET.z, Math.PI, () => {
+    g.box(0.7, 1.1, 0.55, { at: [0, 0.55, 0], color: IRON, layer: T.PANEL, col: true });
+    g.box(1.6, 0.45, 0.18, { at: [0, 1.14, 0], color: PAL.slateDeep, layer: T.METAL });
+    g.at(0, 1.14, 0.1, 0, () => pixelText(g, 'RESET', 0.055, { color: PAL.cream }));
+    g.cylUp(0.19, 0.22, 0.1, 10, { at: [0, 1.37, 0], color: BRASS, layer: T.BRASS });
+    g.sphere(0.14, 8, 5, { at: [0, 1.48, 0], color: PAL.red, emit: 0.7 });
+  });
 
   // ---- the lock-up compound (walls + gate frame) ----
   g = chunks.solid(-164, -100);
@@ -290,14 +314,15 @@ export function start(game: Game) {
       else g.box(1.0, 0.02, 1.0, { at: [0, 0.07, 0], color: PAL.slateDeep });
     }, false);
     cap.position.set(p.x, YS + 0.05, p.z); game.scene.add(cap);
-    const glow = new THREE.Mesh(new THREE.RingGeometry(1.14, 1.34, 4, 1), new THREE.MeshBasicMaterial({ color: 0x331a0c }));
-    glow.rotation.x = -Math.PI / 2; glow.rotation.z = Math.PI / 4; glow.position.set(p.x, YS + 0.045, p.z); game.scene.add(glow);
+    // RingGeometry takes a circumradius. Frame the moving cap, clear of its top and conduit.
+    const glow = new THREE.Mesh(new THREE.RingGeometry(1.12 * Math.SQRT2, 1.21 * Math.SQRT2, 4), new THREE.MeshBasicMaterial({ color: 0x482e1a }));
+    glow.rotation.x = -Math.PI / 2; glow.rotation.z = Math.PI / 4; glow.position.set(p.x, YS + 0.072, p.z); game.scene.add(glow);
     return { ...p, cap, glow, down: false, depth: 0 };
   });
   // status lamps over the gate
   const lamps = plates.map((_, i) => {
     const m = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), new THREE.MeshBasicMaterial({ color: 0x2a1408 }));
-    m.position.set(GATE.x + 0.62, Y + 4.55, -100 + (i - 1) * 1.1); game.scene.add(m);
+    m.position.set(GATE.x + 0.62, Y + 4.55, GATE.z + (1 - i) * 1.1); game.scene.add(m);
     return m;
   });
   // A working balance above the portcullis indicates the three pressure circuits.
@@ -325,7 +350,7 @@ export function start(game: Game) {
   const gateCol = phys.addKinematicBox(GATE.x, Y + GATE.h / 2, GATE.z, 0.2, GATE.h / 2, GATE.w / 2);
   let gateOpen = 0, solved = false;
 
-  const course = new Course(game, 'physics', 'Lock-up Puzzle', 3);
+  const course = new LockupRun(game);
   k.chest('physics_lockup', -165.5, Y + 0.3, -100, Math.PI / 2, { scrip: 140, items: [['servo', 2], ['kit', 1], ['scrap', 4]], xp: 120 });
 
   // ---- see-saws ----
@@ -351,15 +376,20 @@ export function start(game: Game) {
   const resetAll = () => {
     for (const d of dyns) { d.body.setTranslation({ x: d.hx, y: d.hy, z: d.hz }, true); d.body.setRotation({ x: 0, y: 0, z: 0, w: 1 }, true); d.body.setLinvel({ x: 0, y: 0, z: 0 }, true); d.body.setAngvel({ x: 0, y: 0, z: 0 }, true); d.mesh.position.set(d.hx, d.hy, d.hz); d.mesh.quaternion.identity(); }
     resetBall(); solved = false; anyMoved = false;
+    course.cancel(true);
   };
-
-  game.addSystem({
+  game.interact.add({
+    id: 'physics_reset', pos: new THREE.Vector3(RESET.x, Y + 1, RESET.z - 0.7), radius: 2.1, icon: 'gear',
+    label: 'Reset crates and ball', enabled: () => course.running || anyMoved || released || solved,
+    onUse: () => { resetAll(); game.sfx('lever'); game.hud.toast('Yard reset', 'info', 'Push the striped crates onto the plates'); },
+  });
+  const system = game.addSystem({
     update(dt: number) {
       const pl = game.player, pp = pl.pos;
       // The machinery stays live from the Rock's grotto. Only someone inside the
       // marked yard can start or continue its timed run.
       const inYard = pp.x >= P.x0 - 3 && pp.x <= P.x1 + 3 && pp.z >= P.z0 - 3 && pp.z <= P.z1 + 3;
-      if (!inYard && course.running) course.cancel(true);
+      if (!inYard && course.running) resetAll();
       const isNear = near(game, CX, CZ, 75);
       if (!isNear) {
         if (wasNear) { wasNear = false; for (const d of dyns) d.body.sleep(); if (anyMoved || solved) resetAll(); course.cancel(true); }
@@ -394,37 +424,40 @@ export function start(game: Game) {
       leverA = damp(leverA, leverT, 12, dt); lever.rotation.x = leverA;
 
       // plates
-      let downCount = 0;
+      let downCount = 0, loaded = 0;
       for (const p of plates) {
         let down = false;
-        if (p.kind === 'crate' && pl.grounded && inRect(pp.x, pp.z, p.x, p.z, 1.15) && Math.abs(pp.y - Y) < 0.5) down = true;
-        if (!down) for (const d of dyns) {
+        for (const d of dyns) {
           if (p.kind === 'ball' ? d !== ball : d.kind !== 'crate') continue;
           const t = d.mesh.position;
-          if (inRect(t.x, t.z, p.x, p.z, p.kind === 'ball' ? 1.5 : 1.25) && t.y < Y + d.r + 0.9) { down = true; break; }
+          if (inRect(t.x, t.z, p.x, p.z, p.kind === 'ball' ? 1.5 : 1.25) && t.y < Y + d.r + 0.3) { down = true; loaded++; break; }
         }
+        if (p.kind === 'crate' && pl.grounded && inRect(pp.x, pp.z, p.x, p.z, 1.15) && Math.abs(pp.y - Y) < 0.5) down = true;
         if (down !== p.down) {
           p.down = down;
           game.sfx('plate_click', { pos: p.cap.position, pitch: down ? 1 : 0.8 });
-          (p.glow.material as THREE.MeshBasicMaterial).color.setRGB(down ? 0.3 : 0.2, down ? 3.4 : 0.1, down ? 4.0 : 0.05);
-          if (down) { game.fx.ring(p.cap.position, 2.2, 0x3fe3ff, 0.4, 2); if (inYard && !solved && !course.running) course.start(); if (!solved) course.checkpoint(); }
+          p.glow.material.color.setHex(down ? 0x59efff : 0x482e1a);
+          if (down) game.fx.ring(p.cap.position, 2.2, 0x3fe3ff, 0.4, 2);
         }
         p.depth = damp(p.depth, down ? 1 : 0, 16, dt);
         p.cap.position.y = YS + 0.05 - p.depth * 0.06;
         if (down) downCount++;
       }
-      balance.rotation.z=damp(balance.rotation.z,solved?0:(downCount-3)*0.073,5,dt);
+      course.held = downCount;
+      course.hint = downCount > loaded ? 'Leave a crate' : loaded === 2 && !released ? 'Pull the lever' : '';
+      if (inYard && !solved && !course.running && (downCount || released)) course.start();
+      balance.rotation.z=damp(balance.rotation.z,(downCount-3)*0.073,5,dt);
       for(const pan of pans)pan.rotation.z=-balance.rotation.z;
-      lamps.forEach((m,i)=>(m.material as THREE.MeshBasicMaterial).color.setHex(solved?0xd7dbae:plates[i].down?0xedbb78:0x66513e));
-      if (!solved && downCount === 3) {
+      lamps.forEach((m,i)=>m.material.color.setHex(plates[i].down?0x59efff:0x482e1a));
+      if (!solved && loaded === plates.length && course.running) {
         solved = true;
-        if (course.running) course.finish(); else game.hud.banner('LOCK-UP OPEN', 'The cache is yours', '');
-        game.sfx('gate_open'); game.cameraRig.shake(0.3); game.haptic(30);
         st.setFlag('physics_solved');
+        course.finish();
+        game.sfx('gate_open'); game.cameraRig.shake(0.3); game.haptic(30);
       }
       // `solved` is not saved, so a reload inside the lock-up finds the puzzle reset: the portcullis lifts for
       // anyone standing behind it, whatever the plates say, so it can never hold the player in
-      const inside = pp.x > -169.7 && pp.x < GATE.x + 0.5 && Math.abs(pp.z - GATE.z) < 8.4;
+      const inside = pp.x > -170 && pp.x < GATE.x + (gateOpen > 0 ? 1 : 0.5) && Math.abs(pp.z - GATE.z) < 8.4;
       const go = solved || inside ? 1 : 0;
       if (gateOpen !== go) {
         gateOpen = go > gateOpen ? Math.min(1, gateOpen + dt / 1.5) : Math.max(0, gateOpen - dt / 0.8);
@@ -464,7 +497,7 @@ export function start(game: Game) {
     },
   });
 
-  if (game.dev) (window as any).waPhysics = { dyns, ball, saws, plates, resetAll, state: () => ({ solved, gateOpen, released }) };
+  if (game.dev) (window as any).waPhysics = { dyns, ball, saws, plates, lamps, system, resetAll, state: () => ({ solved, gateOpen, released }) };
   k.cog('cog_physics_beam', -150.2, Y + SAW_Y + 3.1, SAW_Z + 1.3, 'Across the balance beams');
   k.cog('cog_physics_tower', TOWER.x + 0.8, Y + TOWER.top + 1.3, TOWER.z - 1.4, 'Top of the ball run');
   game.pois.push({ id: 'physics', x: CX, z: CZ, icon: 'gear', label: 'Physics Yard', color: '#ffb347', big: true });

@@ -200,7 +200,7 @@ export function buildBeams(game: Game): THREE.Mesh | null {
         if (vS.z >= 0.0) {
           float r = length(vS.xy);
           float glow = max(0.0, 1.0 - r);
-          a = (glow * glow * glow * 0.55 + smoothstep(0.24, 0.0, r) * 0.6) * vS.z;
+          a = (glow * glow * glow * 0.55 + (1.0 - smoothstep(0.0, 0.24, r)) * 0.6) * vS.z;
         } else {
           float across = 1.0 - vS.x * vS.x;
           a = across * across * pow(1.0 - vS.y, 1.6) * 0.3;

@@ -36,6 +36,20 @@ export class CamOccluders {
 
   get count() { return this.n; }
 
+  /** A camera-only box for a solid built outside the static chunks.
+   * The corner bits select high X, Y and Z. Wind each face outwards. */
+  addBox(x: number, y: number, z: number, hx: number, hy: number, hz: number) {
+    const point = (i: number): [number, number, number] =>
+      [i & 1 ? x + hx : x - hx, i & 2 ? y + hy : y - hy, i & 4 ? z + hz : z - hz];
+    const face = (a: number, b: number, c: number, d: number) => {
+      this.add(...point(a), ...point(b), ...point(c));
+      this.add(...point(a), ...point(c), ...point(d));
+    };
+    face(0,4,6,2); face(1,3,7,5);
+    face(0,1,5,4); face(2,6,7,3);
+    face(0,2,3,1); face(4,5,7,6);
+  }
+
   /** Add one triangle, in the surface (`group` '') or in a named interior group. */
   add(ax: number, ay: number, az: number, bx: number, by: number, bz: number, cx: number, cy: number, cz: number, group = '') {
     const e1x = bx - ax, e1y = by - ay, e1z = bz - az, e2x = cx - ax, e2y = cy - ay, e2z = cz - az;

@@ -48,6 +48,7 @@ export type HumanAction =
   | 'stagger'                           // knocked off balance: reel away from the blow (flinchX/Z), catch a step, recover
   | 'interact'                          // reach forward / press
   | 'pickup'                            // crouch and grab
+  | 'castLine' | 'catchLine' | 'driveWedge' // the rescue at the broken dock span
   | 'cheer'                             // level-up fist pump
   | 'wave' | 'talk' | 'point'           // NPC gestures (talk is a loopable gesticulation)
   | 'hammer' | 'sweep' | 'carry'        // NPC work loops (hammering at a bench, sweeping, carrying a crate)
@@ -94,6 +95,8 @@ export interface HumanPose {
   climbPhase: number;
   /** 0..1 while sliding into a melee strike: feet stay planted in a long lunge stance (speed should read 0) */
   lunge?: number;
+  /** Waist pitch into a melee strike. Positive aims the weapon downhill. */
+  strikePitch?: number;
   /** 0..1 flinch envelope layered over whatever else is playing, and the unit direction the blow pushes the body (x right, z forward) */
   flinch?: number; flinchX?: number; flinchZ?: number;
   /** seconds since a knockdown began, when locomotion === 'down' */
@@ -176,7 +179,11 @@ export type KitId = 'recruit' | 'scout' | 'duelist' | 'tinker' | 'warden' | 'mar
 
 export const CAST_SKINS = ['clear', 'weathered', 'fineLines', 'deepLines'] as const;
 export type CastSkin = typeof CAST_SKINS[number];
+export type Lead = 'odell' | 'ines' | 'brask' | 'pim' | 'voss' | 'wren' | 'tally' | 'marlo' | 'ilse';
+
 export interface HumanLook {
+  /** Personal cut, face, bearing and gestures of the principal cast. */
+  lead?: Lead;
   skinStudy?: CastSkin;
   character?: 'odell';
   /** preset body: the hero, a townsperson archetype, or another adventurer (a kit over the adventurers' model) */
@@ -257,6 +264,8 @@ export interface WeaponModel {
   base: THREE.Object3D;
   /** bows only: call with draw 0..1 to bend limbs and pull the string */
   setDraw?(draw: number): void;
+  /** Seated on the string, being carried from the shoulder, or already loose. */
+  setArrow?(ready: boolean, reload?: number, hand?: THREE.Object3D): void;
   setForgeTier?(tier: number): void;
   /**
    * Ranged weapons only, each also findable as `object.getObjectByName(...)`. All face +Z down the line of fire.

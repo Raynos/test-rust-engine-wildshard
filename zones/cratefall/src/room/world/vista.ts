@@ -1,3 +1,4 @@
+import { plantQuarry } from './quarry.ts';
 import { startHighland } from './highland.ts';
 import { startWagonHoist } from './wagon-hoist.ts';
 import { startMainspring } from './mainspring.ts';
@@ -14,6 +15,8 @@ import { startTrophyWall } from './trophies.ts';
 import { buildSeals } from './vista/seals.ts';
 import { buildThinBands } from './vista/fill.ts';
 import { buildRanges } from './vista/ranges.ts';
+import { buildNorthFace } from './northface.ts';
+import { buildRim } from './vista/rim.ts';
 
 /**
  * World scale and drama: what lies beyond the wall, what stands on the skyline, what crosses the
@@ -24,8 +27,11 @@ export interface Vista { beyond?: Beyond; ranges?: THREE.Group; beams?: THREE.Me
 export function build(game: Game) {
   const v: Vista = {};
   (game as any).vista = v;
+  plantQuarry(game);
   v.beyond = buildBeyond(game);
+  buildNorthFace(game, v.beyond.group);
   v.ranges = buildRanges(game);
+  buildRim(game);
   v.beams = buildBeams(game);
   if (v.beams) game.scene.add(v.beams);
   buildSeals(game);

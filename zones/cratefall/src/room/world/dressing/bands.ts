@@ -76,9 +76,9 @@ const V1: Vig[] = [
   } },
   { r: 3.8, w: 2, f: (c, x, z, yaw, r, b) => { // mite burrows
     c.paint(x, z, 5, { grass: 0, color: 0x6b4f33, k: 0.7, dirt: 1 });
-    at(c, x, z, yaw, 0, 0, 0, (g) => burrow(g, r, 1.1));
-    at(c, x, z, yaw, 2.8, 1.0, -0.8, (g) => burrow(g, r, 0.8));
-    at(c, x, z, yaw, -2.6, 1.4, 0.9, (g) => burrow(g, r, 0.7));
+    at(c, x, z, yaw, 0, 0, 0, (g) => burrow(c, g, r, 1.1));
+    at(c, x, z, yaw, 2.8, 1.0, -0.8, (g) => burrow(c, g, r, 0.8));
+    at(c, x, z, yaw, -2.6, 1.4, 0.9, (g) => burrow(c, g, r, 0.7));
     at(c, x, z, yaw, 0.4, 2.8, 1.2, (g) => brokenCrate(g, r, 1));
     c.nook(b, x, z, yaw, -0.9, 2.7);
   } },
@@ -277,7 +277,7 @@ const V3s: Vig[] = [
   { r: 3, w: 2.4, f: (c, x, z, yaw, r, b) => { // antenna mast + cabinet
     dirt(c, b, x, z, 3.6, 0.5);
     const h = r.range(13, 19);
-    at(c, x, z, yaw, 0, 0, 0, (g) => antennaMast(g, r, h));
+    at(c, x, z, yaw, 0, 0, 0, (g) => antennaMast(g, r, c, h));
     c.info.lamps.push({ x, y: c.h(x, z) + h + 0.2, z, color: PAL.red });
     masts.push([x, c.h(x, z) + h - 0.8, z]);
     at(c, x, z, yaw, 1.6, 1.0, 0.3, (g) => { g.box(1.0, 1.5, 0.7, { at: [0, 0.75, 0], color: PAL.slate, layer: T.PANEL, uvScale: 0.6, col: true, grad: 0.8 }); g.box(0.5, 0.3, 0.04, { at: [0, 1.1, 0.36], color: PAL.cyan, emit: 1.5, col: 'none' }); g.box(1.1, 0.08, 0.8, { at: [0, 1.54, 0], color: PAL.orange, col: 'none' }); });
@@ -526,7 +526,8 @@ const V5: Vig[] = [
     dirt(c, b, x, z, 5.8, 0.5);
     at(c, x, z, yaw, -0.6, -2.4, 0, (g) => rivetWall(g, r, 7, 3.6));
     at(c, x, z, yaw, 3.2, 0.6, Math.PI / 2, (g) => rivetWall(g, r, 5.5, 3.2));
-    at(c, x, z, yaw, -1.4, -0.4, 0, (g) => scaffold(g, r, 3.6, 1, 1.4));
+    // Steps on the outer end leave the inside corner open for workers.
+    at(c, x, z, yaw, -1.4, -0.4, Math.PI, (g) => scaffold(g, r, 3.6, 1, 1.4));
     at(c, x, z, yaw, 0.4, 2.6, 0.7, (g) => rivetPile(g, r, 0.9));
     at(c, x, z, yaw, -3.6, 2.2, 0.2, (g) => plateStack(g, r, r.int(4, 9)));
     c.nook(b, x, z, yaw, 1.4, 0.6);
@@ -756,7 +757,17 @@ function fill(c: Ctx, b: number) {
   for (let i = 0; i < want * 6 && placed < want; i++) {
     const x = r.range(B.x0 + 4, B.x1 - 4), z = r.range(B.z0 + 4, B.z1 - 4);
     if (Math.abs(x) > 240 || Math.abs(z) > 240 || !c.free(x, z, 1.4) || ridgeAt(x, z) > 0.4 || c.game.terrain.slope(x, z) > 0.1) continue;
-    c.put(x, z, r.range(0, TAU), (g) => LITTER[b](g, r)); placed++;
+    // At the starter camps a roll can take the camera well past the
+    // last post. Move loose props to the edge while keeping the same
+    // sequence of draws for the rest of the band.
+    let px = x, pz = z;
+    const camp = b === 1 && CAMPS.find(cp => cp.posts && Math.hypot(x - cp.x, z - cp.z) < cp.r + 4.5);
+    if (camp) {
+      const d = Math.hypot(x - camp.x, z - camp.z), t = (camp.r + 4.5 - d) / Math.max(.001, d);
+      const tx = x + (x - camp.x) * t, tz = z + (z - camp.z) * t;
+      if (c.free(tx, tz, 1.4) && c.game.terrain.slope(tx, tz) < .14) { px = tx; pz = tz; }
+    }
+    c.put(px, pz, r.range(0, TAU), (g) => LITTER[b](g, r)); placed++;
   }
   return n;
 }
@@ -776,15 +787,15 @@ function camps(c: Ctx) {
       dirt(c, b, x, z, 3.4, 0.5);
       const first = !hero; hero = true;
       if (cp.kind === 'mite') {
-        if (first) { c.paint(x, z, 4, { grass: 0, color: 0x6b4f33, k: 0.7, dirt: 1 }); c.put(x, z, yaw, (g) => { burrow(g, r, 1.25); g.push().translate(2.2, 0, -0.4).rotateY(0.6); brokenCrate(g, r, 1); g.pop(); g.push().translate(-2.2, 0, -0.2); crateStack(g, r, 3); g.pop(); }); }
+        if (first) { c.paint(x, z, 4, { grass: 0, color: 0x6b4f33, k: 0.7, dirt: 1 }); c.put(x, z, yaw, (g) => { burrow(c, g, r, 1.25); g.push().translate(2.2, 0, -0.4).rotateY(0.6); brokenCrate(g, r, 1); g.pop(); g.push().translate(-2.2, 0, -0.2); crateStack(g, r, 3); g.pop(); }); }
         else if (i % 2) c.put(x, z, yaw, (g) => { crateStack(g, r, r.int(4, 7)); g.push().translate(1.8, 0, 0.6); brokenCrate(g, r, 0.9); g.pop(); });
-        else c.put(x, z, yaw, (g) => { burrow(g, r, 0.9); g.push().translate(-1.8, 0, 0.2); palletStack(g, r, 3); g.pop(); });
+        else c.put(x, z, yaw, (g) => { burrow(c, g, r, 0.9); g.push().translate(-1.8, 0, 0.2); palletStack(g, r, 3); g.pop(); });
       } else if (cp.kind === 'pallet') {
         if (first) c.put(x, z, yaw + Math.PI / 2, (g) => { conveyor(g, r, 7, 1); g.push().translate(0, 0, -1.8); palletStack(g, r, 6); g.pop(); });
         else if (i % 2) c.put(x, z, yaw, (g) => { palletStack(g, r, r.int(4, 9)); g.push().translate(1.5, 0, 0.1); palletStack(g, r, r.int(2, 6)); g.pop(); g.push().translate(0.6, 0, 0.8); palletLean(g, r); g.pop(); });
         else c.put(x, z, yaw + Math.PI / 2, (g) => container(g, 6, r.pick(CONT)));
       } else if (cp.kind === 'drone') {
-        if (first) { const h = r.range(11, 15); c.put(x, z, yaw, (g) => antennaMast(g, r, h)); c.info.lamps.push({ x, y: c.h(x, z) + h + 0.2, z, color: PAL.red }); if (b === 3) masts.push([x, c.h(x, z) + h - 0.8, z]); }
+        if (first) { const h = r.range(11, 15); c.put(x, z, yaw, (g) => antennaMast(g, r, c, h)); c.info.lamps.push({ x, y: c.h(x, z) + h + 0.2, z, color: PAL.red }); if (b === 3) masts.push([x, c.h(x, z) + h - 0.8, z]); }
         else if (i % 2) c.put(x, z, yaw, (g) => { tripod(g); g.push().translate(1.6, 0, 0.4); rangePole(g, 2.6); g.pop(); g.push().translate(-1.4, 0, -0.3); crate(g, 0.9, {}); g.pop(); });
         else c.put(x, z, yaw, (g) => { g.box(1.8, 0.3, 1.8, { at: [0, 0.15, 0], color: PAL.slateDark, layer: T.PLATE, uvScale: 0.6, col: 'none' }); g.torus(0.6, 0.05, 4, 12, { at: [0, 0.32, 0], rot: [Math.PI / 2, 0, 0], color: PAL.cyan, emit: 1.6, col: 'none' }); g.box(0.9, 0.04, 0.14, { at: [0, 0.32, 0], color: PAL.cyan, emit: 1.2, col: 'none' }); g.box(0.14, 0.04, 0.9, { at: [0, 0.32, 0], color: PAL.cyan, emit: 1.2, col: 'none' }); });
       } else if (cp.kind === 'welder') {
@@ -813,8 +824,17 @@ function elites(c: Ctx) {
     const tint = b === 4 ? 0xff7a1a : b === 6 || b === 3 ? PAL.cyan : PAL.amber;
     c.paint(e.x, e.z, 11, { grass: 0, color: GROUND[b], k: 0.6, dirt: 0.6 });
     for (let i = 0; i < 10; i++) {
-      const a = (i / 10) * TAU + 0.31, x = e.x + Math.cos(a) * 12.2, z = e.z + Math.sin(a) * 12.2;
+      const a = (i / 10) * TAU + 0.31;
+      let x = e.x + Math.cos(a) * 12.2, z = e.z + Math.sin(a) * 12.2;
       if (!c.free(x, z, 1.3, false) || ridgeAt(x, z) > 0.5) continue;
+      // A straight approach to Big Pallet teaches a sideways roll.
+      // Keep the whole landing open, including the low pallet stacked
+      // beside the lamp. Mark the shoulder farther back instead.
+      if (e.id === 'big_pallet' && (i===4 || i===5)) {
+        c.reserve(x,z,1.6);
+        x = e.x - 13.6; z = e.z + (i===4 ? 7.4 : -7.4);
+        if (!c.free(x,z,1.3,false) || ridgeAt(x,z)>.5) continue;
+      }
       const yaw = face(x, z, e.x, e.z);
       c.reserve(x, z, 1.6);
       if (i % 5 === 0) c.put(x, z, yaw, (g) => floodlight(g, 6.5, b === 6 ? 0xc8f4ff : 0xfff0c8));
@@ -881,10 +901,23 @@ function roadside(c: Ctx) {
       if (!b || !c.free(x, z, 0.7) || ridgeAt(x, z) > 0.4 || c.game.terrain.slope(x, z) > 0.12) continue;
       c.reserve(x, z, 1.2);
       const yaw = Math.atan2(ax - x, az - z), k = r.int(0, 2);
+      // The eastern gate's open doors occupy the first roadside bay.
+      if (b === 1 && k === 0 && x < 15 && Math.abs(z) < 11) continue;
       c.put(x, z, yaw, (g) => {
         if (b === 1) {
           if (k === 0) { g.box(0.1, 2.4, 0.1, { at: [0, 1.2, 0], color: 0x7a5632, layer: T.PLANKS, col: 'none' }); g.box(0.5, 0.08, 0.08, { at: [0.2, 2.3, 0], color: 0x7a5632, col: 'none' }); g.box(0.22, 0.3, 0.22, { at: [0.4, 2.05, 0], color: PAL.amber, emit: 2, col: 'none' }); crate(g, 0.8, { x: -0.7, z: -0.2, ry: 0.3 }); }
-          else if (k === 1) { crate(g, 1, { ry: r.range(0, 1) }); crate(g, 0.7, { x: 0.2, y: 1, ry: 0.5, alt: true }); pallet(g, 0, 0.4); }
+          else if (k === 1) {
+            crate(g, 1, { ry: r.range(0, 1) });
+            // At the first crossing, unload the upper case beside the
+            // pallet. A fighter backing up to the road can see over it.
+            const unload = CAMPS.some(cp => cp.posts && Math.hypot(x - cp.x, z - cp.z) < cp.r + 1.2);
+            if (unload) {
+              // Unload away from the gate so the first burrow has a clear pounce.
+              const side = -1.24, [cx, cz] = rel(x, z, yaw, side, 0);
+              crate(g, .7, { x: side, y: c.h(cx, cz) - c.h(x, z), ry: .5, alt: true });
+            } else crate(g, .7, { x: .2, y: 1, ry: .5, alt: true });
+            pallet(g, 0, .4);
+          }
           else { g.box(1.5, 0.9, 0.08, { at: [0, 1.5, 0], color: PAL.crate, layer: T.CRATE, uv: 'fit', col: 'none' }); for (const sx of [-0.6, 0.6]) g.box(0.08, 1.9, 0.08, { at: [sx, 0.95, -0.02], color: 0x7a5632, col: 'none' }); g.box(0.9, 0.16, 0.1, { at: [0, 1.5, 0.02], color: PAL.orange, emit: 0.8, col: 'none' }); }
         } else if (b === 2) {
           if (k === 0) floodlight(g, 6);

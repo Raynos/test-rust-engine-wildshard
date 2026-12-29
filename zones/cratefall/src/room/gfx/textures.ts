@@ -439,8 +439,30 @@ def(T.STRAW, 0.9, (u, v, o) => {
 
 export interface TexArrays { albedo: THREE.DataArrayTexture; normal: THREE.DataArrayTexture; size: number }
 
+/** Keep the layer settings independent of the expensive procedural fallback. */
+export function surfaceTargets(maxAniso: number): TexArrays {
+  const mk = (srgb: boolean) => {
+    const t = new THREE.DataArrayTexture(null, S, S, LAYER_COUNT);
+    t.format = THREE.RGBAFormat; t.type = THREE.UnsignedByteType;
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter;
+    t.generateMipmaps = true; t.anisotropy = Math.min(8, maxAniso);
+    t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    return t;
+  };
+  return { albedo: mk(true), normal: mk(false), size: S };
+}
+
 /** Builds the albedo(+roughness) and normal(+metal) texture arrays. */
 export function buildTextureArrays(maxAniso: number): TexArrays {
+  const base = surfaceTargets(maxAniso);
+  fillSurfaceTargets(base);
+  return base;
+}
+
+/** Only needed on a failed transcode or when play starts before the download finishes. */
+function fillSurfaceTargets(targets: TexArrays) {
+  if (targets.albedo.image.data) return;
   const A = new Uint8Array(S * S * 4 * LAYER_COUNT);
   const N = new Uint8Array(S * S * 4 * LAYER_COUNT);
   const hbuf = new Float32Array(S * S);
@@ -477,17 +499,9 @@ export function buildTextureArrays(maxAniso: number): TexArrays {
       A[o] = Math.round(A[o] * ao); A[o + 1] = Math.round(A[o + 1] * ao); A[o + 2] = Math.round(A[o + 2] * ao);
     }
   }
-  const mk = (data: Uint8Array, srgb: boolean) => {
-    const t = new THREE.DataArrayTexture(data, S, S, LAYER_COUNT);
-    t.format = THREE.RGBAFormat; t.type = THREE.UnsignedByteType;
-    t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter;
-    t.generateMipmaps = true; t.anisotropy = Math.min(8, maxAniso);
-    t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-    t.needsUpdate = true;
-    return t;
-  };
-  return { albedo: mk(A, true), normal: mk(N, false), size: S };
+  targets.albedo.image.data = A;
+  targets.normal.image.data = N;
+  targets.albedo.needsUpdate = targets.normal.needsUpdate = true;
 }
 
 // ---- painted layers --------------------------------------------------------------------------
@@ -668,6 +682,8 @@ async function loadTile(file: string, S: number): Promise<Uint8ClampedArray | nu
   } catch { return null; }
 }
 
+interface PackedArrays extends TexArrays { support: KTX2Loader['workerConfig'] }
+
 /**
  * The same arrays, baked ahead of time to GPU-compressed KTX2 (tools/tex/ktx.ts writes
  * public/tex/k): transcoded to ASTC on a phone and BC7 on a desktop, they take one byte a texel
@@ -675,18 +691,25 @@ async function loadTile(file: string, S: number): Promise<Uint8ClampedArray | nu
  * albedo's size. Returns null when the files or a usable format are missing, and the caller
  * falls back to building the arrays from the painted tiles in the page.
  */
-async function loadCompressedArrays(base: TexArrays, size: number, progress?: (k: number) => void): Promise<TexArrays | null> {
+async function loadCompressedArrays(base: TexArrays, size: number, progress?: (k: number) => void,
+  support?: PackedArrays['support']): Promise<PackedArrays | null> {
   let loader: KTX2Loader | null = null;
   try {
-    // which formats the GPU takes: asked of a throwaway context, so this module needs no renderer
-    const cv = document.createElement('canvas');
-    const gl = cv.getContext('webgl2');
-    if (!gl) return null;
-    const ext = { has: (n: string) => !!gl.getExtension(n), get: (n: string) => gl.getExtension(n) };
     loader = new KTX2Loader().setTranscoderPath('basis/');
-    loader.detectSupport({ isWebGPURenderer: false, extensions: ext } as unknown as THREE.WebGLRenderer);
-    gl.getExtension('WEBGL_lose_context')?.loseContext();
-    const cfg = (loader as unknown as { workerConfig: Record<string, boolean> }).workerConfig;
+    // Keep only the format flags between tiers. Creating and losing another
+    // WebGL context during play can synchronously wait behind world draws.
+    if (support) loader.workerConfig = support;
+    else {
+      const gl = document.createElement('canvas').getContext('webgl2');
+      if (!gl) return null;
+      try {
+        const ext = { has: (n: string) => !!gl.getExtension(n), get: (n: string) => gl.getExtension(n) };
+        loader.detectSupport({ isWebGPURenderer: false, extensions: ext } as unknown as THREE.WebGLRenderer);
+      } finally {
+        gl.getExtension('WEBGL_lose_context')?.loseContext();
+      }
+    }
+    const cfg = loader.workerConfig;
     if (!cfg.astcSupported && !cfg.bptcSupported && !cfg.etc2Supported && !cfg.dxtSupported) return null;
     let got = 0;
     const get = async (name: string, like: THREE.DataArrayTexture) => {
@@ -703,7 +726,7 @@ async function loadCompressedArrays(base: TexArrays, size: number, progress?: (k
       return t as unknown as THREE.DataArrayTexture;
     };
     const [albedo, normal] = await Promise.all([get('albedo', base.albedo), get('normal', base.normal)]);
-    return { albedo, normal, size };
+    return { albedo, normal, size, support: cfg };
   } catch (e) {
     console.warn('surfaces: compressed arrays unavailable, painting them in the page', e);
     return null;
@@ -769,29 +792,36 @@ const GPU_FORMAT: Record<number, string> = {
   [THREE.RGBA_S3TC_DXT5_Format]: 'bc3', [THREE.RGB_S3TC_DXT1_Format]: 'bc1', [THREE.RGBAFormat]: 'rgba8 (uncompressed transcode)',
 };
 export function loadStagedArrays(base: TexArrays, first: number, final: number, swap: (t: TexArrays) => void, progress?: (k: number) => void) {
-  let cur: TexArrays | null = null;
-  const ready = (async () => {
-    const packed = await loadCompressedArrays(base, first, progress);
+  let cur: PackedArrays | null = null;
+  // Only hold onto the temporary textures while the first transcode is pending.
+  let pending: TexArrays | null = base;
+  const ready = (async (initial: TexArrays) => {
+    const packed = await loadCompressedArrays(initial, first, progress);
+    pending = null;
     if (packed) {
       cur = packed; swap(packed);
-      base.albedo.dispose(); base.normal.dispose();
+      initial.albedo.dispose(); initial.normal.dispose();
       progress?.(1);
       return;
     }
-    await loadPaintedArrays(base, final, swap, progress, false);
-  })();
+    fillSurfaceTargets(initial);
+    await loadPaintedArrays(initial, final, swap, progress, false);
+  })(base);
   let upgrading: Promise<void> | null = null;
   const upgrade = () => upgrading ??= (async () => {
     await ready;
     const old = cur;
     if (!old || final <= old.size) return;
-    const packed = await loadCompressedArrays(old, final);
+    const packed = await loadCompressedArrays(old, final, undefined, old.support);
     if (!packed) return;
     cur = packed; swap(packed);
     old.albedo.dispose(); old.normal.dispose();
   })();
   return {
     ready, upgrade,
+    // The existing loading deadline may win while KTX2 is still in flight.
+    // If the WebP fallback is running it has already populated these arrays.
+    ensureVisible() { if (pending) fillSurfaceTargets(pending); },
     get size() { return cur?.size ?? final; },
     /** what the GPU was given: the transcode target of the KTX2 arrays, or the arrays painted in the page */
     get format() { return cur ? GPU_FORMAT[cur.albedo.format as number] ?? String(cur.albedo.format) : 'painted in the page (rgba8)'; },

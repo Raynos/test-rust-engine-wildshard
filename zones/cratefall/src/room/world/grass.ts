@@ -94,6 +94,7 @@ class Layer {
   private aTile: THREE.InstancedBufferAttribute;
   private aTileRnd: THREE.InstancedBufferAttribute;
   private T: number; private NT: number; private reach: number; private bladeMax: number;
+  private inner: number; private halfWidth: number;
   private hmin: Float32Array; private hmax: Float32Array; private live: Uint8Array;
   private cap: number;
 
@@ -101,10 +102,13 @@ class Layer {
   constructor(terrain: Terrain, count: number, size: number, bladeW: number, bladeH: number, seed: number, fadeIn: number, flowers = 1) { this.seed = seed;
     // same blade spacing as a stratified size×size field of `count` blades
     const n = Math.ceil(Math.sqrt(count)), cell = size / n;
-    const m = Math.max(4, Math.round(size / 16 / cell));
+    // Smaller tiles pay for fewer off-screen plants along the sides of a portrait frame.
+    const m = Math.max(4, Math.round(n / 22));
     const T = this.T = m * cell, NT = this.NT = Math.ceil((HALF * 2) / T);
     this.reach = size * 0.49;
-    this.bladeMax = bladeH * (0.5 + 0.7 + 0.6) * 1.2 * 1.09 * 1.12;
+    this.inner = fadeIn * 0.6;
+    this.halfWidth = bladeW * 0.5 * 1.25 * 1.15;
+    this.bladeMax = bladeH * (0.5 + 0.7 + 0.6) * 1.2 * 1.09 * 1.12 * .93;
 
     // per-tile ground range and whether any blade can grow there
     this.hmin = new Float32Array(NT * NT); this.hmax = new Float32Array(NT * NT); this.live = new Uint8Array(NT * NT);
@@ -148,11 +152,25 @@ uniform vec3 uCam; uniform vec4 uPush[${MAXPUSH}]; uniform int uPushN; uniform f
 uniform sampler2D uTrackBend; uniform vec4 uTrackWindow;
 uniform sampler2D uColorMap; uniform sampler2D uCellH; uniform sampler2D uNoise;
 uniform highp sampler2DArray uYardLamp[1]; uniform vec4 uYard[6]; varying vec3 vLamp;
-varying vec3 vGCol; varying float vTip; varying float vRipe; varying vec2 vTuft; varying float vFar;
+varying vec3 vGCol; varying float vTip; varying float vRipe; varying vec2 vTuft; varying float vFar; varying float vSweep;
 ${TERRAIN_HEIGHT_SHADER}`)
         .replace('#include <beginnormal_vertex>', /* glsl */ `
 vec4 rnd = fract(aRnd + abs(aTileRnd));
 vec2 wxz = aTile.xy + mod(aOff + aTile.zw, ${T.toFixed(5)});
+// Advect one pressure field through both LODs. Stretch eddies across the
+// wind so the fronts travel across a whole bank of seed heads together.
+vec2 wdir = uWind.xy, crosswind = vec2(-wdir.y,wdir.x);
+float travel = dot(wxz,wdir) - 3.65*uTime;
+float lateral = dot(wxz,crosswind);
+vec2 air = texture2D(uNoise,vec2(travel*.027,lateral*.011)).rg;
+float crest = smoothstep(.41,.63,air.x*.68+air.y*.32);
+float ripple = sin(1.81*travel + 4.8*air.y + .29*lateral);
+float flutter = sin(uTime*(4.2+rnd.w*1.6)+rnd.x*40.0);
+float pressure = .025 + .63*crest + .09*ripple + .035*flutter + .27*uWind.w;
+float lean = clamp(pressure*uWind.z + (rnd.y-.5)*.24, -.32, .83);
+float twist = clamp((air.y-.5)*.40*uWind.z, -.17,.17);
+vec2 sweep = wdir*lean + crosswind*twist;
+vSweep = lean*position.y;
 // A fixed bearing in the near meadow keeps stems rooted when the lens orbits.
 vec2 toCam = normalize(uCam.xz - wxz + 1e-4);
 float yaw = (rnd.z - 0.5) * 1.9;
@@ -162,19 +180,25 @@ vec2 fwd = ${fadeIn === 0 ? 'vec2(cos(rnd.z*6.28318), sin(rnd.z*6.28318))' :
 // Keep the bearing in world space even on the distant, camera-facing cards.
 float bladeAngle = rnd.z * 6.28318 + position.x * .82 + position.y * (rnd.y - .5);
 vec2 bladeNormal = vec2(cos(bladeAngle), sin(bladeAngle));
-vec3 objectNormal = normalize(vec3(bladeNormal.x, .68 + .48 * position.y, bladeNormal.y));`)
+// As the blade bends, more of its face catches the sky at the crest.
+bladeNormal -= sweep * position.y * .62;
+vec3 objectNormal = normalize(vec3(bladeNormal.x, .64 + .48 * position.y + .65*vSweep, bladeNormal.y));`)
         .replace('#include <begin_vertex>', /* glsl */ `
 const float S = ${size.toFixed(1)};
 vec2 muv = (wxz + ${HALF.toFixed(1)}) / ${(HALF * 2).toFixed(1)};
 vec4 cm = texture2D(uColorMap, muv);
 float dist = length(wxz - uCam.xz);
 float fade = (1.0 - smoothstep(S * 0.36, S * 0.49, dist)) * smoothstep(${(fadeIn * 0.6).toFixed(1)}, ${Math.max(fadeIn, 0.01).toFixed(2)}, dist + ${fadeIn > 0 ? '0.0' : '1.0'});
+// Stagger the handoff by plant so there is no circular dip in the canopy.
+float handoff = .54 * fract(3.21*rnd.z + 2.57*rnd.w);
+fade = smoothstep(handoff, .46+handoff, fade);
 float alive = smoothstep(rnd.x * 0.92, rnd.x * 0.92 + 0.08, cm.a) * fade * step(abs(wxz.x), ${(HALF - 1).toFixed(1)}) * step(abs(wxz.y), ${(HALF - 1).toFixed(1)});
 vec4 field = texture2D(uNoise, wxz * .045);
 float clump = field.g;
 // Dry stands ripen together. Separate the taller awns from cropped, greener
 // hollows over several metres, with individual blades between the two.
-float ripe = smoothstep(.40,.66, .72*field.r + .28*clump + .14*(rnd.w-.5));
+float strawBed = smoothstep(-.085,.055,cm.r-cm.g);
+float ripe = smoothstep(.43,.68, .48*field.r + .17*clump + .35*strawBed + .10*(rnd.w-.5));
 float bh = ${bladeH.toFixed(3)} * (0.5 + 0.7 * rnd.y + 0.6 * clump) * alive * (0.7 + 0.5 * cm.a);
 // Keep grass under the third-person camera full height until it actually reaches the lens.
 bh *= mix(smoothstep(.20,.92,dist),smoothstep(.45,2.2,dist),uEyeK);
@@ -200,17 +224,12 @@ bh *= mix(.82,1.09,clump) * (cellI == 1.0 ? 1.12 : 1.0);
 float flip = rnd.x > 0.5 ? 1.0 : -1.0;
 vTuft = vec2((cellI + 0.5 + position.x * flip * 0.96) / ${CELLS}.0, (profile + .003 + .994*position.y)*.5);
 float y = position.y;
-// wind
-vec2 wdir = uWind.xy;
-float gust = texture2D(uNoise, wxz * 0.012 - wdir * uTime * 0.045).r;
-float flut = sin(uTime * (2.5 + rnd.w * 2.0) + rnd.x * 40.0) * 0.06;
-float lean = ((gust - 0.35) * 1.15 + flut) * uWind.z + (rnd.y - 0.5) * 0.35;
 vec3 p = vec3(-fwd.y * position.x * bw, y * bh, fwd.x * position.x * bw);
-// lean back a little so the card shows from above too
-p.xz -= fwd * y*y * bh * (0.12 + 0.22 * rnd.y);
+// Keep the root fixed. The projection shortens as a stem tips over, and
+// even the strongest storm cannot turn it inside out.
 float bend = y * y;
-p.xz += wdir * lean * bend * bh * 0.9;
-p.y -= abs(lean) * bend * bh * 0.28;
+p.xz += (sweep - fwd*(.09+.13*rnd.y)) * bend * bh;
+p.y -= (1. - sqrt(1. - dot(sweep,sweep))) * bend * bh;
 // After a crawler has passed, keep the culms lying in the direction its shoes rolled.
 vec2 wakeUV = (wxz - uTrackWindow.xy) * uTrackWindow.z;
 if (uTrackWindow.w > .5 && all(greaterThan(wakeUV,vec2(0.))) && all(lessThan(wakeUV,vec2(1.)))) {
@@ -241,7 +260,7 @@ vGCol = cm.rgb; vTip = y; vRipe = ripe; vFar = dist;
       sh.fragmentShader = '#define YARD_GAO\n#define YARD_NO_LAMP\n' + sh.fragmentShader;
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', /* glsl */ `#include <common>
-varying vec3 vGCol; varying float vTip; varying float vRipe; varying vec2 vTuft; varying float vFar; varying vec3 vLamp;
+varying vec3 vGCol; varying float vTip; varying float vRipe; varying vec2 vTuft; varying float vFar; varying vec3 vLamp; varying float vSweep;
 uniform sampler2D uTuft;`)
         .replace('#include <map_fragment>', /* glsl */ `
 
@@ -259,13 +278,18 @@ float dry = vRipe;
 float flowerTip = step(3.0, floor(vTuft.x*4.0)) * smoothstep(.46,.64,tuft.b);
 // Chlorophyll recedes from the upper blade as it ripens. Keep the veins and
 // individual seed shapes from the scan while changing the underlying pigment.
-float straw = dry * mix(.48, 1., tip) * (1.-flowerTip);
+float straw = dry * mix(.27, 1., tip) * (1.-flowerTip);
 float value = dot(tuft.rgb, vec3(.24,.64,.12));
-vec3 strawColor = pow(vec3(max(.001,value)),vec3(.73)) * vec3(1.36,1.07,.54);
-vec3 gc = mix(tuft.rgb,strawColor,straw) * mix(vec3(1.),soilTint,.22);
+vec3 strawColor = pow(max(.001,value),.78) * vec3(1.28,.93,.34);
+vec3 fresh = mix(tuft.rgb * vec3(.64,1.06,1.12), value*vec3(.48,1.06,.53), .43);
+fresh = mix(fresh,tuft.rgb,flowerTip);
+vec3 gc = mix(fresh,strawColor,straw) * mix(vec3(1.),soilTint,.27);
 float seed = step(1.0,floor(vTuft.x*4.0)) * (1.-step(2.0,floor(vTuft.x*4.0)));
 float awn = seed * smoothstep(.50,.85,tip) * dry;
-gc *= mix(.60,1.02,pow(tip,.68)) * (1. + .17*awn);
+gc *= mix(.54,1.0,pow(tip,.68)) * (1. + .12*awn);
+// Fine painted edges become noisy in the distance. Let the local stand
+// colour take over as the individual stems become subpixel.
+gc = mix(gc,base*(.49+.4*tip),.32*smoothstep(9.,40.,vFar));
 diffuseColor.rgb = gc;`)
         .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
 // The normal represents the whole tuft. A card turning its back to the
@@ -280,7 +304,7 @@ void meadowDirect(const in IncidentLight light, const in vec3 point, const in ve
   // clouds, cast shadows and weather have attenuated it.
   float back = saturate(-dot(n,light.direction));
   float forward = pow(saturate(-dot(light.direction,eye)),3.);
-  float thickness = mix(.12,.62,vTip);
+  float thickness = mix(.12,.62,vTip) + .53*max(0.,vSweep);
   vec3 transmitted = material.diffuseColor * mix(vec3(.73,1.,.52),vec3(1.,.86,.55),vRipe);
   total.directDiffuse += light.color * transmitted * (RECIPROCAL_PI * thickness * (.29 + .46*back + .62*forward));
 }
@@ -299,10 +323,10 @@ void meadowDirect(const in IncidentLight light, const in vec3 point, const in ve
   cull(frustum: THREE.Frustum) {
     const cam = grassU.uCam.value, T = this.T, NT = this.NT, R = this.reach, R2 = R * R;
     const P = grassU.uPush.value, pn = grassU.uPushN.value, eyeK = grassU.uEyeK.value;
-    // how far a blade can lean out of its tile, and sag below its root, in this wind
-    const lean = (0.75 + 0.06) * Math.abs(GU.uWind.value.z) + 0.175;
-    const mg = this.bladeMax * (0.9 * lean + 0.25) + 0.15, pushMg = this.bladeMax * 0.85 * 1.5;
-    const top = this.bladeMax, sag = 0.03 + this.bladeMax * 0.28 * lean;
+    // Wind is bounded to .85 of the stem, plus its natural lean. No blade
+    // dips below the root even under a pusher.
+    const mg = this.bladeMax * 1.07 + this.halfWidth, pushMg = this.bladeMax * 0.85 * 1.5;
+    const top = this.bladeMax, sag = .03;
     const tx0 = Math.max(0, Math.floor((cam.x - R + HALF) / T)), tx1 = Math.min(NT - 1, Math.floor((cam.x + R + HALF) / T));
     const tz0 = Math.max(0, Math.floor((cam.z - R + HALF) / T)), tz1 = Math.min(NT - 1, Math.floor((cam.z + R + HALF) / T));
     const A = this.aTile.array as Float32Array, B = this.aTileRnd.array as Float32Array;
@@ -314,6 +338,10 @@ void meadowDirect(const in IncidentLight light, const in vec3 point, const in ve
       // beyond the fade-out ring: every blade is zero height
       const dx = cam.x < x0 ? x0 - cam.x : cam.x > x1 ? cam.x - x1 : 0, dz = cam.z < z0 ? z0 - cam.z : cam.z > z1 ? cam.z - z1 : 0;
       if (dx * dx + dz * dz >= R2) continue;
+      if (this.inner > 0) {
+        const fx = Math.max(cam.x - x0, x1 - cam.x), fz = Math.max(cam.z - z0, z1 - cam.z);
+        if (fx * fx + fz * fz <= this.inner * this.inner) continue;
+      }
       let pushed = false;
       for (let i = 0; i < pn && !pushed; i++) {
         const p = P[i], px = p.x < x0 ? x0 - p.x : p.x > x1 ? p.x - x1 : 0, pz = p.z < z0 ? z0 - p.z : p.z > z1 ? p.z - z1 : 0;
@@ -363,8 +391,8 @@ export class Grass {
   private hooked: THREE.Object3D | null = null;
   constructor(terrain: Terrain, density: number) {
     this.layers = [
-      new Layer(terrain, Math.floor(64000 * density), 46, 0.74, 0.68, 7, 0),
-      new Layer(terrain, Math.floor(70000 * density), 160, 1.25, 0.76, 9, 17, 0),
+      new Layer(terrain, Math.floor(28300 * density), 34, 0.76, 0.68, 7, 0),
+      new Layer(terrain, Math.floor(28600 * density), 124, 1.39, 0.76, 9, 13, 0),
     ];
     for (const l of this.layers) this.group.add(l.mesh);
   }

@@ -1,3 +1,4 @@
+// engine2: this file stays as it was in the room at eef6244d. Not taken from V4, the slopes' shape: V4 cut them for its new rock beds.
 import { OUTPOSTS } from '../data/outposts.ts';
 import { HOOKS } from '../data/hooks.ts';
 import { clamp01 } from '../core/util.ts';

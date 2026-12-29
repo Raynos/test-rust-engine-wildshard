@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { climbTips } from '../../../cuts/game.ts';
 import { IRON, OAK, summitRoof } from './millwork.ts';
 import { RAPIER } from '../../core/physics.ts';
 import { Rng, clamp, damp, lerp, smooth } from '../../core/util.ts';
@@ -119,8 +120,14 @@ export function build(game: Game) {
       g.at(-2.9, 0, 2.6, 0.3, () => { crate(g, 0.8); crate(g, 0.6, { x: 0.1, y: 0.8, ry: 0.5, alt: true }); });
       g.cylUp(0.06, 0.09, 6.5, 6, { at: [-3.2, 0, -3.2], color: PAL.slateDark, layer: T.METAL });
       g.sphere(0.14, 6, 5, { at: [-3.2, 6.6, -3.2], color: PAL.amber, emit: 1.1 });
-      g.box(3.6, 0.9, 0.12, { at: [0.6, 3.9, -S.half + 0.06], color: PAL.slateDeep, layer: T.PANEL }); g.box(0.12, 3.5, 0.12, { at: [-1.0, 1.75, -S.half + 0.06], color: PAL.slateDark }); g.box(0.12, 3.5, 0.12, { at: [2.2, 1.75, -S.half + 0.06], color: PAL.slateDark });
-      g.push().translate(0.6, 3.9, -S.half + 0.14); pixelText(g, 'SUMMIT LEDGE', 0.07, { color: PAL.amber, emit: 0.6 }); g.pop();
+      // Keep the sightline over the rail clear when coming up the ladder or ringing the bell.
+      g.at(0.6, 0.65, -S.half + 0.06, 0, () => {
+        g.box(3.6, 0.74, 0.14, { color: IRON, layer: T.PANEL, bevel: 0.05 });
+        for (const side of [-1, 1]) {
+          g.at(0, 0, side * 0.085, side < 0 ? Math.PI : 0, () => pixelText(g, 'SUMMIT LEDGE', 0.065, { color: PAL.amber, emit: 0.6 }));
+          g.box(3.48, 0.045, 0.16, { at: [0, side * 0.31, 0], color: 0xc29c62, layer: T.BRASS });
+        }
+      });
     });
     // stilts down into the slope + bracing
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
@@ -186,12 +193,14 @@ class ClimbMode implements MoveMode {
   private mantle = 0; private from = new THREE.Vector3(); private to = new THREE.Vector3();
   private stepAcc = 0;
   cooldown = 0;
+  private hint: () => void;
   private game: Game;
-  constructor(game: Game) { this.game = game;}
+  constructor(game: Game) { this.game = game; this.hint = climbTips(game); }
   begin(s: Surface, u: number, y: number) {
     this.s = s; this.name = s.kind === 'ladder' ? 'ladder' : 'climb';
     this.u = clamp(u, -s.half, s.half); this.y = clamp(y, s.y0, s.y1 - 1.0); this.mantle = 0; this.stepAcc = 0;
     this.game.player.setMode(this);
+    this.hint();
     s.onGrab?.();
   }
   enter(p: Player) { p.vel.set(0, 0, 0); p.grounded = false; this.game.sfx('ladder_step', { vol: 0.7 }); }
@@ -317,12 +326,14 @@ export function start(game: Game) {
   const k = kit(game), terrain = game.terrain, pl = game.player;
   const course = new Course(game, 'climb', 'Summit Climb', 2);
   const mode = new ClimbMode(game);
-  let marks = 0, hinted = false;
   const startRun = () => {
-    if (!hinted) { hinted = true; game.hud.toast('Climbing', 'info', 'Stick to climb · Jump to let go'); }
-    if (!course.running) { marks = 0; course.start(); }
+    if (!course.running) course.start();
   };
-  const mark = (n: number) => { if (course.running && marks < n) { marks = n; course.checkpoint(); game.hud.toast(n === 1 ? 'Tower top' : "Crow's nest", 'pb', `${n} / 2`); } };
+  const mark = (n: number) => {
+    if (!course.running || course.progress !== n - 1) return;
+    course.checkpoint();
+    game.hud.toast(n === 1 ? 'Tower top' : "Crow's nest", 'pb', n === 1 ? "Next · Crow's nest" : 'Ring the summit bell');
+  };
 
   const sLadderY = terrain.h(S.x, S.z + S.half + 0.5);
   const surfaces: Surface[] = [
@@ -330,7 +341,7 @@ export function start(game: Game) {
     { id: 'ladderA', kind: 'ladder', x: A.x, z: A.z + A.half + 0.14, nx: 0, nz: 1, half: 0.3, y0: Y, y1: Y + A.h, onGrab: startRun, onTop: () => mark(1) },
     { id: 'ladderB', kind: 'ladder', x: B.x + B.nestHalf + 0.14, z: B.z, nx: 1, nz: 0, half: 0.3, y0: Y + B.h, y1: Y + B.nest, onTop: () => mark(2) },
     { id: 'ladderS', kind: 'ladder', x: S.x, z: S.z + S.half + 0.14, nx: 0, nz: 1, half: 0.3, y0: sLadderY + 0.2, y1: Y + S.h },
-    { id: 'boulder', kind: 'wall', x: BOULDER.x + BOULDER.d / 2 + 0.13, z: BOULDER.z, nx: 1, nz: 0, half: BOULDER.w / 2 - 0.4, y0: Y, y1: Y + BOULDER.h + 0.12, onGrab: () => { if (!hinted) { hinted = true; game.hud.toast('Climbing', 'info', 'Stick to climb · Jump to let go'); } } },
+    { id: 'boulder', kind: 'wall', x: BOULDER.x + BOULDER.d / 2 + 0.13, z: BOULDER.z, nx: 1, nz: 0, half: BOULDER.w / 2 - 0.4, y0: Y, y1: Y + BOULDER.h + 0.12 },
   ];
   (game as any).climbs.push(...surfaces);
   for (const s of surfaces) {
@@ -400,7 +411,10 @@ export function start(game: Game) {
       pl.action = 'interact'; pl.actionT = 0;
       bellW += 5.5; game.sfx('checkpoint', { pitch: 0.62 }); game.sfx('checkpoint', { pitch: 0.47, delay: 0.42, vol: 0.8 }); game.haptic(20);
       _v.set(S.x - 2.2, Y + S.h + 1.9, S.z - 1.6); game.fx.ring(_v, 3, 0xffc04a, 0.6, 2);
-      if (course.running) { marks = 2; course.finish(); }
+      if (course.running) {
+        if (course.progress === 2) course.finish();
+        else game.hud.toast('Climb unfinished', 'warn', course.progress ? "Reach the crow's nest first" : 'Climb the first tower');
+      }
       if (game.state.markFound('vista_climb')) { game.hud.banner('SUMMIT LEDGE', 'The whole yard at your feet', ''); game.sfx('vista'); game.state.addXp(50 + 12 * game.state.d.level); }
     },
   });
@@ -448,7 +462,7 @@ export function start(game: Game) {
   k.cog('cog_climb_boulder', BOULDER.x, Y + BOULDER.h + 1.3, BOULDER.z, 'Top of the warm-up boulder');
   k.cog('cog_climb_nest', B.x - 1.2, Y + B.nest + 1.3, B.z + 1.2, "In the crow's nest");
   k.chest('climb_summit', S.x + 2.4, Y + S.h, S.z + 2.3, -Math.PI / 2 - 0.4, { scrip: 110, items: [['wire', 3], ['kit', 1]], xp: 90 }, { label: 'Open summit cache' });
-  game.pois.push({ id: 'climb', x: -204, z: -62, icon: 'grapple', label: 'Climb Yard', color: '#ffb347', big: true });
+  game.pois.push({ id: 'climb', x: A.x + A.half + 1.5, z: A.z, icon: 'grapple', label: 'Climb Yard', color: '#ffb347', big: true });
   game.pois.push({ id: 'climb_summit', x: S.x, z: S.z, icon: 'star', label: 'Summit Ledge', color: '#5ef0ff' });
   if (game.dev) (window as any).waClimb = { mode, surfaces, course, bridges };
 }

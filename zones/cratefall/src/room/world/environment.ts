@@ -1,3 +1,4 @@
+// engine2: this file stays as it was in the room at eef6244d. Not taken from V4, light and haze: the whole world has one sky, and V4's belong to its own.
 import { InteriorReflections } from '../gfx/interior-reflections.ts';
 import type { RoomReflection } from '../gfx/interior-reflections.ts';
 import * as THREE from 'three';

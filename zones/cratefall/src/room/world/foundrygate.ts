@@ -392,6 +392,7 @@ export function foundryPortal(g: Geo, wallHeight: number) {
   for (const side of [-1, 1]) {
     // Stone jambs directly support the segmental arch instead of disappearing into the facade.
     for (const xSide of [-1, 1]) {
+      g.colBox(1.32, spring, 1.75, { at: [xSide * 5.64, spring / 2, side * 5.875] });
       for (let row = 0; row < 8; row++) {
         const w = row % 2 ? 1.61 : 1.87, h = spring / 8;
         bbox(g, 1.32, h - 0.023, w, { at: [xSide * 5.64, (row + 0.5) * h, side * (5.00 + w / 2)],
@@ -400,6 +401,15 @@ export function foundryPortal(g: Geo, wallHeight: number) {
       bbox(g, 1.65, 0.38, 2.08, { at: [xSide * 5.75, spring - 0.17, side * 6.03],
         bevel: 0.07, color: 0xc5baa5, layer: T.ROCK, col: 'none' });
     }
+    // The heavy doors park against timber buffers on a solid curb. Fill
+    // the dead space between the door and tower on both sides of the road.
+    bbox(g, 1.24, 2.25, 4.87, {at: [6.08, .86, side * 7.56], bevel: .07,
+      layer: T.FREESTONE, color: 0x958775, col: 'none'});
+    for (let i = 0; i < 4; i++) {
+      g.box(.22 + .14*i, 2.25, .29, {at: [6.66 + .07*i, 1, side * (5.65 + 1.26*i)],
+        layer: T.TIMBER, color: 0x705137, col: 'none'});
+    }
+    g.colBox(1.94, 2.42, 4.94, {at: [6.35, .91, side * 7.51]});
     openLeaf(g, side);
   }
   raisedGrille(g, wallHeight);

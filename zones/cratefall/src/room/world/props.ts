@@ -3,8 +3,16 @@ import { Rng } from '../core/util.ts';
 import { Geo } from '../gfx/geo.ts';
 import type { PrimOpts } from '../gfx/geo.ts';
 import { T } from '../gfx/textures.ts';
-import { PAL } from './layout.ts';
+import { inTown, PAL } from './layout.ts';
+import { addLamp } from '../gfx/lighting.ts';
+import { streetCrown, tradeBoard } from './street-fixtures.ts';
 import { hasPiece, piece } from './pieces.ts';
+import { roses, salt, shutters } from './street-trim.ts';
+import { roomPane } from './street-glass.ts';
+import type { Room } from './street-glass.ts';
+import { cartBuffer, coalGrate, drain, kickRail, saloon } from './street-counter.ts';
+import { dormerGlass, gableVent, hoistLoft, northLight, potBands, roofLight, serviceHatch, tradeCanvas, workWindow } from './street-yard.ts';
+import type { Service } from './street-yard.ts';
 import { TRACK, letter } from './lettering.ts';
 
 /**
@@ -459,11 +467,14 @@ export function hayBale(g: Geo, o: { x?: number; z?: number; y?: number; ry?: nu
 // ---------------------------------------------------------------------------------------------
 // Street furniture
 // ---------------------------------------------------------------------------------------------
-/** Curved iron lamp post with a hanging cyan lantern. Returns the lantern's local position. */
+/** Curved iron lamp post with a hanging lantern. Returns the lantern's local position. */
 export function lampPost(g: Geo, h = 3.6, color: number = 0xffce95, o: { double?: boolean } = {}): [number, number, number] {
   const iron = 0x343a44;
+  const [x,,z] = wpos(g);
+  const town = inTown(x,z) && color === 0xffce95;
+  const colors = town ? { iron: 0x354445, edge: 0x777466, brass: 0xbb9254 } : undefined;
   // the authored post: a dressed footing, a forged shaft with worn edges, brass at the corners
-  if (!piece(g, 'lamp-post', { scale: [1, (h + 0.36) / 3.476, 1] })) {
+  if (!piece(g, 'lamp-post', { colors, scale: [1, (h + 0.36) / 3.476, 1] })) {
     g.cylUp(0.2, 0.3, 0.45, 8, { layer: T.BRICK, color: PAL.stone, uvScale: 0.8, col: 'none', grad: 0.7 });
     g.cylUp(0.07, 0.1, h, 6, { at: [0, 0.4, 0], layer: T.METAL, color: iron, uvScale: 1.2, col: 'none' });
     g.cyl(0.13, 0.13, 0.12, 6, { at: [0, 1.3, 0], layer: T.METAL, color: iron, col: 'none' });
@@ -471,6 +482,16 @@ export function lampPost(g: Geo, h = 3.6, color: number = 0xffce95, o: { double?
   g.colCyl(0.2, h, { at: [0, h / 2, 0] });
   const top = h + 0.4;
   const arms = o.double ? [1, -1] : [1];
+  if (town) {
+    streetCrown(g, top, arms);
+    // Dusk glass is excluded from the automatic lamp bake. Retain one source per pane assembly.
+    _c.setHex(color);
+    for (const s of arms) {
+      const [wx,wy,wz] = wpos(g, s * .62, top - .3, 0);
+      addLamp(wx, wy, wz, _c.r, _c.g, _c.b, .39, .26);
+    }
+    return [.62, top - .3, 0];
+  }
   for (const s of arms) {
     g.tube([[0, top - 0.25, 0], [0, top + 0.12, 0], [0.3 * s, top + 0.28, 0], [0.62 * s, top + 0.14, 0]], 0.04, 5, { layer: T.METAL, color: iron, col: 'none', div: 8 });
     lanternBody(g, 0.62 * s, top - 0.18, 0, color);
@@ -572,8 +593,9 @@ export function marketStall(g: Geo, r: Rng, color: number = PAL.orange, goods: '
 /** Hanging shop sign on a bracket sticking out along +X from the wall mount at origin. Sign faces ±Z. */
 export function hangingSign(g: Geo, icon: string, color: number = PAL.orange, s = 1) {
   const iron = 0x343a44;
-  // the tinker's: a cast wrench on a plate, hung by chains from an iron arm
-  if (icon === 'gear' && piece(g, 'shop-sign', { at: [0.7 * s, -1.16 * s, 0], scale: s * 0.95, colors: { sign: color } })) return;
+  if (icon === 'gear' || icon === 'shoe' || icon === 'mug' || (icon === 'crate' && color === PAL.teal)) {
+    return tradeBoard(g, icon, s);
+  }
   g.box(1.25 * s, 0.07 * s, 0.07 * s, { at: [0.62 * s, 0, 0], color: iron, layer: T.METAL, col: 'none' });
   g.box(0.6 * s, 0.05 * s, 0.05 * s, { at: [0.26 * s, 0.2 * s, 0], rot: [0, 0, -0.72], color: iron, layer: T.METAL, col: 'none' });
   for (const x of [0.4, 1.0]) g.box(0.03 * s, 0.22 * s, 0.03 * s, { at: [x * s, -0.13 * s, 0], color: iron, layer: T.METAL, col: 'none' });
@@ -851,6 +873,32 @@ export function slab(g: Geo, pts: P3[], down: P3, top: { color: number; layer: n
   }
 }
 
+function receivingBay(g: Geo, service: Service) {
+  serviceHatch(new Raw(g), service);
+  if (service==='stores' || service==='lots') return;
+  const names = { mail: 'MAIL', tally: 'TALLY', casks: 'EMPTY CASKS' };
+  const trim = g.trim;
+  g.trim = true;
+  g.at(0,.99,.16,0,()=>pixelText(g,names[service],.049,{color:0xe5c993,depth:.016}));
+  g.trim = trim;
+}
+
+// civicRoof places the hall's high ridge across the street. Its north
+// elevation looks straight down the wire. Keep the work local to this
+// address, with four lights between the existing 3.09 m masonry bays.
+function hallYard(g: Geo) {
+  const [x,y,z] = wpos(g);
+  if (Math.hypot(x+62.6,y-16.1,z+12.2) >= .01) return;
+  for (const [i,heat] of [.09,.27,.19,.06].entries()) {
+    g.at(3.18,-4.84,(i-1.5)*3.09,Math.PI/2,()=>northLight(new Raw(g),heat));
+  }
+  g.at(4.59,-16.1,.85,Math.PI/2,()=>{
+    g.at(-2.24,1.98,0,0,()=>receivingBay(g,'tally'));
+    g.at(4.49,0,0,0,()=>drain(g,.68,8.29,.94));
+    g.at(2.16,2.19,0,0,()=>northLight(new Raw(g),.10));
+  });
+}
+
 export interface RoofOpts { color?: number; layer?: number; ov?: number; ovG?: number; thick?: number; gable?: { color: number; layer: number } | null; trim?: number; uvScale?: number; /** lay individual split slates on the hero houses */ tiles?: boolean }
 /** Gable roof, ridge along local Z, wall plate at y=0. Body is w (x) by d (z); h is ridge height. */
 export function gableRoof(g: Geo, w: number, d: number, h: number, o: RoofOpts = {}) {
@@ -902,6 +950,7 @@ export function gableRoof(g: Geo, w: number, d: number, h: number, o: RoofOpts =
       g.box(0.56, 0.14, 0.12, {at:[side * (W - 0.18), ye + s * 0.18 - t, z],rot:[0,0,-side * Math.atan(s)],color:trim,layer:T.TIMBER,col:'none'});
     }
   }
+  if (o.tiles && !o.gable) hallYard(g);
   if (o.gable) {
     const r = new Raw(g).mat(o.gable.color, o.gable.layer);
     r.flatTri([-w / 2, 0, d / 2], [w / 2, 0, d / 2], [0, h, d / 2], 0.5);
@@ -925,7 +974,7 @@ export function hipRoof(g: Geo, w: number, d: number, h: number, o: RoofOpts & {
   g.box(0.08, 0.16, Z * 2, { at: [-X, ye - 0.02, 0], color: trim, layer: T.PLANKS, uvScale: 0.3, col: 'none' });
 }
 
-export interface WinOpts { lit?: boolean; shutters?: number; flowers?: boolean; frame?: number; glow?: number; r?: Rng; bars?: boolean }
+export interface WinOpts { lit?: boolean; shutters?: number; flowers?: boolean; frame?: number; glow?: number; r?: Rng; bars?: boolean; room?: Room; seed?: number }
 /** Window on a wall: centred on the origin, wall plane z=0, facing +Z. */
 export function windowUnit(g: Geo, w: number, h: number, o: WinOpts = {}) {
   const frame = o.frame ?? 0x86633f;
@@ -935,8 +984,15 @@ export function windowUnit(g: Geo, w: number, h: number, o: WinOpts = {}) {
     at: [0, -0.85 * sy, 0], scale: [sx, sy, 1],
     colors: { frame, lintel: frame, glass: o.glow ?? (o.lit ? 0x697a7b : 0x445b65), shutter: o.shutters ?? 0 },
     layers: { glass: T.TILE }, emit: { glass: o.lit ? -0.78 : 0 },
-    skip: (name) => o.shutters === undefined && name === 'shutter',
+    skip: name => ((o.shutters === undefined || !!o.room) && name === 'shutter') || (!!o.room && name === 'glass'),
   })) {
+    if (o.room) {
+      // Slip the room between the wall and the authored glazing bars.
+      const heat = o.lit ? (o.room === 'inn' ? .94 : .52+.1*((o.seed ?? 0)%4)) : .05;
+      const raw = new Raw(g);
+      roomPane(raw,.91*sx,1.19*sy,.108,heat,o.room,o.seed ?? 0);
+      if (o.shutters !== undefined) shutters(raw,w,h,o.shutters,o.seed ?? 0,o.room==='inn');
+    }
     if (o.flowers && o.r) {
       g.box(w + 0.2, 0.2, 0.26, { at: [0, -h / 2 - 0.26, 0.2], color: 0x8a5e36, layer: T.PLANKS, uvScale: 0.6, col: 'none' });
       const cols = [PAL.leafOrange, PAL.leafGold, PAL.leafRust, 0xfff1d6];
@@ -1016,6 +1072,10 @@ export function house(g: Geo, r: Rng, sp: HouseSpec): HouseOut {
   const baseMat = base === 'stone' ? { color: 0xb9b0a2, layer: T.BRICK, uvScale: 0.42 } : base === 'brick' ? { color: 0xc06a48, layer: T.REDBRICK, uvScale: 0.42 }
     : base === 'planks' ? { color: 0xb5824a, layer: T.PLANKS, uvScale: 1.1 } : { color: wall, layer: T.PLASTER, uvScale: 0.4 };
 
+  // The barracks and depot share the house builder but have civic elevations.
+  const domestic = !sp.door?.double || !!sp.balcony;
+  const address = wpos(g);
+  const seed = Math.abs(Math.round(address[0]*3+address[2]*7));
   // ---- masses
   bbox(g, w + 0.36, 0.6, d - open + 0.36, { at: [0, 0.3, -open / 2], bevel: 0.08, color: 0x8b8880, layer: T.BRICK, uvScale: 0.42, col: 'none', grad: 0.7 });
   g.box(w, h0, d - open, { at: [0, h0 / 2, -open / 2], ...baseMat, col: true, grad: 0.82 });
@@ -1026,6 +1086,12 @@ export function house(g: Geo, r: Rng, sp: HouseSpec): HouseOut {
     const np = Math.max(2, Math.round(w / 4.5) + 1);
     for (let i = 0; i < np; i++) {
       const px = -w / 2 + 0.2 + (i / (np - 1)) * (w - 0.4);
+      // The forge porch supplies its own arch piers, posts and knees. The
+      // stock timber used to flicker through the masonry at the middle pier.
+      if (sp.sign === 'gear') {
+        if (i === 0 || i === np-1) g.colBox(.3,h0,.3,{at:[px,h0/2,zf-.15]});
+        continue;
+      }
       g.box(0.3, h0, 0.3, { at: [px, h0 / 2, zf - 0.15], color: timber, layer: T.TIMBER, uvScale: 0.5, col: i === 0 || i === np - 1 });
       for (const s of [-1, 1]) if ((s < 0 && i > 0) || (s > 0 && i < np - 1))
         g.box(0.14, 0.9, 0.14, { at: [px + s * 0.34, h0 - 0.42, zf - 0.15], rot: [0, 0, s * 0.75], color: timber, layer: T.TIMBER, uvScale: 0.5, col: 'none' });
@@ -1054,8 +1120,17 @@ export function house(g: Geo, r: Rng, sp: HouseSpec): HouseOut {
     for (let f = 0; f < Math.max(1, floors - 1); f++) {
       const y0 = floors > 1 ? h0 + f * hu : yA, fh = floors > 1 ? hu : yB - yA;
       for (const s of [-1, 1]) {
-        beam(s * (w / 2 - 0.62), y0 + fh * 0.36, zF + 0.02, 0.14, fh * 0.78, 0.09, [0, 0, s * 0.6]);
-        for (const sx of [-1, 1]) g.box(0.09, fh * 0.78, 0.14, { at: [sx * (w / 2 + 0.02), y0 + fh * 0.36, zc + s * (dd / 2 - 0.62)], rot: [s * -0.6, 0, 0], color: timber, layer: T.TIMBER, uvScale: 0.5, col: 'none' });
+        if (domestic) {
+          const run = Math.min(w/nw*.47,1.33);
+          const rise = fh-.28;
+          beam(s*(w/2-.11-run/2),y0+fh/2,zF+.02,.14,Math.hypot(run,rise),.09,[0,0,s*Math.atan2(run,rise)]);
+        } else beam(s*(w/2-.62),y0+fh*.36,zF+.02,.14,fh*.78,.09,[0,0,s*.6]);
+        for (const sx of [-1, 1]) {
+          const x = sx * (w / 2 + .02);
+          if (domestic) g.beam([x,y0+.14,zc+s*(dd/2-.10)],[x,y0+fh-.14,zc+s*(dd/2-1.39)],
+            .09,.14,{color:timber,layer:T.TIMBER,col:'none'});
+          else g.box(.09,fh*.78,.14,{at:[x,y0+fh*.36,zc+s*(dd/2-.62)],rot:[s*-.6,0,0],color:timber,layer:T.TIMBER,uvScale:.5,col:'none'});
+        }
       }
       for (const sx of [-1, 1]) g.box(0.1, fh, 0.16, { at: [sx * (w / 2 + 0.02), y0 + fh / 2, zc], color: timber, layer: T.TIMBER, uvScale: 0.5, col: 'none' });
     }
@@ -1068,10 +1143,61 @@ export function house(g: Geo, r: Rng, sp: HouseSpec): HouseOut {
       if (open === 0) g.box(0.14, 0.6, 0.14, { at: [bx, h0 - 0.36, zf + jet * 0.42], rot: [0.75, 0, 0], color: timber, layer: T.TIMBER, uvScale: 0.5, col: 'none' });
     }
   }
+  if (domestic && floors > 1) {
+    const accent = sp.balcony ? 0x466761 : base==='brick' ? 0x805442 : seed%2 ? 0x6a6756 : 0x68513b;
+    const wood = {color:accent,layer:T.TIMBER,col:'none' as const};
+    // The jetty rail has a projecting drip lip. Brackets carry the ends of
+    // the rail on the shop, carved pendants mark the corners of the inn.
+    g.box(w+.23,.087,.20,{...wood,at:[0,h0+.109,zfU+.066]});
+    if (jet || open) for (const s of [-1,1]) {
+      const x = s*(w/2-.16);
+      g.box(.34,.32,.26,{...wood,at:[x,h0-.061,zfU+.052]});
+      g.box(.39,.068,.29,{...wood,color:0xa2875b,at:[x,h0-.177,zfU+.052]});
+      if (sp.balcony) g.cyl(.136,.036,.24,6,{...wood,at:[x,h0-.32,zfU+.052]});
+    }
+    g.at(0,h0+.13,zfU,0,()=>g.dressed(()=>salt(new Raw(g),w-.28,seed,wall,T.PLASTER,.4)));
+    if (!open) g.at(0,.57,zf,0,()=>g.dressed(()=>salt(new Raw(g),w,seed+9,baseMat.color,baseMat.layer,baseMat.uvScale)));
+    if (!open && (sp.balcony || (sp.flowers && !jet) || (base==='brick' && !sp.dormers))) {
+      const side = sp.door && sp.door.x>0 ? 1:-1;
+      g.at(side*(w/2-.51),wallH-.22,zfU+.166,0,()=>g.dressed(()=>roses(new Raw(g),-side,1.12,seed)));
+    }
+    if (open) for (const side of [-1,1]) {
+      // The workshop roof returns over two pegged knees on each end wall.
+      for (const end of [-1,1]) {
+        const x = side*(w/2+.105), z = end*(d/2-.16);
+        g.at(x,wallH-.34,z,side*Math.PI/2,()=>{
+          g.extrude([[-.13,0],[.13,0],[.13,-.28],[.07,-.37],[0,-.54],[-.07,-.37],[-.13,-.28]],.18,wood);
+          g.cyl(.051,.051,.047,6,{at:[0,-.18,.102],rot:[Math.PI/2,0,0],color:0xc09962,layer:T.BRASS,col:false});
+        });
+      }
+    }
+    if (open || sp.balcony || sp.flowers) for (const side of [-1,1]) {
+      g.at(side*w/2,h0+.13,jet/2,side*Math.PI/2,()=>g.dressed(()=>salt(new Raw(g),dU-.3,seed,wall,T.PLASTER,.4)));
+      g.at(side*w/2,.58,-open/2,side*Math.PI/2,()=>g.dressed(()=>salt(new Raw(g),d-open,seed+2,baseMat.color,baseMat.layer,baseMat.uvScale)));
+    }
+  }
+  const [xTown,,zTown] = address;
+  const mail = xTown === -55.5 && zTown === -26;
+  const cooper = xTown === -66.5 && zTown === -26.5;
+  const trader = sp.sign === 'crate' && sp.signCol === PAL.teal;
+  const inn = sp.sign === 'mug';
   // ---- windows
   const win = (x: number, y: number, z: number, ry: number, ww: number, wh: number, extras = true) => {
     g.push().translate(x, y, z); if (ry) g.rotateY(ry);
-    windowUnit(g, ww, wh, { lit: r.chance(lit), shutters: extras ? sp.shutters : undefined, flowers: extras && !!sp.flowers && r.chance(0.6), frame: timber, r });
+    let room: Room | undefined;
+    if (domestic && !ry) room = y < h0 && sp.balcony ? 'inn' : 'home';
+    else if (domestic && ry !== Math.PI) room = 'casement';
+    const warm = r.chance(lit);
+    windowUnit(g, ww, wh, { lit: warm, shutters: extras ? sp.shutters : undefined,
+      flowers: extras && !!sp.flowers && r.chance(0.6), frame: timber, r, room, seed: seed+out.windows });
+    if (trader && !ry && y<h0) {
+      g.push().scale(1.21,1.09,1);
+      workWindow(new Raw(g),0x436964,-1,true,warm);
+      g.pop();
+    }
+    if (ry === Math.PI && (mail || cooper || sp.sign==='bolt' || sp.sign==='gear' || (inn && y<h0+hu))) {
+      workWindow(new Raw(g),mail || inn ? 0x984631 : 0x32665f, x>0 ? 1:-1, mail || cooper, warm);
+    }
     g.pop(); out.windows++;
   };
   const nw = sp.wins ?? Math.max(1, Math.round(w / 2.6));
@@ -1097,7 +1223,8 @@ export function house(g: Geo, r: Rng, sp: HouseSpec): HouseOut {
   if (sp.door && !open) {
     const dw = sp.door.w ?? (sp.door.double ? 1.9 : 1.15);
     g.push().translate(sp.door.x, 0.0, zf);
-    doorUnit(g, dw, 2.25, { color: sp.door.color ?? r.pick([0x8a5a34, 0x2b7f8c, 0xb84a20, 0x6e4a2a, 0x466a78]), frame: timber, double: sp.door.double });
+    if (inn && sp.door.double) saloon(g);
+    else doorUnit(g, dw, 2.25, { color: sp.door.color ?? r.pick([0x8a5a34, 0x2b7f8c, 0xb84a20, 0x6e4a2a, 0x466a78]), frame: timber, double: sp.door.double });
     g.pop();
     const lx = sp.door.x + (sp.door.x > 0 ? -1 : 1) * (dw / 2 + 0.55);
     g.push().translate(lx, 2.55, zf + 0.02);
@@ -1109,9 +1236,14 @@ export function house(g: Geo, r: Rng, sp: HouseSpec): HouseOut {
   // ---- awning
   if (sp.awning !== undefined) {
     const ay = h0 - 0.35, az = (open ? zf : zf + jet) + 0.75;
-    g.box(w - 0.5, 0.06, 1.7, { at: [0, ay, az], rot: [0.32, 0, 0], color: sp.awning, layer: T.CANVAS, uvScale: 0.6, col: 'none' });
-    g.box(w - 0.5, 0.26, 0.04, { at: [0, ay - 0.38, az + 0.8], color: sp.awning, layer: T.CANVAS, uvScale: 0.6, col: 'none' });
-    for (const s of [-1, 1]) g.box(0.05, 0.05, 1.75, { at: [s * (w / 2 - 0.3), ay - 0.05, az], rot: [0.32, 0, 0], color: 0x343a44, layer: T.METAL, col: 'none' });
+    if (trader) {
+      g.at(0,ay,az,0,()=>tradeCanvas(new Raw(g),w-.5));
+      g.at(-w/4,0,zf,0,()=>g.dressed(()=>kickRail(g,3.75,4)));
+    } else {
+      g.box(w - 0.5, 0.06, 1.7, { at: [0, ay, az], rot: [0.32, 0, 0], color: sp.awning, layer: T.CANVAS, uvScale: 0.6, col: 'none' });
+      g.box(w - 0.5, 0.26, 0.04, { at: [0, ay - 0.38, az + 0.8], color: sp.awning, layer: T.CANVAS, uvScale: 0.6, col: 'none' });
+      for (const s of [-1, 1]) g.box(0.05, 0.05, 1.75, { at: [s * (w / 2 - 0.3), ay - 0.05, az], rot: [0.32, 0, 0], color: 0x343a44, layer: T.METAL, col: 'none' });
+    }
   }
   // ---- balcony
   if (sp.balcony && floors > 1) {
@@ -1125,8 +1257,14 @@ export function house(g: Geo, r: Rng, sp: HouseSpec): HouseOut {
   }
   // ---- sign
   if (sp.sign) {
-    g.push().translate(-w / 2 + 0.5, h0 + (floors > 1 ? 0.9 : -0.1), (floors > 1 ? zfU : zf) + 0.05).rotateY(-Math.PI / 2);
-    hangingSign(g, sp.sign, sp.signCol ?? PAL.orange, 1.15);
+    // Use the trader's far post, away from the street lamp at the near corner.
+    // Seat the wrench just above the forge lintel, below the clock lettering on approach.
+    // Hang the tankard beside the balcony. The corner bracket used to
+    // swing across the clock arch as the follow camera passed the inn.
+    const mountX = trader ? w/2 - .15 : inn ? -3.77 : -w/2 + (sp.sign === 'shoe' ? .2 : .5);
+    const rise = sp.sign === 'gear' ? .31 : trader ? 1.1 : inn ? 1.18 : floors > 1 ? .9 : -.1;
+    g.push().translate(mountX, h0 + rise, (floors > 1 ? zfU : zf) + .05).rotateY(-Math.PI / 2);
+    hangingSign(g, sp.sign, sp.signCol ?? PAL.orange, inn ? .82 : 1.15);
     g.pop();
   }
   // ---- roof
@@ -1149,7 +1287,12 @@ export function house(g: Geo, r: Rng, sp: HouseSpec): HouseOut {
     for (let i = 0; i < nd; i++) {
       const dx = -w / 2 + ((i + 0.5) / nd) * w, zF = dU / 2 - 0.55, yb = slope * 0.55, dh = 1.25, dw = 1.3, dep = dh / slope + 0.4;
       g.box(dw, dh, dep, { at: [dx, yb + dh / 2 - 0.05, zF - dep / 2], color: wall, layer: T.PLASTER, uvScale: 0.4, col: 'none' });
-      g.push().translate(dx, yb + dh * 0.5, zF); windowUnit(g, 0.7, 0.8, { lit: r.chance(lit), frame: timber }); g.pop(); out.windows++;
+      const warm = r.chance(lit);
+      g.at(dx, yb + dh * 0.5, zF, 0, () => {
+        dormerGlass(new Raw(g), warm);
+        windowUnit(g, 0.7, 0.8, { lit: warm, frame: timber });
+      });
+      out.windows++;
       g.push().translate(dx, yb + dh - 0.05, zF - dep / 2 + 0.1);
       gableRoof(g, dw, dep + 0.2, 0.6, { color: roofCol, gable: gab, trim: timber, ov: 0.2, ovG: 0.15, thick: 0.1 });
       g.pop();
@@ -1158,12 +1301,42 @@ export function house(g: Geo, r: Rng, sp: HouseSpec): HouseOut {
     hipRoof(g, w, dU, rh, { color: roofCol, trim: timber, ridge: Math.max(0, w - dU) });
   }
   g.pop();
+  // Service yards face away from the square. Work in the existing
+  // recess above the foot course and leave the cart lanes open.
+  const bay = (x: number, service: Service) =>
+    g.at(x,1.67,-d/2,Math.PI,()=>receivingBay(g,service));
+  if (mail) {
+    bay(1.68,'mail');
+    g.at(-3.86,0,-d/2,Math.PI,()=>drain(g,.45,wallH-.50,.61));
+    g.at(w/2,wallH,jet/2,Math.PI/2,()=>gableVent(g));
+    g.at(1.31,wallH,-d/2+1.12,Math.PI,()=>roofLight(g,rh/(dU/2)));
+  }
+  if (cooper) {
+    g.at(0,wallH,-d/2,Math.PI,()=>hoistLoft(new Raw(g)));
+    g.at(0,0,-d/2,Math.PI,()=>g.dressed(()=>cartBuffer(g)));
+  }
+  if (inn) {
+    bay(-2.98,'casks');
+    for (const side of [-1,1]) g.at(3.49*side,0,zf,0,()=>g.dressed(()=>kickRail(g,4.05,4)));
+    g.at(-w/2,0,d/2-1.61,-Math.PI/2,()=>g.dressed(()=>coalGrate(g)));
+    g.at(5.74,0,-d/2,Math.PI,()=>drain(g,.45,wallH-.50,.61));
+  }
+  if (sp.sign === 'bolt') {
+    bay(-2.65,'stores');
+    g.at(-w/2,0,-3.06,-Math.PI/2,()=>g.dressed(()=>coalGrate(g)));
+  }
+  if (sp.sign === 'gear') {
+    bay(1.88,'lots');
+    g.at(-w/2,0,1.04,-Math.PI/2,()=>g.dressed(()=>coalGrate(g)));
+    g.at(0,wallH,-d/2,Math.PI,()=>gableVent(g));
+  }
   // ---- chimney
   if (sp.chimney) {
     const [cx, cz] = sp.chimney, top = out.ridgeY + 0.9, y0 = wallH - 0.4;
     g.box(0.85, top - y0, 0.85, { at: [cx, (top + y0) / 2, cz], color: 0xa9a297, layer: T.BRICK, uvScale: 0.6, col: 'none', grad: 0.85 });
     g.box(1.05, 0.16, 1.05, { at: [cx, top, cz], color: 0x8b8880, layer: T.BRICK, uvScale: 0.6, col: 'none' });
     for (const s of [-1, 1]) g.cylUp(0.13, 0.16, 0.42, 6, { at: [cx + s * 0.2, top + 0.06, cz], color: 0xb85a2e, col: 'none' });
+    if (domestic) g.at(cx,top,cz,0,()=>g.dressed(()=>potBands(g)));
     out.chimney = [cx, top + 0.5, cz];
   }
   return out;

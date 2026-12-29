@@ -25,6 +25,8 @@ export interface MountApi {
   stowBoard(silent?: boolean): void;
   /** true while the board rides the park's own surfaces (tricks, rails, scoring); false out on open ground */
   boardInPark(): boolean;
+  boardFeedback(): string;
+  bankLanding(): void;
   /** bring the horse to the player and mount up */
   callHorse(fromX?: number, fromZ?: number): boolean;
   dismount(): void;

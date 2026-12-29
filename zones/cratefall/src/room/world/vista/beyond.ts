@@ -19,7 +19,7 @@ import { HALF, PAL, groundAt, heightRaw } from '../layout.ts';
  *  3. the wider freight yard to the south (ship cranes, rack towers, grain elevators and their loading
  *     galleries) and the pylon line that leaves the Arc Field over the north pass,
  *     one merged mesh,
- *  4. the mountains painted on the sky dome (gfx/sky.ts).
+ *  4. the high peaks (ranges.ts).
  *
  * Each layer is cheaper than the one in front of it and the fog separates them. Nothing here
  * casts or receives sun shadows, and nothing has a collider: the player never gets here.
@@ -451,6 +451,56 @@ function buildLand(game: Game): THREE.Mesh {
 }
 const _c2 = new THREE.Color();
 
+/**
+ * The skirt surrounds every camera, so its bounding sphere alone saves no
+ * work. Sort the triangles in a circle, then omit the longest invisible arc.
+ * A second lap of the indices lets a view across the seam use one draw.
+ * Build this after the firs have sampled the original survey triangles.
+ */
+function cullSkirt(land: THREE.Mesh) {
+  const geo = land.geometry, index = geo.index!, pos = geo.getAttribute('position');
+  const n = 48, point = new THREE.Vector3();
+  const sectors = Array.from({ length: n }, () => ({
+    bounds: new THREE.Box3(), indices: [] as number[], start: 0,
+  }));
+  for (let i = 0; i < index.count; i += 3) {
+    const a = index.getX(i);
+    const angle = Math.atan2(pos.getZ(a), pos.getX(a));
+    const sector = sectors[Math.floor((angle / TAU + .5) * n) % n];
+    for (let j = i; j < i + 3; j++) {
+      const v = index.getX(j);
+      sector.indices.push(v);
+      sector.bounds.expandByPoint(point.fromBufferAttribute(pos, v));
+    }
+  }
+  const count = index.count, order = new Uint16Array(2 * count);
+  let at = 0;
+  for (const sector of sectors) {
+    sector.start = at;
+    order.set(sector.indices, at);
+    at += sector.indices.length;
+    sector.indices.length = 0;
+  }
+  order.copyWithin(count, 0, count);
+  geo.setIndex(new THREE.BufferAttribute(order, 1));
+  geo.setDrawRange(0, count);
+  land.frustumCulled = true;
+  land.intersectsFrustum = frustum => {
+    let first = -1, last = 0, start = 0, gap = 0;
+    for (let i = 0; i < n; i++) {
+      const { bounds, start: offset } = sectors[i];
+      if (!(frustum as THREE.Frustum).intersectsBox(bounds)) continue;
+      if (first < 0) first = offset;
+      else if (offset - last > gap) { gap = offset - last; start = offset; }
+      last = sectors[i + 1]?.start ?? count;
+    }
+    if (first < 0) return false;
+    if (count - last + first > gap) { gap = count - last + first; start = first; }
+    geo.setDrawRange(start, count - gap);
+    return true;
+  };
+}
+
 // ---------------------------------------------------------------------------------------------
 // The wider yard: things tall enough to stand over the rim
 // ---------------------------------------------------------------------------------------------
@@ -771,6 +821,8 @@ export function buildBeyond(game: Game): Beyond {
   group.name = 'beyond';
   const land = buildLand(game), yard = buildYard();
   group.add(land, yard, foothillForest(land.geometry));
+  cullSkirt(land);
   game.scene.add(group);
+  game.addSystem({ update() { group.visible = !game.interior; } });
   return { land, yard, group };
 }

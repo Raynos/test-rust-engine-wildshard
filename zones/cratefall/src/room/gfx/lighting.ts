@@ -152,12 +152,22 @@ ${CAUSTIC_GLSL}
   varying vec2 vYardAO;
 #endif
 vec3 gYardW; vec3 gYardN; float gYardAO; float gYardFar; float gYardGloss; float gYardPud;
-float yardCloud(vec3 w) {
-  if (uYard[0].w <= 0.0) return 1.0;
+vec3 yardCloud(vec3 w) {
+  if (uYard[0].w <= 0.0) return vec3(1.0);
   // the shadow of the cloud deck, slid along the sun's direction so it leans as the sun drops
   vec2 uv = (w.xz - uYard[3].xz * (w.y / max(uYard[3].y, 0.2))) * uYard[3].w + uYard[0].xy;
   float n = texture2D(uYardMap[1], uv).r;
-  return 1.0 - uYard[0].w * smoothstep(uYard[0].z, uYard[0].z + 0.09, n);
+  float shade = uYard[0].w * smoothstep(uYard[0].z, uYard[0].z + 0.09, n);
+  #if defined( LAMBERT ) && defined( YARD_NO_LAMP ) && !defined( YARD_GAO ) && defined( USE_FOG )
+    // The far summits emerge from valley cloud. Low sun warms them above
+    // the haze. The ridge material still shadows its own lee slopes.
+    float peak = smoothstep(155., 300., w.y) * smoothstep(0., .14, uFogX[0].y);
+    float low = 1.0 - smoothstep(.14, .59, uFogX[0].y);
+    vec3 tint = mix(vec3(.20,.21,.18), vec3(.94,.15,-.27), low);
+    return (1.0 - shade * (1.0 - .92 * peak)) * (1.0 + tint * peak * uYard[0].w);
+  #else
+    return vec3(1.0 - shade);
+  #endif
 }
 // Project the hall's real apertures along its directional light. Floor, actor and
 // hanging load use their own world positions, so the light crosses them at different heights.
@@ -278,12 +288,14 @@ if ( uYard[4].x > 0.0 ) {
         yLevel *= 1.0 - smoothstep( 0.12, 0.4, vYardAO.x );
       #endif
       float yN = texture2D( uYardMap[1], gYardW.xz * 0.043 ).r * 0.62 + texture2D( uYardMap[1], gYardW.xz * 0.131 + 0.31 ).g * 0.38;
-      float yThr = mix( 0.74, 0.46, uYardW[0].y );
+      float yThr = mix( 0.74, 0.51, uYardW[0].y );
       yPud = smoothstep( yThr, yThr + 0.028, yN ) * yLevel * step( 0.5, yGl + uYardW[0].y );
       yPud = mix( yPud, 0.73 * slagPool * yLevel, slagFloor );
     }
     #endif
-    material.roughness = mix( max( material.roughness * mix( 1.0, 0.42, yGl ), 0.08 ), uYardW[0].w, yPud );
+    // The exposed crown of a road is damp but still textured. Reserve
+    // undistorted streaks for water gathered in its low spots.
+    material.roughness = mix( max( material.roughness * mix( 1.0, 0.58, yGl ), 0.1 ), uYardW[0].w, yPud );
     float yDark = ( 1.0 - 0.56 * yGl ) * ( 1.0 - 0.45 * uYardW[0].x * yGl ) * mix( 1.0, 0.52, yPud );
     material.diffuseColor *= yDark; material.diffuseContribution *= yDark;
     if ( yPud > 0.0 ) {
@@ -396,7 +408,7 @@ if ( uYard[4].x > 0.0 ) {
     // the eye (the streak map: one fetch, slid about by the surface's own bumps so cobbles break it
     // and a puddle shows it whole), and the sky lies on it wherever the view grazes.
     vec3 yE = gYardW - cameraPosition;
-    float yShine = gYardGloss * mix( 0.25 + 0.75 * smoothstep( 0.55, 0.14, material.roughness ), 1.0, gYardPud ) * mix( 1.0, gYardAO, 0.7 );
+    float yShine = gYardGloss * mix( 0.16 + 0.68 * (1.0 - smoothstep( 0.14, 0.55, material.roughness )), 0.91, gYardPud ) * mix( 1.0, gYardAO, 0.7 );
     if ( uYardW[1].w > 0.0 ) {
       vec2 yFw = uYardW[1].xy, ySd = vec2( - yFw.y, yFw.x );
       float yZ = dot( yE.xz, yFw ), yX = dot( yE.xz, ySd );
@@ -404,7 +416,7 @@ if ( uYard[4].x > 0.0 ) {
         ( log2( max( length( yE.xz ), 0.01 ) ) - ${Math.log2(STREAK_R0).toFixed(4)} ) * ${(1 / (Math.log2(STREAK_R1) - Math.log2(STREAK_R0))).toFixed(5)} - dot( gYardN.xz, yFw ) * 0.22 );
       vec3 yT = texture2D( uYardMap[2], yUv ).rgb;
       // stone holds the water unevenly: the streak comes and goes slab by slab; standing water shows it whole
-      float yBreak = mix( 0.25 + 1.25 * smoothstep( 0.3, 0.62, texture2D( uYardMap[1], gYardW.xz * 0.27 + 0.13 ).g ), 1.15, gYardPud );
+      float yBreak = mix( 0.07 + 0.64 * smoothstep( 0.35, 0.67, texture2D( uYardMap[1], gYardW.xz * 0.27 + 0.13 ).g ), 0.86, gYardPud );
       reflectedLight.directSpecular += yT * yT * ( ${STREAK_MAX.toFixed(1)} * uYard[4].y * yShine * yBreak );
     }
     // a polished floor: the room's lights and whoever stands on it, drawn from under it (gfx/mirror.ts),

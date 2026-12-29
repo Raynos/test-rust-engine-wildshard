@@ -1,10 +1,12 @@
+import type { PaintLoader } from '../gfx/paint-stream.ts';
+import { cullStandards } from '../gfx/standard-cull.ts';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Game } from '../../cuts/types.ts';
 import { FIELD_STANDARD, GATE, STANDARD_BRACKET_OVERHANG } from './layout.ts';
 
 /** Cloth and hangers share a local frame at the centre of the suspension rod. */
-function guildStandards(loader: THREE.TextureLoader) {
+function guildStandards(loader: PaintLoader) {
   const group = new THREE.Group();
   const time = { value: 0 };
   const hardware: THREE.BufferGeometry[] = [];
@@ -107,13 +109,14 @@ function guildStandards(loader: THREE.TextureLoader) {
     if (pieces !== hardware) mesh.customDepthMaterial = clothDepth;
     mesh.castShadow=true;
     mesh.receiveShadow=true;
+    cullStandards(mesh, pieces);
     group.add(mesh);
     pieces.forEach(geo=>geo.dispose());
   }
   return {group,time};
 }
 
-export function startWorkshop(game: Game, loader: THREE.TextureLoader) {
+export function startWorkshop(game: Game, loader: PaintLoader) {
   const {group,time}=guildStandards(loader);
   group.name='Brasswick guild standards';
   game.scene.add(group);

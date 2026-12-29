@@ -167,17 +167,15 @@ export const ENEMIES: Record<RobotKind, EnemyDef> = {
     // 220 s, aimed for 4-5 min; the Rail Rifle won in 46 s, which no health number fixes
     kind: 'titan', name: 'Crate Titan', hp: 96, dmg: 1.55, speed: 2.4, turn: 1.5, aggro: 200, leash: 500, poise: 0.03, boss: true,
     attacks: [
-      // phase 1: fists and stomps
-      M({ id: 'fist', type: 'slam', range: [0, 17], windup: 1.25, cd: 3.4, dmg: 1.3, radius: 6.5, knock: 9, recover: 0.9 }),
-      M({ id: 'sweep', type: 'melee', range: [0, 17], windup: 1.35, cd: 6.5, dmg: 1.4, radius: 19, angle: 1.15, knock: 12, anim: 'attack2', recover: 1.0 }),
-      M({ id: 'stomp', type: 'ring', range: [0, 60], windup: 1.2, active: 3.6, cd: 9, dmg: 1.0, radius: 48, speed: 13, count: 1, color: 0xcfa06e, anim: 'attack3', maxPhase: 1 }),
-      // phase 2: crate rain and adds
-      M({ id: 'crates', type: 'rain', range: [0, 70], windup: 0.9, active: 4.2, cd: 10, dmg: 1.1, radius: 4.2, count: 9, interval: 0.42, color: 0xcfa06e, anim: 'attack3', minPhase: 2 }),
-      M({ id: 'stomp2', type: 'ring', range: [0, 60], windup: 1.1, active: 4.4, cd: 11, dmg: 1.0, radius: 52, speed: 14, count: 2, interval: 1.0, color: 0xcfa06e, anim: 'attack3', minPhase: 2 }),
-      M({ id: 'unpack', type: 'summon', range: [0, 80], windup: 1.4, cd: 24, dmg: 0, summon: 'mite', count: 5, minPhase: 2, anim: 'attack2' }),
-      // phase 3: core beam
-      M({ id: 'corebeam', type: 'beam', range: [0, 80], windup: 1.5, active: 0.5, cd: 7.5, dmg: 1.9, width: 5, length: 90, color: 0x9abcb6, anim: 'attack2', minPhase: 3, recover: 1.0 }),
-      M({ id: 'stomp3', type: 'ring', range: [0, 60], windup: 1.0, active: 5.2, cd: 10, dmg: 1.0, radius: 56, speed: 16, count: 3, interval: 0.85, color: 0x9abcb6, anim: 'attack3', minPhase: 3 }),
+      // A slipping ram, then an expanding shock through the floor. Neither tracks the hero.
+      M({ id: 'fist', type: 'slam', range: [0, 80], windup: 1.35, cd: 6.5, dmg: 1.3, radius: 6.5, knock: 9, recover: 0.9, maxPhase: 1, weight: 4 }),
+      M({ id: 'stomp', type: 'ring', range: [0, 80], windup: 1.2, active: 3.6, cd: 8, dmg: 1.0, radius: 48, speed: 13, count: 1, color: 0xcfa06e, anim: 'attack3', maxPhase: 1 }),
+      // The ceiling slips while the crew struggles to raise the other jack.
+      M({ id: 'crates', type: 'rain', range: [0, 80], windup: 0.9, active: 4.2, cd: 10, dmg: 1.1, radius: 4.2, count: 9, interval: 0.42, color: 0xcfa06e, anim: 'attack3', minPhase: 2, maxPhase: 2 }),
+      M({ id: 'stomp2', type: 'ring', range: [0, 80], windup: 1.1, active: 4.4, cd: 11, dmg: 1.0, radius: 52, speed: 14, count: 2, interval: 1.0, color: 0xcfa06e, anim: 'attack3', minPhase: 2, maxPhase: 2 }),
+      // Steam jets and rings of pressure. No arms are used after the first transfer.
+      M({ id: 'blowoff', type: 'slam', range: [0, 80], windup: 1.7, active: .55, cd: 8, dmg: 1.4, radius: 10.5, knock: 7, color: 0xb2cad4, anim: 'attack3', minPhase: 3, recover: 1.0 }),
+      M({ id: 'stomp3', type: 'ring', range: [0, 80], windup: 1.0, active: 5.2, cd: 10, dmg: 1.0, radius: 56, speed: 16, count: 3, interval: 0.85, color: 0x9abcb6, anim: 'attack3', minPhase: 3 }),
     ],
     salvage: [['heartcrate', 1], ['core', 1], ['cell', 1]], colors: [0xc9955a, 0xb07a45, 0x8a6a40, 0x927551, 0x5b6470], glow: 0xcfa06e,
   },
@@ -191,14 +189,16 @@ export interface EliteDef {
   /** the line that introduces the fight; by default it is made from the mechanic and the twist */
   hint?: string;
 }
+// Named machines enter the field only outside this radius of the player.
+export const ELITE_SPAWN_ROOM = 16;
 export const ELITES: EliteDef[] = [
-  { id: 'gatecrasher', name: 'Gatecrasher', kind: 'mite', level: 3, variant: 'elite', x: 65, z: 74, gate: 'g12', title: 'Bane of Boxes', respawn: 300, scale: 2.1, mech: 'brood', hpMul: 1.8 },
+  { id: 'gatecrasher', name: 'Gatecrasher', kind: 'mite', level: 3, variant: 'elite', x: 65, z: 74, gate: 'g12', title: 'Bane of Boxes', respawn: 300, scale: 2.1, mech: 'brood', hpMul: 2.35 },
   { id: 'big_pallet', name: 'Big Pallet', kind: 'pallet', level: 6, variant: 'elite', x: 108, z: 165, gate: 'g23', title: 'Forklift Certified', respawn: 300, mech: 'ram' },
   { id: 'plumb_prime', name: 'Plumb Line Prime', kind: 'drone', level: 9, variant: 'elite', x: 185, z: 93, gate: 'g34', title: 'Level Headed', respawn: 300, mech: 'plumb', hpMul: 2 },
   { id: 'slag_boss', name: 'Shift Boss Slag', kind: 'welder', level: 12, variant: 'elite', x: 185, z: -68, gate: 'g45', title: 'Union Buster', respawn: 300, mech: 'plate' },
   { id: 'old_reliable', name: 'Old Reliable', kind: 'riveter', level: 15, variant: 'elite', x: 132, z: -165, gate: 'g56', title: 'Riveting Company', respawn: 300, mech: 'bulwark' },
   { id: 'foreman', name: 'Foreman Unit 7', kind: 'foreman', level: 18, variant: 'elite', x: 78, z: -118, gate: 'shortcut', title: 'Middle Management', respawn: 420, hpMul: 1, twist: 'deadline' },
-  { id: 'sir_nibbles', name: 'Sir Nibbles', kind: 'mite', level: 5, variant: 'nightElite', x: 92, z: -38, night: true, title: 'Knight of the Nibble', respawn: 600, scale: 2.4, hpMul: 0.7, mech: 'brood', twist: 'joust', hint: 'Shelled while its larvae live, and it jousts: sweep the larvae, dodge the lance into a wall' },
+  { id: 'sir_nibbles', name: 'Sir Nibbles', kind: 'mite', level: 5, variant: 'nightElite', x: 92, z: -38, night: true, title: 'Knight of the Nibble', respawn: 600, scale: 2.4, hpMul: 0.7, mech: 'brood', twist: 'joust', hint: 'Dodge the lance into a wall. Sweep the larvae until fewer than two remain.' },
   { id: 'hot_mess', name: 'Hot Mess', kind: 'welder', level: 12, variant: 'nightElite', x: 222, z: 52, night: true, title: 'Certified Hot Mess', respawn: 600, mech: 'plate', twist: 'overheat', hint: 'Plated, and it runs hot: when it vents the plate melts off. Back off, then strike' },
   { id: 'riveting_rita', name: 'Riveting Rita', kind: 'riveter', level: 16, variant: 'nightElite', x: 214, z: -196, night: true, title: 'Rita\'s Favourite', respawn: 600, hpMul: 0.75, mech: 'bulwark', twist: 'rivetring', hint: 'Riveted front, and she rivets you in: stay inside the ring, where her front is open' },
 ];
@@ -213,18 +213,38 @@ export const MECH_ATTACKS: Partial<Record<MechDef, AttackDef[]>> = {
 };
 
 /** Camps: packs of commons. Positions are hand-placed inside each band; count scales with radius. */
-export interface CampDef { band: number; kind: RobotKind; x: number; z: number; r: number; n: number; lo: number; hi: number; night?: boolean; mix?: RobotKind[] }
+export interface CampDef {
+  band: number; kind: RobotKind; x: number; z: number; r: number; n: number; lo: number; hi: number; night?: boolean; mix?: RobotKind[];
+  /** Assigned work stations relative to the centre, with a short patrol around each. */
+  posts?: readonly (readonly [east:number,south:number])[];
+}
 const C = (band: number, kind: RobotKind, lo: number, hi: number, x: number, z: number, n: number, r = 9, night = false): CampDef => ({ band, kind, x, z, r, n, lo, hi, night });
+const field = (x:number,z:number,lo:number,hi:number,r:number,posts:NonNullable<CampDef['posts']>):CampDef =>
+  ({...C(1,'mite',lo,hi,x,z,posts.length,r),posts});
 export const CAMPS: CampDef[] = [
   // Band 1: Crate Fields (x 10..120, z -80..80) L1-3
-  C(1, 'mite', 1, 1, 26, 14, 3, 7), C(1, 'mite', 1, 1, 30, -16, 3, 7), C(1, 'mite', 1, 2, 46, 26, 4), C(1, 'mite', 1, 2, 48, -34, 4),
-  C(1, 'mite', 2, 2, 74, 22, 4), C(1, 'mite', 2, 3, 82, -24, 5, 10), C(1, 'mite', 2, 3, 98, 40, 5, 10), C(1, 'mite', 3, 3, 104, -52, 5, 10),
+  // A jaw at the entrance, then the reverse with a jumping sentry out front.
+  field(26,14,1,1,7,[[-3,-2.4],[1.4,4.8],[4,-3.6]]),
+  field(30,-16,1,1,7,[[3,-3],[-3.5,2.5],[3.8,3.7]]),
+  // Two pairs to sweep, a staggered approach, and a wider split to draw together.
+  field(46,26,1,2,9,[[-3.7,1.4],[-2,3.5],[2.4,-4.6],[4.8,-3]]),
+  field(48,-34,1,2,9,[[-4.3,-2.8],[2,5],[4,-4],[-1,1]]),
+  field(74,22,2,2,9,[[-1,3.1],[-4.2,-1],[3.1,-2.8],[5,3]]),
+  C(1, 'mite', 2, 3, 82, -24, 5, 10), C(1, 'mite', 2, 3, 98, 40, 5, 10), C(1, 'mite', 3, 3, 104, -52, 5, 10),
   C(1, 'mite', 2, 3, 40, 58, 4), C(1, 'mite', 3, 3, 84, 62, 5, 10), C(1, 'mite', 1, 2, 28, -56, 4), C(1, 'mite', 3, 3, 104, 4, 4),
   C(1, 'mite', 3, 3, 60, -62, 4, 9, true),
   // Band 2: Pallet Docks (x 10..120, z 80..250) L4-6
   C(2, 'pallet', 4, 4, 58, 100, 3), C(2, 'pallet', 4, 4, 30, 108, 3), C(2, 'pallet', 4, 5, 92, 112, 3), C(2, 'mite', 4, 4, 44, 132, 5, 10),
-  C(2, 'pallet', 5, 5, 28, 160, 4, 10), C(2, 'pallet', 5, 5, 80, 144, 3), C(2, 'pallet', 5, 6, 50, 196, 4, 11), C(2, 'pallet', 6, 6, 92, 204, 4, 11),
-  C(2, 'pallet', 6, 6, 28, 226, 4, 10), C(2, 'mite', 5, 6, 72, 232, 6, 10), C(2, 'pallet', 6, 6, 100, 178, 3), C(2, 'pallet', 5, 6, 64, 170, 3, 9, true),
+  C(2, 'pallet', 5, 5, 28, 160, 4, 10),
+  // The dock crew works the loading bays on the east side of the apron.
+  // Leave the tilted span and the southern haul road open.
+  { ...C(2, 'pallet', 5, 5, 80, 144, 3), posts:[[8.7,-12.1],[10.2,-6.9],[10.6,-1.4]] },
+  C(2, 'pallet', 5, 6, 50, 196, 4, 11), C(2, 'pallet', 6, 6, 92, 204, 4, 11),
+  C(2, 'pallet', 6, 6, 28, 226, 4, 10), C(2, 'mite', 5, 6, 72, 232, 6, 10),
+  // Southbound freight works along the quay below Big Pallet. The night
+  // detail watches the boat ramp from the opposite side of the road.
+  { ...C(2, 'pallet', 6, 6, 100, 178, 3), posts:[[-6,3],[0,7],[3.2,4.2]] },
+  { ...C(2, 'pallet', 5, 6, 64, 170, 3, 9, true), posts:[[-5,-5],[-2,3],[4,-2]] },
   // Band 3: Plumb Heights (x 120..250, z 80..250) L7-9
   C(3, 'drone', 7, 7, 140, 180, 3, 10), C(3, 'drone', 7, 7, 150, 220, 3, 10), C(3, 'drone', 7, 8, 176, 196, 4, 11), C(3, 'pallet', 7, 7, 160, 150, 3),
   C(3, 'drone', 8, 8, 208, 222, 4, 11), C(3, 'drone', 8, 8, 226, 180, 4, 11), C(3, 'drone', 8, 9, 204, 150, 4, 11), C(3, 'drone', 9, 9, 228, 122, 4, 11),

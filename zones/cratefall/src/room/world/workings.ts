@@ -17,6 +17,7 @@ import { pixelText } from './props.ts';
 import { chestBody, chestHinge, chestLid } from './strongbox.ts';
 import { TransferLift } from './transferlift.ts';
 import { climbFaces } from './workings-climb.ts';
+import { bronze, steel } from './workings-ironwork.ts';
 import { BAYS, BENCHES, BOARD, buildWorkingsShell, CAGE, CARRY, DOOR23, HEAD, floorAt, HOIST, LIFT_X, MAST, MOUTH, PIT_LADDER, PITCH1, PITCH2, R1, R2, R3, X, Y } from './workings-build.ts';
 
 /**
@@ -30,7 +31,7 @@ import { BAYS, BENCHES, BOARD, buildWorkingsShell, CAGE, CARRY, DOOR23, HEAD, fl
  * Progress is saved in flags (hw_stage 0..3, hw_cage, hw_benches, hw_chest); re-entering resumes at the room
  * reached.
  */
-const LOOK: InteriorLook = { fog: 0x4c4339, fogD: 0.0042, hemiSky: 0xdacdb6, hemiGround: 0x7d6a55, hemiI: 1.75, exposure: 1.05, light: 0xffe2b8, lightI: 2.8, lightDir: [0.6, 1, 0.45] };
+const LOOK: InteriorLook = { fog: 0x344c60, fogD: 0.0036, hemiSky: 0xbdd9f2, hemiGround: 0x78665b, hemiI: 1.44, exposure: 1.08, light: 0xffe4c5, lightI: 2.6, lightDir: [0.85, 1, 0.27] };
 const ARRIVE = { x: X, z: 95, yaw: Math.PI };
 const NEED = 6, JIB = 4, TOP = R1.gallery - 0.06;
 const BLOCK_SIZE: Record<number, number> = { 1: 0.8, 2: 1.0, 4: 1.2, 5: 1.3 };
@@ -67,6 +68,7 @@ export class Workings implements System {
   private carry: Block | null = null;
   private cage = new THREE.Group(); private cageRope!: THREE.Mesh;
   private platform!: THREE.Mesh; private hoistRopes: THREE.Mesh[] = [];
+  private dockPins: THREE.Mesh[] = [];
   private hoistY = 0; private hq: Array<{ y: number; dur: number; shake?: number; then?: () => void }> = []; private hStep: { y: number; dur: number; shake?: number; then?: () => void } | null = null;
   private hFrom = 0; private hT = 0; private hWait = 0;
   private lamps: THREE.MeshBasicMaterial[] = [];
@@ -126,7 +128,9 @@ export class Workings implements System {
       { id: 'hw_scramble', kind: 'wall', x: PITCH1.x, z: PITCH1.z, nx: 1, nz: 0, half: PITCH1.half, y0: footY - 0.6, y1: MOUTH.bench },
       { id: 'hw_ladder', kind: 'ladder', x: PITCH2.x, z: PITCH2.z, nx: 1, nz: 0, half: 0.45, y0: MOUTH.bench, y1: MOUTH.y, onTop: () => this.reachedMouth() },
     ], near);
-    g.interact.add({ id: 'hw_mouth', pos: new THREE.Vector3(LIFT_X + 0.9, MOUTH.y + 1, MOUTH.z), radius: 3.4, icon: 'star', priority: 1,
+    // The cage also reaches the ladder landing. Let the nearer prompt win
+    // there so Climb down is available at the striped gate.
+    g.interact.add({ id: 'hw_mouth', pos: new THREE.Vector3(LIFT_X + 0.9, MOUTH.y + 1, MOUTH.z), radius: 3.4, icon: 'star',
       label: 'Ride the cage up to the High Workings', enabled: () => !g.interior, onUse: () => { this.reachedMouth(); this.enter(); } });
     g.triggers.add({ x: LIFT_X + 1.4, y: MOUTH.y + 1, z: MOUTH.z, half: [1.6, 1.4, 3.4], onEnter: () => this.reachedMouth() });
     addEmitter(g, { loop: 'portal', x: LIFT_X - 0.5, y: MOUTH.y + 2, z: MOUTH.z, r: 12, vol: 0.3 });
@@ -153,7 +157,9 @@ export class Workings implements System {
       const s = BLOCK_SIZE[b.t], bg = new Geo();
       bg.box(s, s, s, { color: b.t === 5 ? 0x8a8178 : 0xa49884, layer: T.CONCRETE, uvScale: 0.6, bevel: 0.04 });
       bg.box(s + 0.02, 0.1, s + 0.02, { at: [0, s * 0.32, 0], color: b.t > JIB ? 0xc8452e : 0xd4b04a, layer: T.STRIPE });
-      bg.box(0.5, 0.3, 0.08, { at: [0, s / 2 + 0.15, 0], color: 0x4c4944, layer: T.METAL });
+      // A recessed lifting eye with a clear opening for the hook.
+      for (const side of [-1, 1]) bg.box(0.085, 0.26, 0.12, { ...steel, at: [side * 0.2, s / 2 + 0.13, 0] });
+      bg.box(0.485, 0.08, 0.12, { ...steel, at: [0, s / 2 + 0.26, 0] });
       for (let k = 0; k < 4; k++) bg.at(0, -s * 0.08, 0, k * Math.PI / 2, () => { bg.push().translate(0, 0, s / 2 + 0.01); pixelText(bg, `${b.t} T`, s * 0.055, { color: 0x24211d }); bg.pop(); });
       const mesh = bg.mesh(worldMat()); this.group.add(mesh);
       const blk: Block = { i, t: b.t, size: s, mesh, where: 'bay', col: null };
@@ -205,9 +211,23 @@ export class Workings implements System {
       pg.box(w, 0.5, w, { at: [0, -0.25, 0], color: 0x8e6e4c, layer: T.PLANKS, uvScale: 0.45 });
       for (const s of [-1, 1]) pg.box(w + 0.05, 0.14, 0.14, { at: [0, 0.07, s * (w / 2 - 0.07)], color: 0xd4b04a, layer: T.STRIPE });
       for (const s of [-1, 1]) pg.box(0.12, 1.1, 0.12, { at: [s * (w / 2 - 0.1), 0.55, 0], color: 0x3d3a35, layer: T.METAL });
-      pg.box(0.3, 0.9, 0.2, { at: [w / 2 - 0.3, 0.45, -w / 2 + 0.3], color: 0x4c4944, layer: T.METAL });
-      pg.box(0.06, 0.6, 0.06, { at: [w / 2 - 0.3, 1.1, -w / 2 + 0.3], rot: [0.4, 0, 0], color: 0xc8452e, layer: T.METAL });
+      pg.box(0.3, 0.9, 0.2, { ...steel, at: [w / 2 - 0.3, 0.45, -0.98] });
+      pg.box(0.06, 0.6, 0.06, { at: [w / 2 - 0.3, 1.1, -0.98], rot: [0.4, 0, 0], color: 0xc8452e, layer: T.METAL });
+      // Sliding bolts go through the deck cheeks into the two landing posts.
+      // Their green bands emerge from the sleeves only when seated.
+      const bolt = new Geo();
+      bolt.box(0.76, 0.16, 0.16, bronze);
+      bolt.box(0.19, 0.17, 0.17, { at: [0, 0, 0], color: 0x61ffb6, emit: 1.8 });
+      bolt.box(0.1, 0.36, 0.24, { ...bronze, at: [-0.36, 0.08, 0] });
+      for (const s of [-1, 1]) {
+        pg.box(0.39, 0.62, 0.38, { ...steel, at: [s * 1.34, 0.31, -1.48], bevel: 0.03 });
+        pg.box(0.44, 0.29, 0.43, { ...bronze, at: [s * 1.34, 0.48, -1.48] });
+      }
       this.platform = pg.mesh(worldMat()); this.group.add(this.platform);
+      const pin = bolt.mesh(worldMat());
+      this.dockPins = [pin, pin.clone()];
+      this.platform.add(...this.dockPins);
+      this.dockPins[0].rotation.y = Math.PI;
       g.movers.add(this.platform, [HOIST.half, 0.25, HOIST.half], (_t, out) => { out.set(X + HOIST.x, Y + 0.06 + this.hoistY, HOIST.z); }, { tag: 'wood', offsetY: -0.25 });
       for (let i = 0; i < 2; i++) {
         const rope = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1, 0.05).translate(0, 0.5, 0), new THREE.MeshBasicMaterial({ color: 0x23211e }));
@@ -264,7 +284,16 @@ export class Workings implements System {
   private swingDur(th: number, r: number, th0 = this.crane.th, r0 = this.crane.r) { return clamp(0.5 + Math.abs(angleDiff(th0, th)) * 0.55 + Math.abs(r - r0) * 0.08, 0.6, 2.2); }
   private reportLoad() {
     const n = this.tons(), g = this.game;
-    g.hud.toast(`Counterweight: ${n} T of ${NEED} T`, n === NEED ? 'good' : 'info', n === NEED ? 'Release the hoist brake' : n > NEED ? 'Too heavy: it would run away' : 'Too light to lift the hoist');
+    g.hud.toast(`Cage ${n} / ${NEED} T`, n === NEED ? 'good' : 'info',
+      n === NEED ? 'Release the brake' : this.nextBallast() ? 'Add ballast' : 'Lift the top block out');
+  }
+  /** Only suggest a block if the remaining bays can finish the load.
+   * The 1 T block fits, but its 5 T partner exceeds the jib rating. */
+  private nextBallast() {
+    const need = NEED - this.tons();
+    // While unloading, reportLoad runs as soon as the hook clears the cage.
+    const free = this.blocks.filter(b => b.where !== 'cage' && b.t <= JIB);
+    return free.find(b => b.t === need) ?? free.find(b => free.some(other => other !== b && other.t + b.t === need));
   }
   /** The cage's blocks in the order they went in, as bay numbers (bays 1..4): 34 is the 2 T, then the 4 T. */
   private saveCage() { this.game.state.setFlag('hw_cage', Number(this.stack.map((b) => b.i + 1).join('') || 0)); }
@@ -287,7 +316,7 @@ export class Workings implements System {
     if (this.stage === 'hoist') {
       this.stage = 'benches';
       g.state.setFlag('hw_stage', Math.max(1, g.state.flag('hw_stage')));
-      g.hud.banner('WINDING ROOM', 'The hoist runs on its counterweight', '');
+      g.hud.banner('HOIST PINNED', 'Cross the gallery to the Benches', '');
       g.sfx('secret'); g.state.addXp(250);
       this.checkpoint(X, Y + R1.gallery, 74.4);
     }
@@ -456,7 +485,7 @@ export class Workings implements System {
     g.mobs.after(1.6, null, () => {
       if (!this.boss?.alive) return;
       this.boss.aggro = true;
-      g.hud.toast('The crane load trails you', 'info', 'Walk past the Counterweight so the load crosses it, then Drop the load');
+      g.hud.toast('The load follows you', 'info', 'Drop it on the boss and dodge');
     });
     m.onPhase = (ph) => {
       if (ph !== 2) return;
@@ -503,7 +532,7 @@ export class Workings implements System {
         g.slowMo(0.35, 0.3);
       }
     }
-    if (!pl.dead && Math.hypot(pl.pos.x - lx, pl.pos.z - lz) < 1.9 && Math.abs(pl.pos.y - y) < 2) g.combat.hurtPlayer(g.state.maxHp * 0.3, _v, 6);
+    if (!pl.dead && Math.hypot(pl.pos.x - lx, pl.pos.z - lz) < 1.9 && Math.abs(pl.pos.y - y) < 2) g.combat.hurtPlayer(g.state.maxHp * 0.3, _v, 6, null, false, 'Dropped load', 'Step clear of the hoist');
   }
   private updateCrown(dt: number) {
     const g = this.game, y = Y + R3.y, p = g.player.pos, m = this.boss;
@@ -545,7 +574,7 @@ export class Workings implements System {
             if (this.stage !== 'boss' || g.interior !== 'workings') return;
             _v.set(sx, y + 0.1, sz);
             g.fx.chunks(_v, 7, [0xa8987e, 0x8d7860], 4, 0.22, T.FREESTONE); g.fx.dust(_v, 8, 1.2, 0xc4b497); g.sfx('enemy_crash', { pos: _v, vol: 0.7 });
-            if (!g.player.dead && Math.hypot(g.player.pos.x - sx, g.player.pos.z - sz) < 1.8) g.combat.hurtPlayer(g.state.maxHp * 0.12, _v, 3);
+            if (!g.player.dead && Math.hypot(g.player.pos.x - sx, g.player.pos.z - sz) < 1.8) g.combat.hurtPlayer(g.state.maxHp * 0.12, _v, 3, null, false, 'Rockfall', 'Move out of the rings');
           });
         }
       }
@@ -593,7 +622,11 @@ export class Workings implements System {
       g.zoneName = 'High Workings'; g.zoneDanger = true;
       const s = g.state.flag('hw_stage');
       g.hud.banner('THE HIGH WORKINGS', ['Winding Room · Benches · Crown', 'The Benches', 'The Crown', 'Cleared'][s] ?? '', '');
-      if (s === 0) g.mobs.after(1.2, null, () => g.hud.toast(`Load the counterweight to ${NEED} T`, 'info', `Hoist blocks into the cage with the jib (${JIB} T max), then release the brake`));
+      if (s === 0) g.mobs.after(1.2, null, () => {
+        if (this.stage !== 'hoist' || g.interior !== 'workings') return;
+        if (this.stack.length) this.reportLoad();
+        else g.hud.toast(`Jib limit ${JIB} T`, 'info', `Load exactly ${NEED} T into the cage`);
+      });
     } });
   }
   leave() {
@@ -614,6 +647,7 @@ export class Workings implements System {
     this.stage = s >= 3 ? 'done' : s === 2 ? 'bossWait' : s === 1 ? 'benches' : 'hoist';
     this.q.length = 0; this.step = null; this.carry = null; this.hq.length = 0; this.hStep = null; this.hWait = 0;
     this.hoistY = 0;
+    this.setPins(s >= 1 ? 1 : 0);
     // the cage: the solved load once the hoist runs, else what the save holds, in the order it went in
     this.stack.length = 0;
     const order = s >= 1 ? [2, 3] : String(st.flag('hw_cage') || '').split('').map((c) => +c - 1).filter((i) => i >= 0 && i < 4 && BAYS[i].t <= JIB);
@@ -645,13 +679,17 @@ export class Workings implements System {
     const g = this.game, p = g.player.pos, s = this.stage;
     const at = (x: number, y: number, z: number, label: string): Target => ({ x: X + x, y: Y + y, z, label });
     if (s === 'hoist') {
+      if (!this.canWork()) return null;
       if (this.tons() === NEED) return at(HOIST.x, 2.2, HOIST.z, 'Hoist brake');
-      const next = this.blocks.find((b) => b.where === 'bay' && this.tons() + b.t <= NEED && b.t <= JIB);
-      return this.tons() > NEED || !next ? at(CAGE.x, 2.6, CAGE.z, 'Counterweight') : at(BAYS[next.i].x, 2.2, BAYS[next.i].z, 'Ballast');
+      const next = this.nextBallast();
+      return next ? at(BAYS[next.i].x, 2.2, BAYS[next.i].z, `${next.t} T ballast`)
+        : at(CAGE.x, 2.2, CAGE.z + CAGE.well + 0.7, 'Unload cage');
     }
+    // The pit stays open after the last bench and on a return trip.
+    if (p.z >= R2.z0 && p.z <= R2.z1 && p.y < Y + 3)
+      return { ...at(PIT_LADDER.x + 0.8, 2.2, PIT_LADDER.z, 'Ladder'), recovery: true };
     if (s === 'benches') {
       if (p.z > R1.z0) return p.y < Y + R1.gallery - 1 ? at(HOIST.x, 2.2, HOIST.z, 'Hoist') : at(0, R1.gallery + 2.2, R2.z1 - 3.5, 'The Benches');
-      if (p.y < Y + 3) return at(PIT_LADDER.x + 0.8, 2.2, PIT_LADDER.z, 'Ladder');
       // the bench the player stands on: its robots first, then the stair up to the next
       let kb = 0;
       for (let k = 0; k < BENCHES.length; k++) if (p.y > Y + BENCHES[k].y - 1 && p.z < BENCHES[k].z1 + 1) kb = k;
@@ -661,7 +699,11 @@ export class Workings implements System {
       return at(DOOR23.x, DOOR23.y + 2.2, DOOR23.z - 1.5, 'The Crown');
     }
     if (s === 'bossWait') return p.z > R2.z0 ? at(DOOR23.x, DOOR23.y + 2.2, DOOR23.z, 'The Crown') : at(0, R3.y + 2.2, 20, 'The Crown');
-    if (s === 'done') return g.state.flag('hw_chest') ? at(0, R3.y + 2.2, 7.6, 'Cage down') : at(0, R3.y + 2.2, 11, 'Chest');
+    if (s === 'done') {
+      if (!g.state.flag('hw_chest')) return at(0, R3.y + 2.2, 12.3, 'Chest');
+      if (p.z >= R1.z0 && p.y < Y + R1.gallery - 1) return at(0, 2.2, 96.6, 'Cage down');
+      return at(0, R3.y + 2.2, 7.9, 'Cage down');
+    }
     return null;
   }
 
@@ -724,6 +766,11 @@ export class Workings implements System {
     this.cable.position.set(hx, top, hz); this.cable.scale.y = Math.max(0.1, top - hy - 0.4);
     if (this.carry) { this.carry.mesh.position.set(hx, hy - 0.25 - this.carry.size / 2, hz); this.carry.mesh.rotation.y = c.th; }
   }
+  private setPins(extension: number) {
+    const reach = 1.3 + 0.35 * extension;
+    this.dockPins[0].position.set(-reach, 0.48, -1.48);
+    this.dockPins[1].position.set(reach, 0.48, -1.48);
+  }
   private updateHoist(dt: number) {
     if (!this.hStep && this.hq.length) { this.hStep = this.hq.shift()!; this.hT = 0; this.hFrom = this.hoistY; }
     const s = this.hStep;
@@ -731,7 +778,19 @@ export class Workings implements System {
       this.hT += dt;
       const k = smooth(0, 1, Math.min(1, this.hT / s.dur));
       this.hoistY = this.hFrom + (s.y - this.hFrom) * k + (s.shake ? Math.sin(this.hT * 60) * s.shake : 0);
-      if (this.hT >= s.dur) { this.hoistY = s.y; this.hStep = null; s.then?.(); }
+      // Slide the pins home in the last centimetres of the ride. Only
+      // the full lift and subsequent rides dock, never an overload bounce.
+      const docking = s.y === TOP || (s.y === 0 && this.stage !== 'hoist');
+      if (docking) {
+        const release = this.stage === 'hoist' ? 0 : 1 - smooth(0, 0.16, this.hT);
+        this.setPins(release + smooth(s.dur - 0.18, s.dur, this.hT));
+      }
+      if (this.hT >= s.dur) {
+        this.hoistY = s.y;
+        this.hStep = null;
+        if (docking) this.game.sfx('crate_bump', { pos: this.platform.position });
+        s.then?.();
+      }
     }
     // the cage sinks into its well as the hoist rises (one rope over the head sheaves)
     const cy = Y + 0.1 - this.hoistY;

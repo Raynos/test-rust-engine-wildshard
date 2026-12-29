@@ -1,6 +1,6 @@
 // Copies a clean room's world-building modules into this zone, from one pinned commit.
 // Plain Node can't run a Vite room's TypeScript as it is, so each file is changed in five ways only:
-// ".ts" on imports, "type" on imports only used as types, constructor(private x) written out, cuts redirected, and Vite's DEV is false.
+// ".ts" on imports, "type" on imports only used as types, constructor(private x) written out, cuts redirected, and Vite's DEV and PROD are false.
 // Usage: node tools/import-room.ts [--dry]   It refuses to overwrite src/room, because that folder is then edited by hand.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -108,7 +108,7 @@ function convert(file: string): string {
   walk(sf);
   edits.sort((x, y) => y.a - x.a || y.b - x.b);
   let o = text; for (const e of edits) o = o.slice(0, e.a) + e.s + o.slice(e.b);
-  o = o.replaceAll('import.meta.env.DEV', 'false');
+  o = o.replaceAll('import.meta.env.DEV', 'false').replaceAll('import.meta.env.PROD', 'false');
   return o;
 }
 

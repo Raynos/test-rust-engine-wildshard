@@ -2,7 +2,10 @@ import type { Rng } from '../core/util.ts';
 import type { Geo } from '../gfx/geo.ts';
 import { T } from '../gfx/textures.ts';
 import type { HouseOut } from './props.ts';
-import { face, gableRoof, lanternBody, pixelIcon, pixelText, Raw, slab } from './props.ts';
+import { roses, salt } from './street-trim.ts';
+import { roomPane } from './street-glass.ts';
+import { tradeBoard } from './street-fixtures.ts';
+import { face, gableRoof, lanternBody, pixelText, Raw, slab } from './props.ts';
 
 type Point = [number, number, number];
 const pi = Math.PI;
@@ -15,14 +18,17 @@ const slate = { color: 0x636963, layer: T.ROOF, uvScale: .66 };
 const boards = [0x76644c,0x806d53,0x6c5e49,0x79694f,0x77654d,0x826e53];
 const green = { ...oak, color: 0x647267 };
 
-function light(g: Geo, w: number, h: number, lit: boolean, divisions: number) {
+function light(g: Geo, w: number, h: number, lit: boolean, divisions: number, bay = 0) {
   // The oak bars stop on the sill and head of each separate casement.
-  const panel = { color: lit ? 0x829591 : 0x546b6c, layer: T.TILE, emit: lit ? -.72 : 0, col: false };
-  g.box(w+.045,h+.03,.08,{...panel,at:[0,0,-.23]});
+  const shop = divisions === 3;
+  roomPane(new Raw(g),w+.02,h+.02,-.216,lit ? (shop ? [.47,.9,.65][bay] : .55) : .08,shop?'arms':'side',bay);
   for (const side of [-1,1]) g.box(.09,h+.13,.22,{...oak,at:[side*w/2,0,-.11]});
   for (const side of [-1,1]) g.box(w+.12,.11,.27,{...oak,at:[0,side*h/2,-.07]});
-  for (let i=1;i<divisions;i++)g.box(.043,h,.064,{...iron,at:[-w/2+w*i/divisions,0,-.161]});
-  for (const sy of [-.19,.18])g.box(w,.034,.072,{...iron,at:[0,h*sy,-.15]});
+  // The leadwork reads as a single grille at street distance.
+  g.group(()=>{
+    for (let i=1;i<divisions;i++)g.box(.043,h,.064,{...iron,at:[-w/2+w*i/divisions,0,-.161]});
+    for (const sy of [-.19,.18])g.box(w,.034,.072,{...iron,at:[0,h*sy,-.15]});
+  });
 }
 
 function aisleWall(g: Geo, span: number, xs: number[], lights: boolean[]) {
@@ -40,7 +46,13 @@ function aisleWall(g: Geo, span: number, xs: number[], lights: boolean[]) {
   for(const x of [-span/2+.12,0,span/2-.12]){
     g.box(.23,top-lo,.21,{...oak,at:[x,(top+lo)/2,-.05]});
   }
-  for(const side of [-1,1])g.beam([side*(span/2-.20),5.99,.035],[side*(span/2-1.23),4.41,.035],.14,.10,oak);
+  // Socket the diagonal braces into the lower rail at the window reveals.
+  for(const side of [-1,1]) {
+    const foot = side*(span/2-1.64);
+    g.beam([side*(span/2-.16),6.01,.035],[foot,lo+.06,.035],.14,.10,oak);
+    g.box(.24,.28,.14,{...green,at:[foot,lo+.16,.037]});
+    g.cyl(.044,.044,.04,6,{...bronze,at:[foot,lo+.18,.113],rot:[pi/2,0,0]});
+  }
   for(const y of [lo,top])g.box(span+.13,.22,.23,{...oak,at:[0,y,-.03]});
 }
 
@@ -88,7 +100,7 @@ function bayWindow(g: Geo, lit: boolean[]) {
     }
     for(let i=0;i<3;i++){
       const px=(i-1)*1.51;
-      g.at(px,(sill+head)/2,z+.009,0,()=>light(g,1.41,head-sill,lit[i],3));
+      g.at(px,(sill+head)/2,z+.009,0,()=>light(g,1.41,head-sill,lit[i],3,i));
     }
     for(const side of [-1,1]){
       g.beam([side*2.22,sill,z],[side*2.71,sill,4.82],.13,.15,green);
@@ -145,6 +157,7 @@ function hoistGable(g: Geo, lit: boolean) {
       g.box(.28,.30,1.14,{...oak,at:[px,3.32,front-.40],col:true});
       g.beam([px,2.83,4.84],[px,3.22,front-.04],.17,.21,oak);
     }
+    g.at(half-.47,eave-.15,front+.12,0,()=>roses(new Raw(g),-1,.92,5));
     loadingDoors(g,1.83,3.68,6.20,front+.04);
     for(const side of [-1,1]){
       g.box(.10,1.60,.09,{...green,at:[side*1.36,5.17,front+.051]});
@@ -210,29 +223,8 @@ function shopAwning(g: Geo) {
 }
 
 function tradeSign(g: Geo) {
-  const x=.98, wallZ=5.20, end=6.13, y=4.21;
-  g.box(.16,.46,.08,{...iron,at:[x,y-.18,wallZ],bevel:.017});
-  g.beam([x,y,wallZ],[x,y,end],.066,.071,iron);
-  g.beam([x,y-.36,wallZ],[x,y-.015,end-.12],.043,.051,iron);
-  g.at(x,y-.55,5.78,pi/2,()=>{
-    const outline:Point[]=[[-.37,.22,.044],[.37,.22,.044],[.32,-.15,.044],[0,-.36,.044],[-.32,-.15,.044]];
-    const raw=new Raw(g).mat(0x5f6e64,T.METAL);
-    for(const side of [-1,1]){
-      const faceZ=side*.045;
-      for(let i=0;i<outline.length;i++){
-        const [a,b]=outline[i],[c,d]=outline[(i+1)%outline.length];
-        const tri:Point[]=[[0,0,faceZ],[c,d,faceZ],[a,b,faceZ]];
-        if(side<0)tri.reverse();
-        face(raw,tri,.72);
-      }
-      g.at(0,-.008,side*.052,side>0?0:pi,()=>pixelIcon(g,'sword',.055,{color:0xd7c597,depth:.019}));
-    }
-    for(let i=0;i<outline.length;i++){
-      const [a,b]=outline[i],[c,d]=outline[(i+1)%outline.length];
-      g.beam([a,b,0],[c,d,0],.053,.105,bronze);
-    }
-    for(const side of [-1,1])g.box(.035,.34,.04,{...iron,at:[side*.25,.386,0]});
-  });
+  // Hang from the hoist post, clear of the lettering and the awning below it.
+  g.at(1.18,4.62,5.68,-pi/2,() => tradeBoard(g,'sword'));
 }
 
 function stack(g: Geo) {
@@ -264,6 +256,11 @@ export function armouryHouse(g: Geo, rng: Rng): HouseOut {
   g.box(6.03,.45,.37,{...wall,at:[-1.98,6.13,4.67],col:true});
   for(const x of [-4.80,.83])g.box(.32,2.96,.38,{...oak,at:[x,4.82,4.70],col:true});
   g.box(10.05,.36,.24,{...oak,at:[0,6.30,4.90]});
+  for (const s of [-1,1]) {
+    g.at(s*5,3.42,0,s*pi/2,()=>salt(new Raw(g),9.6,8,wall.color,T.FREESTONE,.75));
+    g.at(s*5,.45,-1.35,s*pi/2,()=>salt(new Raw(g),7.28,6,stone.color,T.BRICK,.53));
+  }
+  g.at(5.12,6.28,-4.33,pi/2,()=>roses(new Raw(g),-1,1.16,21));
   bressummer(g);bayWindow(g,lamps);hoistGable(g,lamps[9]);
   // Main slate ridge runs across the street elevation. Each verge carries
   // a timber truss, with limestone below and weatherboarding in its head.

@@ -55,7 +55,7 @@ function sharedVec4s(init: number[][]): { vecs: THREE.Vector4[]; flat: Float32Ar
 const fogShared = sharedVec4s([
   [0.5, 0.5, 0.5, 0.045], // sunDir.xyz, height falloff
   [1, 0.7, 0.4, 8],       // sun-side fog colour, power
-  [0, 0.96, 0.0, 0],      // base height, max opacity, linear density, unused
+  [0, 0.96, 0.0, 0],      // base height, max opacity, linear density, near clarity
   [0.5, 0.65, 0.9, 0.002], // the colour of deep air (what far things fade toward), how fast it takes over with distance
 ]);
 /**
@@ -109,6 +109,7 @@ export function installFog() {
     float t = hf * fdir.y;
     float integ = abs(t) > 1e-4 ? (1.0 - exp(-t * fd)) / t : fd;
     float od = dens * exp(-hf * camH) * integ + uFogX[2].z * fd;
+    od *= 1.0 - uFogX[2].w * (1.0 - smoothstep(1.0, 39.0, fd));
     float f = min(1.0 - exp(-od), uFogX[2].y);
     float s = pow(max(dot(fdir, uFogX[0].xyz), 0.0), uFogX[1].w);
     // aerial perspective: near haze is the pale air of the yard, but the further off a thing is the
@@ -182,11 +183,18 @@ export interface WorldMatOpts {
   alphaHash?: boolean;
 }
 
+// A pedestrian crossing the camera fades as a single silhouette in
+// systems/camfade. The lens and rail cutouts would slice through that
+// silhouette. Bind their neutral values only on these private materials.
+const noLensCut = { value: new THREE.Vector2() };
+const noRailCut = { value: new THREE.Vector4(0, 0, 0, 0) };
+
 /**
  * The one PBR material the whole world shares: texture-array albedo/normal chosen per vertex
  * (aLayer), vertex colour tint, per-vertex emission (aEmit), hit-flash and rim light.
  */
 export class WorldMaterial extends THREE.MeshStandardMaterial {
+  wholeBodyFade = false;
   flash = { value: new THREE.Vector4(1, 1, 1, 0) };
   rim = { value: new THREE.Vector4(0.69, 0.67, 0.61, 0) };
   emitMul = { value: 1 };
@@ -211,7 +219,9 @@ export class WorldMaterial extends THREE.MeshStandardMaterial {
       sh.uniforms.uTime = GU.uTime; sh.uniforms.uWind = GU.uWind; sh.uniforms.uNoise = GU.uNoise;
       sh.uniforms.uWindowLight = GU.uWindowLight; sh.uniforms.uWet = GU.uWet; sh.uniforms.uEmitBoost = GU.uEmitBoost; sh.uniforms.uCharFill = GU.uCharFill;
       sh.uniforms.uFlash = this.flash; sh.uniforms.uRim = this.rim; sh.uniforms.uEmitMul = this.emitMul;
-      sh.uniforms.uNearFade = GU.uNearFade; sh.uniforms.uHero = GU.uHero; sh.uniforms.uHeroV = GU.uHeroV; sh.uniforms.uUpV = GU.uUpV;
+      sh.uniforms.uNearFade = this.wholeBodyFade ? noLensCut : GU.uNearFade;
+      sh.uniforms.uHeroV = this.wholeBodyFade ? noRailCut : GU.uHeroV;
+      sh.uniforms.uHero = GU.uHero; sh.uniforms.uUpV = GU.uUpV;
       sh.uniforms.uKeyRim = GU.uKeyRim; sh.uniforms.uSheen = GU.uSheen;
       if (wind) { ensureFoliage(); sh.uniforms.uLeaf = FOLIAGE.uLeaf; }
       if (!wind && !rim) { ensureDecals(); sh.uniforms.uDecal = DECALS.uDecal; sh.uniforms.uStory = SURF_U.uStory; sh.uniforms.uTrack = SURF_U.uTrack; }
@@ -244,9 +254,11 @@ uniform sampler2DArray uTexA; uniform sampler2DArray uTexN; uniform sampler2D uN
 uniform vec4 uFlash; uniform vec4 uRim; uniform float uWindowLight; uniform float uEmitBoost; uniform float uEmitMul; uniform float uWet; uniform vec3 uCharFill; uniform vec2 uNearFade; uniform vec3 uKeyRim; uniform float uSheen;
 varying float vLayer; varying float vEmit; varying vec2 vWUv;
 ${wind ? '#define LEAF_CONE 0.46\n#define LEAF_LAYER 19.0\nvarying float vSway; uniform sampler2D uLeaf; float gLeaf; uniform float uHero; uniform vec4 uHeroV; uniform vec3 uUpV;' : ''}
-${!wind && !rim ? 'uniform sampler2D uDecal;\n' + SURFACE_GLSL : ''}
+${!wind && !rim ? 'uniform sampler2D uDecal; uniform vec4 uHeroV; uniform vec3 uUpV;\n' + SURFACE_GLSL : ''}
 vec4 gTA; vec4 gTN;`)
-        .replace('#include <map_fragment>', /* glsl */ `${wind ? /* glsl */ `if ((vSway > 0.02 && vLayer > 0.5) || abs(vLayer - LEAF_LAYER) < 0.5) {
+        .replace('#include <map_fragment>', /* glsl */ `${wind ? /* glsl */ `bool trunk = abs(vLayer - 15.0) < .5;
+if (trunk ? (uHeroV.w > 0.0 && vViewPosition.z < -uHeroV.z - .15)
+          : (vLayer > 99.5 || (vSway > 0.02 && vLayer > 0.5) || abs(vLayer - LEAF_LAYER) < 0.5)) {
   // (leaves, and the dark core a clump of leaf cards is built round, which barely sways)
   // Leaves at the lens, and leaves standing in the way of the hero, are not drawn. A crown the camera has
   // backed into opens in a round hole with a thin stippled edge (not a sheet of stipple across the
@@ -276,6 +288,25 @@ vec4 gTA; vec4 gTN;`)
   }
 }` : ''}
 {
+  ${!wind && !rim ? /* glsl */ `
+  // Rails and thin posts are deliberately absent from camera sweeps.
+  // Open only their overlap with the hero, using the same third-person
+  // fade as the foliage. Both endpoints are in view space.
+  if (uHeroV.w > 0.0 && vViewPosition.z < -uHeroV.z + 1.0) {
+    vec3 chest = uHeroV.xyz - uUpV * 0.45;
+    float t = vViewPosition.z / max(0.01, -chest.z);
+    if (t > 0.0 && t < 1.0) {
+      vec2 up = uUpV.xy + chest.xy * (uUpV.z / max(0.01, -chest.z));
+      vec2 p = -vViewPosition.xy / t - chest.xy;
+      float h = clamp(dot(p, up) / max(0.01, dot(up, up)), -0.40, 0.45);
+      float radius = 0.51 * uHeroV.w;
+      float gap = length(p - up * h);
+      if (gap < radius && -vViewPosition.z > chest.z + h * uUpV.z + 0.12) {
+        float dn = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+        if (smoothstep(radius * 0.78, radius, gap) < dn) discard;
+      }
+    }
+  }` : ''}
   // anything about to fill the lens (a prop the camera backed into, the hero's own head) dissolves
   // characters start earlier: a head at arm's length hides more of a portrait screen than a wall does
   float nl = length(vViewPosition)${rim ? ' * 0.625' : ''};

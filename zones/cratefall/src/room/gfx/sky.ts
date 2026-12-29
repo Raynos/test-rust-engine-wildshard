@@ -1,3 +1,4 @@
+// engine2: this file stays as it was in the room at eef6244d. Not taken from V4, the sky: the whole world has one.
 import * as THREE from 'three';
 import { GU } from './material.ts';
 import { PaintLoader } from './paint-stream.ts';

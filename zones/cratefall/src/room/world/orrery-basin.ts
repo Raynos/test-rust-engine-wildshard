@@ -180,7 +180,7 @@ export function orreryMeridians(g: Geo, radius: number) {
     const sections = Math.round(span/1.10), step = span/sections;
     for(let k=0;k<sections;k++){
       const z=start+(k+.5)*step;
-      g.box(.239,.018,step-.048,{at:[0,.079,z],color:k%3===0?0x548f87:0x669f94,emit:.47,col:false});
+      g.box(.239,.018,step-.048,{at:[0,.079,z],color:k%3===0?0x486d6b:0x5d817d,layer:T.TILE,uvScale:.72,emit:.13,col:false});
       g.box(.269,.022,.046,{...bronze,at:[0,.081,z-step/2]});
     }
     g.box(.40,.034,.125,{...bronze,at:[0,.070,end]});

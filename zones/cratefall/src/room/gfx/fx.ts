@@ -577,13 +577,13 @@ export class FX {
 
   /** 0..1 while the picture is taken from the hero's eyes (systems/view.ts sets it): sprites are held to the narrower side of the picture and near dust thins further */
   eye = 0;
-  update(dt: number, camera: THREE.Camera, fogColor: THREE.Color, fogDensity: number) {
+  update(dt: number, camera: THREE.Camera, fogColor: THREE.Color, fogDensity: number, simulationDt = dt, viewHeight = 800) {
     this.time += dt;
     this.camPos.copy(camera.position);
     this.add.uniforms.uEye.value = this.alpha.uniforms.uEye.value = this.eye;
     this.reach = 2.6 * Math.max(1, camera.projectionMatrix.elements[5] / 1.6);
     this.camR.setFromMatrixColumn(camera.matrixWorld, 0); this.camU.setFromMatrixColumn(camera.matrixWorld, 1);
-    this.pxWorld = 2 / (camera.projectionMatrix.elements[5] * Math.max(240, typeof innerHeight === 'number' ? innerHeight : 800));
+    this.pxWorld = 2 / (camera.projectionMatrix.elements[5] * Math.max(240, viewHeight));
     // timeline: beats that were set to follow
     for (let i = 0; i < this.cueN; i++) {
       const c = this.cues[i];
@@ -647,7 +647,8 @@ export class FX {
     }
     this.debrisN = w;
     this.debrisBatches.end();
-    this.marks.update(dt);
+    // Danger zones share the attacker's clock through a pause or slow motion.
+    this.marks.update(simulationDt);
     if (this.weakHit.t > 0) this.weakHit.t -= dt;
     this.glints.update(dt, (camera as THREE.PerspectiveCamera).aspect ?? 1);
     this.ribbons.update(dt, this.camPos, fogColor, fogDensity * 0.9);

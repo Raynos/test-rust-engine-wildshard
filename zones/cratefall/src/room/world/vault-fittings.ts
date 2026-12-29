@@ -3,6 +3,7 @@ import { TAU } from '../core/util.ts';
 import { Geo } from '../gfx/geo.ts';
 import { worldMat } from '../gfx/material.ts';
 import { T } from '../gfx/textures.ts';
+import { GALLERY_LIFT, LIFT_STEP, SHUTTLES } from './vault-ascent.ts';
 
 const IRON = 0x514e48, GUNMETAL = 0x676960, BRASS = 0xad8b56;
 
@@ -69,9 +70,14 @@ export function liftRack(g: Geo, side: number, z: number, top: number) {
   const height = top + .65;
   const x = side * (RACK_FACE + .09);
   g.box(.18, height, .36, { at: [x, height / 2, z], color: GUNMETAL, layer: T.METAL });
+  // Cut one tapered profile per rack and stamp it at the pinion pitch.
+  const tooth = new Geo().extrude([
+    [side*.06,-.074],[-side*.06,-.044],[-side*.06,.044],[side*.06,.074],
+  ],.31).build();
   for (let y = .12; y < height; y += TOOTH_PITCH) {
-    g.box(.12,.115,.31,{ at: [side * RACK_FACE, y, z], bevel:.021, color:BRASS, layer:T.METAL });
+    g.add(tooth,{at:[side*RACK_FACE,y,z],color:BRASS,layer:T.METAL});
   }
+  tooth.dispose();
   for (const dz of [-.94,.94]) {
     g.box(.16,height,.14,{ at:[x,height / 2,z+dz],color:IRON,layer:T.METAL });
   }
@@ -110,27 +116,88 @@ export function liftDrive(deck: THREE.Object3D, side: number, sceneX: number) {
   return (floorY: number) => { pinion.rotation.z = -side*(deck.position.y-floorY-.37-.12)/PINION_RADIUS+Math.PI/12; };
 }
 
-/** Rubble core, dressed foundation, alternating limestone drums and a timber arcade. */
+/** The two brass sight lines are exactly the same distance apart on both
+ * sides of the gap. The arrows in the iron shoes light at a full stop. */
+export function liftApron(g: Geo) {
+  const h = LIFT_STEP[4], x = GALLERY_LIFT.x;
+  g.box(1.76,.048,.16,{at:[x,h+.034,-33.18],color:0xffca59,emit:.65,layer:T.METAL});
+  for (const side of [-1,1]) {
+    const sx = x + side * .91;
+    g.box(.28,.048,3.88,{at:[sx,h+.029,-31.28],color:IRON,layer:T.METAL});
+    g.box(.135,.024,3.72,{at:[sx,h+.055,-31.28],color:0xffd273,emit:.4,layer:T.METAL});
+    for (const z of [-32.96,-31.94,-30.92]) {
+      g.box(.58,.055,.18,{at:[sx-side*.36,h+.03,z],rot:[0,-side*.63,0],color:IRON,layer:T.METAL});
+    }
+  }
+}
+
+/** One shape switched by the lift's own motor clock. */
+export function boardingArrows() {
+  const arrows = new Geo();
+  for (const side of [-1,1]) for (const z of [-32.96,-31.94,-30.92]) {
+    arrows.box(.46,.02,.105,{at:[side*.55,.072,z],rot:[0,-side*.63,0]});
+  }
+  const light = arrows.mesh(new THREE.MeshBasicMaterial({color:0x7effe2}),false);
+  light.visible = false;
+  return light;
+}
+
+// One travelling green light over three permanent, inset brass takeoffs.
+export function shuttleAprons(g: Geo) {
+  for (const s of SHUTTLES) g.at(s.x,s.y,s.z,s.yaw,()=>{
+    for (const side of [-1,1]) {
+      g.box(.09,.035,1.72,{at:[side*.84,.023,.97],color:0xe8bd68,emit:.42,layer:T.METAL});
+      for (const z of [.65,1.27]) g.box(.67,.035,.18,{at:[side*.29,.024,z],rot:[0,-side*.61,0],color:BRASS,layer:T.METAL});
+    }
+  });
+}
+export function shuttleSignal() {
+  const arrows = new Geo();
+  for (const side of [-1,1]) for (const z of [.65,1.27])
+    arrows.box(.59,.02,.116,{at:[side*.29,.065,z],rot:[0,-side*.61,0]});
+  const light = arrows.mesh(new THREE.MeshBasicMaterial({color:0x7effe2}),false);
+  light.visible=false;
+  return light;
+}
+
+export function liftDeck(g: Geo) {
+  for (const side of [-1,1]) {
+    g.box(.135,.036,2.98,{at:[side*.91,.022,0],color:0xffd273,emit:.42,layer:T.METAL});
+  }
+  g.at(0,0,0,.78,()=>{
+    const enamel = { color:0x79e0c6, emit:.62 };
+    for (const side of [-1,1]) g.box(.66,.034,.14,{at:[side*.24,.025,-1.36],rot:[0,-side*.72,0],...enamel});
+    g.box(.14,.034,.86,{at:[0,.025,-1.05],...enamel});
+  });
+  g.torus(.48,.055,5,20,{at:[0,.018,.14],rot:[Math.PI/2,0,0],color:BRASS,layer:T.METAL});
+  g.cyl(.14,.14,.045,10,{at:[0,.02,.14],color:0xffd273,emit:.6});
+}
+
+/** The pit stays clear for sparring. Stone springers against each side
+ * wall carry timber outriggers and the two high longitudinal beams. */
+export const ARCADE_X = 13.75;
+export const ARCADE_ROWS = [1.6,16.4] as const;
 export function combatArcade(g: Geo, x: number) {
   const timber = {color:0x80644a,layer:T.TIMBER};
-  for(const z of [2,16]) {
-    g.colBox(2.2,10,2.2,{at:[x,5,z]});
+  const side = Math.sign(x), inner = side * 7.5;
+  for(const z of ARCADE_ROWS) {
+    g.colBox(2.2,6.7,2.2,{at:[x,3.35,z]});
     g.box(2.54,.32,2.54,{at:[x,.16,z],bevel:.055,color:0x716b60,layer:T.FREESTONE});
     g.box(2.31,.39,2.31,{at:[x,.515,z],bevel:.046,color:0xa59883,layer:T.FREESTONE});
-    for(let i=0;i<9;i++){
+    for(let i=0;i<7;i++){
       const width=2.21-i*.026;
       g.box(width,.748,width,{at:[x,1.10+i*.75,z],bevel:.034,
         color:[0xb7ad95,0xc3b49b,0xb1a38f,0xbfb09b][i%4],layer:T.FREESTONE,uvScale:.42});
     }
-    g.box(2.19,.23,2.19,{at:[x,7.57,z],bevel:.045,color:BRASS,layer:T.METAL});
-    g.box(2.53,.34,2.53,{at:[x,7.84,z],bevel:.07,color:0xb5a58f,layer:T.FREESTONE});
-    g.box(.84,1.01,.84,{at:[x,8.49,z],...timber});
+    g.box(2.19,.23,2.19,{at:[x,6.07,z],bevel:.045,color:BRASS,layer:T.METAL});
+    g.box(2.53,.34,2.53,{at:[x,6.34,z],bevel:.07,color:0xb5a58f,layer:T.FREESTONE});
+    g.beam([x-side*.58,6.58,z],[inner,8.76,z],.47,.58,timber);
+    g.beam([x-side*.7,5.64,z],[inner+side*2.34,7.86,z],.31,.37,timber);
     for(const side of [-1,1]) {
-      g.beam([x,7.73,z+side*.85],[x,8.80,z+side*2.64],.31,.43,timber);
-      g.box(.94,.28,.14,{at:[x,7.81,z+side*.94],color:IRON,layer:T.METAL});
+      g.box(.76,.44,.14,{at:[inner,8.86,z+side*.38],color:IRON,layer:T.METAL});
     }
   }
-  g.box(.90,.58,34.18,{at:[x,8.94,9],...timber});
+  g.box(.90,.58,34.18,{at:[inner,8.94,9],...timber});
 }
 
 /** A continuous timber ring on the eight stone columns encloses the examination
@@ -175,6 +242,10 @@ function wayFrame(way: ShuttleWay) {
 
 export function shuttleTrack(g: Geo, way: ShuttleWay) {
   const {x,y,z,length,yaw,grade}=wayFrame(way);
+  // The flat shuttle crosses the walkable pit. Keep its running surface
+  // against the rollers but use shallow, visual-only rails and sleepers
+  // underneath. A full-depth web leaves just 1.73 m above the pit floor.
+  const low = grade === 0;
   g.at(x,y,z,yaw,()=>{
     const start=-way.lead, end=length+way.tail;
     for(const side of [-1,1]){
@@ -182,19 +253,19 @@ export function shuttleTrack(g: Geo, way: ShuttleWay) {
       const stock=(off:number,w:number,h:number,col:number,solid=false)=>{
         g.beam([rail,start*grade+off,start],[rail,end*grade+off,end],w,h,{color:col,layer:T.METAL,col:solid});
       };
-      stock(-.93,.13,.48,IRON,true);
-      stock(-1.16,.35,.095,GUNMETAL);
+      stock(low ? -.77 : -.93,.13,low ? .16 : .48,IRON,!low);
+      stock(low ? -.84 : -1.16,.35,.095,GUNMETAL);
       stock(-.69,.23,.09,0xb3a38a);
     }
     const ties=Math.ceil((end-start)/2);
     for(let i=0;i<=ties;i++){
       const t=start+(end-start)*i/ties;
-      g.box(2.27,.17,.19,{at:[0,t*grade-1.28,t],color:IRON,layer:T.METAL});
+      g.box(2.27,low ? .11 : .17,.19,{at:[0,t*grade-(low ? .94 : 1.28),t],color:IRON,layer:T.METAL});
     }
-    if(grade===0){
+    if(low){
       for(const t of [start+.2,end-.2]){
         g.box(2.42,.2,.79,{at:[0,.10-y,t],color:0x8e877b,layer:T.FREESTONE});
-        for(const sx of [-.91,.91])g.boxUp(.29,y-1.46,.40,{at:[sx,.18-y,t],color:GUNMETAL,layer:T.METAL});
+        for(const sx of [-.91,.91])g.boxUp(.29,y-1.12,.40,{at:[sx,.18-y,t],color:GUNMETAL,layer:T.METAL});
       }
     }
   });

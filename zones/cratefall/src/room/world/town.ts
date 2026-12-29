@@ -1,3 +1,7 @@
+import { dialInlay } from './dial.ts';
+import { innCasks, innTables } from './tavern.ts';
+import { layStreet } from './paving.ts';
+import { dressGuildStreet } from './guild-lines.ts';
 import { Rng, vnoise } from '../core/util.ts';
 import type { Geo } from '../gfx/geo.ts';
 import { T } from '../gfx/textures.ts';
@@ -13,6 +17,7 @@ import { marketLanding } from './market-landing.ts';
 import { civicRoof } from './civic-roof.ts';
 import { civicPorch } from './civic-porch.ts';
 import { clockHouse, CLOCK_EAVES } from './clock-house.ts';
+import { CLOCK_CENTRE } from './clock-hands.ts';
 import { armouryHouse } from './armoury-house.ts';
 import { armouryCounter } from './armoury-counter.ts';
 import { orreryBasin, orreryMeridians } from './orrery-basin.ts';
@@ -24,6 +29,9 @@ import type { Terrain } from './terrain.ts';
 
 export interface NpcSpot { id: string; role: string; x: number; z: number; yaw: number; idle: 'stand' | 'hammer' | 'sweep' | 'sit' | 'talk' | 'carry' }
 export interface TownInfo {
+  /** Ground plans in local building axes. Keep porches and the clock arch navigable on the map. */
+  roofs: Array<{ x: number; z: number; w: number; d: number; yaw: number;
+    kind: 'front' | 'side' | 'hip' | 'stall' | 'arch'; open?: number }>;
   /** ids: 'quest1','quest2','quest3','tinker','weapons','stable' + ambient townsfolk 'folk1'.. */
   npcs: NpcSpot[];
   lanterns: Array<{ x: number; y: number; z: number; color: number }>;
@@ -69,22 +77,25 @@ function look(x: number, z: number, tx: number, tz: number) { return Math.atan2(
 const _gl: [number, number, number, number] = [0, 1, 1, 1];
 function glowAt(_c: Ctx, _x: number, _z: number) { return _gl; }
 function pave(c: Ctx, x0: number, z0: number, x1: number, z1: number, y: number, color: number, layer: number, us = 0.3, swap = false, seed = 5, emit = 0) {
-  const nx = Math.max(1, Math.ceil((x1 - x0) / 2.4)), nz = Math.max(1, Math.ceil((z1 - z0) / 2.4));
   const g = c.chunks.solid((x0 + x1) / 2, (z0 + z1) / 2);
+  if (layer === T.PAVER && !emit) return layStreet(g, x0, z0, x1, z1, y, color);
+  const nx = Math.max(1, Math.ceil((x1 - x0) / 2.4)), nz = Math.max(1, Math.ceil((z1 - z0) / 2.4));
   const r = new Raw(g, false).mat(color, layer, emit), br = r.r, bg = r.g, bb = r.b;
   const ids: number[] = [];
   for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) {
     const x = x0 + (x1 - x0) * i / nx, z = z0 + (z1 - z0) * j / nz;
-    const k = emit ? 1 : 0.86 + 0.24 * vnoise(x * 0.13, z * 0.13, seed);
+    // Let the cobbles wander across the courts. World samples agree at chunk seams.
+    const grit = layer === T.COBBLE ? vnoise(x*.72,z*.72,89)-.5 : 0;
+    const k = emit ? 1 : .86 + .24*vnoise(x*.13,z*.13,seed) + .36*grit;
     if (!emit) { const G = glowAt(c, x, z); r.emit = G[0]; r.r = br * G[1]; r.g = bg * G[2]; r.b = bb * G[3]; }
-    ids.push(r.v(x, y, z, 0, 1, 0, (swap ? z : x) * us, (swap ? x : z) * us, k));
+    ids.push(r.v(x, y, z, 0, 1, 0, (swap ? z : x) * us + .24*grit, (swap ? x : z) * us + .16*grit, k));
   }
   for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
     const a = ids[j * (nx + 1) + i], b = ids[j * (nx + 1) + i + 1], d = ids[(j + 1) * (nx + 1) + i], e = ids[(j + 1) * (nx + 1) + i + 1];
     r.quad(a, d, e, b);
   }
 }
-function ring(c: Ctx, g: Geo, cx: number, cz: number, r0: number, r1: number, y: number, color: number, layer: number, us = 0.3, seg = 56) {
+function ring(c: Ctx, g: Geo, cx: number, cz: number, r0: number, r1: number, y: number, color: number, layer: number, us = 0.3, seg = 60) {
   const r = new Raw(g, false).mat(color, layer), br = r.r, bg = r.g, bb = r.b;
   const nr = Math.max(1, Math.ceil((r1 - r0) / 1.7));
   let prev: number[] = [];
@@ -165,18 +176,27 @@ function plazaPaving(c: Ctx) {
   const cx = TOWN.plazaX, cz = TOWN.plazaZ, R = TOWN.plazaR;
   const g = c.chunks.solid(cx, cz + 1);
   const y = 0.05;
-  ring(c, g, cx, cz, 0, 5.4, y, 0x8f8576, T.COBBLE, 0.4);
-  // engine2: no ring here. It lies 6 mm under the flags of highland.ts, and the room keeps those in front with a depth offset.
-  ring(c, g, cx, cz, 7.3, 7.75, y + 0.008, BRASS, T.BRASS, 0.5);
-  ring(c, g, cx, cz, 12.0, 12.45, y + 0.008, 0x4f5761, T.BRICK, 0.8);
-  ring(c, g, cx, cz, R - 0.7, R, y + 0.012, 0xe5dccb, T.BRICK, 0.9);
-  // the plaza is a clock face: twelve brass hour studs and four inlaid channels to the gates
-  for (let i = 0; i < 12; i++) {
-    const a = (i / 12) * PI * 2, big = i % 3 === 0;
-    g.box(big ? 0.5 : 0.28, 0.05, big ? 1.5 : 0.9, { at: [cx + Math.sin(a) * 9.9, y + 0.01, cz + Math.cos(a) * 9.9], rot: [0, a, 0], color: BRASS, layer: T.BRASS, col: 'none' });
-  }
-  g.at(cx, 0, cz, 0, () => orreryMeridians(g, R));
-
+  // Colour falls towards the outlets. Thin pale fillets frame the blue
+  // stone, where a wide metal surface used to mirror the sky at grazing angles.
+  const course = (from: number, to: number, color: number, layer: number, uv: number) =>
+    // engine2: only what shows between the flags of highland.ts. The rest lies 6 mm under them, and the room keeps those in front with a depth offset.
+    [[0, 5.4], [7.3, 7.75], [12, 12.45], [R - .7, R]].forEach(([a, b]) => { if (Math.min(b, to) - Math.max(a, from) > .001) ring(c, g, cx, cz, Math.max(a, from), Math.min(b, to), y, color, layer, uv); });
+  course(0, 5.4, 0x8f8576, T.COBBLE, .4);
+  course(5.4, 6.91, 0x958b79, T.COBBLE, .58);
+  course(6.91, 7.18, 0xd2c5ae, T.BRICK, .85);
+  course(7.18, 7.27, 0xd7a763, T.FREESTONE, .68);
+  course(7.27, 7.74, 0x3a5260, T.BRICK, .82);
+  course(7.74, 7.83, 0xc69052, T.FREESTONE, .68);
+  course(7.83, 11.82, 0xb7aa97, T.PAVER, .43);
+  course(11.82, 11.97, 0xdccaa2, T.BRICK, .76);
+  course(11.97, 12.46, 0x43555d, T.BRICK, .76);
+  course(12.46, 12.54, 0xd2a763, T.FREESTONE, .69);
+  course(12.54, R - .7, 0xc9bcaa, T.PAVER, .52);
+  course(R - .7, R, 0xdbcdb9, T.BRICK, .9);
+  g.at(cx, 0, cz, 0, () => {
+    dialInlay(g);
+    orreryMeridians(g, R);
+  });
 }
 
 function lamp(c: Ctx, x: number, z: number, ry = 0, double = false, h = 3.7) {
@@ -551,6 +571,9 @@ function eastGate(c: Ctx) {
     }
     const tz = s * 8;
     bbox(g, 11.7, 5, 6.7, { at: [0, 1.0, tz], bevel: 0.18, color: 0xa19380, layer: T.BRICK, uvScale: 0.38, col: 'none', grad: 0.7 });
+    // Follow the stone footing, including the returned course at the arch.
+    // Using only the narrower tower shaft left a shoulder inside the wall.
+    g.colBox(11.66, 5, 6.66, { at: [0, 1, tz] });
     g.box(11, H + 2, 6, { at: [0, H / 2 - 1, tz], color: CONC, layer: T.BRICK, uvScale: 0.42, col: true, grad: 0.9 });
     g.box(11.06, 0.9, 6.06, { at: [0, 4.05, tz], color: 0x7d7566, layer: T.METAL, uvScale: 0.5, col: 'none' });
     g.box(11.5, 0.6, 6.5, { at: [0, H - 0.3, tz], color: PAL.slate, layer: T.METAL, uvScale: 0.4, col: 'none' });
@@ -598,6 +621,7 @@ function registerHouse(c: Ctx, g: Geo, out: HouseOut) {
   c.info.windows += out.windows;
 }
 function placeHouse(c: Ctx, x: number, z: number, ry: number, sp: HouseSpec, extras?: (g: Geo, lg: Geo, out: HouseOut) => void): HouseOut {
+  c.info.roofs.push({ x, z, w: sp.w, d: sp.d, yaw: ry, kind: sp.roof ?? 'side', open: sp.open });
   const g = c.chunks.solid(x, z), lg = c.chunks.leaf(x, z);
   g.push().translate(x, 0, z).rotateY(ry); lg.push().translate(x, 0, z).rotateY(ry);
   const slate = [0x485559, 0x63584d, 0x565b5c, 0x715344];
@@ -616,6 +640,7 @@ function tree(c: Ctx, x: number, z: number, s: number, kind: 'ember' | 'poplar' 
 
 function weaponsShop(c: Ctx) {
   const x = -48, d = 10, z = -FRONT - d / 2;
+  c.info.roofs.push({ x, z, w: 10, d, yaw: 0, kind: 'side', open: 3 });
   const g = c.chunks.solid(x, z);
   g.at(x, 0, z, 0, () => {
     registerHouse(c, g, armouryHouse(g, c.r));
@@ -691,22 +716,14 @@ function tavern(c: Ctx) {
     chimney: [4.2, -2.2], wins: 5, shutters: 0x466a78, flowers: true, door: { x: 0, double: true, color: 0x8a5a34 }, winsG: [-4.2, -2.4, 2.4, 4.2], lit: 0.9,
   }, (g) => {
     const zf = d / 2;
-    // barrel tables and stools on the pavement
-    for (const tx of [-3.6, 3.7]) {
-      barrel(g, 0.95, { x: tx, z: zf + 1.15 });
-      g.cyl(0.62, 0.62, 0.07, 12, { at: [tx, 1.1, zf + 1.15], color: 0xc49052, layer: T.PLANKS, uvScale: 1, col: 'none' });
-      g.cylUp(0.09, 0.07, 0.2, 6, { at: [tx + 0.15, 1.13, zf + 1.1], color: 0xd9a441, layer: T.METAL, col: 'none' });
-      g.cylUp(0.09, 0.07, 0.2, 6, { at: [tx - 0.2, 1.13, zf + 1.3], color: 0xd9a441, layer: T.METAL, col: 'none' });
-      for (const s of [-1, 1]) g.cylUp(0.2, 0.17, 0.5, 8, { at: [tx + s * 0.95, 0, zf + 1.1], color: 0x8a5e36, layer: T.PLANKS, col: 'none' });
-    }
-    g.push().translate(-5.4, 0, zf + 0.5); barrel(g, 1); barrel(g, 1, { x: 0.3, z: 0.75 }); barrel(g, 0.9, { x: 0.15, z: 0.35, y: 1.08, col: false }); g.pop();
+    g.dressed(() => { innTables(g, zf); innCasks(g, zf); });
     // chalk board
     g.box(0.8, 1.1, 0.06, { at: [1.75, 0.62, zf + 0.45], rot: [-0.22, 0, 0], color: 0x2c3238, col: 'none' });
     g.box(0.9, 1.2, 0.04, { at: [1.75, 0.62, zf + 0.42], rot: [-0.22, 0, 0], color: 0x8a5a34, layer: T.PLANKS, col: 'none' });
     g.push().translate(1.75, 0.75, zf + 0.5).rotateX(-0.22); pixelIcon(g, 'mug', 0.07, { color: 0xfff1d6, depth: 0.02 }); g.pop();
     // string lights across the street to the quest hall
     stringLights(g, [-5.6, 5.7, zf + 0.6], [-5.6, 6.6, zf + FRONT * 2 + 0.4], 11, 1.0);
-    stringLights(g, [5.6, 5.7, zf + 0.6], [5.6, 6.6, zf + FRONT * 2 + 0.4], 11, 1.0);
+    stringLights(g, [5.6, 5.7, zf + 0.6], [5.6, 6.6, zf + FRONT * 2 + 0.4], 11, .32);
     stringLights(g, [-5.6, 5.7, zf + 0.6], [5.6, 6.6, zf + FRONT * 2 + 0.4], 13, 1.3);
   });
   npc(c, 'folk1', 'Innkeeper', x + 2.6, FRONT - 1.0, PI, 'sweep');
@@ -714,6 +731,7 @@ function tavern(c: Ctx) {
 
 function questHall(c: Ctx) {
   const cx = -61.75;
+  c.info.roofs.push({ x: cx, z: -FRONT - 5.5, w: 13.2, d: 11, yaw: 0, kind: 'hip', open: 2 });
   const g = c.chunks.solid(cx, -FRONT - 5);
   g.push().translate(cx, 0, -FRONT);
   for (const [x, y, z] of civicPorch(g, c.r)) addLantern(c, g, x, y, z);
@@ -724,7 +742,7 @@ function questHall(c: Ctx) {
 }
 
 function clockTower(c: Ctx) {
-  const tx = -72.5, g = c.chunks.solid(tx, 1), lg = c.chunks.leaf(tx, 1);
+  const tx = CLOCK_CENTRE.x, g = c.chunks.solid(tx, 1), lg = c.chunks.leaf(tx, 1);
   g.push().translate(tx, 0, 0); lg.push().translate(tx, 0, 0);
   // base block with the street arch (profile in the z-y plane, 7 m thick along the street)
   const AW = 3.25, AS = 3.5, BH = 7.2, o: Array<[number, number]> = [[-6.5, -0.6], [-AW, -0.6], [-AW, AS]];
@@ -946,6 +964,7 @@ function trophyWall(c: Ctx) {
 
 function buildings(c: Ctx) {
   weaponsShop(c); tinkerShop(c); tavern(c); questHall(c); clockTower(c); stable(c);
+  c.info.roofs.push({ x: -72.5, z: 0, w: 13, d: 7, yaw: PI/2, kind: 'arch', open: 6.5 });
   const teal = 0x2b7f8c, slateRoof = 0x56707c;
   // main street, west of the clock tower
   placeHouse(c, -82, -FRONT - 4.5, 0, { w: 8, d: 9, floors: 2, roof: 'front', jetty: 0.45, door: { x: -1.7 }, shutters: teal, flowers: true, chimney: [2.4, -2] });
@@ -1002,6 +1021,7 @@ function market(c: Ctx) {
     [-46.7, -27.6, PI / 2, PAL.rust, 'cloth', ''], [-30.4, -29.4, -PI / 2, PAL.orangeLight, 'fruit', ''],
   ];
   for (const [x, z, ry, col, goods, who] of stalls) {
+    c.info.roofs.push({ x, z, yaw: ry, w: 3.3, d: 2.3, kind: 'stall' });
     const g = c.chunks.solid(x, z);
     g.at(x, 0, z, ry, () => marketStall(g, c.r, col, goods));
     if (who) { const p = toWorld(x, z, ry, 0, -0.42); npc(c, who, 'Vendor', p[0], p[1], ry); }
@@ -1050,6 +1070,7 @@ function wellCourt(c: Ctx) {
 }
 
 function dressing(c: Ctx) {
+  dressGuildStreet(c.chunks);
   const r = c.r;
   // street lamps down the main street (on the pavement, away from doors)
   for (const [x, s] of [[-41.5, -1], [-54.6, 1], [-54.6, -1], [-67.2, 1], [-67.2, -1], [-78.0, 1], [-78.0, -1], [-87.3, 1], [-87.3, -1], [-97.2, -1], [-96.8, 1]] as Array<[number, number]>)
@@ -1104,6 +1125,7 @@ function dressing(c: Ctx) {
 // =============================================================================================
 export function buildTown(chunks: Chunks, terrain: Terrain): TownInfo {
   const info: TownInfo = {
+    roofs: [],
     npcs: [], lanterns: [], board: { x: 0, y: 0, z: 0, yaw: 0 }, trophyWall: { x: 0, y: 0, z: 0, yaw: 0, w: 0, h: 0 },
     ziplineLanding: { x: 0, y: 0, z: 0 }, stableGate: { x: 0, z: 0 }, chimneys: [], walkPaths: [], windows: 0,
   };

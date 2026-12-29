@@ -26,12 +26,16 @@ export function buildMarks(c: Ctx) {
   // ---- Brasswick: old paving, and the autumn coming down on it
   for (let i = 0; i < 620; i++) {
     const x = r.range(TOWN.x0 + 2, TOWN.x1 - 2), z = r.range(TOWN.z0 + 2, TOWN.z1 - 2);
+    // Leave the swept centre of the working square clear. Drifts accumulate
+    // under the rim trees and on the sheltered side of the street.
+    const radial = Math.hypot(x - TOWN.plazaX, z - TOWN.plazaZ);
+    if (radial < 13.3 || (radial < 17 && Math.abs(z) < 6)) continue;
     const k = r.next();
     if (k < 0.3) put(r.pick(CRACKS), x, z, r.range(1.1, 2.2), r.range(1.1, 2.2), 0xa39a8c);
     else if (k < 0.5) put(r.pick(MOSS), x, z, r.range(0.8, 1.7), r.range(0.8, 1.7), 0xd8d2c0);
     else if (k < 0.62) put(D.WEED, x, z, r.range(0.5, 0.9), r.range(0.5, 0.9), 0xe0dcc8);
     else if (k < 0.72) put(D.LICHEN, x, z, r.range(0.8, 1.6), r.range(0.8, 1.6), 0xd8d4c4);
-    else put(r.pick(LEAVES), x, z, r.range(2.2, 4.2), r.range(2.2, 4.2), 0xffffff, 0.09);
+    else put(r.pick(LEAVES), x, z, r.range(1.0, 2.3), r.range(0.8, 1.9), 0xc7ac89, 0.072);
   }
   // ---- the blast wall apron
   for (let i = 0; i < 60; i++) {

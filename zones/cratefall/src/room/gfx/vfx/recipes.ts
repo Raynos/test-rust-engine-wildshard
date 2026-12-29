@@ -44,9 +44,64 @@ const right = (d: THREE.Vector3, out = _r) => { out.set(-d.z, 0, d.x); return ou
 const yawOf = (d: { x: number; z: number }) => Math.atan2(d.z, d.x);
 const flat = (d: THREE.Vector3, out = _n) => { out.set(d.x, 0, d.z); return out.lengthSq() < 1e-6 ? out.set(0, 0, 1) : out.normalize(); };
 
+/** Whirlwind carries the steel's edge out to the limit of the strike.
+ * The head follows the tip even on a slope. Two thinner eddies peel
+ * away from it in opposite vertical directions. All three share a batch. */
+export function whirlwind(fx: FX, base: THREE.Vector3, tip: THREE.Vector3, t: number, tint: number, radius: number) {
+  if (t <= .12 || t >= .89 || fx.eye > .6) return;
+  const wake = Math.min(1, (t - .12) / .25), release = Math.max(0, (t - .66) / .23);
+  const angle = Math.atan2(tip.x - base.x, tip.z - base.z) + release * 1.1;
+  const grip = Math.min(radius * .64, Math.hypot(tip.x - base.x, tip.z - base.z));
+  const first = Math.max(.38, tip.y - base.y);
+  const rb = fx.ribbons;
+  for (let j = 0; j < (fx.calm ? 1 : 3); j++) {
+    const sign = j === 1 ? -1 : j === 2 ? 1 : 0;
+    const steps = sign ? 24 : 36;
+    const col = _col.setHex(j === 2 ? 0xb9ebed : tint).multiplyScalar(sign ? .82 : 1.18);
+    rb.imBegin();
+    for (let i = 0; i <= steps; i++) {
+      const u = i / steps, curve = Math.sin(Math.PI * u), f = u * wake;
+      const a = angle - f * (4.8 + sign * .96);
+      const r = grip + (radius - grip) * Math.min(1, f * (1.26 + sign * .18) + release * .38);
+      const dx = Math.sin(a), dz = Math.cos(a);
+      const x = base.x + r * dx, z = base.z + r * dz;
+      const y = base.y + first * (1 - u) + .42 * u + curve * (.14 * Math.sin(a * 2) + sign * .39);
+      const w = (sign ? .112 : .32) * curve * wake;
+      const alpha = curve * (1 - release * release) * (1 - fx.eye);
+      rb.imPoint(x - dx*w, y - w*.64, z - dz*w, x, y, z, 1.5*u - 2*t,
+        col.r, col.g, col.b, alpha, sign ? RB.ARC : RB.WAVE, u*u*.62, .72, 1);
+    }
+  }
+}
+
 // ---- shared layers -------------------------------------------------------------------------------------
 function sparks(fx: FX, p: { x: number; y: number; z: number }, d: THREE.Vector3 | undefined, tint: number, n: number, speed: number, spread = 0.9) {
   fx.emit(p, { count: Math.round(n), dir: d, spread, speed: [speed * 0.35, speed], life: [0.16, 0.42], size: [0.045, 0.09], color: tint, color2: WHITE, glow: 4, gravity: 22, drag: 1.5, sprite: SP.STREAK, stretch: 0.07, core: 0.9 });
+}
+/** Place the cut a finger's width off the shell so the depth buffer can see it. */
+function onShell(fx: FX, p: THREE.Vector3) {
+  return _a.copy(p).addScaledVector(_n.subVectors(fx.cam, p).normalize(), .075);
+}
+
+/** The edge leaves a single hot notch. A light sheds a narrow stream of
+ * filings. A chop holds its mark through the longer contact and fans out. */
+function strike(fx: FX, c: Ctx, thrust: boolean) {
+  const { p, d, s } = c;
+  const at = onShell(fx, p), heavy = s > 1.3;
+  const w = Math.min(1.4, s), length = (thrust ? .72 : 1.02) * w;
+  const flash = fx.calm ? 0 : fx.strobe;
+  if (flash > 0) {
+    fx.emit(at, { count: 1, speed: [0,0], life: [.075,.095], size: [.38*w,.48*w], grow: .35,
+      color: 0xffae53, glow: 1.9 * flash, sprite: SP.FLASH, core: .88 });
+    fx.flash(at, 0xffad63, 5*s*flash, 2*w, heavy ? .12 : .085);
+  }
+  fx.emit(at, { count: 1, dir: d, align: true, speed: [0,0], life: heavy ? [.145,.16] : [.12,.13], size: [length,length],
+    aspect: thrust ? .62 : .35, grow: .48, color: c.tint, glow: 1.25 + flash, sprite: SP.SPARKLE, core: .9 });
+  fx.emit(at, { count: heavy ? 8 : 5, dir: d, spread: thrust ? .4 : heavy ? .69 : .46, speed: [4,10.5], up: 1.35,
+    life: heavy ? [.16,.27] : [.12,.21], size: [.12,.2], aspect: 2.1, grow: .25, color: 0xffdf99, color2: EMBER,
+    glow: 1.9 + 1.25*flash, gravity: 12, drag: 2.4, sprite: SP.STREAK, stretch: .23, core: .76 });
+  if (heavy) fx.emit(at, { count: 3, speed: [1.4,4.2], up: 2.2, life: [.21,.34], size: [.045,.08], grow: .25,
+    color: EMBER, glow: 1.55, gravity: 13, sprite: SP.EMBER });
 }
 /** dust thrown outward along the ground, soft where it meets it; spray when the ground is wet */
 function dustRing(fx: FX, p: { x: number; y: number; z: number }, gy: number, radius: number, n: number, scale: number, speed = 2.4) {
@@ -81,7 +136,57 @@ function gather(fx: FX, p: { x: number; y: number; z: number }, tint: number, ra
 }
 
 export const RECIPES: Record<string, Recipe> = {
+  /** Metal feet and the Titan's ram displace the ground at their outside
+   * edge. Eject sparks and dust from the rim so a big body can't hide it. */
+  'enemy.stamp': (fx, { p, s, tint, k }) => {
+    const r = s * .94;
+    _a.copy(p).y += .15;
+    fx.emit(_a, {count: Math.round(12*s), ringR: r, speed: [5,11], up: 2.5*s,
+      life: [.21,.44], size: [.13,.25], aspect: 2, color: tint, color2: HOT, glow: 3.5, core: .82,
+      gravity: 19, drag: 1.55, sprite: SP.STREAK, stretch: .34});
+    fx.emit(_a, {count: Math.round(7*s), ringR: r, speed: [1,4], up: 4*s,
+      life: [.48,.86], size: [.08,.19], grow: .42, color: EMBER, glow: 2.8,
+      gravity: 13, drag: 1.2, sprite: SP.EMBER});
+    fx.emit(_a, {count: Math.round(9*s), ringR: r, speed: [2,7], up: 1.25*s,
+      life: [.32,.67], size: [.48*s,.92*s], grow: 1.85, additive: false,
+      alpha: .46, color: DUST[fx.surface(p.x,p.z)], sprite: SP.PUFF, ground: p.y, spin: 2, drag: 2.4});
+    fx.emit(_a, {count: Math.round(8*s), ringR: r, speed: [2,6], up: 3.6*s,
+      life: [.35,.67], size: [.085,.19], grow: .82, additive: false,
+      colors: GRIT[fx.surface(p.x,p.z)], sprite: SP.CHIP, gravity: 17, spin: 11});
+    ringOut(fx, p, k, tint, .32, 1.4);
+    crack(fx, p, p.y, s*4.8, tint, 1.64);
+    _a.y += .65;
+    fx.flash(_a, tint, 25*s, 4*s, .24);
+  },
+  /** The two jack shoes lock to the underside of the girder. Steam
+   * escapes between the plates and filings fall from the new joint. */
+  'jack.seat': (fx, {p}) => {
+    _a.copy(p).y -= .33;
+    fx.emit(_a, {count: 12, ringR: 1.56, speed: [3,8], up: -.7, life: [.52,1.1],
+      size: [.94,1.8], grow: 2.36, additive: false, alpha: .53, drag: 1.5,
+      color: 0xe4dfcb, sprite: SP.SMOKE, spin: 1.7});
+    fx.emit(_a, {count: 27, ringR: 1.52, speed: [1,6], up: -1,
+      life: [.6,1.46], size: [.12,.28], aspect: 2, grow: .63, color: EMBER, color2: HOT,
+      glow: 4, core: .8, gravity: 12, drag: .65, sprite: SP.STREAK, stretch: .39});
+    fx.flash(_a, 0xbafadb, 46, 7, .28);
+  },
   // ================================================================== world basics
+  /** A heel scraping back or a small chassis touching down. Eject flecks
+   * into the light and keep the loose powder below the ankle, even when
+   * the two contacts happen on the very same frame. */
+  scrape: (fx,{p,d,s}) => {
+    const gy=fx.groundY(p.x,p.z,p.y+.45), ground=fx.surface(p.x,p.z);
+    _a.set(p.x,gy+.08,p.z);
+    const wet=fx.wet>.4;
+    const radial=Math.abs(d.y)>.98;
+    fx.emit(_a,{count:6,dir:radial?undefined:d,spread:1.1,ringR:radial?.42:undefined,
+      speed:[1.4*s,4.2*s],up:1.7,gravity:15,drag:1.7,life:[.16,.36],
+      size:[.04,.09],stretch:.035,aspect:1.6,
+      sprite:wet?SP.STREAK:SP.BLADE,additive:wet,colors:wet?undefined:GRIT[ground],color:0xbce2fb,spin:9,ground:gy});
+    if (!wet) fx.emit(_a,{additive:false,count:2,ringR:.44*s,speed:[.95,2.2],
+      up:.32,drag:2.2,life:[.21,.41],size:[.19*s,.38*s],grow:1.34,
+      color:DUST[ground],alpha:.23,sprite:SP.PUFF,spin:1.8,ground:gy});
+  },
   dust: (fx, c) => {
     const gy = fx.groundY(c.p.x, c.p.z, c.p.y + 0.5), surf = fx.surface(c.p.x, c.p.z), n = c.k || 6, s = c.s;
     if (fx.wet > 0.4 && c.tint === -1) { dustRing(fx, c.p, gy, 0.2 * s, Math.max(2, n * 0.6), s, 2); return; }
@@ -188,43 +293,57 @@ export const RECIPES: Record<string, Recipe> = {
   /** Steel skips across the shell, stripping paint and throwing filings sideways. */
   'hit.blade': (fx, c) => {
     const { p, d, s: power } = c;
-    right(d).multiplyScalar(Math.random() < 0.5 ? 1 : -1);
-    _r.addScaledVector(d, 0.45);
-    _r.y = rnd(0.08, 0.52);
-    _r.normalize();
-    fx.emit(p, { count: 1, speed: [0, 0], life: [0.045, 0.07], size: [0.12 * power, 0.22 * power],
-      grow: 0.4, color: HOT, glow: 1.5, sprite: SP.FLASH, core: 0.5 });
-    fx.emit(p, { count: Math.round(5 * power), dir: _r, spread: 0.65, speed: [3.8, 9.5],
-      life: [0.09, 0.26], size: [0.021, 0.044], grow: 0.35, color: HOT, color2: EMBER,
-      glow: 1.8, gravity: 13, drag: 1.7, sprite: SP.STREAK, stretch: 0.036 });
+    strike(fx, c, false);
     fx.emit(p, { additive: false, count: Math.round(3 * power), dir: d, spread: 1.0,
       speed: [1.5, 4.1], up: 1.2, life: [0.26, 0.56], size: [0.022, 0.064],
       colors: c.paint ?? STEEL, gravity: 12, drag: 0.6, spin: 12, sprite: SP.CHIP });
     if (power > 1.3) {
       fx.chunks(p, 1, c.paint ?? STEEL, 3.2, 0.055, T.FLAT, 'plate');
-      fx.flash(p, 0xeab989, 2.2, 1.4, 0.065);
     }
-    if (p.y - c.k < 0.65) dustRing(fx, p, c.k, 0.12, 2, 0.32, 0.8);
+    if (power > 1.3 && p.y - c.k < 0.45) dustRing(fx, p, c.k, .09, 2, .24, .7);
   },
   /** The spear point bites and throws filings back out of the entry. */
   'hit.thrust': (fx, c) => {
     const { p, d, s: power } = c;
-    fx.emit(p, { count: 1, dir: d, align: true, speed: [0, 0], life: [0.05, 0.08],
-      size: [0.16 * power, 0.31 * power], aspect: 0.28, grow: 0.45, color: HOT,
-      glow: 1.6, sprite: SP.SPARKLE, core: 0.6 });
-    fx.emit(p, { count: Math.round(5 * power), dir: d, spread: 0.36, speed: [4.5, 11],
-      up: 0.9, life: [0.1, 0.24], size: [0.018, 0.036], grow: 0.4, color: HOT,
-      color2: EMBER, glow: 1.8, gravity: 12, drag: 1.5, sprite: SP.STREAK, stretch: 0.044 });
+    strike(fx, c, true);
     fx.emit(p, { additive: false, count: Math.round(2 * power), dir: d, spread: 0.72,
       speed: [1.8, 4.6], up: 0.8, life: [0.28, 0.54], size: [0.022, 0.065],
       colors: c.paint ?? STEEL, gravity: 14, spin: 13, sprite: SP.CHIP });
-    if (power > 1.3) fx.flash(p, 0xeab989, 1.8, 1.2, 0.06);
+  },
+  /** Cold, closed face and two skips returning towards the attacker. The
+   * armour stays intact, so there are no hot gouges or chips of paint. */
+  'hit.deflect': (fx, c) => {
+    const at = onShell(fx, c.p), steel = 0xa8d6ef;
+    fx.emit(at, { count: 1, speed: [0,0], life: [.15,.15], size: [.56,.56], grow: fx.calm ? 1 : 1.28,
+      rot: 0, color: steel, glow: 1.28, alpha: .87, sprite: SP.HEX, core: .32, erode: .85 });
+    if (fx.calm) return;
+    right(c.d);
+    for (let side = -1; side <= 1; side += 2) {
+      _b.copy(c.d).addScaledVector(_r, side * 1.55).addScaledVector(UP, .66).normalize();
+      fx.emit(at, { count: 2, dir: _b, spread: .22, speed: [5,8.5], life: [.115,.19], size: [.13,.19],
+        aspect: 1.9, grow: .2, color: steel, glow: 2, sprite: SP.STREAK, stretch: .26, gravity: 9 });
+    }
+  },
+  /** One pair of opposed edges at the answering blow, even through a pack.
+   * They cross while both fighters are planted and clear before recovery. */
+  'hit.counter': (fx, c) => {
+    const at = onShell(fx, c.p);
+    fx.emit(at, { count: 1, speed: [0,0], life: [.16,.16], size: [1.52,1.52], aspect: .45, grow: .8,
+      rot: .87, color: 0xffba54, glow: 1.65, sprite: SP.SLASH, core: .63, erode: .68 });
+    if (fx.calm || !fx.strobe) fx.play('hit.counter.cross', at);
+    else fx.after(.055, 'hit.counter.cross', at);
+  },
+  'hit.counter.cross': (fx, c) => {
+    fx.emit(c.p, { count: 1, speed: [0,0], life: [.14,.14], size: [1.24,1.24], aspect: .48, grow: .74,
+      rot: 2.3, color: 0xffdc94, glow: 1.65, sprite: SP.SLASH, core: .58, erode: .72 });
   },
 
   // ================================================================== shots landing
   'shot.body': (fx, c) => {
     fx.emit(c.p, { count: 1, speed: [0, 0], life: [0.07, 0.09], size: [0.45, 0.55], grow: 1.5, color: c.tint, color2: HOT, glow: 2.6, sprite: SP.FLASH, core: 1 });
-    sparks(fx, c.p, c.d, c.tint, 6, 13, 0.7);
+    fx.emit(c.p,{count: 6, dir: c.d, spread: 1.08, speed: [5,13], life: [.15,.26],
+      size: [.11,.18], aspect: 1.8, color: c.tint, color2: HOT, glow: 2.6, gravity: 17,
+      drag: 1.7, sprite: SP.STREAK, stretch: .24, core: .82});
     fx.emit(c.p, { count: 1, speed: [0, 0], life: [0.12, 0.14], size: [0.22, 0.22], grow: 3, color: c.tint, glow: 1.2, sprite: SP.RING2, erode: 0.9 });
     if (c.paint) fx.emit(c.p, { additive: false, count: 2, dir: c.d, spread: 1, speed: [1.5, 4], up: 2, life: [0.4, 0.7], size: [0.06, 0.11], grow: 1, colors: c.paint, gravity: 15, spin: 14, sprite: SP.CHIP });
   },
@@ -234,7 +353,9 @@ export const RECIPES: Record<string, Recipe> = {
     fx.emit(p, { count: 1, speed: [0, 0], life: [0.24, 0.28], size: [0.5, 0.5], grow: 2.3, color: MAGENTA, color2: PINK, glow: 3.2, sprite: SP.DIAMOND, rot: 0, erode: 0.7, core: 0.9 });
     fx.emit(p, { count: 1, speed: [0, 0], life: [0.11, 0.13], size: [2.2, 2.6], grow: 1.2, color: PINK, color2: WHITE, glow: 3.4, sprite: SP.SPARKLE, rot: 0, core: 1 });
     fx.emit(p, { count: 1, speed: [0, 0], life: [0.08, 0.1], size: [0.6, 0.7], grow: 1.4, color: WHITE, glow: 3, sprite: SP.FLASH, core: 1 });
-    fx.emit(p, { count: 9, dir: c.d, spread: 1.1, speed: [7, 18], life: [0.14, 0.34], size: [0.05, 0.09], color: MAGENTA, color2: WHITE, glow: 4.5, gravity: 16, drag: 1.6, sprite: SP.STREAK, stretch: 0.08, core: 1 });
+    fx.emit(p, { count: 9, dir: c.d, spread: 1.1, speed: [7, 18], life: [.14,.31],
+      size: [.11,.19], aspect: 2, color: MAGENTA, color2: WHITE, glow: 3.2, gravity: 16,
+      drag: 1.6, sprite: SP.STREAK, stretch: .22, core: 1 });
     if (c.paint) fx.emit(p, { additive: false, count: 3, dir: c.d, spread: 1, speed: [2, 5], up: 2.4, life: [0.45, 0.8], size: [0.07, 0.13], grow: 1, colors: c.paint, gravity: 15, spin: 14, sprite: SP.CHIP });
     fx.flash(p, MAGENTA, 16, 6, 0.12);
   },
@@ -463,7 +584,15 @@ export const RECIPES: Record<string, Recipe> = {
     fx.emit({ x: c.p.x, y: c.p.y + 0.08, z: c.p.z }, { count: 1, speed: [0, 0], life: [0.2, 0.22], size: [2.6 * c.s, 2.6 * c.s], grow: 0.2, color: c.tint, glow: 1.6, sprite: SP.RING2, flat: true });
     _p.set(c.p.x, c.p.y + 0.9, c.p.z); gather(fx, _p, c.tint, 1.1 * c.s, 8);
   },
-  /** Whirlwind: each turn of the blade paints a full swirl at two heights and throws the ground outward (k: radius) */
+  /** Each contact strips loose filings from the moving edge. */
+  'sk.whirl.hit': (fx, c) => {
+    const p = c.p;
+    _a.copy(p).y += .43;
+    fx.emit(_a, { count: 7, ringR: c.k * .47, up: 1.4, speed: [3,7], life: [.15,.34],
+      size: [.095,.17], color: c.tint, color2: HOT, glow: 2.5, gravity: 8, sprite: SP.STREAK, stretch: .32 });
+    dustRing(fx, p, p.y, c.k * .56, 5, .76, 4.4);
+  },
+  /** A single broad cut on the melee finisher. */
   'sk.whirl': (fx, c) => {
     const p = c.p, r = c.k || 4.4;
     for (let i = 0; i < 2; i++) fx.emit({ x: p.x, y: p.y + 0.35 + i * 0.75, z: p.z }, { count: 1, speed: [0, 0], life: [0.24, 0.28], size: [r * (1.55 + i * 0.4), r * (1.55 + i * 0.4)], grow: 1.22, color: c.tint, glow: i ? 0.62 : 0.44, sprite: SP.ARC, flat: true, turn: -11, erode: 1, core: 0.1 });
@@ -524,11 +653,34 @@ export const RECIPES: Record<string, Recipe> = {
     fx.chunks({ x: p.x, y: gy + 0.2, z: p.z }, big ? 7 : 3, GRIT[surf], big ? 10 : 7, big ? 0.16 : 0.11, T.FLAT, 'chunk');
     fx.flash({ x: p.x, y: gy + 1, z: p.z }, c.tint, big ? 27 : 16, big ? 9 : 6, 0.16);
   },
+  /** Rebar Hook pulls a pair of open crescents inward. No ground
+   * warning and no expanding shockwave on this return stroke. */
+  'sk.hook': (fx,c) => {
+    const r=c.k || 4.8;
+    for(const a of [0,Math.PI]) {
+      fx.emit({x:c.p.x,y:c.p.y+.74,z:c.p.z},{count:1,speed:[0,0],life:[.28,.32],size:[r*2.2,r*2.2],grow:.29,
+        color:0x80eee0,color2:WHITE,glow:1.65,sprite:SP.ARC,flat:true,rot:yawOf(c.d)+a,turn:7,erode:.65,core:.7});
+    }
+  },
+  'sk.hook.catch': (fx,c) => {
+    fx.emit(c.p,{count:4,dir:c.d,spread:.11,speed:[5.6,8.5],life:[.18,.27],size:[.05,.095],
+      color:0x76ffe2,color2:WHITE,glow:2.9,sprite:SP.STREAK,stretch:.08,core:.85});
+  },
   /** Sweep: the shaft's full turn drawn on the air (k: radius) */
   'sk.sweep': (fx, c) => {
     const p = c.p, r = c.k || 5;
     fx.emit({ x: p.x, y: p.y + 1.0, z: p.z }, { count: 1, speed: [0, 0], life: [0.24, 0.28], size: [r * 2.3, r * 2.3], grow: 1.12, color: c.tint, glow: 2.2, sprite: SP.ARC, flat: true, rot: yawOf(c.d) + 2.2, turn: -9, erode: 1, core: 0.9 });
     ringOut(fx, p, r, c.tint, 0.26, 1.6);
+    if(c.s>1.1) {
+      // Brass filings trace the outward fan on an on-time reversal.
+      for(let j=-4;j<=4;j++) {
+        const yaw=yawOf(c.d)+j*.39;
+        _b.set(Math.cos(yaw),.06,Math.sin(yaw));
+        _a.copy(p).addScaledVector(_b,1.5);_a.y+=.6;
+        fx.emit(_a,{count:1,dir:_b,spread:.02,speed:[13,16],life:[.16,.24],size:[.075,.12],
+          color:0xffbd56,color2:HOT,glow:3,sprite:SP.STREAK,stretch:.07,core:1});
+      }
+    }
     dustRing(fx, p, p.y, r * 0.5, 6, 1, 5);
   },
   /** Javelin: light drawn into the hand before the throw */
@@ -674,13 +826,13 @@ export const RECIPES: Record<string, Recipe> = {
     fx.emit(p, { count: 5, speed: [2, 4.5], up: 3.5, life: [0.45, 0.7], size: [0.26 + s * 0.08, 0.38 + s * 0.1], grow: 0.5, color: c.tint, color2: WHITE, glow: 3, gravity: 9, drag: 1.2, spin: 9, sprite: SP.DAZE, core: 0.8 });
     fx.emit(p, { count: 1, speed: [0, 0], life: [0.1, 0.12], size: [1 + s * 0.5, 1.2 + s * 0.5], grow: 1.5, color: c.tint, color2: WHITE, glow: 2.2, sprite: SP.FLASH, core: 0.9 });
   },
-  /** a dive or a leap coming down (p: where, s: radius) */
+  /** The leap already displaced the surface on contact. A short streak
+   * from each foot reads the landing without covering the robot a second
+   * time as the warning hands over to the real hit. */
   'tell.land': (fx, c) => {
     const p = c.p, gy = fx.groundY(p.x, p.z, p.y + 0.5), s = Math.max(0.7, c.s);
-    dustRing(fx, p, gy, 0.5 * s, 10, 1.1, 4.5);
-    ringOut(fx, { x: p.x, y: gy, z: p.z }, s * 2.4 + 1.6, 0xfff2d0, 0.34, 1.6);
     scuff(fx, p.x, gy, p.z, s * 2.6, 1.1);
-    fx.emit({ x: p.x, y: gy + 0.3, z: p.z }, { count: 8, ringR: s * 0.5, speed: [3, 8], up: 3.5, life: [0.2, 0.42], size: [0.05, 0.09], color: 0xffe2a0, glow: 3.5, gravity: 18, sprite: SP.STREAK, stretch: 0.07 });
+    fx.emit({ x: p.x, y: gy + .12, z: p.z }, { count: 6, ringR: s * 0.5, speed: [3, 8], up: 2.1, life: [.15, .31], size: [.04,.08], color: 0xffe2a0, glow: 3, gravity: 18, sprite: SP.STREAK, stretch: .08 });
   },
   /** a robot calling others in, a few times a second through its wind-up (p: over its head, s: radius, tint) */
   'tell.call': (fx, c) => {
@@ -707,14 +859,14 @@ export const RECIPES: Record<string, Recipe> = {
 interface ShotLike { x: number; y: number; z: number; color: number; radius: number; crit?: boolean; status?: string; life: number }
 export const SHOT_LOOKS: Record<string, { tail?: FollowLook; fly?: (fx: FX, c: Ctx, s: ShotLike) => void }> = {
   arrow: {
-    tail: { row: RB.TRACER, width: 0.055, life: 0.075, glow: 0.72, core: 0.46 },
+    tail: { row: RB.TRACER, width: .085, life: .094, glow: .96, core: .63 },
     fly: (fx, c, s) => {
       if (s.status === 'shock' && Math.random() < 0.6) { _b.set(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).normalize(); fx.emit(c.p, { count: 1, dir: _b, align: true, speed: [0, 0], life: [0.05, 0.1], size: [0.5, 0.9], aspect: 0.6, color: CYAN, color2: WHITE, glow: 3, sprite: SP.BOLT, core: 1 }); }
       else if (s.crit && Math.random() < 0.5) fx.emit(c.p, { count: 1, speed: [0, 0.5], life: [0.15, 0.25], size: [0.1, 0.18], color: c.tint, color2: WHITE, glow: 3, sprite: SP.STAR });
     },
   },
   bolt: {
-    tail: { row: RB.TRACER, width: 0.055, life: 0.068, glow: 0.90, core: 0.55 },
+    tail: { row: RB.TRACER, width: .084, life: .085, glow: 1.06, core: .6 },
     fly: (fx, c, s) => {
       if (s.status === 'shock' && Math.random() < 0.6) { _b.set(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).normalize(); fx.emit(c.p, { count: 1, dir: _b, align: true, speed: [0, 0], life: [0.05, 0.1], size: [0.4, 0.8], aspect: 0.6, color: CYAN, color2: WHITE, glow: 3, sprite: SP.BOLT, core: 1 }); }
     },

@@ -1,11 +1,12 @@
 import * as THREE from 'three';
+import { CAMPS } from '../data/enemies.ts';
 import { STORIES } from './stories.ts';
-import { Rng, fbm, smooth, vnoise } from '../core/util.ts';
+import { Rng, clamp, fbm, smooth, vnoise } from '../core/util.ts';
 import { T } from '../gfx/textures.ts';
 import type { Geo } from '../gfx/geo.ts';
 import type { Chunks } from './chunks.ts';
 import { piece } from './pieces.ts';
-import { BAND_GATES, BLAST_WALL, FLATS, HALF, LAKE, PADS, ROCK, bandAt, clearsRoad, inTown, rectMask, ridgeAt } from './layout.ts';
+import { BAND_GATES, BLAST_WALL, FLATS, HALF, LAKE, PADS, ROCK, bandAt, clearsRoad, inTown, ridgeAt } from './layout.ts';
 import type { Terrain } from './terrain.ts';
 import { wildflower } from './wildflowers.ts';
 import { bush, emberTree, poplar, slatePine } from './trees.ts';
@@ -33,7 +34,11 @@ export function boulders(g: Geo, r: Rng, s = 1, color: number = 0x8a9099, solid 
       if (solid && br > 0.7) g.colBall(br * 0.9, { at, rot, scale: sc });
       continue;
     }
-    g.ico(br, 1, { at, rot, scale: sc, lump: 0.3, seed, grad: 0.6, jit: 0.1, flat: true, col: solid && br > 0.7 ? true : 'none' });
+    const chip = i > 0 && br <= .7;
+    const lod = g.lodK;
+    if (chip) g.lodK *= .28;
+    g.ico(br, chip ? 0 : 1, { at, rot, scale: sc, lump: 0.3, seed, grad: 0.6, jit: 0.1, flat: true, col: solid && br > 0.7 ? true : 'none' });
+    g.lodK = lod;
   }
   return maxR;
 }
@@ -162,7 +167,7 @@ export function sparkbloom(g: Geo, r: Rng, terrain?: Terrain) {
   const n = r.int(2, 5);
   for (let i = 0; i < n; i++) {
     const x = r.range(-.6,.6), z = r.range(-.6,.6), h = r.range(.35,.65);
-    wildflower(g, 'scabious', x, z, h, x*13+z*7, r.pick([0xa998bd,0xbbaccc,0xa99ac2]), terrain);
+    wildflower(g, 'scabious', x, z, h, x*13+z*7, r.pick([0x9376d7,0xc0a6ee,0x8986de]), terrain);
   }
 }
 export function daisies(g: Geo, r: Rng, color = 0xfff4e0, terrain?: Terrain) {
@@ -202,6 +207,40 @@ export function freeGround(x: number, z: number, margin = 2): boolean {
   }
   for (const gt of BAND_GATES) if (Math.hypot(x - gt.x, z - gt.z) < gt.half + 6 + margin) return false;
   return true;
+}
+
+// The grass shader reads the same red/green balance to ripen the stalks.
+// Keep the swathes on the terrain past the last tuft, leaving the density
+// channel, trodden paths, rock and all the authored bare earth alone.
+function pasture(terrain: Terrain) {
+  const { data, width } = terrain.colorMap.image;
+  if (!data) return;
+  const scale = 2*HALF/width;
+  for (let j = 0; j < width; j++) {
+    const z = (j+.5)*scale-HALF;
+    for (let i = 0; i < width; i++) {
+      const o = 4*(j*width+i);
+      if (data[o+3] < 96) continue;
+      const x = (i+.5)*scale-HALF;
+      const cover = smooth(96,240,data[o+3]);
+      const patch = vnoise(x*.13+z*.057, z*.19-x*.083, 813);
+      const dry = smooth(.33,.68,vnoise(x*.046, z*.081, 617)+.27*(patch-.5));
+      const fleck = 11*(patch-.5);
+      data[o]   = clamp(data[o]   + Math.round(cover*(fleck + 34*dry - 21)), 0, 255);
+      data[o+1] = clamp(data[o+1] + Math.round(cover*(fleck + 4 - 8*dry)), 0, 255);
+      data[o+2] = clamp(data[o+2] + Math.round(cover*(fleck - 3 - 12*dry)), 0, 255);
+    }
+  }
+}
+
+/** Reserve the same work sites after construction in play and in the
+ * headless world. Placing any of these earlier alters the stone layout. */
+export function scatterYard(chunks: Chunks, terrain: Terrain) {
+  FLORA_KEEPOUT.push(
+    [92, -11, 13], [46, 152, 11], [206, 174, 13], [166, 14, 24], [205, -126, 24],
+    [56, -160, 17], [-148, 25, 10], [-104, -156, 7], [22, -38, 5],
+  );
+  scatterFlora(chunks, terrain);
 }
 
 export function scatterFlora(chunks: Chunks, terrain: Terrain) {
@@ -267,22 +306,34 @@ export function scatterFlora(chunks: Chunks, terrain: Terrain) {
     else if (band.id === 4) { pTree = 0; pBush = 0; pRock = 0.14; pFlower = 0; }
     else if (band.id === 5) { pTree = 0.008; pBush = 0.03; pRock = 0.08; pFlower = 0.01; }
     else { pTree = 0; pBush = 0.01; pRock = 0.1; pFlower = 0.05; }
-    if (roll < pTree) {
+    // Leave room for a roll beside the first patrols. Keep the colour
+    // and ground cover there, with no trunk for the camera to hit.
+    const low = roll < pTree && band?.id === 1 &&
+      CAMPS.some(cp => cp.posts && Math.hypot(px - cp.x, pz - cp.z) < cp.r + 2.4);
+    if (roll < pTree && !low) {
       const g = chunks.leaf(px, pz);
       const coolGrove = vnoise(px * 0.01, pz * 0.01, 99) > (band?.id === 1 ? 0.43 : 0.58);
       g.at(px, h - 0.12, pz, yaw, () => {
         let t;
         if (coolGrove && kind < 0.8) t = slatePine(g, r, sc);
-        else if (kind < 0.62) t = emberTree(g, r, sc);
+        else if (kind < 0.62) {
+          // Damp groves stay green longer. The Heights turn copper early.
+          const leaf: [number, number, number] | undefined = band?.id === 3 ? [0x8a4a32,0xbc672d,0xe1a74d]
+            : ld < LAKE.r + 34 || groveT > .72 ? [0x415830,0x79893b,0xb5b541] : undefined;
+          t = emberTree(g, r, sc, leaf);
+        }
         else if (kind < 0.84) t = poplar(g, r, sc);
-        else t = emberTree(g, r, sc * 0.9, [0x746141, 0xa29359, 0xbdae77]);
+        else t = emberTree(g, r, sc * .9, [0x74402c, 0xb7582f, 0xdd9137]);
         g.colCyl(t.r, 4, { at: [0, 2, 0] });
       });
       // the crown's leaves lie under it, drifting downwind
-      if (!(coolGrove && kind < 0.8)) STORIES.stamp(px + 0.8, pz + 0.5, 3.2 * sc, { litter: 0.85 }, treeSeed & 1023, 0.5);
+      if (!(coolGrove && kind < .8)) {
+        STORIES.stamp(px+.8, pz+.5, 3.2*sc, { litter: .85 }, treeSeed & 1023, .5);
+        STORIES.stamp(px+3*sc, pz+2.25*sc, 1.45*sc, { litter: .59 }, treeSeed & 255, .65);
+      }
     } else if (roll < pTree + pBush) {
       const g = chunks.leaf(px, pz);
-      g.at(px, h - 0.05, pz, yaw, () => bush(g, r, sc));
+      g.at(px, h - 0.05, pz, yaw, () => bush(g, r, low ? .85 * sc : sc));
       STORIES.stamp(px, pz, 1.7 * sc, { litter: 0.55 }, treeSeed & 1023, 0.5);
     } else if (roll < pTree + pBush + pRock) {
       const footprint = 2.7 * sc * 0.9;
@@ -292,10 +343,12 @@ export function scatterFlora(chunks: Chunks, terrain: Terrain) {
       g.at(px, h - 0.15, pz, yaw, () => boulders(g, r, sc * 0.9, col));
     } else if (roll < pTree + pBush + pRock + pFlower) {
       const g = chunks.leaf(px, pz);
-      g.at(px, h - 0.02, pz, yaw, () => (kind < 0.45 ? sparkbloom(g, r, terrain) : daisies(g, r, kind < 0.75 ? 0xf3ead4 : 0xeac56c, terrain)));
+      const violet = kind < .26 + .38*groveT;
+      const petal = band?.id === 3 ? 0xff9a42 : kind < .75 ? 0xfff5dc : 0xffca43;
+      g.at(px, h - .02, pz, yaw, () => violet ? sparkbloom(g, r, terrain) : daisies(g, r, petal, terrain));
     }
   }
-  void rectMask;
+  pasture(terrain);
   STORIES.flush();
   terrain.colorMap.needsUpdate = true;
 }

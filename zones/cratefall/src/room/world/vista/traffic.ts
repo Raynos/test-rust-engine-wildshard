@@ -9,6 +9,8 @@ import { addEmitter } from '../../../cuts/game.ts';
 import { HALF, PAL, bandAt, ridgeAt, roadDist } from '../layout.ts';
 import { crateBox } from '../props.ts';
 import { farMat } from './beyond.ts';
+import { DROP_HALF, DROP_RISE } from './drop-cover.ts';
+import type { DropCover } from './drop-cover.ts';
 
 /**
  * Things in the sky: cargo drones that fly between the landmarks, the freighter that crosses the
@@ -36,6 +38,8 @@ export interface Cratefall {
   schedule(): CrateDrop[];
   /** crates lying on the ground now */
   landed(): LandedCrate[];
+  /** The live footprints for robot steering. No snapshots in the frame loop. */
+  readonly cover: readonly DropCover[];
   /** called when the freighter comes over the wall, with the drops it will make */
   onPass(fn: (drops: CrateDrop[]) => void): () => void;
   /** called the moment a crate hits the ground */
@@ -60,6 +64,8 @@ export interface Cratefall {
   gild(id: number): void;
   /** seconds a landed crate has left before it is taken away (from now) */
   setLife(id: number, left: number): void;
+  /** Hand the landed visual to the event, retaining the collider and its yaw. */
+  takeVisual(id: number): number;
   /** put a crate on the ground at once (a drop restored from a save); returns its id, or -1 */
   placeLanded(x: number, z: number, life: number): number;
 }
@@ -175,7 +181,7 @@ function freighterGeo(): THREE.BufferGeometry {
 // ---------------------------------------------------------------------------------------------
 interface Drop { id: number; t: number; lx: number; ly: number; lz: number; band: number; state: 0 | 1 | 2; ft: number; sx: number; sy: number; sz: number; spin: number; puff: number }
 interface Pass { cx: number; cz: number; dx: number; dz: number; alt: number; t: number; dur: number; drops: Drop[]; announced: boolean; aimed: boolean }
-interface Ground { id: number; x: number; y: number; z: number; band: number; age: number; ttl: number; yaw: number; tilt: number; col: unknown }
+interface Ground { id: number; x: number; y: number; z: number; band: number; age: number; ttl: number; yaw: number; tilt: number; col: unknown; staged?: boolean }
 interface DroneRun { ax: number; ay: number; az: number; bx: number; by: number; bz: number; mx: number; my: number; mz: number; t: number; dur: number; hold: number; node: number; yaw: number; ph: number }
 
 const MAX_FALL = 4, MAX_GROUND = 6, DRONES = 9;
@@ -260,7 +266,7 @@ export function startTraffic(game: Game): Cratefall {
     }
     return null;
   };
-  const makePlan = (aim?: { x: number; z: number }): Pass => {
+  const makePlan = (aim?: { x: number; z: number }, surveyed = false): Pass => {
     const h = rng.range(0, TAU), dx = Math.sin(h), dz = Math.cos(h);
     // the line passes over the combat half, or straight over the aim point
     const cx = aim ? aim.x - dx * 40 : rng.range(50, 190), cz = aim ? aim.z - dz * 40 : rng.range(-150, 150);
@@ -270,10 +276,11 @@ export function startTraffic(game: Game): Cratefall {
       // a crate leaves the bay with the ship's speed and lands some way ahead of where it was let go
       const ux = cx + dx * (s + 40), uz = cz + dz * (s + 40);
       const fx = clamp(ux, 20, HALF - 16), fz = clamp(uz, -HALF + 16, HALF - 16);
-      // the aimed crate lands on its aim when that is open ground (the aim was chosen as such), else looks close
-      // first and widens until it finds some
+      // The event already surveyed its own landing pad with the actual colliders.
+      // Moving it again here can cross a locked ridge or put it inside a camp.
+      // A raw callPass coordinate still has to pass the ordinary traffic survey.
       const spot: [number, number] | null = aim && i === 0
-        ? (okGround(fx, fz) ? [fx, fz] : landNear(fx, fz, 14) ?? landNear(fx, fz, 32) ?? landNear(fx, fz, 64))
+        ? (surveyed || okGround(fx, fz) ? [fx, fz] : landNear(fx, fz, 14) ?? landNear(fx, fz, 32) ?? landNear(fx, fz, 64))
         : landNear(fx, fz, 55);
       if (!spot) return;
       const [lx, lz] = spot;
@@ -343,13 +350,14 @@ export function startTraffic(game: Game): Cratefall {
     game.sfx('crate_break', { vol: vol * 0.7, delay: late + 0.05, pitch: 0.7 });
     if (dist < 70) game.cameraRig.shake(0.34 * (1 - dist / 70));
     let col: unknown = null;
-    if (dist > 3) col = game.physics.toggle(game.physics.addBox(d.lx, d.ly + 0.95, d.lz, 1.15, 1.15, 1.15, d.spin));
-    if (ground.length >= MAX_GROUND) expire(0);
+    if (dist > 3) col = game.physics.toggle(game.physics.addBox(d.lx, d.ly + DROP_RISE, d.lz, DROP_HALF, DROP_HALF, DROP_HALF, d.spin));
+    if (ground.length >= MAX_GROUND) expire(Math.max(0, ground.findIndex(c => !c.staged)));
     ground.push({ id: d.id, x: d.lx, y: d.ly, z: d.lz, band: d.band, age: 0, ttl: CRATE_TTL, yaw: d.spin, tilt: rng.range(-0.1, 0.1), col });
     ev.emit('land', asDrop(d, 0));
   };
   const expire = (i: number) => {
     const c = ground[i];
+    gilded.delete(c.id);
     if (c.col) game.physics.remove(c.col as never);
     game.fx.dust(_p.set(c.x, c.y + 0.4, c.z), 10, 1.8);
     ground.splice(i, 1);
@@ -360,12 +368,13 @@ export function startTraffic(game: Game): Cratefall {
     update(dt: number) {
       if (game.interior) { ship.visible = false; drones.visible = false; crates.visible = false; golds.visible = false; cards.visible = false; return; }
       const time = game.time;
-      drones.visible = true;
+      // The arrival director stages one close, articulated mail flight.
+      drones.visible = game.hooks.storyScene?.() !== 'arrival';
       updateDrones(dt, time);
       // ---- the pass
       if (!pass) {
         wait -= dt;
-        if (wait <= 0) { const at = !plan.aimed && api.aim ? api.aim() : null; pass = at ? makePlan(at) : plan; plan = makePlan(); wait = api.period; }
+        if (wait <= 0) { const at = !plan.aimed && api.aim ? api.aim() : null; pass = at ? makePlan(at, true) : plan; plan = makePlan(); wait = api.period; }
       }
       let n = 0;
       nCards = 0; nGold = 0;
@@ -421,6 +430,7 @@ export function startTraffic(game: Game): Cratefall {
         if (c.age >= c.ttl) { expire(i); continue; }
       }
       for (const c of ground) {
+        if (c.staged) continue;
         const left = c.ttl - c.age, sink = left < 2.5 ? (1 - left / 2.5) : 0, pop = Math.min(1, c.age / 0.25);
         _e.set(c.tilt, c.yaw, c.tilt * 0.6);
         _m.compose(_p.set(c.x, c.y - 0.28 - sink * 2.4 + (1 - pop) * 0.3, c.z), _q.setFromEuler(_e), _s.set(1, 1, 1));
@@ -449,6 +459,7 @@ export function startTraffic(game: Game): Cratefall {
       return out.sort((a, b) => a.eta - b.eta);
     },
     landed: () => ground.map(asLanded),
+    cover: ground,
     onPass: (fn) => ev.on('pass', fn),
     onLand: (fn) => ev.on('land', fn),
     onExpire: (fn) => ev.on('expire', fn),
@@ -457,13 +468,19 @@ export function startTraffic(game: Game): Cratefall {
     setGround: (fn) => { groundFn = fn; },
     aim: null,
     gild: (id) => { gilded.add(id); },
+    takeVisual: (id) => {
+      const c = ground.find(c => c.id === id);
+      if (!c) return 0;
+      c.staged = true;
+      return c.yaw;
+    },
     setLife: (id, left) => { const c = ground.find((g) => g.id === id); if (c) c.ttl = c.age + Math.max(0, left); },
     placeLanded: (x, z, life) => {
       if (game.interior) return -1;
       const y = terrain.h(x, z), id = ids++, spin = rng.range(0, TAU);
-      if (ground.length >= MAX_GROUND) expire(0);
+      if (ground.length >= MAX_GROUND) expire(Math.max(0, ground.findIndex(c => !c.staged)));
       // a crate already sitting there: no flash, no thud, it is just where it was left
-      const col = game.physics.toggle(game.physics.addBox(x, y + 0.95, z, 1.15, 1.15, 1.15, spin));
+      const col = game.physics.toggle(game.physics.addBox(x, y + DROP_RISE, z, DROP_HALF, DROP_HALF, DROP_HALF, spin));
       ground.push({ id, x, y, z, band: bandAt(x, z)?.id ?? 0, age: 0.3, ttl: Math.max(1, life), yaw: spin, tilt: rng.range(-0.1, 0.1), col });
       return id;
     },

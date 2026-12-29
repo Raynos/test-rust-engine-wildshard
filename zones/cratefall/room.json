@@ -1,6 +1,6 @@
 {
  "room": "../../../showcase-zone-clean-room",
- "commit": "eef6244",
+ "commit": "fc388770",
  "src": "src",
  "entries": [
   "world/terrain.ts",
@@ -58,7 +58,10 @@
   "entities/humanoid/ik.ts",
   "entities/humanoid/shapes.ts",
   "entities/humanoid/anim.ts",
-  "entities/humanoid/types.ts"
+  "entities/humanoid/types.ts",
+  "entities/humanoid/horse-gait.ts",
+  "entities/humanoid/dock-gesture.ts",
+  "entities/humanoid/performance.ts"
  ],
  "cut": {
   "systems/emitters.ts": "game.ts",
@@ -70,7 +73,18 @@
   "systems/travel.ts": "game.ts",
   "systems/mechanics/exam.ts": "game.ts",
   "world/vista/capitan.bin": "survey.ts",
-  "world/vista/wasatch.bin": "survey.ts"
+  "world/vista/wasatch.bin": "survey.ts",
+  "ui/bindings.ts": "game.ts",
+  "systems/saveguard.ts": "game.ts",
+  "systems/bell-drill.ts": "game.ts",
+  "systems/shift-progress.ts": "game.ts",
+  "systems/last-shift.ts": "game.ts",
+  "systems/crane-order.ts": "game.ts",
+  "systems/intro.ts": "game.ts",
+  "systems/relief.ts": "game.ts",
+  "systems/drops/cargo.ts": "game.ts",
+  "gfx/terrain-batch.ts": "batches.ts",
+  "gfx/rigid-casters.ts": "batches.ts"
  },
  "optional": []
 }

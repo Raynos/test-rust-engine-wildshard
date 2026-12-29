@@ -1,16 +1,16 @@
 import { PaintLoader } from '../gfx/paint-stream.ts';
+import { meadowMesh } from '../gfx/meadow.ts';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Game } from '../../cuts/types.ts';
 import { startCrawlerTracks } from './crawler-tracks.ts';
 import { placeFieldstone } from './fieldstone.ts';
-import { plantQuarry } from './quarry.ts';
 import { startWorkshop } from './workshop.ts';
 import { roadDist, TOWN } from './layout.ts';
-import { Rng } from '../core/util.ts';
+import { Rng, smooth, vnoise } from '../core/util.ts';
 
 /** Crossed botanical cards at the fountain's damp edge and in islands of field grass. */
-function meadow(game:Game, load:THREE.TextureLoader) {
+function meadow(game:Game, load:PaintLoader) {
   const atlas=load.load('tex/highland-herbs.webp');
   atlas.colorSpace=THREE.SRGBColorSpace;
   atlas.anisotropy=4;
@@ -26,7 +26,7 @@ function meadow(game:Game, load:THREE.TextureLoader) {
         transformed.x += 0.027*uv.y*uv.y*sin(position.x*2.4+position.z+uHerbTime*1.5);`);
   };
   const rng=new Rng(7705);
-  const patch=new THREE.Group();
+  const stands: THREE.BufferGeometry[] = [];
   function stand(stems:Array<[number,number,number,number,number]>){
     const positions:number[]=[],uv:number[]=[],normals:number[]=[],colors:number[]=[],indices:number[]=[];
     for(const [x,y,z,size,species] of stems) {
@@ -50,9 +50,7 @@ function meadow(game:Game, load:THREE.TextureLoader) {
     g.setAttribute('normal',new THREE.Float32BufferAttribute(normals,3));
     g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
     g.setIndex(indices);
-    const plants=new THREE.Mesh(g,mat);
-    plants.receiveShadow=true;
-    patch.add(plants);
+    stands.push(g);
   }
   const court:Array<[number,number,number,number,number]>=[];
   for(const [angle,radius,spread] of [[0.22,5.44,0.30],[1.28,5.43,0.39],[2.78,5.43,0.40],
@@ -91,6 +89,7 @@ function meadow(game:Game, load:THREE.TextureLoader) {
     }
     stand(stems);
   }
+  const patch = meadowMesh(stands, mat);
   game.scene.add(patch);
   game.addSystem({update(){wind.value=game.time;patch.visible=!game.interior;}});
 }
@@ -99,7 +98,6 @@ function meadow(game:Game, load:THREE.TextureLoader) {
 export function startHighland(game:Game){
   const load=new PaintLoader();
   meadow(game,load);
-  plantQuarry(game,load);
   placeFieldstone(game);
   startCrawlerTracks(game);
   startWorkshop(game,load);
@@ -109,15 +107,27 @@ export function startHighland(game:Game){
   flags.wrapS=flags.wrapT=THREE.RepeatWrapping;
   flags.anisotropy=8;
   const paving=new THREE.MeshStandardMaterial({map:flags,bumpMap:flags,bumpScale:0.065,
-    roughness:0.93,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
+    roughness:0.93,vertexColors:true,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
   // The square takes the weather like the paving under it: wet, glossy, puddled and mirroring
   // (gfx/lighting.ts), and shaded by the ground contact map. Without this it stayed bone dry in rain.
   paving.onBeforeCompile=shader=>{shader.fragmentShader='#define YARD_GAO\n'+shader.fragmentShader;};
   const courses=[[5.21,7.30],[7.75,12.0],[12.45,TOWN.plazaR-0.7]];
   const slabs=courses.map(([inner,outer])=>{
-    const geo=new THREE.RingGeometry(inner,outer,96).rotateX(-Math.PI/2);
+    // Sample a swept middle and two damp margins on the existing flat rings.
+    // The cooler stain deepens towards the fountain and follows the dial rims.
+    const geo=new THREE.RingGeometry(inner,outer,96,3).rotateX(-Math.PI/2);
     const pos=geo.getAttribute('position'), uv=geo.getAttribute('uv');
-    for(let i=0;i<pos.count;i++) uv.setXY(i,pos.getX(i)/3.5,pos.getZ(i)/3.5);
+    const tones:number[]=[];
+    for(let i=0;i<pos.count;i++){
+      const x=pos.getX(i), z=pos.getZ(i), d=Math.hypot(x,z);
+      const grit=vnoise(x*.63,z*.63,71);
+      const fleck=vnoise(x*.36,z*.36,15)-.5;
+      const damp=(1-smooth(0,1.25,Math.min(d-inner,outer-d)))*(.12+.38*grit);
+      const k=1.12+.38*fleck-damp-.2*(1-smooth(5,7,d));
+      tones.push(k*(1-.25*damp),k,k*(1+.21*damp));
+      uv.setXY(i,x/3.5+.17*fleck,z/3.5+.04*(vnoise(x*.31,z*.4,87)-.5));
+    }
+    geo.setAttribute('color',new THREE.Float32BufferAttribute(tones,3));
     return geo;
   });
   const square=new THREE.Mesh(mergeGeometries(slabs),paving);

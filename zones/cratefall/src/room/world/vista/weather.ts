@@ -121,7 +121,7 @@ export function startWeather(game: Game) {
       uniform float uAmt; uniform vec3 uTint; varying vec2 vC; varying float vPh;
       void main() {
         float d = length(vC), r = 0.1 + vPh * 0.85;
-        float ring = smoothstep(0.09, 0.0, abs(d - r)) + 0.5 * smoothstep(0.07, 0.0, abs(d - r * 0.55)) * step(0.3, vPh);
+        float ring = (1.0 - smoothstep(0.0, 0.09, abs(d - r))) + 0.5 * (1.0 - smoothstep(0.0, 0.07, abs(d - r * 0.55))) * step(0.3, vPh);
         float a = ring * (1.0 - vPh) * (1.0 - vPh) * uAmt;
         if (a < 0.004) discard;
         gl_FragColor = vec4(uTint * a, 1.0);

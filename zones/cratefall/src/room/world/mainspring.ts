@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Game } from '../../cuts/types.ts';
 import { TOWN } from './layout.ts';
+import { CASTER } from './chunks.ts';
+import { batchRigidCasters } from '../../cuts/batches.ts';
 
 const TAU = Math.PI * 2;
 type Profile = Array<[number, number]>;
@@ -128,10 +130,12 @@ export function startMainspring(game: Game) {
       float swell = sin(radius*7.0-uFountainTime*2.6)*0.018;
       normal = normalize(normal + mat3(viewMatrix)*vec3(outward.x*(wave+swell),0.0,outward.y*(wave+swell)));`);
   };
+  const casters: THREE.Mesh[] = [];
   function mesh(parent: THREE.Object3D, geo: THREE.BufferGeometry, mat: THREE.Material) {
     const piece = new THREE.Mesh(geo, mat);
     piece.castShadow = mat !== flow && mat !== water;
     piece.receiveShadow = true;
+    if (piece.castShadow) casters.push(piece);
     parent.add(piece);
     return piece;
   }
@@ -206,6 +210,8 @@ export function startMainspring(game: Game) {
   mesh(root, mergeGeometries(streams), flow);
   mesh(root, mergeGeometries(lips), brass);
   [...scrolls, ...streams, ...lips].forEach(g => g.dispose());
+  const shadows = batchRigidCasters(casters, () => CASTER.frusta);
+  if (shadows) root.add(shadows);
   game.addSystem({ update() {
     const cam = game.camera.position;
     root.visible = !game.interior && Math.hypot(cam.x-root.position.x,cam.z-root.position.z)<130;

@@ -1,12 +1,15 @@
 import type { Geo } from '../gfx/geo.ts';
 import { T } from '../gfx/textures.ts';
-import { slab } from './props.ts';
+import { roses, salt } from './street-trim.ts';
+import { roomPane } from './street-glass.ts';
+import { Raw, slab } from './props.ts';
 
 type Point = [number, number, number];
 const lime = { color: 0xb6ae96, layer: T.FREESTONE, uvScale: .78, col: false };
 const oak = { color: 0x675443, layer: T.TIMBER, uvScale: .66, col: false };
 const iron = { color: 0x494a43, layer: T.METAL, uvScale: .7, col: false };
 const slate = { color: 0x696c65, layer: T.ROOF, uvScale: .74 };
+const strapCopper = { color: 0x547269, layer: T.METAL, col: false };
 const ashlar = [0xbab19a, 0xa79e89, 0xb3aa94, 0xac9f88, 0xc0b69c];
 
 /** A slightly battered buttress, dressed in alternating long and short beds.
@@ -30,11 +33,9 @@ function casement(g: Geo, width: number, columns: number, lit: boolean) {
   g.box(width, high - low, .13, { ...oak, at: [0, (low + high) / 2, -.035], color: 0x39382f });
   for (let i = 0; i < columns; i++) {
     const x = -width / 2 + (i + .5) * step;
-    const emission = lit ? (columns === 6 ? [0, .16, .48, .36, .15, .04][i] : .19) : 0;
-    g.box(step - .08, high - low - .13, .045, {
-      at: [x, (high + low) / 2, .05], color: emission ? 0x7b8178 : 0x566764,
-      layer: T.TILE, emit: -emission, grad: .75, uv: 'fit', col: false,
-    });
+    const heat = columns === 6 ? [.14,.57,.93,.89,.59,.28][i] : lit ? .37 : .09;
+    g.at(x,(low+high)/2,.041,0,()=>roomPane(new Raw(g),step-.067,high-low-.1,0,heat,
+      columns===6?'loft':'side',i));
     g.box(.027, high - low - .12, .033, { ...iron, at: [x, (low + high) / 2, .092] });
   }
   for (let i = 0; i <= columns; i++)
@@ -66,6 +67,10 @@ function patternLoft(g: Geo) {
       g.colBox(length,2.74,.23,{at:[0,5.30,.025]});
       g.box(length + .08, .34, .30, { ...oak, at: [0, 4.24, .01], bevel: .025 });
       g.box(length + .11, .085, .32, { ...oak, at: [0, 4.43, .07] });
+      // The sill sheds rain past a patinated copper apron and an oak bead.
+      g.box(length,.155,.034,{...strapCopper,at:[0,4.245,.178]});
+      g.box(length+.02,.055,.09,{...oak,at:[0,4.15,.158]});
+      g.box(length,.072,.095,{...strapCopper,at:[0,6.47,.17]});
       casement(g, length - .20, i === 1 ? 6 : 2, i !== 0);
       g.box(length + .14, .29, .29, { ...oak, at: [0, 6.54, .025] });
       for (const s of [-1, 1]) {
@@ -75,6 +80,10 @@ function patternLoft(g: Geo) {
       }
     });
   }
+  // One old rose trails down the south cheek. The open corner over the
+  // workshop stays bare so the tools in the panes read from the square.
+  g.at(-2.41,4.4,1.27,0,()=>roses(new Raw(g),1,1.27,12));
+  g.at(-3.01,6.34,.53,-.90,()=>roses(new Raw(g),-1,.83,31));
   // The three planes of the apron run back to the base of the stone lantern.
   // Each hip and the upstand at the tower take a separate length of lead.
   const back = -.88, ridge = 8.39, eave = 6.73;
@@ -105,6 +114,7 @@ function patternLoft(g: Geo) {
 export function forgeGallery(g: Geo) {
   g.at(-48, 0, 11.4, 0, () => {
     g.box(8.39, 3.28, 5.52, { ...lime, at: [0, 7.8, 0], color: 0xa39e89, col: true });
+    g.at(4.195,7.75,0,Math.PI/2,()=>salt(new Raw(g),5.4,2,0xa39e89,T.FREESTONE,.78));
     g.box(8.65, .19, 5.76, { ...lime, at: [0, 9.43, 0], bevel: .028 });
     for (const side of [-1, 1]) {
       for (const end of [-1, 1]) {

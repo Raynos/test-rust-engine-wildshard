@@ -90,6 +90,10 @@ export class Geo {
     try { fn(); } finally { this.prims = p; }
     if (this.idx.length > i0) { p.push(v0, this.pos.length / 3 - v0, i0, this.idx.length); this.bias(p); }
   }
+  /** (engine2) stretches of the index, start and end by turns, that dress a street: flowers, bunting, casks. A phone does without them first. */
+  readonly dress: number[] = [];
+  dressed(fn: () => void) { const from = this.idx.length; fn(); if (this.idx.length > from) this.dress.push(from, this.idx.length); }
+  isDress(i: number): boolean { for (let k = 0; k < this.dress.length; k += 2) if (i >= this.dress[k] && i < this.dress[k + 1]) return true; return false; }
   private bias(p: number[]) { if (this.lodK !== 1 || this.trim) (this.primK ??= new Map()).set(p.length / 4 - 1, this.trim ? -this.lodK : this.lodK); }
   private stack: THREE.Matrix4[] = [];
   private cur = new THREE.Matrix4();

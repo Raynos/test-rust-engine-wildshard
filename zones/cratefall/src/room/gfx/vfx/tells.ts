@@ -34,6 +34,29 @@ function beat(fx: FX, k: number, f0: number, f1: number, depth = 0.5) {
   return 1 - depth * fx.strobe * (1 - s);
 }
 
+/** Electricity seeks a path across the shell. Wrap short forked arcs round
+ * the visible face, with persistent endpoints between discharges. */
+export function liveCurrent(fx: FX, p: P3, r: number, height: number, left: number) {
+  const cam = fx.cam, dx = cam.x-p.x, dz = cam.z-p.z;
+  if (dx*dx+dz*dz > 52*52) return;
+  const rb = fx.ribbons, time = fx.calm || !fx.strobe ? 0 : fx.time;
+  const current = Math.floor(time*8), side = Math.atan2(dx,dz);
+  const w = Math.max(.075, Math.min(.17,fx.thick(p,4)));
+  for (let branch=0; branch<2; branch++) {
+    rb.imBegin();
+    const phase = current * 5.41 + p.x*.37 + branch*2.1;
+    for (let i=0;i<=10;i++) {
+      const u=i*.1, edge = Math.sin(Math.PI*u);
+      const a = side + (branch ? 1 : -1)*(.08+u*1.32+.13*Math.sin(i*1.7+phase));
+      const amp = Math.min(1, left*4)*edge*(.88+.11*Math.sin(phase+u*4));
+      const rad = r*(1.18 + .12*Math.cos(i*2.41+phase));
+      const y = p.y + height*(.49 + .22*u + .13*Math.sin(i*2.55+phase)+.13*Math.sin(phase*.71));
+      const x = p.x + rad*Math.sin(a), z=p.z+rad*Math.cos(a);
+      rb.imPoint(x,y-w,z,x,y+w,z,u+phase*.13,.25,1.65,2.42,amp,RB.ARC,0,.72,1);
+    }
+  }
+}
+
 /** A straight ribbon from a to b that faces the lens: `w` is its half-width in metres. */
 function strip(fx: FX, a: P3, b: P3, w: number, col: THREE.Color, g: number, alpha: number, row: number, core: number, add: number, u0 = 0, u1 = 1) {
   const c = fx.cam, rb = fx.ribbons;
@@ -54,9 +77,11 @@ function strip(fx: FX, a: P3, b: P3, w: number, col: THREE.Color, g: number, alp
  */
 export function reticle(fx: FX, p: P3, color: number, k: number, size = 1) {
   const hot = k > 0.78, s = (2.5 - 1.6 * k) * size, b = beat(fx, k, 2, 9, hot ? 0.6 : 0.3);
-  const min = fx.thick(p, 30);
-  fx.spot(p, { size: Math.max(s, min), color: hot ? 0xffffff : color, glow: (2 + 1.5 * k) * b, sprite: SP.RETICLE, rot: fx.calm ? 0 : (1 - k) * 1.2, core: hot ? 1 : 0.6 });
-  if (hot) fx.spot(p, { size: Math.max(s * 0.36, min * 0.4), color, glow: 3 * b, sprite: SP.DOT, core: 1 });
+  // At a wall, or in a narrow portrait shot, a world-sized reticle could
+  // engulf both fighters. Preserve the closing motion in screen space.
+  const extent = Math.max(fx.thick(p, 30), Math.min(s, fx.thick(p, 128 - 66 * k)));
+  fx.spot(p, { size: extent, color: hot ? 0xffffff : color, glow: (1.6 + 1.4 * k) * b, sprite: SP.RETICLE, rot: fx.calm ? 0 : (1 - k) * 1.2, core: hot ? 1 : 0.6 });
+  if (hot) fx.spot(p, { size: extent * .36, color, glow: 3 * b, sprite: SP.DOT, core: 1 });
 }
 
 /**

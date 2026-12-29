@@ -8,7 +8,7 @@ import { FLATS, HALF, LAKE, PAL, ROCK } from '../layout.ts';
 import { BEACONS } from '../east.ts';
 import { hasPiece, piece } from '../pieces.ts';
 import { ASHLAR, BRASS, IRON, OAK, OXIDE, SLATE, VERDIGRIS, stoneArch } from '../west/millwork.ts';
-import { Raw, crate, crateBox, gableRoof } from '../props.ts';
+import { Raw, crate, crateBox, gableRoof, wpos } from '../props.ts';
 import { freightBox } from './dock-freight.ts';
 import { STORIES } from '../stories.ts';
 
@@ -86,12 +86,12 @@ export class Ctx {
   free(x: number, z: number, r = 2, camps = true): boolean {
     if (!freeGround(x, z, r)) return false;
     for (const f of FLATS) if (x > f.x0 - r - 3 && x < f.x1 + r + 3 && z > f.z0 - r - 3 && z < f.z1 + r + 3) return false;
-    for (const b of BEACONS) if (Math.hypot(x - b.x, z - b.z) < r + 6) return false;
+    for (const b of BEACONS) if (inside(x - b.x, z - b.z, r + 6)) return false;
     if (camps) {
-      for (const c of CAMPS) if (Math.hypot(x - c.x, z - c.z) < c.r * 0.85 + r) return false;
-      for (const e of ELITES) if (Math.hypot(x - e.x, z - e.z) < 9 + r) return false;
+      for (const c of CAMPS) if (inside(x - c.x, z - c.z, c.r * 0.85 + r)) return false;
+      for (const e of ELITES) if (inside(x - e.x, z - e.z, 9 + r)) return false;
     }
-    for (const q of this.reserved) if (Math.hypot(x - q[0], z - q[1]) < q[2] + r) return false;
+    for (const q of this.reserved) if (inside(x - q[0], z - q[1], q[2] + r)) return false;
     if (Math.hypot(x - LAKE.x, z - LAKE.z) < LAKE.r + 4 + r && this.h(x, z) < LAKE.level + 0.2) return false;
     if (Math.hypot(x - ROCK.x, z - ROCK.z) < ROCK.r + r) return false;
     return true;
@@ -435,18 +435,60 @@ export function scareDummy(g: Geo, r: Rng) {
   g.pop(); g.pop(); g.pop();
   g.colCyl(0.3, 2, { at: [0, 1, 0] });
 }
-/** Mite burrow: churned earth mound with a dark mouth and gnawed planks. */
-export function burrow(g: Geo, r: Rng, s = 1) {
-  g.ico(1.5 * s, 1, { at: [0, -0.1, 0], scale: [1.2, 0.42, 1.0], lump: 0.25, seed: r.int(0, 7), color: 0x6b4f33, layer: T.DIRT, uvScale: 0.5, flat: true, col: 'none', grad: 0.7 });
-  g.cyl(0.62 * s, 0.7 * s, 0.1, 9, { at: [0, 0.42 * s, 0.75 * s], rot: [1.05, 0, 0], color: 0x0c0b0a, col: 'none' });
-  g.torus(0.66 * s, 0.12 * s, 4, 8, { at: [0, 0.42 * s, 0.72 * s], rot: [1.05 - Math.PI / 2, 0, 0], color: 0x4f3a26, layer: T.DIRT, col: 'none' });
-  for (let i = 0; i < 5; i++) {
-    const a = -0.9 + i * 0.45 + r.range(-0.1, 0.1);
-    g.box(0.13, 0.04, r.range(0.5, 0.9), { at: [Math.sin(a) * 1.25 * s, 0.25 * s, 0.6 * s + Math.cos(a) * 0.9 * s], rot: [r.range(-0.5, -0.1), a, r.range(-0.3, 0.3)], color: 0xb98a55, layer: T.PLANKS, col: 'none', jit: 0.15 });
+/** The ordinary nests are open runs, distinct from the three metal hatches.
+ * Follow the hillside at each ring. A raised pipe here used to intersect
+ * the player after a roll and send the follow camera to the opposite side. */
+export function burrow(c: Ctx, g: Geo, r: Rng, s = 1) {
+  const soil = (x: number, z: number) => {
+    const [wx, y, wz] = wpos(g, x, 0, z);
+    return c.h(wx, wz) - y;
+  };
+  const seed = r.int(0, 7), count = 14, raw = new Raw(g);
+  type P = [number, number, number];
+  const point = (u: number, v: number, rise: number): P => {
+    const x = s*u, z = s*v;
+    return [x, soil(x,z) + rise*s, z];
+  };
+  const section = (i: number) => {
+    const a = (i % count) * TAU / count;
+    const x = Math.sin(a), z = Math.cos(a);
+    const chip = Math.sin(a*5 + seed), crest = .163 + .024*chip - .047*z;
+    return [
+      point(x*.48, .2 + z*.345, .042),
+      point(x*.57, .2 + z*.415, crest*.72),
+      point(x*.65, .2 + z*.486, crest),
+      point(x*.80, .19 + z*.595, crest-.023),
+      point(x*1.18, z*.957, .09 + .029*chip),
+      point(x*(1.63+.14*chip), z*(1.33+.14*chip), -.105),
+    ];
+  };
+  const centre = point(0, .2, .036);
+  let a = section(0);
+  for (let i = 0; i < count; i++) {
+    const b = section(i+1);
+    raw.mat(0x0f0c0a, T.FLAT); raw.flatTri(centre, a[0], b[0]);
+    const ring = (j: number) => raw.flatQuad(a[j], a[j+1], b[j+1], b[j], .67);
+    raw.mat(0x1d1611, T.DIRT); ring(0);
+    raw.mat(0x553726, T.DIRT); ring(1);
+    raw.mat(i % 3 ? 0x936441 : 0x74492c, T.DIRT); ring(2);
+    raw.mat(0x6b4f33, T.DIRT); ring(3);
+    raw.mat(i % 2 ? 0x74583e : 0x795b3e, T.DIRT); ring(4);
+    a = b;
   }
-  // two pairs of eyes in the dark
-  g.box(0.05, 0.05, 0.02, { at: [-0.14 * s, 0.34 * s, 0.56 * s], color: PAL.cyan, emit: 2.2, col: 'none' });
-  g.box(0.05, 0.05, 0.02, { at: [0.02 * s, 0.34 * s, 0.56 * s], color: PAL.cyan, emit: 2.2, col: 'none' });
+  // Five split slats. Keep the surrounding camp layouts on the same seed.
+  for (let i = 0; i < 5; i++) {
+    const angle = -.98 + i*.49 + r.range(-.1,.1);
+    const len = r.range(.5,.9)*s, skew = r.range(-.5,-.1), tilt = r.range(-.3,.3);
+    const x = Math.sin(angle)*.859*s, z = Math.cos(angle)*.852*s + .103*s;
+    const turn = angle + .35*skew, u = Math.sin(turn)*len/2, v = Math.cos(turn)*len/2;
+    const pitch = Math.atan2(soil(x-u,z-v) - soil(x+u,z+v) + .073*s, len);
+    g.push().translate(x, soil(x,z)+.092*s, z).rotateY(turn).rotateX(pitch).rotateZ(tilt);
+    g.box(.107*s,.034*s,len,{color:0xb98a55,layer:T.PLANKS,col:'none',jit:.15});
+    g.pop();
+  }
+  for (const side of [-1,1]) {
+    g.box(.079*s,.027*s,.097*s,{at:point(side*.104,.187,.06),color:PAL.cyan,emit:2.2,col:'none'});
+  }
 }
 /** ISO shipping container, 2.4 wide, 2.6 tall, doors on +Z. */
 export function container(g: Geo, len = 6, color: number = PAL.orange, o: { col?: boolean; open?: boolean; label?: number } = {}) {
@@ -704,14 +746,24 @@ export function surveyTower(g: Geo, h = 12, o: { bob?: number; deck?: boolean } 
   return [0, h + 2.3, 0];
 }
 /** Guyed antenna mast with dishes. Returns local lamp position. */
-export function antennaMast(g: Geo, r: Rng, h = 16): [number, number, number] {
+export function antennaMast(g: Geo, r: Rng, c: Pick<Ctx, 'span'>, h = 16): [number, number, number] {
   g.cylUp(0.12, 0.2, h, 6, { color: PAL.steel, layer: T.METAL, col: 'none', grad: 0.7 });
   for (let i = 0; i < Math.round(h / 3.4); i++) g.cyl(0.24, 0.24, 0.16, 5, { at: [0, 1.2 + i * 2.5, 0], color: i % 2 ? PAL.orange : PAL.white, col: 'none' });
   g.box(0.9, 0.5, 0.9, { at: [0, 0.25, 0], color: PAL.concrete, layer: T.CONCRETE, col: 'none' });
   for (let i = 0; i < 3; i++) {
-    const a = (i / 3) * TAU + r.range(0, 1), d = h * 0.42, len = Math.hypot(d, h * 0.82);
-    g.box(0.03, len, 0.03, { at: [Math.cos(a) * d / 2, h * 0.41, Math.sin(a) * d / 2], rot: [Math.sin(a) * Math.atan2(d, h * 0.82), 0, -Math.cos(a) * Math.atan2(d, h * 0.82)], color: 0x30343a, col: 'none' });
-    g.box(0.3, 0.2, 0.3, { at: [Math.cos(a) * d, 0.1, Math.sin(a) * d], color: PAL.concrete, layer: T.CONCRETE, col: 'none' });
+    const a = (i / 3) * TAU + r.range(0, 1);
+    // The pad is several metres from the mast, often downhill. Sample
+    // its own footprint and pull in a stay that would cross a cliff.
+    for (let step = 0; step < 5; step++) {
+      const d = h * .42 * .77 ** step, x = Math.cos(a) * d, z = Math.sin(a) * d;
+      const [wx, base, wz] = wpos(g, x, 0, z);
+      const [lo, hi] = c.span(wx, wz, .213, .213);
+      if (step < 4 && (hi - lo > .26 || Math.abs(hi - base) > 1.4)) continue;
+      const foot = lo - base - .05, top = hi - base + .16;
+      g.beam([0, h * .82, 0], [x, top - .04, z], .033, .033, { color: 0x30343a, col: 'none' });
+      g.box(.3, top - foot, .3, { at: [x, (top + foot) / 2, z], color: PAL.concrete, layer: T.CONCRETE, col: 'none' });
+      break;
+    }
   }
   for (let i = 0; i < 2; i++) {
     const a = r.range(0, TAU), y = h * (0.62 + i * 0.18);
@@ -1017,4 +1069,10 @@ export function drum(g: Geo, color = 0x9a6a3c, o: { x?: number; z?: number; y?: 
     for (const sy of [0.28, 0.74]) g.cyl(0.42, 0.42, 0.07, 8, { at: [x, y + sy, z], color: DARK, col: 'none' });
     g.colCyl(0.42, 1, { at: [x, y + 0.5, z] });
   }
+}
+
+/** Most reserved lots are far from the proposed footprint. Keep the exact
+ * distance comparison near the edge so shared placements remain identical. */
+function inside(dx: number, dz: number, radius: number) {
+  return Math.abs(dx) < radius && Math.abs(dz) < radius && Math.hypot(dx, dz) < radius;
 }

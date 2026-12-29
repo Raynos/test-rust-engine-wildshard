@@ -1,4 +1,7 @@
 import { HallExhaust, exhaustCase } from './titan-exhaust.ts';
+import { Relief } from '../../cuts/game.ts';
+import { claimTitanBox, deliver, TITAN_BOX } from '../../cuts/game.ts';
+import { BELL, VENT, HallSupport, galleryBraces } from './titan-relief.ts';
 import { hallGlazing, windowWall } from './titan-windows.ts';
 import { BOSS_TAKEN } from '../data/bosses.ts';
 import * as THREE from 'three';
@@ -12,8 +15,9 @@ import { ductStart, ductEnd, furnaceFloor, furnaceSlot } from './titan-floor.ts'
 import { stoneArch } from './west/millwork.ts';
 import { TransferLift } from './transferlift.ts';
 import { landingStores } from './titan-landing.ts';
-import { barrierMat } from '../gfx/energy.ts';
+import { OUTPOST_BY_ID } from '../data/outposts.ts';
 import { SP } from '../gfx/fx.ts';
+import { openHalo } from '../gfx/vfx/tells.ts';
 import type { Telegraph } from '../gfx/fx.ts';
 import { Geo } from '../gfx/geo.ts';
 import { GU, worldMat } from '../gfx/material.ts';
@@ -29,10 +33,10 @@ import { addEmitter } from '../../cuts/game.ts';
 /**
  * The Titan's Arena: a buried 58 m test hall under the Arc Field, and the three-phase raid fight
  * that ends the game.
- *   alcove (south, +z) -> sealed door -> the floor. The Crate Titan sleeps as a heap in the centre.
- *   P1 Stacked: fists, sweeps, one shockwave ring.
- *   P2 Unpacked: crate rain, double rings, mites; it shields itself until a lit pylon is overloaded.
- *   P3 Core Exposed: core beam (leaves the core open), triple rings, the floor vents fire in wedges.
+ *   The Titan stands on the central bearing throughout. Each action transfers load.
+ *   Stacked: strike the slipping ram to engage the left jack.
+ *   Unpacked: divert power from the live pylon to lock the right jack.
+ *   Core Exposed: call the crew out, dodge steam, vent the core.
  */
 const X = ARENA.x, Y = ARENA.y, Z = ARENA.z;
 const {bays:N, wall:WR, roof:H} = HALL_GLAZING;
@@ -52,7 +56,6 @@ const LOOKS: Record<number, Look> = {
   2: { fog: 0x2a2424, fogD: 0.0021, hemiSky: 0xb4c8e0, hemiGround: 0xa07a52, hemiI: 1.6, exposure: 1.05, light: 0xffc890, lightI: 3.7, lightDir: [1.21, 1, .81], lamp: 0xffa53a },
   3: { fog: 0x2a1820, fogD: 0.0026, hemiSky: 0xc8dcec, hemiGround: 0xb06048, hemiI: 2.5, exposure: 1.06, light: 0xff9c80, lightI: 3.0, lightDir: [1.21, 1, .81], lamp: 0xff4a2a },
 };
-const PHASE_SUB = ['', 'Phase 1 · Stacked', 'Phase 2 · Unpacked', 'Phase 3 · Core Exposed'];
 
 // ------------------------------------------------------------------------------------------------
 // Static shell
@@ -87,6 +90,7 @@ export function build(game: Game) {
   };
   g.at(X, Y, Z, 0, () => {
     furnaceFloor(g);
+    galleryBraces(g);
     // ---------------- overload pylons (bases) ----------------
     for (const a of PYLON_A) {
       g.at(Math.sin(a)*PYLON_R,0,Math.cos(a)*PYLON_R,a,()=>overloadSwitch(g));
@@ -184,7 +188,7 @@ export function build(game: Game) {
 // ------------------------------------------------------------------------------------------------
 // Encounter
 // ------------------------------------------------------------------------------------------------
-type Stage = 'idle' | 'wait' | 'intro' | 'assemble' | 'fight' | 'dying' | 'done';
+type Stage = 'idle' | 'wait' | 'intro' | 'fight' | 'dying' | 'done';
 interface Timer { t: number; fn: () => void }
 interface Pylon extends Hittable { i: number; glass: THREE.Mesh; signal: THREE.Mesh; lit: boolean; cool: number; flash: number; top: THREE.Vector3 }
 interface Drop { mesh: THREE.Mesh; pin: THREE.Mesh; x: number; z: number; state: 0 | 1 | 2 | 3; t: number; tele: Telegraph | null }
@@ -215,6 +219,50 @@ function beamMat(color: number, strength: number, flip = false): THREE.ShaderMat
       }`,
   });
 }
+/** The pylon throws a sheath around the chassis. Flow follows the curved
+ * shoulders and brightens at grazing angles. Leave the centre nearly clear
+ * for attacks, and let players standing inside the field see straight out. */
+function titanShield() {
+  return new THREE.ShaderMaterial({
+    uniforms: {uColor: {value: new THREE.Color(0x79c6c0)}, uTime: GU.uTime, uOpen: {value: 1}, uNoise: GU.uNoise},
+    transparent: true, depthWrite: false, side: THREE.FrontSide, blending: THREE.AdditiveBlending,
+    vertexShader: /* glsl */ `
+      varying vec2 vUv; varying vec3 vW; varying vec3 vN;
+      void main() {
+        vUv = uv;
+        float arch = smoothstep(.56, 1., uv.y);
+        vec3 p = position;
+        p.xz *= 1.0 - arch * arch * .59;
+        vec4 w = modelMatrix * vec4(p, 1.);
+        vW = w.xyz;
+        vN = mat3(modelMatrix) * (normal + vec3(0., arch*arch*1.5, 0.));
+        gl_Position = projectionMatrix * viewMatrix * w;
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uColor; uniform float uTime, uOpen; uniform sampler2D uNoise;
+      varying vec2 vUv; varying vec3 vW; varying vec3 vN;
+      void main() {
+        vec3 toEye = cameraPosition - vW;
+        float facing = clamp(abs(dot(normalize(vN),normalize(toEye))),0.,1.);
+        float rim = (1.-facing)*(1.-facing);
+        float y = vUv.y, a = vUv.x*6.283185;
+        float n = texture2D(uNoise, vec2(vUv.x*4.,y*.92-uTime*.076)).g;
+        float swirl = texture2D(uNoise, vec2(vUv.x*2.+uTime*.048,y*1.9+n*.18)).r;
+        float path = y*2.82 + .24*sin(a*3.-uTime*.54) + swirl*.22 - uTime*.32;
+        float wave = abs(fract(path)-.5);
+        float line = 1.-smoothstep(.002,.01+fwidth(path)*.9,wave);
+        float stream = (1.-smoothstep(0.,.128,wave)) * (.4+.6*swirl);
+        float lip = 1.-smoothstep(.002,.036,min(y,1.-y));
+        float d = y*.74+n*.18+swirl*.08-uOpen*1.14;
+        float flare = (1.-smoothstep(0.,.085,abs(d))) * smoothstep(.001,.15,uOpen);
+        float skin = (.034+.64*rim)*(.48+n)+(.52*line+.22*stream)*(.28+rim+swirl*swirl);
+        float energy = (skin+lip*.65)*smoothstep(-.035,.035,d) + flare*1.65;
+        energy *= smoothstep(.5,3.5,length(toEye));
+        gl_FragColor = vec4(uColor*energy + vec3(.48,.65,.69)*energy*energy*.27,1.);
+      }`,
+  });
+}
+
 /** Energy bolt for a unit cylinder: bright along the axis, soft at the silhouette, from any angle. */
 function boltMat(color: number): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
@@ -230,8 +278,10 @@ function boltMat(color: number): THREE.ShaderMaterial {
         vec3 V = normalize(cameraPosition - vW);
         float f = clamp(abs(dot(normalize(vN), V)), 0.0, 1.0);
         float n = texture2D(uNoise, vec2(vUv.x * 0.5 + uTime * 0.7, vUv.y * 3.0 - uTime * 2.5)).r;
-        float a = (f * f * f * (0.55 + 0.9 * n) + f * f * f * f * f * f * f * f * 1.5) * uK;
-        gl_FragColor = vec4((uColor + vec3(0.6) * f * f * f * f) * min(a, 6.0), 1.0);
+        float core = f*f*f*f;
+        float braid = 1.-smoothstep(.02,.23,abs(fract(vUv.x*2.+vUv.y*4.+uTime*1.6+n*.36)-.5));
+        float a = f*f*(.22*n + .76*braid + core*core*core*.93)*uK;
+        gl_FragColor = vec4((uColor + vec3(.27)*core)*min(a, 3.0), 1.0);
       }`,
   });
 }
@@ -245,6 +295,8 @@ export class Arena implements System {
   rescues = 0;
   titan: Mob | null = null;
   private group = new THREE.Group();
+  readonly support = new HallSupport(this.group);
+  relief = new Relief();
   private glazing?: THREE.InstancedMesh;
   private exhaust = new HallExhaust();
   private timers: Timer[] = [];
@@ -260,18 +312,18 @@ export class Arena implements System {
   // titan scripting
   private poseOv: { action: RobotAction; t?: number } | null = null;
   private holdSpawn = false; private holdDead = false;
-  private introT = 0; private assembleT = 0; private assembleDur = 2.4; private retry = false; private introBeat = 0;
+  private restoringRelease = false;
+  private introT = 0; private retry = false; private introBeat = 0;
   private stepAcc = 0; private foot = 0;
   private transT = 0;                       // > 0 while a phase transition roar is running
-  private skipEl: HTMLElement | null = null;
   // phase 2: shield + pylons
   private pylons: Pylon[] = []; private shield!: THREE.Mesh; private shieldMat!: THREE.ShaderMaterial; private shieldOn = false; private shieldK = 0;
-  private shieldT = 0; private lit = -1; private lastPylon = -1; private openT = 0; private shieldHint = 0;
+  private shieldT = 0; private lit = -1; private lastPylon = -1; private openT = 0;
   private tether!: THREE.Mesh; private tetherMat!: THREE.ShaderMaterial; private bolt!: THREE.Mesh; private boltM!: THREE.ShaderMaterial; private boltT = 0; private boltFrom = new THREE.Vector3();
   // phase 3: vents + core
-  private frontFx = 0; private frontSeen = false;
+  private frontFx = 0;
   /** phase 1: the fist left planted after a slam (seconds left, 0 when none), its cooldown, and the hittable */
-  private plantT = 0; private plantCd = 0; private plantSeen = false; private wasBroken = false; private fist!: Hittable;
+  private plantT = 0; private plantCd = 0; private wasBroken = false; private fist!: Hittable;
   private ductBeds: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>[] = [];
   private vents: Vent[] = []; private ventT = 0; private ventK = 0; private p3T = 0; private coreOpen = false; private coreSeen = false;
   // hanging crates
@@ -305,6 +357,21 @@ export class Arena implements System {
       this.group.add(mesh);
       this.door = { mesh, col: null, open: 1, want: true };
       this.entryLift = new TransferLift(g, this.group, X, Y + .30, Z + WR + 13.7, Math.PI, 1.20, 'Titan Works', 'SURFACE LANDING  ·  UP SERVICE', true, 1);
+      // The mounted locker draws from Last Light. Empty-handed arrivals
+      // can shop immediately. With supplies, walk up to the bench to trade.
+      const bench = new THREE.Vector3(X-4.2,Y+1.2,SPAWN_Z+.2);
+      const canRestock = () => {
+        const p = g.player;
+        if (g.interior!=='arena' || this.stage!=='wait' || this.restoringRelease || g.travelling ||
+            p.dead || !p.controllable || Math.abs(p.pos.y-Y)>2) return false;
+        const distance = Math.hypot(p.pos.x-bench.x,p.pos.z-bench.z);
+        return distance <= (g.state.count('kit') < 3 ? 4.85 : 2.85);
+      };
+      g.interact.add({ id:'arena_supplies', pos:bench, radius:4.85, icon:'kit', priority:-1,
+        label:()=>g.state.count('kit') ? 'Restock kits & bolts' : 'Out of kits · Restock',
+        enabled:canRestock,
+        onUse:()=>{ if (canRestock()) g.panels.open('shop',{tab:'supplies',from:OUTPOST_BY_ID.b6.vendor}); },
+      });
       g.interact.add({ id: 'arena_leave', pos: new THREE.Vector3(X, Y + 1, Z + WR + 14), radius: 3.2, icon: 'star', label: 'Leave the arena',
         enabled: () => g.interior === 'arena' && (this.stage === 'wait' || this.stage === 'done'), onUse: () => this.leave() });
     }
@@ -342,12 +409,12 @@ export class Arena implements System {
         takeHit: (h: HitInfo) => { if (!p.lit) return 0; this.overload(p); return Math.round(h.dmg); },
       };
       this.pylons.push(p); g.combat.extras.push(p);
-      g.interact.add({ id: 'arena_pylon#' + i, pos: new THREE.Vector3(px, Y + 1, pz), radius: 5.5, icon: 'bolt', priority: 3, label: 'Overload the pylon',
+      g.interact.add({ id: 'arena_pylon#' + i, pos: new THREE.Vector3(px, Y + 1, pz), radius: 5.5, icon: 'bolt', priority: 3, label: 'Power the right jack',
         enabled: () => g.interior === 'arena' && p.lit, onUse: () => this.overload(p) });
     });
     // ---- shield shell ----
-    this.shieldMat = barrierMat(0x85a8a2, [52, 17]); this.shieldMat.uniforms.uOpen.value = 1;
-    this.shield = new THREE.Mesh(new THREE.CylinderGeometry(8.3, 8.3, 17, 36, 1, true), this.shieldMat);
+    this.shieldMat = titanShield();
+    this.shield = new THREE.Mesh(new THREE.CylinderGeometry(8.3, 8.3, 17, 36, 12, true), this.shieldMat);
     this.shield.visible = false; this.shield.renderOrder = 6; this.group.add(this.shield);
     // pylon -> core tether (while shielded) and the overload bolt
     const unit = new THREE.CylinderGeometry(1, 1, 1, 10, 1, true);
@@ -435,6 +502,53 @@ export class Arena implements System {
         enabled: () => g.interior === 'arena' && this.stage === 'done' && this.exitRise >= 1, onUse: () => this.leave() });
     }
     g.hooks.enterArena = () => this.enter();
+    g.hooks.resumeArenaRelease = () => {
+      if (!g.travelling && !g.interior && g.state.flag('titan_dead') && g.state.flag('film_release') === 2) this.enter(true);
+    };
+    g.hooks.skipArenaScene = () => {
+      if (this.stage === 'intro') {
+        g.cameraRig.endCine(); g.cameraRig.snap(0, -0.05);
+        this.beginFight(); return true;
+      }
+      if (this.stage === 'dying') { this.updateDying(0, 0, true); return true; }
+      return false;
+    };
+    // An interact option and a weapon strike both work at the moving fist.
+    this.fist = this.makeFist();
+    g.interact.add({ id: 'arena_grip', pos: this.fist.pos, radius: 4.6, icon: 'target', priority: 4, label: 'Break the grip',
+      enabled: () => this.stage === 'fight' && this.plantT > 0 && !this.relief.left,
+      onUse: () => this.transfer('fist') });
+    g.interact.add({ id: 'arena_bell', pos: BELL, radius: 5, icon: 'bell', priority: 4, label: 'Ring the crew bell',
+      enabled: () => this.stage === 'fight' && this.titan?.phase === 3 && this.transT <= 0 && !this.relief.recalled,
+      onUse: () => this.transfer('bell') });
+    g.interact.add({ id: 'arena_vent', pos: VENT, radius: 5.5, icon: 'bolt', priority: 4, label: 'Vent the core',
+      enabled: () => this.stage === 'fight' && this.relief.crewClear && !this.relief.vented,
+      onUse: () => this.transfer('vent') });
+    g.hooks.leftJackSet = () => this.relief.left;
+    g.hooks.reliefRead = () => {
+      const m = this.titan, r = this.relief;
+      if (this.stage !== 'fight' || !m || !m.alive || this.transT > 0) return null;
+      const at = !r.left && this.plantT > 0 ? this.fist.pos : this.lit >= 0 ? this.pylons[this.lit].top :
+        m.phase === 3 ? !r.recalled ? BELL : !r.vented ? VENT : undefined : undefined;
+      if (r.recalled && !r.crewClear) return {
+        at, answer:r.instruction(m.phase), kind:'timer', ic:'target', word:'Crew',
+        secs: Math.ceil((1-r.crewProgress)*6), frac: r.crewProgress,
+      };
+      if (r.vented && this.coreOpen) return {
+        at, answer:r.instruction(m.phase), kind:'weak', ic:'target', word:'Overheated',
+      };
+      return { at, answer: r.instruction(m.phase), kind: at ? 'weak' : 'note', ic: 'target',
+        word: m.phase === 1 ? (r.left ? 'Left locked' : 'Grip')
+          : m.phase === 2 ? (r.right ? 'Right locked' : 'Jack')
+          : !r.crewClear ? 'Crew' : !r.vented ? 'Vent' : 'Vented' };
+    };
+    g.plateFns.push(() => {
+      if (this.stage !== 'fight' || this.transT > 0 || !this.titan || !this.titan.alive) return;
+      const target = g.hooks.reliefRead?.();
+      if (!target?.at || target.at === this.fist.pos) return;
+      const p = target.at;
+      g.hud.plate('arena-relief', {x:p.x,y:p.y+2.1,z:p.z}, {name: p === BELL ? 'Crew bell' : p === VENT ? 'Core vent' : 'Right jack', cls:'npc', mark:'y', markText:'!', scale:1.1});
+    });
     g.hooks.arenaBusy = () => this.stage !== 'idle' && this.stage !== 'wait' && this.stage !== 'done';
     // ---- ambience: the way-out portals, lit pylons, burning floor vents, and the Titan's core (louder each phase)
     addEmitter(g, { loop: 'portal', x: X, y: Y + 3.5, z: Z + WR + 16.3, r: 18, vol: 0.7, interior: 'arena' });
@@ -442,7 +556,7 @@ export class Arena implements System {
     for (const p of this.pylons) addEmitter(g, { loop: 'arc', x: p.top.x, y: Y + 4, z: p.top.z, r: 34, vol: 0.8, interior: 'arena', on: () => p.lit });
     addEmitter(g, { loop: 'fire', x: X, y: Y, z: Z, r: 400, vol: 0.8, interior: 'arena', on: () => this.vents.some((v) => v.fire) });
     addEmitter(g, { loop: 'titan_core', x: X, y: Y + 8, z: Z, r: 130, interior: 'arena', at: () => this.titan?.pos ?? null,
-      on: () => { const m = this.titan; return m?.alive && (this.stage === 'fight' || this.stage === 'assemble') ? [0.45, 0.7, 1][m.phase - 1] ?? 0.45 : 0; } });
+      on: () => { const m = this.titan; return m?.alive && (this.stage === 'fight') ? [0.45, 0.7, 1][m.phase - 1] ?? 0.45 : 0; } });
     g.addSystem(this);
   }
 
@@ -474,27 +588,19 @@ export class Arena implements System {
     mesh.position.copy(a).addScaledVector(_v3, 0.5); mesh.quaternion.setFromUnitVectors(UPV, _v3.multiplyScalar(1 / len)); mesh.scale.set(r, len, r);
   }
   private core(out: THREE.Vector3) { const m = this.titan!; const s = m.rig.sockets.core; if (s) s.getWorldPosition(out); else m.center(out); return out; }
-  private skipHint(on: boolean) {
-    if (on && !this.skipEl) {
-      const e = document.createElement('div');
-      e.textContent = this.game.hud.skipWords();
-      e.className = 'skiphint';   // ui/style.css
-      document.getElementById('ui')?.appendChild(e); this.skipEl = e;
-    } else if (!on && this.skipEl) { this.skipEl.remove(); this.skipEl = null; }
-  }
-
   // ------------------------------------------------------------------ travel
-  enter() {
+  enter(restoreRelease = false) {
     const g = this.game;
     void g.travel({ x: X, y: Y, z: SPAWN_Z, yaw: Math.PI, interior: 'arena', look: this.look, onArrive: () => {
       if (!this.glazing) { this.glazing = hallGlazing(); this.group.add(this.glazing); }
       this.group.visible = true;
       this.retry = false;
       this.reset();
+      this.restoringRelease = restoreRelease;
       g.zoneName = "Titan's Arena"; g.zoneDanger = true;
       g.camDist = 1.5; g.fovExtra = 5;
       g.cameraRig.snap(0, -0.02);
-      g.hud.banner('TEST HALL ZERO', 'Something very large is stacked in here', 'danger');
+      if (!restoreRelease) g.hud.banner('TITAN WORKS', g.state.flag('titan_dead') ? 'Relief drill · Test rig' : 'The whole yard rests on its shoulders', 'danger');
     } });
   }
   leave() {
@@ -506,11 +612,12 @@ export class Arena implements System {
     const g = this.game;
     if (this.stage === 'intro' || this.stage === 'dying') { if (g.cameraRig.cine) g.cameraRig.endCine(); g.player.controllable = true; }
     this.exitLift.land(false);
+    this.support.clear();
     this.group.visible = false; this.stage = 'idle'; this.titan = null; this.timers.length = 0;
     this.clearHazards();
     g.combat.checkpoint = null; g.mobs.bounds = null; g.musicOverride = null; g.bossSub = null;
     g.camDist = 1; g.fovExtra = 0;
-    this.setDoor(true, true); this.skipHint(false);
+    this.setDoor(true, true);
   }
 
   /** Fresh attempt: dormant heap in the middle, door open, everything re-armed. */
@@ -519,6 +626,7 @@ export class Arena implements System {
     this.timers.length = 0;
     this.clearHazards();
     g.mobs.clear(); g.combat.clearShots();
+    this.relief = new Relief(); this.support.reset(g);
     this.stage = 'wait'; this.t = 0; this.transT = 0; this.p3T = 0; this.coreOpen = false; this.shieldT = 0; this.deathT = 0;
     this.looted = false; this.chest.visible = false; this.chestOpen = 0; this.chestLid.rotation.x = 0;
     this.exitGate.visible = false; this.exitRise = 0; this.exitGate.position.y = Y - 9; this.exitLift.land(false); this.exitLift.setOpen(0); this.entryLift.setOpen(1);
@@ -528,7 +636,7 @@ export class Arena implements System {
     g.musicOverride = 'dungeon'; g.bossSub = null;
     g.combat.checkpoint = { x: X, y: Y, z: SPAWN_Z, yaw: Math.PI, onRespawn: () => { this.retry = true; this.reset(); g.cameraRig.snap(0, -0.02); } };
     g.mobs.bounds = (pos, r) => this.clampBounds(pos, r);
-    g.player.controllable = true; this.skipHint(false);
+    g.player.controllable = true;
     if (g.cameraRig.cine) g.cameraRig.endCine();
   }
   private clearHazards() {
@@ -546,8 +654,10 @@ export class Arena implements System {
   private spawnTitan() {
     const g = this.game;
     const m = g.mobs.spawn('titan', { level: LEVEL, x: X, z: Z, floor: Y, aggro: false, leash: 500, hpMul: HP_MUL });
+    m.damageFloor = () => this.relief.minHp(m.phase, m.maxHp);
+    if (g.state.flag('titan_dead')) m.name = 'Titan · Relief drill';
     m.yaw = 0; m.targetable = false;
-    this.titan = m; this.holdSpawn = true; this.poseOv = { action: 'spawn', t: 0 };
+    this.titan = m; this.holdSpawn = true; this.poseOv = { action: 'idle', t: 0 };
     // let the encounter override the pose the AI wrote this frame (assembly, roars, the long death)
     const rig = m.rig, orig = rig.update.bind(rig);
     rig.update = (dt, pose) => {
@@ -558,6 +668,11 @@ export class Arena implements System {
         if (override.t !== undefined) pose.t = override.t;
       }
       pose.plantedFist = active && this.plantT > 0;
+      pose.jacks = !active ? 0 : this.relief.right ? 2 : this.relief.left ? 1 : 0;
+      // The hands are carrying the roof. Once a jack takes the load the
+      // released arm cannot become a sweeping melee weapon again.
+      if (active && (m.phase > 1 || this.relief.left) &&
+          (pose.action === 'attack' || pose.action === 'attack2' || pose.action === 'attack3')) pose.action = 'recover';
       orig(dt, pose);
     };
     m.onPhase = (p) => this.transition(p);
@@ -575,7 +690,6 @@ export class Arena implements System {
             this.frontFx = this.t; this.core(_v);
             g.fx.emit(_v, { count: 6, speed: [4, 12], life: [0.2, 0.5], size: [0.12, 0.3], color: 0xffd27a, color2: 0xffffff, glow: 4, sprite: SP.EMBER, gravity: 10, radius: 1.2 });
           }
-          if (!this.frontSeen) { this.frontSeen = true; g.hud.toast('Weak point', 'good', 'Hits from the front strike the open core: +30% damage', 'target'); }
         }
       }
       return hit(h);
@@ -591,6 +705,30 @@ export class Arena implements System {
    */
   /** seconds the planted fist has left, 0 when none is down: the boss bar's chip (ui/mechRead.ts) */
   get fistLeft() { return this.plantT; }
+  private transfer(action: 'fist' | 'pylon' | 'bell' | 'vent') {
+    const g = this.game, m = this.titan;
+    if (!m?.alive || this.stage !== 'fight' || this.transT > 0 || g.player.dead) return;
+    if (action === 'fist' && this.plantT <= 0) return;
+    if (!this.relief.release(m.phase,action)) return;
+    if (action === 'fist') this.endPlant();
+    g.bossSub = this.relief.phaseLabel(m.phase);
+    const title = { fist:'Left jack locked', pylon:'Right jack locked', bell:'Crew recalled', vent:'Props holding' }[action];
+    // A level headline waits for calm and could tell the player to attack
+    // an empty hall. The boss bar already shows the next job this frame.
+    g.hud.log(title);
+    g.sfx(action === 'bell' ? 'quest_done' : 'gate_open', {pos: action === 'bell' ? BELL : m.pos});
+    g.haptic(55); g.cameraRig.shake(.28);
+    const spot = action === 'bell' ? BELL : action === 'vent' ? VENT : m.pos;
+    g.fx.ring(spot, 9, 0x79e3bb, .85, 2);
+    if (action === 'fist' || action === 'pylon') {
+      if (action === 'fist' && this.fist) this.fist.center(_v);
+      else this.core(_v);
+      const to = this.support.shoe(action === 'fist' ? 'left' : 'right');
+      g.fx.beam(_v, to, 0x9ae8d4, .29, .38, .38, 2.7);
+      g.fx.flash(to, 0x9ae8d4, 21, 5.4, .35);
+    }
+    if (action === 'vent') { m.dmgTakenMul = 1.75; this.openT = 9; }
+  }
   private makeFist(): Hittable {
     const g = this.game;
     const f: Hittable = {
@@ -600,6 +738,7 @@ export class Arena implements System {
       takeHit: (h: HitInfo) => {
         const m = this.titan;
         if (!m || !m.alive || this.plantT <= 0) return 0;
+        this.transfer('fist');
         f.center(_v);
         g.fx.emit(_v, { count: 6, speed: [3, 9], up: 3, life: [0.2, 0.45], size: [0.1, 0.25], color: 0xffc46a, color2: 0xffffff, glow: 4, sprite: SP.EMBER, gravity: 10, radius: 1 });
         return m.takeHit({ ...h, dmg: h.dmg * 1.3, poise: (h.poise ?? 1) * 3 });
@@ -613,21 +752,31 @@ export class Arena implements System {
     if (!this.fist) this.fist = this.makeFist();
     const f = this.fist;
     this.plantCd -= dt * (m?.run.trick ?? 1);
-    if (!m || !m.alive || m.phase > 1 || this.transT > 0) { if (this.plantT > 0) this.endPlant(); this.wasBroken = false; return; }
-    // a slam of the fist lands: plant it
-    if (this.plantT <= 0 && this.plantCd <= 0 && m.atk?.id === 'fist' && m.state === 'active') {
+    if (!m || !m.alive || m.phase > 1 || this.transT > 0 || this.relief.left) { if (this.plantT > 0) this.endPlant(); this.wasBroken = false; return; }
+    const s = m.rig.sockets.handR ?? m.rig.sockets.handL;
+    if (s && m.atk?.id === 'fist' && m.state === 'windup' && m.pose.t > .36) {
+      s.getWorldPosition(_v);
+      const k = (m.pose.t - .36) / .64;
+      g.fx.spot(_v,{size: 3 + k * 2.6, color: 0xff9d3b, alpha: k*.74, glow: 1.35, sprite: SP.HALO});
+      if (Math.random() < dt * 17 * k) g.fx.emit(_v,{count: 2, ringR: 1.2, speed: [.3,2.1], up: 1.8,
+        life: [.26,.49], size: [.12,.26], color: 0xffb14d, glow: 3, sprite: SP.EMBER, gravity: 9});
+    }
+    const planted = this.plantT <= 0 && this.plantCd <= 0 && m.atk?.id === 'fist' && m.state === 'active';
+    if (planted) {
       this.plantT = 2.6; this.plantCd = 8;
       this.freeze(2.6);
       this.poseOv = { action: 'attack', t: 0.82 };
       f.targetable = true;
       g.audio?.cue?.('tell_slam', { pos: m.pos, len: 0.5, vol: 0.7 });
-      if (!this.plantSeen) { this.plantSeen = true; g.hud.toast('Planted fist', 'good', 'Strike the glowing fist: it staggers the Titan three times as fast', 'target'); }
     }
     if (this.plantT > 0) {
       this.plantT -= dt;
-      const s = m.rig.sockets.handR ?? m.rig.sockets.handL;
       if (s) s.getWorldPosition(f.pos); else f.pos.copy(m.pos);
       f.pos.y = Y;
+      if (planted) g.fx.play('enemy.stamp', f.pos, undefined, 0xffad51, 1.63, 3.6);
+      // Keep the punish clock just in front of the hammer from every approach.
+      _v.subVectors(g.fx.cam, f.pos); _v.y = 0; _v.normalize().multiplyScalar(1.83).add(f.pos); _v.y = Y + 2.5;
+      openHalo(g.fx, _v, f.radius, this.plantT / 2.6);
       // the fist burns: a column of embers and a pulse on the floor, readable from across the arena
       if (Math.random() < dt * 30) g.fx.emit(_v.set(f.pos.x, Y + 0.8, f.pos.z), { count: 2, speed: [0.8, 2.6], up: 4, life: [0.5, 0.9], size: [0.2, 0.45], color: 0xffc46a, color2: 0xff7a2a, glow: 6, sprite: SP.EMBER, radius: 1.4 });
       if (Math.random() < dt * 4) g.fx.ring(_v.set(f.pos.x, Y + 0.12, f.pos.z), 3.6, 0xffb04a, 0.45, 3);
@@ -637,6 +786,7 @@ export class Arena implements System {
     const broken = m.state === 'broken';
     if (broken && !this.wasBroken) {
       m.center(_v);
+      g.state.events.emit('mechCue', { id: 'fist_topple', mob: m });
       g.hud.damage({ x: _v.x, y: _v.y + 3, z: _v.z }, 'TOPPLED', 'crit');
       g.cameraRig.shake(0.8); g.sfx('titan_step', { pos: m.pos, vol: 1.2 });
       g.fx.dust(_v.set(m.pos.x, Y + 0.3, m.pos.z), 30, 7);
@@ -655,10 +805,9 @@ export class Arena implements System {
     this.setDoor(false);
     pl.controllable = false; g.combat.cancel(); pl.invuln = Math.max(pl.invuln, 20);
     const seen = !!st.flag('titan_seen');
-    if (this.retry) { this.stage = 'assemble'; this.assembleT = 0; this.assembleDur = 2.2; pl.controllable = true; g.sfx('titan_assemble', { pos: this.titan!.pos }); return; }
+    if (this.retry || seen) { this.beginFight(); return; }
     this.stage = 'intro'; this.introT = 0; this.introBeat = 0;
     pl.teleport(X, Y, Z + 49, Math.PI);
-    this.skipHint(seen);
     g.musicOverride = 'none';
     const P = new THREE.Vector3(), L = new THREE.Vector3();
     const e = (a: number, b: number, t: number) => smooth(a, b, t);
@@ -688,21 +837,8 @@ export class Arena implements System {
     const g = this.game, m = this.titan!, fx = g.fx;
     this.introT += dt;
     const t = this.introT;
-    // skip on repeat visits
-    if (this.skipEl && t > 0.6 && (g.input.taps.length > 0 || g.input.pressed('attack') || g.input.pressed('jump') || g.input.pressed('dodge') || g.input.pressed('interact'))) {
-      const cur = this.poseOv?.t ?? 0;
-      g.cameraRig.endCine(); this.skipHint(false);
-      this.stage = 'assemble'; this.assembleDur = 1.4; this.assembleT = cur * 1.4; g.player.controllable = true;
-      g.hud.banner('CRATE TITAN', "The Yard's Last Delivery", 'danger');
-      return;
-    }
     const beat = (n: number, at: number, fn: () => void) => { if (this.introBeat < n && t >= at) { this.introBeat = n; fn(); } };
-    // the heap stirs
-    let pt = 0;
-    if (t < 3.0) pt = t > 1.1 ? 0.012 + Math.abs(Math.sin(t * 23)) * 0.016 * clamp01((t - 1.1) / 1.5) : 0;
-    else if (t < 8.9) pt = 0.03 + smooth(3.0, 8.9, t) * 0.87;
-    else pt = 0.9 + clamp01((t - 8.9) / 1.3) * 0.1;
-    this.poseOv = t >= 10.6 && t < 13.5 ? { action: 'roar' } : t >= 10.2 ? { action: 'idle' } : { action: 'spawn', t: pt };
+    this.poseOv = { action: t >= 10.6 ? 'roar' : 'idle' };
     beat(1, 1.1, () => { g.sfx('crate_bump', { pos: m.pos }); g.cameraRig.shake(0.15); fx.dust(_v.set(X, Y + 0.3, Z), 8, 5); });
     beat(2, 2.0, () => { g.sfx('crate_bump', { pos: m.pos, pitch: 0.8 }); g.cameraRig.shake(0.2); fx.dust(_v.set(X + 2, Y + 0.3, Z + 2), 8, 5); });
     beat(3, 3.0, () => { g.sfx('titan_assemble', { pos: m.pos }); g.cameraRig.shake(0.35); g.musicOverride = 'boss'; });
@@ -718,31 +854,23 @@ export class Arena implements System {
     beat(9, 10.6, () => {
       g.sfx('titan_roar', { pos: m.pos }); g.cameraRig.shake(1.0); g.cameraRig.punch(9); g.haptic(120);
       fx.ring(_v.set(X, Y + 0.3, Z), 40, 0xffa53a, 1.0, 2.5);
-      g.hud.banner('CRATE TITAN', "The Yard's Last Delivery", 'danger');
+      g.hud.banner('CRATE TITAN', "Hold until relieved", 'danger');
     });
     if (t > 10.6 && t < 13.2) {
       g.cameraRig.shake(0.55);
       if (Math.random() < dt * 30) { const a = rand(0, TAU), r = rand(8, 40); fx.dust(_v.set(X + Math.sin(a) * r, Y + 0.2, Z + Math.cos(a) * r), 2, 3); }
       if (Math.random() < dt * 18) fx.emit({ x: X + rand(-30, 30), y: Y + rand(22, 40), z: Z + rand(-10, 45) }, { count: 1, speed: [0, 1], life: [1.2, 2], size: [0.25, 0.6], color: 0xcbb68e, alpha: 0.5, gravity: 6, sprite: SP.SMOKE });
     }
-    if (t >= 13.8) { g.cameraRig.endCine(); this.skipHint(false); g.cameraRig.snap(0, -0.05); this.beginFight(); }
-  }
-  private updateAssemble(dt: number) {
-    const g = this.game;
-    this.assembleT += dt;
-    const u = clamp01(this.assembleT / this.assembleDur);
-    this.poseOv = { action: 'spawn', t: Math.max(this.poseOv?.t ?? 0, u) };
-    if (Math.random() < dt * 8) g.cameraRig.shake(0.2);
-    if (u >= 1) { g.sfx('titan_roar', { pos: this.titan!.pos, vol: 0.8 }); g.cameraRig.shake(0.7); this.beginFight(); }
+    if (t >= 12) g.hooks.skipArenaScene();
   }
   private beginFight() {
     const g = this.game, m = this.titan!;
     this.stage = 'fight'; this.holdSpawn = false; this.poseOv = null;
     m.targetable = true; m.state = 'chase'; m.stT = 0; m.aggro = true; (m as any).gcd = 1.8;
     g.player.controllable = true; g.player.invuln = 1.2;
-    g.musicOverride = 'boss'; g.bossSub = PHASE_SUB[1];
+    g.musicOverride = 'boss'; g.bossSub = this.relief.phaseLabel(1);
     g.state.setFlag('titan_seen');
-    this.shieldT = 0; this.shieldHint = 0;
+    this.shieldT = 0;
   }
 
   // ------------------------------------------------------------------ phases
@@ -770,15 +898,15 @@ export class Arena implements System {
     // shove the player clear of the falling armour
     const dx = pl.pos.x - m.pos.x, dz = pl.pos.z - m.pos.z, d = Math.hypot(dx, dz) || 1;
     if (d < 20) pl.knockback(dx / d, dz / d, 16, 5);
-    g.bossSub = PHASE_SUB[Math.min(3, p)];
+    g.bossSub = this.relief.phaseLabel(p);
     this.setLook(Math.min(3, p));
     g.combat.clearShots();
     if (p === 2) {
-      g.hud.banner('UNPACKED', 'Phase 2 · Watch the ceiling', 'danger');
+      g.hud.banner('LEFT JACK HOLDING', 'Divert the lit pylon to the right jack', 'danger');
       this.drops.forEach((d, i) => this.after(0.9 + i * 0.55, () => this.startDrop(d)));
-      this.shieldT = dur + 13;
+      this.shieldT = 2;
     } else {
-      g.hud.banner('CORE EXPOSED', 'Phase 3 · Stand between the vents', 'danger');
+      g.hud.banner('RIGHT JACK HOLDING', 'Ring the crew bell by the entrance', 'danger');
       g.musicOverride = 'boss3';
       for (const d of this.drops) if (d.state === 0) this.after(rand(0.6, 3.5), () => this.startDrop(d));
       this.p3T = 0; this.ventT = 2.2; this.ventK = Math.floor(rand(0, 8));
@@ -816,7 +944,7 @@ export class Arena implements System {
           g.sfx('crate_break', { pos: _v }); g.sfx('explosion', { pos: _v });
           const pd = Math.hypot(g.player.pos.x - d.x, g.player.pos.z - d.z);
           g.cameraRig.shake(clamp(0.9 - pd * 0.012, 0.25, 0.9));
-          if (pd < 6.8 && this.titan) g.combat.hurtPlayer(this.titan.dmg * 1.15, _v, 9, this.titan);
+          if (pd < 6.8 && this.titan) g.combat.hurtPlayer(this.titan.dmg * 1.15, _v, 9, this.titan, false, 'Falling cargo', 'Leave the red circle');
         }
       }
     }
@@ -832,8 +960,6 @@ export class Arena implements System {
     const p = this.pylons[best]; p.lit = true; p.targetable = true; this.lit = best; this.lastPylon = best;
     g.sfx('sentry_charge', { pos: m.pos }); g.sfx('shockwave', { pos: m.pos }); g.cameraRig.shake(0.4);
     g.fx.ring(_v.set(m.pos.x, Y + 0.3, m.pos.z), 14, 0xa2bdb2, 0.6, 1.6);
-    g.hud.banner('SHIELDED', 'Overload the lit pylon', '');
-    this.shieldHint = 0;
   }
   private dropShield(burst: boolean) {
     if (!this.shieldOn) return;
@@ -850,6 +976,7 @@ export class Arena implements System {
   private overload(p: Pylon) {
     const g = this.game, m = this.titan, fx = g.fx;
     if (!p.lit || !m || !m.alive || this.stage !== 'fight') return;
+    this.transfer('pylon');
     this.core(_v2);
     this.boltT = 1; this.boltFrom.copy(p.top);
     fx.flash(p.top,0xcbd0ad,65,15,.20);
@@ -863,11 +990,10 @@ export class Arena implements System {
     const open = 6.5;
     this.freeze(open); m.dmgTakenMul = 1.5; this.openT = open;
     this.shieldT = open + 24;
-    g.hud.banner('OVERLOADED', 'The Titan is down. Strike now!', 'level');
   }
   private updateShield(dt: number) {
     const g = this.game, m = this.titan!, fx = g.fx;
-    if (m.phase === 2 && this.transT <= 0 && !this.shieldOn && this.openT <= 0) {
+    if (m.phase === 2 && !this.relief.right && this.transT <= 0 && !this.shieldOn && this.openT <= 0) {
       this.shieldT -= dt;
       if (this.shieldT <= 0 && (m.state === 'chase' || m.state === 'recover')) this.raiseShield();
     }
@@ -881,22 +1007,20 @@ export class Arena implements System {
     this.bolt.visible = this.boltT > 0;
     if (this.bolt.visible) {
       this.core(_v2); const e = this.boltT * this.boltT;
-      this.span(this.bolt, this.boltFrom, _v2, 0.3 + 1.1 * e + Math.sin(this.t * 40) * 0.1);
-      this.boltM.uniforms.uK.value = 0.9 + 1.6 * e;
+      this.span(this.bolt, this.boltFrom, _v2, .18 + .67 * e);
+      this.boltM.uniforms.uK.value = .8 + .72 * e;
     }
     // shell follows the Titan; dim it when the camera is close so it never floods the screen
-    { const cam = g.camera.position; (this.shieldMat.uniforms.uColor.value as THREE.Color).setHex(0x9ab6ab).multiplyScalar(0.16 + 0.42 * smooth(9, 34, Math.hypot(cam.x - m.pos.x, cam.z - m.pos.z))); }
+    { const cam = g.camera.position; (this.shieldMat.uniforms.uColor.value as THREE.Color).setHex(0x7bd9d1).multiplyScalar(.42 + .61 * smooth(9, 34, Math.hypot(cam.x - m.pos.x, cam.z - m.pos.z))); }
     this.shieldK = lerp(this.shieldK, this.shieldOn ? 1 : 0, 1 - Math.exp(-dt * (this.shieldOn ? 5 : 9)));
     this.shieldMat.uniforms.uOpen.value = 1 - this.shieldK;
     this.shield.visible = this.shieldK > 0.02;
     this.shield.position.set(m.pos.x, Y + 8.5, m.pos.z); this.shield.rotation.y += dt * 0.25;
-    // tether from the lit pylon to the core + periodic prompts
+    // The mechanic chip tracks this live cable and clears the instant power changes hands.
     if (this.shieldOn && this.lit >= 0) {
       const p = this.pylons[this.lit];
       this.core(_v2); this.span(this.tether, p.top, _v2, .105 + Math.sin(this.t * 7) * .018);
       this.tetherMat.uniforms.uK.value = .66 + Math.sin(this.t * 5) * .10;
-      this.shieldHint += dt;
-      if (this.shieldHint > 9) { this.shieldHint = 0; g.hud.toast('The Titan is shielded', 'warn', 'Find the raised signal arm and overload its pylon', 'bolt'); }
     }
     for (const p of this.pylons) {
       p.cool = Math.max(0, p.cool - dt / 20); p.flash = Math.max(0, p.flash - dt * 1.5);
@@ -970,33 +1094,56 @@ export class Arena implements System {
       v.tick -= dt;
       if (v.tick <= 0 && pr > 11.5 && Math.abs(angleDiff(pa, a)) < Math.PI / 8 && Math.abs(pl.pos.y - Y) < 2.2) {
         v.tick = 0.45;
-        g.combat.hurtPlayer(m.dmg * 0.42, _v.set(pl.pos.x, Y, pl.pos.z), 0, m, true);
+        g.combat.hurtPlayer(m.dmg * 0.42, _v.set(pl.pos.x, Y, pl.pos.z), 0, m, true, 'Pressure vent', 'Stand between the vents');
       }
       if (ft > 2.3 || !m.alive) { bed.visible = false; fx.endTelegraph(v.fire); this.vents.splice(i, 1); }
     }
-    // after the core beam the Titan slumps: the furnace is open
-    const exposed = m.phase >= 3 && m.alive && m.state === 'recover' && m.atk?.id === 'corebeam';
+    // Pressure falls as the steam clears. This is the opening to strike.
+    const exposed = m.phase >= 3 && m.alive && m.state === 'recover' && m.atk?.id === 'blowoff';
     if (exposed && !this.coreOpen) {
       this.coreOpen = true; m.stT = -2.6; m.dmgTakenMul = 1.75;
-      m.rig.sockets.muzzle.getWorldPosition(_v); fx.flash(_v, 0xffaf62, 32, 10, .5); g.sfx('sparks', { pos: m.pos });
-      if (!this.coreSeen) { this.coreSeen = true; g.hud.banner('OVERHEATED', 'Its core is open after the beam', 'level'); }
-      else g.hud.toast('Core exposed!', 'good', 'Strike now', 'bolt');
+      this.core(_v); fx.flash(_v, 0xffaf62, 32, 10, .5); g.sfx('sparks', { pos: m.pos });
+      if (!this.coreSeen) { this.coreSeen = true; g.hud.log('Core overheated · +75% damage while the steam clears'); }
     } else if (!exposed && this.coreOpen) { this.coreOpen = false; if (m.alive && this.openT <= 0) m.dmgTakenMul = 1; }
     if (this.coreOpen && Math.random() < dt * 12) {
-      m.rig.sockets.muzzle.getWorldPosition(_v);
+      this.core(_v);
       fx.emit(_v, { count: 2, speed: [1.2, 4], up: 1.8, gravity: 6, life: [.25, .62],
         size: [.06, .15], color: 0xffc77d, color2: 0xb36136, glow: 1.9, sprite: SP.EMBER, radius: .47 });
     }
   }
 
   // ------------------------------------------------------------------ victory
-  private onTitanDeath() {
+  /** An interrupted first release reopens the original hall, with both props
+   * seated. No combat, kill event, XP or physical reward is repeated. */
+  private replayRelease() {
+    const m = this.titan!;
+    this.restoringRelease = this.holdSpawn = false;
+    this.setDoor(false, true); this.setLook(3);
+    this.relief.left = this.relief.right = this.relief.recalled = this.relief.vented = true;
+    this.relief.advance(6); this.support.update(1, this.t, this.relief);
+    this.game.player.teleport(X, Y, Z + 14, Math.PI);
+    m.name = 'Crate Titan'; m.state = 'dead'; m.stT = 0;
+    m.hp = 0; m.alive = m.targetable = false; m.phase = m.pose.phase = 3;
+    this.onTitanDeath(true);
+    // Pre-roll the released arms. The replay opens at the end of phase three.
+    for (let i = 0; i < 20; i++) m.rig.update(.1, m.pose);
+  }
+  private onTitanDeath(replay = false) {
     const g = this.game, m = this.titan!, st = g.state, pl = g.player;
     this.stage = 'dying'; this.deathT = 0; this.holdDead = true; this.poseOv = { action: 'death', t: 0 };
     { const dx = m.pos.x - X, dz = m.pos.z - Z, d = Math.hypot(dx, dz) || 1, k = Math.min(1, 40 / d); this.deathPos.set(X + dx * k, Y, Z + dz * k); }
     this.timers.length = 0;
-    this.firstKill = !st.flag('titan_dead');
-    st.setFlag('titan_dead');
+    this.firstKill = replay || !st.flag('titan_dead');
+    if (!replay) st.commitReward(() => {
+      st.setFlag('titan_dead');
+      if (this.firstKill) {
+        if (!st.flag('titan_chest')) st.setFlag('titan_manifest');
+        g.hooks.queueArenaRelease?.();
+        st.addXp(12000);
+      }
+      // The six beats and the handover belong to the same durable save.
+      deliver(st, 6 * (this.firstKill ? 260 : 90), { core: 3, cell: 6 });
+    });
     for (const v of this.vents) { g.fx.endTelegraph(v.tele); g.fx.endTelegraph(v.fire); }
     this.vents.length = 0;
     for (const bed of this.ductBeds) bed.visible = false;
@@ -1016,12 +1163,22 @@ export class Arena implements System {
       look: (t) => L.set(cx, Y + Math.max(2.5, 9 - t * 0.8), cz), fov: 50,
     });
   }
-  private updateDying(dt: number, rdt: number) {
+  private updateDying(_dt: number, rdt: number, skip = false) {
     const g = this.game, m = this.titan, fx = g.fx;
     const before = this.deathT;
-    this.deathT += rdt;
+    this.deathT = skip ? 10.8 : before + rdt * (this.firstKill ? 10.8 / 20 : 2.7);
     const t = this.deathT;
     const beat = (at: number, fn: () => void) => { if (before < at && t >= at) fn(); };
+    // Keep the payouts, chest and lift on their ordinary crossings. Fast-forward
+    // the rig without throwing every missed plate through the player's view.
+    if (skip) {
+      g.slowMo(1, 0);
+      this.holdDead = false;
+      this.setLook(1);
+      // Retire it now. Mob.finishDeath would otherwise schedule a second
+      // explosion and camera kick after control has returned.
+      if (m && g.mobs.list.includes(m)) g.mobs.remove(m);
+    }
     if (m && this.holdDead) {
       this.poseOv = { action: 'death', t: clamp01(t / 7.2) };
       const shakeLoose = (socket: string, size: number) => {
@@ -1063,29 +1220,30 @@ export class Arena implements System {
       }
     }
     beat(7.9, () => {
-      g.musicOverride = 'victory';
-      g.hud.banner('CRATEFALL', 'The Crate Titan is destroyed', 'level');
+      g.musicOverride = this.firstKill ? 'none' : 'victory';
+      g.hud.banner('CRATEFALL', this.firstKill ? 'The props hold. The shift is over.' : 'Relief drill complete', 'level');
       const D = this.deathPos;
       this.chest.position.set(D.x, Y, D.z); if (Math.hypot(D.x - X, D.z - EXIT_Z) < 10) this.chest.position.z -= 12;
       this.chest.rotation.y = Math.atan2(g.player.pos.x - this.chest.position.x, g.player.pos.z - this.chest.position.z);
       this.chestUse.copy(this.chest.position).setY(Y + 1);
       this.chest.visible = true; fx.dust(this.chest.position,5,.65,0x887762);
     });
-    // Six payouts arrive on the original beats; the loose salvage is its own cue.
+    // Loose salvage still rolls onto the floor on the original six beats.
     for (let i = 0; i < 6; i++) beat(8.3 + i * 0.35, () => {
       _v.set(this.deathPos.x + rand(-3, 3), Y + 2.5, this.deathPos.z + rand(-3, 3));
-      g.loot.scrip(_v, this.firstKill ? 260 : 90, 2.2);
-      if (i % 2 === 0) g.loot.item(_v, 'core', 1, 2, 'strongbox'); else g.loot.item(_v, 'cell', 2, 2, 'strongbox');
+      g.loot.showDelivery(_v, [i % 2 === 0 ? 'core' : 'cell'], 2.2);
       if (i === 0) g.sfx('coin', {vol:.55,pitch:.82});
     });
     beat(10.8, () => {
-      g.cameraRig.endCine(); g.cameraRig.snap(0, 0.05);
+      const dx = g.player.pos.x - this.chest.position.x, dz = g.player.pos.z - this.chest.position.z;
+      g.cameraRig.endCine();
+      g.cameraRig.snap(Math.hypot(dx,dz) > 1 ? Math.atan2(dx,dz) : g.cameraRig.yaw, .12);
       g.player.controllable = true; g.player.invuln = 2;
       this.stage = 'done'; this.titan = null; this.poseOv = null;
       this.exitGate.visible = true;
       this.setDoor(true);
       g.combat.checkpoint = { x: X, y: Y, z: SPAWN_Z, yaw: Math.PI };
-      if (this.firstKill) g.state.addXp(12000);
+      if (this.firstKill) g.musicOverride = 'victory';
       this.after(7, () => { if (this.game.interior === 'arena') this.game.musicOverride = 'dungeon'; });
     });
   }
@@ -1096,10 +1254,12 @@ export class Arena implements System {
     const pos = this.chest.localToWorld(new THREE.Vector3(0, 1.10, .99));
     this.looted = true; g.sfx('chest_open'); g.haptic(40);
     const first = !g.state.flag('titan_chest');
-    g.state.setFlag('titan_chest');
-    g.loot.scrip(pos, first ? 2500 : 500, .78); g.loot.item(pos, 'core', first ? 4 : 1, .70, 'strongbox'); g.loot.item(pos, 'cell', first ? 5 : 2, .70, 'strongbox');
-    g.loot.item(pos, 'lens', first ? 5 : 2, .70, 'strongbox'); g.loot.item(pos, 'kit', first ? 4 : 2, .70, 'strongbox');
-    if (first) g.loot.item(pos, 'cog', 1, .70, 'strongbox');
+    const manifest = first ? TITAN_BOX.parts : { core:1, cell:2, lens:2, kit:2 };
+    g.state.commitReward(() => {
+      if (first) claimTitanBox(g.state);
+      else deliver(g.state,500,manifest);
+    });
+    g.loot.showDelivery(pos, Object.keys(manifest), .75);
     g.fx.smoke(pos,3,.38,0x9c8e76,.25);
   }
 
@@ -1111,6 +1271,13 @@ export class Arena implements System {
     this.entryLift.setOpen(this.entryLift.open + Math.max(-rdt, Math.min(rdt, entryReady - this.entryLift.open)));
     if (g.interior !== 'arena') { if (!g.travelling) this.shutdown(); return; }   // left by some other road (fast travel, dev teleport)
     this.t += rdt;
+    const crossing = this.relief.recalled && !this.relief.crewClear;
+    this.relief.advance(dt);
+    if (this.stage==='fight' && this.titan) g.bossSub = this.relief.phaseLabel(this.titan.phase);
+    if (crossing && this.relief.crewClear && this.stage==='fight') {
+      g.sfx('lift_start', {pos:VENT,vol:.72,pitch:1.24});
+    }
+    this.support.update(dt, this.t, this.relief, this.stage === 'fight' ? g.fx : undefined);
     this.exhaust.update(dt, this.vents.some(v => v.fire));
     if (g.renderer.quality.name !== 'low') {
       g.mirror.show(g.player.root);
@@ -1152,12 +1319,15 @@ export class Arena implements System {
 
     switch (this.stage) {
       case 'wait': {
+        if (this.restoringRelease) {
+          if (!g.travelling && !g.fadeHold) this.replayRelease();
+          break;
+        }
         const dz = pl.pos.z - Z;
         if (dz < 51 && !pl.dead && Math.hypot(pl.pos.x - X, dz) < 56) this.startIntro();
         break;
       }
       case 'intro': this.updateIntro(rdt); break;
-      case 'assemble': this.updateAssemble(dt); break;
       case 'fight': {
         if (!m) break;
         if (this.transT > 0) {

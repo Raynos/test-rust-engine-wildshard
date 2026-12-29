@@ -1,7 +1,10 @@
 import * as THREE from 'three';
 import type { RAPIER } from '../core/physics.ts';
-import { TAU, damp, rand } from '../core/util.ts';
+import { TAU, damp } from '../core/util.ts';
+import type { rand } from '../core/util.ts';
 import { ELITES } from '../data/enemies.ts';
+import { advanceCrack } from '../../cuts/game.ts';
+import { LastShift } from '../../cuts/game.ts';
 import type { RobotKind, RobotVariant } from '../../cuts/types.ts';
 import type { Game, System } from '../../cuts/types.ts';
 import { barrierMat, shaftMat } from '../gfx/energy.ts';
@@ -12,12 +15,16 @@ import { addGlow } from '../gfx/lighting.ts';
 import type { Glow } from '../gfx/lighting.ts';
 import { T } from '../gfx/textures.ts';
 import type { Mob } from '../../cuts/types.ts';
+import type { Link, Overheat } from '../../cuts/types.ts';
+import { courtCheckpoint, vaultPass } from './spots.ts';
 import { BANDS, BAND_GATES, GAUNTLET, PAL, TITAN_GATE, VAULT_PORTAL } from './layout.ts';
 import type { BandGate } from './layout.ts';
+import { galleryLight } from './dispatch.ts';
 import { TransferLift } from './transferlift.ts';
 import { freightGateFrame, freightGateLift } from './freightgate.ts';
 import { ShiftBell, shiftBellFrame } from './shiftbell.ts';
 import { court3Backdrop, court3Threshold, fireBasket } from './court3.ts';
+import { courtFeed } from './yard-instruments.ts';
 import { piece, pieceShape } from './pieces.ts';
 import { cloth, crate, pixelIcon, pixelText } from './props.ts';
 import { addEmitter } from '../../cuts/game.ts';
@@ -39,6 +46,7 @@ export const BEACONS = [
 /** Static geometry for the east: band gates, the Titan yard, portal plazas, beacons, gauntlet courts. */
 export function buildEast(game: Game) {
   const { chunks, terrain } = game;
+  galleryLight(terrain);
   // ---- band gates ----
   for (const bg of BAND_GATES) {
     const [dx, dz] = gateDir(bg), y = terrain.h(bg.x, bg.z) - 0.2;
@@ -47,7 +55,7 @@ export function buildEast(game: Game) {
       freightGateFrame(g, bg.half);
     });
   }
-  // ---- Titan yard: a walled compound whose road gate opens after the gauntlet ----
+  // ---- Titan yard: a walled compound whose road opens after crew clearance ----
   {
     const Y = TITAN_YARD, y = 0.3, s = Y.side, h = 8;
     const g = chunks.solid(Y.x, Y.z);
@@ -155,6 +163,7 @@ export function buildEast(game: Game) {
         };
         split('z', -hs, false);                    // north: solid
         split('z', hs, ci === 0);                  // south: entrance on court A only
+        if (ci === 1) g.at(0,.6,hs+.5,0,() => courtFeed(g));
         split('x', hs, ci > 0);                    // east: door toward the previous court
         if (ci === 2) split('x', -hs, false);      // far west end
         // courts I and II run their north and south walls on west to the next court's door wall: the strip
@@ -221,14 +230,27 @@ export function buildEast(game: Game) {
 
 interface Gate { def: BandGate; pose: (open: number) => void; open: number; want: boolean; x: number; y: number; z: number; yaw: number; half: number; warnT: number }
 interface Door { mesh: THREE.Mesh; mat: THREE.ShaderMaterial | null; col: RAPIER.Collider | null; open: number; want: boolean; x: number; y: number; z: number; yaw: number; half: number; h: number }
-interface WaveDef { court: number; spawns: Array<[RobotKind, number, RobotVariant?, string?]>; title: string }
+interface WaveDef { court: number; spawns: Array<[RobotKind, number, RobotVariant?, string?]>; title: string; advice: string }
 const WAVES: WaveDef[] = [
-  { court: 0, title: 'Wave 1 · Swarm', spawns: [['mite', 7], ['pallet', 2]] },
-  { court: 0, title: 'Wave 2 · Crossfire', spawns: [['drone', 4], ['welder', 2]] },
-  { court: 1, title: 'Wave 3 · The Shift Lead', spawns: [['welder', 1, 'elite', 'Shift Lead Cinder'], ['drone', 3]] },
-  { court: 1, title: 'Wave 4 · The Overseer', spawns: [['sentry', 1, 'elite', 'Overseer Volt'], ['riveter', 2]] },
-  { court: 2, title: 'Final Wave · All Hands', spawns: [['sentry', 2], ['riveter', 3], ['mite', 5]] },
+  { court: 0, title: 'Wave 1 · Swarm', spawns: [['mite', 7], ['pallet', 2]], advice: 'Circle the pack and strike its edge' },
+  { court: 0, title: 'Wave 2 · Crossfire', spawns: [['drone', 4], ['welder', 2]], advice: 'Shoot the drones first' },
+  { court: 1, title: 'Wave 3 · The Shift Lead', spawns: [['welder', 1, 'elite', 'Shift Lead Cinder'], ['drone', 3]], advice: 'Dodge out of the vent, then hit Cinder' },
+  { court: 1, title: 'Wave 4 · The Overseer', spawns: [['sentry', 1, 'elite', 'Overseer Volt'], ['riveter', 2]], advice: 'Roll across links or kill the Riveters' },
+  { court: 2, title: 'Final Wave · All Hands', spawns: [['sentry', 2], ['riveter', 3], ['mite', 5]], advice: 'Roll across the beams and keep moving' },
 ];
+const COURT = ['I', 'II', 'III'];
+const COURT_ADVICE: Record<string, string> = {
+  arc: 'Roll across the beam as the red line fills',
+  pulse: 'Jump or roll through the spreading ring',
+  storm: 'Keep moving out of the lightning circles',
+  burst: 'Strafe past the burst and hit the Riveter',
+  mortar: 'Leave the marked circles before impact',
+  torch: 'Roll sideways past the flame',
+  slam: 'Back out of the circle, then strike',
+  slag: 'Step out of the landing circle',
+  charge: 'Dodge sideways out of the red lane',
+  dive: 'Leave the circle as the drone dives',
+};
 
 /** Dynamic east: freight gates, portals, beacons, the storm, and the gauntlet. */
 export class East implements System {
@@ -240,6 +262,9 @@ export class East implements System {
   private t = 0; private checkT = 0;
   // gauntlet
   gWave = -1; private gMobs: Mob[] = []; private gDelay = 0; private gRun = 0; private gState: 'idle' | 'pre' | 'fight' | 'between' | 'done' = 'idle';
+  private gSwitch = new THREE.Vector3();
+  private retryCourt: number | null = null;
+  get retrying() { return this.retryCourt !== null; }
   private lifts: Array<{ lift: TransferLift, ready: () => boolean }> = [];
   /** Court III's shift bell: rung as the final wave is called and again when the gauntlet falls. */
   bell: ShiftBell;
@@ -247,8 +272,8 @@ export class East implements System {
   private game: Game;
   constructor(game: Game) { this.game = game;
     const g = game, st = g.state, terrain = g.terrain;
-    // the gauntlet is an instanced fight: the open world's robots leave a player in its courts alone (systems/mobs.ts)
-    g.mobs.instanced.push(() => this.gState !== 'idle' && this.gState !== 'done');
+    // The threshold is the boundary, including the approach to the switch and the walk back out.
+    g.mobs.instanced.push(() => this.insideCourts());
     { const c = GAUNTLET.courts[2]; this.bell = new ShiftBell(g, c.x, GAUNTLET.y - 0.3, c.z - GAUNTLET.size / 2); }
     // ---- band gate lifts ----
     for (const def of BAND_GATES) {
@@ -270,6 +295,7 @@ export class East implements System {
         const bg = BAND_GATES.find((b) => b.id === e.gate)!;
         g.hud.banner('GATE OPEN', `The way to ${BANDS[bg.to - 1].name} is clear`, '');
         g.sfx('gate_open');
+        g.sfx('shift_call', { delay: .84, vol: .74 });
       }
     });
     // ---- Titan yard road gate + boss portal ----
@@ -277,17 +303,23 @@ export class East implements System {
       const Y = TITAN_YARD, s = Y.side, sy = Math.sin(Y.yaw), cy = Math.cos(Y.yaw);
       const gx = Y.x + sy * s / 2, gz = Y.z + cy * s / 2;
       this.titanDoor = this.makeDoor(gx, 0.3, gz, Y.yaw, 3.3, 9.5, 0xff3c1a);
-      this.titanDoor.want = !!st.flag('gauntlet_clear');
+      this.titanDoor.want = !!st.flag('shift_road');
+      st.events.on('flag', ({ key }) => {
+        if (key !== 'shift_road' || !st.flag(key)) return;
+        this.titanDoor.want = true;
+        this.doorCollider(this.titanDoor);
+        g.hud.notices.withdraw('Titan road sealed');
+      });
       this.snapDoor(this.titanDoor);
       const px = Y.x - sy * (s / 2 - 4.5), pz = Y.z - cy * (s / 2 - 4.5);
-      const ready = () => !!st.flag('gauntlet_clear');
+      const ready = () => !!st.flag('shift_road');
       const lift = new TransferLift(g, g.scene, px, 1.20, pz, Y.yaw, 1.42, 'Titan Works', 'TEST HALL  ·  FREIGHT LIFT', true, +ready());
       this.lifts.push({ lift, ready });
       addEmitter(g, { loop: 'portal', x:px, y:3, z:pz, r:15, vol:.32 });
       g.interact.add({ id: 'boss_portal', pos: new THREE.Vector3(Y.x - sy * (s / 2 - 5), 1, Y.z - cy * (s / 2 - 5)), radius: 4.5, icon: 'skull', priority: 1,
-        label: () => "Enter the Titan's Arena", enabled: () => !!st.flag('gauntlet_clear'), onUse: () => g.hooks.enterArena?.() });
-      g.triggers.add({ x: gx + sy * 4, y: 1.5, z: gz + cy * 4, r: 6, onEnter: () => { if (!st.flag('gauntlet_clear')) g.hud.toast('Titan road sealed', 'warn', 'Clear the gauntlet to open it'); } });
-      g.pois.push({ id: 'titan', x: Y.x, z: Y.z, icon: 'skull', label: "Titan's Arena", color: '#ff7a3a', big: true, show: () => !!st.flag('gauntlet_clear') || st.d.level >= 16 });
+        label: () => st.flag('titan_dead') ? 'Run the Titan drill' : 'Enter the Titan Works', enabled: ready, onUse: () => { if (ready()) g.hooks.enterArena?.(); } });
+      g.triggers.add({ x: gx + sy * 4, y: 1.5, z: gz + cy * 4, r: 6, onEnter: () => { if (!ready()) g.hud.toast('Titan road sealed', 'warn', st.flag('gauntlet_clear') ? 'Certify the crew and return the last tag to Brask' : 'Clear the gauntlet, then relieve Foreman'); } });
+      g.pois.push({ id: 'titan', x: Y.x, z: Y.z, icon: 'skull', label: 'Titan Works', color: '#ff7a3a', big: true, show: () => ready() || st.d.level >= 16 });
     }
     // ---- vault portal ----
     {
@@ -296,7 +328,8 @@ export class East implements System {
       const lift = new TransferLift(g, g.scene, P.x + 1.1, 1.025, P.z, -Math.PI/2, 1.30, 'Training Vault', 'LOWER STATION  ·  PASSENGER LIFT', false, +ready());
       this.lifts.push({ lift, ready });
       addEmitter(g, { loop:'portal', x:P.x+1.1, y:3, z:P.z, r:15, vol:.32 });
-      g.interact.add({ id: 'vault_portal', pos: new THREE.Vector3(P.x + 0.5, 1, P.z), radius: 4, icon: 'star', priority: 1, label: () => 'Enter the Training Vault',
+      g.interact.add({ id: 'vault_portal', pos: new THREE.Vector3(P.x + 0.5, 1, P.z), radius: 4, icon: 'star', priority: 1,
+        label: () => vaultPass(st) ? 'Resume the Training Vault' : 'Enter the Training Vault',
         onUse: () => {
           if (!st.count('vault_key') && !st.flag('vault_open')) { g.hud.toast('The portal is locked', 'warn', 'Chief Engineer Ines holds the keycard (level 10)'); g.sfx('ui_deny'); return; }
           st.setFlag('vault_open');
@@ -324,7 +357,11 @@ export class East implements System {
           st.removeItem('beacon_fuse', 1);   // one fuse per beacon; a pack without one (an older save) still lights it
           st.setFlag('beacon_' + i); this.lightBeacon(i, false);
           // the grid holds the moment the fourth beacon burns: the storm breaks here, not back in town at turn-in
-          if (this.beaconLit.length === BEACONS.length && this.beaconLit.every(Boolean)) st.setFlag('storm', 0);
+          if (this.beaconLit.length === BEACONS.length && this.beaconLit.every(Boolean)) {
+            st.setFlag('storm', 0);
+            advanceCrack(st, 3);
+          }
+          st.save();
         } });
       g.pois.push({ id: 'beacon' + i, x: b.x, z: b.z, icon: 'bolt', label: b.name, color: '#ffb04a', show: () => g.quests.status('q_storm') === 'active' && !this.beaconLit[i] });
     });
@@ -336,19 +373,31 @@ export class East implements System {
       this.doors.push(this.makeDoor(C[2].x + hs, y, C[2].z, Math.PI / 2, 2.5, 6.4));
       // every door stands open while the gauntlet is idle: a reload must never find the player behind a sealed one
       for (const d of this.doors) { d.want = true; this.snapDoor(d); }
-      g.interact.add({ id: 'gauntlet_start', pos: new THREE.Vector3(C[0].x, y + 0.5, C[0].z), radius: 3, icon: 'skull', priority: 1,
-        label: () => (st.flag('gauntlet_clear') ? 'Run the gauntlet again' : 'Start the gauntlet'), enabled: () => this.gState === 'idle', onUse: () => this.startGauntlet() });
+      this.gSwitch.set(C[0].x, y + 0.5, C[0].z);
+      g.interact.add({ id: 'gauntlet_start', pos: this.gSwitch, radius: 3, icon: 'skull', priority: 1,
+        label: () => this.retryCourt !== null ? `Retry Court ${COURT[this.retryCourt]} · ${['Waves 1–2', 'Waves 3–4', 'Wave 5'][this.retryCourt]}`
+          : st.flag('gauntlet_clear') ? 'Run the gauntlet again' : 'Start the gauntlet',
+        enabled: () => this.gState === 'idle' && !this.crewPending(), onUse: () => this.startGauntlet() });
       g.pois.push({ id: 'gauntlet', x: GAUNTLET.x, z: GAUNTLET.z, icon: 'skull', label: 'The Gauntlet', color: '#ff5a3c', big: true });
-      st.events.on('respawn', () => { if (this.gState !== 'idle') this.resetGauntlet(); });
-      // a running gauntlet seals its courts: a save taken in there resumes at the entrance
+      st.events.on('respawn', () => {
+        if (this.gState === 'idle') return;
+        // The door opening earns the next court. Nothing survives a clear, exit or reload.
+        const earned = this.gState === 'done' ? null : WAVES[this.gWave + Number(this.gState === 'between')].court;
+        this.resetGauntlet();
+        if (earned === null || !this.insideCourts()) return;
+        this.setRetry(earned);
+        g.hud.toast(`Court ${COURT[earned]} held`, 'good', 'Walk out to reset');
+        g.fx.ring({ ...C[earned], y: this.courtFloor() + 0.08 }, 2.2, 0xffbd53, 1.4, 1.5);
+      });
+      // Always resume an interrupted visit outside the first door, even from a connecting passage.
       g.safeSpots.push((x, _y, z) => {
-        if (this.gState === 'idle' || !C.some((c) => Math.abs(x - c.x) < hs + 0.6 && Math.abs(z - c.z) < hs + 0.6)) return null;
+        if (this.gState === 'idle' && !this.retrying || !this.inFootprint(x, z, 0.6)) return null;
         return { x: C[0].x, z: C[0].z + hs + 6, yaw: Math.PI };
       });
     }
-    // the Titan yard is walled in until the gauntlet opens its gate
+    // The Titan yard is closed until the crew and final tag are signed off.
     g.safeSpots.push((x, _y, z) => {
-      if (st.flag('gauntlet_clear')) return null;
+      if (st.flag('shift_road')) return null;
       const Y = TITAN_YARD, sy = Math.sin(Y.yaw), cy = Math.cos(Y.yaw), dx = x - Y.x, dz = z - Y.z, h = Y.side / 2 + 0.6;
       if (Math.abs(dx * cy - dz * sy) > h || Math.abs(dx * sy + dz * cy) > h) return null;
       return { x: Y.x + sy * (h + 6), z: Y.z + cy * (h + 6), yaw: Y.yaw };
@@ -374,6 +423,7 @@ export class East implements System {
     if (st.flag('storm') === 1 && this.beaconLit.every(Boolean)) st.setFlag('storm', 0);
     this.applyStorm(false);
     st.events.on('flag', (f) => { if (f.key === 'storm') this.applyStorm(true); });
+    new LastShift(g);
     g.addSystem(this);
   }
 
@@ -455,6 +505,30 @@ export class East implements System {
 
   // ---- gauntlet ----
   private courtFloor() { return GAUNTLET.y + 0.33; }
+  private crewPending() {
+    const g = this.game;
+    return !!g.state.flag('gauntlet_clear') && !g.state.flag('shift_crew') && g.quests.status('q_gauntlet') === 'active';
+  }
+  private inFootprint(x: number, z: number, pad = 0) {
+    const { courts, size } = GAUNTLET, h = size / 2 + pad;
+    // The north and south walls are continuous, including the strips in front of the doors.
+    return x >= courts[2].x - h && x <= courts[0].x + h && Math.abs(z - GAUNTLET.z) <= h;
+  }
+  private insideCourts() {
+    const g = this.game, p = g.player.pos;
+    return !g.interior && p.y > GAUNTLET.y - 2 && this.inFootprint(p.x, p.z);
+  }
+  /** Keep the route to the desk on the centre line through both doors, then turn to the south wall. */
+  crewApproach() {
+    const c = GAUNTLET.courts[0], h = GAUNTLET.size / 2;
+    if (!this.insideCourts()) return { x: c.x, z: c.z + h - 2.5 };
+    if (this.game.player.pos.x < c.x - h) return { x: c.x - h + 1, z: c.z };
+  }
+  private setRetry(court: number | null) {
+    this.retryCourt = court;
+    const c = GAUNTLET.courts[court ?? 0];
+    this.gSwitch.set(c.x, GAUNTLET.y + 0.8, c.z);
+  }
   /**
    * Where a live run wants the player: the court of the wave in hand, or of the next one between waves.
    * A court through a door is walked to by the door's mouth first: the threshold piers stand proud of the
@@ -472,13 +546,16 @@ export class East implements System {
   }
   startGauntlet() {
     const g = this.game;
-    this.gState = 'pre'; this.gWave = -1; this.gDelay = 2.2;
+    if (this.gState !== 'idle' || g.player.dead || g.combat.checkpoint || !this.insideCourts() || this.crewPending()) return;
+    if (Math.hypot(g.player.pos.x - this.gSwitch.x, g.player.pos.z - this.gSwitch.z) > 3.1) return;
+    const court = this.retryCourt ?? 0;
+    this.setRetry(null);
+    this.gState = 'pre'; this.gWave = WAVES.findIndex(w => w.court === court); this.gDelay = 2.2;
     this.doors[0].want = false; this.doors[1].want = false; this.doors[2].want = false;
     for (const d of this.doors) this.doorCollider(d);
-    g.hud.banner('THE GAUNTLET', 'Three courts · five waves', 'danger');
+    g.hud.banner('THE GAUNTLET', court === 0 ? 'Three courts · five waves' : `Court ${COURT[court]} · ${WAVES[this.gWave].advice}`, 'danger');
     g.sfx('gauntlet_start'); g.musicOverride = 'gauntlet';
-    const A = GAUNTLET.courts[0];
-    g.combat.checkpoint = { x: A.x, y: GAUNTLET.y + 0.4, z: A.z + GAUNTLET.size / 2 + 6, yaw: Math.PI };
+    g.combat.checkpoint = courtCheckpoint(court);
     g.mobs.bounds = (pos, r) => this.clampCourt(pos, r);
   }
   private clampCourt(pos: THREE.Vector3, r: number) {
@@ -489,27 +566,61 @@ export class East implements System {
   }
   private spawnWave(i: number) {
     const g = this.game, w = WAVES[i], c = GAUNTLET.courts[w.court], hs = GAUNTLET.size / 2 - 3.4;
+    if (i === 3) g.hud.notices.withdraw('Next · Overseer Volt');
     g.hud.banner(w.title.split(' · ')[0].toUpperCase(), w.title.split(' · ')[1] ?? '', 'danger');
     g.sfx('wave_start');
     if (i === WAVES.length - 1) this.bell.ring(7, 0.85);
+    // Leave one open lane where the player entered. Spread the wave around the ring so
+    // the shooters have separate tells and the two Riveters form a readable V with Volt.
+    const count = w.spawns.reduce((n, group) => n + group[1], 0), p = g.player.pos;
+    const facing = Math.atan2(p.x - c.x, p.z - c.z);
+    const gap = Math.max(Math.PI / count, 0.64), step = (TAU - 2 * gap) / (count - 1);
     let k = 0;
     const lvl = Math.max(16, Math.min(18, g.state.d.level)), run = this.gRun;
     for (const [kind, n, variant, name] of w.spawns) for (let j = 0; j < n; j++) {
-      const corner = k++ % 4, sx = corner & 1 ? 1 : -1, sz = corner & 2 ? 1 : -1;
-      const x = c.x + sx * hs + rand(-1.2, 1.2), z = c.z + sz * hs + rand(-1.2, 1.2);
+      const slot = (Math.floor(count / 2) + (k % 2 ? -1 : 1) * Math.ceil(k / 2)) % count;
+      const angle = facing + gap + step * slot;
+      const x = c.x + Math.sin(angle) * hs, z = c.z + Math.cos(angle) * hs;
+      k++;
+      g.fx.ring({ x, y: this.courtFloor() + .08, z }, 1.35, 0xff9c37, 0.25 * k + .35, 1.7);
       g.mobs.after(0.25 * k, null, () => {
-        if (run !== this.gRun) return;   // the run was reset while this spawn was queued
+        if (run !== this.gRun || g.player.dead) return;
         const m = g.mobs.spawn(kind, { level: lvl, variant: variant ?? 'normal', name, x, z, floor: this.courtFloor(), aggro: true, leash: 400, xpMul: 0.8 });
+        m.downAdvice = id => COURT_ADVICE[id] ?? w.advice;
         this.gMobs.push(m);
         g.fx.ring(m.pos, 3, 0xff5a2a, 0.5, 2);
       });
     }
     this.gDelay = 0.25 * k + 0.5;
   }
+  private waveHint(alive: number) {
+    const lead = this.gMobs.find(m => m.alive && m.variant === 'elite');
+    if (lead) {
+      for (const t of lead.mech?.tricks ?? []) {
+        if (t.id === 'overheat') {
+          if (lead.atk?.id === 'vent' && lead.state === 'windup') return 'Leave the vent ring';
+          if ((t as Overheat).venting && lead.state === 'stun') return 'Vent open · Hit Cinder';
+        }
+        if (t.id === 'link') {
+          const link = t as Link;
+          if (link.count) return `${link.count} link${link.count === 1 ? '' : 's'} · Hit Riveters`;
+          if (link.relinkIn) return `Links return · ${Math.ceil(link.relinkIn)}s`;
+          if (!link.scanned) return 'Riveters power Volt';
+          return this.game.combat.target === lead ? `${alive} left` : 'Shield down · Hit Volt';
+        }
+      }
+    }
+    return `${alive} left`;
+  }
+  private clearCourt() {
+    for (const m of this.gMobs) if (m.alive) this.game.mobs.remove(m);
+    this.gMobs.length = 0; this.gRun++;
+    this.game.combat.clearShots();
+  }
   private resetGauntlet() {
     const g = this.game;
-    for (const m of this.gMobs) if (m.alive) g.mobs.remove(m);
-    this.gMobs.length = 0; this.gState = 'idle'; this.gWave = -1; this.gRun++;
+    this.clearCourt();
+    this.gState = 'idle'; this.gWave = -1;
     for (const d of this.doors) { d.want = true; this.doorCollider(d); }
     g.mobs.bounds = null; g.combat.checkpoint = null;
     if (g.musicOverride === 'gauntlet') g.musicOverride = null;
@@ -517,7 +628,13 @@ export class East implements System {
   }
   private updateGauntlet(dt: number) {
     const g = this.game, st = g.state;
-    if (this.gState === 'idle') return;
+    if (this.gState === 'idle') {
+      if (this.retrying && !this.insideCourts()) this.setRetry(null);
+      return;
+    }
+    // The death report owns the screen. Do not call another wave, open a door or pay
+    // a clear while down, even if the last enemy and the player fell in the same frame.
+    if (g.player.dead) { if (this.gMobs.length) this.clearCourt(); return; }
     // the player left some other way (Return to Brasswick, a portal): stand the run down instead of holding sealed courts
     const p = g.player.pos;
     if (g.interior || Math.abs(p.x - GAUNTLET.x) > GAUNTLET.size * 1.5 + 22 || Math.abs(p.z - GAUNTLET.z) > GAUNTLET.size / 2 + 22) {
@@ -528,30 +645,33 @@ export class East implements System {
     }
     this.gDelay -= dt;
     const alive = this.gMobs.filter((m) => m.alive).length;
-    if (this.gState !== 'done') g.hud.setTimer('The Gauntlet', this.gWave < 0 ? 'READY' : `WAVE ${Math.min(5, this.gWave + 1)} / 5`, this.gState === 'fight' ? `${alive} left` : '');
-    if (this.gState === 'pre' && this.gDelay <= 0) { this.gWave = 0; this.spawnWave(0); this.gState = 'fight'; }
+    if (this.gState !== 'done') g.hud.setTimer('The Gauntlet', this.gState === 'pre' ? 'READY' : `WAVE ${Math.min(5, this.gWave + 1)} / 5`, this.gState === 'fight' ? this.waveHint(alive) : '');
+    if (this.gState === 'pre' && this.gDelay <= 0) { this.spawnWave(this.gWave); this.gState = 'fight'; }
     else if (this.gState === 'fight' && this.gDelay <= 0 && alive === 0) {
+      for (const m of this.gMobs) if (m.variant === 'elite') g.hud.notices.withdraw(m.name);
       this.gMobs.length = 0;
       if (this.gWave >= WAVES.length - 1) {
         this.gState = 'done'; this.gDelay = 4;
         if (g.musicOverride === 'gauntlet') g.musicOverride = null;   // the victory sting plays over the zone's own music
         const first = !st.flag('gauntlet_clear');
-        g.hud.banner('GAUNTLET CLEARED', first ? 'The Titan road is open' : 'Well fought', 'level');
+        g.hud.banner('GAUNTLET CLEARED', first ? 'Five waves clear · certify the crew' : 'Well fought', 'level');
         g.sfx('victory_sting'); g.slowMo(0.3, 1.2);
         this.bell.ring(12, 1.05);
         const c = GAUNTLET.courts[2];
         _v.set(c.x, this.courtFloor() + 1, c.z);
         g.loot.scrip(_v, first ? 900 : 300, 1.8); g.loot.item(_v, 'core', first ? 2 : 1, 1.5); g.loot.item(_v, 'kit', 2, 1.5); g.loot.item(_v, 'cell', 3, 1.5);
-        if (first) { st.setFlag('gauntlet_clear'); this.titanDoor.want = true; this.doorCollider(this.titanDoor); st.addXp(6000); }
+        if (first) { st.setFlag('gauntlet_clear'); st.addXp(6000); st.save(); }
         g.fx.levelUp(_v);
       } else {
         this.gState = 'between'; this.gDelay = 3.2;
         const next = WAVES[this.gWave + 1];
         if (next.court !== WAVES[this.gWave].court) {
           const d = this.doors[next.court]; d.want = true; this.doorCollider(d);
-          g.hud.toast(`Court ${['I', 'II', 'III'][next.court]} is open`, 'good', 'Move up');
+          g.combat.checkpoint = courtCheckpoint(next.court);
+          g.hud.toast(`Court ${COURT[next.court]} is open`, 'good', 'Checkpoint reached · Move up');
           g.sfx('gate_open');
-        } else g.hud.toast('Wave cleared', 'good');
+        } else if (next.court === 1) g.hud.toast('Next · Overseer Volt', 'good', next.advice);
+        else g.hud.toast('Wave cleared', 'good');
         st.d.hp = Math.min(st.maxHp, st.d.hp + st.maxHp * 0.25);
       }
     } else if (this.gState === 'between' && this.gDelay <= 0) {
@@ -592,6 +712,12 @@ export class East implements System {
       if (!gt.want && check) {
         const d = Math.hypot(p.x - gt.x, p.z - gt.z);
         gt.warnT -= 0.5;
+        if (d < gt.half + 3 && g.mobs.list.some(m => m.alive && m.aggro && m.elite?.gate === gt.def.id)) {
+          // Keep the objective on approach. Once the guard engages, its health
+          // strip and counter have this space until the fight breaks off.
+          g.hud.notices.withdraw('Gate sealed');
+          continue;
+        }
         if (d < gt.half + 3 && gt.warnT <= 0) {
           gt.warnT = 6;
           const e = ELITES.find((x) => x.gate === gt.def.id);

@@ -29,8 +29,9 @@ export const GATE = {
   east: { x: 7, z: 0 }, west: { x: -104, z: 0 }, north: { x: -22, z: -42 }, south: { x: -22, z: 42 },
 };
 export const SPAWN = { x: -8.5, z: -4.3, yaw: -1.47 };
-/** where a new game opens: on the street west of the square in the morning sun, the clock tower and its arch ahead and the first quest giver ten metres off (the hero comes back to SPAWN after that) */
-export const ARRIVAL = { x: -30, z: 6, yaw: -Math.PI / 2 };
+/** Aim through the arch with Odell six metres ahead, just off Rook's shoulder. */
+export const ARRIVAL = { x: -30, z: 6, yaw: Math.atan2(-42.5, -3.4) };
+export const arrivalPitch = (portrait: boolean) => portrait ? -.052 : -.178;
 
 export interface Rect { x0: number; x1: number; z0: number; z1: number; y: number; name: string }
 /** Flattened course pads in the peaceful west. */
@@ -67,7 +68,7 @@ export interface BandGate { id: string; x: number; z: number; axis: 'x' | 'z'; h
   back?: number }
 export const BAND_GATES: BandGate[] = [
   { id: 'g12', x: 65, z: 80, axis: 'z', half: 7, from: 1, to: 2 },
-  // 9 m back is the steep face of the bank west of the gate (52 degrees): the respawn stands on the level apron in front of it
+  // Keep the respawn on the dock apron.
   { id: 'g23', x: 120, z: 165, axis: 'x', half: 7, from: 2, to: 3, back: 6 },
   { id: 'g34', x: 185, z: 80, axis: 'z', half: 7, from: 3, to: 4 },
   { id: 'g45', x: 185, z: -80, axis: 'z', half: 7, from: 4, to: 5 },
@@ -216,6 +217,8 @@ export function roadKind(x: number, z: number): number {
 /** 1 inside rect, fading to 0 over `m` metres outside. */
 export function rectMask(x: number, z: number, x0: number, x1: number, z0: number, z1: number, m: number): number {
   const dx = Math.max(x0 - x, 0, x - x1), dz = Math.max(z0 - z, 0, z - z1);
+  // The rounded corners only matter inside the expanded rectangle.
+  if (dx >= m || dz >= m) return 0;
   return 1 - smooth(0, m, Math.hypot(dx, dz));
 }
 function segDist(px: number, pz: number, ax: number, az: number, bx: number, bz: number) {
@@ -237,7 +240,11 @@ export function ridgeAt(x: number, z: number): number {
   if (d > 13) return 0;
   let gate = 1;
   for (const g of BAND_GATES) {
-    const gd = Math.hypot(x - g.x, z - g.z);
+    // At the Docks the ridge meanders across the western approach. A
+    // circular notch left a second, 52-degree hump across the open road.
+    // Lengthen the apron along the road, keeping the gate mouth unchanged.
+    const dx = x - g.x;
+    const gd = Math.hypot(g.id === 'g23' && dx < 0 ? dx * .38 : dx, z - g.z);
     gate = Math.min(gate, smooth(g.half + 0.5, g.half + 7, gd));
   }
   // run the ridge full height into the blast wall: a taper here was a walkable ramp round the ridge end
@@ -293,7 +300,10 @@ function eastShape(x: number, z: number, base: number): number {
     const t = fbm(x * 0.017, z * 0.017, 3, 301) * 3.4 - 0.55;
     const q = Math.max(0, t), fq = q - Math.floor(q);
     const lvl = Math.floor(q) + smooth(0.62, 1.0, fq);
-    h = h * 0.35 + lvl * 5.5;
+    const mesa = h * 0.35 + lvl * 5.5;
+    // Ease the sharp boundary between the dock floor and the first mesa
+    // over the width of a loaded wagon. Keep the old grade off the road.
+    h = lerp(mesa, base * .3, (1 - smooth(120, 128, x)) * (1 - smooth(5, 9, Math.abs(z - 165))));
   } else if (b.id === 4) {
     // Slagworks: cratered ash with slag pits
     const pit = vnoise(x * 0.045, z * 0.045, 401);

@@ -15,7 +15,9 @@
 import * as THREE from 'three';
 import { clamp, clamp01, lerp, smooth } from '../../core/util.ts';
 import { DOWN } from './types.ts';
-import type { HumanAction, HumanPose, WeaponKind } from './types.ts';
+import { dockGesture } from './dock-gesture.ts';
+import { bearing, delivery } from './performance.ts';
+import type { HumanAction, HumanPose, WeaponKind, Lead } from './types.ts';
 
 export const L = 0, R = 1;
 /** Skeleton proportions for a 1.75 m character. */
@@ -62,7 +64,21 @@ export class Pose {
 
 /** Per-character animation memory. */
 export class AnimState {
+  lead?: Lead;
   phase = 0;           // gait cycle 0..1 (left foot plants at 0)
+  // The capsule can lose a single frame of travel on a joint in the road.
+  // Keep the pose's momentum separate from the distance clock.
+  pace = 0;
+  drive = 0;
+  lastSpeed = 0;
+  strideX = 0; strideZ = 1;
+  brace = -1;
+  /** 0 until the leading foot comes down, then 1 for left or 2 for right.
+   * A transition can keep the boot in the air past phase zero. */
+  get supportFoot() {
+    const side = this.phase < .5 ? L : R;
+    return this.out.footPos[side].y <= SK.ankle + .001 ? side + 1 : 0;
+  }
   ridePhase = 0;
   /** gait phase of the horse being ridden (set by the rig when mounted on a HorseRig saddle), or -1 */
   rideSync = -1;
@@ -224,87 +240,134 @@ function carry(P: Pose, hp: HumanPose, mv: number, swR: number, swL: number) {
   }
 }
 
-function idle(P: Pose, hp: HumanPose, st: AnimState) {
+/** Only the live player supplies the jump clock. Leave staged performances,
+ * weapon grips, hits and the first-person view on their authored tracks. */
+export function freeTravel(hp: HumanPose) {
+  return hp.jumpT !== undefined && !hp.fp && !hp.action && !hp.drawn &&
+    !hp.shoot && (hp.lunge ?? 0) < .02;
+}
+
+function idle(P: Pose, hp: HumanPose, st: AnimState, player = false) {
   neutral(P);
   const t = hp.time + st.seed;
   const br = Math.sin(t * 1.7), shift = noise1(t * 0.31), look = noise1(t * 0.17 + 5);
   const armed = hp.drawn && hp.weapon !== 'none';
-  P.hipsPos.x = shift * 0.018;
+  // Settle over one hip. The unloaded shoulder drops a little behind it.
+  const rest = player ? shift : 0;
+  const ease = player ? smooth(.29,.73,look)*smooth(-.6,.8,br) : 0;
+  P.hipsPos.x = shift * 0.018 + rest * .028;
   P.hipsPos.y = SK.hipY - 0.006 - br * 0.004 - (armed ? 0.076 : 0);
-  qe(P.hipsQ, 0.01, armed ? -0.28 : 0, shift * 0.025);
-  qe(P.spineQ, 0.015 + br * 0.008, armed ? 0.1 : 0, -shift * 0.02);
-  qe(P.chestQ, -0.02 - br * 0.014, armed ? 0.1 : 0, -shift * 0.012);
+  qe(P.hipsQ, 0.01, armed ? -0.28 : -.068*rest, shift * 0.025 + .033*rest);
+  qe(P.spineQ, 0.015 + br * 0.008, armed ? 0.1 : .035*rest, -shift * 0.02 - .046*rest);
+  qe(P.chestQ, -0.02 - br * 0.014, armed ? 0.1 : .087*rest, -shift * 0.012 - .019*rest);
   qe(P.headQ, 0.02 + br * 0.006, (armed ? 0.1 : 0) + smooth(0.45, 0.9, Math.abs(look)) * Math.sign(look) * 0.45, 0);
   for (let s = 0; s < 2; s++) {
     const k = sx(s);
-    hand(P, s, k * (0.275 + br * 0.004), -0.33 + br * 0.006, 0.05 + noise1(t * 0.4 + s * 3) * 0.012);
+    // Ease the sword arm on a breath as he looks across the street.
+    const loose = s === R ? ease : 0;
+    hand(P, s, k * (0.275 + br * 0.004 + .034*loose) + rest*.015,
+      -0.33 + br * 0.006 + k*rest*.016 + .052*loose,
+      0.05 + noise1(t * 0.4 + s * 3) * 0.012 + k*rest*.037 + .058*loose);
   }
   if (armed) {
     foot(P, L, 0.215, SK.ankle, 0.15, 0, 0.10);
     foot(P, R, -0.245, SK.ankle, -0.19, 0, -0.29);
     P.knee[R].set(-0.5, 0, 1);
   }
+  if (!armed && st.lead) bearing(P, st.lead, t);
   carry(P, hp, 0, 0, 0);
 }
 
-function gait(P: Pose, hp: HumanPose, st: AnimState, mv: number) {
+function gait(P: Pose, hp: HumanPose, st: AnimState, player: boolean) {
   neutral(P);
-  const v = hp.speed;
+  const v = player ? st.pace : hp.speed;
   const runK = smooth(2.4, 6.0, v), sprK = smooth(7.2, 9.6, v);
-  let mx = hp.moveX, mz = hp.moveZ;
+  // Player projects on the rig's +X. Crowd poses supply rightward motion.
+  let mx = player ? st.strideX : -hp.moveX, mz = player ? st.strideZ : hp.moveZ;
   const ml = Math.hypot(mx, mz);
   if (ml < 0.2) { mx = 0; mz = 1; } else { mx /= ml; mz /= ml; }
   const back = mz < -0.3 ? 1 : 0;
-  const duty = lerp(lerp(0.6, 0.3, runK), 0.26, sprK);
-  const cyc = cycleLength(v);
-  const Ls = Math.min(duty * cyc, lerp(0.95, 1.15, runK));
+  const cyc = player ? strideLength(v) : cycleLength(v);
+  // Keep a little double support in a slow walk, but free the trailing
+  // boot before a tight turn twists it past the planted ankle.
+  const duty = Math.min(player ? .53 : .585, stanceFraction(v,cyc));
+  const Ls = duty * cyc;
+  // Touch down a little closer at speed. Take the weight just after
+  // heel strike, before a straight leg can force the pelvis down.
+  const reach = player ? .44 - .04*runK : .44;
   const lift = lerp(lerp(0.09, 0.26, runK), 0.32, sprK), kick = lerp(0, 0.22, runK) + sprK * 0.08;
-  const sw = lerp(0.105, 0.065, runK);
+  const sw = lerp(0.105, player ? .087 : .065, runK);
   const ph = st.phase;
   for (let s = 0; s < 2; s++) {
     const p = frac(ph + (s === L ? 0 : 0.5));
     let along: number, y: number, pitch: number;
     if (p < duty) {
       const u = p / duty;
-      along = Ls * (0.44 - u);
+      along = Ls * (reach - u);
       y = SK.ankle;
-      pitch = lerp(-0.28, 0, smooth(0, 0.3, u)) + smooth(0.55, 1, u) * lerp(0.4, 0.75, runK);
+      pitch = lerp(-.19,0,smooth(0,.24,u)) + smooth(.57,1,u)*lerp(.39,.68,runK);
     } else {
       const u = (p - duty) / (1 - duty);
       const eu = u * u * (3 - 2 * u);
-      along = Ls * (-0.56 + eu * 1.0);
-      y = SK.ankle + lift * Math.sin(Math.PI * Math.min(1, u * 1.1)) + kick * Math.sin(Math.PI * clamp01(u * 1.9));
-      pitch = lerp(lerp(0.4, 0.75, runK) + 0.5 * runK, -0.28, smooth(0.3, 0.95, u));
+      // Match the ground's velocity at lift-off and touch-down.
+      const coast = u*(1-u)*(1-2*u)*Math.exp(-10*Math.min(u,1-u));
+      along = Ls * (reach - 1 + eu) - (1-duty)*cyc*coast;
+      // Round the heel recovery into the passing pose, without a kink at full fold.
+      const fold = player ? .92*bell(u,0,.205,.25,.59) : Math.sin(Math.PI * clamp01(u * 1.9));
+      y = SK.ankle + lift * Math.sin(Math.PI * u) + kick * fold;
+      pitch = lerp(lerp(.39,.68,runK)+.41*runK*smooth(0,.19,u),-.19,smooth(.26,.91,u));
     }
     const k = sx(s);
-    if (back) pitch *= -0.4;
-    // right side is -X, so moveX > 0 (strafe right) steps toward -X
-    foot(P, s, k * sw - mx * along, y, mz * along, pitch);
-    P.knee[s].set(k * 0.1 - mx * 0.3, 0, 1);
+    if (player) pitch *= mz < 0 ? .4*mz : mz;
+    else if (back) pitch *= -0.4;
+    const stagger = player ? .13 * mx * k : 0;
+    foot(P, s, k * sw + mx * along, y, mz * along + stagger, pitch);
+    P.knee[s].set(k * 0.1 + mx * 0.3, 0, 1);
   }
   const fwd = mz;
   const c2 = Math.cos(TAU * ph), s2 = Math.sin(TAU * ph);
-  const bounceA = lerp(0.018, 0.05, runK);
-  const crouch = 0.025 + 0.035 * runK + 0.02 * sprK;
-  P.hipsPos.set(0.014 * s2 * (1 - runK * 0.5), SK.hipY - crouch - bounceA * Math.cos(2 * TAU * (ph - duty * 0.5)), 0);
+  // Walk vaults over the support leg. A run compresses through it.
+  const bounceA = player ? lerp(-.014, .035, runK) : lerp(0.018, 0.05, runK);
+  const crouch = 0.025 + (player ? .042 : .035) * runK + 0.02 * sprK;
+  const weight = player ? lerp(.029*s2,.014*c2+.009*s2,runK) : 0.014 * s2 * (1 - runK * 0.5);
+  const compression = duty*.5 - (player ? .06*runK : 0);
+  P.hipsPos.set(weight, SK.hipY - crouch - bounceA * Math.cos(2 * TAU * (ph - compression)), 0);
   const leanF = (0.05 + 0.13 * runK + 0.1 * sprK) * fwd;
   const yawA = (0.09 + 0.07 * runK) * fwd;
   const roll = hp.lean * 0.24;
-  qe(P.hipsQ, leanF * 0.55, -yawA * c2, 0.035 * s2 + roll * 0.6);
-  qe(P.spineQ, leanF * 0.35, yawA * 0.9 * c2, roll * 0.25);
-  qe(P.chestQ, leanF * 0.2, yawA * 1.5 * c2, roll * 0.15);
-  qe(P.headQ, -leanF * 0.85, -yawA * 1.4 * c2 + hp.lean * 0.2, -roll * 0.6);
+  // Load the supporting knee before the first full arm swing. The hands
+  // trail the shoulder turn by a little under a twentieth of a cycle.
+  const push = player && st.drive < 1 ? 4*st.drive*(1-st.drive)*smooth(0,1.8,hp.speed-v) : 0;
+  P.hipsPos.y -= .038*push;
+  const shoulder = player ? .049*s2 : 0;
+  qe(P.hipsQ, leanF * 0.55 + .065*push, -yawA * c2, 0.035 * s2 + roll * 0.6);
+  qe(P.spineQ, leanF * 0.35 + .06*push, yawA * 0.9 * c2, roll * 0.25);
+  qe(P.chestQ, leanF * 0.2, yawA * 1.5 * c2, roll * 0.15 - shoulder);
+  qe(P.headQ, -leanF * 0.85 - .105*push, -yawA * 1.4 * c2 + hp.lean * (player ? -.23 : .2), -roll * 0.6 + .5*shoulder);
   // arms pump opposite the legs
-  const swR = c2, swL = -c2;
+  const swR = player ? .96*c2 + .27*s2 : c2, swL = -swR;
   for (let s = 0; s < 2; s++) {
     const k = sx(s), a = s === L ? swL : swR, af = Math.max(a, 0), ab = Math.max(-a, 0);
-    const wx = k * 0.275, wy = -0.325 + af * 0.03, wz = 0.05 + a * 0.17;
-    const rx = k * (0.27 - af * 0.07), ry = -0.2 + af * (0.17 + sprK * 0.08) - ab * 0.03, rz = 0.07 + a * (0.26 + sprK * 0.06) + af * 0.05;
-    hand(P, s, lerp(wx, rx, runK), lerp(wy, ry, runK), lerp(wz, rz, runK));
+    const wx = k * (0.275 + (player ? .025*ab : 0)), wy = -0.325 + af * 0.03, wz = 0.05 + a * 0.17;
+    const rx = k * (0.27 - af * 0.07 + (player ? .053*ab : 0));
+    const ry = -0.2 + af * (0.17 + sprK * 0.08) - ab * 0.03 + (player ? k*.046*s2 : 0);
+    const rz = 0.07 + a * (0.26 + sprK * 0.06) + af * 0.05;
+    hand(P, s, lerp(wx, rx, runK), lerp(wy, ry, runK), lerp(wz, rz, runK) - .069*push);
     P.elbow[s].set(k * 0.5, -0.3, -1);
   }
   carry(P, hp, 1, swR, swL);
-  void mv;
+}
+
+/** Ground travel in one support phase cannot exceed a leg's reach.
+ * Shorten the time in contact as the airborne stride gets longer. */
+export function stanceFraction(v: number, length = cycleLength(v)) {
+  return Math.min(.585, (.74+.108*smooth(2.4,6,v))/length);
+}
+
+function strideLength(v: number) {
+  // Half stick and below: take shorter steps instead of stretching the
+  // animation of a long stride over several seconds.
+  return v < 2 ? .49 + .48*v : cycleLength(v);
 }
 
 export function cycleLength(v: number) {
@@ -323,47 +386,106 @@ function landSquash(P: Pose, landT: number) {
   for (let s = 0; s < 2; s++) { P.handPos[s].y -= 0.06 * e; P.handPos[s].x += sx(s) * 0.07 * e; }
 }
 
-function ground(P: Pose, hp: HumanPose, st: AnimState) {
-  const mv = smooth(0.15, 1.3, hp.speed);
-  if (mv <= 0) idle(P, hp, st);
-  else if (mv >= 1) gait(P, hp, st, mv);
-  else { idle(P, hp, st); gait(tmpA, hp, st, mv); P.mix(tmpA, mv); }
-  landSquash(P, hp.landT);
-  settle(P, hp.settleT);
-  pivot(P, hp);
-  takeoff(P, hp);
+// The soles take the load first. Let the shoulders and loose hands follow,
+// then recover the balance over the lead leg without a second knee dip.
+function absorb(P: Pose, t: number, speed: number) {
+  if (t < 0 || t > .44) return;
+  const load = bell(t,0,.088,.088,.265);
+  const follow = bell(t,.025,.135,.135,.34);
+  const rise = bell(t,.22,.29,.29,.44);
+  const depth = .142 - .051*smooth(1,6,speed);
+  P.hipsPos.y -= depth*load - .011*rise;
+  P.hipsPos.z -= .028*load;
+  qmul(P.hipsQ, .13*load);
+  qmul(P.chestQ, .108*follow - .034*rise);
+  qmul(P.headQ, -.12*load - .073*follow + .02*rise);
+  for (let s=0; s<2; s++) {
+    const wrist = P.handPos[s];
+    wrist.x += sx(s)*(.077*load+.039*follow);
+    wrist.z += .065*follow - .045*rise;
+    wrist.y += .048*load - .073*follow;
+  }
+}
+
+// Only free third-person travel uses the player's acceleration history.
+// Never filter distance, weapon timing or the inputs used by the controller.
+function advanceStride(hp: HumanPose, st: AnimState, dt: number) {
+  const v = hp.speed;
+  const braking = (hp.settleT ?? 9) < .23 && v < st.lastSpeed;
+  st.lastSpeed = v;
+  if (st.lastLoco !== 'ground') {
+    st.pace = v;
+    st.drive = v > .15 ? 1 : 0;
+    if (st.lastLoco === 'air' && hp.landT === 0 && v > .15) st.phase = 0;
+  }
+  if (v > .15 && !braking) {
+    // Leave the weight on the nearer support, with the other heel free.
+    if (st.drive === 0) st.phase = (st.phase < .5 ? 0 : .5) + .17;
+    st.drive = Math.min(1, st.drive + dt/.125);
+    st.pace += clamp(v-st.pace, -20*dt, 32*dt);
+    if (v > .2 && v > .45*st.pace) { st.strideX = hp.moveX; st.strideZ = hp.moveZ; }
+  } else {
+    st.drive = Math.max(0, st.drive - dt/.195);
+    if (!st.drive) st.pace = 0;
+  }
+  if (v > .15) st.phase = frac(st.phase + v*dt/strideLength(st.pace));
+}
+
+function ground(P: Pose, hp: HumanPose, st: AnimState, player: boolean) {
+  const mv = player ? smooth(0,1,st.drive) : smooth(0.15, 1.3, hp.speed);
+  if (mv <= 0) idle(P, hp, st, player);
+  else if (mv >= 1) gait(P, hp, st, player);
+  else { idle(P, hp, st, player); gait(tmpA, hp, st, player); P.mix(tmpA, mv); }
+  if (!player) landSquash(P, hp.landT);
+  settle(P, hp.settleT, player);
+  pivot(P, hp, st, player);
+  takeoff(P, hp, player);
 }
 
 /** Take-off: the legs load for the first instant of a jump, so the rise reads as a push and not a lift. */
-function takeoff(P: Pose, hp: HumanPose) {
+function takeoff(P: Pose, hp: HumanPose, player: boolean) {
   const jt = hp.jumpT ?? 9;
   if (jt > 0.12 || hp.vy < 1) return;
-  const k = jt < 0.03 ? jt / 0.03 : 1 - smooth(0.05, 0.12, jt);
+  // On the first displayed jump frame the capsule is already rising.
+  const k = player ? (.30+.24*smooth(0,.022,jt))*(1-smooth(.022,.078,jt))
+    : jt < 0.03 ? jt / 0.03 : 1 - smooth(0.05, 0.12, jt);
+  if (player) {
+    // Begin the opposing knee and arm drive during the two or three
+    // takeoff frames, before the airborne snapshot takes over.
+    const reach = smooth(-.012,.092,jt);
+    P.footPos[L].lerp(_v1.set(.126,.42,.21),reach);
+    P.footPos[R].lerp(_v1.set(-.117,.12,-.24),reach);
+    P.handPos[R].lerp(_v1.set(-.32,.142,.327),reach);
+    P.handPos[L].lerp(_v1.set(.342,-.18,-.16),reach);
+  }
   P.hipsPos.y -= 0.24 * k; P.hipsPos.z -= 0.03 * k;
   qmul(P.hipsQ, 0.3 * k); qmul(P.chestQ, 0.14 * k); qmul(P.headQ, -0.3 * k);
   for (let s = 0; s < 2; s++) { P.handPos[s].z -= 0.2 * k; P.handPos[s].y -= 0.04 * k; P.knee[s].set(sx(s) * 0.25, 0, 1); }
 }
 /** Letting go of the stick at a run: the weight carries on over the feet, then rocks back and settles. */
-function settle(P: Pose, t: number | undefined) {
+function settle(P: Pose, t: number | undefined, player: boolean) {
   if (t === undefined || t > 0.7 || t < 0) return;
-  const e = t < 0.1 ? t / 0.1 : Math.exp(-(t - 0.1) * 6.5) * Math.cos((t - 0.1) * 9.5);
+  const e = player ? .72*bell(t,0,.13,.13,.36)-.13*bell(t,.26,.39,.39,.68)
+    : t < 0.1 ? t / 0.1 : Math.exp(-(t - 0.1) * 6.5) * Math.cos((t - 0.1) * 9.5);
   if (Math.abs(e) < 0.004) return;
   P.hipsPos.z += 0.085 * e; P.hipsPos.y -= 0.05 * Math.abs(e);
   qmul(P.hipsQ, 0.14 * e); qmul(P.chestQ, 0.1 * e); qmul(P.headQ, -0.16 * e);
   for (let s = 0; s < 2; s++) { P.handPos[s].z += 0.1 * e; P.handPos[s].y += 0.02 * Math.abs(e); }
 }
 /** Sharp reversal: one leg braces out along the slide, the hips sink and the body leans back against it. */
-function pivot(P: Pose, hp: HumanPose) {
+function pivot(P: Pose, hp: HumanPose, st: AnimState, player: boolean) {
   const k = hp.pivot ?? 0;
-  if (k < 0.004) return;
-  // slide direction in rig space (rig +X is the character's left)
-  const dx = -(hp.pivotX ?? 0), dz = hp.pivotZ ?? -1;
-  const lead = dx > 0.3 ? L : dx < -0.3 ? R : R, rear = lead === L ? R : L;
-  _v1.set(sx(lead) * 0.12 + dx * 0.42, SK.ankle, dz * 0.46);
-  P.footPos[lead].lerp(_v1, k); qe(_q2, -0.3, Math.atan2(dx, dz) * 0.35 + sx(lead) * 0.2); P.footQ[lead].slerp(_q2, k);
+  if (k < 0.004) { st.brace = -1; return; }
+  // Pick the outside boot once. Its local direction changes sign as the
+  // capsule turns through the slide, even while it still carries the weight.
+  const dx = (player ? 1 : -1)*(hp.pivotX ?? 0), dz = hp.pivotZ ?? -1;
+  if (!player || st.brace < 0) st.brace = dx > .3 ? L : R;
+  const lead = st.brace, rear = lead === L ? R : L;
+  _v1.set(sx(lead) * 0.12 + dx * (player ? .34 : .42), SK.ankle, dz * (player ? .39 : .46));
+  P.footPos[lead].lerp(_v1, k); qe(_q2, -0.3, (player ? dx*.52 : Math.atan2(dx, dz) * 0.35) + sx(lead) * 0.2); P.footQ[lead].slerp(_q2, k);
   _v1.set(sx(rear) * 0.14 - dx * 0.1, SK.ankle, -dz * 0.14);
   P.footPos[rear].lerp(_v1, k); qe(_q2, 0.12, sx(rear) * 0.3); P.footQ[rear].slerp(_q2, k);
-  P.hipsPos.x += -dx * 0.03 * k; P.hipsPos.z += -dz * 0.03 * k; P.hipsPos.y -= 0.15 * k;
+  P.hipsPos.x += -dx * 0.03 * k; P.hipsPos.z += -dz * 0.03 * k; P.hipsPos.y -= (player ? .107 : 0.15) * k;
   // lean away from the slide: +pitch is forward, +roll tips to the character's right (-X)
   qmul(P.hipsQ, -dz * 0.2 * k, 0, dx * 0.16 * k);
   qmul(P.spineQ, -dz * 0.14 * k, 0, dx * 0.1 * k);
@@ -372,18 +494,28 @@ function pivot(P: Pose, hp: HumanPose) {
 }
 
 // Three separate airborne poses, blended by vertical speed, so a jump has a push, a hang and a drop.
-function airRise(P: Pose) {
+function airRise(P: Pose, player: boolean) {
   // stretched: chest up, lead knee driving, trailing leg long with the toe pointed, off arm punched high
   neutral(P);
   P.hipsPos.y = SK.hipY + 0.02;
-  qe(P.hipsQ, -0.06); qe(P.spineQ, -0.1); qe(P.chestQ, -0.14); qe(P.headQ, -0.12);
+  if (player) {
+    qe(P.hipsQ, .018,-.18,.045); qe(P.spineQ,-.07,.15);
+    qe(P.chestQ,-.06,.22,-.115); qe(P.headQ,.10,-.17,.055);
+  } else {
+    qe(P.hipsQ, -0.06); qe(P.spineQ, -0.1); qe(P.chestQ, -0.14); qe(P.headQ, -0.12);
+  }
   foot(P, L, 0.1, 0.5, 0.26, 0.55);
   foot(P, R, -0.11, 0.06, -0.26, 1.15);
   P.knee[L].set(0.15, 0.3, 1); P.knee[R].set(-0.1, 0, 1);
-  hand(P, L, 0.26, 0.5, 0.26); hand(P, R, -0.4, -0.16, -0.24);
-  P.elbow[L].set(0.8, -0.6, -0.4); P.elbow[R].set(-0.6, -0.4, -0.8);
+  if (player) {
+    hand(P,L,.39,-.155,-.235); hand(P,R,-.29,.345,.33);
+    P.elbow[L].set(.56,-.3,-.95); P.elbow[R].set(-.72,-.78,-.33);
+  } else {
+    hand(P, L, 0.26, 0.5, 0.26); hand(P, R, -0.4, -0.16, -0.24);
+    P.elbow[L].set(0.8, -0.6, -0.4); P.elbow[R].set(-0.6, -0.4, -0.8);
+  }
 }
-function airApex(P: Pose, t: number) {
+function airApex(P: Pose, t: number, player: boolean) {
   // the hang: knees gathered under, arms floated wide, eyes on the landing
   neutral(P);
   const fl = Math.sin(t * 5) * 0.012;
@@ -392,26 +524,43 @@ function airApex(P: Pose, t: number) {
   foot(P, L, 0.13, 0.44 + fl, 0.2, 0.25);
   foot(P, R, -0.14, 0.36 - fl, 0.02, 0.6);
   P.knee[L].set(0.3, 0.2, 1); P.knee[R].set(-0.3, 0.2, 1);
-  hand(P, L, 0.58, 0.14 + fl, 0.1); hand(P, R, -0.58, 0.1 - fl, 0.06);
+  if (player) {
+    hand(P,L,.52,.02+fl,-.045); hand(P,R,-.465,.215-fl,.27);
+    qmul(P.chestQ,0,.08,-.055); qmul(P.headQ,-.087,-.08,.055);
+  } else {
+    hand(P, L, 0.58, 0.14 + fl, 0.1); hand(P, R, -0.58, 0.1 - fl, 0.06);
+  }
   P.elbow[L].set(0.5, -0.8, -0.5); P.elbow[R].set(-0.5, -0.8, -0.5);
 }
-function airFall(P: Pose, t: number, fast: number) {
+function airFall(P: Pose, t: number, fast: number, player: boolean, speed: number) {
   // the drop: legs reaching for the ground one ahead of the other, arms thrown up and fluttering, back arched
   neutral(P);
   const fl = Math.sin(t * 11) * 0.03 * (0.4 + 0.6 * fast);
   P.hipsPos.y = SK.hipY - 0.03;
   qe(P.hipsQ, 0.1 - 0.06 * fast); qe(P.spineQ, -0.04 - 0.06 * fast); qe(P.chestQ, -0.06 - 0.08 * fast); qe(P.headQ, 0.26);
-  foot(P, L, 0.13, 0.1 + fl, 0.2, 0.2);
-  foot(P, R, -0.14, 0.04 - fl, -0.1, 0.5);
+  if (player) {
+    // Reach with the heel. The other leg is still folding
+    // when the heel finds the ground and can pass straight into its swing.
+    const run = smooth(.5,6,speed);
+    foot(P,L,.115,SK.ankle,.052+.216*run,-.075-.088*run);
+    foot(P,R,-.125,.16+.165*run,-.061-.16*run,.24+.41*run);
+  } else {
+    foot(P, L, 0.13, 0.1 + fl, 0.2, 0.2);
+    foot(P, R, -0.14, 0.04 - fl, -0.1, 0.5);
+  }
   P.knee[L].set(0.2, 0, 1); P.knee[R].set(-0.2, 0, 1);
-  hand(P, L, 0.5, 0.3 + 0.22 * fast + fl * 2, 0.02); hand(P, R, -0.52, 0.26 + 0.2 * fast - fl * 2, -0.04);
+  if (player) {
+    hand(P,L,.52,.13+.31*fast+fl,-.095); hand(P,R,-.50,.055+.32*fast-fl,.225);
+  } else {
+    hand(P, L, 0.5, 0.3 + 0.22 * fast + fl * 2, 0.02); hand(P, R, -0.52, 0.26 + 0.2 * fast - fl * 2, -0.04);
+  }
   P.elbow[L].set(0.7, -0.5, -0.6); P.elbow[R].set(-0.7, -0.5, -0.6);
 }
-function air(P: Pose, hp: HumanPose) {
+function air(P: Pose, hp: HumanPose, player: boolean) {
   const rise = smooth(1.2, 5, hp.vy), fall = smooth(1.2, 6, -hp.vy);
-  airApex(P, hp.time);
-  if (rise > 0) { airRise(tmpA); P.mix(tmpA, rise); }
-  if (fall > 0) { airFall(tmpA, hp.time, smooth(8, 22, -hp.vy)); P.mix(tmpA, fall); }
+  airApex(P, hp.time, player);
+  if (rise > 0) { airRise(tmpA, player); P.mix(tmpA, rise); }
+  if (fall > 0) { airFall(tmpA, hp.time, smooth(8, 22, -hp.vy), player, hp.speed); P.mix(tmpA, fall); }
   // an air jump snaps into a tuck before it stretches again
   const jt = hp.jumpT ?? 9;
   if (jt < 0.2 && hp.vy > 1) { const k = 1 - smooth(0.04, 0.2, jt); for (let s = 0; s < 2; s++) P.footPos[s].y += 0.14 * k; qmul(P.hipsQ, 0.22 * k); }
@@ -1038,6 +1187,7 @@ function strain(P: Pose, hp: HumanPose) {
 function applyAction(P: Pose, hp: HumanPose, st: AnimState) {
   const a = hp.action, t = clamp01(hp.actionT);
   switch (a) {
+    case 'castLine': case 'catchLine': case 'driveWedge': dockGesture(P,hp); break;
     case 'sword1': swordArc(P, hp, SWORD1, 1); break;
     case 'sword2': swordArc(P, hp, SWORD2, -1); break;
     case 'sword3': swordChop(P, hp); break;
@@ -1149,6 +1299,10 @@ function applyAction(P: Pose, hp: HumanPose, st: AnimState) {
       // (nobody holds their head square to the person they talk to: each carries it a little turned and tipped, their own way)
       const cant = style % 2 ? 1 : -1;
       qmul(P.headQ, 0.06 * g3 * k + nod - 0.02, 0.1 * Math.sin(c * 2) * k + cant * 0.07, 0.04 * Math.sin(c) * (0.4 + 0.6 * k) + 0.03 * sw + cant * 0.06);
+      if (st.lead) {
+        delivery(P, st.lead, hp, k);
+        break;
+      }
       for (let s = 0; s < 2; s++) { tmpB.handPos[s].copy(P.handPos[s]); tmpB.handQ[s].copy(P.handQ[s]); }
       if (style === 1) {
         // firm: the left thumb in the belt, the right hand chopping each point down in front
@@ -1271,7 +1425,14 @@ const FULL_BODY: Partial<Record<NonNullable<HumanAction>, boolean>> = { swordSki
 /** Evaluate the final (transition-smoothed) pose for this frame into st.out. */
 export function evaluate(hp: HumanPose, st: AnimState, dt: number): Pose {
   // advance cycles
-  if (hp.locomotion === 'ground') st.phase = frac(st.phase + (Math.max(hp.speed, 0.6) * dt) / cycleLength(hp.speed));
+  const player = freeTravel(hp);
+  if (hp.locomotion === 'ground') {
+    if (player) advanceStride(hp, st, dt);
+    else {
+      if (hp.speed > .15) st.phase = frac(st.phase + hp.speed*dt/cycleLength(hp.speed));
+      if (hp.jumpT !== undefined) { st.lastSpeed = st.pace = hp.speed; st.drive = smooth(.15,1.3,hp.speed); }
+    }
+  }
   if (hp.locomotion === 'ride') {
     if (st.rideSync >= 0) st.ridePhase = st.rideSync;
     else st.ridePhase = frac(st.ridePhase + dt * horseCycleHz(hp.speed));
@@ -1279,8 +1440,8 @@ export function evaluate(hp: HumanPose, st: AnimState, dt: number): Pose {
   const P = tmpPose;
   LUNGE = hp.locomotion === 'ground' ? clamp01(hp.lunge ?? 0) : 0;
   switch (hp.locomotion) {
-    case 'ground': ground(P, hp, st); break;
-    case 'air': air(P, hp); break;
+    case 'ground': ground(P, hp, st, player); break;
+    case 'air': air(P, hp, player); break;
     case 'roll': roll(P, hp); break;
     case 'ride': ride(P, hp, st); break;
     case 'board': board(P, hp); break;
@@ -1294,6 +1455,14 @@ export function evaluate(hp: HumanPose, st: AnimState, dt: number): Pose {
   }
   const actionOK = hp.action && hp.locomotion !== 'dead' && hp.locomotion !== 'down' && (hp.locomotion !== 'roll' || FULL_BODY[hp.action]);
   if (actionOK) { applyAction(P, hp, st); strain(P, hp); }
+  if (actionOK && hp.strikePitch && hp.locomotion === 'ground') {
+    // Carry both grips and the shoulder turn through a low cut. The feet
+    // stay on the ground and the eyes keep looking toward the target.
+    const pitch = hp.strikePitch * bell(hp.actionT, .08, .31, .45, .76);
+    qpre(P.hipsQ, pitch);
+    qpre(P.headQ, -.42 * pitch);
+    P.hipsPos.y -= Math.max(0, pitch) * .10;
+  }
   if (hp.locomotion !== 'dead' && hp.locomotion !== 'down') flinch(P, hp);
   // head look
   if (hp.lookYaw !== 0 || hp.lookPitch !== 0) {
@@ -1305,11 +1474,15 @@ export function evaluate(hp: HumanPose, st: AnimState, dt: number): Pose {
   if (!st.started) { st.started = true; st.out.copy(P); st.from.copy(P); st.tr = 1; }
   else {
     const act = actionOK ? hp.action : null;
-    if (hp.locomotion !== st.lastLoco || act !== st.lastAction || hp.drawn !== st.lastDrawn || hp.weapon !== st.lastWeapon) {
+    // A second impulse reverses vertical speed without leaving 'air'.
+    // Blend the old reach into the new tuck just as on a ground launch.
+    const airJump = player && hp.locomotion === 'air' && hp.jumpT === 0;
+    if (hp.locomotion !== st.lastLoco || act !== st.lastAction || hp.drawn !== st.lastDrawn || hp.weapon !== st.lastWeapon || airJump) {
       st.from.copy(st.out);
       st.tr = 0;
       if (hp.locomotion !== st.lastLoco) st.trDur = hp.locomotion === 'dead' ? 0.42 : hp.locomotion === 'down' ? 0.07 : st.lastLoco === 'down' ? 0.2 : hp.locomotion === 'roll' ? 0.06 : st.lastLoco === 'roll' ? 0.14 : hp.locomotion === 'air' ? 0.1 : 0.14;
       else if (act !== st.lastAction) st.trDur = act ? 0.08 : 0.16;
+      else if (airJump) st.trDur = .09;
       else st.trDur = 0.2;
     }
     st.lastAction = act;
@@ -1321,6 +1494,7 @@ export function evaluate(hp: HumanPose, st: AnimState, dt: number): Pose {
     const u = st.tr * st.tr * (3 - 2 * st.tr);
     st.out.copy(st.from).mix(P, u);
   } else st.out.copy(P);
+  if (player && hp.locomotion === 'ground') absorb(st.out, hp.landT, st.pace);
   return st.out;
 }
 const tmpPose = new Pose();

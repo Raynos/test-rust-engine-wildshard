@@ -3,12 +3,13 @@
  * jumps), a missed ring costs three seconds. Course id `riding`.
  */
 import * as THREE from 'three';
+import { jumpHint } from '../../../cuts/game.ts';
 import { BRASS } from './millwork.ts';
 import { buildFirstGate, buildRidingYard, lapBell } from './riding-yard.ts';
 import { Rng } from '../../core/util.ts';
 import type { Game } from '../../../cuts/types.ts';
 import { T } from '../../gfx/textures.ts';
-import { Course } from '../../systems/world.ts';
+import { GuidedCourse } from './guided-course.ts';
 import { PAL } from '../layout.ts';
 import { cloth, crate, fence, hayBale, pixelText } from '../props.ts';
 import { B, PI, TRACK_LEN, hdr, hiddenCog, trackAt } from './kitB.ts';
@@ -39,6 +40,17 @@ export function build(game: Game) {
 
   // ---- rings: twin pylons that cradle each hoop, a jump under every third ----
   RINGS.forEach((rg, i) => {
+    // Two chalk chevrons mark the gather point at a canter. Short strokes
+    // follow the camber so they stay visible on the lakeside bends.
+    if (rg.jump) for (const offset of [6, 7]) {
+      const p = trackAt(rg.s - offset), paint = chunks.solid(p.x, p.z);
+      for (const side of [-1, 1]) for (let j = 0; j < 4; j++) {
+        const lateral = side * (.17 + j * .34), along = .32 - j * .18;
+        const x = p.x + p.dz * lateral + p.dx * along, z = p.z - p.dx * lateral + p.dz * along;
+        paint.box(.4, .018, .14, { at: [x, terrain.h(x,z) + .087, z], rot: [0, yawOf(p.dx,p.dz) + side * .487, 0],
+          color: j === 3 ? PAL.orange : PAL.cream, emit: .22, col: 'none' });
+      }
+    }
     const g = chunks.solid(rg.x, rg.z), gy = terrain.h(rg.x, rg.z) - 0.05;
     g.at(rg.x, gy, rg.z, yawOf(rg.dx, rg.dz), () => {
       const cy = rg.y - gy;
@@ -106,7 +118,7 @@ export function start(game: Game) {
   if (!TRACK_LEN) return;
   layout(game);
   const g = game;
-  const course = new Course(g, 'riding', 'Riding Course', RINGS.length);
+  const course = new GuidedCourse(g, 'riding', 'Riding Course', RINGS.length);
   const segments=48, geo=new THREE.TorusGeometry(RING_R,0.15,8,segments);
   // Alternating painted bands keep the hoop visible against both a sunlit lake and a shaded cliff.
   const colors: number[] = [], paint = new THREE.Color();
@@ -134,36 +146,47 @@ export function start(game: Game) {
     for (let k = -span; k <= span; k++) { const p = trackAt(around + k), d = (p.x - x) * (p.x - x) + (p.z - z) * (p.z - z); if (d < best) { best = d; bi = around + k; } }
     return [((bi % TRACK_LEN) + TRACK_LEN) % TRACK_LEN, Math.sqrt(best)] as const;
   };
-  const reset = () => { for (const r of rings) { r.state = 0; r.m.visible = true; r.m.scale.setScalar(1); } taken = 0; missed = 0; prog = 0; };
+  const reset = () => { for (const r of rings) { r.state = 0; r.pop = 0; r.m.visible = true; r.m.scale.setScalar(1); } taken = 0; missed = 0; prog = 0; };
 
   g.pois.push({ id: 'riding', x: start.x, z: start.z, icon: 'horse', label: 'Riding Course', color: '#ffb35c' });
   // a cog behind the far bend of the lake
   { const p = trackAt(Math.round(TRACK_LEN * 0.5)); const x = p.x - p.dz * -9, z = p.z + p.dx * -9; hiddenCog(g, 'cog_riding', x, g.terrain.h(x, z) + 0.9, z); }
 
-  g.addSystem({
+  const system = g.addSystem({
     update: (dt: number) => {
       const p = g.player.pos, riding = B.mounts?.state() === 'horse';
       const time = g.time;
+      hintT = Math.max(0, hintT - dt);
       if (bellTime > 0) {
         bellTime = Math.max(0, bellTime - dt);
         bell.rotation.x = Math.sin((1.6 - bellTime) * 10) * (bellTime / 1.6) ** 2 * 0.68;
       }
+      if (!course.running && (taken || missed)) reset();
       // ring looks
       const next = rings.find((r) => r.state === 0);
       for (const r of rings) {
         if (!r.m.visible) continue;
         if (r.pop > 0) { r.pop -= dt; r.m.scale.setScalar(1 + (0.35 - r.pop) * 2.2); if (r.pop <= 0) r.m.visible = false; continue; }
-        if (r.state === 2) r.mat.color.copy(MISS);
-        else if (course.running && r === next) { r.mat.color.copy(NEXT).multiplyScalar(0.8 + 0.2 * Math.sin(time * 7)); r.m.scale.setScalar(1 + 0.04 * Math.sin(time * 7)); }
+        const active = course.running && r === next;
+        const pulse = active ? Math.sin(time * 7) : 0;
+        r.mat.emissiveIntensity = active ? .94 + pulse * .32 : .36;
+        if (r.state === 2) { r.mat.color.copy(MISS); r.m.scale.setScalar(1); }
+        else if (active) { r.mat.color.copy(NEXT).multiplyScalar(0.8 + 0.2 * pulse); r.m.scale.setScalar(1 + 0.04 * pulse); }
         else { r.mat.color.copy(CY); r.m.scale.setScalar(1); }
       }
       // start line: crossed forward, in the saddle
       const sd = (p.x - start.x) * start.dx + (p.z - start.z) * start.dz, sp = (prev.x - start.x) * start.dx + (prev.z - start.z) * start.dz;
       const lat = Math.abs(-(p.x - start.x) * start.dz + (p.z - start.z) * start.dx);
-      const crossed = sp < 0 && sd >= 0 && lat < 4.6 && Math.abs(p.y - g.terrain.h(start.x, start.z)) < 5;
+      // Ignore discontinuities (travel, rescue or reload) across the timing line.
+      if (prev.distanceToSquared(p) > 36) {
+        if (course.running) { course.cancel(); reset(); }
+        prev.copy(p);
+        return;
+      }
+      const crossed = sp < 0 && sd >= 0 && sd < 4.6 && lat < 4.6 && Math.abs(p.y - g.terrain.h(start.x, start.z)) < 5;
       if (crossed && !course.running) {
         if (riding) { reset(); idx = START_S; course.start(); g.cameraRig.punch(4); }
-        else { hintT -= 1; if (hintT <= 0) { hintT = 3; g.hud.toast('Riding Course', 'info', 'Mount the loaner horse to start a lap'); } }
+        else if (!hintT) { hintT = 3; g.hud.toast('Riding Course', 'info', 'Mount the loaner horse to start a lap'); }
       }
       if (course.running) {
         if (!riding) { course.cancel(); reset(); }
@@ -171,7 +194,7 @@ export function start(game: Game) {
           const [ni, dist] = nearestIdx(p.x, p.z, idx, 14);
           let d = ni - idx; if (d > TRACK_LEN / 2) d -= TRACK_LEN; else if (d < -TRACK_LEN / 2) d += TRACK_LEN;
           prog += d; idx = ni;
-          if (dist > 34) { course.cancel(); reset(); }
+          if (dist > 34) { course.cancel(); reset(); prev.copy(p); return; }
           // rings
           for (const r of rings) {
             if (r.state !== 0) continue;
@@ -198,6 +221,16 @@ export function start(game: Game) {
               g.hud.toast(`Missed ring +${PENALTY}s`, 'warn'); g.sfx('ui_deny');
             }
           }
+          const target = rings[taken + missed]?.d;
+          const ahead = target ? target.s - START_S - prog : TRACK_LEN - prog;
+          const tangent = trackAt(idx);
+          const backwards = g.player.vel.x * tangent.dx + g.player.vel.z * tangent.dz < -2;
+          // The painted pair of chevrons is six to seven metres before each fence.
+          course.cue = backwards ? 'Turn around'
+            : !target ? `Finish · ${Math.max(0, ahead)} m`
+            : ahead < 0 ? 'Ring behind'
+            : target.jump && ahead <= 7 && g.player.grounded ? jumpHint(g) + ' now'
+            : `${target.jump ? 'Fence' : 'Ring'} · ${ahead} m`;
           if (prog >= TRACK_LEN - 6 && crossed) {
             const clean = missed === 0;
             if (clean) g.hud.toast('Clean lap', 'good', `All ${rings.length} rings`);
@@ -211,4 +244,5 @@ export function start(game: Game) {
       prev.copy(p);
     },
   });
+  if (game.dev) (window as any).waRiding = { course, system, rings };
 }

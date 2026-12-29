@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { ASHLAR, BRASS, IRON, VERDIGRIS, stoneArch, surveyLantern } from './millwork.ts';
+import { G_NOCAM } from '../../core/physics.ts';
 import { Rng, clamp, damp, lerp } from '../../core/util.ts';
 import type { MoveMode, Player } from '../../../cuts/types.ts';
 import type { Locomotion } from '../../entities/humanoid/types.ts';
@@ -7,7 +8,8 @@ import type { Game } from '../../../cuts/types.ts';
 import type { Geo } from '../../gfx/geo.ts';
 import { T } from '../../gfx/textures.ts';
 import { PAL } from '../layout.ts';
-import { bench, cloth, crate, pixelText } from '../props.ts';
+import { FLORA_KEEPOUT } from '../flora.ts';
+import { bench, cloth, crate, pixelText, slab } from '../props.ts';
 import { kit, near, placePlayer } from './kitA.ts';
 
 /**
@@ -21,7 +23,7 @@ const WP: Array<[number, number]> = [
   [-171.0, -207.6], [-170.6, -200.0], [-173.0, -192.0], [-177.2, -189.8], [-180.6, -193.4], [-181.8, -197.1],
 ];
 const HAIRPIN: [number, number] = [-165.4, -209.6];
-const WALK_W = 2.2, DS = 1.25, MAX_SLOPE = 0.58;
+const WALK_W = 2.65, DS = 1.25, MAX_SLOPE = 0.58;
 const DECK = { x: -180.5, z: -200.6, w: 7.0, d: 6.6 };
 const VIEW = { x: 0.67, z: 0.74 };            // unit direction from the lookout to the middle of the zone
 const BENCH = { x: DECK.x + 1.5, z: DECK.z + 1.2, ry: Math.atan2(VIEW.x, VIEW.z) };
@@ -35,6 +37,8 @@ const _v = new THREE.Vector3();
 interface Station { x: number; z: number; h: number; tx: number; tz: number; ground: number }
 let stations: Station[] = [];
 let deckY = 0, caveY = 0;
+/** Survey the built walking surface, including the level hairpin landing. */
+export function rockWalk() { return { stations, deck: { x: DECK.x, z: DECK.z, h: deckY } }; }
 
 function catmull(p0: number, p1: number, p2: number, p3: number, t: number) {
   return 0.5 * ((2 * p1) + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (-p0 + 3 * p1 - 3 * p2 + p3) * t * t * t);
@@ -59,9 +63,9 @@ function layoutPath(game: Game) {
   const last = fine[fine.length - 1], pl = pts[pts.length - 1];
   if (Math.hypot(last[0] - pl[0], last[1] - pl[1]) > 0.5) pts.push(last); else pts[pts.length - 1] = last;
 
-  // lookout height: the shelf under the middle of the deck (the summit knob may poke through one corner)
+  // Include the corners. The shoulder of the summit rises sharply by the last turn.
   deckY = -1e9;
-  for (let ix = -2; ix <= 2; ix++) for (let iz = -2; iz <= 2; iz++) deckY = Math.max(deckY, th(DECK.x + ix * 0.9, DECK.z + iz * 0.9));
+  for (let ix = -5; ix <= 5; ix++) for (let iz = -5; iz <= 5; iz++) deckY = Math.max(deckY, th(DECK.x + ix * DECK.w / 10, DECK.z + iz * DECK.d / 10));
   deckY += 0.3;
 
   const n = pts.length;
@@ -73,13 +77,13 @@ function layoutPath(game: Game) {
   for (let i = 0; i < n; i++) {
     const s = stations[i];
     let m = -1e9;
-    for (const along of [-0.6, 0, 0.6]) for (const lat of [-1.15, -0.55, 0, 0.55, 1.15]) {
+    for (const along of [-0.6, 0, 0.6]) for (const lat of [-WALK_W / 2, -0.6, 0, 0.6, WALK_W / 2]) {
       m = Math.max(m, th(s.x + s.tx * along - s.tz * lat, s.z + s.tz * along + s.tx * lat));
     }
     s.ground = m; s.h = m + 0.16;
   }
   stations[n - 1].h = Math.max(stations[n - 1].h, deckY);
-  // hairpin landing: stations around waypoint 5 share one height
+  // hairpin landing: stations around the turn share one height
   let hi0 = n, hi1 = 0;
   for (let i = 0; i < n; i++) if (Math.hypot(stations[i].x - HAIRPIN[0], stations[i].z - HAIRPIN[1]) < 4.2) { hi0 = Math.min(hi0, i); hi1 = Math.max(hi1, i); }
   for (let pass = 0; pass < 3; pass++) {
@@ -100,10 +104,103 @@ function boardwalk(game: Game) {
   const { chunks, terrain } = game, rng = new Rng(4646), n = stations.length;
   const hw = WALK_W / 2;
   const hp = stations.reduce((b, s) => (Math.hypot(s.x - HAIRPIN[0], s.z - HAIRPIN[1]) < Math.hypot(b.x - HAIRPIN[0], b.z - HAIRPIN[1]) ? s : b), stations[0]);
-  const onLanding = (x: number, z: number) => x > hp.x - 2.0 && x < hp.x + 3.1 && z > hp.z - 3.4 && z < hp.z + 1.6;
+  const turn = stations.indexOf(hp);
+  type Point = [number, number, number];
+  const edge = (a: Station, side: number): Point => [a.x - side * hw * a.tz, a.h, a.z + side * hw * a.tx];
+  const railV: number[] = [], railI: number[] = [];
+  // The handrail, fall-arrest cables and collision skin follow the same chord.
+  // Uprights stay vertical even on the steepest flights. A camera sees through the cable.
+  function guard(a: Point, b: Point, post: boolean, top = 3.75, flight?: [Station,Station,number]) {
+    const [x,y,z] = a, dx = b[0]-x, dy = b[1]-y, dz = b[2]-z;
+    const run = Math.hypot(dx,dz), yaw = Math.atan2(dx,dz);
+    const g = chunks.solid(x,z), k = railV.length / 3;
+    if (flight) {
+      // Bevel the kickboard into the handrail. A vertical wall and a banked
+      // plank otherwise form an acute corner that traps a sliding capsule.
+      const inset = .085 * flight[2];
+      for (let j=0;j<2;j++) {
+        const [px,py,pz] = j ? b : a, s = j ? flight[1] : flight[0];
+        railV.push(px+inset*s.tz,py-.16,pz-inset*s.tx, px,py+1.06,pz, px,py+top,pz);
+      }
+      railI.push(k,k+1,k+3, k+3,k+1,k+4, k+1,k+2,k+4, k+4,k+2,k+5);
+    } else {
+      for (const [px,py,pz] of [a,b]) railV.push(px,py-.16,pz, px,py+top,pz);
+      railI.push(k,k+1,k+2, k+2,k+1,k+3);
+    }
+    g.at(x,y,z,yaw,()=>{
+      const beam = (h0: number,h1: number,w: number,h: number,color: number,layer: number) => {
+        g.box(w,h,Math.hypot(run,h1-h0)+.015,{at:[0,(h0+h1)/2,run/2],rot:[-Math.atan2(h1-h0,run),0,0],color,layer,uvScale:.75,col:'none'});
+      };
+      beam(-.06,dy-.06,.17,.27,PAL.woodDark,T.PLANKS);
+      beam(.54,dy+.54,.045,.055,BRASS,T.METAL);
+      beam(1.06,dy+1.06,.105,.105,0xbd9566,T.TIMBER);
+      beam(top,dy+top,.045,.045,IRON,T.METAL);
+      if (top > 2.35) beam(2.35,dy+2.35,.021,.021,0x947658,T.METAL);
+      const height = post ? top : 1.1;
+      g.box(.12,height+.32,.12,{at:[0,height/2-.16,0],color:PAL.woodDark,layer:T.TIMBER,grad:.78,col:'none'});
+      g.box(.16,.13,.16,{at:[0,1.05,0],color:BRASS,layer:T.BRASS,col:'none'});
+      if (post) {
+        g.box(.17,.18,.17,{at:[0,top,0],color:IRON,layer:T.METAL,col:'none'});
+        g.box(.13,.055,.13,{at:[0,top+.11,0],color:PAL.amber,emit:.5,col:'none'});
+      }
+    });
+  }
+  // Step down from each recovery stair onto the planks. The raised nosing
+  // keeps an uphill diagonal on the main trail, away from the descending stair.
+  const returns = [turn - 6, turn + 7];
+  function returnWalk(first: number) {
+    const s = stations[first], sign = Math.sign(s.tz);
+    const g = chunks.solid(s.x,s.z), vertices: number[] = [], indices: number[] = [];
+    const outside = (p: Point): Point => [p[0]+sign*1.85,p[1],p[2]];
+    function bay(l: Point,r: Point,fl: Point,fr: Point, depth = .25) {
+      const k = vertices.length/3;
+      for (const p of [l,r,fr,fl]) vertices.push(...p);
+      indices.push(k,k+1,k+2,k,k+2,k+3);
+      for (const tri of [[l,r,fr],[l,fr,fl]]) {
+        slab(g,tri,[0,-depth,0],{color:ASHLAR,layer:T.ROCK},{color:IRON,layer:T.ROCK});
+      }
+    }
+    const lo = edge(s,-1), hi = edge(stations[first+1],-1);
+    const lip = .60;
+    const b: Point = [lo[0], lo[1]+lip, lo[2]], a: Point = [hi[0], hi[1]+lip, hi[2]];
+    bay(b,a,outside(b),outside(a),lip+.1);
+    guard(b,outside(b),true,1.35);
+    guard(outside(b),outside(a),true,1.35);
+    const v = vertices.length / 3;
+    for (const p of [lo,hi,a,b]) vertices.push(...p);
+    indices.push(v,v+1,v+2,v,v+2,v+3);
+    g.beam(b,a,.1,.085,{color:BRASS,layer:T.BRASS,col:'none'});
+    const run = sign < 0 ? 5.65 : 4.75;
+    const x = sign < 0 ? -164.6 : -169.25;
+    const z = a[2]+sign*run;
+    const toe: Point = [x, terrain.h(x+sign*.95,z)+.045,z];
+    bay(a,toe,outside(a),outside(toe));
+    guard(outside(a),outside(toe),true,1.35);
+    guard(toe,a,true,1.35);
+    // Paired amber markers show the way back even under the hairpin.
+    for (const t of [0, .5, 1]) {
+      const px = lerp(a[0], toe[0], t) + sign * 1.85, py = lerp(a[1], toe[1], t), pz = lerp(a[2], toe[2], t);
+      const drop = Math.max(.25, py - terrain.h(px, pz) + .32);
+      g.box(.29,drop,.29,{at:[px,py-drop/2,pz],color:IRON,layer:T.ROCK,grad:.6,col:'none'});
+      if (t === 0) continue;
+      g.box(.13,1.48,.13,{at:[px,py+.68,pz],color:PAL.woodDark,layer:T.TIMBER,col:'none'});
+      g.box(.22,.19,.22,{at:[px,py+1.46,pz],color:BRASS,layer:T.BRASS,col:'none'});
+      g.cylUp(.09,.09,.27,8,{at:[px,py+1.55,pz],color:PAL.amber,emit:1.2,col:'none'});
+      g.cylUp(.05,.17,.12,8,{at:[px,py+1.82,pz],color:IRON,layer:T.METAL,col:'none'});
+    }
+    // Brass nosings lead up out of the shadow of the switchback.
+    for (let i=0;i<13;i++) {
+      const t=(i+.5)/13;
+      g.box(1.7,.04,.09,{at:[lerp(a[0],toe[0],t)+sign*.925,lerp(a[1],toe[1],t)+.016,lerp(a[2],toe[2],t)],
+        color:i%3 ? BRASS : PAL.cream, layer:T.BRASS,emit:i%3 ? 0 : .45,col:'none'});
+    }
+    const col=game.physics.addTrimesh(new Float32Array(vertices),new Uint32Array(indices));
+    game.physics.meta.set(col.handle,{tag:'stone'});
+  }
+  returns.forEach(returnWalk);
   // The deck underfoot is one continuous ribbon through every station, each edge set out along that station's own
   // normal. Straight slabs per segment left the next slab's end standing proud of the last on the inside of every
-  // bend (up to 0.3 m at the hairpin), and the hero stopped dead on it. The slabs below are only a backing now.
+  // bend (up to 0.3 m at the hairpin), and the hero stopped dead on it. Each plank below is cut to these exact mitres.
   {
     const v: number[] = [], idx: number[] = [];
     for (const s of stations) v.push(s.x + s.tz * hw, s.h, s.z - s.tx * hw, s.x - s.tz * hw, s.h, s.z + s.tx * hw);
@@ -117,31 +214,32 @@ function boardwalk(game: Game) {
     const d = Math.hypot(b.x - a.x, b.z - a.z), yaw = Math.atan2(b.x - a.x, b.z - a.z), pitch = -Math.atan2(b.h - a.h, d);
     const len = Math.hypot(d, b.h - a.h);
     const g = chunks.solid(mx, mz);
-    g.push().translate(mx, mh, mz);
-    // deck: a backing slab under the walking ribbon (above) + individual planks
-    g.colBox(WALK_W, 0.3, len + 0.25, { rot: [pitch, yaw, 0], at: [0, -0.55, 0], tag: 'wood' });
-    g.push().rotateY(yaw).rotateX(pitch);
-    const np = 3;
-    for (let k = 0; k < np; k++) g.box(WALK_W + rng.range(-0.08, 0.12), 0.09, len / np - 0.04, { at: [rng.range(-0.04, 0.04), -0.045, -len / 2 + (k + 0.5) * (len / np)], rot: [0, rng.range(-0.025, 0.025), 0], color: (i + k) % 2 ? 0xb98548 : 0xa9753f, layer: T.PLANKS, uvScale: 0.9, jit: 0.08, col: 'none' });
-    for (const s of [-1, 1]) g.box(0.16, 0.2, len + 0.2, { at: [s * (hw - 0.22), -0.19, 0], color: PAL.woodDark, layer: T.PLANKS, uvScale: 0.6, col: 'none' });
-    g.pop();
-    // sides: rail where the ground falls away, nothing where the cliff is the wall
     for (const s of [-1, 1]) {
-      const ox = -a.tz * s, oz = a.tx * s;   // lateral unit (approx; uses station a)
-      const out = terrain.h(mx + ox * (hw + 0.9), mz + oz * (hw + 0.9));
-      const wall = out > mh + 0.9;
-      // inside a tight bend the edge folds back over the planks: no rail there
-      const ex = mx + ox * (hw - 0.06), ez = mz + oz * (hw - 0.06);
-      let folded = onLanding(ex, ez);
-      for (let j = 0; j < n; j++) if (Math.abs(j - i) >= 2 && j !== i + 2 && Math.hypot(stations[j].x - ex, stations[j].z - ez) < hw - 0.12) { folded = true; break; }
-      if (!wall && !folded) {
-        g.push().rotateY(yaw).rotateX(pitch);
-        g.box(0.07, 0.07, len + 0.1, { at: [s * (hw - 0.06), 1.02, 0], color: 0xb89a6a, col: 'none' });
-        g.box(0.05, 0.05, len + 0.1, { at: [s * (hw - 0.06), 0.55, 0], color: 0x9a8058, col: 'none' });
-        g.pop();
-        g.colBox(0.12, 1.7, len + 0.2, { rot: [pitch, yaw, 0], at: [ox * (hw - 0.04), 0.75, oz * (hw - 0.04)] });
-        g.box(0.13, 1.25, 0.13, { at: [(a.x - mx) + ox * (hw - 0.06), (a.h - mh) + 0.5, (a.z - mz) + oz * (hw - 0.06)], color: PAL.woodDark, layer: T.PLANKS, uvScale: 0.8, col: 'none' });
-      }
+      if (s === 1 && i >= turn-2 && i < turn+2) continue; // outer edge follows the bench landing
+      if (s === -1 && returns.includes(i)) continue;
+      guard(edge(a,s),edge(b,s), i%3===0 || i===turn-2 || i===turn+2,3.75,[a,b,s]);
+    }
+    g.push().translate(mx, mh, mz);
+    // Cut boards fan around bends. No second slab under the deck to pin
+    // someone walking on the rock shelf, or to snag the lip of a turn.
+    const point = (side: number, t: number): Point => {
+      const p=edge(a,side), q=edge(b,side);
+      return [lerp(p[0],q[0],t)-mx,lerp(p[1],q[1],t)-mh,lerp(p[2],q[2],t)-mz];
+    };
+    for (let j=0;j<3;j++) {
+      const t0=(j+.022)/3, t1=(j+.978)/3;
+      slab(g,[point(-1,t0),point(1,t0),point(1,t1),point(-1,t1)],[0,-.115,0],
+        {color:rng.pick([0xae7948,0xb98550,0xb3814d,0xa97949]),layer:T.PLANKS,uvScale:.75},
+        {color:0x715037,layer:T.PLANKS});
+    }
+    g.push().rotateY(yaw).rotateX(pitch);
+    for (const side of [-1,1]) g.box(.16,.21,len+.12,{at:[side*(hw-.26),-.21,0],color:PAL.woodDark,layer:T.TIMBER,col:'none'});
+    if (i%7===2 || i===turn-3) {
+      for(const side of [-1,1]) g.box(.58,.022,.095,{at:[side*.234,.012,0],rot:[0,side*.57,0],color:PAL.cream,emit:.23,col:'none'});
+    }
+    g.pop();
+    for (const s of [-1, 1]) {
+      const ox = -a.tz * s, oz = a.tx * s;
       // support posts down to the rock every other station
       if (i % 2 === 0) {
         const px = a.x + ox * (hw - 0.22), pz = a.z + oz * (hw - 0.22), gy = terrain.h(px, pz);
@@ -180,25 +278,32 @@ function boardwalk(game: Game) {
     }
     g.box(WALK_W + 1.1, 0.7, 0.14, { at: [0, 2.85, 0.4], color: PAL.slateDeep, layer: T.PANEL });
     g.push().translate(0, 2.85, 0.32).rotateY(Math.PI); pixelText(g, 'THE ROCK', 0.075, { color: PAL.amber, emit: 0.55 }); g.pop();
-    g.push().translate(0, 2.85, 0.48); pixelText(g, 'MIND THE EDGE', 0.05, { color: PAL.cream, emit: 0.3 }); g.pop();
+    g.push().translate(0, 2.85, 0.48); pixelText(g, 'PATH DOWN', 0.05, { color: PAL.cream, emit: 0.3 }); g.pop();
   });
   // hairpin landing: a bench and crates on the outside of the bend
   const gh = chunks.solid(hp.x, hp.z);
+  // The outgoing planks climb past the corner. Keep the return outside
+  // their full width so an off-centre landing clears the end of the cable.
+  const exit = edge(stations[turn+2],1);
+  const corners: Point[] = [edge(stations[turn-2],1), [hp.x+2.84,hp.h,hp.z+1.34],
+    [hp.x+2.84,hp.h,hp.z-3.14], [hp.x-1.64,hp.h,hp.z-3.14],
+    [hp.x-1.64,hp.h,hp.z-1.96], exit];
+  for (let j=1;j<corners.length;j++) guard(corners[j-1],corners[j],true);
   gh.at(hp.x, hp.h, hp.z, 0, () => {
     gh.box(4.6, 0.12, 4.6, { at: [0.6, -0.08, -0.9], color: 0xa9753f, layer: T.PLANKS, uvScale: 0.8, col: true });
     for (const [x, z] of [[2.7, -3.0], [2.7, 1.2], [-1.5, -3.0]] as const) {
       const gy = terrain.h(hp.x + x, hp.z + z), L = clamp(hp.h - gy + 0.5, 0.6, 16);
       gh.box(0.22, L, 0.22, { at: [x, -0.1 - L / 2, z], color: PAL.woodDark, layer: T.PLANKS, grad: 0.75, col: 'none' });
     }
-    // outer rails (east and north)
-    gh.box(0.07, 0.07, 4.6, { at: [2.84, 1.02, -0.9], color: 0xb89a6a }); gh.colBox(0.12, 1.7, 4.6, { at: [2.84, 0.75, -0.9] });
-    gh.box(4.6, 0.07, 0.07, { at: [0.6, 1.02, -3.14], color: 0xb89a6a }); gh.colBox(4.6, 1.7, 0.12, { at: [0.6, 0.75, -3.14] });
-    gh.box(1.1, 0.07, 0.07, { at: [2.3, 1.02, 1.34], color: 0xb89a6a }); gh.colBox(1.1, 1.7, 0.12, { at: [2.3, 0.75, 1.34] });
-    gh.box(0.07, 0.07, 2.3, { at: [-1.64, 1.02, -2.0], color: 0xb89a6a }); gh.colBox(0.12, 1.7, 2.3, { at: [-1.64, 0.75, -2.0] });
-    for (const [x, z] of [[2.84, -3.14], [2.84, 1.3], [-1.6, -3.14], [0.6, -3.14], [2.84, -0.9], [1.75, 1.34], [-1.64, -0.85]] as const) gh.box(0.13, 1.2, 0.13, { at: [x, 0.55, z], color: PAL.woodDark, layer: T.PLANKS, col: 'none' });
+    gh.box(4.6,.2,.19,{at:[.6,-.23,-3.09],color:PAL.woodDark,layer:T.TIMBER,col:'none'});
+    for (const x of [-1.5,2.7]) {
+      gh.box(.21,.24,4.55,{at:[x,-.23,-.9],color:PAL.woodDark,layer:T.TIMBER,col:'none'});
+      gh.box(.32,.28,.32,{at:[x,-.49,-3],color:BRASS,layer:T.METAL,col:'none'});
+    }
     gh.at(2.2, 0, -1.2, -Math.PI / 2, () => bench(gh, 1.8));
     gh.at(1.6, 0, -2.5, 0.3, () => { crate(gh, 0.7); crate(gh, 0.5, { x: -0.8, z: 0.1, ry: 0.6, alt: true }); });
   });
+  game.physics.addTrimesh(new Float32Array(railV),new Uint32Array(railI),G_NOCAM);
 }
 
 function lookout(game: Game) {
@@ -220,7 +325,16 @@ function lookout(game: Game) {
       const len = Math.hypot(x1 - x0, z1 - z0), ry = Math.atan2(x1 - x0, z1 - z0), cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
       g.box(0.08, 0.08, len, { at: [cx, 1.05, cz], rot: [0, ry, 0], color: PAL.orange, layer: T.METAL, col: 'none' });
       g.box(0.05, 0.05, len, { at: [cx, 0.55, cz], rot: [0, ry, 0], color: PAL.slateDark, layer: T.METAL, col: 'none' });
-      g.colBox(0.12, 1.7, len, { at: [cx, 0.75, cz], rot: [0, ry, 0] });
+      // Continue the cable fence around the overlook. The vista camera
+      // passes through the wires on its way out over the valley.
+      for (const height of [2.35, 3.75]) {
+        g.box(.026, .026, len, { at: [cx, height, cz], rot: [0, ry, 0], color: BRASS, layer: T.METAL, col: 'none' });
+      }
+      game.physics.addBox(DECK.x + cx, deckY + 1.8, DECK.z + cz, .06, 1.95, len / 2, ry, G_NOCAM);
+      for (const [x,z] of [[x0,z0],[x1,z1]]) {
+        g.box(.075, 2.7, .075, { at: [x, 2.4, z], color: IRON, layer: T.METAL, col: 'none' });
+        g.box(.13, .15, .13, { at: [x, 3.75, z], color: BRASS, layer: T.BRASS, col: 'none' });
+      }
       const k = Math.max(1, Math.round(len / 1.7));
       for (let i = 0; i <= k; i++) g.box(0.1, 1.1, 0.1, { at: [lerp(x0, x1, i / k), 0.55, lerp(z0, z1, i / k)], color: PAL.slateDark, layer: T.METAL, col: 'none' });
     };
@@ -329,6 +443,8 @@ function cave(game: Game) {
 }
 
 export function build(game: Game) {
+  // The crown of a tree rooted on the shelf below can fill the entire landing.
+  FLORA_KEEPOUT.push([HAIRPIN[0], HAIRPIN[1], 3.5]);
   layoutPath(game);
   boardwalk(game);
   lookout(game);
@@ -396,7 +512,8 @@ export function start(game: Game) {
     },
   });
 
-  // ---- cave: pull the camera in while squeezing through ----
+  // Shorten the boom around the bench too, clear of the outside posts.
+  const hp = stations.reduce((b, s) => (Math.hypot(s.x - HAIRPIN[0], s.z - HAIRPIN[1]) < Math.hypot(b.x - HAIRPIN[0], b.z - HAIRPIN[1]) ? s : b), stations[0]);
   const loc = { x: 0, z: 0 };
   let squeeze = 0, mine = false, dripT = 2, found = false;
   game.addSystem({
@@ -406,7 +523,17 @@ export function start(game: Game) {
       caveLocal(p.x, p.z, loc);
       let target = 0;
       if (Math.abs(p.y - caveY) < 3 && loc.z > -0.4 && loc.z < 14.4 && loc.x > -2.8 && loc.x < 2.8) target = loc.z < 9 ? 1 : 0.35;
-      squeeze = damp(squeeze, target, target > squeeze ? 5 : 2.5, dt);
+      // The opposite flight can cross a full-length boom on the switchback.
+      // Keep sideways stick corrections from winding the view into the rails.
+      let distanceSq = 25;
+      if (!pl.mode) for (const s of stations) {
+        const dx = p.x - s.x, dz = p.z - s.z, dy = p.y - s.h;
+        distanceSq = Math.min(distanceSq, dx*dx + dz*dz + dy*dy);
+      }
+      const trail = clamp((5 - Math.sqrt(distanceSq)) / 2.5, 0, 1);
+      if (trail > .5 && Math.abs(game.input.moveX) > .12) game.cameraRig.autoFollow = false;
+      const pull = Math.max(target, .62 * trail);
+      squeeze = damp(squeeze, pull, pull > squeeze ? 5 : 2.5, dt);
       if (squeeze > 0.01) { mine = true; game.camDist = lerp(1, 0.4, squeeze); }
       else if (mine) { mine = false; game.camDist = 1; }
       if (target > 0) {
@@ -420,10 +547,10 @@ export function start(game: Game) {
   k.chest('rock_cave_cache', loc.x, caveY + 0.4, loc.z, CAVE.ry + Math.PI, { scrip: 180, items: [['servo', 2], ['wire', 4], ['kit', 2]], xp: 140 }, { label: 'Open hidden cache', secret: "Climber's stash" });
 
   // ---- collectibles + map ----
-  const hp = stations.reduce((b, s) => (Math.hypot(s.x - HAIRPIN[0], s.z - HAIRPIN[1]) < Math.hypot(b.x - HAIRPIN[0], b.z - HAIRPIN[1]) ? s : b), stations[0]);
   k.cog('cog_rock_hairpin', hp.x + 2.2, hp.h + 1.3, hp.z - 2.6, 'Hairpin landing on the Rock');
   k.cog('cog_rock_flag', DECK.x - DECK.w / 2 + 2.0, deckY + 4.2, DECK.z - DECK.d / 2 + 0.3, 'On the lookout sign');
-  game.pois.push({ id: 'rock', x: -176, z: -190, icon: 'sun', label: 'The Rock', color: '#ffb347', big: true });
+  game.pois.push({ id: 'rock', x: stations[0].x, z: stations[0].z, icon: 'sun', label: 'The Rock · Trailhead', color: '#ffb347', big: true });
   game.pois.push({ id: 'rock_lookout', x: DECK.x, z: DECK.z, icon: 'star', label: 'Lookout', color: '#5ef0ff', show: () => game.state.found('vista_rock') });
+  game.pois.push({ id: 'rock_cave', x: CAVE.x, z: CAVE.z, icon: 'shield', label: 'Squeeze cave', color: '#84cfc5', show: () => game.state.found('rock_cave') });
   if (game.dev) (window as any).waRock = { stations, deckY: () => deckY, caveY: () => caveY, sit, CAVE, BENCH };
 }

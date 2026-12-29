@@ -19,7 +19,7 @@ import { Chunks } from './room/world/chunks.ts';
 import { Environment } from './room/world/environment.ts';
 import { placeEscarpments, loadCliffs } from './room/world/escarpment.ts';
 import { loadFieldstone } from './room/world/fieldstone.ts';
-import { FLORA_KEEPOUT, scatterFlora } from './room/world/flora.ts';
+import { scatterYard } from './room/world/flora.ts';
 import { loadPieces } from './room/world/pieces.ts';
 import { Terrain } from './room/world/terrain.ts';
 import { buildRoads } from './room/world/roads.ts';
@@ -77,7 +77,7 @@ export async function buildRoom() {
     const state = answering({ d: saved, flag: (k: string) => FAR_IN[k] ?? 0, count: () => 0, setFlag() {}, up: () => 0, world: 'built' });
     const parts: Record<string, any> = {
       scene: new Scene(), camera: new PerspectiveCamera(60, 16 / 9, .3, 840), state, systems: [] as { update(dt: number, rdt: number): void }[], floors: [], climbs: [], pois: [], safeSpots: [], plateFns: [], interior: null, started: true, time: 0, simTime: 0,
-      activeCourse: null, cratefall: null, audio: null, dev: false, zoneName: '', hooks: {}, travelling: false, paused: false,
+      activeCourse: null, cratefall: null, audio: null, human: null, dev: false, zoneName: '', hooks: {}, travelling: false, paused: false,
       player: answering({ pos: new Vector3(-30, 0, 6), vel: new Vector3(), yaw: 0, mode: null, dead: false, controllable: true, radius: .36 }),
       mobs: answering({ list: [], camps: [], inCombat: 0 }), renderer: answering({ frame: answering({ water: new Scene() }), quality: { name: 'high', shadowDist: 120, shadowSize: 2048, shadowFarEvery: 1, grass: 1 } }),
     };
@@ -99,8 +99,7 @@ export async function buildRoom() {
     parts.town = buildTown(chunks, terrain); chunks.flush();
     east.buildEast(game); chunks.flush();
     for (const [name, p] of [...world, ...west]) { run(`build ${name}`, () => p.build?.(game)); chunks.flush(); }
-    for (const k of [[92, -11, 13], [46, 152, 11], [206, 174, 13], [166, 14, 24], [205, -126, 24], [56, -160, 17], [-148, 25, 10], [-104, -156, 7], [22, -38, 5]] as [number, number, number][]) FLORA_KEEPOUT.push(k);
-    scatterFlora(chunks, terrain); chunks.flush();
+    scatterYard(chunks, terrain); chunks.flush();
     chunks.build(physics); parts.scene.add(chunks.group);
     await placeEscarpments(game);
     run('start east', () => { parts.east = new east.East(game); });

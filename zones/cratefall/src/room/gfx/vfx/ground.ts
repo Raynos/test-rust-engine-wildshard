@@ -71,6 +71,7 @@ export class GroundMarks {
           float fk = mix(1.0, 0.15 + 0.45 * smoothstep(uNear * 0.6, uNear * 1.4, vL), uWash);
           vec2 world = vUv * vB.xy;
           float edge, along, repeatAt;
+          float arrows = 0.;
           if (shape < 1.5) {
             float R = vB.x, distance = length(world);
             edge = R-distance;
@@ -84,34 +85,56 @@ export class GroundMarks {
             vec2 sides = vB.xy-abs(world);
             edge = min(sides.x,sides.y);
             along = .5+.5*vUv.y;
-            repeatAt = (sides.x<sides.y ? world.y : world.x)*1.7;
+            // A line attack reads from attacker to victim. Sparse chevrons
+            // travel down the lane, tied to its own wind-up. At an intersection
+            // the round countdown remains visible through their hollow centres.
+            float pitch = clamp(vB.x*1.84,1.55,2.6);
+            float mark = (world.y+vB.y+abs(world.x)*.62)/pitch - T*1.35;
+            float soft = max(.009,fwidth(mark));
+            float chevron = abs(fract(mark+.5)-.5);
+            arrows = (1.-smoothstep(.023-soft*.32,.038+soft*.48,chevron))
+              * (1.-smoothstep(.46,.59,abs(vUv.x)))
+              * (1.-smoothstep(.90,.99,abs(vUv.y)))
+              * (1.-smoothstep(.09,.26,soft));
+            repeatAt = 0.;
           }
           float aa = max(.008, fwidth(edge));
-          float width = max(.048,aa*.82);
+          float width = max(.028,aa*.73);
           // Keep the border centred on the damage footprint as the view pulls away.
           float stroke = 1.-smoothstep(width-aa*.42,width+aa*.42,abs(edge));
-          float keyline = 1.-smoothstep(width+aa*.4,width+.040+aa,abs(edge));
+          float keyline = 1.-smoothstep(width+aa*.28,width+.030+aa*.76,abs(edge));
           float inside = smoothstep(-aa,aa,edge);
-          float tooth = 1.-smoothstep(.105,.23,abs(fract(repeatAt+.5)-.5));
-          float ticks = tooth * smoothstep(width,width+.028,edge)
-            * (1.-smoothstep(.13,.24,edge)) * (1.-smoothstep(.22,.47,fwidth(repeatAt)));
-          float fill = inside*(1.-smoothstep(T-.025,T+.025,along));
-          float lead = (1.-smoothstep(.004,max(.018,1.1*fwidth(along)),abs(along-T)))
+          // Taper inward like graduations on a pressure dial. Fade the marks
+          // once they become too small to resolve on a phone at this angle.
+          float tick = abs(fract(repeatAt+.5)-.5) + .54*max(0.,edge-width);
+          float ticks = (1.-step(1.5,shape)) * (1.-smoothstep(.103,.16,tick)) * smoothstep(width,width+.022,edge)
+            * (1.-smoothstep(.14,.26,edge)) * (1.-smoothstep(.18,.4,fwidth(repeatAt)));
+          float progress = along-T;
+          float leadAA = max(.009,fwidth(along));
+          float fill = inside*(1.-smoothstep(-leadAA,leadAA,progress));
+          float lead = (1.-smoothstep(leadAA*.18,leadAA*1.17,abs(progress)))
             * inside * step(.02,T) * (1.-step(.997,T));
           float imminent = smoothstep(.72,.99,T);
           float light = clamp(uLit,.32,1.);
-          vec3 pigment = mix(vCol*.82,vec3(.83,.22,.083),.34);
+          float lane = step(1.5,shape);
+          vec3 pigment = mix(vCol*.82,vec3(.76,.084,.034),.49);
+          pigment = mix(pigment,vec3(.98,.16,.045),lane*.77);
           // An absorbing edge separates the cue from snow, bright grass and flame.
           vec3 ink = vec3(.075,.025,.015);
-          vec3 edgeColor = mix(pigment,vec3(.98,.57,.31),.19+.28*imminent);
-          float rail = max(stroke,ticks*.82);
+          vec3 edgeColor = mix(pigment,vec3(1.,.57,.27),.13+.49*imminent);
+          float rail = max(stroke,ticks*.9);
           float alpha = max(keyline*.84, rail*.95);
-          float tint = (.038*inside+.09*fill+.24*lead)*fk;
+          // Leave the centre translucent, especially in crossing footprints.
+          // Use the clear dark keyline and the moving front for urgency.
+          float tint = (.028*inside+(.098-.042*lane)*fill+(.51-.16*lane)*lead)*fk;
           vec3 colour = mix(ink,edgeColor*mix(.86,1.05,light),rail);
-          vec3 premul = colour*alpha + pigment*tint*(1.-alpha);
+          vec3 front = mix(pigment,vec3(1.,.53,.19),lead*.83);
+          front = mix(front,vec3(1.,.62,.24),arrows);
+          tint = max(tint,arrows*(.69+.22*imminent)*fk);
+          vec3 premul = colour*alpha + front*tint*(1.-alpha);
           alpha += tint*(1.-alpha);
           if (alpha*fade<.004) discard;
-          gl_FragDepth = (rail>.28 ? vZ.x/vZ.y : vZ.z/vZ.w)*.5+.5;
+          gl_FragDepth = (max(rail,arrows)>.28 ? vZ.x/vZ.y : vZ.z/vZ.w)*.5+.5;
           gl_FragColor = vec4(premul*fade,alpha*fade);
         }`,
     });

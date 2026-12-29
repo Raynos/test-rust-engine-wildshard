@@ -117,6 +117,40 @@ void main() {
 
 const _vp = new THREE.Matrix4(), _frustum = new THREE.Frustum();
 
+/** Both water surfaces are stationary. Use the same bounds for the copy
+ * decision and for Three's draw, including when only one surface is visible. */
+export function boundWater(mesh: THREE.Mesh, bed?: { depth: Uint16Array; resolution: number; radius: number }) {
+  const bounds = new THREE.Box3().setFromObject(mesh).expandByScalar(.05);
+  const tiles: THREE.Box3[] = [];
+  if (bed) {
+    const { depth, resolution, radius } = bed;
+    const step = 2 * radius / resolution, tile = 8;
+    const { x, y, z } = mesh.position;
+    for (let j = 0; j < resolution; j += tile) for (let i = 0; i < resolution; i += tile) {
+      // energy.ts adds at most .02 m to bed depth. Include an extra
+      // texel on each side for bilinear filtering and the waterline.
+      let wet = false;
+      for (let v = j; v < Math.min(j + tile, resolution) && !wet; v++) {
+        for (let u = i; u < Math.min(i + tile, resolution); u++) {
+          if (THREE.DataUtils.fromHalfFloat(depth[v * resolution + u]) >= -.025) { wet = true; break; }
+        }
+      }
+      if (!wet) continue;
+      const x0 = x - radius + i * step, z0 = z - radius + j * step;
+      tiles.push(new THREE.Box3(
+        new THREE.Vector3(x0 - step, y - .05, z0 - step),
+        new THREE.Vector3(x0 + (tile + 1) * step, y + .05, z0 + (tile + 1) * step)));
+    }
+  }
+  const tiled = !!bed;
+  mesh.intersectsFrustum = f => {
+    if (!f.intersectsObject(mesh) || !f.intersectsBox(bounds)) return false;
+    if (!tiled) return true;
+    for (const box of tiles) if (f.intersectsBox(box)) return true;
+    return false;
+  };
+}
+
 /** Uniforms every water material shares (gfx/energy.ts): the copy, 1 / the frame's size in pixels, this frame's view-projection, 1 while the copy is this frame's. */
 export const WATERU = {
   tScene: { value: null as THREE.Texture | null },
@@ -151,12 +185,13 @@ export class SceneCopy {
     this.scene.add(mesh);
   }
 
+  prepare(gl: THREE.WebGLRenderer) { gl.compile(this.scene, this.cam); }
+
   private waterInView(): boolean {
     for (const o of this.water.children) {
       const m = o as THREE.Mesh;
       if (!m.visible || !m.geometry) continue;
-      if (!m.geometry.boundingSphere) m.geometry.computeBoundingSphere();
-      if (_frustum.intersectsObject(m)) return true;
+      if (!m.frustumCulled || m.intersectsFrustum(_frustum)) return true;
     }
     return false;
   }
@@ -169,16 +204,16 @@ export class SceneCopy {
   after(gl: THREE.WebGLRenderer, target: THREE.WebGLRenderTarget, camera: THREE.PerspectiveCamera, tier: string, gloss: number, mirror: boolean, time: number) {
     CAUS[16] = time % 4096;
     this.took = this.drew = 0;
-    if (tier === 'low') {
-      // the low tier keeps the water it had: sky on top, a tint for the bed, nothing read from the frame
-      SSRU[16] = 0; WATERU.uScene.value = 0;
-      if (this.water.children.length) this.drawWater(gl, target, camera);
-      return;
-    }
     _vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     _frustum.setFromProjectionMatrix(_vp);
     this.water.updateMatrixWorld();
     const water = this.waterInView();
+    if (tier === 'low') {
+      // the low tier keeps the water it had: sky on top, a tint for the bed, nothing read from the frame
+      SSRU[16] = 0; WATERU.uScene.value = 0;
+      if (water) this.drawWater(gl, target, camera);
+      return;
+    }
     // the ground reads the copy a frame late; where a polished floor has its own mirror it reads that instead
     const ground = gloss > 0.01 && !mirror && this.strength > 0;
     if (!water && !ground) { SSRU[16] = 0; return; }

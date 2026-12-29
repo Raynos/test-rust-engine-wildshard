@@ -1,4 +1,6 @@
-import { PaintLoader } from './paint-stream.ts';
+import { loadModelPaint, openDoorPaint, PaintLoader } from './paint-stream.ts';
+import { wallParts } from './wall-cull.ts';
+import { cullSentry } from './sentry-cull.ts';
 /**
  * Authored models: skinned, Draco-compressed .glb files built by the Blender scripts in art/
  * (see art/build.py), each with one painted texture.
@@ -13,6 +15,7 @@ import { PaintLoader } from './paint-stream.ts';
  */
 import * as THREE from 'three';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
+import { gunzipSync } from 'three/addons/libs/fflate.module.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { loadstats } from '../core/loadstats.ts';
@@ -111,15 +114,26 @@ vModelSlot = mod(aSlot + 0.5, 32.0) - 0.5; vMR = aMRE.xy; vEmit = aMRE.z; vColor
         sh.uniforms.uCastMap = { value: cast };
         sh.uniforms.uCastRow = { value: skinRow };
         sh.uniforms.uCastReady = castReady;
-        sh.uniforms.uBrim = this.brim; sh.uniforms.uHeadY = this.headY;
+        sh.uniforms.uBrim = this.brim;
         sh.vertexShader = sh.vertexShader.replace('#include <common>',
-          '#include <common>\nattribute vec2 aSkinChart; varying vec2 vSkinChart; varying float vRestY; varying vec3 vRest;')
-          .replace('#include <uv_vertex>', '#include <uv_vertex>\nvSkinChart = aSkinChart; vRestY = position.y; vRest = position;');
+          '#include <common>\nattribute vec2 aSkinChart; varying vec2 vSkinChart;')
+          .replace('#include <uv_vertex>', '#include <uv_vertex>\nvSkinChart = aSkinChart;');
+      }
+      if (groom || cast) {
+        sh.uniforms.uHeadY = this.headY;
+        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vRest;')
+          .replace('#include <uv_vertex>', '#include <uv_vertex>\nvRest = position;');
       }
       const f0 = sh.fragmentShader;
       sh.fragmentShader = f0
         .replace('#include <common>', /* glsl */ `#include <common>
-${cast ? 'uniform sampler2D uCastMap; uniform float uCastRow, uCastReady; uniform vec2 uBrim; uniform float uHeadY; varying vec2 vSkinChart; varying float vRestY; varying vec3 vRest;' : ''}
+${cast ? 'uniform sampler2D uCastMap; uniform float uCastRow, uCastReady; uniform vec2 uBrim; varying vec2 vSkinChart;' : ''}
+${groom || cast ? `uniform float uHeadY;
+varying vec3 vRest;
+float faceOval(vec2 d, vec2 radii) {
+  vec2 p = d / radii;
+  return exp(-dot(p,p));
+}` : ''}
 uniform sampler2D uModelMap, uGrain; uniform float uForgeFinish; varying vec2 vMR; varying float vModelSlot;`)
         // The atlas alpha is paint coverage. Apply the palette here once so a
         // worn-through texel shows its baked steel and intact pigment keeps its dye.
@@ -138,7 +152,7 @@ uniform sampler2D uModelMap, uGrain; uniform float uForgeFinish; varying vec2 vM
   // (a brim's shade is the hat's own shadow, warm and dark, not sky blue: deepest across the brow and the
   // sockets, fading out down the cheeks)
   // (and deep enough to be seen: a brow the sun lights most, shaded only to the cheeks' own value, reads as no shade at all)
-  if (vSkinChart.x>.001) diffuseColor.rgb *= mix(vec3(1.0), vec3(.27,.22,.24), uBrim.y*smoothstep(uBrim.x-.18,uBrim.x-.05,vRestY));` : ''}
+  if (vSkinChart.x>.001) diffuseColor.rgb *= mix(vec3(1.0), vec3(.32,.27,.29), uBrim.y*smoothstep(uBrim.x-.18,uBrim.x-.05,vRest.y));` : ''}
   // Exposed alloy takes the smith's finish. Recesses retain their patina.
   float dressed = uForgeFinish*smoothstep(.65,.9,vMR.x)*smoothstep(.045,.37,dot(mt.rgb,vec3(.21,.72,.07)));
   vec3 alloy = mt.rgb + dressed*(vec3(.13,.14,.14) + mt.rgb*.09);
@@ -161,35 +175,54 @@ uniform sampler2D uModelMap, uGrain; uniform float uForgeFinish; varying vec2 vM
     relief=pores*((fine.ba-.5)*.20+(wide.ba-.5)*.10);
     gTA.a=clamp(gTA.a*(1.0+pores*(fine.b-.5)*.7)-pores*.07,.2,1.0);
   }
-  ${cast ? `// A face is several surfaces: lips are wet and red, lids thin and glossy with a cool hollow under the eye,
-  // cheeks matt and flushed, nose and brow oily. Each is found from the head's rest pose, where the model puts them.
-  if (uHeadY>0.0 && vSkinChart.x>.001) {
-    vec3 q = vRest - vec3(0.0, uHeadY, 0.0);
-    float ax = abs(q.x), front = smoothstep(.03,.075,q.z);
-    float lipU = step(-.0925,q.y)*smoothstep(0.0,.003,-.0925+.0118*pow(max(0.0,1.0-pow(q.x/.042,2.0)),.8)-q.y);
-    float lipL = step(q.y,-.0925)*smoothstep(0.0,.003,q.y-(-.0925-.0138*pow(max(0.0,1.0-pow(q.x/.039,2.0)),.7)));
-    float lips = front*max(lipU,lipL);
-    float lid = front*exp(-pow((ax-.061)/.03,2.0)-pow((q.y-.004)/.011,2.0));
-    float hollow = front*exp(-pow((ax-.058)/.03,2.0)-pow((q.y+.036)/.011,2.0));
-    float cheek = front*exp(-pow((ax-.088)/.036,2.0)-pow((q.y+.062)/.026,2.0));
-    float oily = front*max(exp(-pow(q.x/.02,2.0)-pow((q.y+.045)/.03,2.0)), .8*exp(-pow(q.x/.06,2.0)-pow((q.y-.075)/.03,2.0)));
-    // (in open shade a face still has form: the brow shades the socket, the nose shades the lip under it,
-    // the lower lip shades the chin, and the cheek falls away under the cheekbone)
-    float socket = front*exp(-pow((ax-.056)/.036,2.0)-pow((q.y-.008)/.015,2.0));
-    float underNose = front*exp(-pow(q.x/.022,2.0)-pow((q.y+.071)/.008,2.0));
-    float underLip = front*exp(-pow(q.x/.03,2.0)-pow((q.y+.121)/.01,2.0));
-    float noseSide = front*exp(-pow((ax-.021)/.008,2.0)-pow((q.y+.04)/.026,2.0));
-    float underCheek = exp(-pow((ax-.078)/.03,2.0)-pow((q.y+.092)/.03,2.0));
-    gTA.rgb *= mix(vec3(1.0), vec3(.56,.5,.52), min(1.0, .62*socket + .5*underNose + .42*underLip + .3*noseSide + .26*underCheek));
-    gTA.rgb *= mix(vec3(1.0), vec3(.9,.66,.64), .55*lips);
-    gTA.rgb *= mix(vec3(1.0), vec3(.86,.8,.86), .5*hollow);
-    gTA.rgb *= mix(vec3(1.0), vec3(1.07,.9,.87), .45*cheek);
-    gTA.a = clamp(gTA.a - .3*lips - .2*lid - .14*oily + .1*cheek + .05*hollow, .2, 1.0);
+  ${groom || cast ? `// Projected footprint in rest metres per pixel. This also follows dynamic
+  // resolution and portrait framing, without a second face map or LOD change.
+  vec3 q = vRest - vec3(0., uHeadY, 0.);
+  float distant = smoothstep(.003, .011, max(length(dFdx(q)), length(dFdy(q))));
+  if (abs(vModelSlot-11.)<.25 && q.z>.03 && abs(q.y)<.17 && uHeadY>0.) {
+    vec2 p = vec2(abs(q.x),q.y);
+    float front = smoothstep(.03,.085,q.z);
+    float mouth = p.y+.0925;
+    float lipX = p.x/(mouth>0. ? .042 : .039);
+    float lipH = (mouth>0. ? .0118 : .0138)*pow(max(0.,1.-lipX*lipX),.75);
+    float lips = smoothstep(0.,.003,lipH-abs(mouth));
+    float lid = faceOval(p-vec2(.057,.004),vec2(.032,.011));
+    float hollow = faceOval(p-vec2(.058,-.036),vec2(.03,.011));
+    float cheek = faceOval(p-vec2(.084,-.056),vec2(.039,.027));
+    float oily = max(faceOval(p-vec2(0.,-.045),vec2(.02,.03)), .8*faceOval(p-vec2(0.,.075),vec2(.06,.03)));
+    float socket = faceOval(p-vec2(.056,.008),vec2(.036,.015));
+    float underNose = faceOval(p-vec2(0.,-.071),vec2(.022,.008));
+    float underLip = faceOval(p-vec2(0.,-.121),vec2(.03,.01));
+    float noseSide = faceOval(p-vec2(.021,-.04),vec2(.008,.026));
+    float underCheek = faceOval(p-vec2(.078,-.092),vec2(.03));
+    float shade = .46*socket + .47*underNose + .37*underLip + .28*noseSide + .22*underCheek;
+    vec3 tint = mix(vec3(1.),vec3(.56,.5,.52),min(1.,shade));
+    tint *= mix(vec3(1.),vec3(.9,.66,.64),.47*lips);
+    tint *= mix(vec3(1.),vec3(.86,.8,.86),.4*hollow);
+    tint *= mix(vec3(1.),vec3(1.10,.96,.91),.55*cheek);
+    // Retain a narrow brow, two dark eyes, lit cheekbones and a warm mouth
+    // as the much finer atlas detail averages out on a small head.
+    float lash = faceOval(p-vec2(.054,-.011),vec2(.031,.013));
+    float arch = .020 + .008 * smoothstep(.024,.072,p.x);
+    float brow = faceOval(p-vec2(.055,arch),vec2(.042,.010));
+    // Keep a sliver of light beneath the hair and taper the brow tail.
+    float browEdge = faceOval(p-vec2(.063,.018),vec2(.047,.020)) * (1. - brow);
+    tint += vec3(.33,.28,.22)*browEdge*(1. - distant);
+    tint *= 1. - .16*brow;
+    float seam = faceOval(vec2(p.x,mouth),vec2(.046,.008));
+    tint *= 1. + distant*(.32*cheek + .13*lid - .53*lash - .40*brow - vec3(.44,.68,.65)*seam);
+    gTA.rgb *= mix(vec3(1.),tint,front);
+    gTA.a = clamp(gTA.a + front*(-.14*lips - .16*lid - .12*oily + .1*cheek + .05*hollow), .22, 1.);
+    // The wet lip catches light on its roll. The inward-facing seam stays matte.
+    gTA.a = mix(gTA.a,.88,front*seam);
   }
-  // teeth stand behind the lips, in their shade: through a mouth just open they are a dim line, not a white row
-  if (uHeadY>0.0 && vSkinChart.x<=.001) {
-    vec3 q = vRest - vec3(0.0, uHeadY, 0.0);
-    if (abs(q.x)<.04 && abs(q.y+.0925)<.024 && q.z>.04 && q.z<.125) gTA.rgb *= vec3(.4,.34,.33);
+  // The yardmaster's mantle is unpainted hide. Sample across the seams
+  // in bind space, where the folds follow the same cut on both shoulders.
+  if (range>0. && vModelSlot<.25 && abs(vMR.y-.82)<.002 && vMR.x<.1 && q.y<-.1 && q.y>-.45) {
+    vec2 hideUV = vec2(q.x+.63*q.z,q.y-.72*q.z);
+    vec4 hide = texture2D(uGrain,hideUV*14.);
+    relief = range*((hide.ba-.5)*.22 + (hide.rg-.5)*.11);
+    gTA.rgb = mix(gTA.rgb,vec3(.111,.063,.031),.38*range)*(1. + range*(hide.b-.5)*.19);
   }` : ''}
   gTN = vec4(.5+relief,metal,1.0);`);
       // a hit lights the rim and lifts the model; it never whites it out (docs/LOOK.md, Robots)
@@ -197,6 +230,17 @@ uniform sampler2D uModelMap, uGrain; uniform float uForgeFinish; varying vec2 vM
   float hitRim = pow(1.0 - saturate(dot(normalize(vViewPosition), normal)), 3.0);
   outgoingLight = mix(outgoingLight, outgoingLight * 1.3 + uFlash.rgb * (0.04 + 0.8 * hitRim), uFlash.a);
 }
+${groom || cast ? `// Preserve the warm bounce inside the bite. Occlusion in the packed
+// atlas otherwise blacks out the tongue and the underside of the upper arch.
+vec3 bite = vRest - vec3(0.,uHeadY-.0925,0.);
+if (abs(bite.x)<.045 && abs(bite.y)<.029 && bite.z>.10 && bite.z<.159 && vModelSlot<.25) {
+  if (abs(vMR.y-.54)<.003) {
+    float edge = 1.-smoothstep(.016,.035,abs(bite.x));
+    outgoingLight = mix(outgoingLight,vec3(.22,.155,.112)*(.47+.53*edge),.57);
+  } else if (abs(vMR.y-.66)<.003 || abs(vMR.y-.96)<.003) {
+    outgoingLight += (vMR.y<.8 ? vec3(.063,.011,.010) : vec3(.027,.004,.005));
+  }
+}` : ''}
 // A wet cornea always holds a small light: the sky over the viewer's shoulder. Without it an eye in shade,
 // under a brim or at dusk, is a dull bead. (The cornea is the only skin-smooth, unmetalled surface this glossy.)
 if (vMR.y < .16 && vMR.x < .1) {
@@ -204,16 +248,21 @@ if (vMR.y < .16 && vMR.x < .1) {
   float eyeLum = dot(diffuseColor.rgb, vec3(.3, .6, .1));
   // (an eye under a brim is in the brim's shade with the socket round it. Left out of that shade, the whites
   // and the glint stood bright in a dark socket: two lights in a mask)
-  ${cast ? 'float brimEye = uBrim.y * smoothstep(uBrim.x-.18, uBrim.x-.05, vRestY);' : 'float brimEye = 0.0;'}
+  ${cast ? 'float brimEye = uBrim.y * smoothstep(uBrim.x-.18, uBrim.x-.05, vRest.y);' : 'float brimEye = 0.0;'}
   outgoingLight *= mix(1.0, .52, brimEye);
   // (an upper lid stands a few millimetres proud of the ball and shades the top of it. An eye lit evenly from
   // lid to lid is a painted disc; the shade under the lid is what sets it back in the head)
-  ${cast ? 'outgoingLight *= mix(1.0, .5, smoothstep(-.0115, -.0045, vRest.y - uHeadY));' : ''}
+  ${groom || cast ? 'outgoingLight *= mix(1.0, .56, smoothstep(-.0115, -.0045, vRest.y - uHeadY));' : ''}
   outgoingLight += diffuseColor.rgb * .3 * (1.0 - smoothstep(.2, .55, eyeLum));
   // (the white of an eye sits back in its socket and is never the brightest thing on a face: left bright, it
   // rings the iris and the eye is glass)
   outgoingLight *= mix(1.0, .74, smoothstep(.45, .8, eyeLum));
   float glintEye = smoothstep(.4, .8, pow(saturate(dot(normal, normalize(vec3(-.2, .08, .98)))), 260.0));
+  ${groom || cast ? `// The corneal apex travels with the iris through a glance.
+  // Keep the reflected sky readable from both reverse angles.
+  vec2 iris = vRest.xy - vec2(sign(vRest.x)*.0539, uHeadY-.012);
+  vec2 sky = iris - vec2(-.004,.0035);
+  glintEye = max(.32*glintEye, .82*exp(-dot(sky,sky)*200000.));` : ''}
   outgoingLight = mix(outgoingLight, vec3(.95, .93, .9), glintEye * .65 * (1.0 - .62 * brimEye));
 }`);
       if (!sh.fragmentShader.includes('gTN = vec4(.5+relief,metal,1.0)')) console.warn('ModelMaterial: world shader changed shape; model textures are not applied');
@@ -257,15 +306,27 @@ function loader() {
   gltfLoader.setDRACOLoader(draco);
   return gltfLoader;
 }
-/** The game's one glTF + Draco loader, for other kinds of authored geometry (world/pieces.ts). */
-export function sharedLoader(): GLTFLoader { return loader(); }
+/** Source and development servers use the original files. Production packs each GLB separately. */
+export function modelUrl(url: string) {
+  return false ? url + '.pack' : url;
+}
+
+/** Use the same glTF parser and Draco workers for the cast and the scenery. */
+export async function loadGeometry(url: string, progress: (e: ProgressEvent) => void) {
+  if (!false) return loader().loadAsync(url, progress);
+  const packed = await new THREE.FileLoader<ArrayBuffer>().setResponseType('arraybuffer').loadAsync(url, progress);
+  const data = gunzipSync(new Uint8Array(packed));
+  return loader().parseAsync(data.buffer as ArrayBuffer, THREE.LoaderUtils.extractUrlBase(url));
+}
 
 async function loadOne(name: string, maxAniso: number): Promise<Asset> {
   // the loading screen counts these: the mesh reports bytes as they stream, the texture when it lands
-  const tg = loadstats.begin(`${ROOT}models/${name}.glb`, 'models', `${name} model`), tt = loadstats.begin(`${ROOT}models/${name}.webp`, 'models', `${name} paint`);
+  const url = modelUrl(`${ROOT}models/${name}.glb`);
+  const tg = loadstats.begin(url, 'models', `${name} model`), tt = loadstats.begin(`${ROOT}models/${name}.webp`, 'models', `${name} paint`);
+  const late = LATE_MODELS.includes(name as ModelName), door = name === 'titan' || name === 'warden';
   const [gltf, texture] = await Promise.all([
-    loader().loadAsync(`${ROOT}models/${name}.glb`, (e) => tg.progress(e.loaded, e.total)).then((r) => { tg.end(); return r; }, (e) => { tg.end(false); throw e; }),
-    (LATE_MODELS.includes(name as ModelName) ? new THREE.TextureLoader() : new PaintLoader()).loadAsync(`${ROOT}models/${name}.webp`).then((r) => { tt.end(); return r; }, (e) => { tt.end(false); throw e; }),
+    loadGeometry(url, (e) => tg.progress(e.loaded, e.total)).then((r) => { tg.end(); return r; }, (e) => { tg.end(false); throw e; }),
+    loadModelPaint(`${ROOT}models/${name}.webp`, late, door).then((r) => { tt.end(); return r; }, (e) => { tt.end(false); throw e; }),
   ]);
   texture.flipY = false;
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -299,7 +360,7 @@ export async function loadModels(names: readonly string[] = MODEL_NAMES, maxAnis
     // a second request for a model already on its way waits for the first instead of fetching again
     let p = inflight.get(n);
     if (!p) {
-      // a model that is not built yet must not stop the game: whoever needs it checks hasModel
+      // Only cache successful loads. Boot validates its whole list, and a failed boss download can be retried at the door.
       p = loadOne(n, maxAniso).then((a) => { assets.set(n, a); }, (e) => { console.warn(`model ${n} not loaded:`, (e as Error)?.message ?? e); });
       inflight.set(n, p);
       void p.then(() => inflight.delete(n));
@@ -310,6 +371,11 @@ export async function loadModels(names: readonly string[] = MODEL_NAMES, maxAnis
 }
 const inflight = new Map<string, Promise<void>>();
 export function hasModel(name: string): boolean { return assets.has(name); }
+
+export function prepareDoorModel(name: 'titan' | 'warden', renderer: THREE.WebGLRenderer, pending: () => boolean) {
+  const map = assets.get(name)?.texture;
+  if (map) void openDoorPaint(map,renderer,pending);
+}
 
 export interface ModelInstance {
   /** add this to the scene graph; origin and axes are the model's own (feet at 0, facing +Z) */
@@ -446,18 +512,34 @@ export function instantiate(name: string, palette: Palette = {}, hide?: (bone: s
   mesh.geometry = full.geo;
   // bones move the surface well outside the rest pose (lunges, jumps), so cull against a fat sphere
   mesh.boundingSphere = new THREE.Sphere(a.sphere.center.clone(), a.sphere.radius * cullScale);
+  wallParts.add(mesh);
   // far instances: no sun shadow of their own, and no fine detail. Decided as the main pass draws
   // the mesh, so it applies from the next frame on (shadow pass included).
   const shadowDist = opts.shadowDist ?? 16 + a.sphere.radius * 8, lodDist = opts.lodDist ?? 16 + a.sphere.radius * 10;
   if (Number.isFinite(shadowDist) || (a.lod && Number.isFinite(lodDist))) {
     const m = mesh;
+    // A crowd member already has both levels in this buffer. Use its lighter
+    // silhouette in the same draw when a face spans fewer than ~18 pixels.
+    // Keep the full rig for dialogue, scopes, and every hero and enemy.
+    const crowd = dual && (name === 'folk' || name === 'adv') && opts.lodDist !== Infinity;
+    let distant = false;
     m.onBeforeRender = (_r, _s, camera) => {
       const e = m.matrixWorld.elements, c = camera.matrixWorld.elements;
       const dx = e[12] - c[12], dy = e[13] - c[13], dz = e[14] - c[14], d2 = dx * dx + dy * dy + dz * dz;
       const sx = Math.hypot(e[0], e[1], e[2]);
       m.castShadow = d2 < shadowDist * shadowDist * sx * sx;
-      if (a.lod) { const g = d2 > lodDist * lodDist * sx * sx ? low() : full.geo; if (m.geometry !== g) m.geometry = g; }
+      if (crowd && dual && m.geometry === dual.geo) {
+        const focal = camera.projectionMatrix.elements[5] * Math.min(_r.domElement.height, 850) * 0.5;
+        const limit = Math.min(lodDist, Math.max(8, focal * 0.22 / (distant ? 20 : 17))) * sx;
+        distant = d2 > limit * limit;
+        if (distant) dual.geo.setDrawRange(dual.nFull, dual.nLow);
+      } else if (a.lod) { const g = d2 > lodDist * lodDist * sx * sx ? low() : full.geo; if (m.geometry !== g) m.geometry = g; }
+    };
+    if (crowd && dual) m.onAfterRender = (_r, _s, _cam, geo) => {
+      if (geo === dual.geo) geo.setDrawRange(0, dual.nFull);
     };
   }
+  if (name === 'sentry' || name === 'pallet' || name === 'mite' || name === 'welder' ||
+      name === 'riveter' || name === 'drone' || name === 'foreman') cullSentry(mesh);
   return { root, mesh, bones, material, tris: full.tris, low };
 }

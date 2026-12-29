@@ -6,7 +6,7 @@ import { fbm, Rng } from '../core/util.ts';
 import { CAMPS, ELITES } from '../data/enemies.ts';
 import { OUTPOSTS } from '../data/outposts.ts';
 import type { Game } from '../../cuts/types.ts';
-import { sharedLoader } from '../gfx/models.ts';
+import { loadGeometry, modelUrl } from '../gfx/models.ts';
 import { FLORA_KEEPOUT, freeGround } from './flora.ts';
 import { STORIES } from './stories.ts';
 import { HALF, LAKE, roadDist } from './layout.ts';
@@ -18,10 +18,10 @@ let loading: Promise<void> | undefined;
 
 export function loadFieldstone() {
   return loading ??= (async () => {
-    const url = new URL('models/world/fieldstone.glb', document.baseURI).href;
+    const url = modelUrl(new URL('models/world/fieldstone.glb', document.baseURI).href);
     const job = loadstats.begin(url, 'models', 'fieldstone');
     try {
-      const { scene } = await sharedLoader().loadAsync(url, event => job.progress(event.loaded, event.total));
+      const { scene } = await loadGeometry(url, event => job.progress(event.loaded, event.total));
       surface = scene.getObjectByName('Fieldstone') as Stone;
       footing = scene.getObjectByName('Footing') as Stone;
       if (surface) refineScan(surface.material, url);

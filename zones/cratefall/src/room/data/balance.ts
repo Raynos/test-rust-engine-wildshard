@@ -36,7 +36,9 @@ export const XP_PER_MIN = 10.7;
  * 10-12 took 33.8 of 45 (kills 68%): band 5 went from 36 to 52 and band 4 from 41 to 55, scaled
  * from those runs, not re-run.
  */
-export const XP_PER_MIN_BAND = [15, 23, 22, 55, 52, 45, 45];
+// V4. Keep opening thresholds. The last climb uses Arc Field's level 18
+// camps with a level penalty and has its own optional job at Last Light.
+export const XP_PER_MIN_BAND = [15, 23, 22, 35, 33, 38, 21];
 /** The rate for climbing out of `level` (its band: 1-3, 4-6, ... 19). */
 export const xpPerMin = (level: number) => XP_PER_MIN_BAND[Math.min(6, Math.floor((Math.max(1, level) - 1) / 3))];
 /** XP needed to go from level L to L+1: PACE_MIN minutes of play at its band's rate. */
@@ -54,7 +56,9 @@ export const forgeMult = (tier: number) => 1 + 0.15 * tier;
 export const enemyHp = (level: number) => Math.round(62 * Math.pow(1.165, level - 1));
 export const enemyDamage = (level: number) => Math.round(8 * Math.pow(1.13, level - 1));
 export const killXp = (level: number) => Math.round(10 * Math.pow(1.17, level - 1));
-export const killScrip = (level: number) => Math.round(3 + level * 1.6);
+// Camp clears and caches pay this rate again. Flatten the growth once
+// camps start mixing kinds while keeping the first three levels intact.
+export const killScrip = (level: number) => Math.round(3 + Math.min(level, 3) * 1.6 + Math.max(0, level - 3) * 0.25);
 /**
  * XP by level difference: robots above you pay more (+15% a level, up to +60%), robots below you
  * taper fast (80%, 60%, 40%, 25%, then a tenth), so the band you belong in is always the best value.

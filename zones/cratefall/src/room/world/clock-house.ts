@@ -2,6 +2,7 @@ import type { Geo } from '../gfx/geo.ts';
 import { T } from '../gfx/textures.ts';
 import { face, lanternBody, Raw, slab } from './props.ts';
 import { piece } from './pieces.ts';
+import { CLOCK_CENTRE } from './clock-hands.ts';
 
 type Point = [number, number, number];
 const pi = Math.PI;
@@ -12,7 +13,7 @@ const bronze = { color: 0x948968, layer: T.BRASS, uvScale: .70, col: false };
 const iron = { color: 0x4a504a, layer: T.METAL, uvScale: .75, col: false };
 const oak = { color: 0x70604c, layer: T.TIMBER, uvScale: .70, col: false };
 const limestone = [0xb7ac93, 0xc1b69f, 0xb3aa96, 0xbab19b, 0xb0a68d, 0xbeb39b];
-const clockFloor = 15.00, dialY = 17.90, top = 20.80, bellFloor = 21.40;
+const clockFloor = 15.00, top = 20.80, bellFloor = 21.40;
 export const CLOCK_EAVES = 26.64;
 
 /** Part-width blocks bond around the circular opening. Keep a single grain
@@ -122,7 +123,12 @@ function chapters(g: Geo, radius: number, z: number) {
 }
 
 function enamel(g: Geo) {
-  if (piece(g, 'clock-face', { at: [0,0,-.37], scale: 1.75, emit: {dial: .20} })) {
+  // In the kit the frozen hands and backplate are one casting. Replace
+  // that casting, retaining the enamel, brass arbor and raised indices.
+  if (piece(g, 'clock-face', { at: [0,0,-.37], scale: 1.75, emit: {dial: .20},
+    skip: (name,trim) => name === 'case' && !trim })) {
+    g.cyl(1.9,1.94,.52,40,{...iron,at:[0,0,-.04],rot:[pi/2,0,0],color:0x213c40});
+    g.torus(1.88,.042,5,40,{...bronze,at:[0,0,.21]});
     chapters(g, 1.55, .271);
     return;
   }
@@ -134,17 +140,14 @@ function enamel(g: Geo) {
     g.box(i%3 ? .067 : .105, i%3 ? .21 : .32, .037, { ...iron, at:[1.63*Math.sin(a),1.63*Math.cos(a),.076],rot:[0,0,-a] });
   }
   chapters(g,1.88,.064);
-  for (const [a,length,width,z] of [[7.25*pi/6,1.00,.125,.116],[pi/2,1.42,.087,.158]]) {
-    g.beam([0,0,z],[Math.sin(a)*length,Math.cos(a)*length,z],width,.067,iron);
-  }
-  g.cyl(.12,.12,.12,12,{...bronze,at:[0,0,.18],rot:[pi/2,0,0]});
+  g.cyl(.13,.13,.55,12,{...bronze,at:[0,0,.32],rot:[pi/2,0,0]});
 }
 
 function clockCase(g: Geo) {
   g.box(6.24,top-clockFloor,6.24,{...bed,at:[0,(clockFloor+top)/2,0],color:0x8c8978,col:true});
   for (let side=0; side<4; side++) {
     g.at(0,0,0,side*pi/2,()=>{
-      g.at(0,dialY,3.30,0,()=>{ dialBed(g); enamel(g); });
+      g.at(0,CLOCK_CENTRE.height,CLOCK_CENTRE.depth,0,()=>{ dialBed(g); enamel(g); });
       // The projecting drip is returned into each of the four corner jambs.
       for (const [y,w,h,z,d] of [[15.10,6.77,.17,3.25,.37],[15.28,6.62,.09,3.27,.39],[20.62,6.72,.18,3.26,.42]]) {
         g.box(w,h,d,{...cope,at:[0,y,z],bevel:.021});
@@ -236,6 +239,9 @@ export function clockHouse(g: Geo) {
   clockCase(g);
   for(const sx of [-1,1])for(const sz of [-1,1]){
     const x=sx*2.88,z=sz*2.88;
+    // The dressed courses are small enough to leave the far mesh piece
+    // by piece. A continuous stone core still carries the belfry from town.
+    g.box(.82,CLOCK_EAVES-bellFloor,.82,{...bed,at:[x,(CLOCK_EAVES+bellFloor)/2,z],col:'none'});
     for(const [i,[bottom,up,w]] of [[bellFloor,21.64,1.08],[21.64,22.09,.96],[22.09,22.60,.88],
       [22.60,23.12,.86],[23.12,23.66,.86],[23.66,24.20,.86],[24.20,24.69,.90],[24.69,24.96,1.04],
       [24.96,25.50,.96],[25.50,26.04,.96],[26.04,26.57,1.03]].entries()) {

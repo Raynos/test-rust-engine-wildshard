@@ -19,8 +19,9 @@ export function build(game: Game) {
   const t = game.terrain, r = new Rng(9341);
   // [degrees from north (+z) toward east (+x), distance, size]
   const OUTCROPS: Array<[number, number, number]> = [
-    [-118, 11, 2.6], [-72, 9.5, 2.4], [-34, 11, 2.7], [22, 10, 2.4], [58, 12.5, 2.7], [92, 9.5, 2.4], [128, 12, 2.6],
-    [-52, 17, 2.5], [26, 17.5, 2.6],
+    // Leave the curved trail through g34 open between the two banks of cover.
+    [-118, 11, 2.6], [-72, 9.5, 2.4], [-34, 11, 2.7], [42, 10, 2.4], [58, 12.5, 2.7], [92, 9.5, 2.4], [128, 12, 2.6],
+    [-52, 17, 2.5], [40, 17.5, 2.6],
   ];
   for (const [deg, d, s] of OUTCROPS) {
     const a = (deg * Math.PI) / 180, x = prime.x + Math.sin(a) * d, z = prime.z + Math.cos(a) * d;

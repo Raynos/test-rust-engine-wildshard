@@ -48,12 +48,12 @@ export function barrierMat(color: number, size: [number, number]): THREE.ShaderM
         // a pulse that runs up the lines
         float scan = smoothstep(0.8, 1.0, sin(p.y * 1.4 - uTime * 2.2) * 0.5 + 0.5);
         vec2 e = min(vUv, 1.0 - vUv) * uSize;
-        float edge = smoothstep(0.22, 0.0, min(e.x, e.y));
+        float edge = 1.0 - smoothstep(0.0, 0.22, min(e.x, e.y));
         float a = line * (0.5 + 0.3 * n + 0.5 * scan) + line2 * (0.14 + 0.1 * n) + edge * 0.9 + uHit * 0.6;
         // dissolve from the bottom up
         float d = texture2D(uNoise, p * 0.11).r * 0.35 + vUv.y * 0.65;
         float cut = smoothstep(uOpen * 1.25 - 0.15, uOpen * 1.25, d);
-        float burn = smoothstep(0.12, 0.0, abs(d - uOpen * 1.25)) * step(0.001, uOpen) * 3.0;
+        float burn = (1.0 - smoothstep(0.0, 0.12, abs(d - uOpen * 1.25))) * step(0.001, uOpen) * 3.0;
         a = a * cut + burn * (1.0 - step(0.999, uOpen));
         a *= 1.0 - smoothstep(120.0, 220.0, vDist);
         gl_FragColor = vec4(uColor * a * 1.5, 1.0);
@@ -248,9 +248,9 @@ export function liquidMat(mode: 0 | 1, a: number, b: number, shore?: Shore, bedD
           vec3 sun = uSunCol * (spec * 3.0 + glint * 3.2);
           // foam: a lapping line at the waterline and broken rafts drifting over the first half metre
           float lap = fract(d * 1.7 + uTime * 0.11 + n1.g * 0.9);
-          float line = smoothstep(0.0, 0.12, lap) * smoothstep(0.42, 0.12, lap) * smoothstep(0.85, 0.15, d);
-          float raft = smoothstep(0.52, 0.72, n2.g + n1.b * 0.35 - d * 0.55) * smoothstep(0.7, 0.1, d);
-          float edge = smoothstep(0.24, 0.05, d) * (0.5 + 0.5 * smoothstep(0.3, 0.6, n2.g));
+          float line = smoothstep(0.0, 0.12, lap) * (1.0 - smoothstep(0.12, 0.42, lap)) * (1.0 - smoothstep(0.15, 0.85, d));
+          float raft = smoothstep(0.52, 0.72, n2.g + n1.b * 0.35 - d * 0.55) * (1.0 - smoothstep(0.1, 0.7, d));
+          float edge = (1.0 - smoothstep(0.05, 0.24, d)) * (0.5 + 0.5 * smoothstep(0.3, 0.6, n2.g));
           float foam = clamp(line * (0.35 + 0.65 * smoothstep(0.35, 0.6, n2.r)) * 0.8 + raft * 0.65 + edge * 0.9, 0.0, 1.0);
           vec3 foamC = (uSky * 0.45 + uSunCol * 0.5 + 0.12);
           c = mix(c, foamC, foam * 0.85);

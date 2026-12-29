@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { WallCull, wallViews } from '../gfx/wall-cull.ts';
+import { ChunkCull } from '../gfx/chunk-cull.ts';
 import type { Physics } from '../core/physics.ts';
 import { foliageDepthMaterial } from '../gfx/foliage.ts';
 import { CamOccluders, OCC_MIN } from '../core/camocc.ts';
@@ -8,7 +11,10 @@ import { addLamp, bakeLamps, GroundOcc, lampLayer, skyFloor } from '../gfx/light
 import { WorldMaterial } from '../gfx/material.ts';
 import { MIRROR_LAYER } from '../gfx/mirror.ts';
 import { HALF } from './layout.ts';
+import type { Terrain } from './terrain.ts';
 import type { RainCover } from '../../cuts/types.ts';
+
+const _lightDir = new THREE.Vector3();
 
 /** Builder handles: callers ask for "the builder near x,z" and get one of 8x8 staging Geos. */
 const N = 8, SIZE = (HALF * 2) / N;
@@ -50,7 +56,7 @@ export const CASTER = {
    * size at which it is drawn at all. A cell with nothing that big is not a draw call in the cascades
    * (`frusta`: theirs, which world/environment.ts keeps here)
    */
-  rel: 3.5, frusta: [] as unknown[],
+  rel: 3.5, frusta: [] as unknown[], cameras: [] as THREE.OrthographicCamera[],
   /** gather casters only where they can shade something in view, rather than over the whole cascade map */
   fit: true,
   /** how far from the camera sun shadows reach, metres */
@@ -209,6 +215,9 @@ function packedMaterial(wind: boolean): WorldMaterial {
 /** One drawn mesh of static world, with what it needs to trim its own draw range. */
 interface Cell {
   mesh: THREE.Mesh;
+  runs?: ChunkCull;
+  batchVertices?: number;
+  detail?: (eye: THREE.Vector3, k: number, rel: number) => void;
   box: THREE.Box3;
   /** indices of trim and ground slabs at the head of the buffer: never cast */
   flat: number;
@@ -270,6 +279,11 @@ export class Chunks {
   private long: Array<Array<Store | undefined>> = [new Array(16), new Array(16)];
   private colliders: ColliderSpec[] = [];
   private cells: Cell[] = [];
+  private readonly walls: WallCull;
+  private readonly mainView = new THREE.Frustum();
+  private readonly projectionView = new THREE.Matrix4();
+  private camera?: THREE.PerspectiveCamera;
+  private viewFresh = false;
   private blocks: Block[] = [];
   private pending: Cell[] = [];
   private interior: string | null = null;
@@ -285,9 +299,12 @@ export class Chunks {
   /** `ground(x, z)` is the terrain height; with it, slabs lying on the ground are kept out of the shadow pass. */
   private ground: ((x: number, z: number) => number) | null;
   private rainCover?: RainCover;
-  constructor(ground: ((x: number, z: number) => number) | null = null, rainCover?: RainCover) { this.ground = ground; this.rainCover = rainCover;
+  constructor(ground: ((x: number, z: number) => number) | null = null, rainCover?: RainCover, terrain?: Terrain) { this.ground = ground; this.rainCover = rainCover;
+    this.walls = new WallCull(terrain, HALF);
     for (let i = 0; i < N * N; i++) { this.solidG.push(this.staging()); this.leafG.push(this.staging()); }
   }
+  /** (engine2) whatever `fn` adds, in whichever square, dresses the street (Geo.dress) */
+  dressed(fn: () => void) { const all = [...this.solidG, ...this.leafG], was = all.map((g) => g.idx.length); fn(); all.forEach((g, i) => { if (g.idx.length > was[i]) g.dress.push(was[i], g.idx.length); }); }
   private staging() { const g = new Geo(); g.prims = []; return g; }
   private idx(x: number, z: number) {
     const cx = Math.min(N - 1, Math.max(0, Math.floor((x + HALF) / SIZE))), cz = Math.min(N - 1, Math.max(0, Math.floor((z + HALF) / SIZE)));
@@ -312,7 +329,10 @@ export class Chunks {
   show(interior: string | null) {
     this.interior = interior; this.camOcc.interior = interior;
     for (const m of this.surface) m.visible = !interior;
-    for (const [name, m] of this.namedMeshes) m.visible = !!interior && name.startsWith(interior);
+    for (const [name, m] of this.namedMeshes) {
+      m.visible = !!interior && name.startsWith(interior);
+      if (m.visible) { m.castShadow = true; m.geometry.setDrawRange(0, m.geometry.index!.count); }
+    }
     for (const [name, m] of this.glowMeshes) m.visible = !!interior && name.startsWith(interior);
   }
 
@@ -384,6 +404,9 @@ export class Chunks {
       // (a negative key is trim, of that size: drawn by distance like the rest, never in the shadow pass)
       const lk = g.primK?.get(p >> 2);
       if (lk !== undefined && key < KEY_ALWAYS && !lit) key *= lk;
+      if (!leaf && !named && vc === 24 && i1 - i0 === 36 && key > 3 && key !== KEY_FLAT && ey >= 2 && g.lay[v0] < 64) {
+        this.walls.add(pos, idx, i0, key);
+      }
       const st = named ?? (Math.max(ex, ez) > LONG ? this.longStore((x0 + x1) / 2, (z0 + z1) / 2, leaf) : this.store((x0 + x1) / 2, (z0 + z1) / 2, leaf, Math.abs(key) >= FAR_KEY));
       st.reserve(vc, i1 - i0);
       const base = st.nv - v0;
@@ -395,7 +418,7 @@ export class Chunks {
       st.prim(i1 - i0, key);
       if (named && glow > 0.5) st.glowP.push(w - (i1 - i0), i1 - i0);
       this.pBox.push(x0, y0, z0, x1, y1, z1);
-      this.parts.push({ st, from: w - (i1 - i0), count: i1 - i0, size: big, name: this.nameOf(named), lit: glow > .2 });
+      this.parts.push({ st, from: w - (i1 - i0), count: i1 - i0, size: big, name: this.nameOf(named), lit: glow > .2, dress: g.isDress(i0) });
       this.pSt.push(st); this.pRef.push(base + v0, vc, w - (i1 - i0), i1 - i0);
       this.pFlag.push((leaf ? P_LEAF : 0) | (named ? P_NAMED : 0) | (key === KEY_FLAT ? P_FLAT : 0) | (glow >= LAMP_EMIT ? P_GLOW : 0));
       this.pBottom.push(g.primBottom?.get(p >> 2) ?? 0);
@@ -408,7 +431,7 @@ export class Chunks {
 
   /** every primitive flushed so far: box, where its vertices and indices sit in which store, flags */
   /** (the zone's own) everything flushed, in the order it was built, so that whole things can be found in it again */
-  readonly parts: { st?: any; from?: number; count?: number; /** Triangles laid by hand: their store, the first of their three numbers there, and the points as the builder knew them. */ run?: any[]; size: number; name?: string; lit: boolean }[] = [];
+  readonly parts: { st?: any; from?: number; count?: number; /** Triangles laid by hand: their store, the first of their three numbers there, and the points as the builder knew them. */ run?: any[]; size: number; name?: string; lit: boolean; dress?: boolean }[] = [];
   private pBox: number[] = []; private pSt: Store[] = []; private pRef: number[] = []; private pFlag: number[] = []; private pBottom: number[] = [];
   /** floor height of each lamp-map layer (surface is the terrain) */
   private floorY = [0, Infinity, Infinity];
@@ -444,12 +467,12 @@ export class Chunks {
   private flushLoose(g: Geo, a: number, b: number, leaf: boolean, named?: Store) {
     const pos = g.pos, idx = g.idx, ground = named ? null : this.ground;
     const maps = new Map<Store, Map<number, number>>();
-    const glowCells = new Map<string, number[]>(), run: any[] = [];
+    const glowCells = new Map<string, number[]>(), run: any[] = [], dress: any[] = [];
     for (let i = a; i + 2 < b; i += 3) {
       const va = idx[i], vb = idx[i + 1], vc = idx[i + 2];
       const cx = (pos[va * 3] + pos[vb * 3] + pos[vc * 3]) / 3, cz = (pos[va * 3 + 2] + pos[vb * 3 + 2] + pos[vc * 3 + 2]) / 3;
       const st = named ?? this.store(cx, cz, leaf, true);
-      run.push(st, st.ni, va, vb, vc);
+      (g.isDress(i) ? dress : run).push(st, st.ni, va, vb, vc);
       let m = maps.get(st);
       if (!m) { m = new Map(); maps.set(st, m); }
       st.reserve(3, 3);
@@ -483,12 +506,13 @@ export class Chunks {
       if (k > 1e-6) addLamp(a[0] / k, a[1] / k, a[2] / k, a[3] / k, a[4] / k, a[5] / k, (a[7] / k) * Math.sqrt(Math.min(9, k)));
     }
     if (run.length) this.parts.push({ run, size: 1e9, name: this.nameOf(named), lit: false });
+    if (dress.length) this.parts.push({ run: dress, size: 1e9, name: this.nameOf(named), lit: false, dress: true });
   }
 
   private clear(g: Geo) {
     g.pos.length = 0; g.nor.length = 0; g.col.length = 0; g.uv.length = 0;
     g.lay.length = 0; g.emi.length = 0; g.swy.length = 0; g.idx.length = 0;
-    g.prims!.length = 0; g.primK?.clear(); g.primBottom?.clear();
+    g.prims!.length = 0; g.primK?.clear(); g.primBottom?.clear(); g.dress.length = 0;
   }
 
   build(physics: Physics): { tris: number; meshes: number; colliders: number; bakeMs: number } {
@@ -501,11 +525,13 @@ export class Chunks {
     const bakeMs = Math.round(performance.now() - t0);
     let tris = 0, meshes = 0;
     const solidMat = packedMaterial(false), leafMat = packedMaterial(true);
+    const stands: Cell[] = [];
     const emit = (st: Store, mat: THREE.Material, name?: string, cls = name ? 'named' : 'near') => {
       if (!st.ni) return;
       // an interior's lights are a second run of indices over its vertices, on the mirror's layer alone
       const lights = name && st.glowP.length ? this.attributes(st, cls) : undefined;
       const c = this.makeCell(st, mat, name, undefined, lights, cls);
+      if (st.leaf && !name) stands.push(c);
       this.cells.push(c); this.pending.push(c);
       this.group.add(c.mesh);
       tris += st.ni / 3; meshes++;
@@ -569,6 +595,12 @@ export class Chunks {
       }
     }
     for (let k = 0; k < 2; k++) for (const st of this.long[k]) if (st) emit(st, k ? leafMat : solidMat, undefined, 'long');
+    if (stands.length > 1) {
+      const batch = this.batchLeaves(stands, leafMat);
+      this.surface.push(batch);
+      this.group.add(batch);
+      meshes -= stands.length - 1;
+    }
     this.long = [[], []];
     for (const [name, st] of this.extraStore) emit(st, solidMat, name);
     this.extraStore.clear(); this.extra.clear();
@@ -805,11 +837,22 @@ export class Chunks {
     geo.setAttribute('aCE', a.ce);
     if (a.sway) geo.setAttribute('aSway', a.sway);
     geo.setAttribute('aAO', a.ao);
-    // (the CPU copy is only there to be uploaded: it is let go as soon as the GPU has it)
-    geo.setIndex(new THREE.BufferAttribute(I, 1).onUpload(function (this: THREE.BufferAttribute) {
-      (this as { array: ArrayLike<number> }).array = new Uint8Array(0);
-      cell.uploaded = true;
-    }));
+    const leaf = st.leaf;
+    if (!leaf && !name && ni >= 3000) {
+      // Loose surfaces and permanent structures are never cut by size. For
+      // these, group triangles by their own locations for tighter culling.
+      const origins = new Float32Array(ni / 3 * 2);
+      let j = 0;
+      const locate = (p: number) => {
+        const loose = pS[p] >= KEY_ALWAYS;
+        for (let i = pI[p], e = i + pN[p]; i < e; i += 3) {
+          const v = st.I[loose ? i : pI[p]] * 3;
+          origins[j++] = P[v]; origins[j++] = P[v + 2];
+        }
+      };
+      trims.forEach(locate); sorted.forEach(locate);
+      cell.runs = new ChunkCull(I, a.position.array as Int16Array | Float32Array, a.grid, box, flat, origins);
+    }
     geo.boundingBox = box;
     geo.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
     const mesh = new THREE.Mesh(geo, mat);
@@ -826,34 +869,202 @@ export class Chunks {
     // leaf cards throw the shadow of their leaves, not of a square
     if (st.leaf) mesh.customDepthMaterial = foliageDepthMaterial();
     mesh.matrixAutoUpdate = false;
-    // a box fits a cell of tall, thin things far better than the default bounding sphere
-    mesh.intersectsFrustum = (f) => {
-      if (cell.force) return true;
-      if (!(f as THREE.Frustum).intersectsBox(box)) return false;
-      return !!name || (f !== CASTER.frusta[0] && f !== CASTER.frusta[1]) || countFor(cell, Math.max(cell.cast, st.leaf ? LEAF_CAST : 0)) > cell.flat;
-    };
-    mesh.onBeforeShadow = (_r, _o, _cam, shadowCam) => {
-      const sc = shadowCam as THREE.OrthographicCamera;
-      const texel = sc.isOrthographicCamera ? (sc.right - sc.left) / CASTER.mapSize : 0;
-      const n = name ? cell.total : countFor(cell, Math.max(texel * CASTER.texels, st.leaf ? LEAF_CAST : 0, cell.cast));
-      geo.setDrawRange(cell.flat, n - cell.flat);
-    };
-    mesh.onAfterShadow = () => { geo.setDrawRange(cell.start, cell.main - cell.start); };
+    this.bindCell(cell, leaf, cell.runs ?? null, I);
     return cell;
   }
 
-  private frame = 0;
+  private bindCell(cell: Cell, leaf: boolean, runs: ChunkCull | null, I: Uint16Array | Uint32Array) {
+    const { mesh, name, box } = cell;
+    const geo = mesh.geometry;
+    geo.setIndex((runs?.index ?? new THREE.BufferAttribute(I, 1)).onUpload(function (this: THREE.BufferAttribute) {
+      if (!runs) (this as { array: ArrayLike<number> }).array = new Uint8Array(0);
+      cell.uploaded = true;
+    }));
+    // Keep the staging Store out of the callbacks. Capturing even st.leaf
+    // would retain the entire builder, including its unsnapped float positions.
+    if (runs) {
+      const start = (size: number) => startFor(cell, size), end = (size: number) => countFor(cell, size);
+      cell.detail = (eye, k, rel) => runs.detail(eye, k, start, end, rel);
+    }
+    let view: THREE.Frustum | undefined;
+    let shadow: THREE.Frustum | undefined;
+    let pass = 0, viewReady = false, shadowReady = false;
+    const shadowEnd = (sc: THREE.OrthographicCamera) => {
+      const texel = sc.isOrthographicCamera ? (sc.right - sc.left) / CASTER.mapSize : 0;
+      return name ? cell.total : countFor(cell, Math.max(texel * this.castTexels, leaf ? LEAF_CAST : 0, cell.cast));
+    };
+    mesh.intersectsFrustum = (frustum) => {
+      const f = frustum as THREE.Frustum;
+      const cascade = f === CASTER.frusta[0] ? 1 : f === CASTER.frusta[1] ? 2 : 0;
+      if (cascade) {
+        shadow = f; pass = cascade;
+        shadowReady = false;
+        if (cell.off || !f.intersectsBox(box) || (!name && countFor(cell, Math.max(cell.cast, leaf ? LEAF_CAST : 0)) <= cell.flat)) return false;
+        const sc = CASTER.cameras[pass-1];
+        if (!sc) return true;
+        const n = shadowEnd(sc);
+        if (!runs) return n > cell.flat;
+        shadowReady = true;
+        _lightDir.setFromMatrixColumn(sc.matrixWorld, 2).negate();
+        return runs.prepare(pass, f, _lightDir, cell.flat, n) > 0;
+      }
+      view = !cell.off && f.intersectsBox(box) ? f : undefined;
+      viewReady = false;
+      if (!view || !runs || !this.camera) return cell.force || !!view;
+      // A probe or mirror can submit a different lens between update and
+      // render. Only preflight the exact frustum of the gameplay camera.
+      if (!this.viewFresh) {
+        // The renderer has now updated the camera, including its scale correction.
+        this.projectionView.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
+        this.mainView.setFromProjectionMatrix(this.projectionView);
+        this.viewFresh = true;
+      }
+      for (let i = 0; i < 6; i++) if (!f.planes[i].equals(this.mainView.planes[i])) return true;
+      viewReady = true;
+      return runs.prepare(0, f, this.camera.position, cell.start, cell.main, wallViews.get(this.camera)) > 0 || cell.force;
+    };
+    if (!name) mesh.onBeforeRender = (_r, _s, cam) => {
+      if (!view) geo.setDrawRange(0, 0);
+      else if (runs) geo.setDrawRange(0, viewReady && cam === this.camera ? runs.submit(0)
+        : runs.select(0, view, cam.position, cell.start, cell.main, wallViews.get(cam)));
+      else geo.setDrawRange(cell.start, cell.main - cell.start);
+    };
+    mesh.onBeforeShadow = (_r, _o, _cam, shadowCam) => {
+      const sc = shadowCam as THREE.OrthographicCamera;
+      if (runs && shadowReady && sc === CASTER.cameras[pass-1]) {
+        geo.setDrawRange(runs.start(pass), runs.submit(pass));
+        return;
+      }
+      const n = shadowEnd(sc);
+      if (runs && shadow) {
+        _lightDir.setFromMatrixColumn(sc.matrixWorld, 2).negate();
+        geo.setDrawRange(runs.start(pass), runs.select(pass, shadow, _lightDir, cell.flat, n));
+      } else geo.setDrawRange(cell.flat, n - cell.flat);
+    };
+    mesh.onAfterShadow = () => { geo.setDrawRange(cell.start, cell.main - cell.start); };
+  }
+
+  /** All leaf cells are already in world coordinates. Share
+   * their vertices and compact each pass's original LOD slices independently.
+   * The local water probe can still select individual cells on its own layer. */
+  private batchLeaves(stands: Cell[], material: THREE.Material) {
+    const geo = mergeGeometries(stands.map(c => c.mesh.geometry));
+    geo.setAttribute('normal', geo.attributes.aNL);
+    geo.computeBoundingSphere();
+    for (const a of Object.values(geo.attributes)) {
+      (a as THREE.BufferAttribute).onUpload(function (this: THREE.BufferAttribute) {
+        (this as { array: ArrayLike<number> }).array = new Uint8Array(0);
+      });
+    }
+    const index = geo.index!.setUsage(THREE.DynamicDrawUsage);
+    const source = index.array.slice();
+    let offset = 0;
+    const parts = stands.map(cell => {
+      const g = cell.mesh.geometry;
+      cell.batchVertices = g.attributes.position.count;
+      cell.mesh.layers.disable(0);
+      for (const [name, attr] of Object.entries(geo.attributes)) g.setAttribute(name, attr);
+      const base = offset;
+      offset += cell.total;
+      g.setIndex(new THREE.BufferAttribute(source.subarray(base, offset), 1));
+      return { cell, base, z: 0 };
+    });
+    index.onUpload(() => {
+      for (const c of stands) c.uploaded = true;
+      index.onUpload(() => {});
+    });
+    const mesh = new THREE.Mesh(geo, material);
+    mesh.name = 'Leaf stands';
+    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.customDepthMaterial = stands[0].mesh.customDepthMaterial;
+    const lists: (typeof parts)[] = [[], [], []];
+    const previous = lists.map(() => new Uint32Array(parts.length * 2));
+    const lengths = [0, 0, 0];
+    const vp = new THREE.Matrix4(), center = new THREE.Vector4();
+    let cascade = 0;
+    mesh.intersectsFrustum = f => {
+      const pass = f === CASTER.frusta[0] ? 1 : f === CASTER.frusta[1] ? 2 : 0;
+      if (pass) cascade = pass;
+      const list = lists[pass];
+      list.length = 0;
+      for (const part of parts) {
+        const c = part.cell;
+        if (c.mesh.visible && !c.off && f.intersectsBox(c.box)) list.push(part);
+      }
+      return list.length > 0 || (!pass && !stands[0].uploaded && stands.some(c => c.force));
+    };
+    // Reuse the original index capacity. A large view may borrow the
+    // entire buffer, in which case each subsequent pass must repack.
+    const quarter = Math.floor(source.length / 4);
+    const pack = (pass: number, minSize: number) => {
+      const list = lists[pass], last = previous[pass];
+      let n = 0, changed = false;
+      for (let i = 0; i < list.length; i++) {
+        const { cell: c, base } = list[i];
+        const start = base + (pass ? c.flat : c.start);
+        const end = base + (pass ? countFor(c, Math.max(minSize, c.cast)) : c.main);
+        if (i >= lengths[pass] || start !== last[i * 2] || end !== last[i * 2 + 1]) changed = true;
+        last[i * 2] = start; last[i * 2 + 1] = end;
+        n += Math.max(0, end - start);
+      }
+      lengths[pass] = list.length;
+      let first = pass ? (pass + 1) * quarter : 0;
+      if (n > (pass ? quarter : 2 * quarter)) {
+        lengths.fill(0); first = 0; changed = true;
+      }
+      geo.setDrawRange(first, n);
+      if (!changed || !n) return;
+      let write = first;
+      for (let i = 0; i < list.length * 2; i += 2) {
+        const start = last[i], end = last[i + 1];
+        if (end <= start) continue;
+        index.array.set(source.subarray(start, end), write);
+        write += end - start;
+      }
+      index.clearUpdateRanges();
+      index.addUpdateRange(first, n);
+      index.needsUpdate = true;
+    };
+    mesh.onBeforeRender = (_r, _s, camera) => {
+      vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      for (const part of lists[0]) {
+        const p = part.cell.mesh.geometry.boundingSphere!.center;
+        part.z = center.set(p.x, p.y, p.z, 1).applyMatrix4(vp).z;
+      }
+      lists[0].sort((a, b) => a.z - b.z || a.base - b.base);
+      pack(0, 0);
+    };
+    mesh.onBeforeShadow = (_r, _o, _c, camera) => {
+      const sc = camera as THREE.OrthographicCamera;
+      const texel = sc.isOrthographicCamera ? (sc.right - sc.left) / CASTER.mapSize : 0;
+      pack(cascade, Math.max(LEAF_CAST, texel * this.castTexels));
+    };
+    return mesh;
+  }
+
+  private castTexels = CASTER.texels;
   /**
    * Once a frame, before rendering: pick each cell's draw range from its distance, and feed a few
    * not-yet-drawn cells through the renderer so their buffers are on the GPU (and off the heap)
    * before the player gets there.
    */
   update(camera: THREE.PerspectiveCamera, viewportPx: number, viewDist = 600) {
-    this.frame++;
     this.heightsNear(camera.position);
+    this.camera = camera;
+    this.viewFresh = false;
     // metres a primitive must span, per metre of distance, to cover `lodPx` pixels
-    const k = (this.lodPx * (camera.aspect > 1.2 ? this.lodWide : 1) * (600 / viewDist) * 2 * Math.tan((camera.fov * Math.PI) / 360)) / Math.max(1, viewportPx);
+    const wide = camera.aspect > 1.2, mobile = viewDist <= 600;
+    // Medium spends its extra pixels on surfaces and characters. Bound the
+    // detail cost on high-DPR displays without changing the render target.
+    const height = mobile ? Math.min(viewportPx, wide ? 680 : 1200) : viewportPx;
+    const k = this.lodPx * (wide ? this.lodWide : 1) * (600 / viewDist)
+      * 2 * Math.tan(camera.fov * Math.PI / 360) / camera.zoom / Math.max(1, height);
+    const detailK = k * (mobile ? 1.96 : 1);
+    const rel = CASTER.rel * (mobile ? 1.7 : 1);
+    this.castTexels = CASTER.texels * (mobile ? 2.5 : 1);
     const eye = camera.position;
+    if (this.interior) wallViews.delete(camera);
+    else { this.walls.update(camera, detailK); wallViews.set(camera, this.walls); }
     // a far-layer square is one mesh from where its cells' tighter culling stops paying: past the shadow cascades at the least
     // (held upright the view is narrow: a square mostly lies outside it, and its cells' culling pays for longer)
     const farAt = Math.max(FAR_AT * (camera.aspect > 1.2 ? 1 : this.farTall), CASTER.dist * 1.25);
@@ -864,12 +1075,13 @@ export class Chunks {
     }
     if (!this.interior) for (const c of this.cells) {
       if (c.name) continue;
-      const size = (c.box.distanceToPoint(eye) + c.bias) * k;
-      c.cast = size * CASTER.rel;
+      const size = (c.box.distanceToPoint(eye) + c.bias) * (c.runs ? detailK : k);
+      if (!c.off) c.detail?.(eye, detailK, rel);
+      c.cast = size * rel;
       const n = countFor(c, size), s = startFor(c, size);
       if (n !== c.main || s !== c.start) { c.main = n; c.start = s; c.mesh.geometry.setDrawRange(s, n - s); }
       // a cell with nothing left to draw at this distance is not a draw call either
-      const vis = (n > s && !c.off) || !c.uploaded;
+      const vis = n > s && !c.off;
       if (c.mesh.visible !== vis) c.mesh.visible = vis;
     }
     const pend = this.pending;
@@ -877,13 +1089,18 @@ export class Chunks {
       const c = pend[i];
       if (!c.uploaded) continue;
       c.force = false;
-      if (c.name) { c.mesh.visible = !!this.interior && c.name.startsWith(this.interior); c.mesh.geometry.setDrawRange(0, c.total); }
+      if (c.name) { c.mesh.visible = !!this.interior && c.name.startsWith(this.interior); c.mesh.castShadow = true; c.mesh.geometry.setDrawRange(0, c.total); }
       pend.splice(i, 1);
     }
-    for (let i = 0, n = Math.min(6, pend.length); i < n; i++) {
+    for (let i = 0, left = 6; i < pend.length && left; i++) {
       const c = pend[i];
+      if (!c.name && this.interior) continue;
+      left--;
       c.force = true;
-      if (c.name && !c.mesh.visible) { c.mesh.visible = true; c.mesh.geometry.setDrawRange(0, 0); }
+      // Offstage rooms bypass frustum tests. A shadow pass would otherwise
+      // restore their full draw range before the zero-count upload.
+      if (c.name && !c.mesh.visible) { c.mesh.castShadow = false; c.mesh.geometry.setDrawRange(0, 0); }
+      c.mesh.visible = true;
     }
   }
 
@@ -894,12 +1111,12 @@ export class Chunks {
     const by: Record<string, { verts: number; mb: number; float: number }> = {};
     const seen = new Set<THREE.BufferAttribute | THREE.InterleavedBufferAttribute>(), whole = new Set(this.blocks.map((b) => b.whole));
     for (const c of this.cells) {
-      const g = c.mesh.geometry, nv = g.attributes.position.count;
+      const g = c.mesh.geometry, nv = c.batchVertices ?? g.attributes.position.count;
       if (!whole.has(c)) tris += c.total / 3;
       if (!c.name && c.mesh.visible) drawn += (c.main - c.start) / 3;
       // a square's cells and its far mesh share one vertex buffer
-      const b = (by[c.cls + (g.attributes.aSway ? ' leaf' : '')] ??= { verts: 0, mb: 0, float: 0 }), ib = c.total * (nv > 65535 ? 4 : 2);
-      if (!seen.has(g.attributes.position)) {
+      const b = (by[c.cls + (g.attributes.aSway ? ' leaf' : '')] ??= { verts: 0, mb: 0, float: 0 }), ib = g.index!.count * (g.attributes.position.count > 65535 ? 4 : 2);
+      if (c.batchVertices || !seen.has(g.attributes.position)) {
         seen.add(g.attributes.position); verts += nv; bytes += nv * c.vbytes;
         b.verts += nv; b.mb += nv * c.vbytes; b.float += nv * (g.attributes.aSway ? 36 : 32);
       }

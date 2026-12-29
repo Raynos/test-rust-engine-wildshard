@@ -46,8 +46,15 @@ export class Physics {
   }
 
   step(dt: number) {
-    this.world.timestep = Math.min(dt, 1 / 30);
-    this.world.step();
+    const w = this.world;
+    w.timestep = Math.min(dt, 1 / 30);
+    // Rapier 0.21 follows each World.step with a search for new proxies
+    // from tearing soft bodies. That walks every collider in the zone.
+    // Rigid bodies and their colliders are registered at creation/removal.
+    if (w.softBodies.len()) return w.step();
+    w.physicsPipeline.step(w.gravity, w.integrationParameters, w.islands,
+      w.broadPhase, w.narrowPhase, w.bodies, w.colliders, w.softBodies,
+      w.impulseJoints, w.multibodyJoints, w.ccdSolver);
   }
 
   addTrimesh(vertices: Float32Array, indices: Uint32Array, group = G_WORLD): RAPIER.Collider {

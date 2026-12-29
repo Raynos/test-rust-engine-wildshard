@@ -1,14 +1,14 @@
 /**
- * Field quests: the jobs handed out at the six band outposts (data/outposts.ts), two or three a band,
- * each a different kind of play and none of them a kill count. Every band's chain ends at its gate
- * elite. The objectives are ordinary quest objectives on `flag:fq:<quest>:<objective>` keys: the
+ * Field quests: the jobs handed out at the six band outposts (data/outposts.ts), two to four a band,
+ * each a different kind of play and none of them a kill count. The last two bands also offer
+ * independent late jobs. The objectives are ordinary quest objectives on `flag:fq:<quest>:<objective>` keys: the
  * field runner (systems/objectives) emits those flags as the player does the work, and resets an
  * objective when the attempt fails, so the quest stays in hand to retry on the spot.
  *
- * XP is the quest's own minutes (time spent on the job itself, not on the robots it puts in the way,
+ * Unless priced as a share of a level, XP is the quest's own minutes (time spent on the job itself, not on the robots it puts in the way,
  * which pay their own kill XP) at the band rate, killXp(level) * xpPerMin(level) a minute, scaled by band below.
  */
-import { killXp, xpPerMin } from './balance.ts';
+import { killXp, questXp, xpPerMin } from './balance.ts';
 import type { QuestDef } from '../../cuts/types.ts';
 import type { RobotKind } from '../../cuts/types.ts';
 import type { Reward } from '../../cuts/types.ts';
@@ -75,25 +75,25 @@ export const FIELD_QUESTS: FieldQuest[] = [
     objectives: [{ on: k('b1_holes', 0), n: 3, text: 'Scope the mite nests' }],
     steps: [{ t: 'scan', pts: [[82, -24], [48, -34], [74, 22]], lookouts: [[69, -6], [55, -9], [68, -2]], range: 46, hold: 1.1, label: 'Mite nest', spoil: true }] }),
   F({ id: 'b1_lid', band: 1, name: 'Lid on It', giver: 'quest_b1', level: 3, requires: ['b1_holes'], min: 1.5, scrip: 60, items: [['kit', 2]],
-    intro: ['Counting them was step one. Step two is a lid. Each nest has a back burrow; a seal charge on each and they stay down there where they belong.', 'Quietly, if you can. A charge going off next to an awake mite brings the whole family up. Then the big one at the north gate, Gatecrasher. Close the books on him.'],
-    mid: 'Seal the three back burrows, quietly if you can, then put Gatecrasher down at the north gate.',
+    intro: ['Counting them was step one. Step two is a lid. Each nest has a back burrow; a seal charge on each and they stay down there where they belong.', 'Quietly, if you can. A charge going off next to an awake mite brings the whole family up. Then the big one at the south gate, Gatecrasher. Close the books on him.'],
+    mid: 'Seal the three back burrows, quietly if you can, then put Gatecrasher down at the south gate.',
     outro: ['Burrows sealed, Gatecrasher written off. My ledger balances. Do you know how rarely my ledger balances?'],
     objectives: [{ on: k('b1_lid', 0), n: 3, text: 'Seal the back burrows' }, { on: k('b1_lid', 1), n: 1, text: 'Close the books on Gatecrasher' }],
     steps: [{ t: 'sabotage', pts: [[92, -30], [41, -42], [77, 32]], chan: 2.6, label: 'Seal the burrow', alarm: { kind: 'mite', n: 3, level: 3 } }, { t: 'elite', id: 'gatecrasher' }] }),
   // ------------------------------------------------------------------ Pallet Docks: Dock Boss Marlo Venn
   F({ id: 'b2_freight', band: 2, name: 'Dead Freight', giver: 'quest_b2', level: 4, min: 2.5, scrip: 90, items: [['kit', 2]],
-    intro: ['Berth Nine is the last one still working. Hob has the manifests for the north crane in his pack, and the pallets out there run anything that moves.', 'Walk him up. He keeps a good pace and he will not leave you behind. You do not leave him behind either. If he goes down, he falls back down the trail to the last stretch you got him past, and you go on from there.'],
-    mid: 'Walk Hob up the trail to the north crane. Keep the pallets on you, not on him. If he goes down, talk to him where he falls back to.',
-    outro: ['Manifests are at the crane. First time in a month. Hob says you fight like a union rep. That is a compliment out here.'],
-    objectives: [{ on: k('b2_freight', 0), n: 1, text: 'Walk Hob to the north crane' }],
-    steps: [{ t: 'escort', who: 'Hob', path: [[70, 104], [63, 111], [59, 122], [62, 134], [68, 147], [72, 158]], speed: 3.3, hp: 100,
+    intro: ['Berth Nine is the last one still working. Egan has the manifests for the south crane. The pallets run down anything that moves.', 'Walk him there. If he goes down, meet him where you last had the trail clear.'],
+    mid: 'Walk Egan south to the crane. Keep the pallets on you. If he falls back, talk to him to carry on.',
+    outro: ['Manifests are at the crane. First time in a month. Egan says you fight like a union rep. That is a compliment out here.'],
+    objectives: [{ on: k('b2_freight', 0), n: 1, text: 'Walk Egan to the south crane' }],
+    steps: [{ t: 'escort', who: 'Egan', path: [[70, 104], [63, 111], [59, 122], [62, 134], [68, 147], [66, 160]], speed: 3.3, hp: 100,
       ambush: [{ at: 0.3, from: [44, 116], wave: { kind: 'pallet', n: 2, level: 4 } }, { at: 0.72, from: [52, 154], wave: { kind: 'pallet', n: 2, level: 5 } }] }] }),
   F({ id: 'b2_union', band: 2, name: 'Forklift Union', giver: 'quest_b2', level: 5, requires: ['b2_freight'], min: 2.5, scrip: 140, items: [['bolt_blast', 10]],
     intro: ['The crane freight is stacked by the east berth. Every pallet jack in the docks thinks it is theirs. They come in shifts, three of them.', 'Hold the stack through all three. Stay close to it; they go for the freight when you wander. After that, Big Pallet. He runs the whole crew from the far gate. Decertify him.'],
     mid: 'Hold the freight stack east of the berth through three waves, then decertify Big Pallet at the far gate.',
     outro: ['Stack is whole and Big Pallet is scrap. The crews will be leaderless for a week. Best week this dock has had.'],
     objectives: [{ on: k('b2_union', 0), n: 3, text: 'Hold the freight stack' }, { on: k('b2_union', 1), n: 1, text: 'Decertify Big Pallet' }],
-    steps: [{ t: 'defend', at: [59, 118], r: 15, hp: 100, label: 'Freight stack',
+    steps: [{ t: 'defend', at: [66, 118], r: 15, hp: 100, label: 'Freight stack',
       entries: [[53.1, 100.1], [56.3, 135.9], [50, 135.4], [55.4, 96.9]],
       waves: [{ kind: 'pallet', n: 2, level: 5 }, { kind: 'pallet', n: 3, level: 5 }, { kind: 'pallet', n: 3, level: 6 }] }, { t: 'elite', id: 'big_pallet' }] }),
   // ------------------------------------------------------------------ Plumb Heights: Surveyor Ilse Marrow
@@ -104,14 +104,14 @@ export const FIELD_QUESTS: FieldQuest[] = [
     objectives: [{ on: k('b3_north', 0), n: 3, text: 'Reset the stakes in lamp order' }],
     steps: [{ t: 'sequence', lamp: [178, 141], stakes: [[157, 128], [187, 123], [170, 149]], colors: [0xff4a3a, 0xffcf3a, 0x4ab8ff], names: ['red', 'gold', 'blue'] }] }),
   F({ id: 'b3_glass', band: 3, name: 'Glass Thief', giver: 'quest_b3', level: 8, min: 2, scrip: 220, items: [['lens', 3]],
-    intro: ['Something took the lens out of my second theodolite. Took it clean. A drone, and a clever one; it left a trail a blind surveyor could follow.', 'Follow the glass. Three signs, north-east. At the end of it is the thief. Bring the lens back in whatever shape it is in.'],
-    mid: 'Follow the trail of glass north-east, three signs, and bring down the thief at the end of it.',
+    intro: ['Something took the lens out of my second theodolite. Took it clean. A drone, and a clever one; it left a trail a blind surveyor could follow.', 'Follow the glass. Three signs, south-east. At the end of it is the thief. Bring the lens back in whatever shape it is in.'],
+    mid: 'Follow the trail of glass south-east, three signs, and bring down the thief at the end of it.',
     outro: ['Cracked, but it will grind. And the thief will not be stealing anything else. Measured result: satisfactory.'],
     objectives: [{ on: k('b3_glass', 0), n: 3, text: 'Follow the glass trail' }, { on: k('b3_glass', 1), n: 1, text: 'Catch the Glasseater' }],
-    steps: [{ t: 'signs', pts: [[188, 142], [195, 167], [191, 186]], texts: ['Ground glass, still sharp. It went north.', 'A survey cable, bitten through. Fresh.', 'Lens grease on the rock. It is close.'] },
+    steps: [{ t: 'signs', pts: [[188, 142], [195, 167], [191, 186]], texts: ['Ground glass, still sharp. It went south.', 'A survey cable, bitten through. Fresh.', 'Lens grease on the rock. It is close.'] },
       { t: 'rare', at: [200, 203], kind: 'drone', level: 9, name: 'Glasseater', time: 100 }] }),
   F({ id: 'b3_level', band: 3, name: 'Level Ground', giver: 'quest_b3', level: 9, requires: ['b3_north'], min: 1.5, scrip: 300, items: [['core', 1]],
-    intro: ['Plumb Line Prime sits on the east pass and calls everything it sees out of level. Including me.', 'There is a right way to take it down. Shoot its lens first, then the level bubble on its back, in that order, then finish it. Out of order and it just recalibrates.'],
+    intro: ['Plumb Line Prime sits on the north pass and calls everything it sees out of level. Including me.', 'There is a right way to take it down. Shoot its lens first, then the level bubble on its back, in that order, then finish it. Out of order and it just recalibrates.'],
     mid: 'At Plumb Line Prime: shoot the lens, then the bubble, in that order. Then finish it.',
     outro: ['Level. Finally, everything on this hill is level. Thank you. Do not move anything.'],
     objectives: [{ on: k('b3_level', 0), n: 2, text: 'Shoot Prime: lens, then bubble' }, { on: k('b3_level', 1), n: 1, text: 'Level Plumb Line Prime' }],
@@ -123,13 +123,13 @@ export const FIELD_QUESTS: FieldQuest[] = [
     outro: ['Still red at the sluice. The crew will talk about it for a shift. Maybe two.'],
     objectives: [{ on: k('b4_hot', 0), n: 1, text: 'Run a hot ingot to the sluice' }],
     steps: [{ t: 'run', start: [202, -9], gates: [[188, -2], [181, 13], [173, 24], [166, 33]], time: 14, mode: 'foot', label: 'Ingot' }] }),
-  F({ id: 'b4_cold', band: 4, name: 'Cold Line', giver: 'quest_b4', level: 11, requires: ['b4_hot'], min: 1.5, scrip: 380, items: [['kit', 2]],
-    intro: ['Slag keeps his plate hot off our coolant line. Cut his feed and he runs warm and slow.', 'The manifold is south-east. Three breakers, three lamps; each breaker throws more than one lamp. Light all three. Throw too many wrong and it overloads, and the noise brings the welders.'],
-    mid: 'At the coolant manifold south-east, throw the breakers until all three lamps are lit. Do not overload it.',
+  F({ id: 'b4_cold', band: 4, name: 'Cold Line', giver: 'quest_b4', level: 11, requires: ['b4_hot'], min: 1.5, xp: questXp(11, 0.12), scrip: 380, items: [['kit', 2]],
+    intro: ['Slag keeps his plate hot off our coolant line. Cut his feed and he runs warm and slow.', 'The manifold is north-east. Three breakers, three lamps; each breaker throws more than one lamp. Light all three. Throw too many wrong and it overloads, and the noise brings the welders.'],
+    mid: 'At the coolant manifold north-east, throw the breakers until all three lamps are lit. Do not overload it.',
     outro: ['The line runs cold. He will feel that on his next shift.'],
     objectives: [{ on: k('b4_cold', 0), n: 1, text: 'Route the coolant line' }],
     steps: [{ t: 'route', at: [207, -39], yaw: 0, heat: 5, wave: { kind: 'welder', n: 2, level: 11 } }] }),
-  F({ id: 'b4_shift', band: 4, name: 'End of Shift', giver: 'quest_b4', level: 12, requires: ['b4_cold'], min: 1, scrip: 460, items: [['core', 1]],
+  F({ id: 'b4_shift', band: 4, name: 'End of Shift', giver: 'quest_b4', level: 12, requires: ['b4_cold'], min: 1, xp: questXp(12, 0.13), scrip: 460, items: [['core', 1]],
     intro: ['Shift Boss Slag has stood on the Rivet Row road since before I came. Never clocked off once. Today he does.', 'His time clock is on a post near his gate. Punch his card so it is official, then clock him out. Permanently, if he will hold still for it.'],
     mid: 'Punch Slag\'s time card at the post by his gate, then clock Shift Boss Slag out.',
     outro: ['Card punched, shift ended. The road to Rivet Row is open, and nobody has to pass him again. I will have the card framed.'],
@@ -145,11 +145,21 @@ export const FIELD_QUESTS: FieldQuest[] = [
   F({ id: 'b5_reel', band: 5, name: 'Last Reel', giver: 'quest_b5', level: 14, requires: ['b5_calib'], min: 2, scrip: 700, items: [['core', 1]],
     intro: ['The line to the far gate is down. Dace is carrying the last reel of cable out to the junction. Riveters will hear her coming.', 'Walk her out, keep them off her. Old Reliable sits on the gate itself. When the reel is down, retire him. Over and out.'],
     mid: 'Walk Dace and the reel to the junction by the far gate, then retire Old Reliable.',
-    outro: ['Line is live to the gate. Old Reliable finally lived up to his name: reliably dead. Out.'],
+    outro: ['Line is live to the gate. The workshop has a stand-in on that gate. Out.'],
     objectives: [{ on: k('b5_reel', 0), n: 1, text: 'Walk Dace\'s reel to the junction' }, { on: k('b5_reel', 1), n: 1, text: 'Retire Old Reliable' }],
     steps: [{ t: 'escort', who: 'Dace', path: [[182, -162], [178, -150], [172, -158], [164, -166], [154, -166], [146, -166]], speed: 3, hp: 100,
       ambush: [{ at: 0.25, from: [196, -140], wave: { kind: 'riveter', n: 2, level: 14 } }, { at: 0.65, from: [152, -186], wave: { kind: 'welder', n: 2, level: 14 } }] },
       { t: 'elite', id: 'old_reliable' }] }),
+  F({ id: 'b5_echo', band: 5, name: 'The Echo Line', giver: 'quest_b5', level: 15, min: 4,
+    xp: questXp(15, 0.24), scrip: 950, items: [['bolt_shock', 12], ['kit', 2]],
+    intro: ['I sent a test pulse. Three freight crews answered. We only have one.', 'Find the survey lamp south-west of camp. Reset the stakes in the order it flashes, then hold the cable stack to the west. The other two crews have wheels.'],
+    mid: 'Read the lamp south-west of camp. Reset all three stakes in order. Start the hold at the cable stack and stay close through three waves.',
+    outro: ['One pulse. One answer. And this time I knew the voice. Over.'],
+    objectives: [{ on: k('b5_echo', 0), n: 3, text: 'Reset the signal stakes in lamp order' }, { on: k('b5_echo', 1), n: 3, text: 'Protect the cable stack' }],
+    steps: [{ t: 'sequence', lamp: [168, -141], stakes: [[170, -135], [162, -138], [169, -148]], colors: [0xff4a38, 0x48baff, 0xffd242], names: ['red', 'blue', 'gold'] },
+      { t: 'defend', at: [151, -150], r: 17, hp: 180, label: 'Cable stack',
+        entries: [[165, -151], [158, -137], [139, -143], [162, -159]],
+        waves: [{ kind: 'pallet', n: 2, level: 14 }, { kind: 'welder', n: 2, level: 15 }, { kind: 'riveter', n: 3, level: 15 }] }] }),
   // ------------------------------------------------------------------ Arc Field: Arc Tech Sorrel Vey
   F({ id: 'b6_charge', band: 6, name: 'Charge Run', giver: 'quest_b6', level: 16, min: 1, scrip: 760,
     intro: ['The pylons out here hold a charge like a grudge. I need it walked round them while it is still hot, and walking is too slow.', 'Whistle up your horse and ride through my pylon to take the charge. Then the four gates, before it bleeds off. Get knocked out of the saddle and it bleeds off.'],
@@ -166,9 +176,20 @@ export const FIELD_QUESTS: FieldQuest[] = [
   F({ id: 'b6_slip', band: 6, name: 'Pink Slip', giver: 'quest_b6', level: 18, requires: ['b6_charge'], min: 1.5, scrip: 1100, items: [['core', 2]],
     intro: ['Foreman Unit 7 runs the field and the shortcut both. Before anyone fires him, the paperwork needs a photograph. That is how firing works.', 'There is a tripod at the camp edge. Stand at it, first person, and hold him in frame without him noticing. Then hand him the slip in person.'],
     mid: 'From the tripod at the camp edge, photograph Foreman Unit 7 in first person, unseen. Then defeat him.',
-    outro: ['Photographed, filed, fired. Middle management is over. The Titan is next, and the Titan does not do paperwork.'],
+    outro: ['Photographed, filed, fired. Middle management is over. The workshop gets the other copy.'],
     objectives: [{ on: k('b6_slip', 0), n: 1, text: 'Photograph Foreman Unit 7' }, { on: k('b6_slip', 1), n: 1, text: 'Hand Foreman Unit 7 his slip' }],
     steps: [{ t: 'photo', vantage: [34, -105], r: 3.2, elite: 'foreman', hold: 1.5 }, { t: 'elite', id: 'foreman' }] }),
+  F({ id: 'b6_blackout', band: 6, name: 'Blackout at Last Light', giver: 'quest_b6', level: 19, min: 5,
+    xp: questXp(19, 0.30), scrip: 1800, items: [['core', 2], ['bolt_pierce', 16]],
+    intro: ['Someone stole our spare lamp. Then the cable. Then the oil off the hinges.', 'Follow the trail north-east from Last Light. Find the thief and stop it before it drains the line. Then throw the breakers on the return feed.'],
+    mid: 'Read the three signs in order. Catch the Lamplighter before it escapes, then light all three lamps at the coolant manifold.',
+    outro: ['There. I can see the yard again. And the oil stain on my good coat.'],
+    objectives: [{ on: k('b6_blackout', 0), n: 3, text: 'Trace the stolen lamp' }, { on: k('b6_blackout', 1), n: 1, text: 'Stop the Lamplighter' },
+      { on: k('b6_blackout', 2), n: 1, text: 'Restore coolant to the return feed' }],
+    steps: [{ t: 'signs', pts: [[38, -112], [52, -122], [55, -143]],
+        texts: ['Blue glass. A trail of it leads east.', 'The cable was torn out at the root. The drag marks turn north.', 'Oil, still warm. A coil left a perfect ring.'] },
+      { t: 'rare', at: [57, -162], kind: 'sentry', level: 19, name: 'Lamplighter', time: 90 },
+      { t: 'route', at: [44, -144], yaw: 0, heat: 5, wave: { kind: 'welder', n: 2, level: 18 } }] }),
 ];
 
 export const FIELD_BY_ID: Record<string, FieldQuest> = Object.fromEntries(FIELD_QUESTS.map((q) => [q.id, q]));

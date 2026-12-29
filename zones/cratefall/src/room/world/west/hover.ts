@@ -5,6 +5,7 @@
  * (flag `board_call`): from then on it can be called from the HUD anywhere outdoors.
  */
 import * as THREE from 'three';
+import { keyFor } from '../../../cuts/game.ts';
 import { ASHLAR, BRASS, CHALK, IRON, OAK, OXIDE, VERDIGRIS, millStack, stoneArch } from './millwork.ts';
 import { kilnWorks, KILN_PASSAGE } from './park-kiln.ts';
 import { boardShopMechanism, chargingRack, timingStand } from './park-boardshop.ts';
@@ -17,6 +18,7 @@ import { grindBar, parkLights } from './parkworks.ts';
 import { Rng, fmtTime } from '../../core/util.ts';
 import type { Game } from '../../../cuts/types.ts';
 import { playDt } from '../../systems/playclock.ts';
+import { awardCourse } from '../../systems/world.ts';
 import type { Geo } from '../../gfx/geo.ts';
 import { T } from '../../gfx/textures.ts';
 import { PADS, PAL } from '../layout.ts';
@@ -324,7 +326,7 @@ export function start(game: Game) {
   const g = game, st = g.state;
   if (tri.i.length) g.physics.addTrimesh(new Float32Array(tri.v), new Uint32Array(tri.i));
   const base = PARK.base;
-  g.pois.push({ id: 'hover', x: (HP.x0 + HP.x1) / 2, z: (PARK.sz0 + PARK.sz1) / 2, icon: 'board', label: 'Hoverboard Park', color: '#5ef0ff' });
+  g.pois.push({ id: 'hover', x: PARK.console.x, z: PARK.console.z + 1, icon: 'board', label: 'Hoverboard Park', color: '#5ef0ff' });
 
   // ---- session state ----
   let running = false, left = 0, score = 0, tricks = 0, best = 0, bestLabel = '';
@@ -343,24 +345,32 @@ export function start(game: Game) {
       return;
     }
     const old = pb(), isPb = score > old;
-    if (isPb) { st.d.pbs.hover_score = score; st.touch(); st.save(); }
+    if (isPb) { st.d.pbs.hover_score = score; st.touch(); }
     g.hud.banner(isPb ? 'NEW HIGH SCORE' : 'SESSION OVER', `${score.toLocaleString()} pts${!isPb && old ? ` · best ${old.toLocaleString()}` : ''}${bestLabel ? ` · ${bestLabel}` : ''}`, isPb ? 'level' : '');
     g.sfx(isPb ? 'course_pb' : 'course_finish');
     if (isPb) g.fx.levelUp(g.player.pos);
-    if (!st.flag('course_hover') && score > 0) { st.setFlag('course_hover'); st.addXp(60 + 20 * st.d.level); st.addScrip(40); }
-    if (!st.flag('board_call')) {
-      st.setFlag('board_call'); st.save();
-      g.hud.toast('Hoverboard earned', 'good', g.hud.layout?.form !== 'desktop' ? 'Call it anywhere outdoors from the quick wheel' : 'Call it anywhere outdoors with Z', 'board');
+    const earned = !st.flag('board_call');
+    if (earned) {
+      st.setFlag('board_call');
+      g.hud.toast('Hoverboard earned', 'good', () => g.hud.touchUi ? 'Outdoors, tap the board or choose it in the wheel' : `Press ${keyFor('board')} outdoors to call it`, 'board');
     }
-    st.events.emit('course', { id: 'hover', time: SESSION, pb: isPb });
+    awardCourse(g, 'hover', SESSION, isPb, score > 0);
+    if (earned && !score) st.save();
   };
   const beginSession = () => {
     if (g.player.dead || g.travelling || !B.mounts?.rideBoard()) return;
     g.activeCourse?.cancel(true);
+    B.mounts.bankLanding(); // settle practice points before starting the clock
     g.activeCourse = session;
     running = true; left = SESSION; score = 0; tricks = 0; best = 0; bestLabel = '';
+    // Look past the timing stand, down the run to the first kicker.
+    const ramp = PARK.feats.find(f => f.kind === 'kicker');
+    if (ramp && !g.cameraRig.steering) {
+      g.player.yaw = Math.atan2(ramp.cx - g.player.pos.x, ramp.cz - g.player.pos.z);
+      g.cameraRig.snap(g.player.yaw + PI, .31);
+    }
     setShopTime(left, true);
-    g.hud.banner('TRICK SESSION', pb() ? `Beat ${pb().toLocaleString()} pts` : '60 seconds · go!', '');
+    g.hud.banner('TRICK SESSION', pb() ? `Beat ${pb().toLocaleString()} pts` : 'Roll, jump, trick and land to score', '');
     g.sfx('course_start'); g.cameraRig.punch(4);
   };
   B.onBank = (pts, label) => { if (!running) return; score += pts; tricks++; if (pts > best) { best = pts; bestLabel = label; } };
@@ -371,12 +381,13 @@ export function start(game: Game) {
   g.interact.add({
     id: 'board_rack', pos: new THREE.Vector3(R.x, base + 0.5, R.z + 1.2), radius: 3.2, icon: 'board', priority: 0.4,
     label: 'Grab a hoverboard', enabled: () => B.mounts?.state() === 'none' && !g.player.mode,
-    onUse: () => { if (B.mounts?.rideBoard()) g.hud.toast('Hoverboard', 'info', 'Jump to ollie · mount button to put it back', 'board'); },
+    onUse: () => { if (B.mounts?.rideBoard()) g.hud.toast('Hoverboard', 'info', () => g.player.mode?.name !== 'board' ? '' : g.hud.touchUi ? 'Jump to ollie · tap the board to step off' : `${keyFor('jump')} to ollie · ${keyFor('mount')} to step off`, 'board'); },
   });
   g.interact.add({
     id: 'hover_session', pos: new THREE.Vector3(C.x, base + 0.5, C.z + 1.0), radius: 2.6, icon: 'star', priority: 0.6,
     label: () => (pb() ? `Trick session · best ${pb().toLocaleString()}` : 'Start a trick session'),
-    enabled: () => !running && !g.player.mode,
+    saddle: true,
+    enabled: () => !running && (!g.player.mode || !!B.mounts?.boardInPark() && g.player.grounded),
     onUse: beginSession,
   });
   // cogs: one tucked behind the halfpipe's far deck, one in the dead-centre of the bowl
@@ -393,11 +404,12 @@ export function start(game: Game) {
         endSession(true); return;
       }
       // a play clock (systems/playclock.ts): it waits out a cutscene, a conversation or Settings
+      const previous = left;
       left -= playDt(g, dt);
       setShopTime(left, true);
-      g.hud.setTimer('Trick Session', fmtTime(Math.max(0, left)), `${score.toLocaleString()} pts`, undefined, session);
-      if (left <= 10 && Math.floor(left + dt) !== Math.floor(left) && left > 0) g.sfx('ui_tab', { pitch: 1.4 });
-      if (left <= 0) endSession(false);
+      g.hud.setTimer(B.mounts.boardFeedback(), fmtTime(Math.max(0, left)), `${score.toLocaleString()} pts`, undefined, session);
+      if (left <= 10 && Math.ceil(previous) !== Math.ceil(left) && left > 0) g.sfx('ui_tab', { pitch: 1.4 });
+      if (left <= 0) { B.mounts.bankLanding(); endSession(false); }
     },
   };
   void TAU; void hdr;

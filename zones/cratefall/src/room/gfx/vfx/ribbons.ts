@@ -8,7 +8,7 @@ import { RB, RB_ROWS, buildRibbonAtlas } from './atlas.ts';
  * atlas and blended premultiplied, so a ribbon can be light (additive) or paint (smoke) per vertex.
  */
 const MAXPT = 4096;
-const SUB = 3;                 // spline steps between two blade samples
+const SUB = 5;                 // spline steps between two blade samples
 const TN = 22;                 // blade samples kept
 const LN = 18;                 // points in a line
 const IMN = 1600;              // points of one-frame shapes (held tells are drawn this way: vfx/tells.ts)
@@ -20,13 +20,13 @@ const TP = new Float32Array(((TN - 1) * SUB + 2) * 7);
 /** `edge` is the width in metres of the bright line the point itself draws, which faces the camera so a level swing seen from behind is still an arc. */
 export interface TrailLook { row: number; life: number; glow: number; core: number; reach: number; taper: number; tile: number; edge: number }
 export const TRAIL_LOOKS: Record<string, TrailLook> = {
-  sword: { row: RB.SWORD, life: 0.095, glow: 0.38, core: 0.16, reach: 0.84, taper: 0.92, tile: 0.9, edge: 0.035 },
-  swordHeavy: { row: RB.HEAVY, life: 0.115, glow: 0.29, core: 0.16, reach: 0.80, taper: 0.86, tile: 0.8, edge: 0.064 },
-  spear: { row: RB.SPEAR, life: 0.09, glow: 0.38, core: 0.19, reach: 0.91, taper: 0.9, tile: 0.6, edge: 0.032 },
-  spearHeavy: { row: RB.SPEAR, life: 0.14, glow: 0.52, core: 0.25, reach: 0.84, taper: 0.86, tile: 0.5, edge: 0.055 },
-  skill: { row: RB.WAVE, life: 0.3, glow: 1.05, core: 0.45, reach: 0.15, taper: 0.45, tile: 1.1, edge: 0.8 },
-  whirl: { row: RB.SWORD, life: 0.3, glow: 0.52, core: 0.16, reach: 0.05, taper: 0.3, tile: 1.4, edge: 0.7 },
-  ult: { row: RB.WAVE, life: 0.4, glow: 1.2, core: 0.5, reach: 0.05, taper: 0.35, tile: 1.3, edge: 1.0 },
+  sword: { row: RB.WAVE, life: .105, glow: .95, core: .5, reach: .69, taper: .97, tile: .95, edge: .13 },
+  swordHeavy: { row: RB.HEAVY, life: .135, glow: .94, core: .6, reach: .59, taper: .93, tile: 1.3, edge: .17 },
+  spear: { row: RB.SPEAR, life: .14, glow: 1.04, core: .52, reach: .84, taper: .92, tile: .7, edge: .13 },
+  spearHeavy: { row: RB.SPEAR, life: .18, glow: 1.22, core: .62, reach: .75, taper: .82, tile: .8, edge: .21 },
+  skill: { row: RB.WAVE, life: .25, glow: 1.36, core: .7, reach: .32, taper: .7, tile: 1.1, edge: .34 },
+  whirl: { row: RB.WAVE, life: .23, glow: 1.22, core: .7, reach: .39, taper: .85, tile: 1.4, edge: .25 },
+  ult: { row: RB.WAVE, life: .31, glow: 1.65, core: .76, reach: .28, taper: .75, tile: 1.3, edge: .4 },
 };
 
 /**
@@ -40,6 +40,7 @@ export const TRAIL_EYE = { k: 0, narrow: 0.88, dim: 0.45, line: 0.09 };
 export class Trail {
   active = false; life = 0.2;
   color = new THREE.Color(1, 1, 1);
+  pivot = new THREE.Vector3();
   look: TrailLook = TRAIL_LOOKS.sword;
   bx = new Float32Array(TN * 3); tx = new Float32Array(TN * 3); age = new Float32Array(TN);
   /** newest sample first */
@@ -48,13 +49,15 @@ export class Trail {
   start(color: number, look: TrailLook = TRAIL_LOOKS.sword) { this.color.setHex(color); this.look = look; this.life = look.life; this.active = true; this.count = 0; }
   stop() { this.active = false; }
   /** Feed the blade's base and tip (world space) every frame while swinging. */
-  feed(base: THREE.Vector3, tip: THREE.Vector3) {
+  feed(base: THREE.Vector3, tip: THREE.Vector3, origin: THREE.Vector3) {
     if (!this.active) return;
+    this.pivot.copy(origin).y += 1.26;
     const bx = this.bx, tx = this.tx, r = this.look.reach;
     const x = base.x + (tip.x - base.x) * r, y = base.y + (tip.y - base.y) * r, z = base.z + (tip.z - base.z) * r;
     // a blade that has hardly moved (hit-stop) moves the newest sample instead of spending another
     if (this.count > 1) {
       const dx = tip.x - tx[3], dy = tip.y - tx[4], dz = tip.z - tx[5];
+      if (Math.abs(tip.x - tx[0]) + Math.abs(tip.y - tx[1]) + Math.abs(tip.z - tx[2]) < .001) { this.age[0] = 0; return; }
       if (dx * dx + dy * dy + dz * dz < 0.0064) { bx[0] = x; bx[1] = y; bx[2] = z; tx[0] = tip.x; tx[1] = tip.y; tx[2] = tip.z; this.age[0] = 0; return; }
     }
     const n = Math.min(this.count, TN - 1);
@@ -244,12 +247,24 @@ export class Ribbons {
     for (let i = 0; i < k - 1; i++) {
       const i0 = Math.max(0, i - 1) * 3, i1 = i * 3, i2 = (i + 1) * 3, i3 = Math.min(k - 1, i + 2) * 3;
       const steps = i === k - 2 ? SUB + 1 : SUB;
+      const pivot = t.pivot;
+      const reach1 = _a.fromArray(tx,i1).distanceTo(pivot), reach2 = _a.fromArray(tx,i2).distanceTo(pivot);
       for (let s = 0; s < steps; s++) {
         const f = s / SUB, f2 = f * f, f3 = f2 * f;
         // Catmull-Rom through the samples, so a swing caught in six frames is still a curve
         const w0 = -0.5 * f3 + f2 - 0.5 * f, w1 = 1.5 * f3 - 2.5 * f2 + 1, w2 = -1.5 * f3 + 2 * f2 + 0.5 * f, w3 = 0.5 * f3 - 0.5 * f2;
-        const txx = tx[i0] * w0 + tx[i1] * w1 + tx[i2] * w2 + tx[i3] * w3, txy = tx[i0 + 1] * w0 + tx[i1 + 1] * w1 + tx[i2 + 1] * w2 + tx[i3 + 1] * w3, txz = tx[i0 + 2] * w0 + tx[i1 + 2] * w1 + tx[i2 + 2] * w2 + tx[i3 + 2] * w3;
+        let txx = tx[i0] * w0 + tx[i1] * w1 + tx[i2] * w2 + tx[i3] * w3, txy = tx[i0 + 1] * w0 + tx[i1 + 1] * w1 + tx[i2 + 1] * w2 + tx[i3 + 1] * w3, txz = tx[i0 + 2] * w0 + tx[i1 + 2] * w1 + tx[i2 + 2] * w2 + tx[i3 + 2] * w3;
         let bxx = bx[i0] * w0 + bx[i1] * w1 + bx[i2] * w2 + bx[i3] * w3, bxy = bx[i0 + 1] * w0 + bx[i1 + 1] * w1 + bx[i2 + 1] * w2 + bx[i3 + 1] * w3, bxz = bx[i0 + 2] * w0 + bx[i1 + 2] * w1 + bx[i2 + 2] * w2 + bx[i3 + 2] * w3;
+        // At low frame rates the tip can turn through a right angle between
+        // samples. Retain the reach of the arm through the middle of the turn.
+        _a.set(txx,txy,txz).sub(pivot);
+        const reach = _a.length();
+        if (reach > .4) {
+          const lift = Math.max(0, Math.min(.62, reach1 + (reach2-reach1)*f - reach));
+          _a.multiplyScalar(lift / reach);
+          txx += _a.x; txy += _a.y; txz += _a.z;
+          bxx += _a.x * .78; bxy += _a.y * .78; bxz += _a.z * .78;
+        }
         // a crescent at every moment: the tail is thin and breaking up however young it is
         const u = Math.min(1, Math.max((age[i] + (age[i + 1] - age[i]) * f) / life, (i + f) / (k - 1) * 0.82));
         // the ribbon narrows toward its tail: a tapered arc, not a fan

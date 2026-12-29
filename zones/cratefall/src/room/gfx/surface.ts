@@ -90,7 +90,7 @@ void surfDetail(float lay, vec3 wp, vec3 nW, vec2 ao, inout vec4 ta, inout vec4 
     float dh = ao.x + (n.y - 0.5) * 0.55;
     float damp = (1.0 - smoothstep(0.45, 0.85, dh)) * (1.0 - peel);
     ta.rgb *= mix(vec3(1.0), vec3(0.8, 0.77, 0.72), damp);
-    ta.rgb *= 1.0 - 0.1 * smoothstep(0.1, 0.0, abs(dh - 0.83)) * (1.0 - peel);
+    ta.rgb *= 1.0 - 0.1 * (1.0 - smoothstep(0.0, 0.1, abs(dh - 0.83))) * (1.0 - peel);
     // rain streaks running down from the eaves and sills
     float sk = texture2D(uNoise, vec2(wq.x * 1.1, wq.y * 0.05)).g;
     float streak = (1.0 - smoothstep(0.3, 2.4, ao.y)) * smoothstep(0.5, 0.72, sk);
@@ -107,7 +107,7 @@ void surfDetail(float lay, vec3 wp, vec3 nW, vec2 ao, inout vec4 ta, inout vec4 
     vec2 pf = fract(pc), pid = floor(pc);
     vec2 jm = min(pf, 1.0 - pf) * vec2(2.4, 1.2);
     float jw = 0.018 + fwidth(wq.x) * 0.5;
-    float joint = (1.0 - smoothstep(jw, jw * 2.0, min(jm.x, jm.y))) * smoothstep(40.0, 25.0, camD);
+    float joint = (1.0 - smoothstep(jw, jw * 2.0, min(jm.x, jm.y))) * (1.0 - smoothstep(25.0, 40.0, camD));
     float tone = 0.9 + 0.2 * sHash(pid + 3.1);
     ta.rgb *= tone * (1.0 - joint * 0.4);
     vec2 lp = (pf - 0.5) * vec2(2.4, 1.2);
@@ -192,7 +192,7 @@ void surfDetail(float lay, vec3 wp, vec3 nW, vec2 ao, inout vec4 ta, inout vec4 
     float l = dot(ta.rgb, vec3(0.3, 0.55, 0.15));
     float bead = vert ? smoothstep(0.35, 0.5, abs(fract(wp.y / 0.22) - 0.5)) : 0.0;
     float pn = texture2D(uNoise, (vert ? wq : wp.xz) * 0.6).r;
-    float pat = clamp(smoothstep(0.7, 0.4, l) * 0.7 + max(nW.y, 0.0) * 0.2 + (pn - 0.5) * 0.7 - 0.45, 0.0, 1.0);
+    float pat = clamp((1.0 - smoothstep(0.4, 0.7, l)) * 0.7 + max(nW.y, 0.0) * 0.2 + (pn - 0.5) * 0.7 - 0.45, 0.0, 1.0);
     pat = smoothstep(0.15, 0.5, pat) * 0.6;
     ta.rgb *= 1.0 - bead * 0.3;
     tn.xy += vec2(0.0, 0.35) * bead * (1.0 - smoothstep(0.42, 0.5, abs(fract(wp.y / 0.22) - 0.5)));

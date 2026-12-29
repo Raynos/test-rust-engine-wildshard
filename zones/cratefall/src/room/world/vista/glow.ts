@@ -121,7 +121,7 @@ export function startGlow(game: Game) {
           float th = atan(vUv.y, vUv.x);
           float s = (0.5 + 0.5 * sin(th * 5.0 + 0.9 + uTime * 0.05)) * (0.55 + 0.45 * sin(th * 13.0 - uTime * 0.08)) + 0.35 * pow(0.5 + 0.5 * sin(th * 31.0 + 2.0), 4.0);
           float fall = 1.0 - d;
-          a = s * s * fall * fall * (0.55 + 0.45 * smoothstep(0.6, -0.9, vUv.y)) * smoothstep(0.0, 0.07, d) + 0.22 * fall * fall * fall;
+          a = s * s * fall * fall * (0.55 + 0.45 * (1.0 - smoothstep(-0.9, 0.6, vUv.y))) * smoothstep(0.0, 0.07, d) + 0.22 * fall * fall * fall;
         } else {
           float fall = 1.0 - d;
           a = exp(-d * d * 7.0) * 0.7 + fall * fall * 0.3;

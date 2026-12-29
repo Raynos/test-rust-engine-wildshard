@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Geo } from '../../gfx/geo.ts';
 import { WorldMaterial } from '../../gfx/material.ts';
 import { Rng } from '../../core/util.ts';
+import { cbox } from './shapes.ts';
 import { T } from '../../gfx/textures.ts';
 
 const TAU = Math.PI * 2;
@@ -12,8 +13,8 @@ const ink = new THREE.Color();
 const clamp = (x: number) => Math.max(0, Math.min(1, x));
 const mix = THREE.MathUtils.lerp;
 
-// Each surface carries its own hair direction in the UV tag. Tack retains the normal yard material.
-const BODY = 40, LEG = 60, FACE = 70, HAIR = 80, HORN = 90;
+// UV tags distinguish rubbed leather and hair direction from the standard yard materials.
+const LEATHER = 30, BODY = 40, LEG = 60, FACE = 70, HAIR = 80, HORN = 90;
 
 class Surface {
   pos: number[] = [];
@@ -71,7 +72,12 @@ const barrel = [
 ];
 interface WeightBand { first: number; count: number; weight: number }
 interface LimbSkin { front: boolean; side: number; rows: WeightBand[] }
-interface LegJoint { upper: THREE.Bone; joint: THREE.Vector3; front: boolean; side: number }
+export interface HorseBones {
+  body: THREE.Bone; neck: THREE.Bone; mane: THREE.Bone; head: THREE.Bone;
+  ears: THREE.Bone[]; ribs: THREE.Bone;
+  tail1: THREE.Bone; tail2: THREE.Bone;
+}
+interface LegJoint { upper: THREE.Bone; lower: THREE.Bone; hoof: THREE.Bone; joint: THREE.Vector3; front: boolean; side: number }
 
 function coat(x: number, y: number, z: number) {
   const warm = Math.exp(-((z + .15) ** 2 / .23 + (y + .05) ** 2 / .17));
@@ -83,9 +89,15 @@ function coat(x: number, y: number, z: number) {
  * is shared by both surfaces, with common normals and progressively more influence from the IK. */
 export function addHorseBody(g: Geo) {
   const surface = new Surface(), sides = 32, base = g.vertexCount;
-  const rings = barrel.map(([z, w, bottom, top]) => Array.from({ length: sides }, (_, i) => {
+  const ribs: WeightBand[] = [];
+  const rings = barrel.map(([z, w, bottom, top], k) => Array.from({ length: sides }, (_, i) => {
     const a = i * TAU / sides, x = w * Math.cos(a);
     const y = (top + bottom) * .5 + (top - bottom) * .5 * Math.sin(a);
+    // Only the two free rings between the hind sockets and the girth
+    // expand on the in-breath. Fade out under the edge of the pad.
+    if ((k === 7 || k === 8) && y < 0) {
+      ribs.push({first:base+surface.pos.length/3,count:1,weight:clamp(-y*5)*(k===7 ? 1 : .32)});
+    }
     return surface.point(x,y,z,coat(x,y,z));
   }));
   const sockets: { front: boolean; side: number; lo: number; hi: number; a0: number; a1: number }[] = [];
@@ -179,7 +191,7 @@ export function addHorseBody(g: Geo) {
   }
   surface.cap(previous,false);
   surface.addTo(g, BODY);
-  return { legs: skin, neck: neckRows };
+  return { legs: skin, neck: neckRows, ribs };
 }
 
 const neckRest = new THREE.Matrix4().makeRotationX(.72).setPosition(0,.17,.56);
@@ -198,8 +210,17 @@ function bindRows(mesh: THREE.SkinnedMesh, parent: THREE.Object3D, bone: THREE.B
   }
 }
 
-export function bindHorseSkin(mesh: THREE.SkinnedMesh, body: THREE.Object3D, legs: LegJoint[], neck: THREE.Bone,
-  skin: ReturnType<typeof addHorseBody>, tail: THREE.Object3D, switchBone: THREE.Bone, tailRows: WeightBand[]) {
+type HorseSkin = ReturnType<typeof addHorseBody> & {
+  ears: WeightBand[];
+  tailRows: WeightBand[];
+  maneRows: WeightBand[];
+  feet: WeightBand[][];
+  reins: WeightBand[];
+};
+
+export function bindHorseSkin(mesh: THREE.SkinnedMesh, bones: HorseBones, legs: LegJoint[], skin: HorseSkin) {
+  const {body,neck,tail1,tail2,mane,head} = bones;
+  const {tailRows,maneRows,feet,reins} = skin;
   for (const {front,side,rows} of skin.legs) {
     const leg = legs.find(l => l.front === front && l.side === side)!;
     // solve2 faces the hind bones' local +Z toward the hock.
@@ -207,7 +228,16 @@ export function bindHorseSkin(mesh: THREE.SkinnedMesh, body: THREE.Object3D, leg
     bindRows(mesh,body,leg.upper,rest,rows);
   }
   bindRows(mesh,body,neck,neckRest,skin.neck);
-  bindRows(mesh,tail,switchBone,new THREE.Matrix4().makeTranslation(0,-.4,0),tailRows);
+  bindRows(mesh,tail1,tail2,new THREE.Matrix4().makeTranslation(0,-.4,0),tailRows);
+  bindRows(mesh,neck,mane,new THREE.Matrix4().makeTranslation(0,.36,-.2),maneRows);
+  legs.forEach((leg,i) => bindRows(mesh,leg.lower,leg.hoof,
+    new THREE.Matrix4().makeTranslation(0,-FETLOCK,0),feet[i]));
+  // Head geometry already has its own local space. Reins start in body space,
+  // so the bit uses a second inverse bind for the same animated head.
+  bindRows(mesh,body,head,headRest,reins);
+  bones.ears.forEach((ear,i) => bindRows(mesh,head,ear,
+    new THREE.Matrix4().makeTranslation(ear.position),[skin.ears[i]]));
+  bindRows(mesh,body,bones.ribs,new THREE.Matrix4(),skin.ribs);
   mesh.skeleton.init();
 }
 
@@ -230,7 +260,8 @@ function vertical(g: Geo, rows: Section[], tag: number, forward = 1, sides = 18)
   surface.addTo(g,tag);
 }
 
-export function addHorseLowerLeg(g: Geo, front: boolean, side: number) {
+export const FETLOCK = .34;
+export function addHorseLowerLeg(g: Geo, front: boolean, side: number, base: number) {
   const f = front ? 1 : -1, sock = front && side > 0;
   vertical(g,[
     [.038,.044,-.047,.045,0x46332b],[.012,.054,front?-.057:-.081,.058,0x43332b],
@@ -241,6 +272,12 @@ export function addHorseLowerLeg(g: Geo, front: boolean, side: number) {
     [-.399,.043,-.036,.059,sock?0xc9b79b:0x47362b],[-.438,.057,-.028,.08,sock?0xb5a185:0x49382d],
     [-.452,.062,-.033,.087,sock?0x9b886e:0x45352b],
   ],LEG,f,16);
+  const rows: WeightBand[] = [];
+  for (let i=0; i<g.vertexCount; i+=16) {
+    const weight = THREE.MathUtils.smoothstep(-g.pos[i*3+1],.285,.395);
+    if (weight) rows.push({first:base+i,count:16,weight});
+  }
+  const rim = g.vertexCount;
   // The heel bulbs project either side of the cleft, while the toe has a longer,
   // sloping wall. The narrow bearing rim stays at the IK's original sole height.
   const hoof = new Surface(), n = 24;
@@ -257,10 +294,7 @@ export function addHorseLowerLeg(g: Geo, front: boolean, side: number) {
       const heel = Math.max(0,-sn), cleft = .027*heel**13;
       const x = w*cx*(1-.16*heel), z = (rear+toe+(toe-rear)*sn)*.5+cleft;
       const horn = ink.setHex(tone).multiplyScalar(.97+.07*Math.sin(a*5+side)+.025*Math.cos(a*9));
-      // The fore cannon slopes forward in the standing IK pose; the hock slopes back.
-      // Trim the bearing surface in that stance without changing either foot target.
-      const trim = (front ? .213*z-.004 : -.087*z-.018)*THREE.MathUtils.smoothstep(-y,.435,.51);
-      return hoof.point(f*x,y+tilt*sn+trim,f*z,horn);
+      return hoof.point(f*x,y+tilt*sn,f*z,horn);
     });
     if (last.length) hoof.bridge(last,ring);
     else hoof.cap(ring,true);
@@ -272,8 +306,8 @@ export function addHorseLowerLeg(g: Geo, front: boolean, side: number) {
   // Short working feathers hang behind the fetlock. Leave the front of the pastern
   // and the coronary band visible, particularly on the one pale sock.
   const feather = new Surface(), rng = new Rng((front?534:1125)+side);
-  for (let i=0;i<13;i++) {
-    const a = Math.PI*(.88+i*.104)+rng.range(-.035,.035), cx=Math.cos(a), sn=Math.sin(a);
+  for (let i=0;i<10;i++) {
+    const a = Math.PI*(.88+i*.138)+rng.range(-.035,.035), cx=Math.cos(a), sn=Math.sin(a);
     const length = .04+.044*Math.max(0,-sn)+rng.range(-.014,.019);
     const knots: Knot[] = [
       [f*.047*cx,-.307,f*(-.017+.046*sn),.011,.006],
@@ -283,9 +317,11 @@ export function addHorseLowerLeg(g: Geo, front: boolean, side: number) {
       [f*.052*cx,-.351-length,f*(-.012+.055*sn),.001,.001],
     ];
     lock(feather,knots,sock?rng.pick([0xb6a58b,0xc9b99e,0xc2b097]):rng.pick([0x392e28,0x48392e,0x3f322a]),
-      new THREE.Vector3(-sn*f,0,cx*f),5);
+      new THREE.Vector3(-sn*f,0,cx*f),4);
   }
   feather.addTo(g,HAIR);
+  rows.push({first:base+rim,count:g.vertexCount-rim,weight:1});
+  return rows;
 }
 
 // A lock has a lenticular section, a dark underside and a ridge facing the light.
@@ -315,7 +351,8 @@ function lock(surface: Surface, knots: Knot[], tone: number, widthAxis: THREE.Ve
   surface.cap(previous,false);
 }
 
-export function addHorseMane(g: Geo) {
+export function addHorseMane(g: Geo, base: number) {
+  const rows: WeightBand[] = [];
   const surface = new Surface(), rng = new Rng(9283), width = new THREE.Vector3(0,1,.15);
   // Heights and depth of the crest in neck space. The mane bone is part-way up the crest.
   const crest = (y: number) => -.247 + .165 * Math.max(0,(y-.16)/.6)**1.65;
@@ -323,20 +360,28 @@ export function addHorseMane(g: Geo) {
     const count = side > 0 ? 30 : 18;
     for (let i = 0; i < count; i++) {
       const u = clamp((i+rng.range(-.32,.32))/(count-1)), h = .075+u*.689, y = h-.36;
-      const z = crest(h)+.20, thick = .205-.104*u, w = rng.range(.018,.029);
+      const z = crest(h)+.20, thick = .205-.104*u, w = rng.range(.021,.032);
       const fall = rng.range(.12,.193)*(1+.18*Math.sin(i*.77))*(side>0?1:.64);
-      const reach = rng.range(.9,1.05)*(side>0?1:.79);
+      const reach = rng.range(.97,1.12)*(side>0?1.05:.92);
+      const first = base + surface.pos.length/3;
       lock(surface,[
         [-side*.015,y+.016,z+.021,w*.78,.012],
         [side*.018,y+.018,z-.01,w,.017],
-        [side*thick*.45,y-.001,z-.014,w*1.12,.016],
-        [side*thick*.76,y-fall*.36,z+.016,w*.98,.013],
+        [side*thick*.45,y-.001,z-.031,w*1.12,.016],
+        [side*thick*.76,y-fall*.36,z-.005,w*.98,.013],
         [side*thick*.96*reach,y-fall*.74,z+.058,w*.65,.01],
         [side*(thick+.009)*reach,y-fall,z+.102+rng.range(-.025,.025),.002,.002],
-      ],rng.pick(hairColors),width);
+      ],rng.pick(hairColors),width,5);
+      // The roots move with the neck. Only the exposed lengths catch the wind.
+      [0,0,.12,.38,.74,1].forEach((weight,j) => rows.push({first:first+5*j,count:5,weight}));
     }
   }
+  for (let i=0;i<surface.pos.length;i+=3) {
+    surface.pos[i+1]+=.36;
+    surface.pos[i+2]-=.2;
+  }
   surface.addTo(g,HAIR);
+  return rows;
 }
 
 export function addHorseForelock(g: Geo) {
@@ -346,7 +391,7 @@ export function addHorseForelock(g: Geo) {
     lock(surface,[[x*.45,.135,-.05,w,.012],[x*.76,.157,-.008,w,.015],
       [x,.154,.044,w,.013],[x+.013,.14,.096,w*.9,.009],
       [x+.022,.121,end-.03,w*.6,.007],[x+.027,.101,end,.001,.001]],
-      rng.pick(hairColors),axis);
+      rng.pick(hairColors),axis,5);
   }
   surface.addTo(g,HAIR);
 }
@@ -357,7 +402,7 @@ export function addHorseTail(g: Geo, firstVertex: number) {
   const surface = new Surface(), rng = new Rng(7091), rows: WeightBand[] = [];
   for (let i = 0; i < 19; i++) {
     const a = i*2.399963, inner = i<5, radius = inner ? .28 : rng.range(.79,1.04);
-    const len = rng.range(.755,1.024)-(inner?0:.055)*Math.max(0,Math.sin(a));
+    const len = rng.range(.734,1.055)-(inner?0:.055)*Math.max(0,Math.sin(a));
     const knots: Knot[] = [];
     for (const [u,spread,w,d] of [
       [0,.033,.028,.022],[.08,.047,.035,.027],[.2,.061,.041,.03],[.34,.071,.043,.031],
@@ -365,15 +410,16 @@ export function addHorseTail(g: Geo, firstVertex: number) {
       [.88,.072,.032,.021],[.955,.064,.022,.014],[1,.061,.002,.002],
     ]) {
       const bend = a + .23*Math.sin(u*4.6+a)*u;
-      const x = Math.cos(bend)*spread*radius+.022*Math.sin(u*5.7)*u;
-      const z = Math.sin(bend)*spread*.78*radius-.041*Math.sin(u*Math.PI);
+      const fan = 1+.45*u*u*Math.sin(3*a+u);
+      const x = Math.cos(bend)*spread*radius*fan+.034*Math.sin(u*6.1+a*.25)*u;
+      const z = Math.sin(bend)*spread*.87*radius-.068*Math.sin(u*Math.PI)+.024*Math.sin(7*u+a)*u;
       knots.push([x,.049-u*len,z,w*(inner?1.18:1),d]);
     }
     const first = surface.pos.length/3;
-    lock(surface,knots,rng.pick(hairColors),new THREE.Vector3(-Math.sin(a),0,Math.cos(a)));
+    lock(surface,knots,rng.pick(hairColors),new THREE.Vector3(-Math.sin(a),0,Math.cos(a)),6);
     knots.forEach((k,j) => {
       const weight = THREE.MathUtils.smoothstep(-k[1],.27,.53);
-      rows.push({first:firstVertex+first+j*7,count:7,weight});
+      rows.push({first:firstVertex+first+j*6,count:6,weight});
     });
   }
   surface.addTo(g,HAIR);
@@ -431,7 +477,12 @@ uniform sampler2D uHorseFibre;
 varying vec3 vCoatRest;
 varying vec3 vCoatNormal;`)
       .replace('#include <map_fragment>', /* glsl */ `
-if (vWUv.x > 35.0) {
+if (vWUv.x > 25. && vWUv.x < 35.) {
+  vec3 p = vCoatRest;
+  float grain = texture2D(uNoise,(p.xy+p.z*vec2(.82,.46))*4.).r;
+  diffuseColor.rgb *= .87+.28*grain;
+  gTA.a = .46+.16*grain;
+} else if (vWUv.x > 35.) {
   vec3 p = vCoatRest;
   float fibre;
   if (vWUv.x > 75. && vWUv.x < 85.) {
@@ -458,7 +509,8 @@ if (vWUv.x > 35.0) {
   }
   float drift = texture2D(uNoise,vec2(p.z+.31*p.x,p.y-.4*p.x)*.91).g-.5;
   diffuseColor.rgb *= 1.+(fibre-.5)*.53+drift*.21;
-  gTA.a = vWUv.x > 85. ? .64 : .74+.10*fibre;
+  float gloss = vWUv.x > 75. ? .48 : .63;
+  gTA.a = gloss+.12*fibre;
   gTN.b = 0.;
 }
 #include <map_fragment>`);
@@ -485,9 +537,10 @@ function sectionAt(profile: number[][], z: number) {
   return [mix(a[1],b[1],t),mix(a[2],b[2],t),mix(a[3],b[3],t)];
 }
 
-function addEars(g: Geo) {
-  const surface = new Surface();
+function addEars(g: Geo, base: number) {
+  const surface = new Surface(), rows: WeightBand[] = [];
   for (const side of [-1,1]) {
+    const start = surface.pos.length/3;
     const shape = [[0,0],[.021,.012],[.032,.038],[.037,.069],[.031,.101],[.017,.133],
       [.001,.158],[-.012,.139],[-.027,.111],[-.034,.081],[-.032,.049],[-.022,.019]];
     const vertex = (x: number, y: number, z: number, tone: number) =>
@@ -500,11 +553,13 @@ function addEars(g: Geo) {
       surface.index.push(rim[i],rim[j],inner[i],rim[j],inner[j],inner[i]);
       surface.index.push(inner[i],inner[j],cup,rim[j],rim[i],back);
     }
+    rows.push({first:base+g.vertexCount+start,count:surface.pos.length/3-start,weight:1});
   }
   surface.addTo(g,FACE);
+  return rows;
 }
 
-export function addHorseHead(g: Geo) {
+export function addHorseHead(g: Geo, base: number) {
   const surface = new Surface(), sides = 36;
   const velvet = new THREE.Color(0x514139), star = new THREE.Color(0xc4ad8a);
   const lip = new THREE.Color(0x392f2a), nostril = new THREE.Color(0x201e1c);
@@ -531,9 +586,9 @@ export function addHorseHead(g: Geo) {
   }
   surface.cap(previous,false);
   surface.addTo(g,FACE);
-  addEars(g);
+  const ears = addEars(g,base);
 
-  const leather = new Surface(), strap = 0x50382b;
+  const leather = new Surface(), strap = 0x44281e;
   // Poll strap and caveçon follow the changing section of the head.
   for (const nose of [false,true]) {
     let prior: number[] = [];
@@ -554,7 +609,7 @@ export function addHorseHead(g: Geo) {
       knots.push([side*(.006+w*Math.sqrt(1-sy*sy)),(hi+lo+(hi-lo)*sy)*.5,z,.0095,.004]);
     }
     lock(leather,knots,strap,new THREE.Vector3(0,1,0),8);
-    g.torus(.022,.004,6,16,{at:[side*.088,-.063,.405],rot:[0,Math.PI/2,0],color:0x9b8963,layer:T.METAL});
+    g.torus(.022,.004,6,16,{at:[side*.088,-.063,.405],rot:[0,Math.PI/2,0],color:0xe2b167,layer:T.METAL});
     // A dark-lidded, laterally set eye with a horizontal pupil. Keep the tear duct
     // and lower lid close to the jowl rather than mounting a sphere on its surface.
     g.sphere(.029,14,8,{at:[side*.132,.048,.123],scale:[.49,.62,1.13],color:0x30251e});
@@ -564,8 +619,9 @@ export function addHorseHead(g: Geo) {
     g.tube([[side*.129,.051,.093],[side*.135,.064,.109],[side*.138,.065,.129],[side*.13,.049,.153]],
       .0045,6,{color:0x5c3b2a,div:12});
   }
-  leather.addTo(g,0);
+  leather.addTo(g,LEATHER);
   addHorseForelock(g);
+  return ears;
 }
 
 /** Fitted wool and the leather girth use the same section measurements as the horse.
@@ -586,10 +642,10 @@ export function addSaddlePad(g: Geo) {
   const sides = [-1,-.98,-.964,-.937,-.91,-.8,-.65,-.5,-.35,-.2,0,.2,.35,.5,.65,.8,.91,.937,.964,.98,1];
   const panel = (s: number, t: number) => {
     const hem = Math.min(t,1-t), a = Math.abs(s);
-    if (hem < .018 || a>.981) return 0x837761;
-    if (hem>.03 && hem<.074 || a>.94 && a<.97) return 0xc5b693;
-    if (hem>.075 && hem<.093 || a>.91 && a<.939) return 0x71513c;
-    return 0x586054;
+    if (hem < .018 || a>.981) return 0x5d3527;
+    if (hem>.03 && hem<.074 || a>.94 && a<.97) return 0xe3bf81;
+    if (hem>.075 && hem<.093 || a>.91 && a<.939) return 0xad4733;
+    return 0x345169;
   };
   // Separate the narrow stripes at their selvedges to retain the woven pattern in motion.
   for (let k=1;k<ends.length;k++) for (let j=1;j<sides.length;j++) {
@@ -614,7 +670,7 @@ export function addSaddlePad(g: Geo) {
       last = row;
     }
   }
-  girth.addTo(g,null);
+  girth.addTo(g,LEATHER);
 
   const leathers = new Surface();
   for (const side of [-1,1]) {
@@ -626,5 +682,70 @@ export function addSaddlePad(g: Geo) {
     ],0x513a2c,new THREE.Vector3(0,0,1),8);
     g.box(.011,.017,.046,{at:[side*.37,.108,.067],color:0x867452,layer:T.METAL});
   }
-  leathers.addTo(g,null);
+  leathers.addTo(g,LEATHER);
+}
+
+const headRest = neckRest.clone().multiply(new THREE.Matrix4().makeRotationX(.08).setPosition(0,.74,.03));
+
+/** A pair of split reins draped outside the cheek and shoulder. The standing
+ * end runs under the rider's fingers and back to the horn on the saddle. */
+export function addReins(g: Geo) {
+  const surface = new Surface(), rows: WeightBand[] = [];
+  for (const side of [-1,1]) {
+    const bit = new THREE.Vector3(side*.088,-.055,.391).applyMatrix4(headRest);
+    const knots: Knot[] = [];
+    const first = g.vertexCount+surface.pos.length/3;
+    for (const [u,x,sag,weight] of [
+      [0,.088,0,1],[.04,.108,.017,.99],[.22,.154,.052,.87],[.42,.205,.064,.62],
+      [.60,.234,.052,.37],[.75,.218,.026,.16],[.88,.163,.008,.04],[1,.093,0,0],
+    ]) {
+      rows.push({first:first+knots.length*6,count:6,weight});
+      knots.push([side*x,mix(bit.y,.505,u)-sag,mix(bit.z,.259,u),.009,.0045]);
+    }
+    knots.push([side*.082,.482,.18,.008,.004],[side*.061,.429,.109,.007,.003]);
+    lock(surface,knots,0x643b23,new THREE.Vector3(0,1,0),6);
+  }
+  surface.addTo(g,LEATHER);
+  return rows;
+}
+
+/** The bedroll and courier bags have the same madder, slate and brass as the
+ * rider. Edge binding, folded flaps and straps read from the chase camera. */
+export function addHorseTack(g: Geo) {
+  addSaddlePad(g);
+  const hide = 0x593524, binding = 0x926044, brass = 0xe4ad58;
+  g.sphere(.23,12,6,{at:[0,.345,-.03],scale:[.95,.36,1.25],color:hide});
+  g.sphere(.075,8,5,{at:[0,.43,.22],scale:[1,1.1,.8],color:binding});
+  g.sphere(.15,10,5,{at:[0,.41,-.27],scale:[1.25,.6,.45],color:hide});
+  g.cyl(.091,.091,.59,14,{at:[0,.43,-.453],rot:[0,0,Math.PI/2],color:0xa33f30,layer:T.CANVAS});
+  for (const s of [-1,1]) {
+    const roll = (x:number,r:number,w:number,color:number) =>
+      g.cyl(r,r,w,14,{at:[s*x,.43,-.453],rot:[0,0,Math.PI/2],color});
+    roll(.269,.092,.014,0xe6b878);
+    const fold: [number,number,number][] = [];
+    for (let k=0;k<=22;k++) {
+      const a = k*.55, r = .075-.0029*k;
+      fold.push([s*.296,.43+r*Math.cos(a),-.453+r*Math.sin(a)]);
+    }
+    g.tube(fold,.006,4,{color:0x65251d,div:26});
+    roll(.161,.096,.038,hide);
+    g.box(.045,.019,.022,{at:[s*.161,.474,-.535],color:brass,layer:T.METAL});
+    // A soft canvas gusset under the folded leather lid and twin keepers.
+    const tilt: [number,number,number] = [.08,0,-s*.16];
+    cbox(g,.133,.252,.319,.047,{at:[s*.372,.063,-.415],rot:tilt,color:0x996440,layer:T.CANVAS,uvScale:2.35});
+    cbox(g,.139,.113,.33,.036,{at:[s*.387,.154,-.408],rot:tilt,color:hide});
+    cbox(g,.02,.023,.28,.007,{at:[s*.45,.114,-.407],rot:tilt,color:binding});
+    for (const z of [-.5,-.323]) {
+      cbox(g,.022,.186,.035,.008,{at:[s*.445,.06,z],rot:tilt,color:hide});
+      g.box(.013,.039,.047,{at:[s*.463,.086,z],rot:tilt,color:brass,layer:T.METAL});
+      g.box(.015,.019,.027,{at:[s*.465,.086,z],rot:tilt,color:hide});
+    }
+    // Rear gusset with a bound edge and a small stamped brass diamond.
+    cbox(g,.084,.142,.023,.01,{at:[s*.375,.064,-.569],rot:tilt,color:hide});
+    g.box(.04,.04,.012,{at:[s*.377,.06,-.585],rot:[.08,0,.785],color:brass,layer:T.METAL});
+    const x=s*.396;
+    g.tube([[s*.367,-.054,.06],[x,-.07,.018],[x,-.163,.002],[x,-.177,.017],
+      [x,-.177,.147],[x,-.158,.159],[x,-.072,.11],[s*.367,-.054,.06]],.009,5,{color:brass,layer:T.METAL,div:18});
+    cbox(g,.117,.019,.075,.008,{at:[s*.371,-.179,.096],color:0x897156,layer:T.METAL});
+  }
 }

@@ -6,6 +6,7 @@
  * grapple for the whole zone (grapple-hooks.ts), which borrows this file's line and reel (`B.grapple`).
  */
 import * as THREE from 'three';
+import { jumpHint } from '../../../cuts/game.ts';
 import { BRASS, IRON, OAK, VERDIGRIS, sheave } from './millwork.ts';
 import { clamp, clamp01, damp, dampAngle, Rng } from '../../core/util.ts';
 import type { MoveMode, Player } from '../../../cuts/types.ts';
@@ -13,7 +14,7 @@ import type { Game } from '../../../cuts/types.ts';
 import type { Geo } from '../../gfx/geo.ts';
 import { SP } from '../../gfx/fx.ts';
 import { T } from '../../gfx/textures.ts';
-import { Course } from '../../systems/world.ts';
+import { GuidedCourse } from './guided-course.ts';
 import { PADS, PAL } from '../layout.ts';
 import { barrel, cloth, crate, crateStack, fence, lampPost, pixelText } from '../props.ts';
 import { cableHouse, cableTrolley, terminalTrestle } from './grapple-terminal.ts';
@@ -185,7 +186,7 @@ export function build(game: Game) {
 export function start(game: Game) {
   const g = game, st = g.state;
   landing(g);
-  g.pois.push({ id: 'grapple', x: (GP.x0 + GP.x1) / 2, z: (GP.z0 + GP.z1) / 2, icon: 'grapple', label: 'Grapple Course', color: '#5ef0ff' });
+  g.pois.push({ id: 'grapple', x: PLATS[0].x, z: PLATS[0].z, icon: 'grapple', label: 'Grapple Course', color: '#5ef0ff' });
 
   // ---- anchors ----
   const ringGeo = new THREE.TorusGeometry(0.62, 0.09, 8, 24), dotGeo = new THREE.SphereGeometry(0.16, 8, 6);
@@ -435,8 +436,23 @@ export function start(game: Game) {
   });
 
   // ---- course ----
-  const course = new Course(g, 'grapple', 'Grapple Course', PLATS.length - 1);
-  let nextPlat = 1;
+  const course = new GuidedCourse(g, 'grapple', 'Grapple Course', PLATS.length - 1);
+  let nextPlat = 1, launched = false, retry = false;
+  const start = PLATS[0];
+  const canRetry = () => retry && !g.player.mode && g.player.grounded && !g.interior && !g.activeCourse;
+  // A missed first swing leaves the player beneath the towers. Offer a
+  // voluntary return to the launch pad, keeping the yard open for exploration.
+  g.interact.add({
+    id: 'grapple_retry', pos: new THREE.Vector3(start.x, Y0, start.z), radius: 31,
+    label: 'Retry Grapple Course', icon: 'grapple', enabled: canRetry,
+    onUse: () => {
+      if (!canRetry()) return;
+      retry = false;
+      const yaw = Math.atan2(ANCHORS[0].x - start.x, ANCHORS[0].z - start.z);
+      g.player.teleport(start.x, start.top + .1, start.z, yaw);
+      g.cameraRig.snap(yaw + PI, -.30);
+    },
+  });
   PLATS.forEach((pl, i) => {
     const reach = () => {
       if (!course.running || i !== nextPlat) return;
@@ -444,12 +460,17 @@ export function start(game: Game) {
       course.checkpoint();
       _v.set(pl.x, pl.top + 0.1, pl.z); g.fx.ring(_v, 2.6, PAL.cyan, 0.4, 2.5); g.haptic(14);
       if (i === PLATS.length - 1) course.finish();
-      else g.hud.toast(`Tower ${i} / ${PLATS.length - 2}`, 'good');
+      else g.hud.toast(`Tower ${i}`, 'good', i === PLATS.length - 2 ? 'Next · Zipline deck' : `Next · Tower ${i + 1}`);
     };
     g.triggers.add({
       x: pl.x, y: pl.top + 1.0, z: pl.z, half: [pl.s / 2 - 0.2, 1.3, pl.s / 2 - 0.2],
       onEnter: () => {
-        if (i === 0) { if (!course.running) { nextPlat = 1; course.start(); } else if (nextPlat === 1) course.time = 0; return; }
+        if (i === 0) {
+          // Touching down back at the start is a retry, even after several towers.
+          if (course.running) course.cancel(true);
+          nextPlat = 1; launched = retry = false; course.start();
+          return;
+        }
         if (course.running && i > nextPlat) g.hud.toast('Skipped a tower', 'warn', `Touch tower ${nextPlat} first`);
       },
       // only a real landing counts, not a swing through the air above the deck
@@ -470,6 +491,19 @@ export function start(game: Game) {
     update: (dt: number) => {
       const p = g.player, inp = g.input, t = g.time;
       const near = !g.interior && Math.abs(p.pos.x - (GP.x0 + GP.x1) / 2) < 60 && Math.abs(p.pos.z - (GP.z0 + GP.z1) / 2) < 60;
+      const fromStart = Math.hypot(p.pos.x - start.x, p.pos.z - start.z);
+      if (!near || fromStart > 31 || p.dead || g.activeCourse && g.activeCourse !== course) retry = false;
+      if (course.running && near && !p.dead) {
+        if (p.mode === mode) launched = true;
+        if (launched && !p.mode && p.grounded && p.pos.y < Y0 + 2 && fromStart > 4) {
+          launched = false;
+          if (nextPlat === 1) {
+            course.cancel(true);
+            retry = fromStart <= 31;
+            g.hud.toast('Missed the deck', 'warn', retry ? 'Retry here or walk back to the start' : 'Return to the start deck');
+          } else g.hud.toast('Missed the deck', 'warn', `Rehook above tower ${nextPlat - 1} or restart at the pad`);
+        }
+      }
       hot = -1;
       if (near && !p.dead && p.controllable && (!p.mode || p.mode === mode)) {
         g.camera.getWorldDirection(_f);
@@ -481,7 +515,8 @@ export function start(game: Game) {
           const d = _d.length();
           // rings are for going up: one level with you or below is never the one you meant
           if (d < 3.5 || d > RANGE || _d.y < 2) continue;
-          const s = _d.dot(_f) / d - d * 0.006;
+          // On a timed run, favour the anchor leading to the next numbered tower.
+          const s = _d.dot(_f) / d - d * 0.006 + (course.running && i === nextPlat - 1 ? .18 : 0);
           if (s > best) { best = s; hot = i; }
         }
       }
@@ -489,7 +524,9 @@ export function start(game: Game) {
       const panel = !!g.panels?.isOpen;
       if (hot >= 0 && !panel) { if (g.combat.enabled) { g.combat.enabled = false; disabledCombat = true; } }
       else if (disabledCombat) { if (!panel) g.combat.enabled = true; disabledCombat = false; }
-      if (hot >= 0 && (inp.consume('interact') || inp.consume('attack') || inp.consume('grapple'))) fire(hot);
+      if (!panel && hot >= 0 && ((!canRetry() && inp.consume('interact')) || inp.consume('attack') || inp.consume('grapple'))) {
+        if (fire(hot)) retry = false;
+      }
       for (let i = 0; i < anchors.length; i++) {
         const a = anchors[i];
         if (!near) { a.m.visible = Math.abs(p.pos.x - a.pos.x) < 160 && Math.abs(p.pos.z - a.pos.z) < 160 && !g.interior; continue; }
@@ -498,6 +535,10 @@ export function start(game: Game) {
         a.mat.color.copy(IDLE).lerp(HOT, a.k);
         a.m.scale.setScalar(1 + a.k * (0.35 + 0.08 * Math.sin(t * 9)));
         a.m.rotation.y = t * 0.9 + i; a.m.rotation.x = Math.sin(t * 0.7 + i) * 0.25;
+      }
+      if (course.running) {
+        const next = nextPlat === PLATS.length - 1 ? 'Zip deck' : `Tower ${nextPlat}`;
+        course.cue = p.mode === mode ? jumpHint(g) + ' to release' : next;
       }
       // leaving the yard mid-run abandons it
       if (course.running && !near) course.cancel();

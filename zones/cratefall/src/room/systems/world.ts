@@ -4,6 +4,7 @@ import type { Physics } from '../core/physics.ts';
 import { fmtTime } from '../core/util.ts';
 import type { Game } from '../../cuts/types.ts';
 import { playDt } from './playclock.ts';
+import { COURSE_CLEAR_PAY } from '../data/overtime.ts';
 
 const _p = new THREE.Vector3(), _q = new THREE.Quaternion();
 
@@ -87,6 +88,19 @@ export class Triggers {
   }
 }
 
+/** The score attack and timed runs share the same first-clear purse. Save after
+ * the synchronous medal listeners have recorded all tiers earned on this run. */
+export function awardCourse(g: Game, id: string, time: number, pb: boolean, qualified = true) {
+  const st = g.state, first = qualified && !st.flag('course_' + id);
+  if (first) {
+    st.setFlag('course_' + id);
+    st.addScrip(COURSE_CLEAR_PAY);
+  }
+  st.events.emit('course', { id, time, pb, clearPay: first ? COURSE_CLEAR_PAY : 0 });
+  if (first) st.addXp(60 + 20 * st.d.level);
+  if (first || pb) st.save();
+}
+
 /**
  * A timed course run with a personal best. Typical use: call start() from a start-gate trigger,
  * checkpoint() as the player passes things, finish() at the end. The HUD timer shows while running.
@@ -126,13 +140,11 @@ export class Course {
     if (this.game.activeCourse === this) this.game.activeCourse = null;
     this.game.hud.clearTimer(this);
     const g = this.game, t = this.time, old = this.pb, pb = t < old;
-    if (pb) { g.state.d.pbs[this.id] = t; g.state.touch(); g.state.save(); }
+    if (pb) { g.state.d.pbs[this.id] = t; g.state.touch(); }
     g.hud.banner(pb ? 'NEW BEST' : 'FINISHED', `${this.name} · ${fmtTime(t)}${isFinite(old) && !pb ? ` · best ${fmtTime(old)}` : ''}`, pb ? 'level' : '');
     g.sfx(pb ? 'course_pb' : 'course_finish');
     if (pb) g.fx.levelUp(g.player.pos);
-    // a little something for the effort, first clear only
-    if (!g.state.flag('course_' + this.id)) { g.state.setFlag('course_' + this.id); g.state.addXp(60 + 20 * g.state.d.level); g.state.addScrip(40); }
-    g.state.events.emit('course', { id: this.id, time: t, pb });
+    awardCourse(g, this.id, t, pb);
     return pb;
   }
   update(dt: number) {

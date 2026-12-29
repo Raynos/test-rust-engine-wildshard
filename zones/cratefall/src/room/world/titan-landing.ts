@@ -24,6 +24,21 @@ export function landingStores(g: Geo) {
   g.cyl(0.2, 0.2, 0.05, 12, { at: [-4.86, 1.62, 11.0], rot: [0, 0, Math.PI / 2], color: RED, layer: T.METAL, ...N });
   g.cyl(0.035, 0.035, 0.2, 6, { at: [-4.95, 1.62, 11.0], rot: [0, 0, Math.PI / 2], color: IRON, layer: T.METAL, ...N });
 
+  // Last Light's kit locker hangs beside the tool board. A cut-out
+  // bottle and two bronze catches read from the middle of the passage.
+  g.at(-4.93,1.76,6.65,Math.PI/2,()=>{
+    g.box(1.27,1.58,.36,{at:[0,0,.05],color:IRON,layer:T.METAL,bevel:.055,...N});
+    g.box(1.12,1.4,.09,{at:[0,0,.25],color:0x225653,layer:T.METAL,bevel:.045,...N});
+    for (const side of [-1,1]) {
+      g.box(.11,.21,.12,{at:[side*.54,.1,.28],color:HAZARD,layer:T.METAL,...N});
+      g.box(.9,.046,.08,{at:[0,side*.58,.309],color:0xaadfc5,emit:.52,...N});
+    }
+    g.cyl(.225,.225,.035,8,{at:[0,.07,.315],rot:[Math.PI/2,0,0],color:0x7effe2,emit:.55,...N});
+    g.box(.17,.23,.032,{at:[0,.29,.314],color:0x7effe2,emit:.55,...N});
+    g.box(.26,.065,.052,{at:[0,.411,.317],color:CREAM,emit:.42,...N});
+    g.at(0,-.37,.321,0,()=>pixelText(g,'KITS',.042,{color:CREAM,depth:TH}));
+  });
+
   // ---- west wall: the fitter's bench, and the tool board over it
   g.at(-4.6, 0, 8.7, Math.PI / 2, () => workbench(g, 2.4));
   g.box(0.07, 1.2, 2.5, { at: [-5.02, 2.05, 8.7], color: OAK, layer: T.PLANKS, uvScale: 0.9, ...N });

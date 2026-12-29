@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { YARD, setMirrorMap } from './lighting.ts';
+import type { FarCull } from './farcull.ts';
+import type { Renderer } from '../../cuts/types.ts';
 
 /** Scene layer of what a polished floor shows: a room's lights (world/chunks.ts) and the characters in it. */
 export const MIRROR_LAYER = 5;
@@ -33,11 +35,29 @@ export class FloorMirror {
     o.traverse((c) => c.layers.enable(MIRROR_LAYER));
   }
 
-  /** Before the frame itself: `width` and `height` are the frame's own in rendered pixels. */
+  /** Both views use the same simulation pose. The mirror renders first, so
+   * Three has already updated every world matrix when the main camera
+   * draws. Only visibility and shadow flags change between the two passes. */
+  renderFrame(renderer: Renderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, cull: FarCull, dt: number) {
+    const auto = scene.matrixWorldAutoUpdate;
+    const height = renderer.height * renderer.pixelRatio;
+    try {
+      cull.restActors();
+      const reflected = this.render(renderer.gl, scene, camera, Math.floor(renderer.width * renderer.pixelRatio), Math.floor(height));
+      if (reflected) scene.matrixWorldAutoUpdate = false;
+      cull.hide(scene, camera, height);
+      renderer.render(scene, camera, dt);
+    } finally {
+      scene.matrixWorldAutoUpdate = auto;
+      cull.show();
+    }
+  }
+
+  /** Return true only after a complete scene render for this frame. */
   render(gl: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, width: number, height: number) {
     const y = this.plane ? this.plane() : null;
     camera.getWorldPosition(this.p);
-    if (y === null || this.p.y < y + 0.1) { YARD[22] = 0; this.calls = this.tris = 0; this.was = false; return; }
+    if (y === null || this.p.y < y + 0.1) { YARD[22] = 0; this.calls = this.tris = 0; this.was = false; return false; }
     const w = Math.max(32, Math.round(width * this.scale)), h = Math.max(32, Math.round(height * this.scale));
     if (!this.rt || this.rt.width !== w || this.rt.height !== h) {
       this.rt?.dispose();
@@ -61,13 +81,17 @@ export class FloorMirror {
     const shadows = gl.shadowMap.autoUpdate, target = gl.getRenderTarget(), alpha = gl.getClearAlpha(), bg = scene.background;
     gl.getClearColor(this.clear);
     const c0 = gl.info.render.calls, t0 = gl.info.render.triangles;
-    gl.shadowMap.autoUpdate = false; scene.background = null;
-    gl.setRenderTarget(this.rt); gl.setClearColor(0x000000, 1); gl.clear();
-    gl.render(scene, cam);
-    this.calls = gl.info.render.calls - c0; this.tris = gl.info.render.triangles - t0;
-    gl.setRenderTarget(target); gl.setClearColor(this.clear, alpha);
-    gl.shadowMap.autoUpdate = shadows; scene.background = bg;
+    try {
+      gl.shadowMap.autoUpdate = false; scene.background = null;
+      gl.setRenderTarget(this.rt); gl.setClearColor(0x000000, 1); gl.clear();
+      gl.render(scene, cam);
+      this.calls = gl.info.render.calls - c0; this.tris = gl.info.render.triangles - t0;
+    } finally {
+      gl.setRenderTarget(target); gl.setClearColor(this.clear, alpha);
+      gl.shadowMap.autoUpdate = shadows; scene.background = bg;
+    }
     setMirrorMap(this.rt.texture);
     YARD[20] = 1 / width; YARD[21] = 1 / height; YARD[22] = this.strength; YARD[23] = y;
+    return true;
   }
 }

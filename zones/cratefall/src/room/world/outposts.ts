@@ -1,16 +1,18 @@
 import * as THREE from 'three';
+import { counterSeal, freightTurnouts } from './dispatch.ts';
 import { relayHouse, signalRoom } from './dressing/arc-switchyard.ts';
 import { benchmarkGallery, benchmarkGate, benchmarkWalk, datumStone, fieldTransit, levellingStaff } from './dressing/benchmark.ts';
+import { backBurrow, BurrowLids } from './dressing/back-burrow.ts';
 import { countedNest, tallyCounter, tallyLookout } from './dressing/tallyline.ts';
 import { quenchTank } from './dressing/slag-cast-house.ts';
 import { Rng, TAU } from '../core/util.ts';
 import { OUTPOSTS, POSTS_OFF, TOWN_POST } from '../data/outposts.ts';
 import type { OutpostDef } from '../data/outposts.ts';
-import { FIELD_QUESTS } from '../data/quests-field.ts';
+import { FIELD_BY_ID, FIELD_QUESTS } from '../data/quests-field.ts';
 import type { HumanLook } from '../entities/humanoid/types.ts';
 import type { Game } from '../../cuts/types.ts';
 import type { Geo } from '../gfx/geo.ts';
-import { addGlow } from '../gfx/lighting.ts';
+import { addGlow, addPool } from '../gfx/lighting.ts';
 import { T } from '../gfx/textures.ts';
 import { GUIDE_GIVERS, GUIDE_TARGETS } from '../../cuts/game.ts';
 import { KEY_IDS } from '../../cuts/game.ts';
@@ -19,7 +21,7 @@ import type { FolkDef } from '../../cuts/types.ts';
 import { JobBoards } from '../../cuts/game.ts';
 import { FieldRunner } from '../../cuts/game.ts';
 import { Travel, arrival } from '../../cuts/game.ts';
-import { Ctx, burrow, capacitorBank, drum, ingots, ladleCar, palletStack, pipeRack, rangePole, rivetPile, sandbags, tarpPile, tripod } from './dressing/kit.ts';
+import { Ctx, capacitorBank, drum, ingots, ladleCar, palletStack, pipeRack, rangePole, rivetPile, sandbags, tarpPile, tripod } from './dressing/kit.ts';
 import { FLORA_KEEPOUT } from './flora.ts';
 import { PAL, inTown } from './layout.ts';
 import { anvil, bench, cloth, crate, crateStack, lanternBody, marketStall, pixelText, Raw } from './props.ts';
@@ -63,8 +65,19 @@ function signalMast(g: Geo, H: number, color: number, band = 0): number {
     signalRoom(g);
     g.pop();
   }
-  else for (const [y, height, base, crown] of [[0,0.38,1.13,1.13],[0.38,2.28,1,0.78],[2.66,0.15,0.84,0.90],[2.81,0.29,0.90,0.9]]) {
-    g.cylUp(crown,base,height,8,{at:[0,y,0],color:ASHLAR,layer:T.BRICK,uvScale:0.66,col:'none'});
+  else for (const [y, height, base, crown, color] of [
+    [0,.38,1.13,1.13,0x8e887a],[.38,.76,1,.93,ASHLAR],[1.14,.76,.94,.86,0xa59b86],
+    [1.90,.76,.87,.78,ASHLAR],[2.66,.15,.84,.90,0x847866],[2.81,.29,.90,.9,0xc1b495],
+  ]) {
+    // Wrap each ashlar course continuously. World projection would switch
+    // axes halfway across a facet and smear the stone above the instrument.
+    const start = g.uv.length/2;
+    g.cylUp(crown,base,height,8,{at:[0,y,0],color,layer:T.FREESTONE,uv:'fit',grad:.89,col:'none'});
+    for(let v=start;v<g.uv.length/2;v++) {
+      if (Math.abs(g.nor[v*3+1])>.8) continue;
+      g.uv[v*2] *= 4;
+      g.uv[v*2+1] = (y+height*g.uv[v*2+1])*.72;
+    }
   }
   for(let i=0;i<4;i++){
     const a=i*Math.PI/2+Math.PI/4, point=(r:number,y:number):P3=>[r*Math.cos(a),y,r*Math.sin(a)];
@@ -115,17 +128,27 @@ function signalMast(g: Geo, H: number, color: number, band = 0): number {
   g.colCyl(1.1,3,{at:[0,1.5,0]});
   return H+0.91;
 }
-/** Dispatch telegraph. The brass selector and inset lens face the arriving player. */
+/** Dispatch telegraph. Use matte enamel behind the dial. Brushed metal
+ * at this angle caught the sun in every rivet and obscured the needle. */
 function terminal(g: Geo, color: number) {
-  g.box(0.78,1.02,0.55,{at:[0,0.51,0],color:OAK,layer:T.TIMBER,col:'none'});
-  for(const y of [0.16,0.9])g.box(0.82,0.075,0.59,{at:[0,y,0],color:IRON,layer:T.METAL,col:'none'});
-  g.push().translate(0,1.18,0).rotateX(-0.5);
-  g.box(0.83,0.55,0.17,{color:VERDIGRIS,layer:T.METAL,col:'none'});
-  g.cyl(0.18,0.18,0.06,16,{at:[-0.17,0,0.095],rot:[Math.PI/2,0,0],color:BRASS,layer:T.BRASS,col:'none'});
-  g.cyl(0.145,0.145,0.065,16,{at:[-0.17,0,0.108],rot:[Math.PI/2,0,0],color:CHALK,layer:T.PLASTER,col:'none'});
-  g.box(0.015,0.13,0.03,{at:[-0.15,0.035,0.149],rot:[0,0,-0.50],color:IRON,col:'none'});
-  g.cyl(0.071,0.071,0.05,10,{at:[0.17,0.085,0.109],rot:[Math.PI/2,0,0],color,layer:T.TILE,emit:0.62,col:'none'});
-  g.box(0.19,0.06,0.1,{at:[0.18,-0.1,0.16],rot:[0,-0.22,0.2],color:BRASS,layer:T.METAL,col:'none'});
+  const flat={layer:T.FLAT,col:'none' as const};
+  g.box(.78,1.02,.55,{at:[0,.51,0],color:OAK,layer:T.TIMBER,col:'none'});
+  for(const y of [.16,.9])g.box(.82,.075,.59,{...flat,at:[0,y,0],color:IRON});
+  g.push().translate(0,1.18,0).rotateX(-.5);
+  g.box(.94,.62,.17,{...flat,color:0x252e2c,bevel:.026});
+  g.box(.88,.56,.04,{...flat,at:[0,0,.09],color:BRASS});
+  g.box(.83,.51,.03,{...flat,at:[0,0,.117],color:0x27413f});
+  const dial=(x:number,y:number,z:number,r:number,tint:number,emit=0) =>
+    g.cyl(r,r,.04,r>.1?16:10,{...flat,at:[x,y,z],rot:[Math.PI/2,0,0],color:tint,emit});
+  dial(-.17,0,.146,.205,BRASS);
+  dial(-.17,0,.16,.171,CHALK);
+  for(const a of [-1,0,1])g.box(.019,.043,.012,{...flat,at:[-.17+.132*Math.sin(a),.132*Math.cos(a),.182],rot:[0,0,-a],color:DARK});
+  g.box(.022,.14,.016,{...flat,at:[-.149,.04,.193],rot:[0,0,-.5],color:0x632a23});
+  dial(-.17,0,.192,.029,IRON);
+  dial(.196,.09,.146,.106,BRASS);
+  dial(.196,.09,.164,.074,color,.58);
+  g.box(.24,.058,.045,{...flat,at:[.2,-.107,.145],color:DARK});
+  g.box(.13,.062,.09,{...flat,at:[.245,-.107,.203],rot:[0,-.22,.2],color:BRASS});
   g.pop();
   g.colBox(0.8,1.2,0.55,{at:[0,0.6,0]});
 }
@@ -240,13 +263,29 @@ function feature(g: Geo, band: number, color: number) {
     // an A-frame tally board chalked in fives, a sack truck loaded for the road
     for (const k of [-1, 1]) g.box(1.1, 1.5, 0.05, { at: [0, 0.72, k * 0.28], rot: [k * -0.36, 0, 0], color: 0x4f6a5c, layer: T.FLAT, col: 'none', grad: 0.85 });
     g.box(1.16, 0.08, 0.12, { at: [0, 1.44, 0], color: PAL.wood, layer: T.PLANKS, col: 'none' });
-    for (let row = 0; row < 3; row++) for (let i = 0; i < 4; i++) g.box(0.03, 0.2, 0.012, { at: [-0.34 + i * 0.1 + (row % 2) * 0.3, 1.12 - row * 0.3, 0.14 + row * 0.11], rot: [-0.36, 0, 0], color: PAL.cream, emit: 0.2, col: 'none' });
-    for (let row = 0; row < 3; row++) g.box(0.4, 0.025, 0.012, { at: [-0.19 + (row % 2) * 0.3, 1.12 - row * 0.3, 0.145 + row * 0.11], rot: [-0.36, 0, 0.5], color: PAL.cream, emit: 0.2, col: 'none' });
+    // Chalk and tray share the easel rake. The last line stops at four.
+    g.push().translate(0,.72,.28).rotateX(-.36);
+    for (const x of [-.505,.505]) g.box(.09,1.51,.09,{at:[x,0,0],color:OAK,layer:T.TIMBER});
+    g.box(1.08,.06,.15,{at:[0,-.5,.06],color:OAK,layer:T.TIMBER});
+    g.box(.14,.025,.025,{at:[.23,-.458,.092],color:CHALK});
+    for (let row=0; row<3; row++) {
+      const x = -.19+(row%2)*.3, y = .44-row*.32;
+      for (let i=0; i<4; i++) g.box(.03,.2,.012,{at:[x+(i-1.5)*.1,y,.03],color:CHALK,emit:.2});
+      if (row<2) g.box(.4,.025,.012,{at:[x,y,.035],rot:[0,0,.5],color:CHALK,emit:.2});
+    }
+    g.pop();
     g.colBox(1.1, 1.4, 0.7, { at: [0, 0.7, 0] });
     g.at(1.7, 0, 0.3, -0.4, () => {
-      for (const sx of [-0.2, 0.2]) g.box(0.04, 1.3, 0.04, { at: [sx, 0.66, -0.12], rot: [0.2, 0, 0], color: PAL.red, layer: T.METAL, col: 'none' });
-      g.box(0.5, 0.03, 0.36, { at: [0, 0.06, 0.18], color: PAL.slate, layer: T.METAL, col: 'none' });
-      g.cyl(0.13, 0.13, 0.5, 8, { at: [0, 0.13, -0.02], rot: [0, 0, Math.PI / 2], color: PAL.slateDeep, layer: T.RUBBER, col: 'none' });
+      // Toe plate, axle and both stiles meet just behind the sacks.
+      for (const s of [-1,1]) {
+        g.box(.048,1.3,.052,{at:[s*.2,.66,-.12],rot:[-.20,0,0],color:PAL.red,layer:T.METAL});
+        g.box(.065,.18,.069,{at:[s*.2,1.22,-.233],rot:[-.20,0,0],color:IRON,layer:T.RUBBER});
+        g.cyl(.133,.133,.083,10,{at:[s*.286,.13,-.012],rot:[0,0,Math.PI/2],color:PAL.slateDeep,layer:T.RUBBER});
+        g.cyl(.072,.072,.026,8,{at:[s*.33,.13,-.012],rot:[0,0,Math.PI/2],color:BRASS,layer:T.BRASS});
+      }
+      g.box(.44,.057,.04,{at:[0,.98,-.185],color:PAL.red,layer:T.METAL});
+      g.box(.5,.055,.061,{at:[0,.13,-.012],color:IRON,layer:T.METAL});
+      g.box(.5,.044,.40,{at:[0,.068,.18],color:PAL.slate,layer:T.METAL});
       g.ico(0.34, 0, { at: [0, 0.3, 0.18], scale: [1, 0.6, 0.8], color: 0xd9c8a2, layer: T.CANVAS, uvScale: 1.5, col: 'none' });
       g.ico(0.32, 0, { at: [0.02, 0.62, 0.14], scale: [1, 0.6, 0.8], color: 0xcbb98f, layer: T.CANVAS, uvScale: 1.5, col: 'none' });
     });
@@ -323,7 +362,7 @@ export function build(game: Game) {
     const [mx, mz] = wp(o, -4.2, -2.8);
     let lampY = 0;
     const H = 13;
-    const deck = ctx.plinth(mx, mz, o.yaw, 2.4, 2.4, (g) => { lampY = signalMast(g, H, o.color, o.band); }, { lift: 0.05 });
+    const deck = ctx.plinth(mx, mz, o.yaw, 2.4, 2.4, (g) => { lampY = signalMast(g, H, o.color, o.band); }, { lift: 0.05, color: 0x978b78, layer: T.FREESTONE });
     const top = deck + lampY;
     // three guy lines off the back and the side, clear of the yard, each to a concrete deadman
     for (const a of [2.36, 3.93, 5.5]) {
@@ -343,7 +382,12 @@ export function build(game: Game) {
     put(-4.2, -1.3, 0, (g) => terminal(g, o.color));
     if (o.band === 1) {
       const [tx,tz]=wp(o,0,1.4);
-      ctx.plinth(tx,tz,o.yaw,2.20,.92,tallyCounter,{color:0x95856e,layer:T.FREESTONE,lift:.035});
+      const sill = ctx.plinth(tx,tz,o.yaw,2.20,.92,g=>{
+        tallyCounter(g);
+        counterSeal(g);
+      },{color:0x95856e,layer:T.FREESTONE,lift:.035});
+      const [lx,lz] = wp(o,-.69,1.87);
+      addPool(lx,sill+2.05,lz,1,.64,.36,.82,3.1);
     } else put(0, 1.4, 0, (g) => giverTable(g, o.color));
     put(4.6, -2.8, 0, (g) => marketStall(g, r, new THREE.Color(o.color).lerp(new THREE.Color(0x88765d), 0.52).getHex(), o.band % 2 ? 'parts' : 'cloth'));
     put(5.6, 1.6, -0.6, (g) => board(g, o.color, r));
@@ -383,6 +427,11 @@ export function build(game: Game) {
       g.cylUp(0.08, 0.1, 2.6, 6, { at: [1.5, 0, 0], color: PAL.woodDark, layer: T.PLANKS, col: 'none' });
       g.box(3.4, 0.62, 0.08, { at: [0, 2.25, 0], color: DARK, layer: T.PLANKS, col: 'none' });
       g.box(3.4, 0.08, 0.1, { at: [0, 1.92, 0.01], color: o.color, emit: 0.6, col: 'none' });
+      for (const side of [-1,1]) {
+        g.beam([side*1.5,1.53,-.04],[side*1.08,1.96,-.04],.086,.08,{color:OAK,layer:T.TIMBER});
+        g.box(.188,.56,.063,{at:[side*1.5,2.25,.081],color:IRON,layer:T.METAL});
+        for (const y of [2.08,2.42]) g.box(.076,.076,.024,{at:[side*1.5,y,.123],color:BRASS,layer:T.BRASS});
+      }
       g.push().translate(0, 2.25, 0.05);
       pixelText(g, o.short.toUpperCase().replace(/'/g, ''), Math.min(0.065, 3.0 / (o.short.length * 4.2)), { color: 0xf3e3c8, emit: 0.4, depth: 0.02 });
       g.pop();
@@ -394,13 +443,14 @@ export function build(game: Game) {
   {
     const o = TOWN_POST, [mx, mz] = wp(o, 0, -1.2);
     let lampY = 0;
-    const deck = ctx.plinth(mx, mz, o.yaw, 2.4, 2.4, (g) => { lampY = signalMast(g, 11, o.color); }, { lift: 0.05 });
+    const deck = ctx.plinth(mx, mz, o.yaw, 2.4, 2.4, (g) => { lampY = signalMast(g, 11, o.color); }, { lift: 0.05, color: 0x978b78, layer: T.FREESTONE });
     addGlow(mx, deck + lampY, mz, 0xefc082, { power: 1.1, size: 0.92, rays: 0, reach: 19 });
     ctx.putY(mx, deck + 11 + 4.3, mz, o.yaw + 0.5, (g) => cloth(g, 2.2, 0.9, o.color, 'flag', 0.55, PAL.cream), true);
     const [tx, tz] = wp(o, 0, 0.3);
     ctx.put(tx, tz, o.yaw, (g) => terminal(g, o.color));
   }
   buildQuestProps(ctx);
+  freightTurnouts(ctx);
   (game as unknown as { outpostTris?: unknown }).outpostTris = { ...tris, all: Math.round(ctx.info.tris - t0) };
 }
 
@@ -416,16 +466,20 @@ function buildQuestProps(ctx: Ctx) {
         countedNest(ctx,x,z,yaw,i);
         tallyLookout(ctx,sx,sz,yaw+Math.PI,i);
       });
-    } else if (s.t === 'sabotage') for (const [x, z] of s.pts) ctx.put(x, z, r.range(0, TAU), (g) => burrow(g, r, 1.25));
+    } else if (s.t === 'sabotage') for (const [x, z] of s.pts) backBurrow(ctx, x, z, r);
     else if (s.t === 'defend') {
       const [x, z] = s.at;
       const yaw = 0.3;
       FLORA_KEEPOUT.push([x,z,6]);
       ctx.paint(x,z,4.9,{grass:0.035,gravel:0.64,dirt:0.32,k:0.32});
       ctx.put(x,z,yaw,g=>crateStack(g,r,6));
-      const [px,pz]=wp({x,z,yaw},2.2,0.6),[tx,tz]=wp({x,z,yaw},-1.9,-0.5);
+      const [px,pz]=wp({x,z,yaw},2.2,0.6);
+      // Leave the crane side clear and keep the covered load inside the
+      // freight prompt's reach even when approached from behind the stack.
+      const freight = q.id === 'b2_union';
+      const [tx,tz] = freight ? wp({x,z,yaw},0,2.36) : wp({x,z,yaw},-1.9,-0.5);
       ctx.put(px,pz,yaw+0.5,g=>palletStack(g,r,3));
-      ctx.put(tx,tz,yaw,g=>tarpPile(g,r,1.2,0xab9254));
+      ctx.put(tx,tz,yaw,g=>tarpPile(g,r,freight ? .72 : 1.2,0xab9254));
     } else if (s.t === 'run') {
       const [x, z] = s.start;
       if (s.mode === 'foot') ctx.put(x, z, 0.6, (g) => ladleCar(g, r));
@@ -556,7 +610,7 @@ export function start(game: Game) {
     g.interact.add({ id: `board_${o.id}`, pos: v(5.2, 2.4), radius: 2.6, icon: 'board', priority: 2, label: () => (boards.ready(o.band) ? 'Job Board · reward ready' : 'Job Board'), enabled: ok, onUse: () => void boards.open(o.band) });
     const [bx, bz] = wp(o, -4.0, 2.7);
     benches.push({ x: bx, z: bz });
-    duskBench(g, `bench_${o.id}`, v(-4.0, 3.0, 0.6));
+    g.quests.duskBench(`bench_${o.id}`, v(-4.0, 3.0, 0.6));
     g.pois.push({ id: `post_${o.id}`, x: o.x, z: o.z, icon: 'bolt', label: o.name, color: o.css, show: () => !g.interior });
   }
   g.pois.push({ id: 'post_town', x: TOWN_POST.x, z: TOWN_POST.z, icon: 'bolt', label: 'Signal Post', color: TOWN_POST.css });
@@ -591,16 +645,8 @@ export function start(game: Game) {
     return best;
   };
   g.addSystem(new Camps(g, travel, boards));
-}
-
-/** Sit and the clock runs on to dusk (the same as Old Bram's bench in the plaza). */
-function duskBench(g: Game, id: string, pos: THREE.Vector3) {
-  const DUSK = 20.6;
-  let waiting = false;
-  g.interact.add({ id, pos, radius: 2.2, icon: 'sun', priority: 1, label: 'Rest until dusk',
-    enabled: () => !waiting && !g.env.isNight() && g.env.forcedHour === null && !g.interior && !g.combat.inCombat,
-    onUse: () => { waiting = true; g.env.forcedHour = DUSK; g.hud.toast('Resting until dusk', 'info', 'The night shift clocks on at 20:00'); } });
-  g.addSystem({ update: () => { if (waiting && (Math.abs(g.env.hour - DUSK) < 0.05 || g.env.forcedHour !== DUSK)) { waiting = false; if (g.env.forcedHour === DUSK) g.env.forcedHour = null; } } });
+  const seal = FIELD_BY_ID.b1_lid.steps[0];
+  if (seal.t === 'sabotage') g.addSystem(new BurrowLids(g, seal.pts));
 }
 
 /**
@@ -608,7 +654,7 @@ function duskBench(g: Game, id: string, pos: THREE.Vector3) {
  * and keep out (the camp is neutral ground: no fighting from inside it either); the plates.
  */
 class Camps {
-  private held = false; private inside: OutpostDef | null = null;
+  private inside: OutpostDef | null = null;
   private g: Game;
   private travel: Travel;
   private boards: JobBoards;
@@ -628,9 +674,7 @@ class Camps {
         if (md < R && md > 1e-3) { m.pos.x = o.x + (dx / md) * R; m.pos.z = o.z + (dz / md) * R; }
       }
     }
-    // neutral ground: the robots treat a player inside as gone (as in town), and the player cannot start a fight from it
-    if (inside && !this.held && g.combat.enabled) { g.combat.enabled = false; this.held = true; }
-    if (!inside && this.held) { g.combat.enabled = true; this.held = false; }
+    // Combat checks the ring before attacks and swaps, including on the entry frame.
     if (inside && inside !== this.inside) g.hud.caption(`${inside.name}: safe ground`);
     this.inside = inside;
   }

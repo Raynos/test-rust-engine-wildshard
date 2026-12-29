@@ -1,10 +1,11 @@
 import * as THREE from 'three';
-import { clamp, Rng } from '../core/util.ts';
+import { clamp } from '../core/util.ts';
 import type { Game } from '../../cuts/types.ts';
 import { addPool, SKY_FLOORS } from '../gfx/lighting.ts';
 import type { Geo } from '../gfx/geo.ts';
 import { T } from '../gfx/textures.ts';
 import { LOCKS, LOCKS_OUTFALL } from './layout.ts';
+import { caisson, headGauge, intake, landing, plaque, switchHall } from './locks-art.ts';
 import { barrel, crate, pixelText } from './props.ts';
 import { accessLadder } from './west/climb-works.ts';
 import { courseBoard } from './west/kitA.ts';
@@ -47,7 +48,8 @@ export const CHEST3 = { x: 39, z: 171 }, LIFT3 = { x: 16.5, z: 169.4 };
 export const SWITCH = { x: 41.4, y: 6, z: 140 };
 
 const STONE = 0x7d8288, STONE_DARK = 0x5f656c, BRICK = 0x8a5a48, IRON = 0x3f4448, OAK = 0x6e5741, SLIME = 0x55603f;
-const WATER = 0x24403f, BILGE = 0x3a4528, DOCKW = 0x1d3438, GRATE = 0x5d6268, YEL = 0xd4b04a;
+export const WATER = 0x195663;
+const BILGE = 0x18454c, DOCKW = 0x173e50, GRATE = 0x837969, YEL = 0xd4b04a;
 const N = { col: 'none' } as const;
 
 /** Floor under (local x, z) at or below local height `y` (the highest one there when y is omitted). */
@@ -95,7 +97,9 @@ function stairs(g: Geo, w: number, h: number, run: number, color: number, layer:
   const n = Math.round(h / 0.25), sh = h / n, sd = run / n;
   for (let i = 0; i < n; i++) g.box(w, sh * (i + 1), sd + 0.02, { at: [0, sh * (i + 1) / 2, -(i + 0.5) * sd], color: i % 2 ? color : STONE_DARK, layer, uvScale: 0.45, ...N });
   const len = Math.hypot(h, run), ang = Math.atan2(h, run);
-  g.colBox(w, 0.3, len, { at: [0, h / 2 - 0.15 * Math.cos(ang), -run / 2 - 0.15 * Math.sin(ang)], rot: [ang, 0, 0] });
+  // Extend the ramp down its normal to fill the closed risers at the quay.
+  const depth = h * Math.cos(ang);
+  g.colBox(w, depth, len, { at: [0, h / 2 - depth / 2 * Math.cos(ang), -run / 2 - depth / 2 * Math.sin(ang)], rot: [ang, 0, 0] });
 }
 /** A caged bulkhead lamp on a wall (facing +z in its frame) and its pool of light. */
 function bulkhead(g: Geo, x: number, y: number, z: number, yaw: number, color: number, power = 6, reach = 12) {
@@ -120,20 +124,17 @@ const water = (g: Geo, x0: number, x1: number, z0: number, z1: number, y: number
 /** An iron lever stand (gates), a paddle wheel on a post (paddles) and a capstan (hauling): the lock's controls. */
 function leverStand(g: Geo, x: number, y: number, z: number) {
   g.box(0.5, 1.0, 0.5, { at: [x, y + 0.5, z], color: IRON, layer: T.METAL, bevel: 0.04, ...N });
-  g.box(0.1, 0.9, 0.1, { at: [x - 0.1, y + 1.3, z], rot: [0, 0, 0.5], color: 0x8a8f94, layer: T.METAL, ...N });
-  g.sphere(0.1, 8, 6, { at: [x - 0.32, y + 1.68, z], color: 0xb83a2a, ...N });
+  g.cyl(0.15, 0.15, 0.56, 10, { at: [x, y + 0.98, z], rot: [0, 0, Math.PI / 2], color: YEL, layer: T.BRASS, ...N });
   g.box(0.6, 0.04, 0.6, { at: [x, y + 0.02, z], color: YEL, layer: T.STRIPE, ...N });
 }
 function wheelPost(g: Geo, x: number, y: number, z: number) {
   g.cyl(0.14, 0.18, 1.0, 8, { at: [x, y + 0.5, z], color: IRON, layer: T.METAL, ...N });
-  g.torus(0.42, 0.05, 6, 16, { at: [x, y + 1.08, z], rot: [Math.PI / 2, 0, 0], color: 0x8a8f94, layer: T.METAL, ...N });
-  for (let i = 0; i < 3; i++) g.box(0.82, 0.04, 0.04, { at: [x, y + 1.08, z], rot: [0, (i * Math.PI) / 3, 0], color: 0x8a8f94, layer: T.METAL, ...N });
+  g.cyl(0.21, 0.21, 0.13, 10, { at: [x, y + 0.92, z], color: YEL, layer: T.BRASS, ...N });
   g.box(0.6, 0.04, 0.6, { at: [x, y + 0.02, z], color: YEL, layer: T.STRIPE, ...N });
 }
 function capstan(g: Geo, x: number, y: number, z: number) {
   g.cyl(0.42, 0.5, 0.9, 12, { at: [x, y + 0.45, z], color: OAK, layer: T.TIMBER, col: true });
   g.cyl(0.52, 0.52, 0.12, 12, { at: [x, y + 0.95, z], color: IRON, layer: T.METAL, ...N });
-  for (let i = 0; i < 4; i++) g.box(1.9, 0.08, 0.08, { at: [x, y + 0.82, z], rot: [0, (i * Math.PI) / 4, 0], color: OAK, layer: T.TIMBER, ...N });
   g.torus(0.48, 0.05, 6, 14, { at: [x, y + 0.5, z], rot: [Math.PI / 2, 0, 0], color: 0xa78c65, layer: T.CANVAS, ...N });
 }
 
@@ -141,7 +142,7 @@ function capstan(g: Geo, x: number, y: number, z: number) {
 // outside: Culvert Nine's headwall
 // ---------------------------------------------------------------------------------------------
 function buildOutfall(game: Game) {
-  const { chunks, terrain } = game, rng = new Rng(9091);
+  const { chunks, terrain } = game;
   const g = chunks.solid(OUT.x, OUT.z);
   const zf = OUT.z, th = 1.4, zc = zf - th / 2, top = OUT.top, sill = OUT.sill;
   // the headwall, its arch, and the dark of the culvert behind
@@ -149,9 +150,25 @@ function buildOutfall(game: Game) {
   for (const s of [-1, 1]) g.box(0.9, top + 1, 5.2, { at: [OUT.x + s * 7.4, (top - 1) / 2, zf - 2.6], color: STONE_DARK, layer: T.FREESTONE, col: true, uvScale: 0.3, grad: 0.7 });
   g.box(3.2, 3.3, 2.3, { at: [OUT.x, sill + 1.6, zf - th - 1.12], color: 0x0b0d0e, layer: T.FLAT, ...N });
   g.colBox(3.0, 3.0, 0.3, { at: [OUT.x, sill + 1.5, zf - th + 0.1] });
+  // The bank climbs almost a metre per metre inside the mouth. Line that
+  // existing slope with the drain screen so the open penstock reveals no rock.
+  g.at(OUT.x, sill + 0.84, zf - 0.69, 0, () => {
+    g.push().rotateX(0.76);
+    g.box(3.02, 0.11, 2.32, { at: [0, 0, 0], color: 0x182831, layer: T.PLATE, ...N });
+    for (let i = -6; i <= 6; i++) g.box(0.064, 0.09, 2.32, { at: [i * 0.23, 0.075, 0], color: IRON, layer: T.METAL, ...N });
+    for (const z of [-1.04, 0.98]) g.box(3, 0.14, 0.12, { at: [0, 0.08, z], color: 0xa57843, layer: T.BRASS, ...N });
+    g.pop();
+  });
   // voussoirs over the arch, the name cut above
   for (let i = -3; i <= 3; i++) g.box(0.48, 0.62, 0.3, { at: [OUT.x + i * 0.5, sill + 3.32, zf + 0.12], rot: [0, 0, -i * 0.06], color: 0x9a9fa4, layer: T.FREESTONE, bevel: 0.03, ...N });
-  g.push().translate(OUT.x, sill + 4.25, zf + 0.06); pixelText(g, 'CULVERT 9', 0.05, { color: 0xe8e2cf, emit: 0.4 }); g.pop();
+  // Keep the plate clear of the raised penstock. A lit intake and a wheel mark the two ends.
+  g.at(OUT.x - 4.36, sill + 2.75, zf, 0, () => intake(g, 1.57, 0x6bbbb9));
+  g.at(OUT.x - 4.36, sill + 4.99, zf, 0, () => plaque(g, 'CULVERT 9', 4.35, 0.93));
+  g.at(OUT.x + 3.21, sill + 4.3, zf, 0, () => plaque(g, 'WHEEL', 2.24, 0.8));
+  for (const s of [-1, 1]) {
+    g.beam([OUT.x + 4.77 + s * 0.28, sill + 4.08, zf + 0.02], [OUT.x + 4.77, sill + 4.52, zf + 0.02], 0.13, 0.04, { color: YEL, emit: 0.38, ...N });
+    g.box(0.11, 0.018, 4.94, { at: [OUT.x + s * 2.18, sill + 0.013, zf + 2.54], color: YEL, layer: T.STRIPE, ...N });
+  }
   // the gate's guides, either side of the arch, up past the wall top
   for (const s of [-1, 1]) g.box(0.16, top + 1.2 - sill, 0.3, { at: [OUT.x + s * 1.66, (sill + top + 1.2) / 2, zf + 0.2], color: IRON, layer: T.METAL, ...N });
   g.box(3.6, 0.22, 0.34, { at: [OUT.x, top + 1.2, zf + 0.2], color: IRON, layer: T.METAL, ...N });
@@ -159,13 +176,18 @@ function buildOutfall(game: Game) {
   g.box(14, 0.5, 2.3, { at: [OUT.x, top - 0.25, zf - 1.15], color: STONE_DARK, layer: T.FREESTONE, col: true, uvScale: 0.3 });
   g.box(14, 1.1, 0.35, { at: [OUT.x, top + 0.55, zf - 2.15], color: STONE, layer: T.FREESTONE, col: true, uvScale: 0.3 });
   g.box(0.35, 1.1, 2.3, { at: [OUT.x - 6.85, top + 0.55, zf - 1.15], color: STONE, layer: T.FREESTONE, col: true });
-  for (let x = OUT.x - 6.6; x < OUT.ladderX - 0.6; x += 1.4) g.box(0.07, 1.0, 0.07, { at: [x, top + 0.5, zf - 0.12], color: IRON, layer: T.METAL, ...N });
-  g.box(OUT.ladderX - 0.6 - (OUT.x - 6.7), 0.07, 0.07, { at: [(OUT.ladderX - 0.6 + OUT.x - 6.7) / 2, top + 1.0, zf - 0.12], color: YEL, layer: T.STRIPE, ...N });
+  g.group(() => {
+    for (let x = OUT.x - 6.6; x < OUT.ladderX - 0.6; x += 1.4) g.box(0.07, 1.0, 0.07, { at: [x, top + 0.5, zf - 0.12], color: IRON, layer: T.METAL, ...N });
+    g.box(OUT.ladderX - 0.6 - (OUT.x - 6.7), 0.07, 0.07, { at: [(OUT.ladderX - 0.6 + OUT.x - 6.7) / 2, top + 1.0, zf - 0.12], color: YEL, layer: T.STRIPE, ...N });
+  });
   g.colBox(OUT.ladderX - 0.6 - (OUT.x - 6.7), 1.1, 0.12, { at: [(OUT.ladderX - 0.6 + OUT.x - 6.7) / 2, top + 0.55, zf - 0.12] });
   g.box(0.35, 1.1, 2.3, { at: [OUT.x + 6.85, top + 0.55, zf - 1.15], color: STONE, layer: T.FREESTONE, col: true });
   g.box(0.7, 0.9, 0.7, { at: [OUT.x, top + 0.45, zf - 0.8], color: IRON, layer: T.METAL, bevel: 0.05, ...N });
   // the ladder up the wall's east end
-  g.at(OUT.ladderX, sill, zf, 0, () => accessLadder(g, top - sill));
+  g.at(OUT.ladderX, sill, zf, 0, () => {
+    // Group the rungs with the frame so the distance cut never leaves two bare poles.
+    g.group(() => accessLadder(g, top - sill));
+  });
   // the apron the culvert empties onto, its drain, a lamp either side of the arch
   g.box(13, 1.2, 6, { at: [OUT.x, sill - 0.6, zf + 3], color: 0x8e8a80, layer: T.PAVER, col: true, uvScale: 0.5, grad: 0.8 });
   g.box(3.2, 0.04, 6, { at: [OUT.x, sill + 0.01, zf + 3], color: 0x5f665f, layer: T.GRATE, uvScale: 0.6, ...N });
@@ -175,14 +197,13 @@ function buildOutfall(game: Game) {
     g.cyl(0.13, 0.17, 0.42, 8, { at: [OUT.x + s * 2.6, sill + 2.65, zf + 0.32], color: 0xcfe8ff, emit: 1.6, ...N });
   }
   addPool(OUT.x, sill + 2.6, zf + 1.2, 0.8, 0.9, 1, 4, 9);
-  // slime where the water stood, a tide line on the gate's face
-  g.box(3.0, 0.5, 0.05, { at: [OUT.x, sill + 0.25, zf + 0.02], color: SLIME, layer: T.ROCK, ...N });
+  // Tide stains stay on the jambs when the gate rises.
+  for (const s of [-1, 1]) g.box(4.8, 0.5, 0.05, { at: [OUT.x + s * 4.25, sill + 0.25, zf + 0.02], color: SLIME, layer: T.ROCK, ...N });
   // a board at the foot says what is down there; dock gear the drain crews left
   g.at(OUT.x - 8.6, terrain.h(OUT.x - 8.6, zf + 3.4), zf + 3.4, -0.9, () => courseBoard(g, 'THE DROWNED LOCKS', ['DOCK DUNGEON  ·  LEVELS 5-6', 'OPEN THE CULVERT'], { color: 0x6fa9b0 }));
   for (const [x, z, n] of [[OUT.x + 8.4, zf + 1.6, 2], [OUT.x + 9.3, zf + 3.0, 1]] as const) for (let i = 0; i < n; i++)
     crate(g, 1.0, { x, y: terrain.h(x, z) + i * 1.0, z, ry: x * 0.3 + i * 0.6, color: i % 2 ? 0x8f6f4c : 0xad8e68, alt: i % 2 === 0, col: i === 0 });
   barrel(g, 0.9, { x: OUT.x - 5.6, z: zf + 1.2, y: sill, col: false });
-  void rng;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -235,10 +256,44 @@ function buildLock(g: Geo, roof: Geo) {
   // the controls
   leverStand(g, CTRL.lowGate.x, r.hi, CTRL.lowGate.z); wheelPost(g, CTRL.lowPad.x, r.hi, CTRL.lowPad.z); capstan(g, CTRL.haulIn.x, r.hi, CTRL.haulIn.z);
   wheelPost(g, CTRL.upPad.x, r.hi, CTRL.upPad.z); leverStand(g, CTRL.upGate.x, r.hi, CTRL.upGate.z); capstan(g, CTRL.haulOut.x, r.hi, CTRL.haulOut.z);
+  landing(g);
+  headGauge(g);
+  g.at(ARRIVE.x, 5.12, r.z0, 0, () => plaque(g, 'CULVERT 9', 4.8, 1.1));
+  for (const z of [r.lowGate, r.upGate]) {
+    // Sheaves, struts and brass sleeves on the gantries.
+    for (const s of [-1, 1]) {
+      g.beam([5 + s * 2.7, 11.75, z - 0.4], [5 + s * 0.58, 14.65, z - 0.4], 0.25, 0.28, { color: IRON, layer: T.METAL, ...N });
+      for (const y of [5.5, 9.6, 13.1]) g.box(0.36, 0.48, 0.36, { at: [5 + s * 2.7, y, z - 0.4], color: 0xca9351, layer: T.BRASS, ...N });
+    }
+  }
+  for (const z of [109, 121, 134, 146]) {
+    roof.box(22, 0.7, 0.42, { at: [-3, 15.62, z], color: IRON, layer: T.METAL, ...N });
+    g.box(0.16, 12, 0.7, { at: [-13.94, 10, z], color: IRON, layer: T.METAL, ...N });
+    g.beam([-13.95, 12, z], [-10.5, 15.6, z], 0.24, 0.26, { color: IRON, layer: T.METAL, ...N });
+  }
+  for (const y of [8.3, 9.1]) g.cyl(0.24, 0.24, 47.5, 10, { at: [-13.58, y, 126.25], rot: [Math.PI / 2, 0, 0], color: 0x97633e, layer: T.METAL, ...N });
+  g.at(-3, 8.8, 150, Math.PI, () => intake(g, 3.4, 0x60b6bb));
+  for (const x of [-3.2, -9]) g.box(0.26, 0.018, 34, { at: [x, 4.009, 133], color: IRON, layer: T.GRATE, ...N });
+  for (const [k, c] of Object.entries(CTRL)) {
+    const haul = k.startsWith('haul');
+    const label = haul ? (k === 'haulIn' ? 'HAUL IN' : 'HAUL OUT') : k.endsWith('Pad') ? 'PADDLES' : 'GATE';
+    g.push().translate(c.x - (haul ? 1.32 : 0.86), r.hi + 0.012, c.z).rotateY(-Math.PI / 2).rotateX(-Math.PI / 2);
+    pixelText(g, label, 0.052, { color: 0xffdf96, emit: 0.32, depth: 0.01 }); g.pop();
+    // Socket under the indicator bulb.
+    if (!haul) g.box(0.64, 0.12, 0.18, { at: [c.x + 0.32, r.hi + 0.82, c.z], color: IRON, layer: T.METAL, ...N });
+    const h = haul ? 1.1 : 1.44;
+    g.cyl(0.11, 0.095, h - 0.8, 8, { at: [c.x + (haul ? 0 : 0.64), r.hi + (h + 0.8) / 2, c.z], color: IRON, layer: T.METAL, ...N });
+    g.cyl(0.14, 0.12, 0.08, 8, { at: [c.x + (haul ? 0 : 0.64), r.hi + h, c.z], color: YEL, layer: T.BRASS, ...N });
+  }
   // names on the walls
-  g.push().translate(r.cx1 - 0.02, 9, 125); g.rotateY(-Math.PI / 2); pixelText(g, 'LOCK 9', 0.09, { color: 0xe8e2cf, emit: 0.5 }); g.pop();
-  g.push().translate(LEDGE.x1 - 0.02, 9.2, 140); g.rotateY(-Math.PI / 2); pixelText(g, 'BILGE', 0.06, { color: 0xc8e07a, emit: 0.6 }); g.pop();
-  for (const [x, z, t] of [[-0.6, 116.2, 'LOWER'], [-0.6, 134.2, 'UPPER']] as const) { g.push().translate(x, r.hi + 0.05, z); g.rotateX(-Math.PI / 2); pixelText(g, t, 0.05, { color: YEL }); g.pop(); }
+  g.at(LEDGE.x1, 9.12, 140, -Math.PI / 2, () => plaque(g, 'BILGE', 4.1, 1.22));
+  for (const [z, t] of [[r.lowGate, 'LOWER'], [r.upGate, 'UPPER']] as const)
+    g.at(1.29, 6.9, z, -Math.PI / 2, () => plaque(g, t, 1.92, 0.68));
+  bulkhead(g, -7.62, 3.25, 115.96, Math.PI, 0xffb358, 5, 8);
+  bulkhead(g, -13.97, 5.8, 114.8, Math.PI / 2, 0xffc577, 6, 9);
+  bulkhead(g, -3.72, 3, r.z0, 0, 0x8fdde5, 4, 8);
+  for (const z of [119.8, 130.2]) bulkhead(g, 7.98, 6.54, z, -Math.PI / 2, 0xffc275, 7, 11);
+  for (const z of [124, 141]) bulkhead(g, -13.95, 7.24, z, Math.PI / 2, 0xffb56d, 8, 12);
   // the lamps: cold mercury light down the quays, a green one over the ledge's door
   for (const z of [108, 122, 136, 147]) pendant(g, -6, r.h, z, 2.2, lamp, 7, 15);
   pendant(g, (r.cx0 + r.cx1) / 2, r.h, 125, 3.0, lamp, 6, 13);
@@ -251,7 +306,7 @@ function buildLock(g: Geo, roof: Geo) {
 }
 
 function buildBilge(g: Geo, roof: Geo) {
-  const r = R2, lamp = 0xd8e890, cz = (r.z0 + r.z1) / 2;
+  const r = R2, lamp = 0xffda8e, cz = (r.z0 + r.z1) / 2;
   g.box(r.x1 - r.x0, r.floor + 1, r.z1 - r.z0, { at: [(r.x0 + r.x1) / 2, (r.floor - 1) / 2, cz], color: 0x4f5244, layer: T.CONCRETE, col: true, uvScale: 0.3 });
   wall(g, 'z', r.x0 - 0.5, 1, r.z0 - 1, ENTRY2.z0, -1, r.h, [], STONE_DARK, T.CONCRETE);
   wall(g, 'z', r.x0 - 0.5, 1, ENTRY2.z1, r.z1 + 1, -1, r.h, [], STONE_DARK, T.CONCRETE);
@@ -267,7 +322,12 @@ function buildBilge(g: Geo, roof: Geo) {
     g.box(i.hx * 2, r.grate - r.floor, i.hz * 2, { at: [i.x, (r.floor + r.grate) / 2, i.z], color: GRATE, layer: T.GRATE, col: true, uvScale: 0.6 });
     for (const s of [-1, 1]) {
       g.box(i.hx * 2, 0.03, 0.14, { at: [i.x, r.grate + 0.015, i.z + s * (i.hz - 0.07)], color: YEL, layer: T.STRIPE, ...N });
-      g.box(0.14, 0.03, i.hz * 2, { at: [i.x + s * (i.hx - 0.07), r.grate + 0.015, i.z], color: YEL, layer: T.STRIPE, ...N });
+      // Bright corner cleats stay readable when the flooded floor arcs.
+      for (const d of [-1, 1]) {
+        g.box(0.6, 0.036, 0.16, { at: [i.x + d * (i.hx - 0.3), r.grate + 0.018, i.z + s * (i.hz - 0.08)], color: 0xffca5b, emit: 0.41, ...N });
+        g.box(0.16, 0.036, 0.45, { at: [i.x + d * (i.hx - 0.08), r.grate + 0.018, i.z + s * (i.hz - 0.385)], color: 0xffca5b, emit: 0.41, ...N });
+      }
+      g.box(0.14, 0.03, i.hz * 2 - 0.28, { at: [i.x + s * (i.hx - 0.07), r.grate + 0.015, i.z], color: YEL, layer: T.STRIPE, ...N });
     }
   }
   water(g, r.x0, r.x1, r.z0, r.z1, r.water, BILGE);
@@ -280,7 +340,9 @@ function buildBilge(g: Geo, roof: Geo) {
   g.box(0.6, 4.2, 5.4, { at: [SWITCH.x, SWITCH.y, SWITCH.z], color: 0x3a4a52, layer: T.PANEL, col: true, bevel: 0.05 });
   for (let i = 0; i < 4; i++) g.cyl(0.22, 0.22, 0.06, 10, { at: [SWITCH.x - 0.33, SWITCH.y + 1.2, SWITCH.z - 1.8 + i * 1.2], rot: [0, 0, Math.PI / 2], color: 0xe8e2cf, emit: 0.6, ...N });
   for (const dz of [-1.6, 0, 1.6]) g.tube([[SWITCH.x - 0.3, SWITCH.y - 2.0, SWITCH.z + dz], [SWITCH.x - 1.2, r.floor + 0.6, SWITCH.z + dz * 1.4], [SWITCH.x - 2.6, r.floor + 0.1, SWITCH.z + dz * 2]], 0.08, 6, { color: 0x1d2026, layer: T.RUBBER, ...N });
-  g.push().translate(SWITCH.x - 0.32, SWITCH.y + 2.6, SWITCH.z); g.rotateY(-Math.PI / 2); pixelText(g, 'DANGER  LIVE', 0.04, { color: 0xffd23a, emit: 0.7 }); g.pop();
+  switchHall(g);
+  for (const z of [127, 153]) bulkhead(g, 14.02, 6.8, z, Math.PI / 2, 0xffbd68, 7, 11);
+  for (const z of [136.5, 143.5]) bulkhead(g, 41.72, 6, z, -Math.PI / 2, 0x71cbf5, 7, 10);
   // pipes along the walls, a hull's worth of crates against the north one
   for (const y of [8.5, 9.4]) g.cyl(0.25, 0.25, r.z1 - r.z0, 8, { at: [r.x0 + 0.5, y, cz], rot: [Math.PI / 2, 0, 0], color: 0x6b5a48, layer: T.METAL, ...N });
   for (const [x, z, n] of [[17, 120.2, 2], [18.2, 120.4, 1], [40.4, 160.4, 2]] as const) for (let i = 0; i < n; i++) crate(g, 1.1, { x, y: r.floor + i * 1.1, z, ry: i * 0.4, color: i % 2 ? 0x7d6a4c : 0x8f6f4c, alt: i % 2 === 0, col: true });
@@ -317,7 +379,31 @@ function buildDock(g: Geo, roof: Geo) {
   for (const x of [18, 38]) pendant(g, x, top, 205, 3.4, 0xd0f0ff, 8, 15);
   pendant(g, 28, top, 182, 3.0, lamp, 9, 17);
   pendant(g, 28, top, 197, 3.0, lamp, 8, 16);
-  g.push().translate((r.x0 + r.x1) / 2, r.floor + 9.7, r.z1 - 0.02); g.rotateY(Math.PI); pixelText(g, 'GRAVING DOCK', 0.2, { color: 0xe8e2cf, emit: 0.45 }); g.pop();
+  caisson(g);
+  for (const s of [-1, 1]) {
+    for (const y of [5.26, 11.45]) bulkhead(g, 28 + s * 4.62, y, r.z1 - 2.64, Math.PI, 0xffaa55, 7, 10);
+    // Counterweight guides and tie bars on the return face of the dock grille.
+    for (const dx of [2.25, 6.1]) {
+      const x = 28 + s * dx;
+      g.box(0.5, 10, 0.24, { at: [x, r.floor + 5, r.z0 + 0.1], color: IRON, layer: T.METAL, ...N });
+      for (const y of [4.2, 8.1, 12]) g.box(0.6, 0.23, 0.32, { at: [x, y, r.z0 + 0.15], color: 0xc89250, layer: T.BRASS, ...N });
+    }
+    g.beam([28 + s * 2.25, 8.1, r.z0 + 0.1], [28 + s * 6.1, 12.2, r.z0 + 0.1], 0.28, 0.22, { color: IRON, layer: T.METAL, ...N });
+  }
+  g.box(13, 0.38, 0.52, { at: [28, 13.24, r.z0 + 0.24], color: IRON, layer: T.METAL, ...N });
+  g.at(28, 9.1, r.z0, 0, () => plaque(g, 'BILGE', 3.9, 1.12));
+  g.at(LIFT3.x, 10.22, r.z0, 0, () => plaque(g, 'DOCKS', 5.2, 1.45));
+  for (const x of [LIFT3.x, CHEST3.x]) bulkhead(g, x, 7.5, r.z0, 0, 0xffc16c, 10, 12);
+  // Recessed skid rails mark the line of keel blocks. No raised trim in the fight.
+  for (const s of [-1, 1]) {
+    const x = 28 + s * 2.84;
+    g.box(0.32, 0.018, 33.48, { at: [x, r.floor + 0.009, 182.74], color: 0x41464a, layer: T.METAL, ...N });
+    g.box(0.082, 0.024, 33.48, { at: [x, r.floor + 0.012, 182.74], color: 0xba9659, layer: T.BRASS, ...N });
+    for (const z of [180, 188, 196]) {
+      g.box(0.7, 0.032, 0.76, { at: [x, r.floor + 0.016, z], color: IRON, layer: T.PLATE, ...N });
+      for (const dz of [-0.18, 0.18]) g.box(0.46, 0.04, 0.068, { at: [x, r.floor + 0.02, z + dz], color: YEL, ...N });
+    }
+  }
   dockFittings(g, roof);
 }
 

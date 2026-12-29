@@ -2,15 +2,19 @@ import * as THREE from 'three';
 import { distancePost, firingGallery, proofButts, proofTarget, targetBed, targetCarriage, witnessSignal } from './proof-range.ts';
 import { ASHLAR, BRASS, IRON, OAK } from './millwork.ts';
 import { Rng, TAU, clamp, easeOutBack, rand } from '../../core/util.ts';
+import { RANGE_RING as RING } from '../../data/range.ts';
 import { enemyHp } from '../../data/balance.ts';
 import type { Game } from '../../../cuts/types.ts';
 import type { Geo } from '../../gfx/geo.ts';
 import { T } from '../../gfx/textures.ts';
 import type { HitInfo, Hittable } from '../../../cuts/types.ts';
-import { Course } from '../../systems/world.ts';
+import { rangeMeter } from './range-meter.ts';
+import { BellDrill } from '../../../cuts/game.ts';
+import { GuidedCourse } from './guided-course.ts';
 import { PADS, PAL } from '../layout.ts';
 import { barrel, cloth, crate, crateStack, hayBale, lampPost, pixelText, sack, stringLights, workbench } from '../props.ts';
 import { arch, courseBoard, dynMesh, kit, near, sandbags } from './kitA.ts';
+import { freightDrill, freightRails } from './pike-bays.ts';
 
 /**
  * WEAPON RANGE (pad x -100..-38, z -118..-62). The trail from town crosses it east to west.
@@ -22,7 +26,7 @@ const FIRE_X = -44;                                   // firing line; lanes run 
 const LANES = [-101.75, -106.25, -110.75, -115.25];
 const MARKS = [10, 20, 30, 40, 52];
 const BACK_X = -99.45, MID_Z = -108.5;
-export const RING = { x: -56, z: -70.5 };                    // dummy ring centre
+export { RING };
 const RUSH = { x: -84, z: -75.5, r: 10.5 };           // target rush arena
 const RUSH_N = 10;
 const _v = new THREE.Vector3();
@@ -86,6 +90,7 @@ export function build(game: Game) {
     g.cyl(7.2, 7.2, 0.1, 28, { at: [0, 0.0, 0], color: 0xb09a78, layer: T.PAVER, uvScale: 0.35 });
     g.torus(7.2, 0.14, 4, 36, { at: [0, 0.06, 0], rot: [Math.PI / 2, 0, 0], color: 0xbb9161, layer: T.STRIPE });
     g.torus(3.2, 0.06, 4, 28, { at: [0, 0.07, 0], rot: [Math.PI / 2, 0, 0], color: PAL.cyan, emit: 0.8 });
+    freightRails(g);
   });
   for (const d of DUMMIES) g.at(d.x, Y, d.z, 0, () => {
     g.cyl(0.62, 0.74, 0.2, 12, { at: [0, 0.1, 0], color: PAL.slateDark, layer: T.METAL, col: 'none' });
@@ -96,6 +101,15 @@ export function build(game: Game) {
     for (const s of [-1, 1]) g.box(0.24, 4.2, 0.24, { at: [s * 2.3, 2.1, 0], color: PAL.slateDark, layer: T.METAL, col: true, bevel: 0.03, grad: 0.7 });
     g.box(5.0, 2.7, 0.2, { at: [0, 2.85, -0.03], color: PAL.slateDeep, layer: T.PANEL, bevel: 0.05 });
     g.box(5.1, 0.3, 0.28, { at: [0, 4.3, 0], color: 0xbb9161, layer: T.STRIPE, uv: 'fit' });
+    // Bolt a bell frame to the meter. Keep the whole mechanism above
+    // the board and clear of the player's jump and the dummy sightline.
+    for (const s of [-1, 1]) {
+      g.box(.14, 1.68, .19, { at: [s*.91, 5.22, 0], color: IRON, layer: T.METAL });
+      g.box(.9, .14, .16, { at: [s*1.24, 4.79, 0], rot: [0, 0, -s*.81], color: OAK, layer: T.TIMBER });
+      g.cyl(.11, .11, .235, 8, { at: [s*.91, 5.93, 0], rot: [Math.PI/2,0,0], color: BRASS, layer: T.BRASS });
+    }
+    g.box(2.26, .21, .21, { at: [0, 6.09, 0], color: OAK, layer: T.TIMBER });
+    g.box(2.37, .055, .27, { at: [0, 6.22, 0], color: BRASS, layer: T.BRASS });
     g.push().translate(0, 4.3, 0.15); pixelText(g, 'DAMAGE METER', 0.05, { color: PAL.slateDeep, depth: 0.02 }); g.pop();
     for (const s of [-1, 1]) g.sphere(0.16, 8, 6, { at: [s * 2.3, 4.35, 0], color: PAL.cyan, emit: 2.4 });
     g.at(-3.4, 0, 0.3, 0.3, () => { barrel(g, 1); sack(g, 1, { x: 0.8, z: 0.3 }); });
@@ -272,12 +286,22 @@ function dummyMesh(tier: number): THREE.Mesh {
     g.cyl(0.24, 0.24, 0.03, 14, { at: [0, 1.32, zf], rot: [Math.PI / 2, 0, 0], color: PAL.cream });
     g.cyl(0.16, 0.16, 0.035, 12, { at: [0, 1.32, zf + 0.004], rot: [Math.PI / 2, 0, 0], color: PAL.orange });
     g.cyl(0.07, 0.07, 0.04, 10, { at: [0, 1.32, zf + 0.008], rot: [Math.PI / 2, 0, 0], color: PAL.cyan, emit: 1.0 });
-    // arms: crossbar with a buckler and a wooden blade
-    g.box(1.7, 0.11, 0.11, { at: [0, 1.56, -0.05], color: 0x7a5a3c, layer: T.PLANKS });
-    g.cyl(0.3, 0.3, 0.07, 12, { at: [-0.84, 1.42, 0.12], rot: [Math.PI / 2, 0, 0], color: tier >= 2 ? PAL.slate : 0xc49052, layer: tier >= 2 ? T.METAL : T.PLANKS });
-    g.cyl(0.09, 0.09, 0.09, 8, { at: [-0.84, 1.42, 0.14], rot: [Math.PI / 2, 0, 0], color: PAL.orange, layer: T.METAL });
-    g.box(0.09, 0.9, 0.05, { at: [0.84, 1.86, 0.06], rot: [0.25, 0, -0.2], color: 0xd6a66a, layer: T.PLANKS });
-    g.box(0.26, 0.06, 0.08, { at: [0.82, 1.5, 0.0], color: 0x7a5a3c, layer: T.PLANKS });
+    if (tier === 3) {
+      // The instrument has low-hung counterweights instead of a high
+      // guard. The blade on a regular dummy would cut across BEST.
+      for (const side of [-1, 1]) {
+        g.box(.12, .57, .13, { at:[side*.58, 1.29, 0], rot:[0,0,side*.16], color:IRON, layer:T.METAL });
+        g.cyl(.137,.14,.16,8,{ at:[side*.61,1.04,0], color:BRASS, layer:T.BRASS });
+        g.cyl(.067,.067,.06,8,{ at:[side*.54,1.66,.25], rot:[Math.PI/2,0,0], color:BRASS, layer:T.BRASS });
+      }
+    } else {
+      // arms: crossbar with a buckler and a wooden blade
+      g.box(1.7, 0.11, 0.11, { at: [0, 1.56, -0.05], color: 0x7a5a3c, layer: T.PLANKS });
+      g.cyl(0.3, 0.3, 0.07, 12, { at: [-0.84, 1.42, 0.12], rot: [Math.PI / 2, 0, 0], color: tier >= 2 ? PAL.slate : 0xc49052, layer: tier >= 2 ? T.METAL : T.PLANKS });
+      g.cyl(0.09, 0.09, 0.09, 8, { at: [-0.84, 1.42, 0.14], rot: [Math.PI / 2, 0, 0], color: PAL.orange, layer: T.METAL });
+      g.box(0.09, 0.9, 0.05, { at: [0.84, 1.86, 0.06], rot: [0.25, 0, -0.2], color: 0xd6a66a, layer: T.PLANKS });
+      g.box(0.26, 0.06, 0.08, { at: [0.82, 1.5, 0.0], color: 0x7a5a3c, layer: T.PLANKS });
+    }
     // head: bucket helm with an eye slit
     if (tier === 0) { g.ico(0.25, 1, { at: [0, 1.98, 0], lump: 0.08, seed: 2, color: 0xd9c8a2, layer: T.CANVAS, uvScale: 1.6 }); g.box(0.07, 0.07, 0.03, { at: [-0.09, 2.02, 0.23], color: PAL.slateDeep }); g.box(0.07, 0.07, 0.03, { at: [0.09, 2.02, 0.23], color: PAL.slateDeep }); }
     else {
@@ -357,38 +381,31 @@ class Dummy implements Hittable {
 // ---------------------------------------------------------------------------------------------
 export function start(game: Game) {
   const k = kit(game);
-  // ---- damage meter ----
-  const hits: Array<{ t: number; d: number }> = [];
-  const meter = { dps: 0, last: 0, best: 0, total: 0, crits: 0, n: 0, dirty: true, idle: 0 };
-  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 256;
-  const ctx = cv.getContext('2d')!;
-  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
-  const face = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 2.3), new THREE.MeshBasicMaterial({ map: tex, toneMapped: false }));
-  face.position.set(RING.x + 0.5, Y + 2.85, RING.z + 8.0 - 0.14); face.rotation.y = Math.PI;
-  game.scene.add(face);
-  const draw = () => {
-    ctx.fillStyle = '#0d1116'; ctx.fillRect(0, 0, 512, 256);
-    ctx.strokeStyle = '#1f2a33'; ctx.lineWidth = 2;
-    for (let i = 1; i < 8; i++) { ctx.beginPath(); ctx.moveTo(i * 64, 0); ctx.lineTo(i * 64, 256); ctx.stroke(); }
-    ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
-    ctx.fillStyle = '#3fe3ff'; ctx.font = '700 26px system-ui, sans-serif'; ctx.fillText('DPS  ·  5 SEC', 24, 44);
-    ctx.fillStyle = meter.dps > 0 ? '#ffb347' : '#5b6470'; ctx.font = '800 120px system-ui, sans-serif'; ctx.fillText(String(Math.round(meter.dps)), 20, 160);
-    ctx.font = '700 28px system-ui, sans-serif';
-    ctx.fillStyle = '#f3e3c8'; ctx.fillText(`LAST ${meter.last}`, 24, 212); ctx.fillText(`BEST ${meter.best}`, 190, 212);
-    ctx.fillStyle = '#ff8a4a'; ctx.fillText(`CRIT ${meter.n ? Math.round((meter.crits / meter.n) * 100) : 0}%`, 360, 212);
-    ctx.fillStyle = '#8a939e'; ctx.font = '600 20px system-ui, sans-serif'; ctx.fillText(`TOTAL ${meter.total}   HITS ${meter.n}`, 24, 242);
-    tex.needsUpdate = true;
-  };
-  draw();
-  const onDmg = (n: number, crit: boolean) => {
-    hits.push({ t: game.time, d: n });
-    meter.last = n; meter.best = Math.max(meter.best, n); meter.total += n; meter.n++; if (crit) meter.crits++;
-    meter.idle = 0; meter.dirty = true;
-  };
+  const meter = rangeMeter(game, RING.x + .5, Y + 2.85, RING.z + 8 - .14);
+  const onDmg = meter.record;
 
   // ---- dummies ----
-  const dummies = DUMMIES.map((d) => new Dummy(game, d.x, Y, d.z, Math.atan2(RING.x - d.x, RING.z - 1 - d.z), d.tier, onDmg));
+  // One pivot and one shared-material draw up close. The flared lip
+  // curls back inside so the swinging bell has a real hollow mouth.
+  const bell = dynMesh(g => {
+    g.cyl(.073, .073, .43, 8, { at:[0, -.07, 0], color: IRON, layer:T.METAL });
+    g.lathe([[.18,-.4],[.28,-.55],[.33,-.87],[.48,-1.04],[.51,-1.04],[.51,-.96],[.4,-.86],
+      [.34,-.55],[.31,-.44],[.21,-.35],[.09,-.33],[.08,-.24],[0,-.24]], 14,
+      { color:0xe3b45f, layer:T.BRASS, grad:.66 });
+    g.cyl(.365,.377,.085,14,{ at:[0,-.71,0], color:PAL.slateDeep, layer:T.PANEL });
+    g.cyl(.39,.401,.032,14,{ at:[0,-.83,0], color:PAL.cyan, emit:.9 });
+    g.cyl(.04,.04,.72,6,{ at:[0,-.72,0],color:IRON,layer:T.METAL });
+    g.sphere(.115,8,5,{ at:[0,-1.09,0],color:BRASS,layer:T.BRASS });
+  }, false);
+  bell.position.set(RING.x+.5, Y+5.96, RING.z+8);
+  bell.visible = false;
+  game.scene.add(bell);
+  let stroke = 3;
+  const drill = new BellDrill(game, new THREE.Vector3(RING.x, Y+.12, RING.z), () => { stroke = 0; });
+  const dummyHit = (n: number, crit: boolean) => { onDmg(n,crit); drill.hit(); };
+  const dummies = DUMMIES.map((d) => new Dummy(game, d.x, Y, d.z, Math.atan2(RING.x - d.x, RING.z - 1 - d.z), d.tier, dummyHit));
   for (const d of dummies) game.combat.extras.push(d);
+  const freight=freightDrill(game,RING,Y,onDmg);
 
   // ---- lane targets ----
   const signals = [-2.25, 2.25].map(offset => witnessSignal(game.scene, BACK_X + 1.2, Y, MID_Z - offset));
@@ -416,20 +433,36 @@ export function start(game: Game) {
   });
 
   // ---- target rush ----
-  const course = new Course(game, 'range', 'Target Rush', RUSH_N);
+  const course = new GuidedCourse(game, 'range', 'Target Rush', RUSH_N);
+  const pointer = dynMesh(g => {
+    for (const side of [-1, 1]) {
+      const rot = side * .63;
+      g.box(.53, .16, .1, { at: [side*.19, 0, 0], rot: [0, 0, rot], color: PAL.slateDeep });
+      g.box(.47, .09, .12, { at: [side*.19, 0, 0], rot: [0, 0, rot], color: PAL.cyan, emit: 1.9 });
+    }
+  }, false);
+  pointer.visible = false;
+  game.scene.add(pointer);
   const rushT = RUSH_TARGETS.map((t) => { const p = new PopTarget(game, t.x, Y + 0.12, t.z, t.yaw, false); p.name = 'Rush Target'; game.combat.extras.push(p); return p; });
   const rush = { active: false, i: 0, order: [] as number[] };
-  const endRush = () => { rush.active = false; for (const t of rushT) { t.auto = -1; t.drop(); } };
+  const endRush = () => {
+    rush.active = false; pointer.visible = false;
+    for (const t of rushT) {
+      if (game.combat.target === t) game.combat.target = null;
+      t.auto = -1; t.drop();
+    }
+  };
   const popNext = () => {
     const t = rushT[rush.order[rush.i]];
     t.raise();
     game.fx.ring(t.pos, 2.4, 0x3fe3ff, 0.45, 2.2);
-    game.combat.target = t;
+    pointer.position.copy(t.pos); pointer.position.y += 2.75;
+    pointer.visible = true;
   };
   rushT.forEach((t) => {
     t.onHit = () => {
       t.auto = -1;
-      if (!rush.active) return;
+      if (!rush.active || !course.running || t !== rushT[rush.order[rush.i]]) return;
       course.checkpoint(); rush.i++;
       if (rush.i >= RUSH_N) {
         endRush(); course.finish();
@@ -439,14 +472,20 @@ export function start(game: Game) {
   });
   game.interact.add({
     id: 'range_rush', pos: new THREE.Vector3(RUSH.x, Y + 0.6, RUSH.z), radius: 2.6, icon: 'target', priority: 1,
-    label: () => (isFinite(course.pb) ? 'Start Target Rush' : 'Start Target Rush'),
+    label: () => (isFinite(course.pb) ? 'Retry Target Rush' : 'Start Target Rush'),
     enabled: () => !rush.active,
     onUse: () => {
       course.start();
       if (!course.running) return;
       rush.active = true; rush.i = 0;
-      // order with long hops: step by 3 around the ring from a random start
-      const s = Math.floor(Math.random() * RUSH_N);
+      // Open in the current view, then keep the three-place hops around the ring.
+      const f = game.cameraRig.forward(_v), p = game.player.pos;
+      let s = 0, best = -Infinity;
+      rushT.forEach((t, i) => {
+        const dx = t.pos.x - p.x, dz = t.pos.z - p.z;
+        const facing = (dx * f.x + dz * f.z) / Math.hypot(dx, dz);
+        if (facing > best) { best = facing; s = i; }
+      });
       rush.order = Array.from({ length: RUSH_N }, (_, i) => (s + i * 3) % RUSH_N);
       game.player.action = 'interact'; game.player.actionT = 0;
       game.sfx('lever');
@@ -460,26 +499,47 @@ export function start(game: Game) {
         if (!course.running) endRush();
         else if (Math.hypot(game.player.pos.x - RUSH.x, game.player.pos.z - RUSH.z) > RUSH.r + 9) { course.cancel(); endRush(); }
       }
+      drill.update(dt);
+      bell.visible = near(game, RING.x, RING.z + 8, 50);
+      if (stroke < 3) {
+        stroke = Math.min(3, stroke + dt);
+        bell.rotation.z = stroke === 3 || game.view?.still ? 0 : .54 * Math.exp(-1.9*stroke) * Math.sin(12*stroke);
+      }
       if (!near(game, -69, -90, 90)) return;
+      freight(dt);
       for (const d of dummies) d.update(dt);
       for (const signal of signals) signal.update(dt);
       for (const t of lanes) t.update(dt, game.time);
-      for (const t of rushT) t.update(dt, game.time);
-      // damage meter: rolling five second window
-      const now = game.time;
-      while (hits.length && now - hits[0].t > 5) { hits.shift(); meter.dirty = true; }
-      meter.idle += dt;
-      if (meter.dirty && (meter.idle > 0.05)) {
-        let sum = 0; for (const h of hits) sum += h.d;
-        const dps = sum / 5;
-        if (Math.round(dps) !== Math.round(meter.dps) || meter.idle < 0.3) { meter.dps = dps; draw(); }
-        meter.dirty = hits.length > 0;
+      const target = rush.active ? rushT[rush.order[rush.i]] : null;
+      for (const t of rushT) {
+        const was = t.alive;
+        t.update(dt, game.time);
+        // Combat clears targets while the plate is still lifting.
+        if (!was && t.alive && target === t) game.combat.target = t;
       }
+      if (target) {
+        const f = game.cameraRig.forward(_v), p = game.player.pos;
+        const x = target.pos.x - p.x, z = target.pos.z - p.z;
+        const angle = Math.atan2(z * f.x - x * f.z, x * f.x + z * f.z);
+        const dir = Math.abs(angle) < .30 ? 'Ahead' : angle < 0 ? 'Turn left' : 'Turn right';
+        course.cue = `${dir} · ${Math.round(Math.hypot(x,z))} m`;
+        pointer.position.y = target.pos.y + 2.75 + .09 * Math.sin(game.time * 5);
+        pointer.quaternion.copy(game.camera.quaternion);
+      }
+      meter.update(dt);
     },
   });
   game.plateFns.push(() => {
     if (!near(game, RING.x, RING.z, 26)) return;
-    dummies.forEach((d, i) => { if (d.alive) game.hud.plate('dummy' + i, d.center(_v).setY(d.pos.y + 2.55), { name: d.name, level: d.level, hp: d.tier === 3 ? undefined : d.hp < d.maxHp ? d.hpFrac : undefined, cls: d.cls, title: d.tier === 3 ? 'Practice · reads damage' : undefined }); });
+    meter.reserve();
+    if (drill.live) return;
+    dummies.forEach((d, i) => {
+      if (!d.alive || (d.practice && meter.behind(d.pos))) return;
+      game.hud.plate('dummy' + i, d.center(_v).setY(d.pos.y + 2.55), {
+        name: d.name, level: d.level, hp: d.hp < d.maxHp ? d.hpFrac : undefined,
+        cls: d.cls, focus: game.combat.target === d || undefined, title: d.practice ? 'Practice · reads damage' : undefined,
+      });
+    });
   });
 
   // secrets
