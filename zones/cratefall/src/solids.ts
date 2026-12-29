@@ -1,12 +1,13 @@
 // What you can stand on and bump into besides the land: the shapes the room gave its physics, unseen, one mesh for each place.
 // Doors, gates and whatever else moves carry their own (src/movers.ts), so shapes the room opens and shuts stay behind.
 import { BoxGeometry, BufferAttribute, BufferGeometry, CylinderGeometry, IcosahedronGeometry, Matrix4, Mesh, Quaternion, Vector3 } from 'three';
-import { solid, type Space } from '@engine2/sdk';
+import { solid, type RoomShape, type Space } from '@engine2/sdk';
 import { RAPIER, type Physics } from './room/core/physics.ts';
 import { placeOf, type Place } from './convert.ts';
 
 const ONE = new Vector3(1, 1, 1), EDGE = 250;
-export function solids(spaces: Record<Place, Space>, physics: Physics): string {
+/** `all` takes the shapes of the open air as well, one by one: the kit looks for the room's unseen walls among them. */
+export function solids(spaces: Record<Place, Space>, physics: Physics, all: RoomShape[]): string {
   const heaps = new Map<Place, { v: number[]; i: number[] }>(), v = new Vector3(), at = new Matrix4(), q = new Quaternion(); let shapes = 0, triangles = 0, left = 0;
   physics.world.forEachCollider((c) => {
     if (c.isSensor() || physics.toggles.has(c.handle) || (c.parent() && !c.parent()!.isFixed())) { left++; return; }
@@ -22,6 +23,7 @@ export function solids(spaces: Record<Place, Space>, physics: Physics): string {
     for (let i = 0; i < points.length; i += 3) { v.set(points[i], points[i + 1], points[i + 2]).applyMatrix4(at).toArray(world, i); for (let k = 0; k < 3; k++) mid[k] += world[i + k] / (points.length / 3); }
     if (Math.max(Math.abs(mid[0]), Math.abs(mid[2])) > EDGE) { left++; return; }
     const place = placeOf(mid[0], mid[1], mid[2]); let h = heaps.get(place); if (!h) heaps.set(place, (h = { v: [], i: [] }));
+    if (place === 'outside') all.push({ points: world, index });
     const base = h.v.length / 3; world.forEach((x, i) => h.v.push(i % 3 === 1 ? x : Math.min(EDGE, Math.max(-EDGE, x)))); for (let i = 0; i < index.length; i++) h.i.push(base + index[i]);
     shapes++; triangles += index.length / 3;
   });

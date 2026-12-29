@@ -1,6 +1,6 @@
 // Cratefall: a foundry town, its freight yards and its works, on a clear morning.
 import { Color, Group, Mesh } from 'three';
-import { defineZone, solid, type Space } from '@engine2/sdk';
+import { defineZone, solid, unseenWalls, type RoomShape, type Space } from '@engine2/sdk';
 import source from './source.json' with { type: 'json' };
 import { roomGrade } from './src/grade.ts';
 import { HAZE } from './shaders/common.ts';
@@ -8,6 +8,8 @@ import { grass } from './shaders/things.ts';
 
 /** What the room lets somebody climb. */
 type Climb = { id: string; kind: 'wall' | 'ladder'; x: number; z: number; nx: number; nz: number; half: number; y0: number; y1: number };
+/** Where people got past the room's walls at a deep drop, 8 to 23 m, seen on release 56: a place on the floor, and how far round it. */
+const DROPS = [[-76.2, 7.7, 114.4, 9.6], [-161.9, 24.1, -205, 8.4], [-6.5, 23.4, -66.6, 5.7], [-1.8, 22.8, -72.3, 2.7], [-11.2, 22.8, -72.3, 2.7], [12.5, 12.7, -0.3, 6]] as const;
 const plain = (c: readonly number[]): Color => new Color(c[0], c[1], c[2]);
 
 export default defineZone({ slug: 'cratefall', name: 'Cratefall', seed: 5447, source: source.commit, ground: 0 }, async (zone) => {
@@ -41,7 +43,10 @@ export default defineZone({ slug: 'cratefall', name: 'Cratefall', seed: 5447, so
   for (const p of PLACES) if (p !== 'outside') { const f = fewer(worlds[p], leavesIn(p)); moving.push(`${p}: ${f.things} little things in ${f.shapes} shapes, ${f.more} triangles more`); }
   meadow(zone, room, maps.world.noise, material(grass, { base: picture(room.tufts) }, { side: 'double', alpha: 'mask', cutoff: .36 }));
   for (const m of land) solid(m, { surface: 'ground' });
-  const top = (x: number, z: number): number => room.terrain.h(x, z), stood = solids(spaces, room.physics);
+  const top = (x: number, z: number): number => room.terrain.h(x, z), shapes: RoomShape[] = [], stood = solids(spaces, room.physics, shapes);
+  // The cook makes solid what is drawn, and at these drops the room holds people with walls that nobody sees: there they stand again.
+  const rims = unseenWalls(shapes, { name: 'walls at deep drops', surface: 'metal', ground: (x, z) => (Math.max(Math.abs(x), Math.abs(z)) > 249 ? [] : top(x, z)), only: DROPS.map(([x, y, z, radius]) => ({ at: [x, y, z], radius })) });
+  zone.add(rims.mesh!); console.log(`cratefall: ${rims.metres.toFixed(0)} m of the room's unseen walls at ${rims.places.length} places`);
   for (const g of walls(rim(land))) zone.add(solid(Object.assign(new Mesh(g, land[0].material), { name: 'cut edge' }), { surface: 'stone' }));
   // One trail is steeper than a walker here climbs: ground for the feet only, never drawn.
   const { geometry: under, tell: lifted } = (await import('./src/footing.ts')).footing(room.terrain), sheet = solid(new Mesh(under), { surface: 'ground', always: true }); sheet.name = 'footing'; sheet.visible = false; zone.add(sheet);
