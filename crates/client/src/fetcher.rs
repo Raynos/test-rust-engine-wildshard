@@ -836,10 +836,13 @@ impl Fetcher {
         }
     }
 
-    /// Has zones further out opened while the line has nothing else to do.
+    /// Has zones further out opened while the line has nothing else to do. And as soon as all near ones are open while the first
+    /// picture isn't sharp yet: PLAY waits for those zones too. A city that lay two cells too far off was asked for last, 28 s after the
+    /// start, when all else was there, and then the line stood half empty for 3.4 s behind its many small pieces.
     fn open_far(&self) {
         let near = self.begun.get() && self.heard.get() && !self.openings.borrow().is_busy();
-        if !near || !self.line.borrow().is_idle() {
+        let sharpens = self.sharp_until.get().is_some_and(|until| now_ms() / 1000.0 < until);
+        if !near || !sharpens && !self.line.borrow().is_idle() {
             return;
         }
         let mut line = self.line.borrow_mut();

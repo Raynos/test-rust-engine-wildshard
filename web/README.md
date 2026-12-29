@@ -322,7 +322,8 @@ open (`brief.rs`). With that the picture begins with only the kind at the start,
 one can fly. Only kinds within 150 m of the player open with it. Then the others in the 5 x 5
 cells round it open, the nearest first. In flight those open that come into the 5 x 5, and those that will after one more cell (`openings.rs`). Until then
 their far shape from the world file stands there. While kinds open in flight nothing is loaded ahead,
-for at most 10 s. When the line has nothing else to do, the other kinds open too, the nearest first; of
+for at most 10 s. When the line has nothing else to do, the other kinds open too, the nearest first, and at the
+start as soon as the 5 x 5 are open, for Play waits for them; of
 those comes only the coarse look, unless the whole world fits on the disk. Without a `.kinds` file that belongs to the world file and to this code, all kinds open
 at the start, and the console says so.
 
