@@ -1,6 +1,6 @@
 // The rock and the ground of the mesa. What they look like is the room's own shader code, written down by tools/import-shaders.ts
 // (shaders/rock.ts), once for each kind of ground; here it only gets the engine's points and hands over its finished light.
-import { CALM, GROUND, shader, SKY, v3 } from './common.ts';
+import { CALM, CALM_ENDS, GROUND, shader, SKY, v3 } from './common.ts';
 import { ROCK } from './rock.ts';
 
 const SUN = v3(SKY.towards);
@@ -19,15 +19,17 @@ fn @grazed(n: vec3f, sn: vec3f) -> vec3f {
   let lone = (1.0 - smoothstep(-.08, .14, a)) * smoothstep(.02, .24, b) + smoothstep(-.14, .08, a) * (1.0 - smoothstep(-.24, -.02, b));
   return normalize(mix(n, sn, max(1.0 - smoothstep(.1, .42, abs(b)), lone)));
 }`;
-/** How loud the beds are, 0 to 1: the lowest metres of a wall are held calm, over the ground seven metres before it (the room: `overGround` in base/air.ts). Loud where there is no level ground, and while the pictures aren't there yet. */
+/** How loud the beds are, 0 to 1: the lowest metres of a wall are held calm, over the ground seven metres before it (the room: `overGround` in base/air.ts). Loud where there is no level ground, from far away (`CALM_ENDS`), and while the pictures aren't there yet. */
 const LOUD = /* wgsl */ `
-fn @loud(m: MaterialRow, wp: vec3f, n: vec3f) -> f32 {
+fn @loud(m: MaterialRow, wp: vec3f, n: vec3f, dist: f32) -> f32 {
+  let far = smoothstep(${CALM_ENDS[0].toFixed(1)}, ${CALM_ENDS[1].toFixed(1)}, dist);
+  if (far >= 1.0) { return 1.0; }
   let at = (wp.xz + n.xz / max(length(n.xz), .05) * 7.0 - ${GROUND.from.toFixed(1)}) / ${(GROUND.step * GROUND.wide).toFixed(1)};
   let high = ws_sure(m, $groundHigh, at).r;
   let low = ws_sure(m, $groundLow, at).r;
   if (min(high, low) < 0.0) { return 1.0; }
   let ground = high * ${(255 * GROUND.coarse).toFixed(1)} + low * ${(255 * GROUND.fine).toFixed(6)} + ${GROUND.lowest.toFixed(1)};
-  return clamp((wp.y - ground - ${CALM[0].toFixed(1)}) / ${(CALM[1] - CALM[0]).toFixed(1)}, 0.0, 1.0);
+  return mix(clamp((wp.y - ground - ${CALM[0].toFixed(1)}) / ${(CALM[1] - CALM[0]).toFixed(1)}, 0.0, 1.0), 1.0, far);
 }`;
 /** Far away only the colours at the points are known, some twenty metres apart. What is finer comes from the picture of the strata, at the heights where the room lays them, and makes no face brighter or darker as a whole. */
 const FAR = /* wgsl */ `
