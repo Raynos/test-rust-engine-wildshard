@@ -841,6 +841,22 @@ pub fn own() -> Vec<Own> {
     all
 }
 
+/// `ws_sun` of entry.wgsl with what it names, for the texts that lay a body's shadow on the ground: they take away the sun that
+/// the ground's own pixel has there. It is cut out of there, so there is only one, and the world's own texts stay as they are.
+/// And how much light is left without it.
+pub(crate) fn sun_read() -> String {
+    SUN_PARTS.iter().map(|part| cut_out(part).expect("entry.wgsl has it")).chain([include_str!("wgsl/ground_sky.wgsl")]).collect()
+}
+const SUN_PARTS: [[&str; 2]; 3] = [
+    ["@group(0) @binding(15) var ws_sun_picture", "\n// What a corner hands on"],
+    ["const TWO_SIDED = ", "const BARE = "],
+    ["fn ws_sun(", "\n// `dx` and `dy` are how far"],
+];
+fn cut_out([from, to]: &[&str; 2]) -> Option<&'static str> {
+    let rest = &ENTRY[ENTRY.find(from)?..];
+    Some(&rest[..rest.find(to)?])
+}
+
 /// Lines that are there for the shadow picture, each with what stands there for a page that never draws one: `Setup::sunless`.
 /// `ws_sun` in entry.wgsl begins to read it at the first and ends at the second, and all between becomes a comment. By the third
 /// the step `fill` would list triangles for it. The lines have no mark of their own, so what a zone's cook has made stays as it is.
@@ -964,6 +980,22 @@ mod tests {
         .validate(&module)
         .unwrap_or_else(|e| panic!("{}", e.emit_to_string(code)));
         module
+    }
+
+    /// A body's shadow on the ground asks for the sun with the very text that the ground asks with, once.
+    #[test]
+    fn whoever_lays_a_shadow_asks_for_the_sun_as_the_ground_does() {
+        let ground = group(&[], Alpha::Solid);
+        let read = sun_read();
+        assert_eq!((read.matches("\nfn ").count() + read.starts_with("fn ") as usize, read.matches("@binding").count()), (2, 2), "{read}");
+        for part in SUN_PARTS {
+            assert!(ground.contains(cut_out(&part).unwrap()), "{part:?}");
+        }
+        for code in [crate::hero::code(), crate::crowd::code(), crate::bodies::code(crate::bodies::PLAIN)] {
+            assert!(code.contains(&read) && code.matches("fn ws_sun(").count() == 1);
+            // Without it both get what the cook stored, as before: on phones and in low graphics.
+            assert!(!without_sun(&code).split("fn ws_sun(").nth(1).unwrap().split("/*").next().unwrap().contains("ws_sun_picture"));
+        }
     }
 
     /// Whatever a phone draws the world with does without the shadow picture, a zone's own shaders too.

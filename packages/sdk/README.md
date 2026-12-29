@@ -124,7 +124,8 @@ export default defineZone({ slug: 'pine-watch', name: 'Pine Watch', seed: 7 }, (
 `zone.look({ outside: .45 })` is for a zone whose room closes its lens when one looks at it from outside: whoever looks
 in from another zone sees that share of its light. Left out, all of it. The lens itself is `lens: { exposure, key, share,
 most }`, by the room's own numbers. `glowFrom` lets light glow whole from that brightness on, and `tall: true` beside
-`sunShadows` keeps live shadows for a flyer among houses that go up as far as one flies.
+`sunShadows` keeps live shadows for a flyer among houses that go up as far as one flies. `shadowsFrom: 280` beside it leaves out
+the shadows of whatever stands more than 280 m from the camera towards the sun; without it that is 800 m.
 
 A space has the same calls as the zone, from `part` to `mover`.
 

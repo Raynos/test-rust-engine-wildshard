@@ -27,6 +27,9 @@ pub struct Look {
     /// With `shadows`: its houses go up as far as one flies. Elsewhere who flies high has only roofs and ground below, and the
     /// shadow picture reaches the less far for it; here there are walls all round.
     pub tall: bool,
+    /// With `shadows`: from so many metres towards the sun things still throw one. 0: the zone says nothing, and it is
+    /// `gpu::sun::ABOVE`.
+    pub shadows_from: f32,
     /// How much sun a leaf gets on the outside of a crown where it faces the sun, as a share; less the more it faces away,
     /// down to none. For crowns the shadow picture doesn't reach. Less than 1, as it shares a number with the bits below.
     pub crowns: f32,
@@ -62,6 +65,7 @@ impl Look {
             "crowns" => [self.crowns] = numbers(rest).filter(|[n]| share(n))?,
             "wide" => [self.wide] = numbers(rest)?,
             "glow_from" => [self.glow_from] = numbers(rest).filter(|[n]| *n >= 0.0)?,
+            "shadows_from" => [self.shadows_from] = numbers(rest).filter(|[n]| (100.0..=gpu::sun::ABOVE).contains(n))?,
             "tall" => self.tall = numbers(rest)? != [0.0],
             "below" => self.below = numbers(rest)? != [0.0],
             "evening" => [self.evening] = numbers(rest).filter(|[n]| *n == 0.0 || (0.05..=1.0).contains(n))?,
@@ -144,6 +148,11 @@ impl Looks {
         self.now(TRIAL.load(Relaxed)).tall
     }
 
+    /// From how many metres towards the sun things throw a live shadow in a zone: `View::sun_from`.
+    pub fn shadows_from(&self) -> f32 {
+        Some(self.now(TRIAL.load(Relaxed)).shadows_from).filter(|&m| m > 0.0).unwrap_or(gpu::sun::ABOVE)
+    }
+
     /// How much of its light the sky has over a zone that is lit for the evening.
     pub fn evening(&self) -> Option<f32> {
         Some(self.now(TRIAL.load(Relaxed)).evening).filter(|&e| e > 0.0)
@@ -224,6 +233,19 @@ mod tests {
         assert_eq!(asked(&p), (1, 0.0));
         p.made = "-45".into();
         assert_eq!(asked(&p), asked(&Params::default()));
+    }
+
+    #[test]
+    fn a_zone_may_say_from_how_far_things_throw_a_shadow() {
+        let mut own = Look::default();
+        assert_eq!(Looks::default().shadows_from(), 800.0, "what every zone has that says nothing");
+        own.read("shadows_from", &["280"]).unwrap();
+        assert_eq!(Looks { own, ..Looks::default() }.shadows_from(), 280.0);
+        for odd in [&["99"][..], &["801"], &["0"], &["NaN"], &["near"], &["280", "1"], &[]] {
+            assert!(own.read("shadows_from", odd).is_none(), "{odd:?}");
+        }
+        // An older page reads this word as this one reads the next: it leaves it out, and all throws as before.
+        assert_eq!((own.read("shadows_of_tomorrow", &["280"]), own.shadows_from), (Some(()), 280.0));
     }
 
     #[test]

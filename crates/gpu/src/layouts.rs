@@ -216,7 +216,9 @@ impl Painter {
             }
             Painter::BodiesShade => {
                 // The triangles it lies on are the world's, and their corners are worked out again.
-                let mut land = vec![(0, VERTEX, Uniform), (1, VERTEX, Reads), (3, VERTEX, Reads), (4, VERTEX, Reads), (5, FRAGMENT, Reads)];
+                // And how much sun is there, as the world's own pixels ask for it: `Pools::shade_world`.
+                let mut land = vec![(0, BOTH, Uniform), (1, VERTEX, Reads), (3, VERTEX, Reads), (4, VERTEX, Reads), (5, FRAGMENT, Reads)];
+                land.extend([(15, FRAGMENT, Kind::DepthTiles), (16, FRAGMENT, Kind::Nearer)]);
                 land.extend(in_two.then_some((PAGES_ON, VERTEX, Reads)));
                 let sun = vec![(11, FRAGMENT, Uniform), (12, VERTEX, Reads), (13, FRAGMENT, Kind::Picture), (14, FRAGMENT, Kind::Sampler)];
                 vec![Layout { parts: land }, Layout { parts: sun }]

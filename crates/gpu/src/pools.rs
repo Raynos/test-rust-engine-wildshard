@@ -104,6 +104,9 @@ pub struct Pools {
     /// What a crowd reads of `world`, made anew whenever the picture of the sky comes or goes.
     pub(crate) crowd_layout: GpuBindGroupLayout,
     pub(crate) crowd_world: Grounded,
+    /// The same for the shadows of a zone's bodies on the ground: the picture of shadows says where the sun is.
+    pub(crate) shade_layout: GpuBindGroupLayout,
+    pub(crate) shade_world: Grounded,
     /// What is in it, but for the pictures of the sky and of shadows.
     world_parts: Vec<(u32, JsValue)>,
     /// Those two, as `world` has them now, and what stands there for none.
@@ -252,12 +255,12 @@ fn with_pictures(ground: &Ground, layout: &GpuBindGroupLayout, parts: &[(u32, Js
     parts.extend([SKY_PICTURE, SUN_PICTURE].into_iter().zip(pictures.clone()));
     ground.bind(layout, parts)
 }
-/// What a crowd is drawn with, with this picture of the sky.
-fn crowd_with(ground: &Ground, layout: &GpuBindGroupLayout, parts: &[(u32, JsValue)], sky: &JsValue) -> Grounded {
-    let of_world = Painter::Crowd.group("", false, 0);
-    let all = parts.iter().cloned().chain([(SKY_PICTURE, sky.clone())]);
-    let parts: Vec<_> = all.filter(|p| of_world.has(p.0)).collect();
-    ground.bind(layout, parts)
+/// What this painter reads of the world and no more, with these pictures of the sky and of shadows.
+fn some_of(who: Painter, ground: &Ground, layout: &GpuBindGroupLayout, parts: &[(u32, JsValue)], pictures: &[JsValue; 2]) -> Grounded {
+    let in_two = parts.iter().any(|p| p.0 == PAGES_ON);
+    let of_world = who.group("", in_two, 0);
+    let all = parts.iter().cloned().chain([SKY_PICTURE, SUN_PICTURE].into_iter().zip(pictures.clone()));
+    ground.bind(layout, all.filter(|p| of_world.has(p.0)).collect::<Vec<_>>())
 }
 /// Room for so many tiles of pictures.
 fn tiles_of(gpu: &Gpu, room: u32) -> Result<GpuTexture, String> {
@@ -501,7 +504,9 @@ impl Pools {
         let empty_views = [empty_picture, none];
         let world_plain = with_pictures(&ground, &world_layout, &world_parts, &empty_views);
         let crowd_layout = layout(gpu, &Painter::Crowd.group("", in_two, 0));
-        let crowd_world = crowd_with(&ground, &crowd_layout, &world_parts, &empty_views[0]);
+        let crowd_world = some_of(Painter::Crowd, &ground, &crowd_layout, &world_parts, &empty_views);
+        let shade_layout = layout(gpu, &Painter::BodiesShade.group("", in_two, 0));
+        let shade_world = some_of(Painter::BodiesShade, &ground, &shade_layout, &world_parts, &empty_views);
         // From binding 3 on; 0 and 1 are the frame and the pages. What each step reads and writes of them: `layouts`.
         let step = |name: &str, parts: &[&GpuBuffer]| {
             let what = Painter::Cut.group(name, in_two, 0);
@@ -587,6 +592,8 @@ impl Pools {
             world_plain,
             crowd_layout,
             crowd_world,
+            shade_layout,
+            shade_world,
             world_parts,
             seen_now: empty_views.clone(),
             empty_views,
@@ -637,7 +644,8 @@ impl Pools {
             self.world_plain = group(&self.world_parts, &self.empty_views);
         }
         self.world = group(&self.world_parts, &self.seen_now);
-        self.crowd_world = crowd_with(&self.ground, &self.crowd_layout, &self.world_parts, &self.seen_now[0]);
+        self.crowd_world = some_of(Painter::Crowd, &self.ground, &self.crowd_layout, &self.world_parts, &self.seen_now);
+        self.shade_world = some_of(Painter::BodiesShade, &self.ground, &self.shade_layout, &self.world_parts, &self.seen_now);
     }
 
     /// With which group this kind of zone is drawn: 0 is `world`, or `world_plain`. None if it is all the same to it.

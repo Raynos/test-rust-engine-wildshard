@@ -24,6 +24,14 @@ test('a trial can switch off what the look has, and a look of its own says nothi
   assert.throws(() => lines((t) => t.look({ crowns: 0 }, false)), /crowns is 0/);
 });
 
+test('a zone may say from how far things throw a live shadow', () => {
+  const z = zone();
+  z.look({ sunShadows: true, shadowsFrom: 280 });
+  assert.deepEqual(z.traits.text().trimEnd().split('\n'), ['traits 1', 'shadows 1', 'shadows_from 280']);
+  assert.throws(() => zone().look({ shadowsFrom: 280 }), /without sunShadows/);
+  for (const m of [99, 801, NaN]) assert.throws(() => zone().look({ sunShadows: true, shadowsFrom: m }), /shadowsFrom is/);
+});
+
 test('a look may have a lens, a glow and shadows of its own', () => {
   const z = zone(), lens = { exposure: 1, key: .057, share: .516, most: 1.5 };
   z.look({ sunShadows: true, tall: true, glowFrom: 3.432, lens });
