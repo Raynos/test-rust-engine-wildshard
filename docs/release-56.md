@@ -23,7 +23,7 @@ Two zones look more like their rooms, and Nine Dragon City is whole again on com
 
 ## Known
 
-- **In the full city a computer with little graphics memory never has room for everything.** Fronts farther off can be missing, and the picture may keep changing its detail. The cure is planned for release 56.1
+- **In the full city a computer with little graphics memory never has room for everything.** Fronts farther off can be missing, and the picture may keep changing its detail. That comes from the city's size, and there is no cure for it yet
 - **Beyond 130 m the village's fields are about a quarter brighter than in the trailer,** seen from above. In Low graphics its grass is a little bluer at one's feet than before
 - **On phones the village asks for a little more of the store of shapes on its main path and lane,** 1.5 and 1.2 %. Counted by a program, the speed on a phone isn't measured
 - **Nalati's far water is still darker than in its room,** and in Low it shows darker streaks along the lake
@@ -38,7 +38,13 @@ Two zones look more like their rooms, and Nine Dragon City is whole again on com
 
 As Jake wished on 28 December: five minutes before the release, the rest is mended forward.
 
+- A real first visit in Chrome and in Safari's engine, two players who see each other, and one look into each of the ten zones: green on 28 December at 22:19, on the first run, and the ten pictures were looked at.
+  They differ from 55's in 0.04 to 0.07 % of the pixels, only the village in more, as it should
+- Small stores in the city, on this very page on a Mac told to use that size: track, railings, lamps and paving are there at the start, in Hum Street, at the riverside and at both gates
 - The tests of the page and of the drawing: all green on exactly this state. The streaming's part hasn't changed since 55
+- The borders of the village and of Nalati are shut at 250 m
+- Every file of the world by its sum: 90 are as online, 14 are new, and each new one was expected
+- The download by its sums: 730.4 MB for computers, 0.7 less than 55; 563.8 for phones, 0.7 less
 
 ## Not run before the release
 

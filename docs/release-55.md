@@ -35,7 +35,7 @@ Nine Dragon City whole on most computers, and faster on phones, on top of [relea
 - **More memory in the city on computers with the middle size:** about 360 MB on the graphics card, from the first visit near the city until the page is closed. Reckoned, not measured on such a computer.
   On this Mac, told to use that size, the whole browser held about 3.9 GB in the city at 1728 x 1118, one look. That may be much for a computer with 8 GB. If the graphics card refuses it, the page goes on with what it had; only tests have shown that
 - **Computers with less than 8 GB of memory, and any computer after its graphics card was lost once, get the phones' plainer city.** Its houses are closed, but Hum Street has no track, railings or lamp there, and the riverside
-  has bare earth in place of paving. One can probably fall off Hum Street. The full city does not fit there: counted, it needs a third more room than such a computer has. The track, railings, lamp and paving are to come back in a later release
+  has bare earth in place of paving. One can probably fall off Hum Street. Release 56 gives them the full city back
 - **In Signal Dunes a body's shadow is still too dark** beside the shade of a house, as in 54. Where two people's shadows overlap it is 12 % darker than in 54. The cure is planned for release 57
 - **Pine Hollow's live shadows cost about 0.2 ms a frame** on this Mac, standing still. On the way, on phones and on slower cards it isn't measured
 - **On phones the city's railings can still be walked through:** about two in three tries at railings on level ground
