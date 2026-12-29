@@ -47,7 +47,7 @@ function to(m: MeshStandardMaterial): Material | SurfaceMaterial | null {
   if (m.customProgramCacheKey?.() === 'ph:glass3') return glassMaterial();
   if (asked?.nra && (key === 'spar' || (key === 'wood_pale' && m.map!.name !== 'wood_pale_a'))) { bleached ??= m.map!; m.map = bleached; }
   // The camps' few pale benches: the town's planks are the same picture, bleached, so this one would be stored whole for them alone.
-  if (asked?.nra && !asked.fragmentPars) return kitMaterial(`${key} ${m.color.getHexString()}`, { map: m.map!.name === 'wood_pale_a' ? halved(halved(m.map!)) : m.map!, nra: m.normalMap!, tint: m.color, rough: m.roughness, metal: m.metalness, keep: key.endsWith(':grey') ? 0.28 : 1 });
+  if (asked?.nra && !asked.fragmentPars) return kitMaterial(`${key} ${m.color.getHexString()}`, { map: m.map!.name === 'wood_pale_a' ? halved(halved(m.map!)) : m.map!, nra: m.normalMap!, tint: m.color, rough: m.roughness, metal: m.metalness, keep: key.endsWith(':grey') ? 0.28 : 1 }, /^wood_(pale|planks)/.test(key));
   if (key === 'kitmoonwater2') return moonwellMaterial();
   // The engine paints a plain material on the points, its picture as well. A sign has ten points, and a painted page four: they need a shader that reads the picture. Cloth and rope
   // take it too, for in shade the engine leaves a plain material hardly any light.

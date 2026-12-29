@@ -30,4 +30,5 @@ fn surface_pine_bare(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 }`,
 });
 export const plainMaterial = (double: boolean): SurfaceMaterial => surface(bare, {}, { name: double ? 'plain colours, both sides' : 'plain colours', side: double ? 'double' : 'front' });
-export const kitMaterial = (name: string, o: { map: Texture; nra: Texture; tint: Color; rough: number; metal: number; keep: number }): SurfaceMaterial => surface(kit, o, { name });
+/** `boards`: a floor of planks. Low graphics paint a wide deck at its few points, and it was one brown sheet, so it keeps its picture there. */
+export const kitMaterial = (name: string, o: { map: Texture; nra: Texture; tint: Color; rough: number; metal: number; keep: number }, boards = false): SurfaceMaterial => surface(kit, o, { name, ...(boards ? { painted: false } : {}) });

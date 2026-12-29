@@ -159,4 +159,4 @@ fn surface_pine_heartbark(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   return s;
 }`,
 });
-export const heartBarkMaterial = (map: Texture, nra: Texture): SurfaceMaterial => surface(heartBark, { map, nra }, { name: 'giant tree bark' });
+export const heartBarkMaterial = (map: Texture, nra: Texture): SurfaceMaterial => surface(heartBark, { map, nra }, { name: 'giant tree bark', painted: false });
