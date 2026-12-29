@@ -3,7 +3,7 @@
 // and rock, 60 to 420 m away, all round and from the ground up to 95 m high. It stops if they are more than FAR_OFF from the room.
 import { MOOD, MOOD_NAME } from './hour.ts';
 import { SUN, SUN_DIR } from '../shaders/common.ts';
-import { grade } from '../shaders/sky.ts';
+import { grade } from '../shaders/grade.ts';
 
 type V3 = readonly number[];
 /** Steps of 255, in the mean. At dawn and in the afternoon it comes to about 1. */
@@ -16,7 +16,7 @@ const mix = (a: number, b: number, k: number): number => a + (b - a) * k, dot = 
 const smooth = (a: number, b: number, v: number): number => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 export interface Sight { e: number; y: number; d: number; dir: V3 }
 
-/** The room's: `atmoFog`. From `e` metres up to a point `y` up and `d` off. Its far country (src/beyond.ts) is painted through it. */
+/** The room's: `atmoFog`. From `e` metres up to a point `y` up and `d` off. */
 export function room(c: V3, { e, y, d, dir }: Sight): number[] {
   const y0 = clamp(e - FLOOR, -30, 160), y1 = clamp(y - FLOOR, -30, 160), dy = (y1 - y0) * FALL, path = Math.exp(-y0 * FALL) * (Math.abs(dy) < .001 ? 1 - .5 * dy : (1 - Math.exp(-dy)) / dy);
   const flat = Math.hypot(dir[0], dir[2]) || 1e-5, low = Math.hypot(SUN_DIR[0], SUN_DIR[2]), s = Math.max(0, (dir[0] * SUN_DIR[0] + dir[2] * SUN_DIR[2]) / flat / low) ** 3 * .76 + .24 * Math.max(0, dot(dir, SUN_DIR)) ** 16;

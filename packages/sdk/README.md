@@ -95,6 +95,7 @@ export default defineZone({ slug: 'pine-watch', name: 'Pine Watch', seed: 7 }, (
 | `zone.keepsGround()` | Phones keep the ground's shader: wet streets  |
 | `zone.coarseOnPhones()` | Phones keep the coarser land of release 54 |
 | `solid(object, { onFoot: true })` | Holds only people on foot: over a rail |
+| `unseenWalls(shapes, { name, only })` | The room's own hidden walls at deep falls |
 | `far(object, 'none', { gone, loads? })` | Leaves with distance, may load on |
 | `wgsl({ matt: true, ... })` | Your own shader, with no highlight at all |
 | `high(code, low)` | In WGSL: not on phones, or `low` there |
@@ -268,6 +269,22 @@ const wall = new THREE.Mesh(new THREE.PlaneGeometry(8, 10), new THREE.MeshBasicM
 wall.position.set(0, 25, -4); wall.visible = false;
 part.add(solid(wall, { onFoot: true }));
 ```
+
+Many rooms have such walls themselves, in their physics, and what is drawn doesn't show them. `unseenWalls` finds them there
+and gives them back as one hidden mesh. It takes only what stands upright and free, with a floor before it and a fall of over
+6 m behind it, and it never adds a wall that the room doesn't have. Hand it the room's solid shapes, floors too, and its land:
+
+```ts
+const { mesh, metres, places } = unseenWalls(room.physics.shapes, {
+  name: 'walls of the room', surface: 'wood', ground: (x, z) => land.heightAt(x, z),
+  only: [{ at: [139.8, -4, -91], radius: 6 }],   // where people were seen to fall
+});
+if (mesh) zone.add(mesh);
+console.log(`${metres.toFixed(0)} m of the room's walls at ${places.length} places`);
+```
+
+Without `only` it lays all of them, also where a drawn wall holds people already. `leaveOut` takes the same kind of list.
+Walk every way of the zone before and after: a wall may shut one.
 
 `solid(object, false)` is for what people go through, however whole it looks: the lower end of a sea,
 a curtain of water.
