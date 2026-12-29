@@ -250,7 +250,6 @@ fn main() {
 }
 
 #[cfg(test)]
-#[allow(dead_code)]
 #[path = "../tests/made/mod.rs"]
 mod made;
 
