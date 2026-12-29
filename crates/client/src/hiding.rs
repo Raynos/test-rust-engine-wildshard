@@ -63,7 +63,7 @@ pub struct Trial {
     /// While on, a single frame in so many goes without. 0: none does, and `hides` says when it leaves.
     leaves: u64,
     /// With so many clusters in the newest frame that had it, none goes without, as if it paid. That one frame would have the most
-    /// corners of all, and the driver never gives back the room it took for them: in Pine Hollow's wood up to 250 MB for one frame.
+    /// corners of all, and the driver never gives back the room it took for them: in a dense wood up to 250 MB for one frame.
     heavy: u32,
     /// Clusters of the newest frame with it.
     with: u32,
