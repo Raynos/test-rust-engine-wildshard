@@ -2,7 +2,6 @@
 import { BufferAttribute, BufferGeometry, ClampToEdgeWrapping, Color, Group, InstancedMesh, Matrix4, Mesh, Object3D, Vector3, type Material, type Texture } from 'three';
 import { around, far, kind, leaves, shareRepeats, solid, surface, type Shader, type Space, type SurfaceMaterial, throwsShade } from '@engine2/sdk';
 import { WIDE, blocks, rows, sift, type Goes } from './petty.ts';
-import { SQUARES, trimmed } from './firs.ts';
 import { airOf } from './air.ts';
 import * as W from '../shaders/world.ts';
 import * as things from '../shaders/things.ts';
@@ -44,6 +43,8 @@ type Row = readonly [number, number, number];
 
 /** Marks and leaves on the ground outside: in blocks, since a thing's distance counts from its middle. A small phone loads a sixth as far, 107 m, and their shader has faded them out by 95 m. */
 const MARKS = { block: 40, gone: 240, thin: 192, loads: 640 };
+/** What dresses the streets (Geo.dress: flowers, bunting, casks and tables by the inn, stains on the plaster): small blocks of its own, so that a small phone does without it from 60 m, a sixth of `loads`. */
+const DRESS = { block: 24, gone: 300, thin: 160, loads: 360 };
 /** Part of a place the room shows only to those who go in: what of it isn't in there waits, unplaced, at the zone's middle. */
 const indoors = (o: Object3D | null): boolean => !!o && (!!o.userData.indoors || indoors(o.parent));
 
@@ -82,15 +83,15 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>,
 
   // ---- everything built or planted that stays where it is, in the order it was built ----
   const heaps = new Map<string, Heap>(), chunks = room.chunks as any, gone = { under: 0, flat: 0, small: 0 }, q = new Vector3(), n3 = new Vector3();
-  for (const part of chunks.parts as { st?: any; from: number; count: number; run?: any[]; size: number; name?: string; lit: boolean }[]) {
+  for (const part of chunks.parts as { st?: any; from: number; count: number; run?: any[]; size: number; name?: string; lit: boolean; dress?: boolean }[]) {
     const to = new Map<string, Map<number, number>>();
     if (part.st) {
       for (let t = part.from; t < part.from + part.count; t += 3) triangle(part, part.st, t, to, part.st.I[t], part.st.I[t + 1], part.st.I[t + 2]);
     } else for (let r = 0; r < part.run!.length; r += 5) { const [st, t, a, b, c] = part.run!.slice(r, r + 5); triangle(part, st, t, to, a, b, c); }
   }
   /** One triangle to the heap of its paint. `ids` are its points as the builder knew them, so that what was joined stays joined. */
-  function triangle(part: { name?: string }, st: any, t: number, to: Map<string, Map<number, number>>, ...ids: [number, number, number]): void {
-    const { P, U, NL, CE, AO, SW, I } = st, a = I[t], b = I[t + 1], c = I[t + 2], w = NL[a * 4 + 3], layer = w < 0 ? -1 - w : w, at = part.name ? placeOf((P[a * 3] + P[b * 3] + P[c * 3]) / 3, (P[a * 3 + 1] + P[b * 3 + 1] + P[c * 3 + 1]) / 3, (P[a * 3 + 2] + P[b * 3 + 2] + P[c * 3 + 2]) / 3) : 'outside', key = `${at} ${layer} ${SW ? 1 : 0}`;
+  function triangle(part: { name?: string; dress?: boolean }, st: any, t: number, to: Map<string, Map<number, number>>, ...ids: [number, number, number]): void {
+    const { P, U, NL, CE, AO, SW, I } = st, a = I[t], b = I[t + 1], c = I[t + 2], w = NL[a * 4 + 3], layer = w < 0 ? -1 - w : w, at = part.name ? placeOf((P[a * 3] + P[b * 3] + P[c * 3]) / 3, (P[a * 3 + 1] + P[b * 3 + 1] + P[c * 3 + 1]) / 3, (P[a * 3 + 2] + P[b * 3 + 2] + P[c * 3 + 2]) / 3) : 'outside', key = `${at} ${layer} ${SW ? 1 : 0}${part.dress && at === 'outside' ? ' 0 dress' : ''}`;
     let h = heaps.get(key), m = to.get(key); if (!h) heaps.set(key, (h = new Heap())); if (!m) to.set(key, (m = new Map()));
     for (let n = 0; n < 3; n++) {
       const i = I[t + n]; let k = m.get(ids[n]);
@@ -116,7 +117,7 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>,
   // The arena's do here, so that the sun comes in by the windows; on its floor and walls the shader works those patches out, as in the room.
   const shadeless = (m: Mesh): void => { m.userData.shadeless = true; throwsShade(m, false); };
   for (const [key, h] of [...heaps].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
-    const [at, l, s, way] = key.split(' ') as [Place, string, string, string], layer = Number(l), name = `${way === '1' ? 'way ' : ''}${nameOf(layer)}${s === '1' && layer < 100 ? ' that sways' : ''}`, own = new Group(); heaps.delete(key);
+    const [at, l, s, way, dress] = key.split(' ') as [Place, string, string, string, string?], layer = Number(l), name = `${way === '1' ? 'way ' : ''}${nameOf(layer)}${s === '1' && layer < 100 ? ' that sways' : ''}${dress ? ', dressing' : ''}`, own = new Group(); heaps.delete(key);
     const whole = shape(h), air = airOf(whole);
     if (air) {
       const mesh = solid(Object.assign(new Mesh(air, paint(layer, at, 1, s === '1')), { name: `${name}, air` }), false);
@@ -135,6 +136,11 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>,
     }).filter(({ mesh }) => mesh.geometry.index!.count), held = open ? rows(stood.map(({ mesh, places }) => ({ g: mesh.geometry, places }))) : [];
     for (const [n, { mesh, many, places }] of stood.entries()) {
       if (s === '1') kind(mesh, 'static'); const what = `${at === 'outside' ? 'built' : at} ${name}${many ? ', copies' : ''}`;
+      if (dress) {
+        if (many) { if (s === '1') kind(mesh, 'static'); worlds[at].add(far(mesh, 'none', { gone: DRESS.gone, thin: DRESS.thin, loads: DRESS.loads })); tell(`${what}`, mesh.geometry.index!.count / 3, places.length); continue; }
+        for (const g of blocks(mesh.geometry, DRESS.block)) { g.computeBoundingBox(); const mid = g.boundingBox!.getCenter(new Vector3()), own = new Mesh(g.translate(-mid.x, -mid.y, -mid.z), mesh.material); own.position.copy(mid); own.name = mesh.name; if (s === '1') kind(own, 'static'); worlds[at].add(far(own, 'none', { gone: DRESS.gone, thin: DRESS.thin, loads: DRESS.loads })); tell(what, g.index!.count / 3, 1); }
+        continue;
+      }
       // Of what is built in the open, small and thin pieces go their own way: by 500 m they are gone.
       const { stays, goes } = open ? sift(mesh.geometry, many ? places.length : 0, held[n]) : { stays: mesh.geometry, goes: [] as Goes[] };
       for (const { g, wide } of goes) {
@@ -200,8 +206,7 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>,
     let mesh: Mesh;
     if (im.isInstancedMesh) { const many = new InstancedMesh(g, m, copies), x = new Matrix4(), c = new Color(); for (let i = 0; i < copies; i++) { im.getMatrixAt(stand[i], x); x.premultiply(from.matrixWorld); if (at === 'outside') inward(g, x); many.setMatrixAt(i, x); if (im.instanceColor) { im.getColorAt(stand[i], c); many.setColorAt(i, c); } } mesh = many; }
     else { mesh = new Mesh(at === 'outside' ? pressed(g, from.matrixWorld) : g, m); mesh.matrixAutoUpdate = false; mesh.matrix.copy(from.matrixWorld); mesh.matrix.decompose(mesh.position, mesh.quaternion, mesh.scale); mesh.matrixAutoUpdate = true; }
-    if (at === 'outside' && name in LEAVES && !(name === 'herbs' && im.isInstancedMesh)) far(mesh, 'none', { ...LEAVES[name], from: 'own middle' });     // (herbs that are copies are firs, up to 11 m high)
-    if (at === 'outside' && name === 'herbs' && im.isInstancedMesh) { const firs = mesh as InstancedMesh, slim = new InstancedMesh(trimmed(g), m, copies); shadeless(slim); slim.instanceMatrix.copy(firs.instanceMatrix); slim.instanceColor = firs.instanceColor; slim.name = 'firs'; worlds[at].add(slim); loose.set(slim, from); tell('firs', slim.geometry.index!.count / 3, copies, !seen.has(slim.geometry)); far(mesh, 'none', { ...SQUARES, from: 'own middle' }); }
+    if (at === 'outside' && name in LEAVES) far(mesh, 'none', { ...LEAVES[name], from: 'own middle' });
     if (at !== 'outside') far(mesh, 'none', { ...leavesIn(at), from: 'own middle' });
     if (at !== 'outside' && !from.castShadow) shadeless(mesh);
     mesh.name = name; worlds[at].add(mesh); loose.set(mesh, from); tell(name, g.index!.count / 3, copies, !seen.has(g)); seen.add(g);

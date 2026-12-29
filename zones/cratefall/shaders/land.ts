@@ -202,6 +202,28 @@ ${cracked(`    let drip = smoothstep(.3, .6, slope) * (1.0 - topP);
   alb = mix(alb, mix(vec3f(lum0), alb, .85), dW * soil);
   alb = mix(alb, lum0 * vec3f(.84, .65, .47), worn * dW * soil * .74);
   var rough = mix(sA.a, rA.a, rw);
+  // The south dock's flood bank is faced with coursed stone, up to a chalk line where the water stood. Only there is its picture read.
+  if (at.z > 222.0 && at.x > 12.0 && at.x < 83.0 && at.y < 14.0) {
+    let margin = min(min(at.x - 12.0, 83.0 - at.x), min((14.0 - at.y) * .55, (at.z - 222.0) * .6));
+    let dressed = smoothstep(.16, 1.1, margin + .58 * (macro2 - .5));
+    if (dressed > 0.0) {
+      // (the room reads a picture of masonry; a shader may read sixteen, and this one does: so its courses are reckoned, 45 cm high with blocks of 1.3 m)
+      let up = (.62 * at.y + .75 * (at.z - 224.0)) / .446;
+      let row = floor(up);
+      let on = at.x / 1.32 + .5 * row + .3 * sin(row * 2.4);
+      let own = @y(m, vec2f(floor(on) * .173 + .09, row * .117 + .31), 0.0).rg;
+      let edge = min(min(fract(up), 1.0 - fract(up)) * .446, min(fract(on), 1.0 - fract(on)) * 1.32);
+      let joint = (1.0 - smoothstep(.012, .04 + .7 * g, edge)) * (1.0 - smoothstep(.1, .3, g));
+      let ashlar = mix(vec3f(.59) * (.8 + .4 * own.x), vec3f(.44, .4, .35), joint);
+      let along = mix(at.z, at.x, smoothstep(-.25, .25, an.z - an.x));
+      let damp = smoothstep(.55, .72, @y(m, vec2f(along * .021, at.y * .0023 + .2), g * .021).r) * (.5 + .5 * smoothstep(.3, .7, @y(m, vec2f(along * .11, at.y * .012), g * .11).g));
+      let surge = at.y + .4 * macro2 + .18 * @y(m, vec2f(dot(xz, vec2f(.083, .061)), at.y * .0055 + .63), g * .103).r;
+      let tint = mix(vec3f(.3, .63, .57), vec3f(.93, .9, .76), smoothstep(.45, 2.1, surge));
+      let chalk = (1.0 - smoothstep(.056, .124, abs(surge - 2.55))) * smoothstep(.22, .73, macro2);
+      alb = mix(alb, ashlar * tint * (mix(.59, 1.32, macro2) * (1.0 - .24 * damp)) + chalk * vec3f(.24, .18, .095), dressed * .9);
+      rough = mix(rough, mix(.59, .86, smoothstep(0.0, 2.0, at.y)), dressed);
+    }
+  }
   if (st.a > .02) {
     let lt = ws_tex(m, $litter, ug * .7, @r(bg, gx) * .273, @r(bg, gy) * .273);
     let lm = smoothstep(0.0, .08, max(lt.r, lt.g) - lt.b * .5 + (macro2 - .5) * .2 - mix(.8, .22, st.a)) * soil;

@@ -22,11 +22,25 @@ clean room at the commit in `source.json`; the room's code is in `src/room`, and
   250 m, all the rest off the line. Other things stop 2 cm before the line, except on the roads at the gates.
 - **The land's index** holds a coarser set and one for shadows behind the one that is drawn. Only the first is taken.
 
-## How it stands (2026-12-27)
+## How it stands (2026-12-29)
 
 There is one version, and it is the room: its ground, its narrow streets, its gates. Rides wait where the room has space for
-them. A leaf crown is loose cards, so the crowns go through the SDK's `leaves()`; `src/firs.ts` cuts the firs' crossed squares
-along the tree, because far away the engine draws no pictures. Trees, bushes and rocks are grown from five to eight shapes a kind.
+them. A leaf crown is loose cards, so the crowns go through the SDK's `leaves()`. Trees, bushes and rocks are grown from five to eight shapes a kind.
+
+### The room's fourth version, as far as it is here
+
+The room is at work on its fourth version. This is its state `fc388770`, not its last word; a later one can be taken with
+`tools/import-room.ts`.
+
+- **Taken**: the town (dormers, shop windows, bunting, flowers, the inn), maples, grass, ridge pines, the square's paving, the
+  vault and the halls, the Locks, the Workings, and the crossings in the vault, which now rest at each end.
+- **Left as they were** at `eef6244d`: `world/ledges.ts`, `world/strata.ts`, `world/environment.ts` and `gfx/sky.ts`. The room
+  is still cutting its red and dark rock beds, and the world has one sky and one light for all zones.
+- **Left out**: the high mountains and the north face, the people, the cart's work at the crane and the bell drill (`src/cuts/game.ts`).
+- **How the room draws in one go** (land in one shape, one shadow for many things) stays behind: `src/cuts/batches.ts`.
+- **What dresses the streets** (`Geo.dressed`: flowers, bunting, casks, tables, stains on the plaster) lies in blocks of 24 m, gone
+  by 300 m. A small phone does without it from about 60 m (`DRESS` in `src/convert.ts`).
+- **The dock's flood bank** has its stone facing from sums in `shaders/land.ts`, because that shader has no picture to spare.
 
 ## Under the yard
 

@@ -29,7 +29,7 @@ export function movers(zone: Zone, places: Record<Place, Space>, room: Room, loo
   };
   const poseOf = (h: Held, o: Object3D): void => { const m = rigid(h.root); if (h.over) m.premultiply(rigid(h.over.root).invert()); m.decompose(o.position, o.quaternion, new Vector3()); };
   /** A loop: `at` puts the room's objects where they are after so many seconds. */
-  const track = (space: Space, name: string, h: Held, seconds: number, samples: number, at: (seconds: number) => void): void => { space.mover(name, h.group, { seconds, samples, pose: (t, o) => { at(t * seconds); poseOf(h, o); } }); at(0); told.push(`${name}: ${seconds.toFixed(1)} s`); };
+  const track = (space: Space, name: string, h: Held, seconds: number, samples: number, at: (seconds: number) => void): void => { const o = [new Group(), new Group()]; o.forEach((q, i) => { at(i * seconds); poseOf(h, q); }); if (o[0].position.distanceTo(o[1].position) > .03) throw new Error(`cratefall: ${name} doesn’t come round in ${seconds.toFixed(2)} s`); space.mover(name, h.group, { seconds, samples, pose: (t, o) => { at(t * seconds); poseOf(h, o); } }); at(0); told.push(`${name}: ${seconds.toFixed(1)} s`); };
   /** Poses the room can't be asked for out of order are played once and kept. */
   const record = (held: Held[], seconds: number, samples: number, step: (dt: number) => void): ((h: Held) => (t: number, o: Object3D) => void) => {
     const kept = new Map(held.map((h) => [h, [] as { p: Vector3; q: Quaternion }[]])), o = new Group();
@@ -51,7 +51,7 @@ export function movers(zone: Zone, places: Record<Place, Space>, room: Room, loo
   // ---- the vault's three shuttles and its gallery lift with the pinion that climbs the rack
   for (const [i, seconds] of [[0, 7], [2, 9], [3, 9]]) track(places.vault, `vault shuttle ${i ? i : 1}`, hold(list[i].obj, null, [], true), seconds, 90, put(list[i]));
   const vault = system('liftDrives'), gallery = list[1], pinion = gallery.obj.children.at(-1), drive = (t: number): void => { put(gallery)(t); vault.liftDrives[0](-70); };
-  drive(0); { const h = hold(gallery.obj, null, [pinion], true), p = hold(pinion, h); track(places.vault, 'gallery lift', h, 8, 80, drive); places.vault.mover('gallery lift’s pinion', p.group, { seconds: 8, samples: 160, pose: (t, o) => { drive(t * 8); poseOf(p, o); } }); drive(0); }
+  drive(0); { const h = hold(gallery.obj, null, [pinion], true), p = hold(pinion, h); track(places.vault, 'gallery lift', h, 9, 90, drive); places.vault.mover('gallery lift’s pinion', p.group, { seconds: 9, samples: 180, pose: (t, o) => { drive(t * 9); poseOf(p, o); } }); drive(0); }
   // (the express lift runs, as in the room once somebody has reached the gallery)
   { const e = vault.express, run = (t: number): void => { put(e)(t); vault.liftDrives[1](-70); }; run(0); track(places.vault, 'express lift', hold(e.obj, null, [], true), 9, 90, run); }
 
