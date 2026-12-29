@@ -384,7 +384,8 @@ zone.mover('skiff', skiff, { kind: 'craft' });
 `phase` is a fraction of the loop, 0 to 1. A loop has to end where it starts, unless you say
 `jump: true`.
 
-People fall through a mover unless `src/carries.ts` (or `carries.ts` beside `zone.ts`) names it:
+People fall through a mover, also one marked with `solid()`, unless `src/carries.ts` (or `carries.ts` beside
+`zone.ts`) names it. `build` and `carries` warn of those that are marked and not named:
 
 ```ts
 export const carries: CarryList = {
@@ -393,8 +394,8 @@ export const carries: CarryList = {
 };
 ```
 
-`from: 'solid'` takes what is marked with `solid()`, `'drawn'` all that is seen, and `boxes` adds your
-own. `boxed` turns each loose piece into a box, which is right for planks and bars and far cheaper;
+`from: 'solid'` takes what is marked with `solid()`, `'drawn'` all that is seen and unseen shapes that are
+`solid(…, { always: true })`, and `boxes` adds your own. `boxed` turns each loose piece into a box, which is right for planks and bars and far cheaper;
 `least` leaves out pieces shorter than that many metres; `coarse: [.5, .15]` joins corners that lie that
 near to each other, sideways and in height, for ships and beasts. `wshard carries <pack>` writes the shapes to
 `name.carries` beside the pack without a cook, and `build` does it too.
