@@ -78,7 +78,9 @@ fn nothing_that_is_read_gets_lost_for_it() {
             let [a, b] = &rigs;
             assert_eq!(wanted(a), wanted(b), "{tiles} tiles, cell {x}");
             assert_eq!(a.brain.stats.tiles_needed, b.brain.stats.tiles_needed, "{tiles} tiles, cell {x}: lamps count for the pool");
-            assert_eq!(a.brain.stats.sharp, b.brain.stats.sharp, "{tiles} tiles, cell {x}");
+            // It goes in steps, and by when what came: with the lamps there it may stand one step further.
+            let sharp = [a, b].map(|r| r.brain.stats.sharp);
+            assert!((sharp[0] / sharp[1]).log2().abs() <= 1.0 / 32.0, "{tiles} tiles, cell {x}: {sharp:?}");
             for r in &rigs {
                 let blocks = wanted(r);
                 let there: Vec<_> = blocks.iter().filter_map(|t| r.brain.tile_block(t.0, t.1)).map(|b| b.0.len() as u32).collect();

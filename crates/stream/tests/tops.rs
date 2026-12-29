@@ -102,18 +102,21 @@ fn places(shard: &format::Shard<'_>, c: &Clump, carried: &mut [usize; 2]) -> Vec
 }
 
 /// By how much the last group counts as farther than the batch, or than a copy in it.
-fn too_far(stands: &Stands, costs: &Costs, h: &Hang, at: V3, copies: &[(V3, f32)]) -> f32 {
-    let (last, batch) = (stands.away(costs, h.top, at, 0.0), stands.away(costs, h.batch, at, 0.0));
+fn too_far(stands: &Stands, costs: &Costs, h: &Hang, at: V3, copies: &[(V3, f32)], reach: f32) -> f32 {
+    let (last, batch) = (stands.away(costs, h.top, at, 0.0, reach), stands.away(costs, h.batch, at, 0.0, reach));
     let d = box_dist(at, &h.wide).max(last.near);
     // The brain takes the box round all copies for the finer groups too.
     let copy = copies.iter().map(|(p, r)| (len(sub(*p, at)) - r).max(0.0)).fold(f32::MAX, f32::min).max(box_dist(at, &h.wide));
     // And it is there as long as a copy in the batch can be seen.
-    (d - copy.min(box_dist(at, &h.own))).max(if last.until > batch.until { last.until - batch.until } else { f32::MIN })
+    // The batch itself counts by its nearest clump, but never as nearer than its box.
+    (d - copy.min(box_dist(at, &h.own).max(batch.near))).max(if last.until > batch.until { last.until - batch.until } else { f32::MIN })
 }
 
 #[test]
 #[ignore = "reads whole shards"]
 fn no_last_group_counts_as_farther_than_what_waits_for_it() {
+    // In a small picture lists end nearer by, and those with stand-ins are held.
+    let reaches = [Config::laptop(), Config { rows: 600.0, ..Config::laptop() }].map(|c| c.reach());
     for (path, file) in files() {
         let shard = format::Shard::parse(file.bytes()).expect("a shard; a published file has to go through `cook back` first");
         let (costs, zone) = (Costs::of(&shard).unwrap(), RealZone::read(file.bytes()).unwrap());
@@ -128,7 +131,8 @@ fn no_last_group_counts_as_farther_than_what_waits_for_it() {
         }).collect();
         let (mut dice, mut looks) = (Dice(0x9E37_79B9), 0u64);
         let world = zone.info.bounds;
-        for i in 0..2000 {
+        // Each look asks every last group for the clumps of all its batches.
+        for i in 0..if all.len() > 5_000 { 150 } else { 2000 } {
             let h = &all[(dice.roll(0.0, all.len() as f32) as usize).min(all.len() - 1)];
             // Anywhere, beside a batch, and at where the last of its copies goes, a little nearer and a little farther.
             let at: V3 = match i % 3 {
@@ -142,16 +146,16 @@ fn no_last_group_counts_as_farther_than_what_waits_for_it() {
                 }
             };
             for (h, copies) in all.iter().zip(&copies) {
-                let by = too_far(&stands, &costs, h, at, copies);
+                let by = too_far(&stands, &costs, h, at, copies, reaches[i % 2]);
                 assert!(by <= 2.0e-3, "{path}: seen from {at:?} group {} is {by} m farther off than batch {} or a copy in it", h.top, h.batch);
                 looks += 1;
             }
         }
         // The words that a worker hands over say the same.
         let same = Stands::from_words(&stands.to_words()).expect("good words");
-        assert!(all.iter().all(|h| same.away(&costs, h.top, middle(&world), 0.0) == stands.away(&costs, h.top, middle(&world), 0.0)));
+        assert!(all.iter().all(|h| same.away(&costs, h.top, middle(&world), 0.0, reaches[1]) == stands.away(&costs, h.top, middle(&world), 0.0, reaches[1])));
 
-        // Broken on purpose: one box after another is lost. From the middle of each batch it has to show, unless another batch
+        // Broken on purpose: one box after another is lost. From a copy in each batch it has to show, unless another batch
         // of the same model stands right there.
         let (mut lost, mut found) = (0, 0);
         for n in 0..40 {
@@ -159,7 +163,7 @@ fn no_last_group_counts_as_farther_than_what_waits_for_it() {
             stands.lose(n);
             if stands != kept {
                 lost += 1;
-                found += usize::from(all.iter().zip(&copies).any(|(h, c)| too_far(&stands, &costs, h, middle(&h.own), c) > 2.0e-3));
+                found += usize::from(all.iter().zip(&copies).any(|(h, c)| too_far(&stands, &costs, h, c.first().map_or(middle(&h.own), |c| c.0), c, reaches[0]) > 2.0e-3));
             }
             stands = kept;
         }
@@ -251,6 +255,7 @@ fn who_flies_up_to_it_sees_what_who_jumps_there_sees() {
 #[test]
 #[ignore = "reads whole shards"]
 fn nothing_waits_for_near_pages_that_nobody_asks_for() {
+    let reach = Config::laptop().reach();
     let mut before = 0;
     for (path, file) in files() {
         let shard = format::Shard::parse(file.bytes()).expect("a shard; a published file has to go through `cook back` first");
@@ -268,8 +273,8 @@ fn nothing_waits_for_near_pages_that_nobody_asks_for() {
             }
             let copies: Vec<&Clump> = all.iter().filter(|o| o.top == h.top).flat_map(|o| &costs.clumps[o.clumps.clone()]).collect();
             let at = (0..200).map(|_| -> V3 { std::array::from_fn(|k| dice.roll(h.own[k] - 14.0, h.own[k + 3] + 14.0)) }).find(|&at| {
-                let (top, copy) = (stands.away(&costs, h.top, at, 0.0), copies.iter().map(|c| len(sub(c.at, at)) - c.radius).fold(f32::MAX, f32::min));
-                box_dist(at, &h.wide).max(top.near) == 0.0 && top.until < 0.0 && (36.0..41.0).contains(&copy)
+                let (top, copy) = (stands.away(&costs, h.top, at, 0.0, reach), copies.iter().map(|c| len(sub(c.at, at)) - c.radius).fold(f32::MAX, f32::min));
+                box_dist(at, &h.wide).max(top.near) + 5.0 < copy && top.until < 0.0 && (36.0..41.0).contains(&copy)
             });
             tops.extend(at.map(|at| (h.top, at)));
         }

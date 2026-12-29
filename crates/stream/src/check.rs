@@ -626,7 +626,7 @@ pub fn own_worn(b: &Brain) -> Vec<(u32, u32, f32, [bool; 3])> {
             let t = b.tex_lists.next_block(&mut at);
             // Further off than its sharpness shows, nobody asks for it, whoever reads it.
             let own = b.reads.get(content as usize).and_then(|r| r.get(t.block as usize)).is_some_and(|r| r & crate::load::READ_BY_OWN != 0);
-            if !t.is_near() && own && t.tiles & crate::meta::SKY == 0 && away < (t.reach * b.stats.sharp).min(n.reach) {
+            if !t.is_near() && own && t.tiles & crate::meta::SKY == 0 && !crate::load::is_too_sharp(t.reach, b.stats.sharp) && away < (t.reach * b.stats.sharp).min(n.reach) {
                 let (nearest, drawn) = worn.entry((content, t.block)).or_insert((f32::MAX, false));
                 (*nearest, *drawn) = (nearest.min(away), *drawn || draws);
             }

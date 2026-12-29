@@ -206,6 +206,9 @@ impl Brain {
             if t.is_near() || t.tiles & SKY != 0 {
                 return false;
             }
+            if crate::load::is_too_sharp(t.reach, self.stats.sharp) {
+                return false;
+            }
             let reach = (t.reach * self.stats.sharp * self.line_share).min(n.reach);
             let shows = self.soften(&self.soft_near, reach, n.cap).min(self.held_worn(n, t.tiles & PICTURE != 0));
             let there = || self.tiles.table.get(key(content, t.block)).is_some_and(|t| self.tiles.assets[t as usize].state == State::Live);
