@@ -279,7 +279,7 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>,
     // A picture that repeats is loaded for a hundred texels a metre, and from 40 m off a phone had only its last ones, half empty: where a ripple met the
     // rock it mirrored nothing but bright haze, and the lake was full of white flecks. This one is laid once round the lake, so it says so.
     bank.picture.wrapS = bank.picture.wrapT = ClampToEdgeWrapping;
-    const mesh = new Mesh(g, material(things.water, { shallow: tuple(u.uA.value), bed: tuple(u.uB.value), dye: u.uAbsorb.value.toArray(), shore: bed ? 1 : 0, deepest: I.reduce((m, i) => Math.max(m, D[i]!), 0), round: bank.picture, wall: bank.wall, tall: bank.tall, air: [...room.light.spaces[at]!.fog] }, { alpha: 'blend' })); mesh.name = 'water'; worlds[at].add(mesh); tell('water', I.length / 3, 1);
+    const mesh = new Mesh(g, material(things.water, { shallow: tuple(u.uA.value), bed: tuple(u.uB.value), dye: u.uAbsorb.value.toArray(), shore: bed ? 1 : 0, deepest: I.reduce((m, i) => Math.max(m, D[i]!), 0), round: bank.picture, wall: bank.wall, tall: bank.tall, air: [...room.light.spaces[at]!.fog], thin: room.light.spaces[at]!.fogDensity }, { alpha: 'blend' })); mesh.name = 'water'; worlds[at].add(mesh); tell('water', I.length / 3, 1);
   }
   if (process.env.CRATEFALL_TELL) { console.log('triangles left out:', gone); console.log('not carried over:', odd); }
   /** One of the room's packed shapes, ready to be hung on something that moves. */

@@ -148,7 +148,7 @@ fn surface_board(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 }` });
 /** Open water. extra: metres of water over the bed, and how fast the bed falls there to +x and to +z. */
 export const water = shader({
-  name: 'water', uses: ['end'], textures: ['noise', 'round'], extra: ['aDeep', 'aFall'], params: { shallow: [.14, .19, .13], shore: 0, deepest: 6, bed: [.021, .063, .074], dye: [.5, .2, .24], wall: [0, 0, 1, 1], tall: [0, 1, .01, 0], air: [.5, .5, .5] },
+  name: 'water', uses: ['end'], textures: ['noise', 'round'], extra: ['aDeep', 'aFall'], params: { shallow: [.14, .19, .13], shore: 0, deepest: 6, bed: [.021, .063, .074], dye: [.5, .2, .24], wall: [0, 0, 1, 1], tall: [0, 1, .01, 0], air: [.5, .5, .5], thin: .002 },
   code: `${aroundWgsl('water', 'round')}
 fn @r(m: MaterialRow, p: PixelIn, s: f32, o: vec2f) -> vec4f { return ws_tex(m, $noise, p.pos.xz * s + o * p.time, p.ddx_pos.xz * s, p.ddy_pos.xz * s); }
 /** The net of light on the bed: where two drifting fields of the noise are equal (the room's gfx/caustics.ts). */
@@ -216,6 +216,15 @@ fn surface_water(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let sun = z.sun_col.rgb * .3183;
   c = mix(c, sky * .45 + sun * .5 + .12, foam * .85) + sun * ((spec + glint) * 3.0 * (.72 - foam * .42));
   a = max(max(a, foam * .85), clamp(glint + spec, 0.0, 1.0)) * smoothstep(0.0, .07, d);
+  // The room lays little more than half of its air on its water (gfx/energy.ts), the engine all of ours: 60 m off that is 15 % grey in place of 5 %.
+  // So the engine's haze (ws_fog in shade.wgsl, for haze in the valleys, seen from above the water) is taken off beforehand and the room's laid on.
+  // Not in the painted look, which is asked for at 400 m.
+  let high = max(z.sky_horizon.w, 1.0); let rise = max(p.view.y * p.air / high, .02);
+  let ours = min(1.0 - exp(-z.sky_zenith.w * p.air * exp(-p.pos.y / high) * (1.0 - exp(-rise)) / rise), 1.0 - z.amb_up.w);
+  let toward = max(-dot(p.view, z.sun_dir.xyz), 0.0);
+  let haze = mix(z.fog.rgb, z.sun_fog.rgb, select(0.0, pow(toward, max(z.sun_fog.w, 1.0)), z.sun_fog.w > 0.0));
+  let rooms = (1.0 - exp(-p.dist * $thin)) * .55;
+  c = mix(c, max(mix(c, $air, rooms) - haze * ours, vec3f(0.0)) / max(1.0 - ours, .1), near_);
   return @end(c, a, N, p, z);
 }` });
 /** The meadow's painted tufts on cards. col.rgb is the soil's tint, col.a how ripe; extra: how far up the blade, which picture. */
