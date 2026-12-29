@@ -91,7 +91,8 @@ dot that stayed. The wood went from 11.7 to 13.8 ms in one pass and from 9.8 to 
 
 ## Where it is on
 
-- On computers with the large pools, where it pays: `Params::passes` is 1. 0 turns it off, 2 has it everywhere, for tests, and
+- **Asleep in release 57:** `Params::passes` is 0 until its memory is weighed, for a release takes no more than the one before.
+- 1 turns it on for computers with the large pools, where it pays. 0 turns it off, 2 has it everywhere, for tests, and
   `?passes=` does the same for one page.
 - Low takes one sample and phones have pools of their own, so neither has it.
 - **Its memory is only taken where it pays.** What is kept between the passes is made for the first world in two passes and

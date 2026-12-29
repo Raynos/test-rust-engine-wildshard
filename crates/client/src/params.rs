@@ -218,6 +218,7 @@ pub struct Params {
     /// The least size of a near trunk that hides things, in thousandths of half the screen's height. 0: none does.
     pub trunks: u32,
     /// The world in two passes, the second only what the first doesn't hide: `Setup::passes`. 1: where that pays, 2: always.
+    /// 0 until it is weighed: what it keeps on the card may come to 370 MB.
     pub passes: u32,
     /// 1: what zones are trying out in light and picture, 2: and shadows and an even glow in all of them. And how strong the wide glow is: `looks::try_out`.
     pub looks: u32,
@@ -343,7 +344,7 @@ impl Default for Params {
             grain: false,
             hiding: true,
             trunks: 20,
-            passes: 1,
+            passes: 0,
             looks: 0,
             wide: 1.0,
             sun: 1,
