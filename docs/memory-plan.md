@@ -154,7 +154,8 @@ tables of numbers got 2,048 places. So the sum had gone up before anything was c
 | **All**                      | 1,649 | 1,329 | with the city near: 1,599    |
 
 `PoolSizes::buffers` is that table in the code, and `MARKS` beside it are the sums that no size may go over. The mark of computers is
-1,599 with the city's pages and all tables of numbers, and that of the middle pool is 984: both went up on 28 December, by what 53 had decided.
+1,599 with the city's pages and all tables of numbers, and that of the middle pool is 1,345: both went up on 28 December, the
+large one by what 53 had decided, the middle one by 361 MB of pages for a city whose houses had no fronts. Those come only once such a zone is near, and until then it is 984.
 **950 needs
 fewer pages or fewer tiles:** those two alone are 1,073 MB. Beside the table stands the picture of the sun's shadow, 38 MB on computers, only while
 one is in a zone that asks for it (reckoned, not weighed).

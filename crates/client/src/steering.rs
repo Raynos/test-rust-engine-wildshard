@@ -19,7 +19,7 @@ pub fn page_limit(sizes: &PoolSizes, shapes: u32, closed: u32) -> u32 {
     // to a few percent. And of 45,504 even 8 % are more than what may be on its way, 2,048, and what is kept free, 256, together.
     let share = match sizes.pages {
         n if n <= PoolSizes::SMALL.pages => 0.95,
-        n if n > PoolSizes::MIDDLE.pages => 0.92,
+        n if n >= 45_504 => 0.92,
         _ => 0.85,
     };
     (sizes.pages.saturating_sub(shapes + closed) as f32 * share) as u32
@@ -232,7 +232,9 @@ mod tests {
         assert!(large.pages - page_limit(&large, 0, 0) > 2 * (c.ring_pages + 256));
         assert!(usual.pages - page_limit(&usual, 0, 0) > c.ring_pages + 256);
         // The others keep theirs.
-        assert_eq!([PoolSizes::MIDDLE, PoolSizes::SMALL, PoolSizes::IPHONE].map(|s| page_limit(&s, 0, 0)), [27_200, 22_800, 11_673]);
+        assert_eq!([PoolSizes::MIDDLE, PoolSizes::SMALL, PoolSizes::IPHONE].map(|s| page_limit(&s, 0, 0)), [49_680, 22_800, 11_673]);
+        // Before its late ones are there.
+        assert_eq!(page_limit(&PoolSizes::MIDDLE, 0, 22_000), 29_440);
     }
 
     #[test]

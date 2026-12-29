@@ -813,8 +813,12 @@ impl PoolSizes {
     /// For a card that refused more. Ten zones at 1,330 rows of pixels want 40,000 pages, and 7,250
     /// tiles at any detail: too few tiles take detail away as well, and that gains nothing. About
     /// 12,000 pages stay at the very coarsest, so the last few thousand carry most of the detail.
+    ///
+    /// In a city too large for them, 32,000 pages left whole house fronts out. So 22,000 more, 361 MB, come late, once such a zone is
+    /// near: `late.rs`. A card that has no room for those refuses them, and all stays as it was.
     pub const MIDDLE: PoolSizes = PoolSizes {
-        pages: 32_000,
+        pages: 54_000,
+        first: 32_000,
         tiles: 12_288,
         tiles_first: 12_288,
         indices: 24 * 1024 * 1024,
@@ -866,7 +870,7 @@ impl PoolSizes {
     /// phone held upright has far more of them, and so small that nobody sees a coarser shape; with
     /// detail for all of them the land would fall to a few percent, which looks like lumps.
     pub fn rows(&self) -> f32 {
-        self.pages as f32 / 25.0
+        self.pages.min(self.first) as f32 / 25.0
     }
 
     /// Rows of the instances that zones, blocks and the poses of movers may take at most. What is left is for copies and plants.
@@ -903,9 +907,9 @@ impl PoolSizes {
         self.aims.max(self.triangles())
     }
 
-    /// A computer's pools, however many pages the address asks for. Only these have trunks that hide.
+    /// A computer's pools, however many pages the address asks for. Only these have trunks that hide, and a longer list of aims.
     pub fn is_large(&self) -> bool {
-        self.pages > Self::MIDDLE.pages
+        self.aims > 0
     }
 
     /// The most that has to be bound at once, and lie in one buffer. `first`: `first_piece`.
@@ -1597,7 +1601,7 @@ pub(crate) mod tests {
     /// stands in docs/memory-plan.md.
     const MARKS: [(&str, PoolSizes, u64); 6] = [
         ("large", PoolSizes::LAPTOP, 1599),
-        ("middle", PoolSizes::MIDDLE, 984),
+        ("middle", PoolSizes::MIDDLE, 1345),
         ("small", PoolSizes::SMALL, 698),
         ("phone", PoolSizes::PHONE, 477),
         ("iphone", PoolSizes::IPHONE, 399),
@@ -1614,7 +1618,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn only_a_large_pool_on_a_fitting_card_gets_pages_later() {
+    fn only_a_computers_pool_on_a_fitting_card_gets_pages_later() {
         let [large, middle, iphone] = [PoolSizes::LAPTOP, PoolSizes::MIDDLE, PoolSizes::IPHONE];
         let mb = |n: f64| n * 1_048_576.0;
         assert_eq!(large.first_piece(mb(4_096.0), 10.0, true), (16_496, true));
@@ -1624,7 +1628,10 @@ pub(crate) mod tests {
         assert_eq!(large.first_piece(mb(4_096.0), 10.0, false), (0, false));
         assert_eq!(large.first_piece(mb(512.0), 10.0, true), (PAGES_A_PIECE, false));
         assert_eq!(large.first_piece(mb(800.0), 10.0, true), (16_496, true));
-        for s in [middle, iphone] {
+        // 500 MB at first and 844 in the end, and no zone is asked for more detail for it.
+        assert_eq!(middle.first_piece(mb(512.0), 10.0, true), (22_000, true));
+        assert_eq!((middle.biggest(22_000), middle.pages * 16 / 1_024, middle.rows()), (mb(500.0), 843, 1_280.0));
+        for s in [PoolSizes::SMALL, iphone] {
             assert_eq!(s.first_piece(mb(4_096.0), 10.0, true), (0, false));
         }
         assert_eq!(middle.first_piece(mb(128.0), 10.0, true), (PAGES_A_PIECE, false));
