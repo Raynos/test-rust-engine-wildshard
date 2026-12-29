@@ -89,6 +89,7 @@ impl Traits {
     /// - `back share`, `crowns share`, `wide strength`, `outside share`, `shafts strength`, `contact strength`, `frame dark from`: the numbers of `Look`
     /// - `shadows 1`, `even 1`, `tall 1`: `Look::shadows`, `Look::even` and `Look::tall`
     /// - `shadows_from metres`, `lamp_fade power`: `Look::shadows_from` and `Look::lamp_fade`
+    /// - `least part`: `Look::least`
     /// - `glow_from brightness`, `lens exposure key share most`: `Look::glow_from` and `Look::lens`
     /// - `beams strength red green blue reach from to`: `Look::beams`, or `beams 0`
     /// - `eye above top to below top to up down`, `eye_halls above top to below top to`: `Look::eye`, or `eye 0` for none in a trial
@@ -221,10 +222,10 @@ mod tests {
 
     #[test]
     fn a_zone_says_how_its_light_is_finished() {
-        let said = "traits 1\nshade 2\nback 0.75\nshadows 1\ntall 1\nglow_from 3.432\nlens 1 0.057 0.516 1.5\ncrowns 0.8\neven 1\nwide 1.4\noutside 0.45\nshafts 1.3\ncontact 0.8\nbelow 1\nevening 0.4\nframe 0.246 0\ntrial frame 0.18 0.3\n";
+        let said = "traits 1\nshade 2\nback 0.75\nshadows 1\ntall 1\nglow_from 3.432\nlens 1 0.057 0.516 1.5\ncrowns 0.8\neven 1\nwide 1.4\noutside 0.45\nshafts 1.3\ncontact 0.8\nbelow 1\nevening 0.4\nleast 0.55\nframe 0.246 0\ntrial frame 0.18 0.3\n";
         let looks = Traits::read(said).unwrap().looks;
         let lens = Some(Lens { exposure: 1.0, key: 0.057, share: 0.516, most: 1.5 });
-        let own = Look { shade: 2.0, back: 0.75, shadows: true, tall: true, glow_from: 3.432, lens, crowns: 0.8, even: true, wide: 1.4, outside: 0.45, shafts: 1.3, contact: 0.8, below: true, evening: 0.4, frame: [0.246, 0.0], ..Look::default() };
+        let own = Look { shade: 2.0, back: 0.75, shadows: true, tall: true, glow_from: 3.432, lens, crowns: 0.8, even: true, wide: 1.4, outside: 0.45, shafts: 1.3, contact: 0.8, below: true, evening: 0.4, least: 0.55, frame: [0.246, 0.0], ..Look::default() };
         assert_eq!(looks.own, own);
         assert_eq!(looks.trial, Look { frame: [0.18, 0.3], ..own });
         let off = Traits::read("traits 1\ntrial wide 0\ntrial lens 0\nwide 1.4\nlens 1 0.057 0.516 1.5\n").unwrap().looks;
@@ -260,7 +261,7 @@ mod tests {
     fn a_word_of_a_later_version_spoils_nothing_and_an_odd_number_does() {
         let said = "traits 1\nsinging loud 7\n\ntrial dancing\nback 0.5\n";
         assert_eq!(Traits::read(said).unwrap().looks.own.back, 0.5);
-        for odd in ["back", "back x", "back 1 2", "frame 1", "shade NaN", "outside 0", "outside 1.5", "lens 1 0.057", "lens 1 0 1 1", "glow_from -1", "evening 0.01", "evening 2"] {
+        for odd in ["back", "back x", "back 1 2", "frame 1", "shade NaN", "outside 0", "outside 1.5", "lens 1 0.057", "lens 1 0 1 1", "glow_from -1", "evening 0.01", "evening 2", "least 0.4", "least 0.8"] {
             assert!(Traits::read(&format!("traits 1\n{odd}\n")).is_err(), "{odd}");
         }
         assert!(Traits::read("winds 1\n").is_err());

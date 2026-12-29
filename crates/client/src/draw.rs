@@ -1799,6 +1799,13 @@ impl App {
             // One picture at a time while it loads says nothing.
             self.pace.beat(r.most_in_flight == 1 || r.has_room());
         }
+        // Not on phones. And where the canvas has given way already, the picture on it stays as large as anywhere.
+        let is_whole = r.size() == wanted_size(&self.shared, &self.params, self.taken.share.pixels());
+        let least = world.as_deref().filter(|_| is_whole && !self.phone).and_then(|w| w.least_picture(here.cell));
+        self.pace.may_go_to(least);
+        if world.as_deref().is_some_and(|w| w.jumped) {
+            self.pace.jumped(next);
+        }
         if !self.still {
             self.pace.passed(dt, r.frame_number() + 1);
             self.canvas.passed(dt, self.pace.part);
