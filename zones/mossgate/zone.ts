@@ -1,6 +1,6 @@
 // Mossgate: green hills round a turf-roofed village, on a clear morning.
 import { BoxGeometry, BufferAttribute, BufferGeometry, Color, CylinderGeometry, Group, Matrix4, Mesh, type Texture } from 'three';
-import { defineZone, solid, surface } from '@engine2/sdk';
+import { defineZone, solid, surface, unseenWalls } from '@engine2/sdk';
 import { AIR, BROOK, DAY, HAZE, MOST, UP } from './shaders/common.ts';
 import { ground } from './shaders/land.ts';
 import { sky } from './shaders/sky.ts';
@@ -11,6 +11,9 @@ import { UPDRAFT_FOOT as FOOT, UPDRAFT_TOP as RIM } from './src/room/game/updraf
 /** The room's light has no 1/pi in it, so the same light in the pack is pi times larger. */
 const light = (c: readonly number[]): Color => new Color(c[0], c[1], c[2]).multiplyScalar(Math.PI);
 const colour = (c: readonly number[]): Color => new Color(c[0], c[1], c[2]);
+
+/** Decks of the Canopy Walk where people walked over the rim, seen on release 56: a place on the floor, and how far round it. */
+const DECKS = [[-175.7, 36, 42.2, 7.7], [-156.7, 45.5, 21.4, 4.2], [-138.2, 38.4, 30, 6.2], [-161.1, 29.1, 63.7, 7.6], [-136.6, 38.4, 22.5, 3.2], [-143.2, 28.6, 75, 2.5], [-114.1, 30.1, 37.1, 2.5], [-118.6, 30.1, 30.8, 5.5]] as const;
 
 export default defineZone({ slug: 'mossgate', name: 'Mossgate', seed: 2026, source: source.commit, ground: 0 }, async (zone) => {
   const [{ buildRoom }, { convert }, { landMaps }, { heavens, ranges }, { HOLE_A, HOLE_B }, { BOG_WATER_Y, MILLPOND_Y, P, POND_Y, TARN_Y }, { poolOf }] = await Promise.all([import('./src/build-room.ts'), import('./src/convert.ts'), import('./src/maps.ts'), import('./src/heavens.ts'), import('./src/room/world/heights.ts'), import('./src/room/world/layout.ts'), import('./src/pools.ts')]);
@@ -87,5 +90,9 @@ export default defineZone({ slug: 'mossgate', name: 'Mossgate', seed: 2026, sour
     // The cook makes solid what is drawn, and of a ladder those are only its rungs. Its slope holds whatever is drawn there.
     for (const slope of slopes) { const held = solid(new Mesh(slope), { surface: 'wood', always: true }); held.name = 'slope of a ladder'; held.visible = false; zone.add(held); }
     console.log(`mossgate: ${slopes.length} slope of a ladder holds people`);
+    // Round the decks of the Canopy Walk the room has walls 1.1 m high that it doesn't draw. The cook makes solid what is drawn, so people walked over the rim there, 11 to 17 m down.
+    const land = (x: number, z: number): number[] => (Math.max(Math.abs(x), Math.abs(z)) > 249 ? [] : [...(H.isHole(x, z) ? [] : [H.h(x, z)]), ...(H.caveContains(x, H.floorAt(x, z) + 1, z) ? [H.floorAt(x, z)] : [])].map((y) => y - UP));
+    const walls = unseenWalls([{ points: pos, index }], { name: 'rims of the Canopy Walk', surface: 'wood', ground: land, only: DECKS.map(([x, y, z, radius]) => ({ at: [x, y, z], radius })) });
+    zone.add(walls.mesh!); console.log(`mossgate: ${walls.metres.toFixed(0)} m of the room's unseen walls at ${walls.places.length} places`);
   }
 });
