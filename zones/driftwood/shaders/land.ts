@@ -209,6 +209,10 @@ export const bed = shader({
   code: STAND + tiles(BED) + SHADE(false) + BLOCKS(DAY.towards) + KIND + CLIFF + BANK + VN + /* wgsl */ `
 fn surface_bed(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let nn = @stand(p);
+  // The large pictures of sand and stone lie on it only where they show through the water. An eye lower than the waves may see the bed bare,
+  // and the bake, which asks from 400 m, paints for divers too.
+  let eye = p.pos.y + p.view.y * p.dist;
+  let fine = 1.0 - step(p.dist, 300.0) * smoothstep(${n(SEA + 1.4)}, ${n(SEA + 2.2)}, eye) * smoothstep(2.5, 4.0, ${n(SEA)} - p.pos.y);
   let gn = ws_tex(m, $noise, p.pos.xz * .021 + p.pos.y * .013, p.ddx_pos.xz * .021, p.ddy_pos.xz * .021).rg;
   let rock = smoothstep(.47, .53, p.extra.w + (gn.r - .5) * .6);
   let own = p.col.rgb;
@@ -222,15 +226,18 @@ fn surface_bed(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   var c = own * (.94 + .12 * smoothstep(.38, .62, gn.g));
   if (rock > 0.0) {
     var cut = p.extra.rgb;
-    if (p.pos.y > -60.0) { cut = @bank(m, p, nn, cut, gf); } else { cut *= @blocks(p, nn, vec3f(gn.r, gf, gn.g)); }
+    if (p.pos.y > -60.0) {
+      let whole = cut * .93;
+      if (fine > 0.0) { cut = mix(whole, @bank(m, p, nn, cut, gf), fine); } else { cut = whole; }
+    } else { cut *= @blocks(p, nn, vec3f(gn.r, gf, gn.g)); }
     c = mix(c, cut, rock);
   }
   c *= mix(vec3f(.5, .44, .6), vec3f(1.0), @open(m, p, nn.y));
   let t = select(select(${at(BED, 'sand')}, ${at(BED, 'coral')}, reef), ${at(BED, 'rock')}, rock > .5 || lum < .12);
   let s = @span(t);
-  if (p.dist < 100.0) {
+  if (p.dist < 100.0 && fine > 0.0) {
     let paint = @tile(m, p, nn, @slot(t), s.x, false, false);
-    c *= max(mix(vec3f(1.0), select(paint, @stone(paint), t == ${at(BED, 'rock')}), s.y * (1.0 - smoothstep(60.0, 100.0, p.dist))), vec3f(0.0));
+    c *= max(mix(vec3f(1.0), select(paint, @stone(paint), t == ${at(BED, 'rock')}), s.y * fine * (1.0 - smoothstep(60.0, 100.0, p.dist))), vec3f(0.0));
   }
   if (amp > 0.0) {
     // smooth ribs the swell leaves, each bowed the other way from the next
