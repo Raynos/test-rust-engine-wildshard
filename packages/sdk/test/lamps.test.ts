@@ -1,4 +1,4 @@
-// More lamps than the picture looks at: each command says it once, in plain words, and blames nobody else.
+// More lamps than a zone may have: each command says it once, in plain words, and blames nobody else.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -30,12 +30,12 @@ test('one lamp too many is said once by build, check and hand-in, as the author\
   zone(LAMPS + 1);
   for (const args of [['build', 'mill', '--no-cook'], ['check', 'mill'], ['hand-in', 'mill']]) {
     const { status, said } = wshard(...args);
-    assert.equal(status, 1, said); assert.equal(said.split(`The zone has ${LAMPS + 1} lamps, and only the first ${LAMPS} shine: 1 too many.`).length, 2, `${args[0]}: ${said}`);
+    assert.equal(status, 1, said); assert.equal(said.split(`The zone has ${LAMPS + 1} lamps, and ${LAMPS} is the most: 1 too many.`).length, 2, `${args[0]}: ${said}`);
     assert.doesNotMatch(said, /fault in the SDK|cli\.ts|node:internal/, args[0]);
   }
 });
 
-test('as many as shine are fine', () => {
+test('as many as there is room for are fine', () => {
   zone(LAMPS); const { status, said } = wshard('build', 'mill', '--no-cook');
   assert.equal(status, 0, said); assert.doesNotMatch(said, /too many/);
 });

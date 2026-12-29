@@ -918,6 +918,10 @@ Which parts a cluster has is in its `parts`:
   change, it keeps the light of its 8 until the coarser form comes. So the light may jump there
   if far more than 8 lamps stand together. In Pine Hollow, with 240, the largest jump is 12 of 255
   (online form: 77).
+- **Any lamp of a zone may be among the 8**, whatever its number. Until 28 December 2026 the page looked at a
+  zone's first 255 only, while the cook always counted all of them. A cluster on the card names its first lamp by its row, in 14
+  bits, and the others by how many rows further they are, in 10: `ws_lamp_put` in crates/gpu/src/wgsl/world.wgsl.
+  So a lamp stays dark on a cluster only if it is more than 1,023 behind the first one that reaches it. No file changes for this.
 - **A cluster's ball picks its lamps.** They are the first 8 whose reach touches it, so with other
   balls other lamps go out. `cook renew` writes a ball that picks the same 8 as the shard's, at every
   place where a copy stands: the middle moves until it does. If none can be written, the comparison

@@ -398,9 +398,9 @@ fn ws_shade(s: Surface, p: PixelIn, z: ZoneRow) -> vec3f {
   var light = s.color * (1.0 - s.metal) * ambient / PI;
   light += ws_light_from(z.sun_dir.xyz, z.sun_col.rgb * p.sun, s, p.view);
   for (var i = 0u; i < 8u; i++) {
-    let lamp = (ws_lamps_here[i >> 2u] >> ((i & 3u) * 8u)) & 255u;
+    let lamp = ws_lamp_row(ws_lamps_here, i);
     if (lamp == 0u) { break; }
-    light += ws_lamp(ws_lamps[ws_lamps_here.z + lamp - 1u], s, p);
+    light += ws_lamp(ws_lamps[lamp - 1u], s, p);
   }
   return light + s.glow;
 }

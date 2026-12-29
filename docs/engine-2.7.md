@@ -69,7 +69,7 @@ The plan with its rules and budgets: [npc-plan.md](npc-plan.md). Friendly people
 |--------------------------------------------------|-------------------|
 | Far trees keep their cut-out leaves on arrival   | built             |
 | Room for the own look of all ten zones at once   | planned           |
-| The nearest lamps count, not a zone's first 255  | planned           |
+| The nearest lamps count, not a zone's first 255  | built             |
 | Memory from 2.5 GB to 1.5, with pairs            | planned           |
 | Three of four loaders close when all is there    | in Chrome, 53     |
 | Memory that doesn't creep in the first minutes   | started           |

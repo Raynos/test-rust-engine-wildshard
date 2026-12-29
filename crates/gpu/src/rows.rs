@@ -562,6 +562,11 @@ pub struct LampRow {
     pub spare: f32,
 }
 
+/// A lamp shines on a cluster only if it's at most so many rows behind the first that reaches it: `ws_lamp_put` in
+/// wgsl/world.wgsl, which also has 14 bits for the row of the first one.
+pub const LAMPS_AHEAD: u32 = 1023;
+const _: () = assert!(PoolSizes::LAPTOP.lamps < 1 << 14);
+
 impl LampRow {
     pub const NO_CONE: [f32; 2] = [-1.5, -2.0];
 }

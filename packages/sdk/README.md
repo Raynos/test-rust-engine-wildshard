@@ -76,7 +76,7 @@ export default defineZone({ slug: 'pine-watch', name: 'Pine Watch', seed: 7 }, (
 | `zone.exposure / halo` | Brightness, and the glow seen from afar |
 | `zone.glow(0.8)` | Bloom, 0 to 1; or `glow` in a space's options |
 | `zone.grade((light) => ...)` | The last colour step; also per space |
-| `zone.light({ at, range, ... })` | A lamp; may pulse, or follow a live value. At most 255 in a zone |
+| `zone.light({ at, range, ... })` | A lamp; may pulse, or follow a live value. At most 834 in a zone |
 | `zone.space(name, options, build)` | An interior or level with its own light |
 | `zone.opening({ from, to, at, size })` | A hole from one space to another |
 | `zone.mover(name, object, motion)` | Something that moves |

@@ -87,7 +87,7 @@ folders. If something is wrong, it says what, and makes nothing. Who lives there
 | who lives there, and the same for phones | 5 and 6 MB |
 | things that can be pushed over | 64 |
 | pictures: card, wide, above | 120, 300 and 200 KB |
-| lamps, with all rooms together | 255 |
+| lamps, with all rooms together | 834 |
 
 The 281.25 m hold for every zone. A shader of your own may take 1,200 steps for a pixel, or the cook refuses
 it. A zone that needs up to 1,600 says why in `defineZone`: `budget: { groups: 8, steps: 1600, why: '...' }`. Every loop

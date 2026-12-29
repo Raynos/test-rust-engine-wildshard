@@ -159,14 +159,22 @@ fn cull(@builtin(global_invocation_id) id: vec3u) {
     bits = (bits & select(KEEPS, ~0x3ff0u, hazed)) | (far_list << 4u);
   }
 
-  var near = vec2u(0u);
+  var near = vec3u(0u);
   if ((c.flags & UNLIT) == 0u && ws_frame.soft.w >= 0.0) {   // the shadow picture has no use for lamps
     var n = 0u;
-    for (var i = 0u; i < min(lamps, 255u) && n < 8u; i++) {
+    // The first eight of all that reach it, as the cook reckons too: `format::zone::light::lamps_shown`.
+    // The nearest eight would need every such zone cooked anew, for a jump of at most 12 of 255 in one with 240 lamps.
+    var last = lamps;
+    for (var i = 0u; i < last && n < 8u; i++) {
       let lamp = ws_lamps[(lamps_at + i) * 4u];
       let away = lamp.xyz - stands;
       if (dot(away, away) < (lamp.w + radius) * (lamp.w + radius)) {
-        near[n >> 2u] |= (i + 1u) << ((n & 3u) * 8u);
+        if (n == 0u) {
+          near.z = lamps_at + i + 1u;
+          last = min(lamps, i + LAMPS_AHEAD + 1u);
+        } else {
+          near |= ws_lamp_put(n, lamps_at + i + 1u - (near.z & 0x3fffu));
+        }
         n++;
       }
     }
@@ -195,5 +203,5 @@ fn cull(@builtin(global_invocation_id) id: vec3u) {
     }
   }
   let tie = ws_tie(placed.cluster, c.material, inst.seed) | (place << 8u);
-  ws_seen[mine] = SeenRow(placed.cluster, placed.instance, material | (placed.material & 0xffff0000u), bits, near, lamps_at, tie);
+  ws_seen[mine] = SeenRow(placed.cluster, placed.instance, material | (placed.material & 0xffff0000u), bits, near.xy, near.z, tie);
 }
