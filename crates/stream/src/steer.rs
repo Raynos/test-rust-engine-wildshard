@@ -1343,6 +1343,13 @@ impl Brain {
         }
     }
 
+    /// The pools got larger. What didn't fit at this rest may fit now, so detail looks once more, however long somebody has stood still.
+    pub(crate) fn has_more_room(&mut self) {
+        let z = &mut self.sizes;
+        (z.quiet_s, z.too_fine, z.fitted) = (0.0, None, None);
+        (z.rest_rises, z.patience, z.barred) = (0, 0.0, 0.0);
+    }
+
     /// Picks the margin and the quality from the last sweep.
     fn choose(&mut self) {
         // The pools gave up what is shown, though it still stands there. So they tell what the goal needs, and that
@@ -2358,12 +2365,12 @@ mod tests {
 
     /// Whoever stands still for a while gets no other quality any more, and that would have woken everybody. Shared out
     /// otherwise, the same quality still means another reach for each part. Whoever has slept through it does something new
-    /// when all are woken once more.
+    /// when all are woken once more. Pages that come let detail look again, and that wakes everybody too: so once without them.
     #[test]
     fn nobody_sleeps_on_when_detail_is_shared_anew() {
         let world = heavy();
         // Two pools that are too small for all of it.
-        for limit in [2_300, 2_550] {
+        for (limit, opens) in [(2_300, false), (2_550, false), (2_300, true), (2_550, true)] {
             let mut rig = visit(&world, limit);
             let rest = |rig: &mut crate::sim::flight::Rig, seconds: u32| {
                 for _ in 0..seconds * 120 {
@@ -2376,13 +2383,17 @@ mod tests {
             };
             let was = rest(&mut rig, 30);
             rig.brain.gives_way(0.0);
-            rig.brain.open_pages(limit);
+            if opens {
+                rig.brain.open_pages(limit);
+            }
             let now = rest(&mut rig, 20);
             rig.brain.wake(true, true);
             let woken = rest(&mut rig, 20);
             let all = format!("{limit} pages: {was:?}, then {now:?}, and all woken {woken:?}");
-            println!("LATE {all}");
-            assert!(was.0 < 1.0 && now.1 != was.1, "nothing is shared otherwise, so this shows nothing: {all}");
+            println!("LATE {opens} {all}");
+            // Where detail looks again, it fills the pool to the same mark as before: as many pages, and other ones.
+            let is_other = if opens { now != was } else { now.0 == was.0 && now.1 != was.1 };
+            assert!(was.0 < 1.0 && is_other, "nothing is shared otherwise, so this shows nothing: {all}");
             assert_eq!(now, woken, "some sleep on: {all}");
         }
     }
@@ -2404,6 +2415,29 @@ mod tests {
         let (few, enough) = (short(2_300), short(11_000));
         assert!(few.0 && !enough.0, "{few:?} {enough:?}");
         assert!(few.1 < 0.98 && enough.1 == 1.0, "{few:?} {enough:?}");
+    }
+
+    /// Pages that come while somebody stands still are there for what they lack. In the page of release 56 the pool was 0.6 full after that, and
+    /// detail stayed at 0.85 for good: it had stood still for longer than `FREEZES_S`.
+    #[test]
+    fn pages_that_come_late_bring_detail_back_at_rest() {
+        let world = heavy();
+        for limit in [2_300, 2_600, 2_900] {
+            let mut rig = visit(&world, limit);
+            for f in 0..120 * 20 {
+                stand(&mut rig, 0.0, f == 0);
+            }
+            let was = rig.brain.stats.quality;
+            rig.brain.open_pages(11_000);
+            for _ in 0..120 * 30 {
+                stand(&mut rig, 0.0, false);
+            }
+            let s = &rig.brain.stats;
+            println!("LATE PAGES {limit}: detail {was:.3} before, {:.3} after, {:.2} full", s.quality, s.full[0]);
+            assert!(was < SHORT, "{limit}: nothing was missing, so this shows nothing");
+            assert_eq!(s.quality, 1.0, "{limit}: there is room, and detail stays at {was:.3}");
+            rig.check().unwrap();
+        }
     }
 
     /// Where the pool stays far too small, detail that comes back faster doesn't swing: it comes to rest and stays.
