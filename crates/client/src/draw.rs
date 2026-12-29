@@ -2433,13 +2433,17 @@ async fn run(
     let browser = get(&navigator, "userAgent").as_string().unwrap_or_default();
     let phone = get(data, "phone").is_truthy();
     params.on_machine(&browser, phone);
-    params.made = crate::params::files_for(params.made, params.low, phone);
+    let memory = get(&navigator, "deviceMemory").as_f64();
+    let known = get(data, "known").as_string();
+    let died = get(data, "died").as_string();
+    let ends = get(data, "ends").as_f64().unwrap_or(0.0) as u32;
+    let first = || Taken::first_share(memory, phone, known.as_deref(), died.as_deref(), ends);
+    params.made = crate::params::files_for(params.made, params.low, phone, params.pools.unwrap_or_else(first));
     crate::looks::try_out(&params);
     if params.real() {
         params.pipelines = 0;
     }
     let canvas: OffscreenCanvas = get(data, "canvas").unchecked_into();
-    let memory = get(&navigator, "deviceMemory").as_f64();
     // The files come in while the card gets ready.
     let loading = params
         .real()
@@ -2447,9 +2451,6 @@ async fn run(
         .transpose()?;
     let card = gpu::rows::Card::asked().await;
     let machine = Machine { memory, phone, card };
-    let known = get(data, "known").as_string();
-    let died = get(data, "died").as_string();
-    let ends = get(data, "ends").as_f64().unwrap_or(0.0) as u32;
     let (mut taken, news) = match params.pools {
         Some(share) => (Taken::new(share, params.clock, known.as_deref()), None),
         None => Taken::begin(machine, params.clock, known.as_deref(), died.as_deref(), ends),
