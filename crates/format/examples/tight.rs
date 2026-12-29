@@ -1,10 +1,10 @@
 //! Packs every page of shapes of zone files as the loader would, holds each against the plain one, bit by bit, and counts bytes.
 //!   cargo run --release -p format --example tight -- <zone file as players get it>...
 //! A page lies on the card once for each group that is wanted from it, without the triangles of the others. That is what is counted.
-//! Near pages are only reckoned: blocks of 32 points with six words each, then every number with the bits that it needs there.
-use format::tight::{Packer, TAIL_WORDS, same};
+//! The last word is GREEN if every page fits packed and says the same, near pages too. If not, the loader would refuse the page.
+use format::tight::{Packer, TAIL_WORDS, same, same_near};
 use format::zone::today::{PAGE_WORDS, Today};
-use format::{NearPoint, PAGE_SIZE, Page, page_kind};
+use format::{Page, page_kind};
 
 fn pieces(bytes: usize, piece: usize) -> usize {
     bytes.div_ceil(piece).max(1) * piece
@@ -95,17 +95,6 @@ fn for_group(page: &mut [u32; PAGE_WORDS], group: u32) -> [usize; 2] {
     has
 }
 
-fn near_bits(list: &[NearPoint]) -> usize {
-    list.chunks(32).map(|block| {
-        let each: usize = (0..8).map(|k| {
-            let v = block.iter().map(|p| if k < 4 { p.color[k] } else { p.extra[k - 4] });
-            let (low, high) = v.fold((u16::MAX, 0), |(l, h), v| (l.min(v), h.max(v)));
-            16 - (high - low).leading_zeros() as usize
-        }).sum();
-        6 * 32 + each * block.len()
-    }).sum()
-}
-
 fn count(path: &str) -> Vec<Sum> {
     let bytes = std::fs::read(path).expect("reads the zone");
     let mut read = |at: u64, to: &mut [u8]| {
@@ -122,16 +111,29 @@ fn count(path: &str) -> Vec<Sum> {
         let raw: &[u8] = bytemuck::cast_slice(&out[..]);
         let head = *Page::header(raw).expect("a head");
         let plain_bytes = head.triangle_offset as usize + head.triangle_count as usize * 4;
+        let mut near_wrong = 0;
         let near = entries.get(e.near_page as usize).map(|near| {
             let mut to = Box::new([0u32; PAGE_WORDS]);
             zone.page(e.near_page, &mut read, &mut to).map_err(|e| e.to_string()).expect("a page");
             let raw: &[u8] = bytemuck::cast_slice(&to[..]);
             let list = Page::parse_near(raw).expect("near points");
             assert_eq!(list.len(), near.point_count as usize);
-            (64 + list.len() * 16, 64 + near_bits(list).div_ceil(8))
+            let plain = 64 + list.len() * 16;
+            let mut packed = to.clone();
+            match packer.near(&mut packed) {
+                Ok(words) => {
+                    near_wrong += usize::from(!same_near(&to[..], &packed[..]));
+                    (plain, words * 4, false)
+                }
+                Err(e) => {
+                    println!("{path}: near page of page {i}: {e}");
+                    (plain, plain, true)
+                }
+            }
         });
         let s = &mut by[e.tier.min(15) as usize];
         s.pages += 1;
+        s.wrong += near_wrong;
         s.whole[0] += pieces(plain_bytes, 2048);
         s.whole[1] += head.triangle_count as usize;
         for group in head.first_group..head.first_group + head.group_count as u32 {
@@ -185,12 +187,12 @@ fn count(path: &str) -> Vec<Sum> {
                 let wide = [w(0), w(1), w(2), w(3), w(4), (t[0] >> 25 & 7) as usize, b(0) + b(1) + b(2) + b(3), b(4) + b(5), b(6) + b(7)];
                 s.fields.iter_mut().zip(wide).for_each(|(f, w)| *f += w * all);
             }
-            if let Some((plain, packed)) = near {
+            if let Some((plain, packed, over)) = near {
                 s.near[0] += 1;
                 s.near[1] += pieces(plain, 2048);
                 s.near[2] += pieces(packed, 2048);
                 s.near[3] += pieces(packed, 1024);
-                s.near[4] += usize::from(packed > PAGE_SIZE);
+                s.near[4] += usize::from(over);
             }
         }
     }
@@ -217,5 +219,7 @@ fn main() {
     steps.iter().enumerate().filter(|s| s.1.pages > 0).for_each(|(k, s)| s.say(&format!("step {k}")));
     every.say("all");
     every.say_fields();
-    assert_eq!(every.wrong, 0, "pages with a bit that differs");
+    let bad = [every.wrong, every.over, every.near[4]];
+    println!("{}: {} pages with a bit that differs, {} pages of shapes and {} near pages without room", if bad == [0; 3] { "GREEN" } else { "RED" }, bad[0], bad[1], bad[2]);
+    std::process::exit(i32::from(bad != [0; 3]));
 }
