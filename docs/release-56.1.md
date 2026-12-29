@@ -27,7 +27,7 @@ Nine Dragon City has its evening sun inside too, and small computers can't lose 
 
 ## Known
 
-- **The first journey into the city by the menu still takes 7 to 8 seconds** until one can walk
+- **The journey into the city by the menu takes 7 to 10 seconds the first time** until one can walk, much as with 56. In one of two rounds 56.1 took 10 s the second time too, where 56 took 5; the other round didn't show it
 - **The city's phone file is the one of 55:** nothing of the new evening light is in it
 - **Seen from Signal Dunes, one round tower in the middle of Nine Dragon has no windows.** The cure comes with 57
 - **From 340 m on some of the city's lit squares lie on beams and on the temple**
@@ -53,7 +53,9 @@ As Jake wished on 28 December: five minutes before the release, the rest is mend
 - Every file of the world by its sum: only the world's lists, the city and Cratefall are new, all others are as online
 - The download by its sums: 728.0 MB for computers, 2.3 less than 56; 563.7 for phones, 0.1 less
 - What the city costs the graphics card, 56 beside 56.1: 15.1 ms a picture against 18.6 in the Night Market, 13.1 against 13.5 from the air. The camera stood still; one load of 56.1, on a busy Mac
-- The jump into the city by the menu, 55 and 56 one after the other, alone on a Mac. Until one can walk after the first jump 55 took 7.9 and 7.1 s, 56 took 7.3 and 6.8
+- The jump into the city by the menu, 56 and 56.1 in one turn on a busy Mac, seconds until one can walk, first and second jump. 56 first: 8.0 and 5.1, then 56.1 with 9.8 and 10.2.
+  56.1 first: 8.4 and 4.5, then 56 with 8.5 and 4.6. Ground, houses and walls were there in every picture of that moment.
+  On a quieter Mac 55 had taken 7.9 and 3.8, then 7.1 and 3.7; 56 took 7.3 and 3.7, then 6.8 and 4.2
 
 ## Not run before the release
 
