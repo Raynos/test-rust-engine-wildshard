@@ -123,6 +123,12 @@ const NEAR: f32 = 8.0;
 /// Metres between the crumbs that mark the way they came, and as many of those as they go back if nothing leads out.
 const CRUMB: f32 = 0.5;
 const BACK: f32 = 5.0;
+/// Whoever falls so far, or farther, doesn't get back up by themselves. If nothing leads out where they land, they go back to
+/// where they stood before, as long as they are within `PIT` metres of where they landed.
+const FELL: f32 = 4.0;
+/// Only who is in the air for longer than that falls.
+const FALLS: f32 = 0.5;
+const PIT: f32 = 12.0;
 /// Of who comes in through the back of a surface, or up a step, so much fits everywhere on that way. A door doesn't let
 /// it through.
 const THIN: Body = Body::capsule(0.12, 0.9).on_foot();
@@ -342,6 +348,10 @@ pub struct Walker {
     /// Where they were last led out from, and how many times on end that was near there.
     left: Option<(Vec3, u8)>,
     crumbs: Crumbs,
+    /// It has fallen since it last stood firmly, and hasn't only climbed down or ridden.
+    fell: bool,
+    /// Where it stood before its last deep fall, and where it stood first after that.
+    brink: Option<[Vec3; 2]>,
     pub counts: Counts,
 }
 
@@ -586,6 +596,8 @@ impl Walker {
             led: None,
             left: None,
             crumbs: Crumbs { whole: true, ..Crumbs::default() },
+            fell: false,
+            brink: None,
             counts: Counts::default(),
         }
     }
@@ -691,6 +703,7 @@ impl Walker {
         self.hangs -= by;
         self.anchor -= by;
         self.pit = self.pit.map(|p| p - by);
+        self.brink = self.brink.map(|b| b.map(|p| p - by));
         self.trail = self.trail.map(|t| t.map(|p| p - by));
         self.began -= by;
         self.back = self.back.map(|(p, n)| (p - by, n));
@@ -1303,13 +1316,24 @@ impl Walker {
         }
         match found {
             Found::Way(_) => self.sets_out(touch, near),
-            Found::Nothing(room) if held => self.goes_back(touch, near, surely && !room, room),
+            Found::Nothing(room) if held => {
+                // A closed pit is let alone like any room, but not for whoever fell into it: from above it has a way in.
+                let fell = self.brink.filter(|[from, to]| room && to.distance(self.feet) < PIT && !leads_past(touch, near, &[self.feet, *from]));
+                if let Some([from, _]) = fell {
+                    self.counts.rescued += 1;
+                    self.put_back(from);
+                    return;
+                }
+                self.goes_back(touch, near, surely && !room, room);
+            }
             _ => {}
         }
     }
 
     fn strides(&mut self, touch: Here, near: &[Near], wish: Wish) {
         if self.climbs(touch, near, wish) {
+            // Who holds on doesn't fall any longer.
+            self.drops = Drops::default();
             return;
         }
         let wish = Wish {
@@ -1455,6 +1479,7 @@ impl Walker {
             }
         }
         if self.ground.is_some() {
+            self.fell |= self.drops.secs > FALLS;
             self.glide = Glide::default();
             self.jumps = 0;
             self.wedged = 0.0;
@@ -1472,6 +1497,12 @@ impl Walker {
                 && self.settled
                 && !self.blown.is_no_home(&touch.air, near, self.feet)
             {
+                if let Some(from) = self.firm.filter(|f| self.fell && f.y - self.feet.y > FELL) {
+                    // A step back from the edge, if they came along there.
+                    let before = self.trail.iter().flatten().find(|p| (0.5..2.5).contains(&p.distance(from)) && (p.y - from.y).abs() < 1.0);
+                    self.brink = Some([before.copied().unwrap_or(from), self.feet]);
+                }
+                self.fell = false;
                 self.firm = Some(self.feet);
                 // Away from there, it is no longer the same fall.
                 self.back = self.back.filter(|b| b.0.distance(self.feet) < AGAIN);

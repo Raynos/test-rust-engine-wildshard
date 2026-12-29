@@ -1018,3 +1018,45 @@ fn nobody_who_swims_dives_or_treads_water_is_led() {
         }
     }
 }
+
+/// They run over the edge into a pit that wide and long and `deep` metres deep, and then press to all sides for 30 s. Whether
+/// they were put back, after how many seconds, and where they are.
+fn run_into(list: &[Tri], deep: f32) -> (u32, f32, Vec3) {
+    let t = land(list, false);
+    let mut w = on(&t, v(-5.0, 0.0, 0.0));
+    let go = |way: Vec3, w: &mut Walker| w.go(&t, &HERE, Wish { way, ..Default::default() }, DT);
+    // Over the edge they let go, or they would get hold of the other side.
+    for _ in 0..240 {
+        let over = w.stands_on().is_none();
+        go(if over { Vec3::ZERO } else { Vec3::X * if w.feet().y > -0.5 { 1.0 } else { 0.0 } }, &mut w);
+    }
+    assert!((w.feet().y + deep).abs() < 0.1, "{deep} m deep: {:?}", w.feet());
+    for i in 0..1800u32 {
+        go(side(i / 40), &mut w);
+        if w.counts.rescued > 0 {
+            return (w.counts.rescued, i as f32 * DT, w.feet());
+        }
+    }
+    (0, 30.0, w.feet())
+}
+
+#[test]
+fn whoever_fell_into_a_closed_pit_goes_back_to_its_edge() {
+    // Too wide to be led up between its walls, and too high for any jump. In a larger one they walk about, and count as free.
+    for (wide, long) in [(2.0, 3.0), (2.4, 3.0), (3.0, 3.5)] {
+        let (back, secs, feet) = run_into(&hole(wide, long, 9.0), 9.0);
+        assert!(back == 1 && secs > 1.0, "{wide} by {long}: {back} after {secs} s");
+        assert!(feet.y > -0.05 && feet.x < -wide * 0.5 && feet.x > -wide * 0.5 - 2.5, "{wide} by {long}: {feet:?}");
+    }
+}
+
+#[test]
+fn whoever_fell_where_a_way_leads_on_is_let_alone() {
+    // The same pit with a passage out of it, 20 m long.
+    let mut list = floor(-9.0);
+    for (min, max) in [([-60., -60.], [-1.2, 60.]), ([1.2, -60.], [60., -0.8]), ([1.2, 0.8], [60., 60.]), ([-1.2, -60.], [1.2, -1.5]), ([-1.2, 1.5], [1.2, 60.])] {
+        list.extend(block(v(min[0], -10.0, min[1]), v(max[0], 0.0, max[1])));
+    }
+    let (back, _, feet) = run_into(&list, 9.0);
+    assert!(back == 0 && feet.y < -8.0, "{back} {feet:?}");
+}
