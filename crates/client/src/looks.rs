@@ -60,6 +60,8 @@ pub struct Look {
     pub shafts: f32,
     /// Sunbeams in the air, for a zone that has `shadows`.
     pub beams: Option<Beams>,
+    /// How much of each part of the world's air it has, 0 to 1: `ZoneRow::air`. It holds under the open sky.
+    pub air: [f32; 4],
     /// Below the horizon it shows what its own sky's shader paints there, a sea of cloud. Above it all zones have the world's sky.
     pub below: bool,
     /// It is lit for the evening, and so much of the light the sky has over it; 0 is day, like everywhere.
@@ -71,9 +73,9 @@ pub struct Look {
 
 impl Look {
     /// All that `read` knows.
-    pub const WORDS: [&str; 21] = [
+    pub const WORDS: [&str; 22] = [
         "shade", "back", "crowns", "wide", "frame", "shadows", "shadows_from", "even", "tall", "glow_from", "lens", "outside", "shafts", "below", "evening",
-        "eye", "eye_halls", "contact", "beams", "lamp_fade", "least",
+        "eye", "eye_halls", "contact", "beams", "air", "lamp_fade", "least",
     ];
 
     /// One line of a zone's traits. None if its numbers are wrong; a word of a later version is left out.
@@ -107,11 +109,12 @@ impl Look {
             "outside" => [self.outside] = numbers(rest).filter(|[n]| *n > 0.0 && *n <= 1.0)?,
             "contact" => [self.contact] = numbers(rest).filter(|[n]| (0.0..=2.0).contains(n))?,
             "shafts" => [self.shafts] = numbers(rest).filter(|[n]| (0.0..=4.0).contains(n))?,
+            "air" => self.air = numbers(rest).filter(|n: &[f32; 4]| n.iter().all(|n| (0.0..=1.0).contains(n)) && (n[1] > 0.0 || n[3] == 0.0))?,
             "beams" if rest == ["0"] => self.beams = None,
             "beams" => {
                 let [strength, r, g, b, reach, from, to] = numbers(rest)?;
                 let fits = (0.0..=8.0).contains(&strength) && [r, g, b].iter().all(|c| (0.0..=1.0).contains(c)) && (8.0..=80.0).contains(&reach) && from < to;
-                self.beams = Some(Beams { strength, colour: [r, g, b], reach, high: [from, to] }).filter(|_| fits)?.into();
+                self.beams = Some(fits.then_some(Beams { strength, colour: [r, g, b], aside: 1.0, reach, high: [from, to] })?);
             }
             "frame" => self.frame = numbers(rest)?,
             "shadows" => self.shadows = numbers(rest)? != [0.0],
@@ -142,6 +145,8 @@ pub struct Looks {
 
 /// `Params::looks`: with 1 each zone shows its trial, and with 2 also the shadows and the even glow, whether a zone asks for them or not.
 static TRIAL: AtomicU32 = AtomicU32::new(0);
+/// `Params::air`: with 1 every zone has all of the world's air, whatever it says.
+static EVERYWHERE: AtomicU32 = AtomicU32::new(0);
 
 /// What an address asks for of the two trials, `looks` and `wide`. Online nothing: there it is the same picture for everybody.
 fn asked(p: &Params) -> (u32, f32) {
@@ -156,6 +161,7 @@ pub fn try_out(p: &Params) {
     let (trial, wider) = asked(p);
     TRIAL.store(trial, Relaxed);
     WIDER.store(wider.to_bits(), Relaxed);
+    EVERYWHERE.store((p.made.is_empty() && p.air == Some(true)) as u32, Relaxed);
 }
 
 /// In `ZoneRow::light`'s second number.
@@ -182,6 +188,15 @@ impl Looks {
     /// `ZoneRow::light` of a zone's space.
     pub fn light_of(&self, space: usize) -> [f32; 4] {
         self.light(space, TRIAL.load(Relaxed))
+    }
+
+    /// `ZoneRow::air` of a zone's space: a hall under the ground has none of it.
+    pub fn air_of(&self, space: usize) -> [f32; 4] {
+        match (space, EVERYWHERE.load(Relaxed)) {
+            (0, 0) => self.now(TRIAL.load(Relaxed)).air,
+            (0, _) => [1.0; 4],
+            _ => [0.0; 4],
+        }
     }
 
     /// `Looks::frame` in crates/gpu, or none.
@@ -260,9 +275,10 @@ impl Looks {
 
 impl Looks {
     /// The sunbeams of a zone where they have so much of their strength, or none. Without live shadows nobody knows where they are.
-    pub fn beams(&self, share: f32) -> Option<Beams> {
+    /// `or`: what a zone has that says nothing of them.
+    pub fn beams(&self, share: f32, or: Option<Beams>) -> Option<Beams> {
         let look = self.now(TRIAL.load(Relaxed));
-        look.beams.filter(|_| look.shadows && share > 0.0).map(|b| Beams { strength: b.strength * share, ..b })
+        look.beams.or(or).filter(|_| look.shadows && share > 0.0).map(|b| Beams { strength: b.strength * share, ..b })
     }
 }
 
@@ -428,14 +444,27 @@ mod tests {
     }
 
     #[test]
+    fn a_zone_has_as_much_of_the_worlds_air_as_it_says() {
+        let mut own = Look::default();
+        own.read("air", &["1", "0.5", "1", "0"]).unwrap();
+        let zone = Looks { own, trial: own };
+        assert_eq!([zone.air_of(0), zone.air_of(1)], [[1.0, 0.5, 1.0, 0.0], [0.0; 4]], "a hall has none");
+        assert_eq!(Looks::default().air_of(0), [0.0; 4], "and who says nothing has none either");
+        // The shade of clouds is a part of the light.
+        for odd in ["1 1 1", "1.1 1 1 1", "-0.1 1 1 1", "1 0 1 1", "1 1 1 warm"] {
+            assert!(own.read("air", &odd.split(' ').collect::<Vec<_>>()).is_none(), "{odd}");
+        }
+    }
+
+    #[test]
     fn a_zone_with_live_shadows_may_have_sunbeams() {
         let mut own = Look { shadows: true, ..Look::default() };
         own.read("beams", &["1.3", "1", "0.815", "0.51", "44", "14", "34"]).unwrap();
-        let plain = Beams { strength: 1.3, colour: [1.0, 0.815, 0.51], reach: 44.0, high: [14.0, 34.0] };
+        let plain = Beams { strength: 1.3, colour: [1.0, 0.815, 0.51], aside: 1.0, reach: 44.0, high: [14.0, 34.0] };
         let zone = Looks { own, ..Looks::default() };
-        assert_eq!((zone.beams(1.0), zone.beams(0.0)), (Some(plain), None));
-        assert_eq!(zone.beams(0.5).unwrap().strength, 0.65);
-        assert!(Looks { own: Look { shadows: false, ..own }, ..zone }.beams(1.0).is_none() && Looks::default().beams(1.0).is_none());
+        assert_eq!((zone.beams(1.0, None), zone.beams(0.0, None)), (Some(plain), None));
+        assert_eq!(zone.beams(0.5, None).unwrap().strength, 0.65);
+        assert!(Looks { own: Look { shadows: false, ..own }, ..zone }.beams(1.0, None).is_none() && Looks::default().beams(1.0, None).is_none());
         for odd in ["9 1 1 1 44 14 34", "1 1 1 1 4 14 34", "1 1 1 1 44 34 14", "1 2 1 1 44 14 34", "1"] {
             assert!(own.read("beams", &odd.split(' ').collect::<Vec<_>>()).is_none(), "{odd}");
         }

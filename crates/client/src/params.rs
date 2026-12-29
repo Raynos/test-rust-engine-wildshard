@@ -101,15 +101,20 @@ pub struct Params {
     pub loaders: Option<u32>,
     /// Pieces of docs/memory-1gb-plan.md, all off: `tight`, `thin`, `most`, `shows`, `hidefolk`, `fixed` and `ring` in the address.
     pub trials: gpu::rows::Trials,
-    /// Whether shapes are packed while loading, `trials.tight`. Without a word computers do: `on_machine`.
+    /// Whether shapes are packed while loading, `trials.tight`. Without a word computers and iPhones do: `on_machine`.
     pub tight: Option<bool>,
     /// Millions of bytes that may be on their way at once: answers, downloads and zones that are being opened. 0: as before.
-    pub way: u32,
+    /// `None`: by the machine, `OnBrowser::way`.
+    pub way: Option<u32>,
     /// Whether shapes that lay on the card stay ready in memory for when one comes back.
     pub ready: bool,
     /// Whether the loaders' answers give their memory back as soon as they are on the card, and not when the browser tidies up.
     /// `gives=0`: the old way.
     pub gives: bool,
+    /// The world's air, `gpu::rows::AIR`, or with `airs` the numbers that stand there, as many as are given. `None`: on computers in high
+    /// graphics, for the zones that ask for it. `air=0`: nowhere. `air=1`: all of it in every zone, to try it out.
+    pub air: Option<bool>,
+    pub airs: gpu::rows::Air,
     /// After so many seconds in which nobody asked for anything all loaders but one end: see `rest`. 0: never. `None`: by the
     /// browser, `OnBrowser::rests`.
     pub rests: Option<f64>,
@@ -189,11 +194,16 @@ pub struct Params {
     /// before anybody could look at it, and loading it takes a hot phone the power that its pictures need. 1 is off.
     /// Where the address says nothing the pools decide: `swift_on`.
     pub swift: Option<f32>,
+    /// While the picture is drawn much smaller than the canvas, detail is chosen for so much of its height at least:
+    /// `steering::Fewer`. 1 is off.
+    pub fewer: f32,
     /// Seconds until whoever stops after such flight has all of the detail again.
     pub regain: f32,
     /// A picture is sent before the streamer works for the next one: `World::update`. For Safari, which begins a worker's next
     /// picture only when the graphics card is done with the last, so that otherwise each of the two waits for the other.
     pub early: bool,
+    /// Small pictures that repeat lie on the card as pictures of their own, `small.rs`. `small=0` is off: `Params::small_whole`.
+    pub small: Option<bool>,
     /// Of so many pictures one is drawn, and the others are that one, moved to where the camera is then: `Renderer::draw_between`.
     pub between: u32,
     /// Where only few of the zones' own shaders are made: 1 loads no picture that nothing reads, 2 no near page either.
@@ -230,6 +240,9 @@ pub struct Params {
     pub trunks: u32,
     /// The world in two passes, the second only what the first doesn't hide: `Setup::passes`. 1: where that pays, 2: always.
     pub passes: u32,
+    /// `Setup::once`. 0 keeps the first pass's samples for the second, as up to release 60.4: 375 MB more in the wood, but 20 took
+    /// 1.05 ms longer there (quiet, 29 December). `once=1` in the address is 20.
+    pub once: u32,
     /// 1: what zones are trying out in light and picture, 2: and shadows and an even glow in all of them. And how strong the wide glow is: `looks::try_out`.
     pub looks: u32,
     pub wide: f32,
@@ -304,9 +317,11 @@ impl Default for Params {
             loaders: None,
             trials: gpu::rows::Trials::default(),
             tight: None,
-            way: 0,
+            way: None,
             ready: false,
             gives: true,
+            air: None,
+            airs: gpu::rows::AIR,
             rests: None,
             ahead: 4,
             fps: 0.0,
@@ -342,8 +357,10 @@ impl Default for Params {
             behind: 0.0,
             copied: None,
             swift: None,
+            fewer: 1.0,
             regain: 2.0,
             early: false,
+            small: None,
             between: 0,
             worn: 0,
             apart: true,
@@ -360,6 +377,7 @@ impl Default for Params {
             hiding: true,
             trunks: 20,
             passes: 1,
+            once: 0,
             looks: 0,
             wide: 1.0,
             sun: 1,
@@ -403,9 +421,19 @@ impl Params {
         !self.low && self.shafts.unwrap_or(!self.phone)
     }
 
+    /// `View::air`.
+    pub fn air(&self) -> gpu::rows::Air {
+        if self.air.unwrap_or(!self.low && !self.phone) { self.airs } else { Default::default() }
+    }
+
     /// The same for sunbeams in the air.
     pub fn has_beams(&self) -> bool {
         !self.low && self.beams.unwrap_or(!self.phone)
+    }
+
+    /// Whether small pictures that repeat lie on the card whole. Up to 8 MB there, so not on phones and not in low graphics.
+    pub fn small_whole(&self) -> bool {
+        self.small.unwrap_or(!self.low && !self.phone)
     }
 
     /// Whether a zone that asks for an eye has one. On phones and in low graphics only for who asks for it, until its price is known.
@@ -474,8 +502,11 @@ impl Params {
         self.makers.get_or_insert(on.makers);
         self.loaders.get_or_insert(on.loaders);
         self.rests.get_or_insert(on.rests);
+        self.way.get_or_insert(on.way);
         self.gently.get_or_insert(on.gently);
-        self.trials.tight = *self.tight.get_or_insert(!phone);
+        // An iPhone 13 was as fast with packed shapes as with plain ones, 37 to 38 pictures a second over four visits begun at the same
+        // warmth, in the same memory, and nearer shapes fit into its store. Nobody has tried it on an Android phone.
+        self.trials.tight = *self.tight.get_or_insert(!phone || is_safaris(browser));
         if phone && self.low {
             self.hold.get_or_insert(PHONES_HOLD);
         }
@@ -643,9 +674,14 @@ impl Params {
             "hidefolk" => self.trials.hides_folk = on()?,
             "fixed" => self.trials.fixed = on()?,
             "ring" => self.trials.ring = on()?,
-            "way" => self.way = between(value, 0, 1_000)?,
+            "way" => self.way = Some(between(value, 0, 1_000)?),
             "ready" => self.ready = on()?,
             "gives" => self.gives = on()?,
+            "air" => self.air = Some(on()?),
+            "airs" => {
+                let own = value.split(',').map(|v| between(v, -1e6, 1e6)).collect::<Option<Vec<f32>>>()?;
+                self.airs.as_flattened_mut().get_mut(..own.len())?.copy_from_slice(&own);
+            }
             "rests" => self.rests = Some(between(value, 0.0, 3_600.0)?),
             "ahead" => self.ahead = between(value, 1, 4)?,
             "hold" => self.hold = Some(between(value, 0.0, 240.0)?),
@@ -694,6 +730,8 @@ impl Params {
             "hiding" => self.hiding = on()?,
             "trunks" => self.trunks = between(value, 0, 1000)?,
             "passes" => self.passes = between(value, 0, 2)?,
+            // 1 is as much as by itself.
+            "once" => self.once = match between(value, 0, 200)? { 1 => 20, n => n },
             "frame" => self.frame = on()?,
             "contact" => self.contact = Some(between(value, 0.0, 2.0)?),
             "shafts" => self.shafts = Some(on()?),
@@ -712,9 +750,11 @@ impl Params {
             "copied" => self.copied = Some(between(value, 64.0, 4096.0)? as u32),
             "behind" => self.behind = between(value, 0.0, 2.0)?,
             "swift" => self.swift = Some(between(value, 0.25, 1.0)?),
+            "fewer" => self.fewer = between(value, 0.5, 1.0)?,
             "remembers" => self.remembers = on()?,
             "regain" => self.regain = between(value, 0.5, 20.0)?,
             "early" => self.early = on()?,
+            "small" => self.small = Some(on()?),
             "between" => self.between = between(value, 0.0, 4.0)? as u32,
             "hide" => self.hide = between(value, 0, 3)?,
             "within" => self.within = between(value, 0, 80)?,
@@ -751,6 +791,13 @@ fn file_name(s: &str) -> Option<String> {
 }
 
 /// As many pages as an iPhone gets, or fewer.
+/// Of `Params::way` millions of bytes: so many pages that may be asked for and not yet copied, and bytes of downloads. The rest is
+/// for the zone that is being opened. Of 60 that is 16.8 MB of pages, 8 of downloads and 35 for the zone.
+pub fn on_the_way(way: u32) -> [u64; 2] {
+    let bytes = way as u64 * 1_000_000;
+    [(bytes * 28 / 100).div_ceil(gpu::rows::PAGE_BYTES as u64), bytes * 2 / 15]
+}
+
 fn has_few(sizes: gpu::rows::PoolSizes) -> bool {
     sizes.pages <= gpu::rows::PoolSizes::IPHONE.pages
 }
@@ -761,8 +808,10 @@ fn has_few(sizes: gpu::rows::PoolSizes) -> bool {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct OnBrowser {
     /// How many workers load. What takes a hot iPhone 13 its pictures in flight is the loading, so one does it there. Each has a
-    /// memory of its own too, which never shrinks.
+    /// memory of its own too, which never shrinks: so two do it on a computer with Chrome's engine, where that was weighed.
     pub loaders: u32,
+    /// `Params::way`: with two loaders, so that what is under way never piles up behind them.
+    pub way: u32,
     /// After how many quiet seconds all loaders but one end: see `rest`. Only where ten fresh jumps out of ten had all their
     /// groups after it, and that is Chrome's engine on a computer in high graphics. An iPhone has one loader, so nothing could end
     /// there. Safari on a Mac has four, but there it isn't proved.
@@ -785,9 +834,12 @@ impl OnBrowser {
     /// `name`: what the browser calls itself. `low`: with the low graphics.
     pub fn of(name: &str, phone: bool, low: bool) -> OnBrowser {
         let (safaris, less) = (is_safaris(name), low || phone);
+        // Where it was weighed: Chrome's engine on a computer, in high graphics.
+        let weighed = !less && name.contains("Chrome/");
         OnBrowser {
-            loaders: if less && safaris { 1 } else { 4 },
-            rests: if !less && name.contains("Chrome/") { 10.0 } else { 0.0 },
+            loaders: if less && safaris { 1 } else if weighed { 2 } else { 4 },
+            way: if weighed { 60 } else { 0 },
+            rests: if weighed { 10.0 } else { 0.0 },
             gently: less && safaris,
             makers: (phone && safaris) as u32,
             own: (phone && safaris).then_some(PHONES_OWN),
@@ -987,7 +1039,7 @@ mod tests {
             // Packed shapes need less room, and that is all they change here.
             let as_big = if p.trials.tight { plain.packed() } else { plain };
             assert_eq!((sizes.trials, PoolSizes { trials: Trials::default(), ..sizes }), (p.trials, as_big));
-            (p.trials, p.way, p.ready, p.gives)
+            (p.trials, p.way.unwrap_or(0), p.ready, p.gives)
         };
         let off = Trials::default();
         assert_eq!(plan(""), (off, 0, false, true));
@@ -995,6 +1047,7 @@ mod tests {
         assert_eq!(plan("?most=2000&shows=2&hidefolk=1"), (Trials { most: 2000, shows: 2, hides_folk: true, ..off }, 0, false, true));
         assert_eq!(plan("?fixed=1&ring=1&way=60&ready=1&gives=0"), (Trials { fixed: true, ring: true, ..off }, 60, true, false));
         assert!(Params::parse("?shows=3").is_err());
+
         // Pictures that nothing reads need no room.
         let tiles = |query: &str, size| Params::on_page(query, false, "").unwrap().sizes(Share::named(size).unwrap()).tiles;
         assert_eq!([tiles("", "large"), tiles("?low=1", "large"), tiles("?low=1&worn=0", "large")], [16_384, 8_192, 16_384]);
@@ -1027,9 +1080,10 @@ mod tests {
         assert_eq!(of("?fbclid=low", true), low);
     }
 
-    /// One store, one form, for all zones of a visit: computers pack, phones as soon as a real one has shown it, and the address has the last word.
+    /// One store, one form, for all zones of a visit: computers and iPhones pack, other phones don't, and the address has the last word.
     #[test]
-    fn computers_pack_their_shapes_and_the_address_has_the_last_word() {
+    fn computers_and_iphones_pack_their_shapes_and_the_address_has_the_last_word() {
+        const IPHONE: &str = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Mobile/15E148 Safari/604.1";
         let packs = |query: &str, phone: bool| {
             let mut p = Params::on_page(query, phone, "").unwrap();
             p.on_machine("", phone);
@@ -1037,6 +1091,12 @@ mod tests {
         };
         assert_eq!([packs("", true), packs("?low=0", true), packs("", false), packs("?low=1", false)], [false, false, true, true]);
         assert_eq!([packs("?tight=1", true), packs("?tight=0", false)], [true, false]);
+        let on_iphone = |query: &str| {
+            let mut p = Params::on_page(query, true, "").unwrap();
+            p.on_machine(IPHONE, true);
+            p.trials.tight
+        };
+        assert_eq!(["", "?low=0", "?tight=0"].map(on_iphone), [true, true, false]);
         // A computer's store holds as much as before in five eighths of the room, and a phone's keeps its size.
         let store = |query: &str, name: &str| {
             let s = Params::on_page(query, false, "").unwrap().sizes(Share::named(name).unwrap());
@@ -1096,6 +1156,11 @@ mod tests {
         ];
         // An Android phone has the pools of a card that takes more, and as many loaders as a computer.
         assert!(others.iter().all(|name| makers_of(name, true) == 0 && loaders_of(name, true) == 4 && !loads_gently(name, true)));
+        // Two loaders, and a limit on what is under way: Chrome's engine on a computer in high graphics.
+        assert_eq!([(&others[0], false), (&others[0], true), (&others[1], true), (&others[2], false), (&safari[3], false)].map(|(name, less)| {
+            let on = OnBrowser::of(name, false, less);
+            (on.loaders, on.way)
+        }), [(2, 60), (4, 0), (4, 0), (4, 0), (4, 0)]);
         // Loaders end only where that is proved: Chrome's engine, on a computer, in high graphics.
         assert_eq!([rests_of(&others[0], false), rests_of(&others[0], true), rests_of(&others[1], true), rests_of(&others[2], false)], [10.0, 0.0, 0.0, 0.0]);
         assert!(safari.iter().all(|name| [true, false].iter().all(|&less| rests_of(name, less) == 0.0)));
@@ -1189,6 +1254,12 @@ mod tests {
         assert_eq!(asked(false, true), [false, false, true]);
         assert_eq!([asked(true, false), asked(true, true)], [[false; 3]; 2]);
         assert!(!has("?low&shafts=1", false, false));
+        // The world's air: on computers in high graphics, and with other numbers for whoever tries them.
+        let air = |query: &str, phone| Params { phone, ..Params::parse(query).unwrap() }.air();
+        let (all, none) = (gpu::rows::AIR, gpu::rows::Air::default());
+        assert_eq!([air("", false), air("?low=1", false), air("", true), air("?air=0", false), air("?air=1", true)], [all, none, none, none, all]);
+        assert_eq!(air("?airs=0.5,900", false)[0], [0.5, 900.0, all[0][2], all[0][3]]);
+        assert!(Params::parse("?airs=warm").is_err());
         let beams = |query: &str, phone| Params { phone, ..Params::parse(query).unwrap() }.has_beams();
         assert_eq!([beams("", false), beams("?beams=0", false), beams("?low&beams=1", false), beams("", true), beams("?beams=1", true)], [true, false, false, false, true]);
     }

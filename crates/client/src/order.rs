@@ -315,6 +315,8 @@ pub struct Line {
     gaps: [u64; 3],
     /// See `gently`.
     gently: bool,
+    /// See `holds_at_most`. 0: as much as the line fills.
+    most_coming: u64,
     /// The visit has downloaded too much.
     limit: Limit,
     /// Requests made so far.
@@ -486,6 +488,12 @@ impl Line {
     /// sooner, but a hot phone draws its pictures late while files stream in.
     pub fn gently(&mut self, gently: bool) {
         self.gently = gently;
+    }
+
+    /// No request goes while so many bytes are still coming, and none is larger than half of that. What has come of a request lies
+    /// in memory until its end, so this is also the most that downloads take there. 0: no such limit.
+    pub fn holds_at_most(&mut self, bytes: u64) {
+        self.most_coming = bytes;
     }
 
     /// How much of what is loaded ahead has room on disk.
@@ -961,7 +969,8 @@ impl Line {
         };
         let is_short = !wanted && !self.gently && self.under_way(false) < enough;
         let most = if is_short { MORE_AHEAD } else { most };
-        self.running[!wanted as usize] < most && !is_full
+        let holds = self.most_coming == 0 || self.on_way + LEAST <= self.most_coming;
+        self.running[!wanted as usize] < most && !is_full && holds
     }
 
     /// A piece and its neighbours that go into one request with it.
@@ -1166,6 +1175,10 @@ impl Line {
             true if self.gently => GENTLY.1,
             true if self.somebody_waits() => self.fills(),
             _ => MOST[k],
+        };
+        let most = match self.most_coming {
+            0 => most,
+            all => most.min(all / 2).min(all.saturating_sub(self.on_way)).max(LEAST),
         };
         ((self.rate * lasts) as u64).clamp(LEAST, most)
     }
@@ -2401,6 +2414,33 @@ mod tests {
         (0..100).for_each(|i| l.want(0, 2_000 + 10 * i, 1.0));
         let wanted = all(&mut l);
         assert!(wanted.len() == GENTLY.0 && wanted.iter().all(|f| f.wanted));
+    }
+
+    #[test]
+    fn no_more_is_on_its_way_than_may_lie_in_memory() {
+        let most = 8 << 20;
+        let take = |limit: u64| {
+            let mut l = alike(4_000, false);
+            l.holds_at_most(limit);
+            l.is_like(1e8, 0.3);
+            l.aim([0.0; 3], 100.0);
+            l.set_gap(0);
+            let (mut open, mut highest, mut pieces) = (std::collections::VecDeque::<Fetch>::new(), 0, 0);
+            loop {
+                open.extend(std::iter::from_fn(|| l.next(0.0)));
+                highest = highest.max(open.iter().map(|f| f.bytes.end - f.bytes.start).sum::<u64>());
+                let Some(f) = open.pop_front() else { break };
+                pieces += f.pieces.len();
+                finish(&mut l, &f);
+            }
+            (highest, pieces)
+        };
+        let (free, all) = take(0);
+        let (held, same) = take(most);
+        assert!(free > most, "without the limit {free} bytes");
+        // The last request may end a piece later.
+        assert!(held <= most + LEAST, "{held} bytes at once");
+        assert_eq!(all, same, "and everything still comes");
     }
 
     #[test]

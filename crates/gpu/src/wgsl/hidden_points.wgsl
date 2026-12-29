@@ -10,11 +10,12 @@ fn ws_points_hidden(c: Cluster, inst: InstanceRow, base: vec3f, weight: u32, roo
   // While it slides, a point is somewhere between its two places, so both count.
   let ends = select(2u, 1u, weight == 65535u);
   let points = min(c.points, 64u);
+  let tail = ws_tail(c);
   for (var i = 0u; i < points; i++) {
     for (var k = 0u; k < ends; k++) {
       var at = i;
-      if (k == 1u) { at = ws_end(c, i); }
-      let local = vec4f(c.origin + ws_grid(c, at) * c.step, 1.0);
+      if (k == 1u) { at = ws_end_of(c, tail, i); }
+      let local = vec4f(c.origin + vec3f(ws_raw_of(c, tail, at).grid) * c.step, 1.0);
       let rel = vec3f(dot(inst.r0, local), dot(inst.r1, local), dot(inst.r2, local)) + base;
       let clip = ws_frame.view_proj * vec4f(rel, 1.0);
       if (clip.w - room < 1.0) { return false; }

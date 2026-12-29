@@ -34,6 +34,9 @@ pub fn switches(o: &crate::Options) -> String {
         let below = if c.below.is_finite() { format!(" below {} m", c.below) } else { String::new() };
         on.push(format!("edges up to {} m on {}{below}", c.metres, c.name));
     }
+    if o.cliffs {
+        on.push("cliffs close the ring's line".to_string());
+    }
     if let Some(n) = &o.near {
         on.push(format!("A TRIAL: only {} m round {}, {}", n.reach, n.at.x, n.at.y));
     }
@@ -42,6 +45,8 @@ pub fn switches(o: &crate::Options) -> String {
 
 /// The bits of the header's `cook_changed` behind the first: that a file tells its switches at all, and each of them.
 const TOLD: u32 = 2;
+/// `Options::cliffs`. The bits between are for switches of other cooks.
+const CLIFFS: u32 = 1 << 11;
 const NAMES: [&str; 8] =
     ["rounded", "light of another pack", "borders held", "another source_error or color_tolerance", "A TRIAL round one place, not for a release", "lists of copies of another width", "copies merge under another number of triangles", "longer edges on some shapes"];
 /// The fifth of them: see `near`.
@@ -52,12 +57,13 @@ pub fn bits(o: &crate::Options) -> u32 {
     let usual = crate::Options::default();
     let other = (o.source_error, o.color_tolerance) != (usual.source_error, usual.color_tolerance);
     let on = [o.rounded, o.light.is_some(), !o.open.is_empty(), other, o.near.is_some(), o.lists != usual.lists, o.merged != usual.merged, !o.calm.is_empty()];
-    on.into_iter().enumerate().fold(TOLD, |all, (i, on)| all | u32::from(on) << (i + 2))
+    let told = if o.cliffs { TOLD | CLIFFS } else { TOLD };
+    on.into_iter().enumerate().fold(told, |all, (i, on)| all | u32::from(on) << (i + 2))
 }
 
 /// The same in words. None: the file is from before they said so.
 pub fn told(bits: u32) -> Option<String> {
-    let on: Vec<&str> = (0..NAMES.len()).filter(|i| bits >> (i + 2) & 1 == 1).map(|i| NAMES[i]).collect();
+    let on: Vec<&str> = (0..NAMES.len()).filter(|i| bits >> (i + 2) & 1 == 1).map(|i| NAMES[i]).chain((bits & CLIFFS != 0).then_some("cliffs close the ring's line")).collect();
     (bits & TOLD != 0).then(|| if on.is_empty() { "none".into() } else { on.join(", ") })
 }
 

@@ -101,6 +101,8 @@ fn world(in_two: bool, floors: bool) -> Layout {
         (17, FRAGMENT, Kind::Tiles),
         (22, FRAGMENT, Kind::Picture),
         (23, FRAGMENT, Kind::Picture),
+        (24, FRAGMENT, Kind::Tiles),
+        (25, FRAGMENT, Kind::Sampler),
     ];
     if floors {
         parts.extend([(19, FRAGMENT, Kind::Tiles), (20, FRAGMENT, Kind::Tiles), (21, FRAGMENT, Kind::Sampler)]);

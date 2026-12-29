@@ -25,6 +25,14 @@ export interface BeamOptions { /** 1 is plain, up to 8. */ strength: number;
    *  above them all air is sunny, and that is a veil and no beam. */
   high: readonly [number, number] }
 
+/** The world's air in a zone, on computers in high graphics. Each part goes from 0, none of it, to 1. */
+export interface AirOptions {
+  /** What is far away goes over into the colour of the sky behind it, from 250 m on, and by a third at the most. */ far?: number;
+  /** Warm sun and cool shade. Leaves with the sun behind them glow. In a wood it is brighter, the haze glows towards the sun, and with `sunShadows` there are
+   *  sunbeams. */ light?: number;
+  /** Mist that lies low in a wood. */ mist?: number;
+  /** The shade of clouds that drifts over open land. Needs `light`. */ clouds?: number }
+
 /** How the engine finishes a zone's light and picture. Left out, all of it is off, and nothing is dimmed or added. */
 export interface LookOptions {
   /** How things in the shade are lit. `'undimmed'`: by the whole light of sky and ground, as a plain hemisphere light does it. `'sky'`: by the
@@ -76,6 +84,8 @@ export interface LookOptions {
    *  the sun at one's side too, and under a roof of leaves with a few gaps. None in halls, on phones and in Low. In `zone.tryLook`, `false` leaves out
    *  those that the zone has. */
   beams?: BeamOptions | false;
+  /** How much the zone has of the world's air. Left out, none: it looks as it did before there was one. */
+  air?: AirOptions;
   /** Below the horizon one sees what the zone's own sky shader paints there, such as a sea of cloud. Left out, the world's sky is there too,
    *  as it is above the horizon for everybody: a zone's own sky only tints that. */
   below?: boolean;
@@ -247,6 +257,11 @@ export class Traits {
       if (!(from < to)) throw new ZoneError(who, `beams.high goes from ${from} to ${to}`, 'give the lower height first');
       put('beams', within('beams.strength', strength, 0, 8), ...colour.map((v) => within('beams.colour', v, 0, 1)), within('beams.reach', reach, 8, 80), from, to);
     } else if (o.beams === false && isTrial) put('beams', 0);
+    if (o.air) {
+      const { far = 0, light = 0, mist = 0, clouds = 0 } = o.air;
+      if (clouds > 0 && !(light > 0)) throw new ZoneError(who, 'air has clouds without light', 'the shade of clouds is a part of the light: give both');
+      put('air', within('air.far', far, 0, 1), within('air.light', light, 0, 1), within('air.mist', mist, 0, 1), within('air.clouds', clouds, 0, 1));
+    }
     if (o.below) put('below', 1);
     if (o.evening !== undefined) put('evening', within('evening', o.evening, .05, 1));
     if (o.least !== undefined) put('least', within('least', o.least, .5, .7));

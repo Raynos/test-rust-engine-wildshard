@@ -19,6 +19,8 @@ pub struct Beams {
     /// 1 is plain. The zone's exposure counts too, as for all its light.
     pub strength: f32,
     pub colour: [f32; 3],
+    /// How much of the light goes to the sides, 0 to 1. With little they are seen only towards the sun.
+    pub aside: f32,
     /// Metres from the eye.
     pub reach: f32,
     /// Heights in the zone's metres: above the first there is less in the air, above the second nothing. Over the crowns all air
@@ -51,14 +53,15 @@ impl Beams {
             return None;
         }
         let with = |v: [f32; 4], w: f32| [v[0], v[1], v[2], w];
-        let [r, g, b] = self.colour.map(|c| c * strength);
+        let aside = self.aside.clamp(0.01, 1.0);
+        let [r, g, b] = self.colour.map(|c| c * strength * aside);
         Some(Row {
             right: with(frame.right, width as f32),
             up: with(frame.up, height as f32),
             ahead: frame.forward,
             sun: frame.sun,
             strips: frame.strips,
-            light: [r, g, b, TOWARDS],
+            light: [r, g, b, TOWARDS / aside],
             reach: [FROM, self.reach.min(read), frame.cam_pos[1], self.high[0]],
             high: [self.high[1].max(self.high[0] + 0.1), 0.0, 0.0, 0.0],
         })
@@ -72,7 +75,7 @@ mod tests {
 
     #[test]
     fn they_go_softly_with_the_shadow_picture_and_are_none_without_it() {
-        let beams = Beams { strength: 1.0, colour: [1.0, 0.8, 0.5], reach: 44.0, high: [14.0, 34.0] };
+        let beams = Beams { strength: 1.0, colour: [1.0, 0.8, 0.5], aside: 1.0, reach: 44.0, high: [14.0, 34.0] };
         let mut frame = view().row(1600, 900);
         assert!(beams.row(&frame, [1600, 900], 1.0).is_none(), "no zone in view has live shadows");
         frame.sun[3] = [0.0, 1.0, 0.0, 0.04];

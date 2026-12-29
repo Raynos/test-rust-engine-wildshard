@@ -134,20 +134,23 @@ impl Variant {
 pub struct Uses {
     /// Some of its textures hold numbers and not colours.
     pub numbers: bool,
+    /// Some of its small pictures may lie on the card whole, and the page puts them there.
+    pub small: bool,
 }
 
 impl Uses {
-    pub const ALL: Uses = Uses { numbers: true };
+    pub const ALL: Uses = Uses { numbers: true, small: true };
     /// How many there are of `bits`.
-    pub const ALL_BITS: usize = 2;
+    pub const ALL_BITS: usize = 4;
 
     pub fn bits(self) -> u8 {
-        self.numbers as u8
+        self.numbers as u8 | (self.small as u8) << 1
     }
 
     pub fn from_bits(bits: u8) -> Uses {
         Uses {
             numbers: bits & 1 != 0,
+            small: bits & 2 != 0,
         }
     }
 
@@ -157,7 +160,11 @@ impl Uses {
             "const ws_has_numbers: bool = true;",
             "const ws_has_numbers: bool = false;",
         );
-        [(self.numbers, numbers)]
+        let small = (
+            "const ws_has_small: bool = true;",
+            "const ws_has_small: bool = false;",
+        );
+        [(self.numbers, numbers), (self.small, small)]
             .into_iter()
             .filter(|c| !c.0)
             .map(|c| c.1)
@@ -213,7 +220,7 @@ pub fn far_under(sky: Option<&ZoneShader>, looks: &[ZoneShader]) -> String {
 const KEPT: &str = "  if (c.material == BAKED && (c.flags & HAS_UV) == 0u) {
     var kept = ws_kept(raw.uv >> 16u);
     if (weight != 65535u) {
-      kept = mix(kept, ws_kept(ws_raw(c, raw.end).uv >> 16u), 1.0 - f32(weight) / 65535.0);
+      kept = mix(kept, ws_kept(ws_raw_of(c, tail, raw.end).uv >> 16u), 1.0 - f32(weight) / 65535.0);
     }
     o.extra.y = kept.x; o.extra.z = kept.y;
   } else if (c.material != BAKED) {   // it still has its own material, and that says it for all its points
@@ -628,11 +635,21 @@ fn steps(sizes: &crate::rows::PoolSizes, [hidden, points]: [&str; 2]) -> [(&'sta
 }
 
 /// The step `cull` for a world drawn in two passes, see passes.wgsl: for what showed in the last world, and for all others.
-pub fn cull_in_two(sizes: &crate::rows::PoolSizes) -> [String; 2] {
+/// `once`: the first lists only what is solid and large on the screen, for its depth alone, and the second all that shows: `Setup::once`.
+pub fn cull_in_two(sizes: &crate::rows::PoolSizes, once: u32) -> [String; 2] {
     let key = "  let name = ws_key(placed.cluster, inst);\n";
     let first = format!("{key}  if ((c.flags & SEE_THROUGH) != 0u || !ws_has(ws_showed(), name)) {{ return; }}\n");
     let second = "  ws_put(ws_shows_now(), name);\n  if ((c.flags & SEE_THROUGH) == 0u && ws_has(DRAWN, name)) { return; }\n";
     let whole = format!("const INDICES = {}u;\n{WORLD}{CUT}{HIDDEN}{HIDDEN_POINTS}{CELL_TABLE}{PASSES}{CULL}", sizes.indices).replacen("  //@names\n", "  names: array<atomic<u32>>,\n", 1);
+    if once > 0 {
+        // What has holes would need its own shader for each pixel.
+        let least = f64::from(once) / 1000.0;
+        let large = format!("  if ((c.flags & CUT_OUT) != 0u || radius < {least:?} * length(ws_frame.up.xyz) * max(dot(at, ws_frame.forward.xyz), 1e-3)) {{ return; }}\n");
+        return [
+            whole.replacen("const ASKS = true;", "const ASKS = false;", 1).replacen("  //@first\n", &format!("{first}{large}"), 1).replacen("  //@drawn\n", "  if (!ws_fits(triangles)) { return; }\n", 1),
+            whole.replacen("  //@first\n", key, 1).replacen("  //@second\n", "  ws_put(ws_shows_now(), name);\n", 1),
+        ];
+    }
     [
         whole
             .replacen("const ASKS = true;", "const ASKS = false;", 1)
@@ -767,6 +784,28 @@ pub fn tight(code: &str) -> String {
     code.replacen(POINTS[0], POINTS[1], 1)
 }
 
+/// What `thin` changes: a corner no longer hands on the way to the eye, 12 bytes of whole floats for millions of triangles. The
+/// pixel works it out from its own place and depth. Not for the sun's picture: nothing in it gets smaller with the distance, so
+/// there no depth can be read back. The last word stands for a number of `Half4`'s kind.
+pub const THIN: [(&str, &str); 4] = [
+    ("  @location(0) @interpolate(perspective, centroid) to_eye: vec4f,   // and baked sky\n", "  @location(0) @interpolate(perspective, centroid) sky: HALF,   // baked\n"),
+    ("  return Packed(v.clip, vec4f(v.to_eye, v.light.y), ", "  return Packed(v.clip, HALF(v.light.y), "),
+    (
+        "fn ws_unpack(p: Packed) -> Varying {\n",
+        "// Frame.right and Frame.up reach the edges of the picture, and the depth that `tie` moves isn't asked.\n\
+         fn ws_to_eye(at: vec4f) -> vec3f {\n  \
+           let n = at.xy * ws_frame.screen.zw * 2.0 - 1.0;\n  \
+           return -(ws_frame.forward.xyz + ws_frame.right.xyz * n.x - ws_frame.up.xyz * n.y) / at.w;\n}\n\
+         fn ws_unpack(p: Packed) -> Varying {\n  let to_eye = ws_to_eye(p.clip);\n",
+    ),
+    (
+        "-p.to_eye.xyz - ws_base(inst), p.to_eye.xyz, vec3f(p.nrm.xyz), p.uv, vec4f(p.col), vec4f(p.extra), vec4f(p.baked),\n                 vec2f(f32(p.nrm.w), p.to_eye.w)",
+        "-to_eye - ws_base(inst), to_eye, vec3f(p.nrm.xyz), p.uv, vec4f(p.col), vec4f(p.extra), vec4f(p.baked),\n                 vec2f(f32(p.nrm.w), f32(p.sky))",
+    ),
+];
+/// The word in `THIN` that is one of these, whole floats or half ones as in `HALVES`.
+pub const HALF: [&str; 3] = ["HALF", "f32", "f16"];
+
 /// Where a shader finds the second of two buffers with pages: `PoolSizes::first_piece`.
 pub const PAGES_ON: u32 = 18;
 
@@ -870,9 +909,10 @@ pub fn own() -> Vec<Own> {
             put(format!("{step} of the first pictures, {pools} pools"), code, Painter::Cut);
         }
     }
-    let [first, second] = cull_in_two(&PoolSizes::LAPTOP);
+    let [first, second] = cull_in_two(&PoolSizes::LAPTOP, 0);
+    let [depth, once] = cull_in_two(&PoolSizes::LAPTOP, 20);
     let own = |name: &str, code: String, painter| Own { name: name.into(), code, painter, given: &[] };
-    all.extend([own("cull, first pass", first, Painter::Cut), own("cull, second pass", second, Painter::Cut), own("whole pyramid", whole_pyramid(), Painter::Pyramid)]);
+    all.extend([own("cull, first pass", first, Painter::Cut), own("cull, second pass", second, Painter::Cut), own("cull, depth first", depth, Painter::Cut), own("cull, all at once", once, Painter::Cut), own("whole pyramid", whole_pyramid(), Painter::Pyramid)]);
     all.push(Own { name: "cover".into(), code: cover(), painter: Painter::Cover, given: &[("LEAST", 0.05), ("MOST", 9.0)] });
     // And as a card gets them that needs the pages in two buffers, which only phones' sizes ever have.
     let two = all.iter().filter(|o| o.code.contains("ws_pages[") && !["large", "middle", "small"].iter().any(|n| o.name.ends_with(&format!(", {n} pools"))));
@@ -931,10 +971,11 @@ pub fn with_cheap_haze(code: &str) -> String {
 /// mip is three reads of a table that wait for each other, before the picture itself.
 pub const TEX_READ: (&str, &str) = (
     concat!(
+        "  if (ws_has_small && (flags & 24u) == 16u) { return textureSampleLevel(ws_small, ws_round, at * size.x / 512.0, flags >> 5u, lod); }\n",
         "  let low = u32(lod);\n  let a = ws_tile(first_mip, mips, flags, at, low);\n  let between = fract(lod);\n",
         "  if (between < 0.02) { return a; }\n  return mix(a, ws_tile(first_mip, mips, flags, at, low + 1u), between);\n"
     ),
-    "  return ws_tile(first_mip, mips, flags, at, u32(lod + 0.5));\n",
+    "  if (ws_has_small && (flags & 24u) == 16u) { return textureSampleLevel(ws_small, ws_round, at * size.x / 512.0, flags >> 5u, floor(lod + 0.5)); }\n  return ws_tile(first_mip, mips, flags, at, u32(lod + 0.5));\n",
 );
 
 /// The same text with one mip instead of two. The page does it with its own strings.
@@ -1397,7 +1438,21 @@ mod tests {
     /// Everything a corner hands on lies in the card's memory for millions of triangles, so nobody adds to it unseen.
     #[test]
     fn a_corner_hands_on_little() {
-        for (code, bytes) in [(group(&[], Alpha::Solid), 112), (halved(&group(&[], Alpha::Solid)), 80)] {
+        let solid = group(&[], Alpha::Solid);
+        // As `device::world_module` does it.
+        let thin = |code: &str, half: &str| {
+            THIN.iter().fold(code.to_string(), |code, (from, to)| {
+                assert_eq!(code.matches(from).count(), 1, "{from}");
+                code.replace(from, &to.replace(HALF[0], half))
+            })
+        };
+        for (code, bytes) in [
+            (thin(&solid, HALF[1]), 100),
+            (thin(&halved(&solid), HALF[2]), 66),
+            (thin(&halved(&group(&[shader("rock", false), shader("leaf", true)], Alpha::Mask)), HALF[2]), 66),
+            (halved(&solid), 80),
+            (solid.clone(), 112),
+        ] {
             let module = check(&code);
             let (_, packed) = module.types.iter().find(|(_, t)| t.name.as_deref() == Some("Packed")).unwrap();
             let naga::TypeInner::Struct { members, .. } = &packed.inner else { panic!("Packed is no struct") };
@@ -1677,7 +1732,7 @@ mod tests {
     fn every_shader_of_the_engine_becomes_a_pipeline() {
         let all = own();
         let one = all.iter().filter(|o| !o.name.ends_with("pages in two")).count();
-        assert_eq!(one, 126, "a text more or less than before: is every one that the engine makes a module of in `own`?");
+        assert_eq!(one, 136, "a text more or less than before: is every one that the engine makes a module of in `own`?");
         for Own { name, code, given, .. } in all {
             pipeline(&code, given).unwrap_or_else(|e| panic!("{name}: {e}"));
         }

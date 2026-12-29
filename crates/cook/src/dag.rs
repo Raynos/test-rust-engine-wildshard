@@ -129,6 +129,9 @@ pub struct Options {
     pub merged: [usize; 2],
     /// Shapes whose long edges stay longer than usual, see [`Calm`]. Empty for all but a zone that asks for it.
     pub calm: Vec<Calm>,
+    /// In the zone's last shape a cliff that stands on the line where the road ring begins closes that line: see `rim::Shore::parted`.
+    /// For zones with mountains, whose summits are held with what that saves. In a wood the same holds single treetops, so it is off.
+    pub cliffs: bool,
 }
 /// Shapes that keep long edges where their look changes along them. The points that such a cut makes are only for the
 /// painted look, which begins far off, but they lie in the finest step, which is drawn close by. A wall that falls away
@@ -161,7 +164,7 @@ impl Calm {
 
 impl Default for Options {
     fn default() -> Self {
-        Self { source_error: 0.002, color_tolerance: 0.12, progress: false, rounded: false, open: vec![], light: None, near: None, places: false, crowded: false, lists: [0.75, 1.3], merged: [crate::cook::MERGED_TRIANGLES, crate::cook::LIGHT_COPIES], calm: vec![] }
+        Self { source_error: 0.002, color_tolerance: 0.12, progress: false, rounded: false, open: vec![], light: None, near: None, places: false, crowded: false, lists: [0.75, 1.3], merged: [crate::cook::MERGED_TRIANGLES, crate::cook::LIGHT_COPIES], calm: vec![], cliffs: false }
     }
 }
 
@@ -915,7 +918,7 @@ impl Builder<'_> {
         // Points can't leave their surface, so many surfaces can stand in the way. Then they are joined: first the ways of
         // shading, then the spaces. The line where the road ring begins goes only if the zone's own shape has gaps in it.
         // Without it the last shape would be open from end to end, so then there is no file.
-        let shore = self.squares[1].map(|s| crate::rim::Shore::of(finest.iter().copied(), s, self.grid.step()));
+        let shore = self.squares[1].map(|s| crate::rim::Shore::of(finest.iter().copied(), s, self.grid.step()).cliffs(self.options.cliffs));
         let squares = [self.squares, [self.squares[0], None]];
         let squares = &squares[..if shore.as_ref().is_some_and(|s| s.holes().is_empty()) { 1 } else { 2 }];
         let ways = squares.iter().flat_map(|&s| seeds.iter().flat_map(move |rim| (1..4).map(move |join| (s, rim, join))));

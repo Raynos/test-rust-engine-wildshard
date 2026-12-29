@@ -12,10 +12,15 @@ struct LampRow { pos: vec3f, range: f32, color: vec3f, live: i32, dir: vec3f, pu
 @group(0) @binding(12) var ws_sky_picture: texture_2d<f32>;   // a small picture of nothing but the sky, while there is mist
 @group(0) @binding(14) var<storage, read> ws_lamps: array<LampRow>;
 @group(0) @binding(17) var ws_numbers: texture_2d_array<f32>;   // tiles of numbers, not colours: one channel, no loss
+// Small pictures that repeat, each 512 wide with all its sizes, and what looks into them. Behind such a one's flags stands 16
+// + its layer << 5 once all of it is there: client/src/small.rs.
+@group(0) @binding(24) var ws_small: texture_2d_array<f32>;
+@group(0) @binding(25) var ws_round: sampler;
 // What a zone uses of all this: `wgsl::Uses` writes it in here before the module is made. Where it is false the card's
 // compiler leaves that code out, so a zone that has no use for it doesn't pay for it. No `override`: with one, naga refuses
 // some correct shaders ("ExpressionAlreadyInScope"), and Firefox and the Mac app read WGSL with naga.
 const ws_has_numbers: bool = true;   // some of its textures are tiles of numbers
+const ws_has_small: bool = true;     // some of them may lie in `ws_small`
 var<private> ws_lamps_here: vec3u;   // the lamps that reach this cluster, as in SeenRow
 
 struct VertexIn {
@@ -115,6 +120,7 @@ fn ws_tex(m: MaterialRow, slot: u32, uv: vec2f, ddx: vec2f, ddy: vec2f) -> vec4f
   let dx = ddx * size;
   let dy = ddy * size;
   let lod = clamp(0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-12)), 0.0, f32(max(mips, 1u) - 1u));
+  if (ws_has_small && (flags & 24u) == 16u) { return textureSampleLevel(ws_small, ws_round, at * size.x / 512.0, flags >> 5u, lod); }
   let low = u32(lod);
   let a = ws_tile(first_mip, mips, flags, at, low);
   let between = fract(lod);
@@ -347,10 +353,133 @@ fn ws_look_here(at: vec2f, z: ZoneRow) -> f32 {
   let number = code % 5u + code / 5u % 5u * 2u + code / 25u % 5u * 4u + code / 125u % 5u * 8u + code / 625u * 16u;
   return -2048.0 - 2.0 * f32(number * 32u + share);
 }
-fn ws_fog(color: vec3f, p: PixelIn, z: ZoneRow) -> vec3f {
+// The zone's own haze, and that of zones beside it.
+fn ws_own_fog(color: vec3f, p: PixelIn, z: ZoneRow) -> vec3f {
   let depth = z.fog.w * max(0.0, p.air - z.sun_dir.w);
   let low = ws_low_fog(p.pos.y + p.view.y * p.air, p.pos.y, p.air, z.sky_zenith.w, z.sky_horizon.w);
-  return ws_beyond(mix(ws_fog_color(p.view, z), color, ws_left(depth, low, z.amb_up.w)), p, z);
+  let tone = ws_haze_tone(p, z);
+  return ws_beyond(mix(ws_fog_color(p.view, z) * tone.rgb, color, ws_left(depth * tone.w, low * tone.w, z.amb_up.w)), p, z);
+}
+// ---- the world's air, for a zone that asks for it, `z.air`: the numbers are `AIR` in rows.rs ----
+
+// The world's sky in a direction, as heaven.wgsl paints it, but for its clouds and the disc of the sun. Below the horizon it is
+// the horizon's: land that is far away goes over into what stands right above it.
+// `level`: only for what lies low, whose way ends in the horizon's colour however one looks.
+fn ws_sky_air(look: vec3f, level: bool) -> vec3f {
+  let d = normalize(vec3f(look.x, select(max(look.y, 0.0), 0.0, level), look.z));
+  let sun = ws_frame.heaven[3].xyz;
+  let sd = max(dot(d, sun), 0.0);
+  let az = dot(d.xz, sun.xz) / max(length(d.xz) * length(sun.xz), 1e-4) * 0.5 + 0.5;
+  let down = 1.0 - d.y;
+  let az4 = az * az * az * az;
+  let sd4 = sd * sd * sd * sd;
+  let sd16 = sd4 * sd4 * sd4 * sd4;
+  let low = mix(ws_frame.heaven[1].rgb, ws_frame.heaven[2].rgb, az4 * az4 * az4 * az4 * down * down * down);
+  var c = low + ws_frame.heaven[4].rgb * (sd16 * sd4 * 0.16);
+  if (!level) { c = mix(low, ws_frame.heaven[0].rgb, 1.0 - down * down * sqrt(down)) + ws_frame.heaven[4].rgb * (sd16 * sd4 * 0.16); }
+  let haze = ws_frame.heaven[7];
+  let warm = ws_frame.heaven[8];
+  var much = haze.w;
+  if (!level) { much *= exp(-d.y * ws_frame.heaven[1].w); }
+  return mix(c, mix(haze.rgb, warm.rgb, pow(sd, max(warm.w, 1.0))), much);
+}
+// A sine to within 6 %, from two parabolas: a fraction of its price.
+fn ws_wave(x: f32) -> f32 { let t = fract(x * 0.15915494) * 2.0 - 1.0; return 4.0 * t * (abs(t) - 1.0); }
+// How much a cloud takes of the sun at a place of the world, 0 to 1: patches that drift with the wind.
+fn ws_cloud_shade(at: vec2f) -> f32 {
+  let wind = ws_frame.cam_pos.w * 9.0 + ws_frame.air[2].w;
+  let w = (at - vec2f(0.94, 0.34) * wind) * (3.1416 / max(ws_frame.air[1].z, 1.0));
+  let n = ws_wave(w.x + 1.6 * ws_wave(w.y * 0.73 + 0.5)) + ws_wave(w.y * 1.17 + 1.3 * ws_wave(w.x * 0.61 + 2.1))
+    + 0.45 * ws_wave((w.x + w.y) * 2.3 + 1.7 * ws_wave(w.x * 1.9));
+  return smoothstep(-0.1, 0.6, n);
+}
+// How much of a wood a zone is, by how thick its own haze is: 0 in the open.
+fn ws_wood(z: ZoneRow) -> f32 { return smoothstep(0.0035, 0.006, z.fog.w + z.sky_zenith.w); }
+// How a zone's own haze looks with one air. In the open as it is: every zone keeps its colours. In a wood warm towards the sun and cool
+// on the other side. w: how much of it there is; a wood has none on the first metres, so what is near stays dark against it.
+fn ws_haze_tone(p: PixelIn, z: ZoneRow) -> vec4f {
+  let how = ws_frame.air[4];
+  if (ws_frame.air[0].x <= 0.0 || z.air.y <= 0.0) { return vec4f(1.0); }
+  let wood = ws_wood(z);
+  if (how.x <= 0.0 || wood <= 0.0) { return vec4f(1.0); }
+  // Over the crowns it is as it was, only thinner: a bright one would be a white wall.
+  let under = 1.0 - smoothstep(18.0, 45.0, p.pos.y + p.view.y * p.dist);
+  let toward = max(-dot(p.view, z.sun_dir.xyz), 0.0);
+  let tint = mix(mix(vec3f(1.0), vec3f(0.84, 0.97, 1.12), how.y), 1.0 + how.x * mix(0.25, 1.0, under) * vec3f(1.1, 0.75, 0.25), toward * toward);
+  // Brighter with every metre: the end of a path is a gap full of light.
+  let gap = mix(1.0, mix(1.1, ws_frame.air[5].w, under), smoothstep(15.0, 110.0, p.air));
+  return mix(vec4f(1.0), vec4f(tint * gap, (1.0 - min(9.0 / max(p.air, 1.0), 1.0)) * mix(0.65, 1.0, under)), wood * z.air.y);
+}
+// Warm where the sun falls and cool where it doesn't, with a soft step between the two. Leaves glow yellow-green when the sun is
+// behind them, and what stands against it has a rim.
+fn ws_two_lights(color: vec3f, p: PixelIn, z: ZoneRow) -> vec3f {
+  let how = ws_frame.air[1];
+  let to_sun = z.sun_dir.xyz;
+  let faces = dot(p.nrm, to_sun);
+  // What a wood gets it has for who is in it, not for who sees it over a meadow.
+  let wood = ws_wood(z) * (1.0 - 0.8 * saturate((p.dist - p.air - 30.0) / 270.0));
+  var cloud = 0.0;
+  let shade = how.y * z.air.w * (1.0 - wood);
+  if (shade > 0.0) {
+    // Where on the land the shade of a cloud falls that hides the sun here.
+    let there = vec2f(ws_frame.cam_cell.xy) * CELL + ws_frame.cam_pos.xz - p.view.xz * p.dist - to_sun.xz * (p.pos.y / max(to_sun.y, 0.2));
+    cloud = shade * ws_cloud_shade(there);
+  }
+  let sunny = p.sun * saturate(faces * 1.8 + 0.27);
+  let sun = vec3f(1.12, 1.03, 0.82) * mix(ws_frame.air[3].w, ws_frame.air[5].y, wood);
+  // Far off less: a brown cliff in the shade stays brown.
+  let lit = smoothstep(0.05, 0.75, sunny * (1.0 - 0.85 * cloud));
+  let tone = mix(vec3f(1.0), mix(vec3f(0.87, 0.94, 1.04), sun, lit), how.x * 1.0 - 0.55 * saturate((p.dist - 80.0) / 270.0));
+  let shone = color * max(tone, vec3f(0.0)) * (1.0 - 0.7 * cloud * sunny);
+  let bright = mix(1.0, ws_frame.air[5].x, wood);
+  let toward = max(-dot(p.view, to_sun), 0.0);
+  // With the sun behind one there is no rim, and no leaf glows.
+  if (toward <= 0.0) { return shone * bright; }
+  let edge = 1.0 - abs(dot(p.nrm, p.view));
+  let rim = how.w * toward * toward * toward * p.sun * (1.0 - cloud) * 2.5 * edge * edge * edge;
+  // Leaves of a crown, and whatever is as green as one.
+  let most = max(max(color.r, color.g), max(color.b, 1e-4));
+  let green = saturate((color.g - max(color.r, color.b)) / most * 4.0 - 0.4);
+  let leaf = select(0.6 * green, 1.0, ws_in_crown) * ws_frame.air[5].z * toward * toward * mix(0.3, 1.0, p.sun) * saturate(0.56 - 0.62 * faces);
+  // All but by its own light and shade, or a branch would be one flat patch: the needles stay in it.
+  let through = (color / most * 0.008 + color * 0.8) * vec3f(0.9, 1.15, 0.3) * z.sun_col.rgb * (leaf * (1.0 - cloud) * mix(0.5, 1.0, wood));
+  return (shone * (1.0 + rim * vec3f(1.15, 1.0, 0.62)) + through) * bright;
+}
+// The low mist, and over it the air of the whole way: into the colour of the sky behind. The disc of a zone's border stops neither.
+fn ws_one_air(color: vec3f, p: PixelIn, z: ZoneRow) -> vec3f {
+  let how = ws_frame.air[0];
+  let mist = ws_frame.air[2];
+  let way = p.dist - ws_frame.air[4].w;
+  var far = 0.0;
+  if (way > 0.0 && how.y > 0.0 && z.air.x > 0.0) { far = z.air.x * how.x * (1.0 - exp(-way / how.y)); }
+  var low = 0.0;
+  if (mist.x > 0.0 && z.air.z > 0.0) {
+    let eye = p.pos.y + p.view.y * p.dist;
+    low = 1.0 - exp(-ws_low_fog(max(eye - mist.y, 0.0), max(p.pos.y - mist.y, 0.0), max(p.dist - 10.0, 0.0), mist.x * z.air.z, mist.z));
+  }
+  let left = (1.0 - far) * (1.0 - low);
+  // Less than a 500th is nothing that a screen shows.
+  if (left > 0.998) { return color; }
+  if (ws_adds) { return color * left; }
+  let look = -p.view;
+  var sky = ws_sky_air(look, far <= 0.0);
+  // Near the horizon and under the sun it is warmer than the sky itself.
+  let sun = ws_frame.heaven[3].xyz;
+  let under = max(dot(look.xz, sun.xz) / max(length(look.xz) * length(sun.xz), 1e-4), 0.0);
+  sky *= mix(vec3f(1.0), vec3f(1.3, 1.05, 0.78), how.z * under * under * under * (1.0 - min(abs(look.y) * 2.0, 1.0)));
+  // It takes contrast, and leaves a part of the hue: orange rock goes pale and not pink.
+  let bright = ws_bright(color);
+  let hue = mix(vec3f(1.0), min(color / max(bright, 1e-4), vec3f(3.0)), ws_frame.air[3].z * smoothstep(0.0, 0.02, bright));
+  ws_gone = 1.0 - (1.0 - ws_gone) * left;
+  return color * left + sky * ((far * hue + low * (1.0 - far) * 1.2) / max(z.sun_col.w, 1e-6));
+}
+fn ws_fog(color: vec3f, p: PixelIn, z: ZoneRow) -> vec3f {
+  if (ws_frame.air[0].x <= 0.0 || all(z.air <= vec4f(0.0))) { return ws_own_fog(color, p, z); }
+  var lit = color;
+  if (ws_frame.air[3].w > 0.0 && z.air.y > 0.0) { lit = mix(color, ws_two_lights(color, p, z), z.air.y); }
+  // Who looks at a zone from far outside sees it through the world's air more than through its own.
+  let own = ws_frame.air[0].w * mix(1.0, ws_frame.air[4].z, z.air.x * smoothstep(30.0, 300.0, p.dist - p.air));
+  return ws_one_air(mix(lit, ws_own_fog(lit, p, z), own), p, z);
 }
 // three.js light: diffuse is albedo / PI, highlights are GGX. `strength` arrives from `to`.
 fn ws_light_from(to: vec3f, strength: vec3f, s: Surface, view: vec3f) -> vec3f {

@@ -18,6 +18,7 @@ import { plain } from '../pages/plain.ts';
 import { lying } from '../pages/names.ts';
 import { inWorld } from '../pages/online.ts';
 import { poseOf } from '../world/src/stands.ts';
+import { stayInside } from '../flight/src/inside.ts';
 
 const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', [places = '', out = ''] = process.argv.slice(2);
 if (!out || !(process.env.PAGE || process.env.PAIR)) { console.log('PAGE=page:data node cost.ts PLACE,PLACE FOLDER'); process.exit(2); }
@@ -31,7 +32,7 @@ const VARIANTS = (process.env.VARIANTS ?? 'moving={"still":false};as it is={};no
   .split(';').map((v) => { const at = v.indexOf('='); return [v.slice(0, at), JSON.parse(v.slice(at + 1))] as [string, object]; });
 const [page, data] = (process.env.PAGE ?? process.env.PAIR!.split(';')[0]!.replace(/^[^=]*=/, '')).split(':') as [string, string], world = readFileSync(lying(data, 'world.wsworld')), { url } = await plain(page, data), card = clock(); await card.lap();
 const prof = mkdtempSync(join(tmpdir(), 'cost-')), port = 9400 + Math.floor(Math.random() * 400);
-const chrome = spawn(CHROME, ['--headless=new', '--mute-audio', '--use-mock-keychain', '--password-store=basic', '--no-first-run', '--no-default-browser-check', '--disable-gpu-vsync', '--disable-frame-rate-limit', `--user-data-dir=${prof}`, `--remote-debugging-port=${port}`, 'about:blank'], { stdio: 'ignore' }); running.add(chrome);
+const chrome = spawn(CHROME, ['--headless=new', '--mute-audio', '--use-mock-keychain', '--password-store=basic', '--no-first-run', '--no-default-browser-check', '--disable-gpu-vsync', '--disable-frame-rate-limit', ...stayInside(), `--user-data-dir=${prof}`, `--remote-debugging-port=${port}`, 'about:blank'], { stdio: 'ignore' }); running.add(chrome);
 let bad = 0;
 try {
   let l: any[] = []; for (let i = 0; i < 150 && !l.length; i++) { l = await fetch(`http://127.0.0.1:${port}/json`).then((r) => r.json() as any).catch(() => []); await sleep(100); }

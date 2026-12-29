@@ -697,7 +697,7 @@ fn main() {
             kinds.and_then(|()| {
                 TEXTS
                     .iter()
-                    .try_for_each(|t| write_texts(name, *t, only_check))
+                    .try_for_each(|t| write_texts(name, t, only_check))
             })
             .and_then(|()| check_heroes(name))
         } else if let Some(what) = small(name) {

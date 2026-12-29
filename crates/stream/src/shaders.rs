@@ -24,8 +24,19 @@ pub const OWN_LOOK: f32 = 0.7;
 
 /// How far off zones' own shaders draw anything, when a metre of error may show from `reach` metres and
 /// land and copies keep these shares of their distances. Coarser shapes than these have no near pages.
-pub fn live_until(reach: f32, [land, copies]: [f32; 2]) -> f32 {
-    (PAINTED * reach * land.min(copies).min(OWN_LOOK)).clamp(PAINTED_FROM, LIVE_AT)
+pub fn live_until(reach: f32, shares: [f32; 2]) -> f32 {
+    live_with(reach, shares, OWN_LOOK)
+}
+
+/// The same with another share than [`OWN_LOOK`]. Where detail is chosen for fewer rows than the canvas has, `reach` is
+/// shorter, and by [`own_look`] zones' own look still ends where it does with all of them.
+pub(crate) fn live_with(reach: f32, [land, copies]: [f32; 2], own: f32) -> f32 {
+    (PAINTED * reach * land.min(copies).min(own)).clamp(PAINTED_FROM, LIVE_AT)
+}
+
+/// `rows`: the share of the canvas's rows that detail is chosen for now. Never so far that shapes stand there that know no other look.
+pub(crate) fn own_look(rows: f32) -> f32 {
+    (OWN_LOOK / rows.max(OWN_LOOK)).clamp(OWN_LOOK, 1.0)
 }
 
 /// A zone lets go a little further out than it takes hold, so it can't flicker.

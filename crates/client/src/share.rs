@@ -289,6 +289,7 @@ impl Taken {
             sky_smaller: 1,
             between: false,
             passes: false,
+            once: 0,
             floors: false,
             lacks: Default::default(),
             reads: false,
@@ -299,6 +300,7 @@ impl Taken {
             low: false,
             two_mips: false,
             tight: false,
+            thin: false,
             late: false,
             refuses: false,
         }
@@ -712,7 +714,7 @@ mod tests {
         assert!(lost[2..].iter().all(|n| *n >= 9), "{lost:?}");
         let mut m = Visitor::new(32.0);
         let killed = [(); 4].map(|()| {
-            [Killed; 2].map(|end| m.visit(end));
+            [Killed; 2].into_iter().for_each(|end| drop(m.visit(end)));
             m.visits_until("large")
         });
         assert_eq!(killed[0], 1);
@@ -758,7 +760,7 @@ mod tests {
     #[test]
     fn a_visit_that_is_left_early_neither_helps_nor_harms() {
         let mut m = Visitor::new(32.0);
-        [Killed; 2].map(|end| m.visit(end));
+        [Killed; 2].into_iter().for_each(|end| drop(m.visit(end)));
         for _ in 0..5 {
             assert_eq!(m.visit(Early), "middle");
         }
@@ -768,7 +770,7 @@ mod tests {
         assert_eq!(m.visit(Well), "large");
         // After a lost card it needs good visits again.
         let mut m = Visitor::new(32.0);
-        [Bears(1, true), Well, Well].map(|end| m.visit(end));
+        [Bears(1, true), Well, Well].into_iter().for_each(|end| drop(m.visit(end)));
         assert_eq!(m.visit(Early), "large plain");
         assert_eq!(m.visit(Well), "middle plain");
     }

@@ -363,6 +363,12 @@ impl Life {
     pub fn open(file: &[u8]) -> Result<(Self, Shown, Moves<Vec<u8>>)> {
         Self::with(file, |raw, moves| Body::open(raw, moves, None))
     }
+    /// All but the bodies, for whoever gets those from another worker: `Moves::parted`.
+    pub fn without_bodies(file: &[u8]) -> Result<(Self, Shown)> {
+        let root = Root::open(file, MAGIC, MAJOR, KNOWN)?;
+        let shown = Shown { code: text(&root, tag::WGSL, file)?, picture: list(&root, tag::PICT, file)?, ..Shown::default() };
+        Ok((Self::tables(&root, file)?, shown))
+    }
     fn with<T>(file: &[u8], unpack: impl FnOnce(Vec<u8>, &[(u32, u32)]) -> Result<(Body, T)>) -> Result<(Self, Shown, T)> {
         let root = Root::open(file, MAGIC, MAJOR, KNOWN)?;
         let f = file;
@@ -379,7 +385,7 @@ impl Life {
         Ok((life, shown, moves))
     }
     /// How many moments each movement has, and how many bones.
-    fn moments(&self) -> Vec<(u32, u32)> {
+    pub fn moments(&self) -> Vec<(u32, u32)> {
         let bones = |m: &Move| self.skeletons[m.skeleton as usize].bones;
         self.moves.iter().map(|m| (m.moments, bones(m))).collect()
     }

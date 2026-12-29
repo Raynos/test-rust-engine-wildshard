@@ -23,7 +23,7 @@ use crate::gaps::Fill;
 use crate::load::Count;
 use crate::pool::State;
 use crate::seats::{Needing, loads_to, tighter};
-use crate::shaders::{LIVE_AT, PAINTED_FROM, live_until};
+use crate::shaders::{LIVE_AT, PAINTED_FROM, live_with, own_look};
 use crate::costs::{Clump, cost};
 use crate::meta::{COPIES, MODEL};
 use crate::pos::{Box3, V3, WorldPos, box_dist, dot, len, scale};
@@ -736,11 +736,11 @@ pub(crate) fn detail_at(down: f32, alone: f32) -> [f32; 2] {
     given_at(down, alone).map(|h| (-h).exp2())
 }
 
-/// How far zones' own shaders draw, so far down the ladder.
-fn live_at(reach: f32, down: f32, alone: f32) -> f32 {
-    let own = live_until(reach, detail_at(down.min(FLOOR), alone)) * (-LOOK_GIVES * ((down - FLOOR) / LOOK_STEP).clamp(0.0, 1.0)).exp2();
+/// How far zones' own shaders draw, so far down the ladder. `look`: `shaders::own_look`.
+fn live_at(reach: f32, look: f32, down: f32, alone: f32) -> f32 {
+    let own = live_with(reach, detail_at(down.min(FLOOR), alone), look) * (-LOOK_GIVES * ((down - FLOOR) / LOOK_STEP).clamp(0.0, 1.0)).exp2();
     // Never nearer than the painted look may come, nor so far that shapes would stand there that know no other.
-    own.max(PAINTED_FROM).min(live_until(reach, detail_at(down, alone)))
+    own.max(PAINTED_FROM).min(live_with(reach, detail_at(down, alone), look))
 }
 
 /// How far down until the land has given more than so many halvings.
@@ -1309,7 +1309,7 @@ impl Brain {
             }
         }
         // Here and a little ahead take turns. Standing still they are the same.
-        let now = self.now;
+        let (now, look) = (self.now, self.look_now());
         let far = scale(self.vel, AHEAD_S);
         let z = &mut self.sizes;
         z.here = !z.here || len(far) < 1.0;
@@ -1319,7 +1319,7 @@ impl Brain {
         }
         z.restart(now);
         let (reach, alone) = (self.cfg.reach(), self.cfg.land_alone);
-        z.live = std::array::from_fn(|k| live_at(reach, k as f32 / PER_HALVING, alone) * LIVE_MORE);
+        z.live = std::array::from_fn(|k| live_at(reach, look, k as f32 / PER_HALVING, alone) * LIVE_MORE);
     }
 
     /// How full the pools are at every quality.
@@ -1851,8 +1851,9 @@ impl Brain {
         if (self.rows[0] != to || self.follow.down > 0.0 || self.sizes.starving.down > 0.0) && share.log2().abs() < step {
             return;
         }
-        let blunter = line / self.line_share;
-        self.line_share = line;
+        let sharp = line * self.drawn;
+        let blunter = sharp / self.line_share;
+        (self.line_share, self.near_share) = (sharp, line);
         self.cfg.rows = want;
         self.reach = self.cfg.reach();
         // Lists with stand-ins count by it.
@@ -1863,7 +1864,7 @@ impl Brain {
         for a in &mut self.pages.assets {
             a.reach *= share;
         }
-        // Textures are made for one size of picture, but they follow the line. Skies have no reach.
+        // Textures are made for one size of picture, but they follow the line, and what the picture shows of them. Skies have no reach.
         for a in self.tiles.assets.iter_mut().filter(|a| a.reach > 0.0) {
             a.reach *= blunter;
         }
@@ -2031,18 +2032,23 @@ impl Brain {
         }
     }
 
+    /// `own_look` for the rows that detail has now. Those slide to where `set_picture` wants them, `drawn` steps there.
+    fn look_now(&self) -> f32 {
+        own_look(self.rows[0] * self.drawn / self.rows[1])
+    }
+
     /// How far off zones' own shaders draw. It goes down with detail at once, for coarser shapes only know
     /// the painted look, and comes back within two seconds. Near pages are loaded for the detail that is aimed for.
     fn slide_live(&mut self) {
-        let reach = self.cfg.reach();
+        let (reach, look) = (self.cfg.reach(), self.look_now());
         let down = self.glide.max(self.down);
         // Where shapes are there that know no other look it goes at once, and else as slowly as it comes back.
         let slow = if self.settling { 0.0 } else { self.live[0] / (1.0 + LIVE_RISES * self.dt) };
-        let now = live_at(reach, down, self.cfg.land_alone).max(slow.min(live_until(reach, detail_at(down, self.cfg.land_alone))));
+        let now = live_at(reach, look, down, self.cfg.land_alone).max(slow.min(live_with(reach, detail_at(down, self.cfg.land_alone), look)));
         // What it takes in must have its near pages by then.
         let up = if self.settling && !self.landed { f32::MAX } else { self.live[0] * (1.0 + LIVE_RISES * self.dt) };
         self.live[0] = now.min(up);
-        self.live[1] = live_at(reach, self.aims.min(self.down), self.cfg.land_alone).max(self.live[0]) * LIVE_MORE;
+        self.live[1] = live_at(reach, look, self.aims.min(self.down), self.cfg.land_alone).max(self.live[0]) * LIVE_MORE;
     }
 
     /// Zones' own shaders draw nothing further off than this, in metres.
@@ -2229,6 +2235,7 @@ impl Brain {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::shaders::OWN_LOOK;
     const NEVER: f32 = f32::INFINITY;
 
     #[test]
@@ -2318,9 +2325,9 @@ mod tests {
     #[test]
     fn own_looks_come_nearer_before_both_give_way() {
         for reach in [300.0f32, 460.0, 900.0, 1_500.0] {
-            let mut was = live_at(reach, 0.0, NEVER);
+            let mut was = live_at(reach, OWN_LOOK, 0.0, NEVER);
             for down in (0..600).map(|k| k as f32 / 100.0) {
-                let (now, before) = (live_at(reach, down, NEVER), live_until(reach, detail_at(down, NEVER)));
+                let (now, before) = (live_at(reach, OWN_LOOK, down, NEVER), live_with(reach, detail_at(down, NEVER), OWN_LOOK));
                 assert!(now <= was && now >= was * 0.93, "{reach} at {down}: {was} to {now}");
                 assert!((PAINTED_FROM..=before).contains(&now), "{reach} at {down}: {now} of {before}");
                 assert!(down > FLOOR || now == before, "{reach} at {down}: {now} and not {before}");
@@ -2328,7 +2335,7 @@ mod tests {
             }
         }
         // At a phone's rows all of it is used up when both begin to give.
-        assert!(live_at(488.0, LOOK_END, NEVER) < 41.0 && live_at(488.0, FLOOR, NEVER) > 60.0, "{} {}", live_at(488.0, FLOOR, NEVER), live_at(488.0, LOOK_END, NEVER));
+        assert!(live_at(488.0, OWN_LOOK, LOOK_END, NEVER) < 41.0 && live_at(488.0, OWN_LOOK, FLOOR, NEVER) > 60.0, "{} {}", live_at(488.0, OWN_LOOK, FLOOR, NEVER), live_at(488.0, OWN_LOOK, LOOK_END, NEVER));
     }
 
     /// With `land_alone` models give again, together with the land, but only once that has given so much more.

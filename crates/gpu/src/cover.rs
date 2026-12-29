@@ -304,6 +304,17 @@ impl Cover {
         self.pyramid(encoder, screen);
     }
 
+    /// Draws on top of the hiders, whatever `draws` does, and then finds out anew what all of it hides.
+    pub(crate) fn add(&self, encoder: &GpuCommandEncoder, screen: &Screen, size: [u32; 2], draws: impl FnOnce(&web_sys::GpuRenderPassEncoder)) {
+        if let Ok(pass) = encoder.begin_render_pass(screen.more_pass.unchecked_ref()) {
+            let half = size.map(|n| n.div_ceil(2) as f32);
+            pass.set_viewport(0.0, 0.0, half[0], half[1], 0.0, 1.0);
+            draws(&pass);
+            pass.end();
+        }
+        self.pyramid(encoder, screen);
+    }
+
     /// Whoever draws without it draws what is hidden too.
     pub(crate) fn is_there(&self) -> bool {
         self.pick.0.iter().chain([&self.draw.0, &self.pyramid.0]).all(Later::is_there)

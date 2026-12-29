@@ -20,22 +20,80 @@
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 
+/// Which kind belongs to which loader, as long as that one is there. The first loader reckons it, and tells the others and
+/// the page: all have to say the same.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Split {
+    loaders: usize,
+    /// By kind. Whatever isn't in here: every so-many-th kind.
+    owner: Vec<u8>,
+}
+
+impl Split {
+    pub fn even(loaders: usize) -> Split {
+        Split::told(loaders, Vec::new())
+    }
+
+    /// As somebody else has reckoned it.
+    pub fn told(loaders: usize, owner: Vec<u8>) -> Split {
+        let loaders = loaders.max(1);
+        Split { loaders, owner }
+    }
+
+    /// `sizes`: bytes of each kind's file. A loader's memory never shrinks, and a zone takes three times as much of it while it
+    /// opens as later. Only the first loader stays for the whole visit. So of two, the second has the largest zones, until
+    /// that is half of all bytes, and the memory that they took goes when it ends. With more loaders each has too small
+    /// a part of the work for that.
+    pub fn by_size(loaders: usize, sizes: &[u64]) -> Split {
+        let all: u64 = sizes.iter().sum();
+        if loaders != 2 || all == 0 {
+            return Split::even(loaders);
+        }
+        let mut large: Vec<usize> = (0..sizes.len()).collect();
+        large.sort_by_key(|&k| (std::cmp::Reverse(sizes[k]), k));
+        let (mut owner, mut sum) = (vec![0; sizes.len()], 0);
+        for k in large {
+            if sum * 2 >= all {
+                break;
+            }
+            owner[k] = 1;
+            sum += sizes[k];
+        }
+        Split::told(loaders, owner)
+    }
+
+    pub fn of(&self, kind: usize) -> usize {
+        match self.owner.get(kind) {
+            Some(&i) => i as usize,
+            None => kind % self.loaders,
+        }
+    }
+
+    pub fn loaders(&self) -> usize {
+        self.loaders
+    }
+
+    pub fn owner(&self) -> &[u8] {
+        &self.owner
+    }
+}
+
 /// Who is there. The page has one of these, and so has the fetcher: they change at different times.
 pub struct Hands {
-    loaders: usize,
+    split: Split,
     /// A bit for each that has ended.
     ended: Cell<u32>,
 }
 
 impl Hands {
-    pub fn new(loaders: usize) -> Hands {
+    pub fn new(split: Split) -> Hands {
         let ended = Cell::default();
-        Hands { loaders, ended }
+        Hands { split, ended }
     }
 
     /// The loader that has this kind now.
     pub fn of(&self, kind: usize) -> usize {
-        match kind % self.loaders {
+        match self.split.of(kind) {
             i if self.has_ended(i) => 0,
             i => i,
         }
@@ -55,7 +113,7 @@ impl Hands {
 
     /// A bit for each that is there.
     pub fn all(&self) -> u32 {
-        ((1 << self.loaders) - 1) & !self.ended.get()
+        ((1 << self.split.loaders) - 1) & !self.ended.get()
     }
 }
 
@@ -199,13 +257,28 @@ mod tests {
 
     #[test]
     fn the_first_has_the_kinds_of_those_that_ended() {
-        let h = Hands::new(4);
+        let h = Hands::new(Split::even(4));
         assert_eq!((h.of(6), h.all()), (2, 0b1111));
         (1..4).for_each(|i| h.ends(i));
         assert_eq!((h.of(6), h.of(8), h.all()), (0, 0, 0b0001));
         h.is_there(2);
         assert_eq!((h.of(6), h.of(7), h.all()), (2, 0, 0b0101));
         assert!(h.has_ended(3) && !h.has_ended(2));
+    }
+
+    #[test]
+    fn of_two_the_second_has_the_large_ones() {
+        let s = Split::by_size(2, &[10, 90, 20, 30, 80, 25, 5]);
+        assert_eq!(s.owner(), [0, 1, 0, 0, 1, 0, 0], "90 of 260 bytes aren't half, 170 are");
+        assert_eq!([0, 1, 4, 6].map(|k| s.of(k)), [0, 1, 1, 0]);
+        assert_eq!(Split::told(2, s.owner().to_vec()), s);
+        let h = Hands::new(s);
+        h.ends(1);
+        assert_eq!((h.of(1), h.of(4)), (0, 0));
+        // Any other number, or nobody knows how large they are: as ever.
+        for s in [Split::by_size(4, &[10, 90, 20]), Split::by_size(1, &[10, 90, 20]), Split::by_size(2, &[0, 0, 0])] {
+            assert_eq!([0, 1, 2, 7].map(|k| s.of(k)), [0, 1, 2, 7].map(|k| k % s.loaders()));
+        }
     }
 
     fn asked(of: usize, kind: usize) -> Asked<u32> {
@@ -221,7 +294,7 @@ mod tests {
 
     #[test]
     fn a_question_that_two_were_asked_is_answered_once() {
-        let h = Hands::new(4);
+        let h = Hands::new(Split::even(4));
         h.ends(1);
         let mut b = Book::new(4);
         b.open.insert((1, 1), asked(0, 5));
@@ -320,8 +393,8 @@ mod tests {
             Play {
                 ways: BTreeMap::new(),
                 chance,
-                page: Hands::new(LOADERS),
-                fetcher: Hands::new(LOADERS),
+                page: Hands::new(Split::even(LOADERS)),
+                fetcher: Hands::new(Split::even(LOADERS)),
                 book: Book::new(8),
                 starting: 0,
                 waiting: vec![Vec::new(); LOADERS],

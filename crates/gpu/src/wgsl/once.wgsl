@@ -59,6 +59,10 @@ fn ws_near(s: WsSpot, uv: vec2f) -> vec4f {
 fn ws_wide(o: WsOnce, uv: vec2f, size: f32) -> vec4f {
   let lod = max(log2(max(size * max(f32(o.row.w & 0xffffu), f32(o.row.w >> 16u)), 1e-6)), 0.0);
   let at = fract(uv);
+  // All of it in one look, where it lies on the card whole: `ws_small` in shade.wgsl.
+  if (ws_has_small && (o.row.z & 24u) == 16u) {
+    return textureSampleLevel(ws_small, ws_round, at * f32(o.row.w & 0xffffu) / 512.0, o.row.z >> 5u, min(lod, f32(max(o.row.y, 1u) - 1u)));
+  }
   let one = ws_near(ws_spot(ws_other(o, u32(lod)), at), at);
   if (fract(lod) < 0.02) { return one; }
   return mix(one, ws_near(ws_spot(ws_other(o, u32(lod) + 1u), at), at), fract(lod));

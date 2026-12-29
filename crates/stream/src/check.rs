@@ -613,6 +613,11 @@ pub fn tiles_wanted(b: &Brain) -> Vec<(u32, u32)> {
     b.tiles.assets.iter().filter(|a| a.refs > 0).map(|a| ((a.key >> 32) as u32, a.key as u32)).collect()
 }
 
+/// How far off zones' own shaders draw now, in metres.
+pub fn own_look_until(b: &Brain) -> f32 {
+    b.live[0]
+}
+
 /// All blocks of tiles that a zone's own shader reads and that a drawn group wears: whose, the first tile, how many metres off
 /// the nearest of those groups is drawn, is it asked for, is it there, and does that shader draw one of them just now, near pages and
 /// all. Only where `Brain::read_only` was told.

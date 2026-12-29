@@ -413,6 +413,8 @@ pub struct Renderer {
     pub keep_names: bool,
     /// Worlds drawn in two passes. Odd ones and even ones each have a table of names.
     worlds: u32,
+    /// In how many passes the last world was really drawn: 0 before the first.
+    pub drew_in: u32,
     /// The card's counts are read back once in so many pictures.
     pub reads: u64,
     /// The page has just come back, and the card hasn't answered yet.
@@ -422,6 +424,8 @@ pub struct Renderer {
     /// What is cut out keeps the look that all zones share, wherever that can cut it. For low graphics, where that look has
     /// holes: else nothing would be there.
     pub shares_cuts: bool,
+    /// Zones' shaders may find small pictures whole on the card: `Uses::small`.
+    pub small: bool,
     /// Of `Pools::written`, what `lot` has told the page.
     told: Cell<f64>,
     frame: u64,
@@ -500,7 +504,7 @@ impl Renderer {
         let errors = self.gpu.errors.clone();
         self.gpu.device.destroy();
         let (frame, ahead) = (self.frame, self.most_in_flight);
-        let (reads, edges, skip, shares) = (self.reads, self.edges, self.skip, self.shares_cuts);
+        let (reads, edges, skip, shares, small) = (self.reads, self.edges, self.skip, self.shares_cuts, self.small);
         let mut pipelines = self.pipelines;
         let bloom = !self.engine.glow.is_empty();
         let alpha = self.gpu.light_format == "rgba16float";
@@ -515,7 +519,7 @@ impl Renderer {
         fresh.frame = frame;
         fresh.pipelines.says_flies();
         fresh.most_in_flight = ahead;
-        (fresh.reads, fresh.edges, fresh.skip, fresh.shares_cuts) = (reads, edges, skip, shares);
+        (fresh.reads, fresh.edges, fresh.skip, fresh.shares_cuts, fresh.small) = (reads, edges, skip, shares, small);
         if gently {
             fresh.reports.be_patient();
         }
@@ -651,10 +655,12 @@ impl Renderer {
             last: None,
             keep_names: false,
             worlds: 0,
+            drew_in: 0,
             reads: 1,
             back: None,
             edges: false,
             shares_cuts: false,
+            small: false,
             apart: false,
             told: Cell::default(),
             frame: 0,
@@ -1204,6 +1210,7 @@ impl Renderer {
         let two = hiding && view.two_passes && self.repeat <= 1 && self.has_two_passes();
         let reads = view.contact > 0.0 || glow && (view.shafts.is_some() || view.beams.is_some());
         let two = self.keep_second(two, reads, frame);
+        self.drew_in = 1 + two as u32;
         if two {
             self.worlds += !self.keep_names as u32;
             row.mist_from[3] = (self.worlds & 1) as i32;
@@ -1235,7 +1242,7 @@ impl Renderer {
             self.prepare_people(&encoder);
         }
         self.draw_sky_picture(&encoder, view, frame);
-        let part = if two { Part::Second } else { Part::Whole };
+        let part = if two && self.gpu.setup.once == 0 { Part::Second } else { Part::Whole };
         self.draw_world(&encoder, view, frame, apart, part, &mut report);
         if glow {
             self.draw_glow(&encoder, shafts, beams);
@@ -1414,6 +1421,9 @@ impl Renderer {
     /// back once no world has needed them for a while. Whether this one can be drawn in two.
     fn keep_second(&mut self, two: bool, reads: bool, frame: u64) -> bool {
         let t = &mut self.targets;
+        // Painted once, two passes need nothing kept.
+        let once = two && self.gpu.setup.once > 0;
+        let two = two && !once;
         let needs = two || reads && self.gpu.setup.two_passes();
         if needs && t.deep.is_none() {
             t.deep = Deep::new(&self.gpu, &t.light).ok();
@@ -1454,7 +1464,7 @@ impl Renderer {
             }
             self.contact.forget();
         }
-        two && self.targets.second.is_some()
+        once || two && self.targets.second.is_some()
     }
 
     /// The world's first pass, what it hides, and the lists of the second: see passes.wgsl.
@@ -1465,11 +1475,50 @@ impl Renderer {
             encoder.clear_buffer_with_u32_and_u32(&self.pools.lists, at, (NAME_WORDS + counts) * 4);
         }
         self.cut_part(encoder, true, false, None, Part::First);
+        if self.gpu.setup.once > 0 {
+            self.draw_depth(encoder);
+            return self.cut_part(encoder, true, false, None, Part::Second);
+        }
         self.draw_world(encoder, view, frame, apart, Part::First, &mut FrameReport::default());
         if let Some(second) = &self.targets.second {
             second.grid.make(encoder);
         }
         self.cut_part(encoder, true, false, None, Part::Second);
+    }
+
+    /// Only the depth of what showed in the last world, solid and large, into the small picture of what hides. Each thing is drawn by
+    /// a shader that puts it where the picture itself does: what moves by its own, all else by the engine's.
+    fn draw_depth(&mut self, encoder: &web_sys::GpuCommandEncoder) {
+        let mut draws = Vec::new();
+        if let Some(trunks) = self.trunks.as_mut() {
+            let layout = &self.engine.pipeline_layout;
+            trunks.ready(&self.gpu, layout);
+            for (i, l) in self.lists.iter().enumerate().filter(|(_, l)| !l.idle && l.variant.alpha == Alpha::Solid) {
+                let own = l.group.and_then(|g| Some((g, self.pipelines.code(g)?)));
+                match own {
+                    Some((g, (name, code))) if trunks.moves(name, code) => {
+                        // While the painted look stands in for it, it may stand elsewhere.
+                        if self.pipelines.state(g) == State::Ready {
+                            trunks.shapes.want(&self.gpu, layout, name, || code.clone());
+                            draws.push((i, name));
+                        }
+                    }
+                    _ => draws.push((i, SOLID)),
+                }
+            }
+        }
+        let shapes = self.trunks.as_ref().map(|t| &t.shapes);
+        self.cover.add(encoder, &self.targets.cover, self.picture(), |pass| {
+            pass.set_bind_group(0, Some(&*self.pools.world_plain.now()));
+            pass.set_index_buffer(&self.pools.indices, GpuIndexFormat::Uint32);
+            let mut worn = 0;
+            for (i, name) in draws {
+                let Some(shape) = shapes.and_then(|s| s.get(name)) else { continue };
+                Self::wear(&self.pools, pass, self.lists[i].of, &mut worn, true);
+                pass.set_pipeline(shape);
+                pass.draw_indexed_indirect_with_u32(&self.pools.args, (i * ARGS) as u32);
+            }
+        });
     }
 
     /// From pages to draws, all on the graphics card. `wgsl::cut_steps` lists the steps.
@@ -1495,7 +1544,8 @@ impl Renderer {
             );
         }
         // The second pass goes on counting what is seen where the first one ended, for people look for the ground in both.
-        let kept = if part == Part::Second { SEEN_AT..SEEN_AT + 1 } else { 0..0 };
+        let once = self.gpu.setup.once > 0;
+        let kept = if part == Part::Second && !once { SEEN_AT..SEEN_AT + 1 } else { 0..0 };
         for words in [0..kept.start, kept.end..LIST_WORDS].into_iter().filter(|w| !w.is_empty()) {
             encoder.clear_buffer_with_u32_and_u32(&self.pools.lists, words.start * 4, (words.end - words.start) * 4);
         }
@@ -2615,7 +2665,7 @@ impl Engine {
         let two = gpu.setup.two_passes();
         if two {
             let (layout, _) = &pools.cut[CULL];
-            for (name, code) in ["cull, first pass", "cull, second pass"].into_iter().zip(wgsl::cull_in_two(&pools.sizes)) {
+            for (name, code) in ["cull, first pass", "cull, second pass"].into_iter().zip(wgsl::cull_in_two(&pools.sizes, gpu.setup.once)) {
                 let (module, device) = (module.clone(), device.clone());
                 let d = obj(&[("bindGroupLayouts", list(&[&JsValue::from(layout), &JsValue::from(&asked)]))]);
                 let layout = device.create_pipeline_layout(d.unchecked_ref());

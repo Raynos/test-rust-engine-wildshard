@@ -143,6 +143,25 @@ pub fn rows(height: f32, most: f32) -> f32 {
 /// same share. It costs triangles, but such a canvas has a quarter of the pixels.
 const FULL_FROM: f32 = 1080.0;
 
+/// While the picture is drawn a good deal smaller than the canvas, detail for all of the canvas's rows is finer than its dots.
+/// From `BELOW` of the canvas's height on it is chosen for `least` of the rows, and for all of them again from `ABOVE` on. Two
+/// marks far apart, because less detail makes room for a larger picture: with one they would take turns.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Fewer {
+    is_on: bool,
+}
+
+const BELOW: f32 = 0.76;
+const ABOVE: f32 = 0.97;
+
+impl Fewer {
+    /// `part`: of the canvas's height the picture has. Of so many of its rows detail is chosen then. Never of fewer than are drawn.
+    pub fn of(&mut self, part: f32, least: f32) -> f32 {
+        self.is_on = if self.is_on { part < ABOVE } else { part <= BELOW };
+        if self.is_on { least.max(part).min(1.0) } else { 1.0 }
+    }
+}
+
 /// What the streamer hears of the triangles that the card counted. It aims for more than the list holds, see
 /// `PoolSizes::aims`, and while the camera moves it would give detail away only when the list is full. So from nine tenths
 /// of the list on it hears of more than there were. Below that it hears the truth, and nothing gets coarser.
@@ -274,5 +293,16 @@ mod tests {
     fn a_phone_fills_gaps_only_at_rest() {
         let fills = |sizes: &PoolSizes| config(sizes, 0, 1.0, (0.0, true)).fill_gaps;
         assert_eq!([&PoolSizes::SMALL, &PoolSizes::MIDDLE, &PoolSizes::LAPTOP].map(fills), [Fill::AtRest, Fill::InTurns, Fill::InTurns]);
+    }
+
+    #[test]
+    fn a_smaller_picture_asks_for_fewer_rows_and_they_never_take_turns() {
+        let mut f = Fewer::default();
+        assert_eq!([1.0, 0.85, 0.77].map(|part| f.of(part, 0.8)), [1.0; 3], "not yet");
+        assert_eq!([0.7, 0.55].map(|part| f.of(part, 0.8)), [0.8; 2]);
+        // It has room now and grows again: no detail comes back before it is nearly whole, and never fewer rows than are drawn.
+        assert_eq!([0.78, 0.9, 0.96].map(|part| f.of(part, 0.8)), [0.8, 0.9, 0.96]);
+        assert_eq!([0.97, 0.9].map(|part| f.of(part, 0.8)), [1.0; 2]);
+        assert_eq!([0.5, 1.0].map(|part| f.of(part, 1.0)), [1.0; 2], "off");
     }
 }

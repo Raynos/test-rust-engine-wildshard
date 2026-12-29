@@ -31,7 +31,7 @@ use crate::feet::{Feet, Known, Leaves, OWN_SHIP, Way};
 use crate::fit::{Pace, frame_time, is_due, within};
 use crate::flight::{POSE, Pose, Route, camera_at};
 use crate::hero::{GONE, LOADS, OnFoot, Walks};
-use crate::hiding::{Hiding, Trial};
+use crate::hiding::{Anew, Hiding, Trial};
 use crate::thin::{self, Thin};
 use crate::live::{Around, Live};
 use crate::loss;
@@ -244,6 +244,7 @@ fn setup_of(p: &Params, taken: &Taken, has_world: bool) -> Setup {
         floors: p.floors,
         between: p.between > 1,
         passes: p.passes > 0 && taken.has_room_for_passes(),
+        once: if p.passes > 0 && taken.has_room_for_passes() { p.once } else { 0 },
         lacks: p.lacks,
         reads: p.in_pieces() > 1,
         fresh: p.fresh,
@@ -251,6 +252,7 @@ fn setup_of(p: &Params, taken: &Taken, has_world: bool) -> Setup {
         low: p.low,
         two_mips: p.mips > 1,
         tight: p.trials.tight,
+        thin: p.trials.thin,
         late: p.late > 0 && has_world && taken.may_grow(),
         refuses: p.late > LATE_AT_ONCE,
         makers: p.makers.unwrap_or(0),
@@ -462,8 +464,9 @@ struct App {
     hiding: Hiding,
     thin: Thin,
     trunks: Trial,
-    /// The world in two passes.
+    /// The world in two passes, and when what was found out about that no longer holds.
     two: Trial,
+    two_anew: Anew,
     /// `Params::passes`, or what a test says.
     passes: u32,
     /// Where the camera looked in the last frame.
@@ -579,6 +582,11 @@ impl App {
             if let Some(w) = &mut self.world {
                 // Nothing is asked for and nothing copied any more, and at most so many KiB in a picture.
                 w.try_out(n("hold").is_some_and(|h| h != 0.0), n("send").map_or(0, |k| k as u32 * 1024), n("lead").map(|s| s.clamp(0.0, 4.0) as f32), n("behind").map(|h| h.clamp(0.0, 2.0) as f32));
+                // The same page with and without them, tile by tile as ever.
+                w.small_on = n("small").map_or(self.params.small_whole(), |s| s != 0.0);
+                // The same place with another air, to try many in one visit.
+                let air: [f64; 24] = numbers_in(data, "air").try_into().unwrap_or([f64::NAN; 24]);
+                w.air = if air[0].is_nan() { self.params.air() } else { std::array::from_fn(|i| std::array::from_fn(|k| air[i * 4 + k] as f32)) };
                 w.swift = n("swift").map_or(self.params.swift_on(self.taken.share), |s| s.clamp(0.25, 1.0) as f32);
             }
             if let Some(r) = &mut self.renderer {
@@ -1820,7 +1828,11 @@ impl App {
         }
         // Pictures for comparing are always whole.
         let part = if self.still { 1.0 } else { self.pace.part };
-        r.set_part(self.part.unwrap_or(part));
+        let part = self.part.unwrap_or(part);
+        r.set_part(part);
+        if let Some(w) = world.as_deref_mut() {
+            w.drawn_at(part, r.size());
+        }
         let [_, copies] = world.as_deref().map_or([1.0; 2], World::detail);
         // Shapes from this error on only know the painted look. They come nearer as detail gives way,
         // and the live look has to be gone by then, or the change would show.
@@ -1833,6 +1845,14 @@ impl App {
         let hiding = self.params.hiding && self.taken.hiding() && !self.show_hidden && pays;
         // Those come and go also while the time stands, or a price taken then wouldn't be what a player pays.
         let trunks = self.trunks.now(r.frame_number() + 1);
+        if world.as_deref().is_some_and(|w| self.two_anew.now(here, w.jumped, w.seats_filled, || w.settled(r))) {
+            self.two.begins_anew();
+        }
+        // The first pictures of a place are the heaviest ones, and the driver keeps the room for their corners for good. Painted once,
+        // two passes keep nothing, so there they are on until it shows whether they pay.
+        if r.gpu.setup.once > 0 && world.as_deref().is_some_and(|w| w.jumped) {
+            self.two.jumped();
+        }
         let two = r.has_two_passes() && (self.passes == 2 || self.passes == 1 && self.two.now(r.frame_number() + 1));
         let small = !r.pools.sizes.is_large();
         let view = View {
@@ -1872,6 +1892,7 @@ impl App {
             contact: if self.params.low { 0.0 } else { self.contact.unwrap_or_else(|| world.as_deref().map_or(0.0, World::contact)) },
             shafts: world.as_deref().and_then(World::shafts).filter(|_| self.shafts),
             beams: world.as_deref().and_then(World::beams).filter(|_| self.beams),
+            air: world.as_deref().map_or_else(Default::default, World::air),
             high: (world.as_deref())
                 .filter(|w| !self.walking && !w.stands_high())
                 .map_or(0.0, |w| w.surface(self.camera.at)),
@@ -1989,7 +2010,10 @@ impl App {
             self.trunks.counted(s.frame, s.seen, s.hidden > 0 && !(r.has_two_passes() && (self.passes == 2 || self.passes == 1 && self.two.was_on(s.frame))));
             if self.passes == 1 {
                 self.two.counted(s.frame, s.seen, s.hidden > 0);
-                self.two.hides(s.frame, s.seen, s.hidden);
+                // As long as things come, nobody knows yet what will be hidden.
+                if !(r.gpu.setup.once > 0 && self.two_anew.waits()) {
+                    self.two.hides(s.frame, s.seen, s.hidden_in_cull);
+                }
             }
             let settling = self.still || world.is_some_and(World::settles);
             let counts = thin::Counts { portions: s.portions, copies_looked_at: s.copies_looked_at, full };
@@ -2159,6 +2183,7 @@ impl App {
             (Now::HeightAbove, self.height_above(at) as f64),
             (Now::Autopilot, self.autopilot as u8 as f64),
             (Now::ListsFull, self.lost_rows),
+            (Now::Passes, r.drew_in as f64),
             (Now::Crowded, self.crowded),
             (Now::Way, self.feet.way as u8 as f64),
             (Now::SolidHere, self.feet.known() as u8 as f64),
@@ -2555,6 +2580,7 @@ async fn run(
     renderer.reads = u64::from(params.reads);
     renderer.edges = params.edges;
     renderer.shares_cuts = params.shared && params.floors;
+    renderer.small = params.small_whole();
     tell(scope, "card", &renderer.gpu.name);
     let groups = vec![None; params.pipelines];
     let world = if let Some(loading) = loading {
@@ -2753,6 +2779,7 @@ async fn run(
         thin: Thin::default(),
         trunks: Trial::of_trunks(),
         two: Trial::of_passes(),
+        two_anew: Anew::default(),
         passes: params.passes,
         looked: Vec3::ZERO,
         most_pipelines: 0,

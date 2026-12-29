@@ -456,7 +456,7 @@ impl World {
         let f = &k.facts;
         let needs = [f.spaces.len() as u32];
         let [spaces] = self.tables.files.sit(s.seat, s.turn, needs).ok()?;
-        let picture = PICTURES_AT + u32::from(s.seat) * PICTURE_WORDS;
+        let picture = PICTURES_AT + s.seat * PICTURE_WORDS;
         if f.head.picture[0] != NONE {
             let mut words = [NONE; PICTURE_WORDS as usize];
             let [_, light @ ..] = f.head.picture_row;
@@ -962,6 +962,9 @@ impl World {
             let whole = k.facts.whole();
             for (i, &slot) in t.slots[..t.count as usize].iter().enumerate() {
                 let tile = t.first + i as u32;
+                if !t.loaded {
+                    self.smalls.iter_mut().for_each(|s| s.left(t.content, tile));
+                }
                 if whole.is_some_and(|w| w.place(tile).is_some()) {
                     slots[i] = NONE; // nobody looks for it by its slot
                     if !t.loaded && self.wholes.left(t.content, tile) {
@@ -983,6 +986,17 @@ impl World {
             let at = t.first.wrapping_sub(smallest);
             if let Some(file) = k.at.file.filter(|_| smallest != NONE && at < PICTURE_TILES) {
                 r.pools.write_tex_table(file.picture + at, slots);
+            }
+        }
+        // A small picture's row says where it lies once all of it is there.
+        for (i, k) in self.kinds.iter_mut().enumerate() {
+            let Some(smalls) = &self.smalls else { break };
+            let first = k.at.tables.map(|t| t.tiles - 4 * (k.facts.textures.len() + k.facts.mips.len()) as u32);
+            for (n, row) in k.facts.textures.iter_mut().enumerate() {
+                let now = smalls.flags(i as u32, n, row[2], self.small_on);
+                if std::mem::replace(&mut row[2], now) != now && let Some(first) = first {
+                    r.pools.write_tex_table(first + 4 * n as u32 + 2, &[now]);
+                }
             }
         }
         // Shaders ask the picture's own row whether all of it is there.
@@ -1013,6 +1027,7 @@ impl Kind {
         let rows = f.spaces.iter().zip(&f.skies).enumerate().map(|(i, (s, &sky))| {
             let mut row = space_row(s, &f.head.bounds);
             row.light = self.traits.looks.light_of(i);
+            row.air = self.traits.looks.air_of(i);
             if f.head.picture[0] != NONE {
                 row.box_min[3] = (file.picture + PICTURE_ROW + 1) as f32;
                 row.box_max[3] = shows;
@@ -1169,6 +1184,7 @@ impl Kind {
         let now = wanted_at(away, rung);
         let uses = Uses {
             numbers: self.facts.textures.iter().any(|t| t[2] & 4 != 0),
+            small: r.small && crate::small::has(&self.facts),
         };
         self.own = own;
         let shares = |job| r.shares_cuts && self.is_cut_by_picture(job);

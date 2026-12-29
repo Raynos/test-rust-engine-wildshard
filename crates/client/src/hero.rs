@@ -801,6 +801,12 @@ fn lay(came: Came, files: &Reused) -> Room {
 pub async fn fetch(url: &str, soon: bool) -> Result<Vec<u8>, String> {
     Ok(again(url, soon, None).await?.0.to_vec())
 }
+/// The same, but not brought into this worker's memory.
+#[cfg(target_arch = "wasm32")]
+pub async fn fetch_there(url: &str) -> Result<Uint8Array, String> {
+    let mut came = again(url, false, None).await?;
+    Ok(std::mem::replace(&mut came.0, Uint8Array::new_with_length(0)))
+}
 /// The same for a part of it, or as much of that as there is.
 /// One try. None: the line broke, or the server had a fault.
 pub async fn fetch_part(url: &str, part: std::ops::Range<u64>) -> Result<Option<Vec<u8>>, String> {

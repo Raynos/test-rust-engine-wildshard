@@ -60,11 +60,12 @@ fn hero_base(inst: InstanceRow) -> vec3f {
 // A corner from the feet, and its baked sun and sky. As entry.wgsl has them.
 struct Lit { pos: vec3f, nrm: vec3f, light: vec2f }
 fn hero_corner(c: Cluster, which: u32, weight: f32, inst: InstanceRow, base: vec3f) -> Lit {
-  let own = ws_raw(c, which);
+  let tail = ws_tail(c);
+  let own = ws_raw_of(c, tail, which);
   var pos = vec3f(own.grid);
   var light = unpack4x8unorm(own.light).zw;
   if (weight < 1.0) {
-    let to = ws_raw(c, own.end);
+    let to = ws_raw_of(c, tail, own.end);
     pos = mix(vec3f(to.grid), pos, weight);
     light = mix(unpack4x8unorm(to.light).zw, light, weight);
   }

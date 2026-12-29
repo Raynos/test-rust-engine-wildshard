@@ -33,7 +33,8 @@ fn haze(zones: &[ZoneRow]) -> Option<Vec<[[f32; 4]; 4]>> {
         part(SHADE, "fn ws_left("),
         // Its own test is beyond.rs.
         "fn ws_beyond(color: vec3f, p: PixelIn, z: ZoneRow) -> vec3f { return color; }",
-        part(SHADE, "fn ws_fog("),
+        "fn ws_haze_tone(p: PixelIn, z: ZoneRow) -> vec4f { return vec4f(1.0); }",
+        part(SHADE, "fn ws_own_fog("),
         BEFORE,
         "struct Out { now: vec4f, was: vec4f, tint: vec4f, view: vec4f }
 @group(0) @binding(0) var<storage, read> zones: array<ZoneRow>;
@@ -47,7 +48,7 @@ fn haze(zones: &[ZoneRow]) -> Option<Vec<[[f32; 4]; 4]>> {
   let p = PixelIn(vec3f(0.0, f32(id.x % 97u) * 3.0 - 40.0, 0.0), view, f32(id.x % 61u) * 40.0);
   let color = vec3f(fract(k * 0.37), fract(k * 0.61), fract(k * 0.83));
   let z = zones[id.y];
-  out[id.y * 4096u + id.x] = Out(vec4f(ws_fog(color, p, z), 0.0), vec4f(before(color, p, z), 0.0),
+  out[id.y * 4096u + id.x] = Out(vec4f(ws_own_fog(color, p, z), 0.0), vec4f(before(color, p, z), 0.0),
                                  vec4f(ws_fog_color(view, z), 0.0), vec4f(view, 0.0));
 }",
     ]

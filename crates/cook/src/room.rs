@@ -11,7 +11,7 @@ use crate::wspack::{Ease, Instances, Json, MoverKind, Ref, Result, halves, withi
 use format::types::GROUND_CELL;
 use glam::{Affine3A, Quat, Vec3};
 use rayon::prelude::*;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, btree_map::Entry};
 
 /// Metres from a zone's middle to where its neighbour begins. `CELL` in packages/sdk/src/fits-world.ts is the same.
 const CELL: f64 = GROUND_CELL as f64 / 2.0;
@@ -181,10 +181,11 @@ impl<'a> Looked<'a> {
                 continue;
             };
             moves = true;
-            if !ways.contains_key(&m) {
-                ways.insert(m, self.way(m)?);
-            }
-            for to in &ways[&m] {
+            let way = match ways.entry(m) {
+                Entry::Occupied(known) => known.into_mut(),
+                Entry::Vacant(new) => new.insert(self.way(m)?),
+            };
+            for to in way.iter() {
                 for x in places {
                     reaches(&mesh.name, &placed(&rows(*to * crate::scene::affine(&x.map(f32::from_le_bytes))), bounds));
                 }

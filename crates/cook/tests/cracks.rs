@@ -1427,6 +1427,59 @@ fn a_thin_peak_stands_in_the_far_record() {
     Prover::new(&cooked.file).and_then(|mut p| p.run(10, 3)).expect("peaks");
 }
 
+/// `Options::cliffs` on a zone with two mountains that ends in a cliff right beside the line where the road ring begins. Its cliff doesn't
+/// come to lie on that line, so nothing is taken for a gap there: the option may change nothing of the last shape then, both mountains
+/// stand, and the border stays shut. What it does where a cliff does lie on the line is asked in `rim.rs`, on shapes made by hand.
+#[test]
+fn cliffs_change_nothing_where_none_lies_on_the_line() {
+    // Every 6.25 m, so that the line lies on edges, and one row half a metre outside of it: the foot of the cliff.
+    let mut at: Vec<f32> = (-45..=45).map(|i| i as f32 * 6.25).collect();
+    at.extend([-250.5, 250.5]);
+    at.sort_by(f32::total_cmp);
+    let n = at.len() as u32;
+    let hills = [(-110.0, -90.0, 215.0, 150.0), (130.0, 60.0, 150.0, 110.0)];
+    let mut rng = Rng(9);
+    let (mut pos, mut tris) = (Vec::new(), Vec::new());
+    for &x in &at {
+        for &z in &at {
+            let hill = hills.iter().map(|(a, b, high, wide)| high * (1.0 - Vec3::new(x - a, 0.0, z - b).length() / wide).max(0.0)).fold(0.0, f32::max);
+            // Along the north the land stands 145 m over the ring in the west and 80 m in the east.
+            let cliff = (112.0 - x * 0.13) * ((z + 250.0) / -160.0 + 1.0).clamp(0.0, 1.0);
+            let inside = x.abs() <= 250.0 && z.abs() <= 250.0;
+            let y = if inside { hill.max(cliff) + if x.abs().max(z.abs()) < 245.0 { rng.range(-3.0, 3.0) } else { 0.0 } } else { 0.0 };
+            pos.push([x, y, z]);
+        }
+    }
+    for i in 0..n - 1 {
+        for k in 0..n - 1 {
+            let a = i * n + k;
+            tris.extend([[a, a + 1, a + n + 1], [a, a + n + 1, a + n]]);
+        }
+    }
+    let half = 281.25;
+    let mut b = PackBuilder::new("cliff", [-half, -100.0, -half, half, 300.0, half]);
+    let m = b.mesh("land", &pos, &tris, &vec![[0.4, 0.45, 0.3, 1.0]; pos.len()]);
+    b.place(m, 0, Kind::Static, &[IDENTITY]);
+    let pack = b.finish();
+    let mut shapes = vec![];
+    for cliffs in [false, true] {
+        let cooked = cook_pack(&pack, &Options { cliffs, ..Options::default() }).expect("cliff");
+        let s = format::Shard::parse(&cooked.file).expect("cliff");
+        let (step, origin) = (2f32.powi(-s.far.header.grid_log2), Vec3::from(s.tables.models[0].origin));
+        let places = s.far.triangles().iter().flat_map(|t| format::world::unpack_far_triangle(*t).0);
+        let places: Vec<Vec3> = places.map(|v| Vec3::from(s.far.points[v as usize].pos().map(|v| v as f32)) * step + origin).collect();
+        println!("cliffs {cliffs}, the last shape: {}", cooked.report.text.lines().filter(|l| l.contains("LAST SHAPE") || l.contains("far record:")).collect::<Vec<_>>().join(" | "));
+        for (x, z, high, wide) in hills {
+            let top = places.iter().filter(|p| Vec3::new(p.x - x, 0.0, p.z - z).length() < wide / 2.0).map(|p| p.y).fold(0.0, f32::max);
+            println!("cliffs {cliffs}: a mountain of {high} m is {top:.0} m high in the far record");
+            assert!(top > high - (0.1 * high).max(32.0) - 3.0, "cliffs {cliffs}: the mountain at {x}, {z} sank from {high} to {top} m");
+        }
+        Prover::new(&cooked.file).and_then(|mut p| p.run(10, 3)).expect("cliff");
+        shapes.push(places);
+    }
+    assert!(shapes[0] == shapes[1], "the option changed a last shape that had no cliff on the line");
+}
+
 /// Flat ground with a colour of its own every few metres needs all its triangles to look right,
 /// but not where each is under a few pixels. Its mean colour has to stay.
 #[test]

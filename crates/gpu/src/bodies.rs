@@ -214,6 +214,49 @@ pub struct Read {
     pub moves: Moves<Vec<u8>>,
     /// It is a file for phones.
     pub lite: Option<Lite>,
+    /// Corners and indexes, where another worker has unpacked them: `shown.body` has none then.
+    #[cfg(any(target_arch = "wasm32", feature = "native"))]
+    pub large: Option<Large>,
+}
+/// Bytes that lie outside of this worker's own memory, which never gets smaller again.
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
+pub struct Large {
+    /// Corners, then indexes.
+    pub bytes: [js_sys::Uint8Array; 2],
+    /// What `Read::sort` said there.
+    full: Option<Vec<u32>>,
+}
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
+impl Read {
+    /// What stands beside the large parts on the way to another worker. Sorts the indexes, so it comes before those are taken.
+    pub fn numbers(&mut self) -> Vec<f64> {
+        let full = self.sort();
+        let Body { low, bones, lists, .. } = &self.shown.body;
+        let mut all: Vec<f64> = low.iter().map(|&v| f64::from(v)).collect();
+        all.push(f64::from(*bones));
+        all.extend(self.moves.parted().1.map(f64::from));
+        all.extend([lists.len() as f64, full.as_ref().map_or(0, Vec::len) as f64]);
+        all.extend(lists.iter().flat_map(|l| [l.base, l.first, l.many]).map(f64::from));
+        all.extend(full.into_iter().flatten().map(f64::from));
+        all
+    }
+    /// There: `file` once more, for all that is small, and what `numbers` said.
+    pub fn joined(file: &[u8], numbers: &[f64], moves: Vec<u8>, bytes: [js_sys::Uint8Array; 2]) -> Result<Self, String> {
+        let short = || "what a loader made of a crowd ends early".to_owned();
+        let (head, rest) = numbers.split_first_chunk::<14>().ok_or_else(short)?;
+        let n = |i: usize| head[i] as u32;
+        let (lists, full) = rest.split_at_checked(n(12) as usize * 3).filter(|r| r.1.len() == n(13) as usize).ok_or_else(short)?;
+        let (life, mut shown) = Life::without_bodies(file).map_err(|e| e.to_string())?;
+        shown.body.low = [0, 1, 2].map(|i| head[i] as f32);
+        shown.body.bones = n(3);
+        shown.body.lists = lists.as_chunks::<3>().0.iter().map(|l| List { base: l[0] as u32, first: l[1] as u32, many: l[2] as u32 }).collect();
+        let whole = life.forms.iter().all(|f| f.levels.iter().all(|&l| (l as usize) < shown.body.lists.len()));
+        whole.then_some(()).ok_or_else(short)?;
+        let planes = std::array::from_fn(|i| n(4 + i));
+        let moves = Moves::joined(moves, planes, &life.moments(), n(3)).map_err(|e| e.to_string())?;
+        let full = (!full.is_empty()).then(|| full.iter().map(|&v| v as u32).collect());
+        Ok(Self { life, shown, moves, lite: None, large: Some(Large { bytes, full }) })
+    }
 }
 impl Read {
     pub fn new(file: &[u8]) -> Result<Self, String> {
@@ -221,7 +264,14 @@ impl Read {
             return Err(format!("{} bytes of life are too many", file.len()));
         }
         let (life, shown, moves) = Life::open(file).map_err(|e| e.to_string())?;
-        Ok(Self { life, shown, moves, lite: None })
+        Ok(Self {
+            life,
+            shown,
+            moves,
+            lite: None,
+            #[cfg(any(target_arch = "wasm32", feature = "native"))]
+            large: None,
+        })
     }
     /// A `.wslite`.
     pub fn lite(file: &[u8]) -> Result<Self, String> {
@@ -229,12 +279,22 @@ impl Read {
             return Err(format!("{} bytes of life are too many", file.len()));
         }
         let (life, shown, lite, moves) = Lite::open(file).map_err(|e| e.to_string())?;
-        Ok(Self { life, shown, moves, lite: Some(lite) })
+        Ok(Self {
+            life,
+            shown,
+            moves,
+            lite: Some(lite),
+            #[cfg(any(target_arch = "wasm32", feature = "native"))]
+            large: None,
+        })
     }
     /// How many of each list's indexes come before its first triangle that may have holes, for a zone that says which may:
     /// those go to the end of their list. Phones draw everybody in one way, and so does any zone that says nothing.
     #[cfg(any(target_arch = "wasm32", feature = "native"))]
     fn sort(&mut self) -> Option<Vec<u32>> {
+        if let Some(large) = &self.large {
+            return large.full.clone();
+        }
         let holes = holes(&self.shown.code).filter(|_| self.lite.is_none())?;
         let Body { corners, indexes, lists, .. } = &mut self.shown.body;
         Some(lists.iter().map(|l| sorted(corners, indexes, *l, holes)).collect())
@@ -500,6 +560,7 @@ mod card {
         full: Option<Vec<[u32; LEVELS]>>,
         shown: Shown,
         moves: Moves<Vec<u8>>,
+        large: Option<Large>,
         world: [GpuBuffer; 5],
         /// `Pools::crowd_layout`: they read the same of the world as a crowd.
         drawn_in: GpuBindGroupLayout,
@@ -508,7 +569,7 @@ mod card {
         pages_on: Option<GpuBuffer>,
         ground: Ground,
         own: [GpuBuffer; OWN],
-        /// Which of `Parts::large` is being filled, and how many bytes of it are there.
+        /// Which of `Parts::piece` is being filled, and how many bytes of it are there.
         fills: [usize; 2],
         /// What the shadows fall on. None: nobody throws any.
         falls_on: Option<GpuBuffer>,
@@ -525,9 +586,12 @@ mod card {
                 read.life.forms.iter().map(of).collect()
             });
             let lists = read.lists();
-            let Read { life, shown, moves, lite } = read;
+            let Read { life, shown, moves, lite, large } = read;
             let body = &shown.body;
-            let far = [body.corners.len() / CORNER, body.indexes.len()];
+            let far = match &large {
+                Some(Large { bytes: [corners, indexes], .. }) => [corners.length() as usize / CORNER, indexes.length() as usize / 2],
+                None => [body.corners.len() / CORNER, body.indexes.len()],
+            };
             let many = lite.as_ref().map_or(far, |l| seated(&l.head, far));
             let moments = moves.words() * 4;
             let rows = if lite.is_some() { ROWS_OF_A_PHONE } else { ROWS };
@@ -570,23 +634,34 @@ mod card {
                 own,
                 shown,
                 moves,
+                large,
                 lite: lite.map(|l| (l, far)),
                 blocks: gpu.blocks,
                 fills: [0, 0],
             })
         }
-        /// What comes in pieces: the number of the buffer, and what belongs in it.
-        fn large(&self) -> [(usize, &[u8]); 2] {
+        /// The next piece of the corners or, `n` = 1, of the indexes, and how many bytes there are of those. None: then come
+        /// the movements.
+        fn piece(&self, n: usize, at: usize) -> Option<(Vec<u8>, usize)> {
+            let some = |all: usize| at..(at + AT_ONCE).min(all);
+            if let Some(large) = &self.large {
+                let bytes = large.bytes.get(n)?;
+                let all = bytes.length() as usize;
+                let some = some(all);
+                return Some((bytes.subarray(some.start as u32, some.end as u32).to_vec(), all));
+            }
             let body = &self.shown.body;
-            [
-                (0, &body.corners[..]),
-                (1, bytemuck::cast_slice(&body.indexes)),
-            ]
+            let bytes: &[u8] = [&body.corners[..], bytemuck::cast_slice(&body.indexes)].get(n)?;
+            Some((bytes[some(bytes.len())].to_vec(), bytes.len()))
+        }
+        /// Once all is on the card: what another worker had unpacked, to be given back.
+        pub fn spent(&mut self) -> Vec<js_sys::Uint8Array> {
+            self.large.take().map_or(Vec::new(), |l| l.bytes.into())
         }
         /// Brings the next piece to the card. True once all is there: then it is time for `BodyPainter::new`.
         pub fn fill(&mut self, pools: &Pools) -> bool {
             let [n, at] = self.fills;
-            let Some((to, all)) = self.large().get(n).copied() else {
+            let Some((mut some, all)) = self.piece(n, at) else {
                 // Then the movements, unpacked only now.
                 let mut words: Vec<u32> = Vec::with_capacity(AT_ONCE / 4);
                 while words.len() * 4 < AT_ONCE && self.moves.moment(|w| words.push(w)) {}
@@ -597,21 +672,11 @@ mod card {
                 self.fills = [n, at + words.len() * 4];
                 return false;
             };
-            let some = &all[at..(at + AT_ONCE).min(all.len())];
-            if some.len().is_multiple_of(4) {
-                pools.write(&self.own[to], at as u32, some);
-            } else {
-                // The card takes four bytes at a time.
-                let mut whole = some.to_vec();
-                whole.resize(some.len().next_multiple_of(4), 0);
-                pools.write(&self.own[to], at as u32, &whole);
-            }
-            let done = at + some.len() == all.len();
-            self.fills = if done {
-                [n + 1, 0]
-            } else {
-                [n, at + some.len()]
-            };
+            let next = at + some.len();
+            // The card takes four bytes at a time.
+            some.resize(some.len().next_multiple_of(4), 0);
+            pools.write(&self.own[n], at as u32, &some);
+            self.fills = if next == all { [n + 1, 0] } else { [n, next] };
             false
         }
     }

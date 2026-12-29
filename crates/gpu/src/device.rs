@@ -256,6 +256,8 @@ pub(crate) struct Texts {
     low: bool,
     one_mip: bool,
     tight: bool,
+    /// `wgsl::THIN`. The sun's picture takes it back.
+    pub thin: bool,
 }
 
 /// `wgsl::for_graphics` with the page's own strings.
@@ -274,6 +276,12 @@ pub(crate) fn world_module(device: &GpuDevice, texts: Texts, code: JsValue) -> G
     let code = match code.dyn_into::<JsString>() {
         Ok(code) => {
             let code = if texts.tight { less(code, &[(crate::wgsl::POINTS[0], crate::wgsl::POINTS[1])]) } else { code };
+            let code = if texts.thin && code.includes(crate::wgsl::THIN[0].0, 0) {
+                let half = crate::wgsl::HALF[1 + code.includes(crate::wgsl::HALVES[2], 0) as usize];
+                crate::wgsl::THIN.iter().fold(code, |code, (from, to)| code.replace(from, &to.replace(crate::wgsl::HALF[0], half)))
+            } else {
+                code
+            };
             let code = if texts.sunless { less(code, &SUN_READ) } else { code };
             let code = if texts.low { less(code, &HAZE_READ) } else { code };
             let code = if texts.one_mip { less(code, &[TEX_READ]) } else { code };
@@ -308,7 +316,7 @@ impl Card {
 impl Gpu {
     /// What `world_module` needs to know. Whoever makes shaders later keeps it.
     pub(crate) fn texts(&self) -> Texts {
-        Texts { first_piece: self.first_piece.0, sunless: self.setup.sunless, low: self.setup.low, one_mip: self.setup.one_mip(), tight: self.setup.tight }
+        Texts { first_piece: self.first_piece.0, sunless: self.setup.sunless, low: self.setup.low, one_mip: self.setup.one_mip(), tight: self.setup.tight, thin: self.setup.thin }
     }
 
     /// With `alpha` the light target can carry `ZoneRow::look` in its alpha. Tries for some

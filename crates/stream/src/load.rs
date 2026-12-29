@@ -964,7 +964,7 @@ impl Brain {
     /// How far off a group's texture or near pages count, for the order of loading.
     fn tex_reach(&self, id: u32, t: &TexRef) -> f32 {
         let reach = if t.is_near() {
-            self.live[1] * self.line_share
+            self.live[1] * self.near_share
         } else if t.tiles & WHOLE != 0 && self.cfg.sabotage != Sabotage::LampsWait {
             -LAMPS_PX
         } else if t.tiles & SKY != 0 {

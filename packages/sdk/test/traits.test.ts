@@ -49,6 +49,14 @@ test('a look may have an eye that gets used to dark and bright', () => {
   assert.throws(() => zone().look({ eye: { bright, dark }, lens: { exposure: 1, key: .057, share: .5, most: 1.5 } }), /eye and lens/);
 });
 
+test('a look says how much of the world\'s air the zone has', () => {
+  const z = zone();
+  z.look({ air: { far: 1, light: 1, mist: .5 } });
+  assert.deepEqual(z.traits.text().trimEnd().split('\n'), ['traits 1', 'air 1 1 0.5 0']);
+  assert.throws(() => zone().look({ air: { far: 2 } }), /air.far is 2/);
+  assert.throws(() => zone().look({ air: { clouds: 1 } }), /clouds without light/);
+});
+
 test('a look may have sunbeams in the air, by its live shadows', () => {
   const z = zone(), beams = { strength: 1.3, colour: [1, .815, .51], high: [14, 34] } as const;
   z.look({ sunShadows: true, beams });

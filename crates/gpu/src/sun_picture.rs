@@ -171,7 +171,9 @@ impl Shapes {
         if self.busy.is_some() || self.made.contains_key(&name) {
             return;
         }
-        let module = crate::device::world_module(&gpu.device, gpu.texts(), with_halves(gpu.has_f16, code()).into());
+        let mut texts = gpu.texts();
+        texts.thin = false;
+        let module = crate::device::world_module(&gpu.device, texts, with_halves(gpu.has_f16, code()).into());
         let vertex = obj(&[("module", (&module).into()), ("entryPoint", "vs".into())]);
         let shape = obj(&[("topology", "triangle-list".into()), ("cullMode", if self.screen { "back" } else { "none" }.into())]);
         let depth = obj(&[

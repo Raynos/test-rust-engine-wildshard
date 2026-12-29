@@ -129,6 +129,11 @@ and bright. It closes when the picture is brighter than `bright.at`, down to .66
 it is. `halls` is another pair for the zone's own halls, and `opens` and `closes` say how fast. It begins at the zone's border
 and never goes in a step. A zone that says nothing has none; so far phones and Low have none either (`?eye=1` tries it there).
 
+`zone.look({ air: { far: 1, light: 1, mist: 1, clouds: 1 } })` gives the zone the world's air, each part from 0 to 1. `far`: from 250 m on
+things go over into the sky behind them. `light`: warm sun, cool shade, leaves that glow against the sun, and in a wood more light,
+with sunbeams where it has `sunShadows`. `mist` lies low in a wood. `clouds`: their shade drifts over open land. What it leaves out it
+doesn't pay for, and a zone that says nothing looks as it did. Phones and Low have none. `?air=0` shows it without.
+
 `zone.look({ sunShadows: true, beams: { strength: 1.3, colour: [1, .815, .51], high: [14, 34] } })` lets the air shine where the sun
 gets through to it, from 4 m to `reach` (44 m) from the eye. The live shadows say where that is, so it needs `sunShadows`. `high`
 is where the crowns or roofs are: above them all air is sunny, and that would be a veil. `shafts` is something else: it draws

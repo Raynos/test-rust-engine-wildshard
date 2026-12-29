@@ -14,7 +14,7 @@ use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::{JsFuture, spawn_local};
 use web_sys::{MessageChannel, MessageEvent, MessagePort, Worker};
 
-use crate::hands::{Answer, Asked, Book, Hands, Word};
+use crate::hands::{Answer, Asked, Book, Hands, Split, Word};
 use crate::lives::Lives;
 use crate::loader::ALIVE;
 use crate::params::Params;
@@ -61,6 +61,8 @@ struct Start {
     packs: Option<u32>,
     gap: Option<u32>,
     gently: bool,
+    /// `Params::way`.
+    way: u32,
     /// `Params::knows`.
     stands: bool,
     /// `Params::rides`.
@@ -91,6 +93,7 @@ impl Start {
             ("packs", self.packs.into()),
             ("gap", self.gap.into()),
             ("gently", self.gently.into()),
+            ("way", self.way.into()),
             ("stands", self.stands.into()),
             ("along", self.along.into()),
             ("share", share.into()),
@@ -119,6 +122,7 @@ impl Loading {
             packs: p.packs,
             gap: p.gap,
             gently: p.gently.unwrap_or(false),
+            way: p.way.unwrap_or(0),
             stands: p.knows(),
             along: p.rides(),
             shares,
@@ -293,9 +297,11 @@ pub struct Loaders {
 
 impl Loaders {
     /// `hear` gets whatever they say from here on, and who said it. `open`: the kinds that are open.
+    /// `owner`: as the first loader has split them, see `Split`.
     pub fn new(
         l: Loading,
         open: impl Iterator<Item = u32>,
+        owner: Vec<u8>,
         hear: impl Fn(usize, JsValue) + 'static,
     ) -> Rc<Loaders> {
         let count = l.workers.len();
@@ -313,7 +319,7 @@ impl Loaders {
             told: RefCell::new(JsValue::UNDEFINED),
             is_over: Cell::default(),
             rest: RefCell::new(Rest::new(None)),
-            hands: Hands::new(count),
+            hands: Hands::new(Split::told(count, owner)),
             due: RefCell::default(),
             starting: Cell::default(),
             started_at: Cell::default(),
@@ -431,6 +437,16 @@ impl Loaders {
             is_stuck: false,
         };
         asked.open.insert(key, asked_now);
+    }
+
+    /// Work without a number, for the last that is there: with two of them that one has the largest zones, so it has the room, and
+    /// gives it back. False: it didn't go out.
+    #[cfg(target_arch = "wasm32")]
+    pub fn hand(&self, work: &JsValue, given: &Array) -> bool {
+        let workers = self.workers.borrow();
+        let there = (0..workers.len()).rev().find(|&i| self.lives.borrow().is_there(i) && !self.hands.has_ended(i));
+        self.is_asked.set(true); // so nobody ends in the next moment
+        there.is_some_and(|i| workers[i].post_message_with_transfer(work, given).is_ok())
     }
 
     /// Something for the first one, which downloads.

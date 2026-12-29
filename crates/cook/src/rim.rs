@@ -96,6 +96,85 @@ fn sides(tris: impl Iterator<Item = [[u32; 3]; 3]>, axis: usize, line: u32, alon
     edges
 }
 
+/// The triangles that lie on the line itself, by the side they face: that before it, then that behind it. `sides` leaves them
+/// out, since they are on neither side.
+fn walls(tris: impl Iterator<Item = [[u32; 3]; 3]>, axis: usize, line: u32) -> [Vec<[Place; 3]>; 2] {
+    let mut out = [vec![], vec![]];
+    for p in tris.filter(|p| p.iter().all(|p| p[axis] == line)) {
+        let [a, b, c] = p.map(|p| p.map(|v| v as i64));
+        let [u, v] = [b, c].map(|q| [0, 1, 2].map(|k| q[k] - a[k]));
+        let faces = u[(axis + 1) % 3] * v[(axis + 2) % 3] - u[(axis + 2) % 3] * v[(axis + 1) % 3];
+        if faces != 0 {
+            out[(faces > 0) as usize].push(p.map(|p| (p[2 - axis] as i64, p[1] as i64)));
+        }
+    }
+    out
+}
+
+/// How much between two heights these walls leave open at a place along the line, in grid steps.
+fn left_open(walls: &[[Place; 3]], x: i64, low: f64, high: f64) -> f64 {
+    let mut spans: Vec<(f64, f64)> = vec![];
+    for t in walls {
+        let (mut from, mut to) = (f64::MAX, f64::MIN);
+        for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+            let (a, b) = (a.min(b), a.max(b));
+            if a.0 == x && b.0 == x {
+                (from, to) = (from.min(a.1 as f64), to.max(b.1 as f64));
+            } else if a.0 <= x && x <= b.0 {
+                let y = a.1 as f64 + (b.1 - a.1) as f64 * (x - a.0) as f64 / (b.0 - a.0) as f64;
+                (from, to) = (from.min(y), to.max(y));
+            }
+        }
+        spans.push((from.max(low), to.min(high)));
+    }
+    spans.retain(|s| s.0 < s.1);
+    spans.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let (mut open, mut end) = (0.0, low);
+    for (from, to) in spans {
+        open += (from - end).max(0.0);
+        end = end.max(to);
+    }
+    open + (high - end).max(0.0)
+}
+
+/// Whether walls on the line cover all there is between its two sides from one place along it to another. A window or a slit
+/// anywhere, or a wall that faces the higher side, and it is open.
+fn shut(walls: &[Vec<[Place; 3]>; 2], now: &[Top; 2], from: i64, to: i64) -> bool {
+    /// Grid steps: where a side meets a wall's long edge between two of its points, both are rounded.
+    const HAIR: f64 = 2.0;
+    let ends = walls.iter().flatten().flatten().map(|p| p.0).chain(now.iter().flat_map(|t| t.highest.iter().flat_map(|s| [s.0, s.1])));
+    let mut at: Vec<i64> = ends.filter(|x| from < *x && *x < to).chain([from, to]).collect();
+    at.sort_unstable();
+    at.dedup();
+    // Asked between the places where an edge or a wall begins or ends. At such a place itself a height may jump, and a gap without
+    // width is none.
+    at.windows(2).flat_map(|w| [1, 2, 3].map(|k| w[0] + (w[1] - w[0]) * k / 4)).all(|x| match [now[0].height(x, true), now[1].height(x, true)] {
+        [Some(a), Some(b)] => left_open(&walls[(b < a) as usize], x, a.min(b), a.max(b)) <= HAIR,
+        _ => true,
+    })
+}
+
+/// The highest edge between each two neighbouring ends of edges, from left to right. `way` keeps only the corners to hold, and so runs
+/// straight to the next corner where an edge dives under another. That is no height that is there.
+fn highest(edges: &BTreeSet<(Place, Place)>) -> Vec<(i64, i64, (Place, Place))> {
+    let cuts: Vec<i64> = edges.iter().flat_map(|e| [e.0.0, e.1.0]).collect::<BTreeSet<_>>().into_iter().collect();
+    let mut out: Vec<Option<(Place, Place)>> = vec![None; cuts.len().saturating_sub(1)];
+    for e in edges {
+        let from = cuts.partition_point(|c| *c < e.0.0);
+        for k in (from..out.len()).take_while(|k| cuts[*k] < e.1.0) {
+            let mid = (cuts[k] + cuts[k + 1]) as f64 / 2.0;
+            if out[k].is_none_or(|o| on_edge(&o, mid) < on_edge(e, mid)) {
+                out[k] = Some(*e);
+            }
+        }
+    }
+    out.into_iter().enumerate().filter_map(|(k, e)| Some((cuts[k], cuts[k + 1], e?))).collect()
+}
+
+fn on_edge(e: &(Place, Place), x: f64) -> f64 {
+    e.0.1 as f64 + (e.1.1 - e.0.1) as f64 * (x - e.0.0 as f64) / (e.1.0 - e.0.0) as f64
+}
+
 /// How high a way is at a place along it. None beyond its ends.
 fn height(way: &[Place], x: i64) -> Option<f64> {
     let k = way.partition_point(|p| p.0 <= x).min(way.len().checked_sub(1)?);
@@ -111,6 +190,7 @@ const LAST_APART: f64 = 0.9;
 pub struct Shore {
     step: f64,
     lines: Vec<Line>,
+    cliffs: bool,
 }
 /// One side of the square: the axis it stands across, where, from where to where, and both ways in the finest shape.
 struct Line {
@@ -123,6 +203,7 @@ struct Line {
 struct Top {
     way: Vec<Place>,
     there: Vec<(i64, i64)>,
+    highest: Vec<(i64, i64, (Place, Place))>,
 }
 impl Top {
     fn of(edges: &BTreeSet<(Place, Place)>) -> Self {
@@ -133,19 +214,29 @@ impl Top {
                 _ => there.push((a.0, b.0)),
             }
         }
-        Self { way: way(edges), there }
+        Self { way: way(edges), there, highest: highest(edges) }
     }
-    fn height(&self, x: i64) -> Option<f64> {
+    /// `cliffs`: the height of the highest edge there, and where one ends and another begins that just behind the place. Otherwise the
+    /// height of the way between the corners.
+    fn height(&self, x: i64, cliffs: bool) -> Option<f64> {
+        if cliffs {
+            let k = self.highest.partition_point(|s| s.0 <= x).checked_sub(1)?;
+            return self.highest.get(k).filter(|s| x <= s.1).map(|s| on_edge(&s.2, x as f64));
+        }
         let k = self.there.partition_point(|s| s.1 < x);
         self.there.get(k).filter(|s| s.0 <= x).and_then(|_| height(&self.way, x))
     }
 }
 impl Shore {
+    /// With `Options::cliffs`: a cliff that stands on the line closes it, and heights are those of the highest edge.
+    pub fn cliffs(self, cliffs: bool) -> Self {
+        Self { cliffs, ..self }
+    }
     /// `step` is metres to a grid step.
     pub fn of(finest: impl Iterator<Item = [[u32; 3]; 3]> + Clone, square: [[u32; 2]; 2], step: f64) -> Self {
         let [x, z] = square;
         let lines = [(0, x[0], z), (0, x[1], z), (2, z[0], x), (2, z[1], x)];
-        Self { step, lines: lines.map(|(axis, line, along)| Line { axis, line, along, fine: sides(finest.clone(), axis, line, along).map(|e| Top::of(&e)) }).into() }
+        Self { step, cliffs: false, lines: lines.map(|(axis, line, along)| Line { axis, line, along, fine: sides(finest.clone(), axis, line, along).map(|e| Top::of(&e)) }).into() }
     }
     /// Where the finest shape itself has no edge on the line: the side, and from where to where in metres from its middle.
     /// If there are none, every other shape has to have edges from end to end, too: `prove::outline`.
@@ -172,7 +263,11 @@ impl Shore {
         let mut out = vec![];
         for Line { axis, line, along, fine } in &self.lines {
             let now = sides(shape.clone(), *axis, *line, *along).map(|e| Top::of(&e));
-            let tops = |w: &[Top; 2], x: i64| [w[0].height(x), w[1].height(x)];
+            // In a coarse step a cliff's outer face may come to lie on the line. Then the two sides end at different heights with the
+            // cliff between them. Nothing is open, and no held place would bring them together: asked for all the same, that
+            // corner took every round there is, and the mountains sank.
+            let walls = if self.cliffs { walls(shape.clone(), *axis, *line) } else { Default::default() };
+            let tops = |w: &[Top; 2], x: i64| [w[0].height(x, self.cliffs), w[1].height(x, self.cliffs)];
             let every = ((0.5 / self.step) as i64).max(1);
             // How far, and from where to where it is as far as that.
             let mut worst: Option<(f64, i64, i64)> = None;
@@ -196,7 +291,7 @@ impl Shore {
                     // One side has no edge there. The simplifier sees to it that the other has, and the proof looks across.
                     _ => 0.0,
                 };
-                if m > LAST_APART {
+                if m > LAST_APART && !(self.cliffs && shut(&walls, &now, x, (x + every).min(along[1] as i64))) {
                     worst = Some(match worst {
                         Some((w, a, _)) if w == m => (w, a, x),
                         Some(w) if w.0 > m => w,
@@ -485,6 +580,84 @@ mod tests {
         let mut all = [0, 40, 80].map(|z| pos_key([100, if z == 40 { 9 } else { 0 }, z]));
         all.sort_unstable();
         assert_eq!(shore.parted(now.iter().copied(), &all), parted);
+    }
+
+    #[test]
+    fn a_cliff_that_stands_on_the_line_closes_it() {
+        // A cliff of 60 along x = 100, from z = 0 to 80. In the finest shape both sides end on top of it. Then its outer face comes
+        // to lie on the line, and the side before it ends at its foot.
+        let strip = |side: u32, y: u32| [[[100, y, 0], [100, y, 80], [side, y, 0]]];
+        let finest = [strip(0, 60), strip(200, 60)].concat();
+        let shore = Shore::of(finest.iter().copied(), [[100, 300], [0, 80]], 0.125).cliffs(true);
+        // Faces the side before the line, where the foot is.
+        let wall = |z: [u32; 2], y: [u32; 2]| {
+            let p = |i: usize, k: usize| [100, y[i], z[k]];
+            [[p(0, 0), p(0, 1), p(1, 1)], [p(0, 0), p(1, 1), p(1, 0)]]
+        };
+        let parted = |walls: &[[[u32; 3]; 3]]| {
+            let now = [&strip(0, 0)[..], &strip(200, 60)[..], walls].concat();
+            shore.parted(now.iter().copied(), &[]).first().map_or(0.0, |p| p.0)
+        };
+        let whole = 60.0 * 0.125 / 0.9;
+        let open = |walls: &[[[u32; 3]; 3]], what: &str| assert!((parted(walls) - whole).abs() < 1e-3, "{what}: {}", parted(walls));
+        open(&[], "no wall");
+        assert_eq!(parted(&wall([0, 80], [0, 60])), 0.0, "the whole cliff");
+        assert_eq!(parted(&[wall([0, 80], [0, 25]), wall([0, 80], [25, 60])].concat()), 0.0, "in two parts, one on the other");
+        open(&wall([0, 80], [0, 60])[..1], "half of it is missing");
+        open(&[wall([0, 80], [0, 20]), wall([0, 80], [30, 60]), wall([0, 30], [20, 30]), wall([50, 80], [20, 30])].concat(), "a window");
+        // Heights are asked for every four steps here: this one lies between two of them.
+        open(&[wall([0, 41], [0, 60]), wall([43, 80], [0, 60])].concat(), "a slit");
+        let turned: Vec<_> = wall([0, 80], [0, 60]).into_iter().map(|[a, b, c]| [a, c, b]).collect();
+        open(&turned, "seen from behind it isn't there");
+    }
+
+    #[test]
+    fn an_edge_that_dives_under_another_has_its_own_height() {
+        // Nalati's west cliff, in small: the ground before the line lies at 10 from end to end, and a slope comes down to it from the cliff's
+        // corner at 60. The way of corners runs from the ground's beginning straight up to that corner, 106 m of height that no edge has.
+        let tri = |a: [u32; 2], b: [u32; 2], side: u32| [[100, a[1], a[0]], [100, b[1], b[0]], [side, 10, 0]];
+        let before = [tri([0, 10], [80, 10], 0), tri([60, 90], [80, 10], 0)];
+        let behind = [tri([0, 90], [60, 90], 200)];
+        let [low, high] = sides(before.iter().chain(&behind).copied(), 0, 100, [0, 80]).map(|e| Top::of(&e));
+        assert_eq!([1, 30, 59].map(|x| low.height(x, true)), [Some(10.0); 3], "the ground");
+        assert!(low.height(59, false).unwrap() > 88.0, "without the option it is said to be up there");
+        assert_eq!([60, 70, 80].map(|x| low.height(x, true)), [Some(90.0), Some(50.0), Some(10.0)], "the slope");
+        assert_eq!([0, 60].map(|x| high.height(x, true)), [Some(90.0); 2], "the cliff's top");
+        assert_eq!(high.height(61, true), None, "it ends there");
+
+        let finest = [tri([0, 90], [80, 90], 0), tri([0, 90], [80, 90], 200)];
+        let shore = Shore::of(finest.iter().copied(), [[100, 300], [0, 80]], 0.125).cliffs(true);
+        let on = |p: [[u32; 2]; 3]| p.map(|[z, y]| [100, y, z]);
+        let cliff = [on([[0, 10], [60, 90], [0, 90]]), on([[0, 10], [80, 10], [60, 90]])];
+        let parted = |walls: &[[[u32; 3]; 3]]| {
+            let now = [&before[..], &behind[..], walls].concat();
+            shore.parted(now.iter().copied(), &[]).first().map_or(0.0, |p| p.0)
+        };
+        assert_eq!(parted(&cliff), 0.0, "the cliff stands between them");
+        let whole = 80.0 * 0.125 / 0.9;
+        for (walls, what) in [(&cliff[..0], "no cliff"), (&cliff[..1], "its lower half is missing"), (&cliff[1..], "its upper half is missing")] {
+            assert!((parted(walls) - whole).abs() < 1e-3, "{what}: {}", parted(walls));
+        }
+    }
+
+    #[test]
+    fn a_hole_of_five_metres_is_still_told() {
+        // 40 grid steps of 12.5 cm, once as a gap from end to end, once as a door in a cliff of 20 m, once over its foot.
+        let strip = |side: u32, y: u32| [[100, y, 0], [100, y, 400], [side, y, 0]];
+        let shore = Shore::of([strip(0, 200), strip(200, 200)].into_iter(), [[100, 300], [0, 400]], 0.125).cliffs(true);
+        let wall = |z: [u32; 2], y: [u32; 2]| {
+            let p = |i: usize, k: usize| [100, y[i], z[k]];
+            [[p(0, 0), p(0, 1), p(1, 1)], [p(0, 0), p(1, 1), p(1, 0)]]
+        };
+        let parted = |low: u32, walls: &[[[u32; 3]; 3]]| {
+            let now = [&[strip(0, low), strip(200, 200)][..], walls].concat();
+            shore.parted(now.iter().copied(), &[]).first().map_or(0.0, |p| p.0)
+        };
+        let is = |times: f32, high: f32, what: &str| assert!((times - high * 0.125 / 0.9).abs() < 1e-3, "{what}: {times}");
+        is(parted(160, &[]), 40.0, "the two sides, 5 m apart");
+        assert_eq!(parted(160, &wall([0, 400], [160, 200])), 0.0, "and closed");
+        is(parted(40, &[wall([0, 180], [40, 200]), wall([220, 400], [40, 200]), wall([180, 220], [80, 200])].concat()), 160.0, "a door");
+        is(parted(40, &wall([0, 400], [80, 200])), 160.0, "open over the foot");
     }
 
     #[test]

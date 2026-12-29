@@ -970,6 +970,7 @@ fn is_overhead(touch: Here, near: &[Near], body: &Body, at: Vec3) -> bool {
 /// Metres a second to the side, and whether it is urgent: out from under a beam that the head would go into on the next
 /// `up` metres, or off a ledge that the feet would stay on if that leads down, and at last to `deepest`. If it `passes`
 /// things on its way to a side, then out of the way of a post there. Only as far as the floor of the lift goes.
+#[allow(clippy::too_many_arguments, reason = "one place calls it")]
 fn gives_way(
     touch: Here,
     near: &[Near],

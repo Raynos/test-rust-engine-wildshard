@@ -594,6 +594,7 @@ impl Page {
         let (moves, zones) = (self.moves(), self.zones());
         let line = self.latency();
         let line = line.map_or("no answer from a server".into(), |ms| format!("{ms} ms to the server and back"));
+        let passes = if now(Now::Passes) == 2.0 { "2 passes" } else { "1 pass" };
         // Only the test scene knows how many there are in all.
         let of = match now(Now::SceneTriangles) {
             0.0 => String::new(),
@@ -604,7 +605,7 @@ impl Page {
              FPS     {:6.1}   worst {worst:5.1} ms in 5 s\n\
              gpu     {gpu}\n\
              cpu     {:6.2} ms   p99 {:5.2}\n\
-             drawn   {:6.2} M triangles{of}\n\
+             drawn   {:6.2} M triangles{of}   {passes}\n\
              detail  land {:.0}%   copies {:.0}%   picture {:.0}%\n\
              shaders {:6.0} ready  {:.0} compiling  {:.0} warming  {:.0} waiting\n\
              \x20       {:6.0} done  {:.0} late  {:.0} failed  {:.0} dropped\n\
@@ -1180,6 +1181,7 @@ fn publish(page: &Rc<Page>) {
                 ("sunEdge", get(&mode, "sunEdge")),
                 ("frame", get(&mode, "frame")),
                 ("detailFrom", Float64Array::new(&from).into()),
+                ("air", Float64Array::new(&get(&mode, "air")).into()),
                 // For trials of what loading costs: `App::hold`.
                 ("hold", get(&mode, "hold")),
                 ("send", get(&mode, "send")),
@@ -1187,6 +1189,7 @@ fn publish(page: &Rc<Page>) {
                 ("behind", get(&mode, "behind")),
                 ("swift", get(&mode, "swift")),
                 ("early", get(&mode, "early")),
+                ("small", get(&mode, "small")),
                 ("between", get(&mode, "between")),
                 ("repeat", get(&mode, "repeat")),
                 ("skip", get(&mode, "skip")),

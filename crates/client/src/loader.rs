@@ -33,7 +33,7 @@ use crate::closing::{Closing, Next, ROOM};
 use crate::desk::Key;
 use crate::fetcher::{Fetcher, eye_in, pieces_out, refusal, says, tells};
 use crate::front::{self, Start, Way};
-use crate::hands::Hands;
+use crate::hands::{Hands, Split};
 use crate::jobs::{Jobs, Ready};
 use crate::kept::{FRONT, Keeper, Kept, Reader, TABLES, sealed, sealed_from, unsealed};
 use crate::layout::{self, KindFile, Layout};
@@ -1358,7 +1358,7 @@ pub struct Loader {
     tended: Cell<u32>,
     /// How many loaders there are. In the first one, a bit for each of the others that does its own work: once they
     /// have ended the first one does it all (see `rest`), and gives it back when they are there again.
-    shares: Cell<usize>,
+    split: RefCell<Split>,
     others: Cell<u32>,
     /// The fetcher's, in the first loader.
     hands: RefCell<Option<Rc<Hands>>>,
@@ -1641,7 +1641,7 @@ impl Loader {
 
     /// Another loader works on this kind again, and this one no longer.
     fn is_others(&self, kind: usize) -> bool {
-        self.others.get() >> (kind % self.shares.get()) & 1 == 1
+        self.others.get() >> self.split.borrow().of(kind) & 1 == 1
     }
 
     /// The other loaders have ended. `open`: the kinds that the page knows to be open. They open here once somebody
@@ -1677,7 +1677,8 @@ impl Loader {
     /// here: the fetcher tells only that one when their pieces move.
     fn gives_back(&self, share: usize) {
         self.others.set(self.others.get() | 1 << share);
-        let is_its = |kind: usize| kind % self.shares.get() == share;
+        let split = self.split.borrow().clone();
+        let is_its = |kind: usize| split.of(kind) == share;
         let of = |a: &Array| a.get(2).as_f64().unwrap_or(0.0) as usize;
         let mut asks = self.jobs.drop_those(is_its);
         let mut waiting = self.waiting.borrow_mut();
@@ -2192,7 +2193,7 @@ async fn keeper(files: &[KindFile], packs: u32, steps: &Steps) -> Keeper {
 
 /// The files of the world for the other workers, whether pieces are kept on disk, whether they are kept at all, and
 /// which kinds to open at the start.
-fn files_out(files: &[KindFile], kept: [bool; 2], now: &[u32], has_list: bool) -> JsValue {
+fn files_out(files: &[KindFile], kept: [bool; 2], now: &[u32], has_list: bool, split: &Split) -> JsValue {
     let names: Array = files.iter().map(|f| JsValue::from_str(&f.name)).collect();
     let hashes = files.iter().flat_map(|f| f.hash.unwrap_or_default());
     let hashes = Uint8Array::from(&hashes.collect::<Vec<u8>>()[..]);
@@ -2200,7 +2201,8 @@ fn files_out(files: &[KindFile], kept: [bool; 2], now: &[u32], has_list: bool) -
     let now = ("now", Uint32Array::from(now).into());
     let [disk, kept] = [("disk", kept[0].into()), ("kept", kept[1].into())];
     let list = ("list", has_list.into());
-    obj(&[("names", names.into()), hashes, disk, kept, now, list]).into()
+    let owner = ("owner", Uint8Array::from(split.owner()).into());
+    obj(&[("names", names.into()), hashes, disk, kept, now, list, owner]).into()
 }
 
 fn files_in(said: &JsValue) -> Vec<KindFile> {
@@ -2239,6 +2241,7 @@ async fn open(
     let mut near = None;
     let mut briefs = None;
     let mut has_list = false;
+    let mut split = Split::even(shares);
     // The traits on their way: the world's, or of single zones, with their names.
     let mut said: Vec<(Option<String>, Promise)> = Vec::new();
     let world = get(data, "world").as_string();
@@ -2299,15 +2302,17 @@ async fn open(
                 };
                 web_sys::console::info_1(&format!("no disk: pieces are kept {how}").into());
             }
+            let sizes: Vec<u64> = files.iter().map(|f| f.size).collect();
+            split = Split::by_size(shares, &sizes);
             // What is kept somewhere may come in larger pieces.
             let kept = on_disk || stash.is_some();
             loader.keeps_on(kept, get(data, "packs").as_f64());
             for port in &lines[1..] {
-                let said = files_out(&files, [on_disk, kept], &now, has_list);
+                let said = files_out(&files, [on_disk, kept], &now, has_list, &split);
                 let _ = port.post_message(&said);
             }
             // Whoever takes over later opens only what it is asked about.
-            let known = files_out(&files, [on_disk, kept], &[], has_list);
+            let known = files_out(&files, [on_disk, kept], &[], has_list, &split);
             if on_disk {
                 loader.reader.open().await;
             }
@@ -2327,7 +2332,7 @@ async fn open(
                 lines,
                 (keeper, stash),
                 tally,
-                (&now, known, get(data, "gap").as_f64(), ["gently", "along"].map(|k| get(data, k).is_truthy())),
+                (&now, known, split.clone(), ["gap", "way"].map(|k| get(data, k).as_f64()), ["gently", "along"].map(|k| get(data, k).is_truthy())),
             ));
             (files, Some(layout))
         }
@@ -2343,6 +2348,7 @@ async fn open(
             }
             now = get(&said, "now").unchecked_into::<Uint32Array>().to_vec();
             has_list = get(&said, "list").is_truthy();
+            split = Split::told(shares, get(&said, "owner").unchecked_into::<Uint8Array>().to_vec());
             (files_in(&said), None)
         }
         None => {
@@ -2383,12 +2389,12 @@ async fn open(
     // The drawing worker says where the camera is once the first zones are open. Until then none of them closes.
     let closing = Closing::new(files.len(), shares, ROOM[0] as u64, now.clone());
     loader.closing.replace(closing);
-    loader.shares.set(shares);
+    loader.split.replace(split.clone());
     loader.jobs.has_open(0); // another one may have been here before
     loader.in_pieces.set(world.is_some());
     loader.all.replace(files);
     for kind in now.into_iter().map(|k| k as usize) {
-        if kind % shares == share {
+        if split.of(kind) == share {
             match loader.open_kind(kind).await {
                 Ok((opened, facts)) => {
                     kinds.push(&opened);
@@ -2414,6 +2420,7 @@ async fn open(
         ("layout", layout.into()),
         ("briefs", briefs.into()),
         ("names", names.into()),
+        ("owner", Uint8Array::from(split.owner()).into()),
         ("traits", traits),
     ]);
     Ok((answer.into(), given, fetcher))
@@ -2501,7 +2508,7 @@ pub async fn start(data: &JsValue) {
         asked: RefCell::default(),
         used: RefCell::default(),
         tended: Cell::default(),
-        shares: Cell::new(1),
+        split: RefCell::new(Split::even(1)),
         others: Cell::default(),
         hands: RefCell::default(),
     });
@@ -2546,6 +2553,10 @@ pub async fn start(data: &JsValue) {
                 3 => loader.sooner(question(ask), &ask.get(2)),
                 _ => loader.hear_ask(ask),
             };
+        }
+        #[cfg(target_arch = "wasm32")]
+        if crate::opens::hear(&e.data()) {
+            return;
         }
         let said = |name| get(&e.data(), name);
         if !said("stuck").is_undefined() {

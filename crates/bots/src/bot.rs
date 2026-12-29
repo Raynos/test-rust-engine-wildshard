@@ -702,12 +702,12 @@ impl Bot {
     /// and fro rather than stand there.
     pub(crate) fn goes_away(&mut self) {
         self.wants_out = true;
-        let next = self.to_and_fro().unwrap_or(Todo::Wait(1.0, None));
+        let next = self.back_and_forth().unwrap_or(Todo::Wait(1.0, None));
         self.script.push_back(next);
     }
 
     /// The same stretch each time: its last steps, taken anew at each turn, would get shorter until none are left.
-    fn to_and_fro(&mut self) -> Option<Todo> {
+    fn back_and_forth(&mut self) -> Option<Todo> {
         let at = self.body.feet();
         let is_near = |p: Option<&Vec3>| p.is_some_and(|p| p.distance(at) < 2.0 * APART);
         if is_near(self.beat.last()) {

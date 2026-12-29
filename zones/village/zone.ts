@@ -33,7 +33,7 @@ export default defineZone({
   zone.view([-74, 2.433, 88], -0.785, 0); zone.music(115.2);
   zone.underfoot('village_ground');
   zone.inside('in the village');
-  zone.look({ shade: 'sky', sunShadows: true, crowns: 0.8 });
+  zone.look({ shade: 'sky', sunShadows: true, crowns: 0.8, air: { far: 1, light: 1, clouds: 1 } });
 
   ground(zone);
   trees(zone);

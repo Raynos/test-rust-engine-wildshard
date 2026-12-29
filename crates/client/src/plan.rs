@@ -696,8 +696,8 @@ mod tests {
         let mut page = vec![0u32; PAGE_SIZE / 4];
         let (points, clusters) = (400u32, 12u32);
         let first = 16 + clusters * 16;
-        (page[0], page[3]) = (format::page_kind::GEOMETRY as u32 | 1 << 8, clusters << 16);
-        (page[4], page[5]) = (64 | (first * 4) << 16, (first + points * 5) * 4 | points << 16);
+        (page[0], page[3]) = (format::page_kind::GEOMETRY as u32 | (1 << 8), clusters << 16);
+        (page[4], page[5]) = (64 | ((first * 4) << 16), ((first + points * 5) * 4) | (points << 16));
         page[6] = clusters;
         for c in 0..clusters {
             let at = 16 + c as usize * 16;

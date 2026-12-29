@@ -1,6 +1,8 @@
 //! When leaving out hidden things is worth its time. The picture is the same with and without, as
 //! long as the card's lists have room for all of it. So it may come and go where they do.
 
+use crate::camera::WorldPos;
+
 /// Clusters it has to save, or it costs more than it gains.
 const WORTH: u32 = 15_000;
 /// With the fullest list fuller than this it is always on: what it saves may be all that keeps
@@ -71,6 +73,8 @@ pub struct Trial {
     tries: u64,
     /// Clusters it has to save to come, and to stay: less, or it would come and go near the limit.
     worth: [u32; 2],
+    /// And so large a share of all that would be drawn without it.
+    share: [f32; 2],
     pays: bool,
     /// One bit for each of the last 64 frames: was it on?
     was_on: u64,
@@ -80,8 +84,8 @@ pub struct Trial {
     least: u32,
     /// Clusters of the newest frame without it.
     without: u32,
-    /// So many frames from one try to the next, and the frame at which the next one begins. Longer after each that saved too little:
-    /// what two passes keep has to be made for a try.
+    /// So many frames from one try to the next, and the frame at which the next one begins. Longer after each that was judged and
+    /// saved too little: what two passes keep has to be made for a try.
     waits: u64,
     next: u64,
     /// Clusters without it when it last saved too little. With many more it is worth another try at once.
@@ -101,19 +105,26 @@ impl Trial {
     /// Trunks, rocks and houses: `gpu::trunks`.
     pub fn of_trunks() -> Trial {
         // Some ten seconds.
-        Trial { leaves: 600, heavy: 45_000, with: u32::MAX, tries: 1, worth: [WORTH, WORTH / 2], pays: true, was_on: 0, last: None, least: 0, without: 0, waits: COME_EVERY, next: 0, failed: 0, began: None }
+        Trial { leaves: 600, heavy: 45_000, with: u32::MAX, tries: 1, worth: [WORTH, WORTH / 2], share: [0.0; 2], pays: true, was_on: 0, last: None, least: 0, without: 0, waits: COME_EVERY, next: 0, failed: 0, began: None }
     }
 
-    /// The world in two passes: `View::two_passes`. The first frame has no names to go by yet, so three are tried. What the
-    /// card has to keep between the passes costs about as much as 17,000 clusters: docs/two-passes.md. While they are on, no frame
-    /// goes without for a trial: it has up to three times as many corners, and the driver never gives back the room it took for them.
+    /// The world in two passes: `View::two_passes`. The first frame has no names to go by yet, so three are tried. While they
+    /// are on, no frame goes without for a trial: it has up to three times as many corners, and the driver never gives back the room
+    /// it took for them. The second pass costs about as much as 50,000 clusters. On an M5 Max with release 60.2, at 0.7 of 3456 x 2234,
+    /// it took 0.6 to 0.7 ms more in two places where it saved 16,000 of 170,000 clusters, and 1.4 and 1.5 ms less in two where it saved
+    /// 114,000 of 162,000 and 143,000 of 210,000.
     pub fn of_passes() -> Trial {
-        Trial { leaves: 0, tries: 3, worth: [30_000, 20_000], pays: false, least: 45_000, ..Trial::of_trunks() }
+        Trial { leaves: 0, tries: 3, worth: [55_000, 45_000], share: [0.4, 0.33], pays: false, least: 60_000, ..Trial::of_trunks() }
     }
 
     /// Which frames had it stays known: some of them are still being counted.
     pub fn jumped(&mut self) {
         (self.pays, self.last, self.began, self.with) = (true, None, None, u32::MAX);
+    }
+
+    /// Here nothing is known yet, so what failed before says nothing: the next try comes at once, and those after it soon.
+    pub fn begins_anew(&mut self) {
+        self.failed = 0;
     }
 
     pub fn now(&mut self, frame: u64) -> bool {
@@ -128,15 +139,18 @@ impl Trial {
         on
     }
 
-    /// So many clusters it hid itself in a frame. With too few of them it leaves. Its first frames don't know yet what hides.
+    /// So many clusters were left out for what stands in front of them in a frame, not for the land: `GpuSample::hidden_in_cull`. A few
+    /// of them would have been without it too, and where it comes it saves more than it needs to stay. With too few it leaves. Its first
+    /// frames don't know yet what hides.
     pub fn hides(&mut self, frame: u64, clusters: u32, hidden: u32) {
         let knows = self.began.is_some_and(|began| frame >= began + self.tries);
-        if self.pays && self.leaves == 0 && knows && self.was_on(frame) && hidden < self.worth[1] {
+        if self.pays && self.leaves == 0 && knows && self.was_on(frame) && !self.enough(hidden, clusters + hidden, true) {
             (self.pays, self.next, self.failed) = (false, frame + COME_EVERY, clusters + hidden);
         }
     }
 
-    /// Whether a try falls on this frame, where each that saves too little puts off the next.
+    /// Whether a try falls on this frame. One that nobody could judge, since the card's counts of it got lost, is soon made again:
+    /// only `counted` makes the wait longer.
     fn tries_now(&mut self, frame: u64) -> bool {
         if self.without < self.least {
             return false;
@@ -145,10 +159,15 @@ impl Trial {
             (self.waits, self.next, self.failed) = (COME_EVERY, frame, self.without);
         }
         if frame >= self.next + self.tries {
-            (self.next, self.waits) = (frame + self.waits, (self.waits * 2).min(LONGEST));
-            self.failed = self.without;
+            self.next = frame + COME_EVERY;
         }
         frame >= self.next
+    }
+
+    /// Whether saving so many of so many clusters is enough for it to come, or to stay.
+    fn enough(&self, saved: u32, of: u32, stays: bool) -> bool {
+        let i = usize::from(stays);
+        saved > self.worth[i] && saved as f32 > of as f32 * self.share[i]
     }
 
     pub fn was_on(&self, frame: u64) -> bool {
@@ -171,20 +190,120 @@ impl Trial {
         {
             let saved = if self.was_on(frame) { then.saturating_sub(clusters) } else { clusters.saturating_sub(then) };
             let paid = self.pays;
-            self.pays = saved > self.worth[paid as usize];
+            self.pays = self.enough(saved, clusters.max(then), paid);
             if self.pays {
                 (self.waits, self.failed) = (COME_EVERY, 0);
             } else if paid {
                 // The place has changed, so what failed before says nothing.
                 (self.next, self.failed) = (frame + COME_EVERY, self.without);
+            } else if self.least > 0 {
+                (self.next, self.waits) = (frame + self.waits, (self.waits * 2).min(LONGEST));
+                self.failed = self.without;
             }
         }
+    }
+}
+
+/// Metres after which it is another place.
+const FAR: f32 = 200.0;
+
+/// When the tries of a `Trial` begin anew: in another place, and when all has come of a zone that was still missing. A try in
+/// the middle of that saves nothing, and says nothing about the place.
+#[derive(Debug, Default)]
+pub struct Anew {
+    /// Where they last did.
+    from: Option<WorldPos>,
+    /// `World::seats_filled`.
+    seats: u32,
+    /// Something is still on its way.
+    comes: bool,
+}
+
+impl Anew {
+    /// Whether something is still on its way.
+    pub fn waits(&self) -> bool {
+        self.comes
+    }
+
+    pub fn now(&mut self, here: WorldPos, jumped: bool, seats: u32, settled: impl FnOnce() -> bool) -> bool {
+        self.comes |= jumped || seats != self.seats;
+        self.seats = seats;
+        let all_there = self.comes && settled();
+        self.comes &= !all_there;
+        let anew = all_there || jumped || self.from.is_none_or(|from| here.from(from).length() > FAR);
+        if anew {
+            self.from = Some(here);
+        }
+        anew
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A wood that needs `loads` frames until something is hidden in it, with a share of the card's counts lost, and nobody tells the
+    /// trial about it unless `anew`. So many frames later two passes are there to stay.
+    fn until_the_wood_has_two(loads: u64, lost: u64, anew: bool) -> u64 {
+        let (mut t, mut since) = (Trial::of_passes(), 0);
+        for f in 1..loads + 9_000 {
+            if anew && f == loads {
+                t.begins_anew();
+            }
+            if !t.now(f) {
+                since = f + 1;
+            }
+            if f >= 6 && (f * 7_919 % 1_000) >= lost {
+                let g = f - 4;
+                let with = t.was_on(g) && t.was_on(g - 1);
+                let count = if with && g >= loads { 46_000 } else { 162_000 };
+                t.counted(g, count, true);
+                t.hides(g, count, 162_000 - count + 1);
+            }
+        }
+        since.saturating_sub(loads)
+    }
+
+    #[test]
+    fn two_passes_come_soon_after_the_wood_has_loaded() {
+        for loads in [90, 270, 500, 900, 1_800] {
+            // This is what went wrong: a try failed while all was still coming, the next had to wait twice as long.
+            assert!(until_the_wood_has_two(loads, 0, true) < 20, "{loads}");
+            for lost in [100, 300, 500] {
+                assert!(until_the_wood_has_two(loads, lost, true) < 500, "{loads} {lost}");
+            }
+        }
+        assert!(until_the_wood_has_two(1_000, 0, false) > 400);
+    }
+
+    #[test]
+    fn a_try_that_nobody_could_judge_is_made_again_soon() {
+        let mut t = Trial::of_passes();
+        // One count without it, then none of all that comes.
+        t.now(1);
+        t.counted(1, 80_000, true);
+        let tried: u32 = (2..6_002).map(|f| t.now(f) as u32).sum();
+        assert!((280..=300).contains(&tried), "{tried} of 6,000 frames");
+        assert_eq!(t.waits, COME_EVERY);
+    }
+
+    #[test]
+    fn tries_begin_anew_far_away_and_when_a_zone_has_come() {
+        let at = |x: f32| WorldPos { cell: [0, 0], pos: glam::Vec3::new(x, 0.0, 0.0) };
+        let mut a = Anew::default();
+        assert!(a.now(at(0.0), false, 0, || panic!("nothing comes")), "the first place");
+        assert!(!a.now(at(150.0), false, 0, || panic!("nothing comes")));
+        assert!(a.now(at(201.0), false, 0, || panic!("nothing comes")));
+        assert!(!a.now(at(301.0), false, 0, || panic!("nothing comes")));
+        // A zone gets its seat, and later all of it is there.
+        assert!(!a.now(at(301.0), false, 1, || false));
+        assert!(!a.now(at(301.0), false, 1, || false));
+        assert!(a.now(at(301.0), false, 1, || true));
+        assert!(!a.now(at(301.0), false, 1, || true), "only once");
+        // A jump, near as it may be.
+        assert!(a.now(at(302.0), true, 1, || false));
+        assert!(a.now(at(302.0), false, 1, || true));
+    }
 
     #[test]
     fn trunks_stay_on_only_where_they_save_enough() {
@@ -240,6 +359,37 @@ mod tests {
         assert!(tries[0] <= 15 && tries[1] <= 6 && tries[2] <= 6, "{tries:?}");
         // From there into the wood.
         assert!(stand(15001..16201, 141_000, 42_150) > 1130);
+    }
+
+    /// What the card counted in four places, 1: without and with two passes, and what stood behind something in cull then.
+    #[test]
+    fn two_passes_stay_after_a_jump_only_where_they_pay() {
+        for (without, with, hidden, stays) in
+            [(153_904, 138_520, 47_577, false), (195_781, 179_017, 49_788, false), (210_258, 66_812, 165_955, true), (162_116, 47_943, 214_000, true)]
+        {
+            let mut t = Trial::of_passes();
+            t.jumped();
+            let (mut on, mut turns, mut was) = (0, 0, true);
+            for f in 1..12_001 {
+                let now = t.now(f);
+                on += u32::from(now);
+                turns += u32::from(now != was);
+                was = now;
+                if f >= 5 {
+                    let two = t.was_on(f - 3) && t.was_on(f - 4);
+                    t.counted(f - 3, if two { with } else { without }, true);
+                    if two {
+                        t.hides(f - 3, with, hidden);
+                    }
+                }
+            }
+            if stays {
+                assert_eq!((on, turns), (12_000, 0));
+            } else {
+                // It leaves at once. Then a few tries of some frames, less and less often.
+                assert!(on < 70 && turns < 20, "{on} frames, {turns} turns");
+            }
+        }
     }
 
     #[test]

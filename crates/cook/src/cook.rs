@@ -10,7 +10,7 @@ use crate::mesh::{Cluster, Grid, Mesh, Piece, UV_LOG2, Vert, morton, pack_normal
 use crate::pages::{BATCH_INSTANCES, Batch, pack, segments};
 use crate::report::Report;
 use crate::scene::{Baker, FACE_OFF, Placement, Set, Source, THIN_FROM, sets, shade, sources};
-use crate::stand_ins::{LightOf, StandIns, over_surface, swaps};
+use crate::stand_ins::{LightOf, StandIns, over_surface, place_key, swaps};
 use crate::texture::Pictures;
 use crate::wspack::{Alpha, Far, Kind, Pack, Result, Side};
 use crate::{half, records};
@@ -177,7 +177,7 @@ pub fn cook_again(bytes: &[u8], options: &Options, again: &mut dyn FnMut(&[u8]) 
         crown.then(|| surface_light(set, p, None))
     });
     if let Some(c) = options.calm.iter().find(|c| !json.meshes.iter().any(|m| m.name.starts_with(&c.name))) {
-        return Err(format!("calm={}: no shape's name begins like that", c.name).into());
+        return Err(format!("calm={}: no shape's name begins like that", c.name));
     }
     let mut baker = Baker::new(&pack_file, &src, &looks, &shadows, &stand_ins);
     baker.calm = &options.calm;
@@ -1274,6 +1274,10 @@ fn whole_movers<'a>(models: &[&'a Set], src: &[Source]) -> (Vec<Set>, Vec<Vec<&'
 /// Things that leave and stand only once or a few times. Each would be a model with groups, a batch and a page of its own
 /// for a handful of triangles. So those that leave at about the same distance and stand in the same block of the zone
 /// become one shape with all their materials, which leaves as a whole.
+///
+/// A block takes the settings of its widest thing. So whatever a finished block still asks for has to be the same in all its
+/// things, by the key below, or be worked out from all of them, like where it leaves and `rounder`. Neither is needed for
+/// `firm`, `low` and `full_sun`, which are only ever asked of the things themselves, and `starts`, which nothing that leaves has.
 struct Few {
     /// Each thing as often as it stands.
     single: Vec<Set>,
@@ -1326,6 +1330,8 @@ impl Few {
         let many = models.iter().filter(|s| s.leave.is_some()).count() > MANY_SHAPES;
         let (worth, often) = if many { (Self::WORTH_OF_MANY, Self::FEW_OF_MANY) } else { (Self::WORTH, usize::MAX) };
         let off = std::env::var_os("COOK_ALONE").is_some(); // (for a test of what it brings)
+        // The page pairs a stand-in with what it stands for by their place, and a block stands elsewhere.
+        let taken_over: FxHashSet<_> = models.iter().filter(|s| s.starts.is_some()).flat_map(|s| s.list.iter().map(|p| place_key(s.space, &p.to))).collect();
         let alone = |s: &Set| {
             if off {
                 return true;
@@ -1340,6 +1346,7 @@ impl Few {
                 || asks[s.material] || matches!(json.materials[s.material].alpha, Alpha::Blend | Alpha::Add)
                 || wide > Self::block(s.leave.map_or(0.0, |l| l[1])).1 * Self::WIDE || s.list.is_empty()
                 || (s.list.len() - 1) * src[s.mesh].tris.len() > worth || s.list.len() > often
+                || s.list.iter().any(|p| taken_over.contains(&place_key(s.space, &p.to)))
                 || stands(s)
         };
         let glows = |s: &Set| json.materials[s.material].standard.as_ref().is_some_and(|m| m.emissive != [0.0; 3]);
@@ -1351,7 +1358,9 @@ impl Few {
             let (step, wide) = Self::block(leave[1]);
             for p in &s.list {
                 let cell = (middle(s, p) / wide).floor().as_ivec3().to_array();
-                let key = (s.space, step, [s.shade, s.casts, s.soft, s.own_light, src[s.mesh].flat, glows(s)], cell);
+                // The furthest of all `loads` would do too, but everything around it would be loaded as far.
+                let loads = s.loads.map_or(0, f32::to_bits);
+                let key = (s.space, step, [s.shade, s.casts, s.soft, s.own_light, src[s.mesh].flat, glows(s)], loads, cell);
                 by.entry(key).or_default().push(few.single.len());
                 few.single.push(Set { list: vec![p.clone()], ..(*s).clone() });
             }
@@ -1387,7 +1396,12 @@ impl Few {
             let of = &few.single[*list.iter().max_by(|a, b| wide(**a).total_cmp(&wide(**b))).expect("a thing")];
             let gone = places().map(|(s, _)| s.leave.expect("asked above")[1]).fold(0.0, f32::max) + far;
             let one = Placement { to: Affine3A::from_translation(at), tint: Vec4::ONE };
-            few.blocks.push((Set { leave: Some([gone - 0.5, gone]), list: vec![one], ..of.clone() }, list));
+            // Counted from the edge of the block's box, so each of its things still gets its metres. But `gone` is counted
+            // from the middle, and what isn't loaded isn't drawn.
+            let loads = of.loads.map(|l| l.max(gone));
+            // It gets coarser as late as any of them asks. In the key this made 8% more blocks in one city.
+            let rounder = places().map(|(s, _)| s.rounder).fold(1.0, f32::max);
+            few.blocks.push((Set { leave: Some([gone - 0.5, gone]), loads, rounder, list: vec![one], ..of.clone() }, list));
         }
         few
     }

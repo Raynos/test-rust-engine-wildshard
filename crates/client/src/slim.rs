@@ -47,6 +47,7 @@ impl Numbers {
             Numbers::Long(all) => all[at],
         }
     }
+    #[allow(clippy::len_without_is_empty, reason = "nobody asks for that")]
     pub fn len(&self) -> usize {
         match self {
             Numbers::Short(all) => all.len(),
@@ -103,6 +104,7 @@ impl Textures {
         let t = &self.list[at];
         cast([t.block, t.reach, self.sorts[t.sort as usize], t.all.into()])
     }
+    #[allow(clippy::len_without_is_empty, reason = "nobody asks for that")]
     pub fn len(&self) -> usize {
         self.list.len()
     }

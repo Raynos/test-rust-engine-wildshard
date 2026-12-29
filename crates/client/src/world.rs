@@ -52,6 +52,7 @@ use crate::maps;
 use crate::mover::{Pose, pose};
 use crate::needs::{self, SEATS, Shaders};
 use crate::numbers::{Numbers, Wholes};
+use crate::small::Smalls;
 use crate::openings::BESIDE;
 use crate::order::AROUND;
 use crate::packed::Message;
@@ -376,6 +377,9 @@ pub struct World {
     pub numbers: Numbers,
     /// The pictures of numbers that are always whole on the card, and whose.
     wholes: Wholes,
+    /// Small pictures as pictures of their own, if there are any: `Params::small`. And whether shaders may use them now.
+    pub smalls: Option<Smalls>,
+    pub small_on: bool,
     /// `Params::detail`.
     detail: f32,
     /// `Params::back` and `Params::view`.
@@ -383,6 +387,8 @@ pub struct World {
     view: bool,
     /// `Params::own`.
     own_most: Option<u32>,
+    /// `Params::way`.
+    way: u32,
     /// `Params::pieces`.
     pieces: bool,
     /// For tests, by slot: the KiB of its page, their sum, and what its header should say of its near page. Else empty.
@@ -395,6 +401,10 @@ pub struct World {
     /// Whoever knows the pools sets it.
     pub swift: f32,
     is_swift: bool,
+    /// `Params::fewer`, what it made of the picture of now, and so much of the canvas's height that picture has.
+    least_rows: f32,
+    fewer: steering::Fewer,
+    fewer_now: f32,
     /// `Params::regain`.
     pub regain: f32,
     /// Detail slides quickly since that changed, until it is where it belongs. Not until some time: with long frames the
@@ -461,6 +471,10 @@ pub struct World {
     shafts: Option<(glam::Vec3, f32)>,
     /// `View::beams`.
     beams: Option<gpu::beams::Beams>,
+    /// `View::air`, or 0 throughout.
+    pub air: gpu::rows::Air,
+    /// How much low mist there is where the camera is, by how thick the haze of the zones here is, 0 to 1.
+    misty: f32,
     /// 1 under the open sky, 0 in a hall under the ground, where the sun throws no shafts. It takes a second.
     open: f32,
     sky_look: f32,
@@ -570,6 +584,7 @@ impl World {
         let mut layout = None;
         let mut briefs = None;
         let mut names = Vec::new();
+        let mut owner = Vec::new();
         let mut found = Vec::new();
         let mut traits = Told::default();
         let mut held = Vec::new();
@@ -584,6 +599,9 @@ impl World {
                 briefs = brief::read(&list.to_vec());
                 let list: Array = get(&first, "names").unchecked_into();
                 names = list.iter().filter_map(|n| n.as_string()).collect();
+            }
+            if let Ok(list) = get(&first, "owner").dyn_into::<Uint8Array>() {
+                owner = list.to_vec();
             }
             if let Some(text) = get(&first, "traits").as_string() {
                 match Told::read(&text) {
@@ -694,7 +712,7 @@ impl World {
         };
         let open = kinds.iter().zip(0..).filter(|(k, _)| k.is_open);
         let open: Vec<u32> = open.map(|(_, i)| i).collect();
-        let loaders = Loaders::new(l, open.into_iter(), hear);
+        let loaders = Loaders::new(l, open.into_iter(), owner, hear);
 
         let place = |p: &Place| Placement {
             origin: stream::WorldPos {
@@ -713,7 +731,7 @@ impl World {
             zones_of[p.kind as usize].push(i as u32);
         }
         let shapes = shape_slots(&layout, kinds.len());
-        let mut brain = new_brain(&source, r, shapes, p.detail, (p.back, p.view), (p.lead, p.behind, p.copies()), p.own, p.in_pieces() > 0)?;
+        let mut brain = new_brain(&source, r, shapes, p.detail, (p.back, p.view), (p.lead, p.behind, p.copies()), p.own, p.in_pieces() > 0, p.way.unwrap_or(0))?;
         shut_out(&mut brain, &kinds);
         brain.mist_over(p.mist / 100.0, far_errors(&layout));
         let entries = brain.entries().len();
@@ -749,6 +767,8 @@ impl World {
             contact: 0.0,
             shafts: None,
             beams: None,
+            air: p.air(),
+            misty: 0.0,
             open: 1.0,
             sky_look: 0.0,
             looks: Looks::default(),
@@ -814,12 +834,16 @@ impl World {
             behind: p.behind,
             far_first: p.far_first,
             own_most: p.own,
+            way: p.way.unwrap_or(0),
             pieces: p.in_pieces() > 0,
             sums: vec![(0, 0, None); if p.in_pieces() > 1 { brain.cfg.page_slots as usize } else { 0 }],
             first_shape: r.pools.sizes.pages.saturating_sub(shapes),
             few_pages: steering::page_limit(&r.pools.sizes, shapes, 0),
             swift: 1.0,
             is_swift: false,
+            least_rows: p.fewer,
+            fewer: Default::default(),
+            fewer_now: 1.0,
             regain: SWIFT_S,
             slides: false,
             rests: if p.remembers { [held, rests::read(&p.rested)] } else { [Vec::new(), Vec::new()] },
@@ -831,6 +855,8 @@ impl World {
             asked_of: vec![Asked::default(); TICKETS],
             numbers: Numbers::new(brain.cfg.tile_slots, r.pools.sizes.numbers),
             wholes: Wholes::default(),
+            smalls: p.small_whole().then(Smalls::default),
+            small_on: p.small_whole(),
             grades: Grades::default(),
             grades_far: Vec::new(),
             grades_wait: false,
@@ -933,7 +959,28 @@ impl World {
 
     /// The canvas has another size.
     pub fn resized(&mut self, size: (u32, u32)) {
-        set_picture(&mut self.brain, size, self.most_rows, if self.is_swift { self.swift } else { 1.0 });
+        let share = self.rows_share();
+        set_picture(&mut self.brain, size, self.most_rows, share);
+    }
+
+    /// For so much of the canvas's height detail is chosen now.
+    fn rows_share(&self) -> f32 {
+        self.fewer_now * if self.is_swift { self.swift } else { 1.0 }
+    }
+
+    /// The picture is drawn at this part of the canvas's height from now on. Only where the pools hold the detail of the largest
+    /// canvas, so not on phones: `steering::rows` counts no more than there are elsewhere.
+    pub fn drawn_at(&mut self, part: f32, size: (u32, u32)) {
+        if self.least_rows >= 1.0 || self.most_rows < Config::laptop().rows {
+            return;
+        }
+        let now = self.fewer.of(part, self.least_rows);
+        // Slides there at the usual 3 % a second, so a step of the picture's size is no step in the detail.
+        if (now - self.fewer_now).abs() > 0.02 || now == 1.0 && self.fewer_now != 1.0 {
+            self.fewer_now = now;
+            self.brain.set_drawn(now);
+            self.resized(size);
+        }
     }
 
     /// Takes over a zone that a loader has opened since the last frame. One in each frame: its facts can be a
@@ -1015,6 +1062,7 @@ impl World {
         self.pushed.forget();
         self.numbers.forget();
         self.wholes = Wholes::default();
+        self.smalls = self.smalls.take().map(|_| Smalls::default());
         self.floors.forget();
         self.solid_inbox.borrow_mut().clear();
         self.map_inbox.borrow_mut().clear();
@@ -1023,7 +1071,7 @@ impl World {
         for kind in 0..self.kinds.len() {
             self.costs_back(kind as u32, true);
         }
-        self.brain = new_brain(&self.source, r, shapes, self.detail, (self.back, self.view), ahead, self.own_most, self.pieces)?;
+        self.brain = new_brain(&self.source, r, shapes, self.detail, (self.back, self.view), ahead, self.own_most, self.pieces, self.way)?;
         self.first_shape = r.pools.sizes.pages.saturating_sub(shapes);
         self.few_pages = steering::page_limit(&r.pools.sizes, shapes, 0);
         self.knows_rests(r.pools.sizes.pages);
@@ -1416,6 +1464,13 @@ impl World {
         self.loaders.ask(zone, ask);
     }
 
+    /// The way to a loader for work without a number: `Loaders::hand`.
+    #[cfg(target_arch = "wasm32")]
+    pub fn hands_on(&self) -> impl FnOnce(&JsValue, &Array) -> bool + 'static {
+        let loaders = self.loaders.clone();
+        move |work, given| loaders.hand(work, given)
+    }
+
     /// Asks the loader for the map of a field.
     fn ask_map(&self, ticket: u32, kind: u32, field: u32, blocks: &[u32]) {
         let ask = Array::of5(
@@ -1532,7 +1587,7 @@ impl World {
         self.heaven_row = self.heaven.step(here, inside, air, evening, dt.filter(|_| !self.jumped), time);
         let (mut shaders, mut skies_of) = ([None; SKIES], [NONE; SKIES]);
         self.sky_views = Default::default();
-        (self.shafts, self.beams) = (None, None);
+        (self.shafts, self.beams, self.misty) = (None, None, 0.0);
         let mut frames = [([0.0; 2], 0.0); SKIES];
         let mut wide = 0.0;
         self.contact = 0.0;
@@ -1541,6 +1596,9 @@ impl World {
         let looks = |n: u32| &self.kinds[n as usize].traits.looks;
         let near = near.filter(|&(n, _)| looks(n).lens().is_some() || looks(n).seen(0.0) != 1.0);
         self.lens_here = near.filter(|n| n.1 > 0.0).max_by(|a, b| a.1.total_cmp(&b.1));
+        // Every wood with the light of the world's air and the sun's own shadows has beams, but for what says how its own are.
+        let [strength, reach, ..] = self.air[3];
+        let air_beams = (strength > 0.0).then_some(gpu::beams::Beams { strength, colour: [1.0, 0.815, 0.51], aside: 0.1, reach, high: [14.0, 34.0] });
         let (mut lenses, mut suns, mut beams_sun) = ([(None, 0.0); SKIES], [(0.0, Sun::default()); SKIES], None);
         // An eye is only where the camera itself is. It and a neighbour's lens say the same thing: whoever has more of it here.
         let own = come([0, 0], inside, EYE_WAY);
@@ -1578,6 +1636,9 @@ impl World {
             let other = shut.as_ref().unwrap_or(&self.shared[0]);
             let row = k.spaces.first().unwrap_or(other);
             self.sky_views[i].row = *row;
+            let wood = ((row.fog[3] + row.sky_zenith[3] - 0.0035) / 0.0025).clamp(0.0, 1.0);
+            let [_, light, mist, _] = k.traits.looks.air_of(0);
+            self.misty += if mist > 0.0 { s.share * wood } else { 0.0 };
             let [x, y, z, _] = row.sun_dir;
             let sun = Sun { to: [x, y, z].into(), high: k.traits.looks.stands_high(), from: k.traits.looks.shadows_from() };
             if takes_shadows(k.traits.looks.light_of(0)) {
@@ -1588,7 +1649,7 @@ impl World {
                 self.shafts = self.heaven.sun().map(|sun| (sun, strength));
             }
             // They go by the zone's exposure, as all its light does, and by the sun of its own shadows.
-            if let Some(b) = k.traits.looks.beams(shafts_at(1.0, s.share) * self.open * row.sun_col[3]) {
+            if let Some(b) = k.traits.looks.beams(shafts_at(1.0, s.share) * self.open * row.sun_col[3], air_beams.filter(|_| wood > 0.0 && light > 0.0)) {
                 self.beams = Some(b);
                 beams_sun = Some(sun.to);
             }
@@ -1648,6 +1709,14 @@ impl World {
     /// Shafts of sun where the camera is: `View::shafts`.
     pub fn shafts(&self) -> Option<(glam::Vec3, f32)> {
         self.shafts
+    }
+
+    /// The one air of the world where the camera is: none in a hall under the ground.
+    pub fn air(&self) -> gpu::rows::Air {
+        let mut air = self.air;
+        [air[0][0], air[1][0], air[1][1], air[1][3], air[2][0]] = [air[0][0], air[1][0], air[1][1], air[1][3], air[2][0]].map(|n| n * self.open);
+        air[2][0] *= self.misty;
+        air
     }
 
     /// Sunbeams in the air where the camera is: `View::beams`.
@@ -2012,7 +2081,7 @@ impl World {
         let is_swift = self.swift < 1.0 && vel.length() > SWIFT[!self.is_swift as usize];
         if is_swift != self.is_swift && !jump {
             self.is_swift = is_swift;
-            let share = if is_swift { self.swift } else { 1.0 };
+            let share = self.rows_share();
             set_picture(&mut self.brain, r.size(), self.most_rows, share);
             // Quicker than for another canvas: nobody sees it in such flight, and whoever stops wants to look.
             let seconds = if is_swift { SWIFT_S } else { self.regain };
@@ -2077,6 +2146,7 @@ impl World {
                 if self.wholes.left(kind, tile) {
                     r.pools.drop_whole(kind);
                 }
+                self.smalls.iter_mut().for_each(|s| s.left(kind, tile));
             }
         }
         for c in self.brain.copies() {
@@ -2101,6 +2171,13 @@ impl World {
                     r.pools.write_whole_from(kind, at, made.bytes(), from);
                     continue;
                 }
+                if let Some(smalls) = &mut self.smalls {
+                    let parts = smalls.came(kind, facts, tile);
+                    if let Err(e) = r.pools.make_small(&r.gpu, smalls.room()) {
+                        r.gpu.errors.borrow_mut().add(e);
+                    }
+                    parts.iter().for_each(|(layer, part)| r.pools.write_small_from(*layer, part, made.bytes(), from));
+                }
                 let numbers = facts.holds_numbers(tile);
                 match self.numbers.came(c.slot, numbers) {
                     Some(place) => {
@@ -2110,7 +2187,7 @@ impl World {
                         r.pools.write_numbers_from(place, made.bytes(), from);
                     }
                     None if numbers => {} // no place left, as the table will say
-                    None => r.pools.write_tile_from(c.slot as u32, made.bytes(), from),
+                    None => r.pools.write_tile_from(c.slot, made.bytes(), from),
                 }
             } else {
                 let from = PAGES_AT as u32 + c.part as u32 * PAGE_BYTES;
@@ -2131,7 +2208,7 @@ impl World {
                 let is_copies = stamp.what == PageUse::Copies as u32;
                 let kind = self.asked_of[c.ticket as usize % TICKETS].kind;
                 let page = is_copies.then_some([kind, stamp.number]);
-                self.pushed.came(c.slot as u32, page);
+                self.pushed.came(c.slot, page);
             }
             if c.last {
                 self.came.done(c.ticket);
@@ -2197,7 +2274,7 @@ impl World {
             let tiles = if a.tiles { a.pages as u32 } else { 0 };
             let near = match a.tiles {
                 true => (r.gpu.blocks == Blocks::Bc7) as u32,
-                false => u32::from(r.gpu.setup.tight) * crate::loader::TIGHT | if a.near { a.first_page } else { 0 },
+                false => (u32::from(r.gpu.setup.tight) * crate::loader::TIGHT) | if a.near { a.first_page } else { 0 },
             };
             let ask = Array::of5(
                 &self.turn.into(),
@@ -2851,6 +2928,7 @@ impl Kind {
         row.sky_ground[3] = looks.code_from(0, row.sky_ground[3], self.traits.looks.glow_from());
         row.sun_col[3] *= self.seen;
         row.light = self.traits.looks.light_of(0);
+        row.air = self.traits.looks.air_of(0);
         row
     }
 
@@ -2952,7 +3030,7 @@ fn entry_page(brain: &Brain, e: &DrawEntry) -> u32 {
 fn page_at(brain: &Brain, slot: u32) -> u32 {
     match brain.page_places() {
         _ if slot == NO_SLOT => NONE,
-        [] => whole_page(slot as u32),
+        [] => whole_page(slot),
         places => places[slot as usize],
     }
 }
@@ -2969,6 +3047,7 @@ fn set_picture(brain: &mut Brain, (width, height): (u32, u32), most: f32, share:
 }
 
 /// `shapes`: pages that never leave. They get the last slots.
+#[allow(clippy::too_many_arguments)]
 fn new_brain(
     source: &Source,
     r: &Renderer,
@@ -2978,6 +3057,7 @@ fn new_brain(
     (lead, behind, copies): (f32, f32, u32),
     own: Option<u32>,
     pieces: bool,
+    way: u32,
 ) -> Result<Brain, String> {
     let sizes = r.pools.sizes;
     let mut config = steering::config(&sizes, shapes, detail, (back, view));
@@ -2988,6 +3068,9 @@ fn new_brain(
     (config.lead_s, config.tile_lead_s) = (config.lead_s * lead, config.tile_lead_s * lead);
     config.behind_in_flight = behind;
     config.frame_bytes = copies;
+    if way > 0 {
+        config.ring_pages = config.ring_pages.min(crate::params::on_the_way(way)[0] as u32);
+    }
     config.budgets = needs::budgets(own, &sizes);
     let rooms = [config.page_slots, config.page_limit];
     if pieces {

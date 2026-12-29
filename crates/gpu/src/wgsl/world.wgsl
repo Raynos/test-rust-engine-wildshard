@@ -45,6 +45,7 @@ struct Frame {
   // the sun. 3: to the sun. 4: its glow; its disc. 5 and 6: sunlight and skylight on clouds. 7: haze; how much of it lies right on the horizon.
   // 8: haze towards the sun; its power. 9: of each of `skies` how much its zone's own sky covers, 0 to 1 only below the horizon, under 0 everywhere.
   heaven: array<vec4f, 10>,
+  air: array<vec4f, 6>,         // the one air of the whole world: `rows::AIR` says what each number is. All 0 without `air=1`
 }
 struct ZoneRow {
   sun_dir: vec4f, sun_col: vec4f, sky_zenith: vec4f, sky_horizon: vec4f,
@@ -56,6 +57,7 @@ struct ZoneRow {
   light: vec4f,              // x: 1 = nothing dims the light of sky and ground, 2 = see ws_sky_light;
                              // y: 1 = takes the sun from the shadow picture, see `PixelIn.sky`; + 2 = `ws_glow_across`
                              // z, w: 1 + the materials of the looks that far_<name> gives, or 0
+  air: vec4f,                // how much of each part of the world's air it has: far away, light, low mist, clouds' shade
 }
 struct MaterialRow { p: array<vec4f, 8>, tex: array<u32, 16> }
 // `space` is the first space of its zone, then baked sun and sky << 16 and << 24. Whole numbers in

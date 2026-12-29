@@ -149,7 +149,7 @@ var<private> ws_zones: array<ZoneRow, 2>;
   let bare = vec3f({:?}, {:?}, {:?});
   let p = PixelIn(a.spot.xyz - vec3f(a.home.x, 0.0, a.home.y), -to / far, far, far);
   if (all(a.home == vec4f(0.0))) {{
-    out[id.x] = vec4f(ws_fog(bare * z.sun_col.w / hazy.sun_col.w, p, hazy) * hazy.sun_col.w, ws_gone);
+    out[id.x] = vec4f(ws_own_fog(bare * z.sun_col.w / hazy.sun_col.w, p, hazy) * hazy.sun_col.w, ws_gone);
   }} else {{
     out[id.x] = vec4f(ws_beyond(bare, p, z) * z.sun_col.w, ws_gone);
   }}
@@ -165,7 +165,8 @@ var<private> ws_zones: array<ZoneRow, 2>;
         part(SHADE, "fn ws_haze_below("),
         part(SHADE, "fn ws_left("),
         part(SHADE, "fn ws_beyond("),
-        part(SHADE, "fn ws_fog("),
+        "fn ws_haze_tone(p: PixelIn, z: ZoneRow) -> vec4f { return vec4f(1.0); }",
+        part(SHADE, "fn ws_own_fog("),
         &main,
     ]
     .join("\n");

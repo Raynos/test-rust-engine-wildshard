@@ -481,7 +481,7 @@ mod tests {
                 let z = [(sun / deep).x as f32, (sun / deep).y as f32, (sun / deep).z as f32, (off / deep + WAS.1 / deep) as f32];
                 assert_eq!(bits(r.view_proj.map(|c| c[2])), bits(z));
                 let back = sun * -1.0;
-                assert_eq!(bits(r.planes[4]), bits([back.x as f32, back.y as f32, back.z as f32, (WAS.0 + -1.0 * off) as f32]));
+                assert_eq!(bits(r.planes[4]), bits([back.x as f32, back.y as f32, back.z as f32, (WAS.0 - off) as f32]));
                 let read = eye.strips.iter().find(|e| e[3] > 0.0 && e[2] == layer as f32);
                 if let Some(read) = read {
                     let was = ((s.sun.dot(here) - o.high + WAS.1) / deep) as f32;

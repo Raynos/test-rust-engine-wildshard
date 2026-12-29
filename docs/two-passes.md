@@ -106,6 +106,9 @@ dot that stayed. The wood went from 11.7 to 13.8 ms in one pass and from 9.8 to 
   picture in the wood took 80 to 250 MB for good. The picture is the same either way, so nobody sees them come or go.
 - A place with fewer than 45,000 clusters is never tried. Elsewhere three worlds are drawn in two, and after each try that saved
   too little the next waits twice as long, from 60 to 7,680 pictures: a try has to make what is kept.
+- **The tries begin anew** after a jump, 200 m further on, and when all of a zone has come (`hiding::Anew`). Before, those that fell
+  into loading put off the next ones, and the wood stood in one pass for as long again as it had loaded. A try whose counts
+  got lost is made again after 60 pictures, and doesn't count as one that saved too little.
 
 ## Open
 

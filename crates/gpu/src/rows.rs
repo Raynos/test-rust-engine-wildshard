@@ -43,6 +43,17 @@ pub const FEW_HIDERS: u32 = 8_192;
 /// What each step of the cut leaves for the next: eight numbers, and then what each rank wanted. See `Steps` in cut.wgsl.
 pub const STEP_BYTES: u32 = 32 + 128 * 4;
 
+/// Texels on a side of what lies in `ws_small`.
+pub const SMALL_SIDE: u32 = 512;
+/// Blocks that go from a tile into `ws_small`, all in texels: from where in the tile to where in which of its sizes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SmallPart {
+    pub level: u32,
+    pub from: [u32; 2],
+    pub to: [u32; 2],
+    pub size: [u32; 2],
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
 pub struct FrameRow {
@@ -75,7 +86,31 @@ pub struct FrameRow {
     pub haze_sun: [[f32; 4]; SKIES],
     pub haze_low: [[f32; 4]; SKIES],
     pub heaven: Heaven,
+    pub air: Air,
 }
+
+/// The air of the world, and what it does to light, for the zones that ask for it: `ZoneRow::air`, and the end of `ws_fog` in shade.wgsl.
+pub type Air = [[f32; 4]; 6];
+/// How it is on computers in high graphics. Everything 0 is without.
+pub const AIR: Air = [
+    // The most that it takes of what is far; metres in which that is most of the way there; how much warmer it is under the sun; how much
+    // stays of a zone's own haze.
+    [0.3, 1500.0, 0.5, 1.0],
+    // Warm sun and cool shade; the shade of clouds, in the open; metres across a patch of it; a rim on what stands against the sun.
+    [1.5, 0.45, 150.0, 0.6],
+    // Mist that lies low in a wood: how thick, over which height of the zone, metres up in which it thins to 37 %. Then metres that the
+    // shade of the clouds is further on.
+    [0.005, 6.0, 3.0, 2100.0],
+    // Sunbeams in a wood: how strong, and metres from the eye. How much the air leaves of a thing's own hue. How much brighter what
+    // lies in the sun is, in the open.
+    [12.0, 60.0, 0.9, 1.15],
+    // The haze of a wood: how much it glows towards the sun; how much cooler it is away from it; how much of any zone's own haze is left for who looks at
+    // the zone from far outside. Then the metres before which the air takes nothing.
+    [0.8, 0.5, 0.5, 250.0],
+    // In a wood: how much brighter everything is, and what lies in the sun on top of that; how much leaves glow with the sun behind
+    // them, everywhere; how much brighter the haze is at the end of a path.
+    [1.6, 1.8, 2.2, 2.2],
+];
 
 /// The world's one sky, as heaven.wgsl reads it. The client works it out.
 pub type Heaven = [[f32; 4]; 10];
@@ -116,6 +151,9 @@ pub struct ZoneRow {
     /// cook stored.
     /// `z`, `w`: 1 + the materials of the zone's looks that keep their picture far away, or 0. See `wgsl::far`.
     pub light: [f32; 4],
+    /// Ours: how much of each part of `Air` the zone has, 0 to 1: the air far away, the light of sun and shade, the low mist, the shade of
+    /// clouds. All 0: it looks to the bit as it does without.
+    pub air: [f32; 4],
 }
 
 #[repr(C)]
@@ -616,6 +654,10 @@ pub struct Setup {
     /// Draws the world in two passes, the second only what the first doesn't hide: passes.wgsl. Not on phones: depth and
     /// samples are kept in between, 48 bytes a pixel.
     pub passes: bool,
+    /// With `passes`: the first pass draws only the depth of what is solid, into the small picture of what hides (`cover::Screen`), and
+    /// then all that shows is painted in one. So nothing is kept in between. The number: how large a thing has to be for that, in
+    /// thousandths of half the screen's height. 0: the first pass is painted too, and the second goes on from it.
+    pub once: u32,
     /// Has room for `FLOOR_LAYERS` pictures of floors, and the painted look wears them: `format::coder::floor`.
     pub floors: bool,
     /// So many helpers make every pipeline before this card does, each on a card of its own. See `makers.js`.
@@ -638,6 +680,8 @@ pub struct Setup {
     pub two_mips: bool,
     /// Pages of shapes lie packed on the card, and all shaders read them so: `format::tight`, `wgsl::tight`.
     pub tight: bool,
+    /// A corner hands on less to its pixels: `wgsl::THIN`.
+    pub thin: bool,
     /// What a pool has beyond `PoolSizes::first` comes only when somebody needs it: `late.rs`.
     pub late: bool,
     /// For a test: the card says then that it has no room.
@@ -937,7 +981,7 @@ impl PoolSizes {
     }
 
     /// So many plain pages hold what these do. Packed ones take five eighths of the room at most: 8.8 KiB in the mean where plain ones take
-    /// 13.4, in a village, a wood and a city. The stores of phones and small computers keep their size, and what they aim for: there it only gets finer.
+    /// 13.4, at the start of three zones. The stores of phones and small computers keep their size, and what they aim for: there it only gets finer.
     pub fn as_plain(&self, pages: u32) -> u32 {
         if self.trials.tight && self.pages > Self::SMALL.pages { pages / 5 * 8 } else { pages }
     }
@@ -1134,6 +1178,8 @@ pub struct View {
     pub sky_look: f32,
     /// The world's one sky: see `Heaven`. Its last row is the renderer's.
     pub heaven: Heaven,
+    /// `AIR`, or other numbers in its place. 0 throughout: none.
+    pub air: Air,
     /// None if there is none anywhere.
     pub mist: Option<Mist>,
     /// Seconds.
@@ -1332,6 +1378,7 @@ impl View {
             haze_sun: [[0.0; 4]; SKIES],
             haze_low: [[0.0; 4]; SKIES],
             heaven: self.heaven,
+            air: self.air,
         };
         row.heaven[9] = cover_of(self);
         row.hazes(&self.skies);
@@ -1409,6 +1456,7 @@ pub(crate) mod tests {
             skies: Default::default(),
             sky_look: 0.0,
             heaven: Default::default(),
+            air: Default::default(),
             mist: None,
             time: 0.0,
             blend: (160.0, 240.0),
@@ -1510,9 +1558,13 @@ pub(crate) mod tests {
         assert_eq!(bytemuck::bytes_of(&row), bytemuck::bytes_of(&plain));
         let shade = include_str!("wgsl/shade.wgsl");
         assert!(shade.contains("fn ws_beyond(color: vec3f, p: PixelIn, z: ZoneRow) -> vec3f {\n  if (ws_frame.up.w == 0.0) { return color; }\n"));
-        // The haze itself is the same sum as before it had a name.
+        // The haze itself is the same sum as before it had a name. Without one air for the world its tone is 1.
+        assert!(shade.contains("  if (ws_frame.air[0].x <= 0.0 || z.air.y <= 0.0) { return vec4f(1.0); }\n"));
+        // And a zone that asks for nothing of the world's air gets just that sum.
+        let fog = shade.split("\nfn ws_fog(").nth(1).unwrap().lines().nth(1).unwrap();
+        assert_eq!(fog, "  if (ws_frame.air[0].x <= 0.0 || all(z.air <= vec4f(0.0))) { return ws_own_fog(color, p, z); }");
         assert!(shade.contains("  return max(exp(-depth * depth - low), least);\n"));
-        assert!(shade.contains("  return ws_beyond(mix(ws_fog_color(p.view, z), color, ws_left(depth, low, z.amb_up.w)), p, z);\n"));
+        assert!(shade.contains("  return ws_beyond(mix(ws_fog_color(p.view, z) * tone.rgb, color, ws_left(depth * tone.w, low * tone.w, z.amb_up.w)), p, z);\n"));
     }
 
     /// Low graphics ask for the sky only behind a haze that nothing is seen through, and for no other is it painted. These are the

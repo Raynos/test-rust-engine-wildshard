@@ -16,7 +16,7 @@ use web_sys::{
     DedicatedWorkerGlobalScope, MessageEvent, MessagePort, ReadableStreamDefaultReader, Response,
 };
 
-use crate::hands::Hands;
+use crate::hands::{Hands, Split};
 use crate::kept::{FRONT, Keeper, MOST};
 use crate::openings::{FAR_MOST, Openings};
 use crate::order::{Cutter, Fetch, Line, Piece, cell_of};
@@ -214,6 +214,7 @@ pub struct Fetcher {
     /// Who has ended for lack of work. The first one has their kinds then.
     /// The first loader asks it too, before it gives kinds back.
     pub hands: Rc<Hands>,
+    split: Split,
     /// What a worker has to know of the world's files, for one that takes over from another.
     files: JsValue,
     openings: RefCell<Openings>,
@@ -280,7 +281,7 @@ impl Fetcher {
         workers: Vec<MessagePort>,
         (keeper, stash): (Keeper, Option<Stash>),
         tally: Tally,
-        (first, files, gap, [gently, along]): (&[u32], JsValue, Option<f64>, [bool; 2]),
+        (first, files, split, [gap, way], [gently, along]): (&[u32], JsValue, Split, [Option<f64>; 2], [bool; 2]),
     ) -> Rc<Fetcher> {
         let kinds = places.len();
         let mut line = Line::new(kinds);
@@ -289,13 +290,18 @@ impl Fetcher {
         line.open_first(f64::INFINITY);
         line.sharpens(true);
         line.gently(gently);
+        let way = way.unwrap_or(0.0) as u32;
+        line.holds_at_most(crate::params::on_the_way(way)[1]);
         line.takes_along(along);
         line.set_left(tally.left());
         line.set_room(keeper.room());
         if let Some(kb) = gap {
             line.set_gap((kb as u64) << 10);
         }
-        let mut openings = Openings::new(&places, first, workers.len());
+        let mut openings = Openings::new(&places, first, split.clone());
+        if way > 0 {
+            openings.one_by_one();
+        }
         if !first.is_empty() {
             openings.alone();
         }
@@ -312,7 +318,8 @@ impl Fetcher {
             blind: RefCell::new(vec![false; workers.len()]),
             sources: RefCell::new(vec![Source::default(); kinds]),
             places,
-            hands: Rc::new(Hands::new(workers.len())),
+            hands: Rc::new(Hands::new(split.clone())),
+            split,
             workers: workers.into_iter().map(RefCell::new).collect(),
             files,
             begun: Cell::new(false),
@@ -409,7 +416,7 @@ impl Fetcher {
         let is_kept = |kind: usize, i: usize| {
             !line.is_here(kind, i) || keeper.find((kind as u32, i as u32)).is_some()
         };
-        let mut others = (0..self.places.len()).filter(|k| k % self.workers.len() != 0);
+        let mut others = (0..self.places.len()).filter(|&k| self.split.of(k) != 0);
         others.all(|k| (0..line.pieces(k).len()).all(|i| is_kept(k, i)))
     }
 
@@ -1512,6 +1519,7 @@ pub fn eye_out(eye: [f32; 3], speed: f32, stage: Stage, still: u32, shown: &[u32
 }
 
 /// None if the message is something else.
+#[allow(clippy::type_complexity)]
 pub fn eye_in(data: &JsValue) -> Option<([f32; 3], f32, Stage, u32, Vec<u32>)> {
     let numbers = data.dyn_ref::<Float32Array>()?.to_vec();
     let &[x, y, z, speed, stage, still, ref shown @ ..] = &numbers[..] else {

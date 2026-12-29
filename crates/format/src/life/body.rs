@@ -447,6 +447,24 @@ struct Lies {
     wide: usize,
     at: usize,
 }
+impl Moves<Vec<u8>> {
+    /// For the way to another worker, before the first moment has come out: the bytes, and where the planes lie in them.
+    pub fn parted(&self) -> (&[u8], [u32; 8]) {
+        let [a, b] = self.planes.map(|l| [l.from, l.many, l.wide, l.at].map(|n| n as u32));
+        (&self.raw, [a[0], a[1], a[2], a[3], b[0], b[1], b[2], b[3]])
+    }
+    /// What `parted` gave, put together there. `moves` as `Life::moments` has them.
+    pub fn joined(raw: Vec<u8>, planes: [u32; 8], moves: &[(u32, u32)], bones: u32) -> Result<Self> {
+        let lies = |k: usize| {
+            let [from, many, wide, at] = std::array::from_fn(|i| planes[k * 4 + i] as usize);
+            let end = many.checked_mul(wide).and_then(|n| n.checked_add(from));
+            let fits = at <= many && end.is_some_and(|end| end <= raw.len());
+            fits.then_some(Lies { from, many, wide, at }).ok_or(Error::Bad("where movements lie"))
+        };
+        let planes = [lies(0)?, lies(1)?];
+        Self::new(raw, planes, moves, bones as usize, None)
+    }
+}
 impl<B: AsRef<[u8]>> Moves<B> {
     /// `planes` with where in `raw` each begins.
     fn new(raw: B, planes: [Lies; 2], moves: &[(u32, u32)], bones: usize, coarse: Option<u32>) -> Result<Self> {

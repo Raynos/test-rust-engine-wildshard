@@ -62,6 +62,7 @@ pub mod maps;
 pub mod names;
 pub mod needs;
 pub mod numbers;
+pub mod small;
 pub mod openings;
 pub mod order;
 pub mod others;
@@ -147,6 +148,8 @@ pub mod native;
 mod page;
 #[cfg(any(target_arch = "wasm32", feature = "native"))]
 mod shared;
+#[cfg(target_arch = "wasm32")]
+mod opens;
 #[cfg(any(target_arch = "wasm32", feature = "native"))]
 mod source;
 #[cfg(any(target_arch = "wasm32", feature = "native"))]

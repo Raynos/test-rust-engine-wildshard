@@ -8,7 +8,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let file = std::fs::read(&path)?;
         let zone = ZoneFile::read(&file)?;
         let things = zone.things()?;
-        let l: &[Light] = &things.lights;
+        let l: &[Light] = things.lights;
         let still: Vec<_> = l.iter().filter(|l| l.mover < 0).collect();
         // How many lamps reach the same metre of air: asked at every lamp's own place.
         let most = still.iter().map(|a| still.iter().filter(|b| (0..3).map(|k| (a.pos[k] - b.pos[k]).powi(2)).sum::<f32>().sqrt() < b.range).count()).max();

@@ -97,6 +97,7 @@ impl Traits {
     /// - `least part`: `Look::least`
     /// - `glow_from brightness`, `lens exposure key share most`: `Look::glow_from` and `Look::lens`
     /// - `beams strength red green blue reach from to`: `Look::beams`, or `beams 0`
+    /// - `air far light mist clouds`: `Look::air`
     /// - `eye above top to below top to up down`, `eye_halls above top to below top to`: `Look::eye`, or `eye 0` for none in a trial
     /// - `called What People Say`, `hero name What The Menu Says`
     /// - `field seed name` and then any of `whole metres`, `phone_reach metres`, `phone_whole metres`, `shapes count`,

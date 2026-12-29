@@ -94,6 +94,9 @@ pub struct Pools {
     /// How many tiles have room there.
     numbers_room: u32,
     numbers_layout: GpuTexelCopyBufferLayout,
+    /// Small pictures that repeat, and how many have room. None before the first one comes.
+    small: Option<GpuTexture>,
+    small_room: u32,
     /// The pictures that are always whole, of the zones near that have one. The first is in `world`, and each other one in groups
     /// of its own, so that a world with one has nothing more to do.
     wholes: Vec<WholePicture>,
@@ -238,6 +241,9 @@ const SKY_PICTURE: u32 = 12;
 const SUN_PICTURE: u32 = 15;
 /// `ws_numbers` in `wgsl/shade.wgsl`.
 const NUMBERS: u32 = 17;
+/// `ws_small` and `ws_round` there.
+const SMALL: [u32; 2] = [24, 25];
+const SMALL_SIZES: u32 = SMALL_SIDE.ilog2() + 1;
 /// `ws_whole_picture` there.
 const WHOLE: u32 = 22;
 /// `ws_clouds` in `wgsl/heaven.wgsl`.
@@ -307,6 +313,27 @@ fn numbers_of(gpu: &Gpu, label: &str, size: [u32; 3]) -> Result<(GpuTexture, JsV
     let view = texture.create_view_with_descriptor(d.unchecked_ref());
     let view = view.map_err(|e| message(&e))?.into();
     Ok((texture, view))
+}
+
+const SMALL_NAME: &str = "small pictures";
+/// Room for so many small pictures with all their sizes, in the tiles' own format.
+fn small_of(gpu: &Gpu, room: u32) -> Result<(GpuTexture, JsValue), String> {
+    let side = JsValue::from(SMALL_SIDE);
+    let d = obj(&[
+        ("label", SMALL_NAME.into()),
+        ("size", Array::of3(&side, &side, &room.into()).into()),
+        ("mipLevelCount", SMALL_SIZES.into()),
+        ("format", tile_formats(gpu)[0].into()),
+        ("usage", (0x1 | 0x2 | 0x4).into()), // COPY_SRC | COPY_DST | TEXTURE_BINDING
+    ]);
+    let texture = gpu.device.create_texture(d.unchecked_ref()).map_err(|e| message(&e))?;
+    let d = obj(&[("dimension", "2d-array".into())]);
+    let view = texture.create_view_with_descriptor(d.unchecked_ref()).map_err(|e| message(&e))?.into();
+    Ok((texture, view))
+}
+/// Bytes of one of them, 16 for each block of four by four texels.
+pub fn small_bytes() -> u64 {
+    (0..SMALL_SIZES).map(|l| u64::from((SMALL_SIDE >> l).div_ceil(4)).pow(2) * 16).sum()
 }
 
 /// Reads pages back from the card.
@@ -451,6 +478,14 @@ impl Pools {
             set(&d, "maxAnisotropy", &4.into());
         }
         let sampler = gpu.device.create_sampler_with_descriptor(d.unchecked_ref());
+        let d = obj(&[
+            ("magFilter", "linear".into()),
+            ("minFilter", "linear".into()),
+            ("mipmapFilter", "linear".into()),
+            ("addressModeU", "repeat".into()),
+            ("addressModeV", "repeat".into()),
+        ]);
+        let round = gpu.device.create_sampler_with_descriptor(d.unchecked_ref());
         // One texel, until a zone brings numbers.
         let (_, no_numbers) = numbers_of(gpu, "no numbers", [1; 3])?;
 
@@ -492,7 +527,9 @@ impl Pools {
                 (13, empty_picture.clone()),
                 (14, whole(&lamps)),
                 (16, nearer.into()),
-                (NUMBERS, no_numbers),
+                (NUMBERS, no_numbers.clone()),
+                (SMALL[0], no_numbers),
+                (SMALL[1], round.into()),
                 (WHOLE, empty_picture.clone()),
                 (CLOUDS, empty_picture.clone()),
         ];
@@ -587,6 +624,8 @@ impl Pools {
             numbers: None,
             numbers_room: 0,
             numbers_layout: numbers_layout.unchecked_into(),
+            small: None,
+            small_room: 0,
             wholes: Vec::new(),
             no_whole,
             world_layout,
@@ -700,6 +739,47 @@ impl Pools {
         self.rebind(NUMBERS, &view);
         Ok(())
     }
+    /// Room for so many small pictures. Those that are there already keep their places.
+    pub fn make_small(&mut self, gpu: &Gpu, room: u32) -> Result<(), String> {
+        if self.small_room >= room {
+            return Ok(());
+        }
+        let (texture, view) = self.names.by(SMALL_NAME, || small_of(gpu, room))?;
+        if let Some(old) = &self.small {
+            let encoder = gpu.device.create_command_encoder();
+            for level in 0..SMALL_SIZES {
+                let [from, to] = [old, &texture].map(|t| obj(&[("texture", t.into()), ("mipLevel", level.into())]));
+                // Of a size below one block the whole block is copied.
+                let side = JsValue::from((SMALL_SIDE >> level).max(4));
+                let size = obj(&[("width", side.clone()), ("height", side), ("depthOrArrayLayers", self.small_room.into())]);
+                encoder
+                    .copy_texture_to_texture_with_gpu_extent_3d_dict(from.unchecked_ref(), to.unchecked_ref(), size.unchecked_ref())
+                    .map_err(|e| message(&e))?;
+            }
+            self.queue.submit(&[encoder.finish()]);
+            // (the old one isn't destroyed: what was put together for this frame may still name it)
+        }
+        (self.small, self.small_room) = (Some(texture), room);
+        self.rebind(SMALL[0], &view);
+        Ok(())
+    }
+    /// Blocks of a tile that begins at byte `at` of what a loader has made.
+    pub fn write_small_from(&self, layer: u32, part: &SmallPart, from: &crate::js::Made, at: u32) {
+        let Some(texture) = self.small.as_ref().filter(|_| layer < self.small_room) else { return };
+        let ([x, y], [w, h]) = (part.from, part.size);
+        self.count((w * h) as usize);
+        let to = obj(&[
+            ("texture", texture.into()),
+            ("mipLevel", part.level.into()),
+            ("origin", Array::of3(&part.to[0].into(), &part.to[1].into(), &layer.into()).into()),
+        ]);
+        // Rows of 32 blocks with 16 bytes each.
+        let lies = obj(&[("offset", (at + y / 4 * 512 + x / 4 * 16).into()), ("bytesPerRow", 512.into()), ("rowsPerImage", 32.into())]);
+        let size = Array::of2(&w.into(), &h.into());
+        let queue = self.queue.unchecked_ref::<crate::js::FrameQueue>();
+        let _ = self.names.by(SMALL_NAME, || queue.write_texture(to.unchecked_ref(), from, lies.unchecked_ref(), size.unchecked_ref()));
+    }
+
     /// Surfaces see another texture at this place from now on.
     fn rebind(&mut self, binding: u32, view: &JsValue) {
         for part in self.world_parts.iter_mut().filter(|p| p.0 == binding) {
@@ -783,7 +863,7 @@ impl Pools {
         let whole = self.wholes.iter().map(|w| u64::from(w.size[0] * w.size[1] * 4)).sum::<u64>();
         let late = if self.late.is_open() { 0 } else { u64::from(self.first_piece - 1) * u64::from(PAGE_BYTES) };
         let late = late + u64::from(self.sizes.tiles - self.tiles_room) * u64::from(TILE_BYTES);
-        self.sizes.bytes() - late + self.numbers_room as u64 * TILE_BYTES as u64 + floors + whole
+        self.sizes.bytes() - late + self.numbers_room as u64 * TILE_BYTES as u64 + floors + whole + u64::from(self.small_room) * small_bytes()
     }
 
     /// Bytes sent to the card so far.
@@ -1220,6 +1300,7 @@ impl Pools {
         if let Some((numbers, _)) = &self.numbers {
             numbers.destroy();
         }
+        self.small.iter().for_each(|t| t.destroy());
         self.wholes.iter().for_each(|w| w.texture.destroy());
     }
 }

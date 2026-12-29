@@ -207,6 +207,8 @@ impl Cast {
                     if !parts.fill(&r.pools) {
                         return None;
                     }
+                    #[cfg(target_arch = "wasm32")]
+                    parts.spent().iter().for_each(crate::steps::let_go);
                     let name = std::mem::take(name);
                     if let Some((_, Stage::Filled(parts))) = self.comes.take() {
                         let made = later(BodyPainter::new(*parts));
@@ -253,7 +255,16 @@ impl Cast {
         if is_due && !is_here && has_life {
             let phone = self.phone;
             let url = if phone { p.beside(zone, "wslite") } else { p.beside(zone, "wslife") };
+            #[cfg(target_arch = "wasm32")]
+            let hand = (!phone).then(|| world.hands_on());
             let read = later(async move {
+                // For a moment it takes far more room than it keeps, so a loader opens it, if one can.
+                #[cfg(target_arch = "wasm32")]
+                if let Some(hand) = hand
+                    && let Some(read) = crate::opens::opened(crate::hero::fetch_there(&url).await?, hand).await?
+                {
+                    return Ok(read);
+                }
                 let file = crate::hero::fetch(&url, false).await?;
                 crate::ready::aside(move || if phone { Read::lite(&file) } else { Read::new(&file) }).await
             });

@@ -10,7 +10,7 @@ use std::cell::Cell;
 use std::path::Path;
 
 use format::life::lite::{Lite, own};
-use format::life::{Body, CORNER, Life, tag};
+use format::life::{Body, CORNER, Life, Moves, Shown, tag};
 use format::{ChunkEntry, Header, chunk_flags};
 
 /// Counts what this thread holds, and the most it held. A list that grows is there twice, as it is in a browser.
@@ -197,6 +197,27 @@ fn chunk(file: &[u8], tag: [u8; 4]) -> Vec<u8> {
     out
 }
 
+/// What one worker opened and another put together is what one alone has.
+fn between_workers(file: &[u8], life: &Life, shown: &Shown) {
+    let (_, _, mut here) = Life::open(file).unwrap();
+    let (raw, planes) = here.parted();
+    let raw = raw.to_vec();
+    let mut there = Moves::joined(raw.clone(), planes, &life.moments(), shown.body.bones).unwrap();
+    assert_eq!(here.words(), there.words());
+    loop {
+        let [mut one, mut two] = [Vec::new(), Vec::new()];
+        let more = [here.moment(|w| one.push(w)), there.moment(|w| two.push(w))];
+        assert!(more[0] == more[1] && one == two);
+        if !more[0] {
+            break;
+        }
+    }
+    let (small, rest) = Life::without_bodies(file).unwrap();
+    assert!(small == *life && rest.code == shown.code && rest.picture == shown.picture);
+    let short = Moves::joined(raw[..raw.len() - 1].to_vec(), planes, &life.moments(), shown.body.bones);
+    assert!(short.is_err(), "a plane that ends early");
+}
+
 fn try_file(path: &Path) {
     let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
     let file = std::fs::read(path).unwrap();
@@ -216,6 +237,9 @@ fn try_file(path: &Path) {
     same(&whole.body, &was);
     drop(whole);
     let slow = one_by_one(&raw, &moves, coarse, &was);
+    if coarse.is_none() {
+        between_workers(&file, &life, &shown);
+    }
     drop(was);
     let (is, new) = most(|| Body::unpack(&raw, &moves, coarse).unwrap());
     let enough = needs(&raw, &is);

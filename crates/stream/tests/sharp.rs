@@ -150,3 +150,53 @@ fn where_only_the_least_sharp_fit_nothing_waits() {
         assert_eq!((changes, asks, s.queued, s.in_flight, s.no_room), (0, 0, 0, 0, 0), "{limit}");
     }
 }
+
+/// A picture that is drawn smaller than its canvas reads coarser steps of the textures by itself, so fewer of their tiles are asked
+/// for. All of them come back with the whole picture.
+#[test]
+fn a_smaller_picture_asks_for_fewer_tiles() {
+    let world = world();
+    let mut rig = rig(&world, 11_000);
+    let rows = rig.brain.cfg.rows;
+    let mut goes = |share: f32, drawn: f32| {
+        rig.brain.set_drawn(drawn);
+        rig.brain.set_picture(rows * share, 1.5);
+        let (tiles, sharp, changes, asks) = stand(&mut rig, 40);
+        assert_eq!((sharp, changes, asks), (1.0, 0, 0), "{share} of the rows, {drawn} of the picture: no rest");
+        tiles
+    };
+    // Fewer rows alone leave the textures as they are.
+    let [whole, rows_alone, both, again] = [(1.0, 1.0), (0.8, 1.0), (0.79, 0.8), (1.0, 1.0)].map(|(share, drawn)| goes(share, drawn));
+    println!("tiles: {whole} whole, {rows_alone} with fewer rows, {both} with a smaller picture too, {again} again");
+    assert!(both * 10 < rows_alone * 9, "{both} for {rows_alone}");
+    assert!((whole..=whole + whole / 10).contains(&again));
+}
+
+/// Detail for fewer rows makes shapes coarser, but a zone's own look ends where it did: ripples in the sand may not go, nor come
+/// nearer for a while and go back.
+#[test]
+fn a_zones_own_look_ends_at_the_same_place_with_fewer_rows() {
+    let world = world();
+    let mut rig = rig(&world, 11_000);
+    // Fewer than the largest canvas has, or it would end at the most there is anyway.
+    let rows = rig.brain.cfg.rows * 0.7;
+    rig.brain.set_picture(rows, 1.5);
+    stand(&mut rig, 40);
+    let whole = check::own_look_until(&rig.brain);
+    assert!(whole > 60.0 && whole < stream::shaders::LIVE_AT, "{whole} m");
+    for share in [0.8, 1.0, 0.7, 1.0] {
+        rig.brain.set_drawn(share);
+        rig.brain.set_picture(rows * share, 1.5);
+        for _ in 0..12 {
+            stand(&mut rig, 1);
+            let now = check::own_look_until(&rig.brain);
+            assert!((now / whole - 1.0).abs() < 0.03, "{share} of the rows: {now} m and not {whole}");
+        }
+        stand(&mut rig, 40);
+    }
+    // Without the picture being smaller nobody asked for that: a small window has its own look nearer.
+    rig.brain.set_drawn(1.0);
+    rig.brain.set_picture(rows * 0.8, 1.5);
+    stand(&mut rig, 40);
+    assert!(check::own_look_until(&rig.brain) < whole * 0.85);
+}

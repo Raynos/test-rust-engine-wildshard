@@ -52,6 +52,7 @@ fn view(rotation: Quat) -> View {
         skies: [SkyView::default(); 4],
         sky_look: 0.0,
         heaven: Default::default(),
+        air: Default::default(),
         mist: None,
         time: 0.0,
         blend: (0.0, 0.0),

@@ -96,13 +96,14 @@ fn ws_corner(index: u32) -> Varying {
   let z = ws_zones[space];
   ws_first_live = ws_own(z).x;
   let m = ws_materials[material];
-  let raw = ws_raw(c, index & 63u);
+  let tail = ws_tail(c);
+  let raw = ws_raw_of(c, tail, index & 63u);
   var own = ws_point(raw);
   // Slide towards the coarser shape. Written so that a point that stays gives the same number
   // at every weight, or neighbours at other weights would show a crack.
   let weight = placed.material >> 16u;
   if (weight != 65535u) {
-    let to = ws_point(ws_raw(c, raw.end));
+    let to = ws_point(ws_raw_of(c, tail, raw.end));
     let k = 1.0 - f32(weight) / 65535.0;
     var slide = k;
     let stride = (c.flags >> 8u) & 63u;
@@ -110,7 +111,7 @@ fn ws_corner(index: u32) -> Varying {
       // Dropped leaves send every corner to one point. Kept ones scale
       // about their centre. Interpolate area, then recover the width.
       let first = ((index & 63u) / stride) * stride;
-      let gone = ws_end(c, first) == ws_end(c, first + 1u);
+      let gone = ws_end_of(c, tail, first) == ws_end_of(c, tail, first + 1u);
       let s = select(f32(c.flags >> 16u) / 4096.0, 0.0, gone);
       // (sqrt(mix(1, s*s, k)) - 1) / (s - 1), stable even at s = 1.
       slide = k * (1.0 + s) / (1.0 + sqrt(mix(1.0, s * s, k)));

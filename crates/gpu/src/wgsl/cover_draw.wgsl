@@ -9,11 +9,12 @@
   let placed = ws_hiders[which];
   let c = ws_cluster(placed.cluster);
   if (n / 3u >= c.triangles) { return nowhere; }
-  let own = ws_raw(c, (ws_tri(c, n / 3u) >> ((n % 3u) * 8u)) & 63u);
+  let tail = ws_tail(c);
+  let own = ws_raw_of(c, tail, (ws_tri(c, n / 3u) >> ((n % 3u) * 8u)) & 63u);
   var pos = vec3f(own.grid);
   let weight = placed.material >> 16u;
   if (weight != 65535u) {
-    let to = ws_grid(c, own.end);
+    let to = vec3f(ws_raw_of(c, tail, own.end).grid);
     pos += (to - pos) * (1.0 - f32(weight) / 65535.0);
   }
   let inst = ws_instances[placed.instance];

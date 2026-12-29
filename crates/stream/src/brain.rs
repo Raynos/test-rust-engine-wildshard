@@ -939,6 +939,10 @@ pub struct Brain {
     pub(crate) gaps: crate::gaps::Gaps,
     /// The share of all distances that the line leaves, as put to use.
     pub(crate) line_share: f32,
+    /// See [`Self::set_drawn`].
+    pub(crate) drawn: f32,
+    /// The line alone, for near pages: the shaders' live look goes by it, however small the picture is drawn.
+    pub(crate) near_share: f32,
     /// Metres of reach for each metre of error.
     pub(crate) reach: f32,
     /// From the quality: the share of its reach that everything keeps, and how many more
@@ -1244,6 +1248,8 @@ impl Brain {
             skyline: Default::default(),
             mist: Default::default(),
             line_share: 1.0,
+            drawn: 1.0,
+            near_share: 1.0,
             gaps: crate::gaps::Gaps::new(count),
         };
         for n in 0..fixed as u32 {
@@ -1393,6 +1399,11 @@ impl Brain {
     pub fn set_picture(&mut self, rows: f32, aspect: f32) {
         self.rows[1] = rows.max(100.0);
         self.cfg.aspect = aspect;
+    }
+    /// Textures are made for one size of picture, however many rows the canvas has. A picture that is drawn smaller than its canvas
+    /// reads coarser steps of them by itself, so the finer ones needn't be there. Goes with [`Self::set_picture`], which carries it out.
+    pub fn set_drawn(&mut self, share: f32) {
+        self.drawn = share.clamp(0.25, 1.0);
     }
     /// Is detail still on its way to where [`Self::set_picture`] wants it?
     pub fn slides(&self) -> bool {

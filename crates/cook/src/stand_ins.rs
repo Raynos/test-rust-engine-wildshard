@@ -28,9 +28,9 @@ impl LightOf {
     }
 }
 
-type Place = (usize, [u32; 12]);
+pub type Place = (usize, [u32; 12]);
 
-fn place_key(space: usize, to: &Affine3A) -> Place {
+pub fn place_key(space: usize, to: &Affine3A) -> Place {
     (space, to.to_cols_array().map(f32::to_bits))
 }
 
