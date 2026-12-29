@@ -1,7 +1,8 @@
 // Silverbough, the elven town in the crowns: its decks round nine giants, the bridges between them, the plaza and the stair round
 // the great tree, and the Whisper Lift that takes you up. All of it is the room's own building code.
 import { Group, Mesh, Vector3, type Material, type MeshStandardMaterial } from 'three';
-import { apart, solid, type Zone } from '@engine2/sdk';
+import { apart, far, solid, type Zone } from '@engine2/sdk';
+import { marksOf } from '../../../packages/sdk/src/author.ts';
 import { convert } from './convert.ts';
 import { askedOf, pending } from './cuts/gfx.ts';
 import { Physics } from './cuts/solids.ts';
@@ -27,6 +28,19 @@ export function stays(name: string, low: Vector3, high: Vector3, fits: number): 
   if (fits === 1) return rope ? (west && z > 0 && z < 60 ? 4 : 2) : pale && HOLES.has(`${Math.floor(x / 60)},${Math.floor(z / 60)}`) ? 2 : 0;
   return fits === 3 && pale && west && z < 0 && z > -120 ? 4 : 0;
 }
+/** Seven heaps load further than they are drawn: a phone loads a sixth of the metres given, a twelfth once its store is small, and across the plaza the town showed gaps where they
+ *  hang (29 December, counted from 55 places). By the start of the heap's name, its middle on the map, and the metres at which it is gone. */
+export const AFAR: readonly (readonly [name: string, x: number, z: number, gone: number, loads: number])[] = [
+  ['town wood_old', -87.7, -29.3, 248, 900], ['town wood_old', -83.5, 72.6, 234, 870], ['town wood_old', 79.7, -76.1, 242, 920], ['town wood_pale', -30.8, 29.1, 263, 270],
+  ['town wood_pale', 7.9, -9.5, 231, 620], ['town kitrope', -30.1, 30.1, 169, 315], ['town kitrope', 29.6, -96.8, 883, 1400]];
+/** Gives them those metres. Whoever builds the town anew hears of it when a line fits no heap any more, or two. */
+export function loadsAfar(heaps: readonly Mesh[]): void {
+  for (const [name, x, z, gone, loads] of AFAR) {
+    const fit = heaps.filter((m) => m.name.startsWith(name) && Math.hypot(m.position.x - x, m.position.z - z) < 3 && marksOf(m).leaving?.gone === gone);
+    if (fit.length !== 1) throw new Error(`${name} at ${x}, ${z}, gone at ${gone} m: ${fit.length} heaps fit, one should. Look at its place in AFAR`);
+    far(fit[0], 'none', { ...marksOf(fit[0]).leaving, loads });
+  }
+}
 /** Seconds the lift stands at each end, and its speed. */
 const WAIT = 7, SPEED = 7;
 
@@ -41,7 +55,8 @@ export async function town(zone: Zone): Promise<{ triangles: number; lamps: numb
   const taut = new Map<Material, Material>(), hangs = (m: Material): Material => { let r = taut.get(m); if (!r) taut.set(m, (r = apart(m as MeshStandardMaterial, 'rope that gives way like leaves'))); return r; };
   const ropes = new Set(meshes.map((m) => m.material as Material).filter((m) => ropeLike(m)));
   const group = new Group(); group.name = 'silverbough'; zone.add(group);
-  group.add(...split(meshes, { cell: 60, fine: FINE, least: (low, high, m, fits) => stays(m.name, low, high, fits), name: 'town', sort: (low, high, m) => (ropes.has(m) && high.y - low.y > 4 ? hangs(m) : m) }));
+  const heaps = split(meshes, { cell: 60, fine: FINE, least: (low, high, m, fits) => stays(m.name, low, high, fits), name: 'town', sort: (low, high, m) => (ropes.has(m) && high.y - low.y > 4 ? hangs(m) : m) });
+  loadsAfar(heaps); group.add(...heaps);
   // No lamp light is baked in the town, so every lamp counts.
   lampsOf(zone, lamps, { join: 6 });
   await lift(zone);
