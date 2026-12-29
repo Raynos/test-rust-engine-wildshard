@@ -84,12 +84,12 @@ fn cull(@builtin(global_invocation_id) id: vec3u) {
     hazed = (cell.open & 4u) != 0u;
     let whole = (c.flags & (LOOSE | DOUBLE_SIDED | SEE_THROUGH | CUT_OUT)) == 0u;
     let listed = (cell.open & 8u) == 0u;
-    let kept = (cell.open >> 8u) - 1u;
+    let kept = ws_far_list(cell) - 1u;
     by_near = !listed && whole && select(c.material == kept, (c.flags & FAR_LOOK) != 0u, baked);
     // The zone's pipeline for this has one side, and no holes.
-    if (listed && baked && ((c.flags | select(0u, FAR_LOOK, hazed)) & (FAR_LOOK | LOOSE | DOUBLE_SIDED | SEE_THROUGH | CUT_OUT)) == FAR_LOOK) { far_list = cell.open >> 8u; }
+    if (listed && baked && ((c.flags | select(0u, FAR_LOOK, hazed)) & (FAR_LOOK | LOOSE | DOUBLE_SIDED | SEE_THROUGH | CUT_OUT)) == FAR_LOOK) { far_list = ws_far_list(cell); }
     baked = (baked && !by_near) || cell.materials == NONE;
-    if (listed && whole) { kept_list = cell.open >> 8u; }
+    if (listed && whole) { kept_list = ws_far_list(cell); }
     if (baked) {
       bits = (ws_baked_list(c.flags) << 4u) | select(0u, 0x800000u, (c.flags & CUT_OUT) != 0u);
       material = 0u;

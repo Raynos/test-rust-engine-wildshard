@@ -65,7 +65,7 @@ use crate::report::{Parts, part};
 use crate::floors::{self, Floors, Worn};
 use crate::rooms::{News, Room, Rooms, Rows, Took, Want};
 use crate::heaven::{self, Air};
-use crate::skies::{EYE_WAY, LENS_WAY, LiveSun, Own, Skies, Sun, come};
+use crate::skies::{EYE_WAY, LENS_WAY, LiveSun, Own, Skies, Sun, come, number_of};
 use crate::steering;
 use crate::steps::group_name;
 use crate::waiting::{Call, REACH, Taken};
@@ -1691,6 +1691,15 @@ impl World {
     /// To the sun of the zone in view that takes its shadows from the shadow picture: `View::sun`.
     pub fn sun(&self) -> Option<glam::Vec3> {
         self.live.of.map(|s| s.to)
+    }
+
+    /// Which of the world's suns that is: `View::sun_number`.
+    pub fn sun_number(&self) -> u32 {
+        self.sun().map_or(0, |to| self.number_of(to))
+    }
+
+    fn number_of(&self, to: glam::Vec3) -> u32 {
+        number_of(to, self.kinds.iter().map(|k| glam::Vec3::from_slice(&k.brief.space.sun_dir[..3])))
     }
 
     /// From how far things throw a shadow in that zone.

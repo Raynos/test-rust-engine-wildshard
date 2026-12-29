@@ -144,7 +144,8 @@ the beams' mean to its own light gets it twice with these: take it out there. No
 in from another zone sees that share of its light. Left out, all of it. The lens itself is `lens: { exposure, key, share,
 most }`, by the room's own numbers. `glowFrom` lets light glow whole from that brightness on, and `tall: true` beside
 `sunShadows` keeps live shadows for a flyer among houses that go up as far as one flies. `shadowsFrom: 280` beside it leaves out
-the shadows of whatever stands more than 280 m from the camera towards the sun; without it that is 800 m.
+the shadows of whatever stands more than 280 m from the camera towards the sun; without it that is 800 m. Live shadows fall only
+on land with the same sun as the zone that throws them, so a neighbour's cliffs never darken yours, nor yours a neighbour's.
 `lampFade: 1.6` is for a room whose lamps get weaker by that power of the distance and not by its square: the last number of its
 `PointLight`s. With 2 such a hall stays much too dark away from its lamps. It counts for all lamps of the zone and needs no new cook.
 
