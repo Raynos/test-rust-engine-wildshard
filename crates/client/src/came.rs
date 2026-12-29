@@ -29,13 +29,17 @@ pub struct Came<T> {
     pub inbox: Inbox<T>,
     /// By ticket, going round.
     held: Vec<Option<(u32, T)>>,
+    /// Gets every answer that nobody needs any more, however it came to that. In a browser it can give the bytes back at
+    /// once, while `drop` leaves them lying until the browser tidies up.
+    gone: fn(T),
 }
 
 impl<T> Came<T> {
-    pub fn new(tickets: usize) -> Came<T> {
+    pub fn new(tickets: usize, gone: fn(T)) -> Came<T> {
         Came {
             inbox: inbox(tickets),
             held: std::iter::repeat_with(|| None).take(tickets).collect(),
+            gone,
         }
     }
     fn place(&self, ticket: u32) -> usize {
@@ -53,12 +57,15 @@ impl<T> Came<T> {
             if a.turn == turn && !is_late {
                 return Some((a.ticket, a.made));
             }
+            a.made.into_iter().for_each(self.gone);
         }
     }
     /// Keeps it until it is let go.
     pub fn hold(&mut self, ticket: u32, made: T) {
         let place = self.place(ticket);
-        self.held[place] = Some((ticket, made));
+        if let Some(old) = self.held[place].replace((ticket, made)) {
+            (self.gone)(old.1);
+        }
     }
     pub fn get(&self, ticket: u32) -> Option<&T> {
         let held = self.held[self.place(ticket)].as_ref();
@@ -68,19 +75,29 @@ impl<T> Came<T> {
     pub fn done(&mut self, ticket: u32) {
         let place = self.place(ticket);
         // The place may have gone to a newer ticket already.
-        if self.held[place].as_ref().is_some_and(|h| h.0 == ticket) {
-            self.held[place] = None;
+        if let Some(held) = self.held[place].take_if(|h| h.0 == ticket) {
+            (self.gone)(held.1);
         }
     }
     /// Nobody wants it any more, whether it has been taken or not.
     pub fn let_go(&mut self, ticket: u32) {
         self.done(ticket);
+        for a in self
+            .inbox
+            .borrow_mut()
+            .iter_mut()
+            .filter(|a| a.ticket == ticket)
+        {
+            a.made.take().into_iter().for_each(self.gone);
+        }
         self.inbox.borrow_mut().retain(|a| a.ticket != ticket);
     }
     /// The card is another one.
     pub fn forget(&mut self) {
-        self.held.fill_with(|| None);
-        self.inbox.borrow_mut().clear();
+        let held = self.held.iter_mut().filter_map(|h| Some(h.take()?.1));
+        held.for_each(self.gone);
+        let left = std::mem::take(&mut *self.inbox.borrow_mut());
+        left.into_iter().filter_map(|a| a.made).for_each(self.gone);
     }
 }
 
@@ -134,7 +151,7 @@ mod tests {
             std::thread::spawn(move || (0..50).for_each(|n| to.send(loader + 4 * n).unwrap()));
         }
         drop(to);
-        let mut came = Came::new(256);
+        let mut came = Came::new(256, drop);
         let order: Vec<u32> = from.iter().collect();
         order.iter().for_each(|&t| put(&came, 1, t, t * 10));
         let (budget, clock) = (Budget::new(1.5), std::cell::Cell::new(0.0));
@@ -163,7 +180,7 @@ mod tests {
 
     #[test]
     fn what_is_given_up_on_its_way_goes_at_once() {
-        let mut came = Came::new(8);
+        let mut came = Came::new(8, drop);
         let made = Arc::new(());
         (0..4).for_each(|t| put(&came, 1, t, made.clone()));
         for _ in 0..2 {
@@ -191,7 +208,7 @@ mod tests {
 
     #[test]
     fn nothing_of_a_lost_card_is_taken_for_the_next_one() {
-        let mut came = Came::new(8);
+        let mut came = Came::new(8, drop);
         let made = Arc::new(());
         (0..4).for_each(|t| put(&came, 1, t, made.clone()));
         let (ticket, first) = came.next(1).unwrap();
@@ -205,6 +222,41 @@ mod tests {
         assert_eq!(came.next(2).map(|a| a.0), Some(2));
         assert!(came.next(2).is_none());
         assert_eq!(Arc::strong_count(&made), 1);
+    }
+
+    /// Each answer is given back exactly once, on whichever way it goes, and never while somebody still reads it.
+    #[test]
+    fn whatever_nobody_needs_any_more_is_given_back_once() {
+        type Bytes = (u32, Arc<std::sync::Mutex<Vec<u32>>>);
+        let back = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mut came: Came<Bytes> = Came::new(8, |b| b.1.lock().unwrap().push(b.0));
+        let new = |n: u32| (n, back.clone());
+        let given = || std::mem::take(&mut *back.lock().unwrap());
+        (0..5).for_each(|t| put(&came, 1, t, new(t)));
+        for _ in 0..3 {
+            let (ticket, made) = came.next(1).unwrap();
+            came.hold(ticket, made.unwrap());
+        }
+        assert!(given().is_empty(), "all of it is still needed");
+        came.done(0); // on the card
+        came.done(0);
+        assert_eq!(given(), [0]);
+        came.let_go(1); // given up after it was taken
+        came.let_go(3); // and before
+        assert_eq!(given(), [1, 3]);
+        came.hold(10, new(10)); // a newer one in the place of 2
+        assert_eq!(given(), [2]);
+        came.done(2); // that place is another's now
+        put(&came, 1, 2, new(2)); // late
+        assert_eq!(came.next(1).map(|a| a.0), Some(4));
+        assert!(came.next(1).is_none());
+        assert_eq!(given(), [2]);
+        put(&came, 1, 5, new(5));
+        came.forget(); // the card is another one
+        assert_eq!(given(), [10, 5]);
+        put(&came, 1, 6, new(6)); // of the old card
+        assert!(came.next(2).is_none());
+        assert_eq!(given(), [6]);
     }
 
     #[test]
