@@ -897,7 +897,8 @@ impl World {
     }
 
     /// A kind that comes into the 5 x 5 for the first time may bring its detail from now on.
-    fn look_who_is_near(&mut self, [x, z]: [i32; 2]) {
+    fn look_who_is_near(&mut self, [x, z]: [i32; 2], sizes: &gpu::rows::PoolSizes) {
+        let mut large = None;
         for cell in
             (x - AROUND..=x + AROUND).flat_map(|x| (z - AROUND..=z + AROUND).map(move |z| [x, z]))
         {
@@ -908,11 +909,14 @@ impl World {
             if steering::wants_all_pages(&self.source.needs[kind as usize]) {
                 self.wants_pages = true;
                 self.brain.gives_way(steering::far_first(true));
+                let off = (cell[0] - x).abs().max((cell[1] - z).abs());
+                large = Some(large.map_or(off, |l: i32| l.min(off)));
             }
             if !std::mem::replace(&mut self.was_near[kind as usize], true) {
                 self.brain.may_come(kind);
             }
         }
+        self.brain.goes_round(sizes.is_large() && steering::whole_round(large, self.brain.cfg.whole_round));
     }
 
     /// Starts again on a new device, with nothing loaded.
@@ -1802,7 +1806,7 @@ impl World {
         if self.last_at.is_none_or(|l| l.cell != at.cell) {
             let place = self.place_at.get(&at.cell);
             self.here = place.map_or(self.here, |&i| i as usize);
-            self.look_who_is_near(at.cell);
+            self.look_who_is_near(at.cell, &r.pools.sizes);
             self.measure_grades(at.cell);
         }
         if self.grades_wait {

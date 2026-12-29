@@ -64,6 +64,16 @@ pub fn wants_all_pages(needs: &Needs) -> bool {
     needs[MODELS][PART_SHAPES] > LARGE
 }
 
+/// `Config::whole_round`. Counted with a computer's page for a whole round, looking two ways from two places in each of the ten zones: 0.3 %
+/// more triangles, up to 34 MB more pages needed, and what moves keeps its shape at 35 of the 36 views away from a city.
+///
+/// `large`: how many cells off the nearest kind stands that needs all pages, if one is in the 5 x 5. In its cell and right beside, it took
+/// 50 MB more, and all was sharp far later. Two cells off it stays as it `is`: each change swaps 100 to 200 shapes, and on a single line
+/// whoever goes to and fro would see that each time.
+pub fn whole_round(large: Option<i32>, is: bool) -> bool {
+    large.is_none_or(|cells| cells > 1 && is)
+}
+
 /// `shapes`: pages that never leave. They get the last slots. `detail`: 1 as planned. `back` and `view`:
 /// `Config::back_px_per_s` and `Config::view_first`.
 pub fn config(sizes: &PoolSizes, shapes: u32, detail: f32, (back, view): (f32, bool)) -> Config {
@@ -79,6 +89,7 @@ pub fn config(sizes: &PoolSizes, shapes: u32, detail: f32, (back, view): (f32, b
         limit_px: usual.limit_px / detail,
         back_px_per_s: back,
         view_first: view,
+        whole_round: sizes.is_large(),
         far_first: far_first(false),
         // Without it mountains stay cones after a turn. But in a phone's pool what comes back during a turn takes the room
         // of something else: models among floating islands lost 15 % of their distance. So there it waits until the camera rests, and
@@ -147,6 +158,16 @@ mod tests {
         assert!(told(0.94 * sizes.triangles() as f32, &sizes) > config(&sizes, 0, 1.0, (0.0, true)).seen_tris);
         // Whoever aims for what there is room for hears the truth always.
         assert_eq!(told(9e6, &PoolSizes::MIDDLE), 9e6);
+    }
+
+    #[test]
+    fn only_a_computers_pools_hold_a_whole_round() {
+        let all = [PoolSizes::LAPTOP, PoolSizes::MIDDLE, PoolSizes::SMALL, PoolSizes::PHONE, PoolSizes::IPHONE, PoolSizes::TINY];
+        assert_eq!(all.map(|s| config(&s, 0, 1.0, (0.8, true)).whole_round), [true, false, false, false, false, false]);
+        // Towards a city and away again, and to and fro on both lines.
+        let way = [None, Some(2), Some(1), Some(2), Some(1), Some(0), Some(1), Some(2), None, Some(2), None];
+        let mut is = true;
+        assert_eq!(way.map(|large| { is = whole_round(large, is); is }), [true, true, false, false, false, false, false, false, true, true, true]);
     }
 
     #[test]
