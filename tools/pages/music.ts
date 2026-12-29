@@ -114,7 +114,7 @@ function deaf(wants: boolean) {
 let bad = 0;
 for (const engine of ENGINES.filter((e) => !only || e === only)) {
   const args = engine === 'chromium' ? ['--mute-audio', '--disable-gpu', '--use-mock-keychain', '--password-store=basic', ...stayInside(), '--autoplay-policy=user-gesture-required'] : [];
-  const browser = await pw[engine].launch({ headless: true, args, ...(engine === 'chromium' ? {} : noWayOut()), ...(engine === 'firefox' ? { firefoxUserPrefs: { 'media.volume_scale': '0.0' } } : {}) });
+  const browser = await pw[engine].launch({ headless: true, args, ...(engine === 'chromium' ? { channel: 'chrome' } : noWayOut()), ...(engine === 'webkit' && process.env.WEBKIT ? { executablePath: process.env.WEBKIT } : {}), ...(engine === 'firefox' ? { firefoxUserPrefs: { 'media.volume_scale': '0.0' } } : {}) });
   const check = (what: string, right: boolean, seen: unknown = '') => {
     if (!right) bad++;
     console.log(`${right ? 'ok   ' : 'WRONG'} ${engine}: ${what}${seen === '' ? '' : ` (${typeof seen === 'string' ? seen : JSON.stringify(seen)})`}`);
@@ -267,7 +267,7 @@ for (const engine of ENGINES.filter((e) => !only || e === only)) {
     await v.context.close();
 
     // The parts put together are the piece, sample for sample, over the end of the loop as well: so the loop is a short one here. And what the
-    // loudspeakers would get of them is what they get of a whole piece in a loop: both are rendered without a sound, at the speakers' own rate.
+    // loudspeakers would get of them is what they would get of the piece written out without a loop: both are rendered without a sound, at the speakers' own rate.
     v = await open(true, '', is);
     const LOOP = 9.4285625;
     await v.page.evaluate((loop: number) => {
@@ -291,7 +291,7 @@ for (const engine of ENGINES.filter((e) => !only || e === only)) {
     await away(false);
     await v.until(`a ${who}: and on again`, (n) => n.state === 'running', 3000);
     await v.page.waitForTimeout(10_000);
-    const same: { parts: number; seconds: number; off: number; heard: Record<number, number> } = await v.page.evaluate(async ([loop, edge]: [number, number]) => {
+    const same: { parts: number; seconds: number; off: number; heard: Record<number, number>; where: unknown; looped: unknown } = await v.page.evaluate(async ([loop, edge]: [number, number]) => {
       const w = window as any, heard = w.heard.splice(0), at = (h: any) => Math.round((h.when - heard[0].when) * 32_000);
       const whole = await new OfflineAudioContext(2, 1, 32_000).decodeAudioData(await (await fetch('./data/music-village.m4a')).arrayBuffer());
       // The last part goes out where the next one would begin.
@@ -302,19 +302,35 @@ for (const engine of ENGINES.filter((e) => !only || e === only)) {
         for (const h of heard) h.sides[c].forEach((v: number, i: number) => { sum[at(h) + i]! += v; });
         for (let i = 0; i < n; i++) off = Math.max(off, Math.abs(sum[i]! - side[Math.round(edge * 32_000) + (i % long)]!));
       }
-      const speakers: Record<number, number> = {}, secs = Math.floor(n / 32_000);
+      // How far the two are apart at most: where one part goes over into the next, where the loop begins anew, and anywhere else. `loud`: of all of it, in dB.
+      const speakers: Record<number, number> = {}, where: Record<number, { joins: number; loops: number; else: number; loud: number }> = {}, looped: Record<number, number> = {}, secs = Math.floor(n / 32_000);
       for (const rate of [44_100, 48_000]) {
         const render = async (put: (to: OfflineAudioContext) => void) => { const to = new OfflineAudioContext(2, secs * rate, rate); put(to); return to.startRendering(); };
         const parts = await render((to) => { for (const h of heard) { const b = new AudioBuffer({ numberOfChannels: 2, length: h.sides[0].length, sampleRate: 32_000 }); h.sides.forEach((s: any, c: number) => b.copyToChannel(s, c)); const from = to.createBufferSource(); from.buffer = b; from.connect(to.destination); from.start(at(h) / 32_000); } });
         const one = await render((to) => { const from = to.createBufferSource(); Object.assign(from, { buffer: whole, loop: true, loopStart: edge, loopEnd: edge + loop }); from.connect(to.destination); from.start(0, edge); });
+        // The judge: the finished piece written out from its start to its end, once more behind itself for each loop, and played without a loop.
+        const flat = await render((to) => {
+          const b = new AudioBuffer({ numberOfChannels: 2, length: secs * 32_000 + 1000, sampleRate: 32_000 });
+          for (const c of [0, 1]) { const side = whole.getChannelData(c); b.copyToChannel(Float32Array.from({ length: b.length }, (_, i) => side[Math.round(edge * 32_000) + (i % long)]!), c); }
+          const from = to.createBufferSource(); from.buffer = b; from.connect(to.destination); from.start(0);
+        });
         speakers[rate] = 0;
-        for (const c of [0, 1]) { const a = parts.getChannelData(c), b = one.getChannelData(c); for (let i = 0; i < a.length; i++) speakers[rate] = Math.max(speakers[rate]!, Math.abs(a[i]! - b[i]!)); }
+        const joins = heard.map((h: any) => at(h) / 32_000), ends = Array.from({ length: Math.ceil(secs / loop) }, (_, k) => k * loop), near = (l: number[], s: number, long = 0) => l.some((x) => s > x - 0.002 && s < x + long + 0.002); // one part goes over into the next for 20 ms
+        const found = where[rate] = { joins: 0, loops: 0, else: 0, loud: 0 }; let sum = 0;
+        for (const c of [0, 1]) { const a = parts.getChannelData(c), b = flat.getChannelData(c), old = one.getChannelData(c); for (let i = 0; i < a.length - rate / 100; i++) { // at the very end the next part is missing
+          const d = Math.abs(a[i]! - b[i]!); sum += d * d; looped[rate] = Math.max(looped[rate] ?? 0, Math.abs(old[i]! - b[i]!));
+          if (d < 1e-6) continue;
+          const kind = near(ends, i / rate) ? 'loops' : near(joins, i / rate, 0.02) ? 'joins' : 'else';
+          found[kind] = Math.max(found[kind], d); speakers[rate] = Math.max(speakers[rate]!, d);
+        } }
+        found.loud = Math.round(10 * Math.log10(sum / 2 / one.length + 1e-20));
       }
-      return { parts: heard.length, seconds: n / 32_000, off, heard: speakers };
+      return { parts: heard.length, seconds: n / 32_000, off, heard: speakers, where, looped };
     }, [LOOP, EDGE]);
     check(`a ${who}: the parts are the piece, sample for sample, through two ends of the loop and a hidden tab`, same.seconds > 2 * LOOP && same.off < 1e-6, same);
-    // One step of 16 bits is 3e-5.
-    check(`a ${who}: and the loudspeakers would get the same, at 44100 and at 48000`, Object.values(same.heard).every((d) => d < 3e-5), same.heard);
+    // One step of 16 bits is 3e-5. A part that doesn't end in two samples of zero is above it, 4e-5 or 2.5e-4 (both were measured): the browser
+    // reads on behind the last sample in a straight line through the last two. With two zeros nothing is left of that.
+    check(`a ${who}: and the loudspeakers would get the same, at 44100 and at 48000`, Object.values(same.heard).every((d) => d < 3e-5), { ...same.heard, where: same.where, 'one whole piece in a loop instead': same.looped });
     await v.context.close();
     }
 

@@ -25,6 +25,9 @@
   /** Samples in a part, and how many of these it shares with the next one, where they pass over into each other. Both are
    *  whole numbers of samples at 44100 and at 48000 too, or the browser would read each part between other samples than the last. */
   const PART = 2 * RATE, SEAM = 640;
+  /** How much of the next part is heard at sample `i` of these; this part has the rest. The last two samples of a part are zero:
+   *  at another rate the browser reads on behind the last one, in a straight line through both. */
+  const share = (i) => Math.min(1, i / (SEAM - 2));
   const phone = !!window.graphics?.phone;
   /** Seconds that are unpacked before they are heard. The page draws in another thread, so its own hardly ever stops. A computer has
    *  room for more of them, a quarter of a MB each, and then nobody hears it if it does. */
@@ -195,7 +198,7 @@
         try { await samples(from + at, n, (c, data, place) => sides[c].set(data, already + place)); } catch (e) { spare.push(buffer); throw e; }
         done += n;
       }
-      for (const side of sides) for (let i = 0; i < SEAM; i++) side[PART + i] *= 1 - i / SEAM;
+      for (const side of sides) for (let i = 0; i < SEAM; i++) side[PART + i] *= 1 - share(i);
       return buffer;
     }
     /** Puts a part on the clock. What is over already is left out: after a stop the music goes on where it would be by now. */
@@ -203,7 +206,7 @@
       const at = began + k * PART / RATE, now = to.context.currentTime + 0.05;
       const late = k > 0 && now > at ? Math.ceil((now - at) * RATE / SEAM) * SEAM : 0;
       if (late >= PART) return spare.push(buffer);
-      if (k > 0) for (let c = 0; c < 2; c++) for (let i = 0, side = buffer.getChannelData(c); i < SEAM; i++) side[late + i] *= i / SEAM;
+      if (k > 0) for (let c = 0; c < 2; c++) for (let i = 0, side = buffer.getChannelData(c); i < SEAM; i++) side[late + i] *= share(i);
       const source = to.context.createBufferSource();
       source.buffer = buffer;
       source.connect(to);
