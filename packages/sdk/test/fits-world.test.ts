@@ -40,6 +40,16 @@ test('nobody can stand higher or lower than the players can tell each other', as
   assert.ok(HEIGHTS[0] > low && HEIGHTS[1] < low + most / 100);
 });
 
+test('what a pack says of its size is not believed', async () => {
+  const lying = async (more: (zone: Zone) => void): Promise<string[]> => { const open = await zone(more); open.pack.zone.bounds = [-250, -1, -250, 250, 9, 250]; return fitsWorld(open).faults; };
+  assert.match((await lying((z) => { spawn(z); z.scene.add(box(2000, 1, 20, 0, 40, 0, 'long roof')); })).join(), /in the west it reaches 1000\.0 m.*long roof.*in the east/);
+  // A solid shape that nobody sees.
+  const open = await zone(spawn), floor = open.pack.instances[0]!, wide = { ...open.pack.meshes[floor.mesh]!, name: 'wall that nobody sees' }, { pos } = wide, f32 = open.f32.bind(open);
+  open.pack.meshes.push({ ...wide, pos: { ...pos } }); open.pack.colliders.push({ mesh: open.pack.meshes.length - 1, surface: 'stone' });
+  open.f32 = (ref, per) => { const all = f32(ref, per); return ref === open.pack.meshes.at(-1)!.pos ? all.map((v) => v * 3) : all; };
+  assert.match(fitsWorld(open).faults.join(), /reaches 600\.0 m.*wall that nobody sees/);
+});
+
 test('each side is looked at by itself, turned things too', async () => {
   const turned = (z: Zone): void => { spawn(z); const m = box(80, 1, 1, 0, 1, -250, 'fallen mast'); m.rotation.y = Math.PI / 2; z.scene.add(m); z.scene.add(box(2, 2, 2, -299, 1, 0, 'far rock')); };
   const said = await faults(turned);

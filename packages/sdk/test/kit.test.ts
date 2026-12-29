@@ -59,7 +59,7 @@ test('a zone begins in a repository of its own, and asks for the SDK by its file
     assert.deepEqual(own.dependencies, { '@engine2/sdk': 'file:../sdk.tgz' }); assert.equal(own.devDependencies, undefined);
     assert.match(readFileSync(join(at, 'mill/zone.ts'), 'utf8'), /slug: 'mill'/); assert.match(readFileSync(join(at, 'mill/credits.txt'), 'utf8'), /^TO WRITE:/);
     assert.equal(readFileSync(join(at, '.gitignore'), 'utf8'), 'node_modules/\nout/\n');
-    assert.throws(() => createZone('mill'), /is already there/); assert.throws(() => createZone('My Mill'), /can't name a zone/);
+    assert.throws(() => createZone('mill'), /is already there/); assert.throws(() => createZone('My Mill'), /can't name a zone/); assert.throws(() => createZone('mill-50'), /such as "mill50"/);
   });
   assert.match(said, /Next: npx wshard build mill/); assert.doesNotMatch(said, /pnpm/);
 });
@@ -94,5 +94,14 @@ test("a fault in a zone's own code names its line, also far from any folder call
     // First where it happened, then who asked for it, and none of the SDK's own lines.
     const places = lines.filter((l) => /^\s+at /.test(l)).map((l) => /([\w-]+\.ts):(\d+):\d+/.exec(l)?.slice(1).join(':'));
     assert.deepEqual(places, ['pier.ts:4', 'zone.ts:5']);
+  });
+});
+
+test("the cook hears that a zone comes from outside, so its author hears early what whoever takes it would refuse", { skip: process.platform === 'win32' && 'the stand-in is a shell script' }, () => {
+  const cli = join(import.meta.dirname, '../src/cli.ts'), sdk = pathToFileURL(join(import.meta.dirname, '../src/index.ts')).href;
+  within({ '.git/x': '', 'cook': '#!/bin/sh\necho "$@" > "$(dirname "$0")/heard"\necho "in the west it reaches too far" >&2\nexit 1\n', 'mill/zone.ts': `import { defineZone } from '${sdk}';\nexport default defineZone({ slug: 'mill', seed: 1 }, (zone) => { zone.spawn([0, 0, 0]); });\n` }, (at) => {
+    chmodSync(join(at, 'cook'), 0o755);
+    const run = spawnSync(process.execPath, [cli, 'build', 'mill'], { cwd: at, encoding: 'utf8', env: { ...process.env, WSHARD_COOK: join(at, 'cook'), WSHARD_SHADERS: 'off' } });
+    assert.equal(run.status, 1, run.stdout); assert.match(run.stderr, /in the west it reaches too far/); assert.match(readFileSync(join(at, 'heard'), 'utf8'), /mill\.wspack \S*mill\.wshard outside\n$/);
   });
 });

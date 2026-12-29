@@ -100,6 +100,25 @@ pub fn group_shaders(pack: &Pack, out: &mut ShardParts) -> Result<Vec<u32>> {
     group(&pack.json.shaders, &ways(pack), budget(pack)?, out)
 }
 
+/// Whether a pack from outside may have its shaders, by our own count and not by the number that it says itself. Ours aren't asked.
+pub fn may_stand(pack: &Pack) -> Result<()> {
+    let mut out = ShardParts::default();
+    let numbers = group_shaders(pack, &mut out)?;
+    for (i, s) in pack.json.shaders.iter().enumerate() {
+        crate::steps::may_cost(&s.name, &s.wgsl).map_err(|e| format!("shaders[{i}] ({}): {e}", s.name))?;
+    }
+    // And once more as they are written: where shaders share what they have in common, their texts were cut up and put together anew.
+    for (g, made) in out.shader_groups.iter().enumerate() {
+        let names: Vec<&str> = pack.json.shaders.iter().zip(&numbers).filter(|(_, n)| out.shader_functions[**n as usize].group == g as u32).map(|(s, _)| &s.name[..]).collect();
+        let text = &out.wgsl[made.wgsl_offset as usize..][..made.wgsl_len as usize];
+        let of_group = |e: String| format!("the shaders {} in one text: {e}", names.join(", "));
+        for costs in crate::steps::of_graphics(&names, text).map_err(of_group)?.iter().flatten() {
+            crate::steps::fits(costs).map_err(of_group)?;
+        }
+    }
+    Ok(())
+}
+
 /// The ways in which each shader's materials are drawn, one bit for each.
 fn ways(pack: &Pack) -> Vec<u32> {
     let mut ways = vec![0u32; pack.json.shaders.len()];
@@ -418,6 +437,10 @@ mod tests {
         }
     }
 
+    /// The smallest shading that is right.
+    fn shading(name: &str) -> String {
+        format!("fn surface_{name}(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {{ return Surface(p.nrm, 1.0, p.nrm, 1.0, vec3f(0.0), 0.0, 1.0); }}")
+    }
     /// A zone with this many shaders of so many steps: how many groups it gets, or what the cook says.
     fn cooked(count: usize, nodes: u32, budget: Option<(usize, u32, &str)>) -> Result<usize> {
         let mut b = PackBuilder::new("test", [0.0; 6]);
@@ -425,7 +448,7 @@ mod tests {
         b.json.shaders = (0..count)
             .map(|i| ShaderModule {
                 name: format!("s{i}"),
-                wgsl: format!("fn surface_s{i}() {{}}"),
+                wgsl: shading(&format!("s{i}")),
                 hash: String::new(),
                 nodes,
                 textures: 0,
@@ -445,7 +468,7 @@ mod tests {
             let mut b = PackBuilder::new("test", [0.0; 6]);
             b.json.shaders = vec![ShaderModule {
                 name: "sand".into(),
-                wgsl: format!("{mark}\nfn surface_sand() {{}}"),
+                wgsl: format!("{mark}\n{}", shading("sand")),
                 hash: String::new(),
                 nodes: 1,
                 textures: 0,
@@ -469,7 +492,7 @@ mod tests {
             let mut b = PackBuilder::new("test", [0.0; 6]);
             b.json.shaders = vec![ShaderModule {
                 name: "leaf".into(),
-                wgsl: format!("fn surface_leaf() {{{body}}}"),
+                wgsl: shading("leaf").replace("{ return", &format!("{{ {body} return")),
                 hash: String::new(),
                 nodes: 1,
                 textures: 0,
@@ -509,7 +532,7 @@ mod tests {
         for i in 0..6usize {
             b.json.shaders.push(ShaderModule {
                 name: format!("s{i}"),
-                wgsl: format!("fn surface_s{i}() {{}}"),
+                wgsl: shading(&format!("s{i}")),
                 hash: String::new(),
                 nodes: 100,
                 textures: 0,

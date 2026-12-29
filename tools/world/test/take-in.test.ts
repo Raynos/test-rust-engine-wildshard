@@ -71,7 +71,7 @@ test('what is wrong or belongs to somebody else is refused, and nothing is writt
     refused({ 'miller.wshero': 'x' }, /the zone says nothing of it/);
     refused({ [`${slug}.traits`]: `${traits}zone village\n` }, /words of another zone/);
     refused({ 'menu/card.webp': null }, /menu\/card\.webp is missing/);
-    refused({ [`${slug}.wslite`]: 'x' }, /wslife isn't/);
+    assert.throws(() => pack(new Map([...files, [`${slug}.wslite`, Buffer.from('x')]])), /knows no file that ends in \.wslite/);     // it is made here
     mkdirSync(join(places.zones, slug)); writeFileSync(join(places.zones, slug, 'zone.ts'), '');
     refused({}, /has the source of a zone of this name/);
     assert.ok(!existsSync(join(places.zones, slug, 'hand-in.json')));

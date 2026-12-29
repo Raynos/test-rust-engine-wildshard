@@ -11,6 +11,7 @@
     "./limits": "./src/limits.ts",
     "./hero": "./src/hero.ts",
     "./hero-board": "./src/hero-board.ts",
+    "./hero-code": "./src/hero-code.ts",
     "./hero-cloth": "./src/hero-cloth.ts",
     "./hero-far": "./src/hero-far.ts",
     "./hero-kit": "./src/hero-kit.ts",

@@ -42,7 +42,7 @@ export interface Move {
   /** Every bone at each moment, three rows of four for each, from the resting surface to where it is. */
   moments: Float32Array[]; skeleton?: number;
 }
-/** Metres of the zone, and where one looks there: 0 is +z. */
+/** Metres of the zone, and where one looks there, in radians: 0 is +z, and a quarter turn is +x. `zone.view` and `zone.spawn` count from -z. */
 export interface Place { x: number; y: number; z: number; yaw: number }
 /** A point of a way. `yaw` is where one looks from here to the next one, and `seconds` how long that takes. */
 export interface Step extends Place { seconds: number }
@@ -152,7 +152,7 @@ export const named = (s: string): number => [...new TextEncoder().encode(s)].red
 const IS = ['=', '!=', '<', '>'];
 
 /** A WebP of 4 x 4 white pixels. */
-const WHITE = 'UklGRh4AAABXRUJQVlA4TBEAAAAvA8AAAAfQ//73v/+BiOh/AAA=';
+export const WHITE = 'UklGRh4AAABXRUJQVlA4TBEAAAAvA8AAAAfQ//73v/+BiOh/AAA=';
 /** What `cook life` makes the file from: its chunks, one after another. */
 export function writeLife(l: Life, say = (_: string): void => {}): Uint8Array {
   const jumps = [...l.moves.flatMap((m) => jumpOf(m) ?? []), ...l.actors.flatMap((a) => jumpsOf(a, l.moves))];

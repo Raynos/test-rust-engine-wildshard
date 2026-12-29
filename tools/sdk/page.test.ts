@@ -13,7 +13,7 @@ function within(look: (from: string, to: string) => void): void {
 }
 
 test("an author's page knows no address, and has nothing of our zones", () => within((from, to) => {
-  assert.ok(foreign(from).length >= 4, 'our own page has some');
+  assert.ok(foreign(from).length >= 3, 'our own page has some');
   writeFileSync(join(from, 'client.js'), '// See https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators/typeof#description\n');
   pageForAuthors(from, to, 'CREDITS\n');
   assert.deepEqual(foreign(to), []);
@@ -23,7 +23,14 @@ test("an author's page knows no address, and has nothing of our zones", () => wi
   for (const [, script] of readFileSync(join(to, 'index.html'), 'utf8').matchAll(/<script>([\s\S]*?)<\/script>/g)) assert.doesNotThrow(() => new Function(script!));
 }));
 
-test('a page that changed, or that has a new address, is refused', () => {
-  within((from, to) => { writeFileSync(join(from, 'menu.js'), 'let a;'); assert.throws(() => pageForAuthors(from, to, ''), /menu\.js has .* 0 times, and not once/); });
-  within((from, to) => { writeFileSync(join(from, 'touch.js'), 'fetch("https://mill.example/x")'); assert.throws(() => pageForAuthors(from, to, ''), /touch\.js: https:\/\/mill\.example\/x/); });
+test('a line that went needs no cut; an address in another spelling, a new one, or a people\'s server in the engine is refused by its name', () => {
+  const edit = (from: string, n: string, how: (text: string) => string) => { const was = readFileSync(join(from, n), 'utf8'), is = how(was); assert.notEqual(is, was, `${n} is as it was`); writeFileSync(join(from, n), is); };
+  const refused = (from: string, to: string, what: RegExp) => assert.throws(() => pageForAuthors(from, to, ''), what);
+  // Whatever lines of today's page have an address: without them it packs, and each in a spelling of its own is found.
+  within((from, to) => { for (const n of ['loading.js', 'index.html']) edit(from, n, (t) => t.replace(/https:\/\/[\w.-]+\.(?:dev|com)\/[^\s"'`)<]*/g, '')); pageForAuthors(from, to, ''); assert.deepEqual(foreign(to), []); });
+  within((from, to) => { edit(from, 'loading.js', (t) => t.replace('const REPORTS =', 'let REPORTS =')); refused(from, to, /loading\.js: https:\/\/[\w.-]+workers\.dev/); });
+  within((from, to) => { edit(from, 'index.html', (t) => t.replaceAll('new XMLHttpRequest()', 'new  XMLHttpRequest()')); refused(from, to, /index\.html: https:\/\/[\w.-]+workers\.dev/); });
+  within((from, to) => { writeFileSync(join(from, 'touch.js'), 'fetch("https://mill.example/x")'); refused(from, to, /touch\.js: https:\/\/mill\.example\/x/); });
+  within((from, to) => { writeFileSync(join(from, 'client_bg.wasm'), '\0people-server=wss://mill.example/live \0'); refused(from, to, /client_bg\.wasm: wss:\/\/mill\.example\/live/); });
+  within((from, to) => { writeFileSync(join(from, 'client_bg.wasm'), '\0people-server= \0'); pageForAuthors(from, to, ''); });
 });
