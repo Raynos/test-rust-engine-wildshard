@@ -1247,6 +1247,7 @@ mod tests {
         }
         // What nothing moves can't be out of sight, so the word alone does nothing. Nor does a neighbour's.
         assert_eq!(super::ending(&[ZoneShader { moves: false, ..bars.clone() }, shader("bar", true), bars]), [2]);
+        use crate::rows::PlacedRow;
         // The three steps that choose what is drawn read the mark out of the table, and none hands it on.
         for (name, code) in [("cull", include_str!("wgsl/cull.wgsl")), ("cover", include_str!("wgsl/cover.wgsl")), ("trunks", include_str!("wgsl/trunks.wgsl"))] {
             assert!(code.contains(&format!("const ENDS = {:#x}u;", PlacedRow::ENDS)), "{name}");

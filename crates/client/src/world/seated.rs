@@ -1156,9 +1156,10 @@ impl Kind {
                 let has_shader = self.jobs.get(l.job as usize).is_some_and(|&h| h != Handle::NONE);
                 let is_painted = (list.is_none() || !has_shader) && Variant::from_bits(l.variant as u8).alpha == Alpha::Solid;
                 let floor = self.floor.as_ref().filter(|_| is_painted).map_or(0, |f| f.bits(i));
-                // Where no shader of its own is asked for, as in Low graphics, all of it is painted, and none ends.
-                let ends = if has_shader { u32::MAX } else { !PlacedRow::ENDS };
-                (l.bits & ends) | floor | list.unwrap_or(baked[l.variant as usize & 7]) << 4
+                // Without a word of the seat: before a visit and after it a zone has to look the same from afar.
+                let ends = l.bits & PlacedRow::ENDS != 0 && self.own.ends(&self.facts, i, r.shares_cuts && self.is_cut_by_picture(l.job as usize));
+                let bits = if ends { l.bits } else { l.bits & !PlacedRow::ENDS };
+                bits | floor | list.unwrap_or(baked[l.variant as usize & 7]) << 4
             });
         r.pools
             .write_material_bits(tables.materials, &bits.collect::<Vec<_>>());

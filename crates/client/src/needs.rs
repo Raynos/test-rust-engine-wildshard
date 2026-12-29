@@ -3,6 +3,7 @@
 
 use format::field::FieldRow;
 use format::limits as most;
+use gpu::rows::PlacedRow;
 use gpu::wgsl::{Alpha, Variant};
 use stream::seats::{FILE, MODELS, Needs, PLANTS, RUNGS, SHADERS, TABLES};
 
@@ -170,6 +171,15 @@ impl Shaders {
         let there = wears(f, &f.never_painted, look.job) || ground && wears(f, &f.grounds, look.job);
         let its_own = f.never_painted.contains(&me) || ground && f.grounds.contains(&me);
         !matches!(self, Shaders::All | Shaders::None) && !its_kind && there && !its_own
+    }
+
+    /// Whether a material ends with its own look, `PlacedRow::ENDS`. It goes by the shaders that are asked for and not by
+    /// those that are there, so a zone with a seat and one without look the same from afar. Where none is asked for, as in
+    /// Low graphics, the thing stays there painted.
+    pub fn ends(self, f: &Facts, material: usize, cut_by_picture: bool) -> bool {
+        let look = &f.looks[material];
+        let is_asked_for = || (look.job as usize) < f.jobs.len() && self.has(f, look.job as usize) && !self.passes_by(f, material);
+        look.bits & PlacedRow::ENDS != 0 && !cut_by_picture && is_asked_for()
     }
 }
 
@@ -344,6 +354,28 @@ mod tests {
         let passes_by = |s: Shaders| [0, 1, 2, 3].map(|m| s.passes_by(&f, m));
         assert_eq!([Shaders::Few, Shaders::Water].map(passes_by), [[false, false, true, false]; 2]);
         assert_eq!([Shaders::Ground, Shaders::GroundAndWater, Shaders::All].map(passes_by), [[false; 4]; 3]);
+    }
+
+    /// Whoever has been in a zone and left it, until its shaders are gone, sees it from afar as before: the answer has no way
+    /// to ask for a seat or for a shader that is there.
+    #[test]
+    fn what_ends_with_its_own_look_ends_with_and_without_a_seat() {
+        let look = |job, bits| Look { job, variant: 0, bits };
+        let mut f = Facts {
+            jobs: vec![Job::default(); 2],
+            looks: vec![look(0, PlacedRow::ENDS | 9), look(0, 9), look(1, PlacedRow::ENDS), look(u32::MAX, PlacedRow::ENDS)],
+            grounds: vec![1],
+            ..Default::default()
+        };
+        let ends = |f: &Facts, s: Shaders| [0, 1, 2, 3].map(|m| s.ends(f, m, false));
+        assert_eq!(ends(&f, Shaders::All), [true, false, true, false]);
+        assert!(!Shaders::All.ends(&f, 0, true), "cut by another zone's shader it is painted");
+        // Low graphics and phones: nothing ends, and what only shares the ground's shader is painted and stays.
+        for s in [Shaders::None, Shaders::Few, Shaders::Ground, Shaders::Water, Shaders::GroundAndWater] {
+            assert_eq!(ends(&f, s), [false; 4]);
+        }
+        f.never_painted = vec![0];
+        assert_eq!(ends(&f, Shaders::Few), [true, false, false, false]);
     }
 
     #[test]
