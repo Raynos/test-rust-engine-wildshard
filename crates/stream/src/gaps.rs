@@ -29,9 +29,6 @@ const LEAST: f32 = 2.0;
 /// may lead to so many more. The steering gives way at 0.97.
 const RESTS_S: f32 = 0.1;
 const UP_TO: f32 = 0.965;
-/// With `Config::begins_least` everything shrinks where the pools are fuller than their mark, so there it is a little more than that. Else
-/// a store that is just that full would keep its gaps.
-const UP_TO_LEAST: f32 = 0.97;
 const MOST_AT_REST: usize = 64;
 const BRINGS: u32 = 3;
 /// What this takes for each group: the wheel, `due`, and the four lists below.
@@ -163,9 +160,8 @@ impl Brain {
 
     /// How many may look again at rest, so that what they bring back finds its room.
     fn free_for_gaps(&self) -> usize {
-        let up_to = if self.cfg.begins_least { UP_TO_LEAST } else { UP_TO };
-        let limit = self.cfg.page_limit as f32 * up_to;
-        if self.fullest(6) > up_to {
+        let limit = self.cfg.page_limit as f32 * UP_TO;
+        if self.fullest(6) > UP_TO {
             return 0;
         }
         // What is on its way counts as needed already, but not what it leads to.

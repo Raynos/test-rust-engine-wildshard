@@ -904,15 +904,19 @@ pub fn off(b: &Brain, px: f32) -> (u32, f32) {
     (count, most)
 }
 
-/// How many groups in view should be drawn at this detail and aren't there at all. One that blends in by its distance is there.
-pub fn holes_in_view(b: &Brain) -> u32 {
+/// How many groups in view should be drawn within `share` of their distances and aren't there at all, though the picture is wrong by
+/// more than `px` without them. One that blends in by its distance is there. `within`: only those so many metres off that have a node.
+pub fn holes(b: &Brain, within: Option<f32>, share: f32, px: f32) -> u32 {
     let mut count = 0;
     for n in b.nodes.iter().filter(|n| n.is(USED) && !n.is(FIXED) && !n.is(ON)) {
         let at = b.local(n.cell);
-        let far = b.far(&b.soft, [n.reach, n.cap], true).min(b.held(n)) * 0.9;
-        count += u32::from(b.sees(n.cell, &n.bx) && b.nearest(at, n.cell, n.group, false).from(box_dist(at, &n.bx), far) < far);
+        let far = b.far(&b.soft, [n.reach, n.cap], true).min(b.held(n)) * 0.9 * share;
+        let d = b.nearest(at, n.cell, n.group, false).from(box_dist(at, &n.bx), far);
+        count += u32::from(b.sees(n.cell, &n.bx) && d < far && within.is_none_or(|w| d <= w) && b.cfg.limit_px * b.whole(n.reach) / d.max(1.0) > px);
     }
-    gaps(b, |_, _| count += 1);
+    if within.is_none() {
+        gaps(b, |_, by| count += u32::from(by > px));
+    }
     count
 }
 

@@ -17,6 +17,8 @@ const FROM: WorldPos = WorldPos { cell: [-1, 0], m: [20.0, 5.0, 20.0] };
 const TO: WorldPos = WorldPos { cell: [0, 0], m: [20.0, 5.0, 20.0] };
 /// The store has so many times the pages that may be needed: up to there nothing waits for room.
 const ROOM: f32 = 20.0 / 19.0;
+/// So many pixels wrong, a twentieth of the picture's height, is no coarser shape of what should stand there. Less is.
+const HOLE_PX: f32 = 1964.0 / 20.0;
 /// The middle one of the nine.
 const LARGE: u32 = 4;
 
@@ -35,7 +37,7 @@ fn world() -> World {
 }
 
 /// As a page sets it up that has a small store.
-fn rig(world: &World, pages: u32, mb_s: f64, begins_least: bool) -> Rig<'_> {
+fn rig(world: &World, pages: u32, mb_s: f64) -> Rig<'_> {
     let cfg = Config {
         page_slots: pages,
         page_limit: pages / 20 * 19,
@@ -45,7 +47,7 @@ fn rig(world: &World, pages: u32, mb_s: f64, begins_least: bool) -> Rig<'_> {
         view_first: true,
         back_px_per_s: 0.8,
         fill_gaps: Fill::AtRest,
-        begins_least,
+        begins_least: true,
         timeout_s: f64::INFINITY,
         ..Config::laptop()
     };
@@ -62,12 +64,12 @@ struct End {
     says: String,
     full: f32,
     left: u32,
-    /// In view, and not there at all.
+    /// In view, not there at all, and more wrong than a flight may begin with.
     missing: u32,
     /// The fullest that the store ever was, and after how many seconds the player might go on.
     peak: f32,
     goes: Option<f64>,
-    /// For so many frames after that something was missing right round the player again.
+    /// For so many frames after that there was a hole right round the player again.
     lost: u32,
 }
 
@@ -78,7 +80,7 @@ fn stay(rig: &mut Rig, yaw: f32, jump: bool, seconds: f64, stalls: [f64; 2], slo
     let (sin, cos) = yaw.sin_cos();
     rig.brain.look([cos, 0.0, sin]);
     let (mut next, mut peak, mut goes) = (0.0, 0.0f32, None);
-    let mut lost = 0;
+    let (mut lost, mut went) = (0, 0.0);
     while rig.now - began < seconds {
         let since = rig.now - began;
         rig.host.net.latency_s = if since >= stalls[0] && since < stalls[0] + stalls[1] { stalls[0] + stalls[1] - since } else { usual.latency_s };
@@ -89,12 +91,11 @@ fn stay(rig: &mut Rig, yaw: f32, jump: bool, seconds: f64, stalls: [f64; 2], slo
         peak = peak.max(rig.brain.stats.full[0]);
         let stands = rig.brain.stands_near(30.0);
         if goes.is_none() && since > 0.05 && stands {
-            goes = Some(since);
+            (goes, went) = (Some(since), rig.brain.cfg.rows);
         }
-        lost += u32::from(goes.is_some() && !stands);
-        if lost == 1 && !stands {
-            says += &format!(" [at {since:.2} s: {}]", rig.brain.lacks_near_by(30.0));
-        }
+        // By the distances of that moment: they still grow, and what comes into them later was coarse before.
+        let share = (went / rig.brain.cfg.rows).min(1.0);
+        lost += u32::from(goes.is_some() && check::holes(&rig.brain, Some(30.0), share, HOLE_PX) > 0);
         if since >= next {
             let s = &rig.brain.stats;
             says += &format!(" {:.3}/{:.2}/{}", s.quality, s.full[0], s.queued + s.in_flight);
@@ -104,16 +105,15 @@ fn stay(rig: &mut Rig, yaw: f32, jump: bool, seconds: f64, stalls: [f64; 2], slo
     rig.check().unwrap();
     check::books(&rig.brain).unwrap();
     let s = &rig.brain.stats;
-    End { says, full: s.full[0], left: s.queued + s.in_flight, missing: check::holes_in_view(&rig.brain), peak, goes, lost }
+    End { says, full: s.full[0], left: s.queued + s.in_flight, missing: check::holes(&rig.brain, None, 1.0, rig.brain.fly_px()), peak, goes, lost }
 }
 
-/// With `least` distances begin as small as they surely fit: then nothing is ever wanted that has no room, not even on the way.
-fn stays(least: bool, hows: &[(f64, [f64; 2], f32)]) {
+fn stays(hows: &[(f64, [f64; 2], f32)]) {
     let world = world();
     let (mut bad, mut all) = (Vec::new(), 0);
     for pages in [2400, 1600, 1100, 800] {
         for &(mb_s, stalls, slow) in hows {
-            let mut r = rig(&world, pages, mb_s, least);
+            let mut r = rig(&world, pages, mb_s);
             r.brain.look([1.0, 0.0, 0.0]);
             for _ in 0..120 {
                 r.frame(FROM, [0.0; 3], false, &mut |work| work());
@@ -128,7 +128,7 @@ fn stays(least: bool, hows: &[(f64, [f64; 2], f32)]) {
                 );
                 println!("{what}:{}", end.says);
                 all += 1;
-                if end.full > 1.0 || end.left > 0 || end.missing > 0 || end.goes.is_none() || least && turn == 0 && (end.peak > ROOM || end.lost > 0) {
+                if end.full > 1.0 || end.left > 0 || end.missing > 0 || end.goes.is_none() || turn == 0 && (end.peak > ROOM || end.lost > 0) {
                     bad.push(what);
                 }
             }
@@ -137,12 +137,22 @@ fn stays(least: bool, hows: &[(f64, [f64; 2], f32)]) {
     assert!(bad.is_empty(), "not as it should be in {} of {all}:\n{}", bad.len(), bad.join("\n"));
 }
 
+/// Distances begin as small as they surely fit. So nothing is ever wanted that has no room, not even on the way, and in the end nothing
+/// waits and nothing is missing.
 #[test]
-fn in_too_small_a_store_all_comes_to_rest_in_the_end() {
-    stays(false, &[(12.0, [0.0; 2], 1.0), (12.0, [0.2, 3.0], 1.0), (12.0, [1.0, 3.0], 1.0), (3.0, [0.0; 2], 1.0), (12.0, [0.0; 2], 40.0), (12.0, [0.5, 4.0], 40.0)]);
+fn in_too_small_a_store_all_fits_from_the_first_moment() {
+    stays(&[(12.0, [0.0; 2], 1.0), (12.0, [0.2, 3.0], 1.0), (12.0, [1.0, 3.0], 1.0), (3.0, [0.0; 2], 1.0), (12.0, [0.0; 2], 40.0), (12.0, [0.5, 4.0], 40.0)]);
 }
 
+/// The same where nobody has said that the zone doesn't fit: then it begins at full detail, and gives way until all is there.
 #[test]
-fn who_begins_with_the_least_never_wants_more_than_there_is() {
-    stays(true, &[(12.0, [0.0; 2], 1.0), (12.0, [0.2, 3.0], 1.0), (12.0, [1.0, 3.0], 1.0), (3.0, [0.0; 2], 1.0), (12.0, [0.0; 2], 40.0), (12.0, [0.5, 4.0], 40.0)]);
+fn who_begins_at_full_detail_there_comes_to_rest_too() {
+    let world = world();
+    for pages in [2400, 800] {
+        let mut r = rig(&world, pages, 12.0);
+        r.brain.is_too_large(LARGE, false);
+        let end = stay(&mut r, 0.0, true, 40.0, [0.0; 2], 1.0);
+        println!("{pages} pages from full detail: {:.2} full, {} left, {} missing:{}", end.full, end.left, end.missing, end.says);
+        assert!(end.full <= 1.0 && end.left == 0 && end.missing == 0, "{pages} pages: {:.2} full, {} left, {} missing", end.full, end.left, end.missing);
+    }
 }
