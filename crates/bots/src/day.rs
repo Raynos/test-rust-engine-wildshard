@@ -116,8 +116,9 @@ impl Places {
         self.0.get(&(kind, thing, number)).is_none_or(|t| now > *t)
     }
 
-    /// Nobody tries what no known way leads to, nor a lift with no stop that one gets to on foot.
-    pub fn keep_to(&mut self, kind: usize, spots: &Spots, ways: &Ways) {
+    /// Nobody tries what no known way leads to, nor a lift of which one gets to fewer than so many `stops` on foot: 1 if
+    /// somebody looks where else one gets on, or else 2, since from a single one it leads nowhere.
+    pub fn keep_to(&mut self, kind: usize, spots: &Spots, ways: &Ways, stops: usize) {
         let count = |is: &dyn Fn(What) -> bool| ways.places.iter().filter(|p| is(p.what)).count();
         for n in 0..spots.ladders.len() {
             if count(&|w| w == What::Ladder(n as u16)) == 0 {
@@ -130,7 +131,7 @@ impl Places {
             }
         }
         for (n, lift) in spots.lifts.iter().enumerate() {
-            if count(&|w| matches!(w, What::Lift(l, _) if usize::from(l) == n)) == 0 {
+            if count(&|w| matches!(w, What::Lift(l, _) if usize::from(l) == n)) < stops {
                 let thing = if lift.goes_far() {
                     Thing::Ferry
                 } else {
@@ -171,7 +172,7 @@ impl Places {
                 ask(kind, Some((thing, i)), at, Ask::Lift { number: i });
             }
             if let Some(ways) = finder.ways_of(kind) {
-                self.keep_to(kind, &world.kinds[kind].spots, ways);
+                self.keep_to(kind, &world.kinds[kind].spots, ways, 1);
                 continue;
             }
             let to = |at: Vec3, near, rides, level| Ask::Way {
@@ -232,7 +233,12 @@ impl Places {
             let name = &world.kinds[*kind].name;
             let what = match about {
                 Some((thing, n)) => {
-                    self.shun(*kind, *thing, *n, 0.0);
+                    // A lift goes its round for ever, so that is no better another time.
+                    let since = match thing {
+                        Thing::Lift | Thing::Ferry => f64::INFINITY,
+                        _ => 0.0,
+                    };
+                    self.shun(*kind, *thing, *n, since);
                     format!("{} {n}", thing.name())
                 }
                 None => "gate".into(),
@@ -497,7 +503,9 @@ pub(crate) fn off_by(a: Vec3, b: Vec3) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::data::Stop;
+    use crate::data::{Lift, Stop, made};
+    use crate::known::Known;
+    use crate::ways::Place;
     use touch::mover::Pose;
 
     #[test]
@@ -523,5 +531,50 @@ mod tests {
         p.shun(3, Thing::Ladder, 1, 0.0);
         assert!(!p.is_open(3, Thing::Ladder, 1, 10.0) && p.is_open(3, Thing::Ladder, 2, 10.0));
         assert!(p.is_open(3, Thing::Ladder, 1, SHUNS + 1.0));
+    }
+
+    #[test]
+    fn a_lift_with_one_stop_is_left_alone_for_good() {
+        let stop = |n: usize, pos| Stop {
+            from: n as f64 * 30.0,
+            until: n as f64 * 30.0 + 10.0,
+            pose: Pose { pos, ..Pose::NONE },
+        };
+        let lift = |far| Lift {
+            number: 0,
+            name: "made".into(),
+            period: 60.0,
+            ends: [Vec3::splat(-1.0), Vec3::ONE],
+            stops: vec![stop(0, Vec3::ZERO), stop(1, far)],
+        };
+        let place = |lift, stop| Place {
+            what: What::Lift(lift, stop),
+            at: Vec3::ZERO,
+            aboard: vec![Vec3::ZERO],
+        };
+        // Both stops of the first are known, and one of each of the others: a lift and a ferry.
+        let (up, along) = (Vec3::Y * 20.0, Vec3::X * 90.0);
+        let mut world = made::world(&made::floor());
+        world.kinds[0].spots.lifts = vec![lift(up), lift(up), lift(along)];
+        let ways = Ways {
+            places: vec![place(0, 0), place(0, 1), place(1, 0), place(2, 1)],
+            ..Ways::default()
+        };
+        let all = [(Thing::Lift, 0), (Thing::Lift, 1), (Thing::Ferry, 2)];
+        let late = SHUNS * 100.0;
+        let open = |p: &Places| all.map(|(thing, n)| p.is_open(0, thing, n, late));
+
+        // As the ways alone have it: somebody may still find another stop on the ground, or nobody looks.
+        for (stops, tried) in [(1, [true; 3]), (2, [true, false, false])] {
+            let mut p = Places::default();
+            p.keep_to(0, &world.kinds[0].spots, &ways, stops);
+            assert_eq!(open(&p), tried, "{stops}");
+        }
+        // Once it is heard that one gets on nowhere else.
+        let mut known = Known::new(1);
+        known.put(0, ways, vec![2; 3]);
+        let mut p = Places::default();
+        let notes = p.learn(&world, &Finder::knowing(known));
+        assert_eq!(open(&p), [true, false, false], "{notes:?}");
     }
 }

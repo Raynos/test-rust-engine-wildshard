@@ -181,7 +181,8 @@ impl Life {
         let Some(world) = Arc::get_mut(&mut self.crowd.world) else {
             return false;
         };
-        self.crowd.places.keep_to(z.number, &kind.spots, &ways);
+        let places = &mut self.crowd.places;
+        places.keep_to(z.number, &kind.spots, &ways, 2);
         world.kinds[z.number] = kind;
         if let Some(home) = self.home {
             world.allow(home, WIDE);
