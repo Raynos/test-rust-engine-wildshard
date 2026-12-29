@@ -72,6 +72,7 @@ test('a zone says what its ground wears, where it looks good and how long its mu
   assert.equal(z.traits.text(), 'traits 1\nview 1 2.5 -3 0.5 -0.1\nmusic 112.5\ninside on the meadow\nunderfoot bog meadow_ground\n');
   assert.throws(() => z.underfoot('Meadow Ground'), /names of shaders/);
   const town = zone(); town.keepsAfar(); assert.equal(town.traits.text(), 'traits 1\nafar low\n'); assert.throws(() => town.keepsAfar(), /said twice/); const wet = zone(); wet.keepsGround(); assert.equal(wet.traits.text(), 'traits 1\nground low\n');
+  const wood = zone(); wood.coarseOnPhones(); assert.equal(wood.traits.text(), 'traits 1\nland coarse\n');
   assert.throws(() => z.music(0)); assert.throws(() => zone().inside(' '));
 });
 

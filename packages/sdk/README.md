@@ -93,6 +93,7 @@ export default defineZone({ slug: 'pine-watch', name: 'Pine Watch', seed: 7 }, (
 | `zone.underfoot(...shaders)` | What the ground wears: phones keep it |
 | `zone.keepsAfar()` | Phones keep the `far_` looks: a town's windows |
 | `zone.keepsGround()` | Phones keep the ground's shader: wet streets  |
+| `zone.coarseOnPhones()` | Phones keep the coarser land of release 54 |
 | `solid(object, { onFoot: true })` | Holds only people on foot: over a rail |
 | `far(object, 'none', { gone, loads? })` | Leaves with distance, may load on |
 | `wgsl({ matt: true, ... })` | Your own shader, with no highlight at all |

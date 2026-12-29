@@ -22,6 +22,8 @@ pub struct Traits {
     pub afar_in_low: bool,
     /// Low graphics draw its ground with its own shader: a wet street that mirrors its lamps. Painted, it has none of them.
     pub ground_in_low: bool,
+    /// Phones draw no more of it than before their pages lay in pieces: finer land takes time where a wood stands on it.
+    pub coarse_on_phones: bool,
     /// What its files must hold, since without it nothing on the screen would say what is wrong. Only tools ask.
     pub must: Vec<String>,
     /// The mounts that it brings.
@@ -94,6 +96,7 @@ impl Traits {
     /// - `underfoot shader shader`: see `underfoot`
     /// - `afar low`: see `afar_in_low`
     /// - `ground low`: see `ground_in_low`
+    /// - `land coarse`: see `coarse_on_phones`
     /// - `must shade hides`: see `must`
     /// - `mount name like horse`, and then `mount name word numbers` for what is different: see `Own::hears`
     /// - `trial ...`: one of these that shows only with `?looks=1`
@@ -129,6 +132,10 @@ impl Traits {
                 }
                 ("ground", ["low"]) => {
                     all.ground_in_low = true;
+                    continue;
+                }
+                ("land", ["coarse"]) => {
+                    all.coarse_on_phones = true;
                     continue;
                 }
                 ("must", what) => {
@@ -235,6 +242,7 @@ mod tests {
         let said = Traits::read("traits 1\nunderfoot mill_ground bog\n").unwrap();
         assert_eq!(said.underfoot, ["mill_ground", "bog"]);
         assert!(!said.afar_in_low && Traits::read("traits 1\nafar low\n").unwrap().afar_in_low);
+        assert!(!said.coarse_on_phones && Traits::read("traits 1\nland coarse\n").unwrap().coarse_on_phones);
         assert!(!said.ground_in_low && Traits::read("traits 1\nground low\n").unwrap().ground_in_low);
         // What only menus and maps ask for changes nothing else, and an odd one there spoils nothing.
         let card = Card { view: Some([1.0, 2.0, 3.0, 0.5, -0.1]), inside: Some("in the mill".into()), music: Some(120.0), menu: None };

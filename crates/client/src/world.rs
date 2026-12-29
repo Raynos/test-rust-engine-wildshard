@@ -371,6 +371,8 @@ pub struct World {
     sums: Vec<(u8, u32, Option<u32>)>,
     /// The first of the pages that never leave, counted in whole ones: they have the end of the pool.
     first_shape: u32,
+    /// So many pages at most in a zone that says `Traits::coarse_on_phones`: what fits where each takes a whole one.
+    few_pages: u32,
     /// `Params::swift`, and whether one flies that fast: from `SWIFT[1]` metres a second on, until it is less than `SWIFT[0]`.
     /// Whoever knows the pools sets it.
     pub swift: f32,
@@ -774,6 +776,7 @@ impl World {
             pieces: p.in_pieces() > 0,
             sums: vec![(0, 0, None); if p.in_pieces() > 1 { brain.cfg.page_slots as usize } else { 0 }],
             first_shape: r.pools.sizes.pages.saturating_sub(shapes),
+            few_pages: steering::page_limit(&r.pools.sizes, shapes, 0),
             swift: 1.0,
             is_swift: false,
             slides_until: 0.0,
@@ -940,6 +943,7 @@ impl World {
         }
         self.brain = new_brain(&self.source, r, shapes, self.detail, (self.back, self.view), ahead, self.own_most, self.pieces)?;
         self.first_shape = r.pools.sizes.pages.saturating_sub(shapes);
+        self.few_pages = steering::page_limit(&r.pools.sizes, shapes, 0);
         shut_out(&mut self.brain, &self.kinds);
         // Whoever flies already has seen it all.
         let mist = if self.fit_here { 0.0 } else { self.mist };
@@ -1809,6 +1813,10 @@ impl World {
         if self.last_at.is_none_or(|l| l.cell != at.cell) {
             let place = self.place_at.get(&at.cell);
             self.here = place.map_or(self.here, |&i| i as usize);
+            let k = &self.kinds[self.layout.places[self.here].kind as usize];
+            if self.pieces && k.far_with_near {
+                self.brain.cfg.page_limit = if k.traits.coarse_on_phones { self.few_pages } else { self.brain.cfg.page_slots };
+            }
             self.look_who_is_near(at.cell);
             self.measure_grades(at.cell);
         }

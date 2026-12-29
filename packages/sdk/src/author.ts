@@ -475,6 +475,8 @@ export class Zone extends Space {
   keepsAfar(): void { this.traits.keepsAfar(); }
   /** Low graphics draw this zone's ground (`underfoot`) with its own shader, which else is a picture there: for wet streets that mirror the lamps. It costs phones time in every picture. */
   keepsGround(): void { this.traits.keepsGround(); }
+  /** Phones draw no finer land here than up to release 54: for a zone whose wood already takes all of a picture's time. */
+  coarseOnPhones(): void { this.traits.coarseOnPhones(); }
   /** How one says that somebody is there: "on the island". Without it, "in" and the zone's name. */
   inside(words: string): void { this.traits.inside(words); }
   /** How the engine finishes the zone's light and picture: shade, live shadows of the sun, dark corners, glow. `wshard traits` writes it, without a cook. */
