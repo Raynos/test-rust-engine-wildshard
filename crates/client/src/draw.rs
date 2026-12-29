@@ -2654,7 +2654,7 @@ async fn run(
         crowded: 0.0,
         copies_lowest: 1.0,
         triangles_drawn_most: 0,
-        pace: if params.hold > 0.0 { Pace::held(params.hold) } else { Pace::new(params.ms) },
+        pace: match params.hold.filter(|fps| *fps > 0.0) { Some(fps) => Pace::held(fps, params.density), None => Pace::new(params.ms) },
         canvas: Canvas::default(),
         most_pixels: taken.share.pixels(),
         test: (params.hide, params.within),

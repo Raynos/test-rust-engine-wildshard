@@ -523,7 +523,7 @@ impl World {
             tiles,
         });
         k.write_materials(pools);
-        k.request(r, self.own_shaders, TABLES, away);
+        k.request(r, k.shaders(self.own_shaders), TABLES, away);
         if !k.far_with_near {
             k.show_far(r, &mut self.tables.far);
         }
@@ -712,7 +712,7 @@ impl World {
         if (0..2).any(|i| lists[i].len() < count[i]) {
             return None;
         }
-        k.request(r, self.own_shaders, SHADERS, away);
+        k.request(r, k.shaders(self.own_shaders), SHADERS, away);
         let sheets = k.facts.looks.iter().enumerate();
         let sheets = sheets.filter(|(_, l)| through(l.variant) == 1);
         // When there are too few for that, those with one shader share a list.

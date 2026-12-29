@@ -38,6 +38,9 @@ const FRAMES: u32 = 60;
 /// and the fewest frames that are judged together. A phone starts in the middle, for a whole picture may take it 140 ms.
 const HELD_SMALLEST: f32 = 0.5;
 const HELD_FIRST: f32 = 0.7;
+/// Dots for each of the page's own, each way, that a sharper picture keeps in the slowest place. With 1.0 a town of lit windows had
+/// 27 pictures a second in its worst second on an iPhone 13.
+const HELD_DOTS: f32 = 0.8;
 const HELD_SMALLER: f32 = 0.1;
 const HELD_FRAMES: u32 = 8;
 /// This part of the time between two pictures is the card's. The rest is for a frame that takes longer than the others.
@@ -83,8 +86,8 @@ pub struct Pace {
     /// The picture's width and height, as a part of the screen's.
     pub part: f32,
     pub smallest: f32,
-    /// It holds so many pictures a second, see `held`, and doesn't just give way to what takes too long.
-    holds: bool,
+    /// It holds so many pictures a second, see `held`, and doesn't just give way to what takes too long. The smallest it gets then.
+    holds: Option<f32>,
     /// The times of the frames that are judged together, where the one in the middle counts.
     times: Vec<f32>,
     quickest: f32,
@@ -114,19 +117,23 @@ pub struct Pace {
 
 impl Pace {
     /// The largest picture that lets the card draw so many a second. The quickest of many frames says what they cost at
-    /// best, and on a phone that is far from what one gets. So here half of them have to be in time.
-    pub fn held(fps: f64) -> Self {
+    /// best, and on a phone that is far from what one gets. So here half of them have to be in time. `density`: pixels for one of
+    /// the page's own in a whole picture. It never gets fewer than one for each, and begins there: more is sharper and no more than that.
+    pub fn held(fps: f64, density: f32) -> Self {
+        let sharp = density >= 1.0;
+        let least = if sharp { (HELD_DOTS / density).max(HELD_SMALLEST) } else { HELD_SMALLEST };
+        let first = if sharp { (1.0 / density).max(HELD_SMALLEST) } else { HELD_FIRST };
         Pace {
-            part: HELD_FIRST,
-            smallest: HELD_FIRST,
-            holds: true,
+            part: first,
+            smallest: first,
+            holds: Some(least),
             ..Pace::new((1000.0 / fps * HELD_SHARE) as f32)
         }
     }
 
     pub fn new(aim: f32) -> Self {
         Pace {
-            holds: false,
+            holds: None,
             times: Vec::new(),
             aim,
             part: 1.0,
@@ -228,12 +235,12 @@ impl Pace {
             }
             return;
         }
-        let [least, smaller] = if self.holds { [HELD_SMALLEST, HELD_SMALLER] } else { [SMALLEST, SMALLER] };
-        if self.seconds < 1.0 || self.frames < if self.holds { HELD_FRAMES } else { FRAMES } {
+        let [least, smaller] = self.holds.map_or([SMALLEST, SMALLER], |least| [least, HELD_SMALLER]);
+        if self.seconds < 1.0 || self.frames < if self.holds.is_some() { HELD_FRAMES } else { FRAMES } {
             return;
         }
         let half = self.times.len() / 2;
-        let took = match self.holds {
+        let took = match self.holds.is_some() {
             true => *self.times.select_nth_unstable_by(half, f32::total_cmp).1,
             false => self.quickest,
         };
@@ -267,12 +274,12 @@ impl Pace {
     /// the picture can give way again. Call `starts_over` with the new canvas.
     pub fn canvas(&self, pixels: f64) -> Option<f64> {
         let fewer = pixels * (SMALLEST * SMALLEST) as f64;
-        (!self.holds && self.stuck >= STUCK && fewer >= FEWEST_PIXELS).then_some(fewer)
+        (self.holds.is_none() && self.stuck >= STUCK && fewer >= FEWEST_PIXELS).then_some(fewer)
     }
 
     /// All of a new canvas is drawn. `next` is the number of the first frame on it.
     pub fn starts_over(&mut self, next: u64) {
-        (self.part, self.stuck, self.since) = (if self.holds { self.part } else { 1.0 }, 0, next);
+        (self.part, self.stuck, self.since) = (if self.holds.is_some() { self.part } else { 1.0 }, 0, next);
         self.times.clear();
         (self.quickest, self.frames, self.seconds) = (f32::INFINITY, 0, 0.0);
         self.beats = self.beats.map(|_| [0; 2]);
@@ -292,7 +299,7 @@ impl Pace {
         if self.aim > 0.0 && ms > 0.0 && frame >= self.since {
             self.quickest = self.quickest.min(ms);
             self.frames += 1;
-            if self.holds {
+            if self.holds.is_some() {
                 self.times.push(ms);
             }
         }
@@ -362,22 +369,36 @@ mod tests {
     #[test]
     fn a_phone_gets_the_largest_picture_that_holds_thirty() {
         // The Village painted, as measured: whole pictures at 14 a second.
-        let (part, fps) = on_a_phone(&mut Pace::held(30.0), 5.0, 65.0, 60.0);
+        let (part, fps) = on_a_phone(&mut Pace::held(30.0, 0.0), 5.0, 65.0, 60.0);
         assert!((0.54..0.64).contains(&part) && fps > 29.0, "{part}, {fps} a second");
         // One with little to do has a whole picture, and it takes no more than half a minute.
-        let (part, _) = on_a_phone(&mut Pace::held(30.0), 3.0, 12.0, 30.0);
+        let (part, _) = on_a_phone(&mut Pace::held(30.0, 0.0), 3.0, 12.0, 30.0);
         assert_eq!(part, 1.0);
         // Never under half, however long it takes, and there at once: at four a second that is no more than eight frames
         // for each step.
-        let mut pace = Pace::held(30.0);
+        let mut pace = Pace::held(30.0, 0.0);
         assert_eq!(on_a_phone(&mut pace, 150.0, 200.0, 8.0).0, HELD_SMALLEST);
         assert_eq!(pace.canvas(2_450_000.0), None, "the canvas stays, and with it the names' and the menu's sharpness");
         // Where it holds, it stays where it is.
-        let mut pace = Pace::held(30.0);
+        let mut pace = Pace::held(30.0, 0.0);
         on_a_phone(&mut pace, 5.0, 65.0, 60.0);
         let was = pace.part;
         on_a_phone(&mut pace, 5.0, 65.0, 30.0);
         assert!((pace.part - was).abs() < 0.03, "{was} and then {}", pace.part);
+    }
+
+    #[test]
+    fn a_sharper_picture_gives_way_to_a_few_dots_less_than_the_pages_own() {
+        let mut pace = Pace::held(36.0, 1.5);
+        assert_eq!(pace.part, 1.0 / 1.5, "it begins as it always was");
+        // The slowest place of a town falls a little under that, and one with room gets all of it.
+        assert_eq!(on_a_phone(&mut pace, 25.0, 15.0, 20.0).0, HELD_DOTS / 1.5);
+        assert_eq!(on_a_phone(&mut Pace::held(36.0, 1.5), 8.0, 7.0, 40.0).0, 1.0);
+        // Coming into the slow one with a whole picture it gives way at once.
+        let mut pace = Pace { part: 1.0, ..Pace::held(36.0, 1.5) };
+        assert_eq!(on_a_phone(&mut pace, 25.0, 15.0, 6.0).0, HELD_DOTS / 1.5);
+        assert_eq!(Pace::held(36.0, 4.0).smallest, HELD_SMALLEST);
+        assert_eq!([Pace::held(36.0, 1.0).part, Pace::held(36.0, 0.0).part], [1.0, HELD_FIRST]);
     }
 
     #[test]

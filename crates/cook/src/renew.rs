@@ -1622,6 +1622,43 @@ pub fn shown_from(file: &[u8], hides: &[(String, usize)]) -> Result<(Vec<u8>, St
     Ok((new, format!("{copies} copies in {runs} runs aren't drawn nearer than their shader shows them: {}. {left} small ones stay as they are, since their painted steps show near by. {packs} of {} packs of groups changed, and nothing in them but that; all else is the same to the byte.", by.join(", "), a.groups.len())))
 }
 
+/// A finished zone file with nothing in these texture tiles, and all else to the byte as it is.
+pub fn without_tiles(file: &[u8], tiles: &[usize]) -> Result<(Vec<u8>, String), String> {
+    let text = |e: format::Error| e.to_string();
+    let words = aligned(file);
+    let z = format::zone::ZoneFile::read(&bytemuck::cast_slice(&words)[..file.len()]).map_err(text)?;
+    let was = z.parts().map_err(text)?;
+    let zip = |b: &[u8]| crate::store::packed(b, 19);
+    if was.write(&zip).map_err(text)? != file {
+        return Err("this packer doesn't write the file as it is, so it can't say what it changed".into());
+    }
+    let mut parts = z.parts().map_err(text)?;
+    // As it is packed for a tile of the same kind: a reader refuses numbers in another packing.
+    let blank = vec![0u8; PAGE_SIZE];
+    for &t in tiles {
+        let p = parts.tiles.get_mut(t).ok_or("it has no such tile")?;
+        *p = if p.packing == packing::EXACT { pack_numbers(&blank) } else { pack(&blank) };
+    }
+    let new = parts.write(&zip).map_err(text)?;
+    let words = aligned(&new);
+    let y = format::zone::ZoneFile::read(&bytemuck::cast_slice(&words)[..new.len()]).map_err(text)?;
+    let now = y.parts().map_err(text)?;
+    let empty: rustc_hash::FxHashSet<usize> = tiles.iter().copied().collect();
+    let tables = was.look == now.look && was.solids == now.solids && was.tables == now.tables && was.more == now.more && was.fields == now.fields && was.pages == now.pages;
+    let alike = |(p, q): (&GroupPacks, &GroupPacks)| p.record == q.record && p.parents == q.parents && p.base == q.base && p.near == q.near;
+    let groups = was.groups.len() == now.groups.len() && was.groups.iter().zip(&now.groups).all(alike);
+    let others = was.tiles.len() == now.tiles.len() && (0..was.tiles.len()).all(|t| empty.contains(&t) || was.tiles[t] == now.tiles[t]);
+    if !tables || !groups || !others {
+        return Err("something else changed too".into());
+    }
+    let weighs = |p: &[Pack]| p.iter().map(|p| p.stored.len()).sum::<usize>();
+    let near = was.groups.iter().filter_map(|g| g.near.as_ref()).map(|n| n.stored.len()).sum::<usize>();
+    let base = was.groups.iter().map(|g| g.base.stored.len()).sum::<usize>();
+    let [before, after] = [weighs(&was.tiles), weighs(&now.tiles)];
+    let said = format!("{} of {} tiles are empty now: their {before} bytes became {after}. Groups {base}, near parts {near}, solid pages {}", empty.len(), was.tiles.len(), weighs(&was.solids));
+    Ok((new, said))
+}
+
 /// A group in the new packing, and its near part if it has one.
 type Linked = (Pack, Option<Pack>);
 /// The coarser groups that a group can be packed by, if nothing finer leads into it. None for a group with so many

@@ -112,7 +112,9 @@ export default defineZone({ slug: 'nine-dragon-v2', name: 'Nine Dragon City', se
   // The one switch for its card in the menu. When the city is finished this line goes; { card: false } takes the card away. Then `wshard traits` and `tables`, no cook.
   // Phones may choose it too. Is it too much for some, `phones: 'most'` or `'none'` says there that it needs a computer: docs/low.md.
   zone.menu({ early: true });
-  // The rock below and the Night Market's paving. The other streets wear what the walls wear, and stay painted on phones.
-  zone.underfoot('land', 'paved');
+  // The rock below, the Night Market's paving and, in the phones' file alone, the other streets' slabs. On computers those wear what the walls wear.
+  zone.underfoot('land', 'paved', 'street');
+  // its windows are in the houses' far looks, and phones leave those out unless asked
+  zone.keepsAfar();
   if (process.env.NINE_TELL) { console.table(told); console.log(cut ?? '', 'left out at the western gate', way, 'things', out, 'signs', named, held, houses, boxed, pictures, 'moves', moves, behind, more, stands, counted, hid, 'stored', Object.values(told).reduce((s, r) => s + r.stored, 0), 'placed', Object.values(told).reduce((s, r) => s + r.placed, 0)); }
 });

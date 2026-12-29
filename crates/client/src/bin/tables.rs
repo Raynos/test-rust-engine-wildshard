@@ -3,6 +3,8 @@
 //! missing or isn't what this program would write: a page would load that zone's whole file then.
 //! Given the page's `client_bg.wasm` too, it also fails if that page takes tables of other code.
 //! See `links.rs`.
+//! `tables unread <file.wshard>`: the texture tiles that nothing reads in low graphics, one number a line, for `cook unread`. In a
+//! plainer file for phones they are only weight.
 //!
 //! `name.shade` beside a zone says how much light its models lose in shade: see `dark_of`. It isn't put online.
 //! `name.traits`, `name.winds`, `name.water` and `name.carries` beside a zone go into the world's own, if a world file is given, and
@@ -26,11 +28,12 @@ use client::fits;
 use client::front::{self, Start};
 use client::layout;
 use client::links::{Links, WANTED};
-use client::needs::ENGINE_TEXT;
+use client::needs::{ENGINE_TEXT, Shaders};
 use client::numbers;
 use client::pieces::{PACKS, Pieces};
 use client::plants::Needs;
 use client::pushed;
+use client::reads::OwnSky;
 use client::steeds;
 use client::traits::{Told, Traits};
 use client::zone::{Body, Head, Zone, check_all};
@@ -277,6 +280,21 @@ fn brief_of(path: &Path, hash: [u8; 32]) -> Result<(Brief, u32, Vec<FieldRow>), 
     }
     let numbers = (0..facts.head.tiles).filter(|&t| facts.holds_numbers(t)).count() as u32;
     Ok((Brief::of(hash, &facts), numbers, facts.fields))
+}
+
+/// The tiles of a zone that no shader of low graphics reads, with what its `.traits` say of them. All of its sky counts as read.
+fn unread(path: &Path) -> Result<Vec<usize>, String> {
+    let file = File::open(path).map_err(|e| e.to_string())?;
+    let size = file.metadata().map_err(|e| e.to_string())?.len();
+    let tables = std::fs::read(path.with_extension("tables")).map_err(|e| format!("its tables: {e}"))?;
+    let (_, mut facts, _) = Zone::open(Box::new(OnDisk(RefCell::new(file), size)), Some(&tables[..]))?;
+    let said = path.with_extension("traits");
+    let traits = Traits::read(&std::fs::read_to_string(&said).map_err(|e| format!("{}: {e}", said.display()))?)?;
+    facts.stand_on(&traits.underfoot);
+    facts.afar_in_low = traits.afar_in_low;
+    let own = if traits.ground_in_low { Shaders::GroundAndWater } else { Shaders::Water };
+    let read = own.tiles_read(&facts, OwnSky::All);
+    Ok((0..read.len()).filter(|&t| read[t] == 0).collect())
 }
 
 /// Says how many blocks of the plants' maps are held at once at the fullest place. A computer has to have room for them all.
@@ -645,6 +663,16 @@ fn main() {
     let only_check = names.first().is_some_and(|n| n == "check");
     if only_check {
         names.remove(0);
+    }
+    if names.len() == 2 && names[0] == "unread" {
+        match unread(Path::new(&names[1])) {
+            Ok(list) => list.iter().for_each(|t| println!("{t}")),
+            Err(e) => {
+                eprintln!("{}: {e}", names[1]);
+                std::process::exit(1);
+            }
+        }
+        return;
     }
     if names.is_empty() {
         eprintln!("tables <file.wshard> ... [file.wsworld]");

@@ -130,11 +130,21 @@ impl Shaders {
         }
     }
 
+    /// The ground's as well, for a zone that asks for them.
+    pub fn and_ground(self) -> Shaders {
+        match self {
+            Shaders::Few => Shaders::Ground,
+            Shaders::Water => Shaders::GroundAndWater,
+            _ => self,
+        }
+    }
+
     /// Is this one of its jobs made?
     pub fn has(self, f: &Facts, job: usize) -> bool {
         let kind = f.jobs[job].kind;
         let cut_out = || kind != FAR && Variant::from_bits(kind as u8).alpha == Alpha::Mask;
-        let few = || kind == SKY || cut_out() || wears(f, &f.never_painted, job as u32);
+        let afar = || f.afar_in_low && kind != SKY && kind & FAR != 0;
+        let few = || kind == SKY || cut_out() || afar() || wears(f, &f.never_painted, job as u32);
         let seen_through = || kind != SKY && kind != FAR && Variant::from_bits(kind as u8).alpha == Alpha::Blend;
         match self {
             Shaders::All => true,
@@ -312,6 +322,14 @@ mod tests {
             has
         };
         assert_eq!([has(Shaders::of(true, 3)), has(Shaders::of(true, 4))], [and_water(few), and_water(with_ground)]);
+        assert_eq!([1, 2, 3, 4].map(|n| Shaders::of(true, n).and_ground()), [2, 2, 4, 4].map(|n| Shaders::of(true, n)));
+        assert_eq!([true, false].map(|may| Shaders::of(may, 0).and_ground()), [Shaders::All, Shaders::None]);
+        // A town asks for its windows, and nothing else comes with them.
+        let town = Facts { afar_in_low: true, ..f.clone() };
+        let mut with_afar = few;
+        with_afar[6] = true;
+        assert_eq!(std::array::from_fn(|job| Shaders::Few.has(&town, job)), with_afar);
+        assert_eq!(std::array::from_fn(|job| Shaders::None.has(&town, job)), [false; 8]);
         // The wall shares the ground's shader and stays painted all the same.
         let passes_by = |s: Shaders| [0, 1, 2, 3].map(|m| s.passes_by(&f, m));
         assert_eq!(passes_by(Shaders::Ground), [false, true, false, false]);

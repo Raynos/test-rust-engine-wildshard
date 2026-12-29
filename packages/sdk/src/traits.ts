@@ -126,6 +126,10 @@ export class Traits {
       this.under.add(s);
     }
   }
+  /** See `Zone.keepsAfar`. */
+  keepsAfar(): void { this.once('zone.keepsAfar()', 'afar', 'low'); }
+  /** See `Zone.keepsGround`. */
+  keepsGround(): void { this.once('zone.keepsGround()', 'ground', 'low'); }
   private readonly must = new Set<Needed>();
   /** See `Zone.mustHave`. */
   mustHave(...what: Needed[]): void {
