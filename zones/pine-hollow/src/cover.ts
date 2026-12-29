@@ -86,7 +86,8 @@ export async function cover(zone: Zone, bare?: { at: (x: number, z: number) => b
     // What stands under knee height is walked over, as in the room. Its cliff pieces are only pictures on the land; here they are solid too.
     const blocks = (o: number): boolean => cliff || !!solids.get(g) && [...solidHulls(solids.get(g)![o / 16])].length > 0, one = new Mesh(g, material);
     // Logs, stumps, roots and branches lie under closed crowns: from 350 m on nobody can see them.
-    if (!cliff && !model.startsWith('rock')) far(one, 'none', { thin: 120, gone: 350 });
+    // The dry branches are twigs half a metre wide whose coarsest shape is one triangle. So their coarser shapes come later, and they leave before the last one.
+    if (!cliff && !model.startsWith('rock')) far(one, 'none', model.startsWith('dry_branches') ? { thin: 50, gone: 110, rounder: 4 } : { thin: 120, gone: 350 });
     // Loose rocks are 1 to 3 m wide.
     if (!cliff && model.startsWith('rock')) far(one, 'none', { thin: 300, gone: 700 });
     // A cliff leaves too, but a plain rock stays in its place.
