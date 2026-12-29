@@ -69,8 +69,9 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>,
     // (in the halls even plain things may be a wet floor: planks, gratings, the bilge's water)
     // Low graphics paints everything built in one colour a point. The outside walls and chimneys keep their bricks and blocks there: without them they
     // were bare brown pipes. Both wear one shader, which the zone has anyway, so it needs no more than before.
+    // The quarry's rock keeps its beds there in the same way: the material with the look from afar, all of it large rock but for 57 blocks.
     const walls = at === 'outside' && (layer === T.REDBRICK || layer === T.BRICK) ? { painted: false } : {};
-    const [own, more] = PAINT[layer] ?? [W.plain], s = own === W.plain && at !== 'outside' ? W.paving : own; return material(s, { base: maps.base(layer), detail: maps.detail(layer), ...lamps(at), ...(s === W.paving ? wet(at) : {}), ...more }, sides === 2 ? { ...DOUBLE, ...walls } : own === W.rock && at === 'outside' ? { far: { look: 'rock', turns: { noise: .03 } } } : walls);
+    const [own, more] = PAINT[layer] ?? [W.plain], s = own === W.plain && at !== 'outside' ? W.paving : own; return material(s, { base: maps.base(layer), detail: maps.detail(layer), ...lamps(at), ...(s === W.paving ? wet(at) : {}), ...more }, sides === 2 ? { ...DOUBLE, ...walls } : own === W.rock && at === 'outside' ? { painted: false, far: { look: 'rock', turns: { noise: .03 } } } : walls);
   };
   const NAMES = Object.fromEntries(Object.entries(T).map(([k, v]) => [v, k.toLowerCase()])), nameOf = (l: number): string => (l >= 100 ? 'leaves' : l >= 80 ? 'fallen leaves' : l >= 64 ? 'marks' : NAMES[l] ?? `layer ${l}`);
   const setUv = (h: Heap, layer: number, u: number, v: number): void => { if (layer >= 64 && layer < 80) { const d = layer - 64; h.U.push((d % 4 + u) / 4, (Math.floor(d / 4) + 1 - v) / 4); } else { const k = layer === T.BRICK ? .52 : 1; h.U.push(u * k, v * k); } };
