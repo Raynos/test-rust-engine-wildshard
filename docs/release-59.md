@@ -38,7 +38,7 @@ Nine Dragon City keeps more of its large houses from afar, on top of [release 58
 - **Steep gullies can still hold somebody for some seconds,** one chance walk in twenty in the Village
 - **On computers with little graphics memory Nine Dragon City stays the plainer one**
 - **On computers with a middling amount of graphics memory a large shadow beside the city's arrival square is missing**
-- **In Pine Hollow's wood the browser takes about 0.5 GB more than with 56.1** (middle of five visits each: 4,860 and 5,358 MB with 57). Most of that is store the page asks for itself: pages and textures that came late, and came more often with 57. About 0.1 GB has no explanation and may be chance. This release adds nothing that could be found: 4,641 MB with 58 and 4,742 with the new Pine Hollow, three visits each, and one and the same page differs by up to 830 MB from visit to visit
+- **In Pine Hollow's wood the browser takes about 0.5 GB more than with 56.1** (middle of five visits each: 4,860 and 5,358 MB with 57). Most of that is store the page asks for itself: pages and textures that came late, and came more often with 57. About 0.1 GB has no explanation and may be chance. 58.1 added nothing that could be found: 4,641 MB with 58 and 4,742 with the new Pine Hollow, three visits each, and one and the same page differs by up to 830 MB from visit to visit
 - **After a fast flight through the city detail can stay coarse for a while**
 
 ## For those who work on it
