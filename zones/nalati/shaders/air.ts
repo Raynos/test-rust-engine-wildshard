@@ -3,7 +3,7 @@ import { shader } from './common.ts';
 
 /** uv.x is -1 to 1 across, uv.y 0 at the foot to 1 at the top. aWide: half the width here in metres, and a number of its own. */
 export const vapour = shader({
-  name: 'vapour', uses: ['lit', 'end'], textures: ['noise'], extra: ['aWide'], maxOffset: 2, params: { rise: .06, thick: .35, tall: 1, flame: 0 },
+  name: 'vapour', uses: ['lit', 'end'], extra: ['aWide'], maxOffset: 2, params: { rise: .06, thick: .35, tall: 1, flame: 0 },
   code: /* wgsl */ `
 fn move_vapour(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
   let to = v.eye.xz - v.pos.xz;
@@ -11,11 +11,12 @@ fn move_vapour(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
   let sway = sin(v.time * 1.1 + v.extra.y * 6.3 - v.uv.y * 4.0) * v.uv.y * .22 * v.extra.x;
   return vec3f(side.x, 0.0, side.y) * (v.uv.x * v.extra.x + sway);
 }
+// The room's soft noise, reckoned here and not read from its picture: a ribbon stretches 256 texels so far that the 4 x 4 blocks they are packed in stood in the mist as steps and upright bands. Two octaves: soft round billows, like the room's puffs.
+fn vapour_cloud(q: vec2f) -> f32 { return ws_noise2(q) * .7 + ws_noise2(q * 2.0 + 17.3) * .3; }
 fn surface_vapour(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let u = vec2f(p.uv.x * .11 + p.extra.y * .37, p.uv.y * $tall - p.time * $rise);
-  let k = vec2f(.11, $tall);
-  let a = ws_tex(m, $noise, u, p.ddx_uv * k, p.ddy_uv * k).r;
-  let b = ws_tex(m, $noise, u * 2.3 + vec2f(.31, -p.time * $rise * .7), p.ddx_uv * k * 2.3, p.ddy_uv * k * 2.3).g;
+  let a = min(vapour_cloud(u * 4.0) * 1.15, 1.0);
+  let b = clamp(vapour_cloud((u * 2.3 + vec2f(.31, -p.time * $rise * .7)) * 8.0) * 1.1 - .03, 0.0, 1.0);
   let puff = a * .6 + b * .4;
   let edge = 1.0 - smoothstep(.15, 1.0, abs(p.uv.x) + (puff - .5) * .9);
   let n = normalize(p.view + vec3f(0.0, .6, 0.0));
