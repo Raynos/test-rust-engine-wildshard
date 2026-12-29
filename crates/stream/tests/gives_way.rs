@@ -92,6 +92,9 @@ fn stay(rig: &mut Rig, yaw: f32, jump: bool, seconds: f64, stalls: [f64; 2], slo
             goes = Some(since);
         }
         lost += u32::from(goes.is_some() && !stands);
+        if lost == 1 && !stands {
+            says += &format!(" [at {since:.2} s: {}]", rig.brain.lacks_near_by(30.0));
+        }
         if since >= next {
             let s = &rig.brain.stats;
             says += &format!(" {:.3}/{:.2}/{}", s.quality, s.full[0], s.queued + s.in_flight);

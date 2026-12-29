@@ -225,6 +225,9 @@ const SHOWN: f32 = 0.014;
 /// somewhere, and what the ladder and the nearest things take gives way at none of them. So once that has lasted so many seconds, all
 /// distances shrink, those too, and again after each of so many more until everything fits.
 const STARVES_S: [f32; 2] = [2.5, 1.0];
+/// As long as the levels still have something to give, they get so many seconds first: they give way for less, and what they do fits a
+/// roomier store better.
+const GIVES_FIRST_S: f32 = 8.0;
 /// So many halvings at a time, and in all.
 const STARVES: [f32; 2] = [0.125, 0.5];
 const STARVED: f32 = 4.0;
@@ -429,6 +432,8 @@ pub(crate) struct Starving {
     pub down: f32,
     /// For so many seconds something has waited in vain.
     waits_s: f32,
+    /// By the last sweep no level of detail brings the pools under their mark.
+    spent: bool,
     /// It gave way here, so nothing comes back before the camera moves.
     gave: bool,
     /// After a jump: the distances still grow, and detail waits for that.
@@ -1402,6 +1407,7 @@ impl Brain {
         // a margin that once found room would keep the picture coarse for good.
         let tight: Levels = std::array::from_fn(|k| entries[k].max((z.pools[1][k] + least[1]) * scale));
         let may_rise = |goal: f32| fit(&drawn, goal).min(last).max(fit(&tight, goal));
+        let spent = at(&own, fits(MARK)) > MARK + MARK_IS_HELD;
         let rests = self.rests();
         let back = may_rise(MARK).max(if self.rested_s < FORGETS_S { self.sizes.kept.asked } else { 0.0 });
         let back = back.max(self.sizes.too_fine.map_or(0.0, |f| (f + halvings) * 0.5));
@@ -1518,6 +1524,7 @@ impl Brain {
         if needs_no_more && !self.sizes.starving.feeds && !self.settles_yet() && looked && steady && unseen <= 0.02 && new >= halvings && may_rise(ARRIVES_TO) >= halvings - REST_STEP {
             self.arrive.goes_on = false;
         }
+        self.sizes.starving.spent = spent;
         self.set_goal(new.min(LAST), new_m);
         self.let_go_behind(behind);
     }
@@ -1745,7 +1752,9 @@ impl Brain {
         // Who hasn't heard of the last change yet still holds what was needed before it.
         let heard = self.want_due.len() < 64;
         // At rest what was let go comes back only below the mark, see `gaps.rs`. The levels of detail go there by themselves if they can.
-        let ends = self.rests() && self.now - self.sizes.changed_at > f64::from(STARVES_S[1]);
+        let spent = self.cfg.begins_least || self.sizes.starving.spent;
+        let ends = spent && self.rests() && self.now - self.sizes.changed_at > f64::from(STARVES_S[1]);
+        let first = if spent { STARVES_S[0] } else { GIVES_FIRST_S };
         let most = if ends { MARK + MARK_IS_HELD } else { FULL };
         let waits = self.queued.len() as f32 + self.stats.in_flight as f32 > needed * FEW_WAIT;
         let begins = self.settles_yet();
@@ -1762,7 +1771,7 @@ impl Brain {
             s.same_s = 0.0;
             if heard {
                 s.waits_s += self.dt;
-                if s.waits_s >= STARVES_S[0] {
+                if s.waits_s >= first {
                     s.waits_s -= STARVES_S[1];
                     s.down = (s.down + (0.5 * (full / MARK).log2()).clamp(STARVES[0], STARVES[1])).min(STARVED);
                     (s.gave, s.feeds) = (true, false);
