@@ -21,6 +21,8 @@ const SIZES: [(&str, PoolSizes); 6] = [
     ("iphone", PoolSizes::IPHONE),
     ("tiny", PoolSizes::TINY),
 ];
+/// What a card begins with that isn't Apple's.
+const MIDDLE: usize = 1;
 /// What a machine with little memory begins with, and what a phone does.
 const SMALL: usize = 2;
 const PHONE: usize = 3;
@@ -124,10 +126,26 @@ impl Taken {
         }
     }
 
-    /// The size that `begin` will choose, as far as the first files need to know it: they are asked for before the card is there. All that the card
-    /// may change is large into middle, and a phone's size.
-    pub fn first_share(memory: Option<f64>, phone: bool, known: Option<&str>, died: Option<&str>, ends: u32) -> Share {
-        Taken::begin(Machine { memory, phone, card: None }, false, known, died, ends).0.share
+    /// Whether a visit takes the plainer files. They are asked for before the card is there, but all that the card may change of what `begin`
+    /// chooses is large into middle, and a phone's size.
+    pub fn takes_plainer(memory: Option<f64>, phone: bool, known: Option<&str>, died: Option<&str>, ends: u32) -> bool {
+        Taken::begin(Machine { memory, phone, card: None }, false, known, died, ends).0.has_few()
+    }
+
+    /// Too few pages for a large city in full.
+    fn has_few(self) -> bool {
+        self.share.is_small() || !self.may_grow()
+    }
+
+    /// Whether the pages that come late may be asked for: with the middle size not right after a loss, since they may have been why.
+    pub fn may_grow(self) -> bool {
+        self.share.size != MIDDLE || !self.again || self.clears
+    }
+
+    /// This size without its late pages, because the card has no room for them or was lost over them. A large city has holes then,
+    /// so the next visit begins one smaller, and in the end with the plainer files. None: nothing is remembered.
+    pub fn too_short(self) -> Option<Taken> {
+        (!self.share.is_small()).then(|| self.smaller()).flatten()
     }
 
     /// What a visit begins with, and what the next one must know from now on, if that is new: a visit may end without a word.
@@ -368,7 +386,11 @@ impl Share {
         parts.next().is_none_or(counts).then_some(share)
     }
 
-    /// Too few pages for a large city in full.
+    pub fn is_below(self, other: Share) -> bool {
+        self.size > other.size
+    }
+
+    /// Too few pages for a large city in full, whatever comes late.
     pub fn is_small(self) -> bool {
         self.size >= SMALL
     }
@@ -421,12 +443,43 @@ mod tests {
             for (known, died) in known.iter().flat_map(|k| [None, Some("large"), Some("middle"), Some("small")].map(|d| (k.as_deref(), d))) {
                 for (ends, apple) in [(0, true), (0, false), (2, true), (2, false)] {
                     let machine = Machine { card: Some(Card { apple }), ..computer(memory) };
-                    let begun = Taken::begin(machine, false, known, died, ends).0.share;
-                    assert_eq!(Taken::first_share(memory, false, known, died, ends).is_small(), begun.is_small(), "{memory:?} {known:?} {died:?} {ends} {apple}");
+                    let begun = Taken::begin(machine, false, known, died, ends).0;
+                    assert_eq!(Taken::takes_plainer(memory, false, known, died, ends), begun.has_few(), "{memory:?} {known:?} {died:?} {ends} {apple}");
                 }
             }
         }
-        assert_eq!([Some(4.0), Some(8.0), None].map(|gb| Taken::first_share(gb, false, None, None, 0).is_small()), [true, false, false]);
+        assert_eq!([Some(4.0), Some(8.0), None].map(|gb| Taken::takes_plainer(gb, false, None, None, 0)), [true, false, false]);
+    }
+
+    /// Once lost, the card isn't asked for the late pages again, and never a large city in full with the few that are left.
+    #[test]
+    fn a_middle_size_that_stays_short_takes_the_plainer_files_next_time() {
+        let pc = Machine { card: Some(Card { apple: false }), ..computer(None) };
+        let begin = |known: &str| Taken::begin(pc, false, Some(known), None, 0).0;
+        let plainer = |known: &str| Taken::takes_plainer(None, false, Some(known), None, 0);
+        let first = Taken::begin(pc, false, None, None, 0).0;
+        assert!(first.may_grow() && !first.has_few());
+        let lost = first.less().unwrap();
+        assert_eq!((lost.share.name(), lost.may_grow()), ("middle", false));
+        // The visit ends before the minute of peace is over.
+        let known = lost.to_remember();
+        // (nothing knows yet that this card gets the middle, but a remembered size is never made larger)
+        assert!(plainer(&known) && !begin(&known).may_grow());
+        // After it everything is as before, unless the late pages themselves were refused, or there when the card was lost.
+        assert!(lost.proven().may_grow() && !plainer(&lost.proven().to_remember()));
+        let next = first.too_short().unwrap();
+        assert_eq!(next.share.name(), "small");
+        let mut known = next.to_remember();
+        for _ in 0..WAITS[LOST as usize] {
+            assert!(plainer(&known) && begin(&known).share.is_small());
+            known = begin(&known).proven().to_remember();
+        }
+        // Then it tries them once more.
+        assert!(begin(&known).may_grow() && !plainer(&known));
+        // A large one keeps what it had, and nothing is below the small one for this.
+        let large = Taken::begin(computer(None), false, None, None, 0).0;
+        assert!(large.less().unwrap().may_grow());
+        assert_eq!((large.too_short().unwrap().share.name(), next.too_short()), ("middle", None));
     }
 
     #[test]

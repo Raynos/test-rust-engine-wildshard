@@ -365,6 +365,7 @@ impl Renderer {
     ) -> Result<Renderer, String> {
         let errors = Rc::new(RefCell::new(ErrorLog::default()));
         let gpu = Gpu::open(&sizes, errors, bloom || grades, setup).await?;
+        let sizes = PoolSizes { pages: gpu.pages, ..sizes };
         let making = Making::new(setup.makers > 0);
         Self::build(canvas, gpu, sizes, size, bloom, making, |gpu, layout| {
             PipelineManager::new(gpu, layout, limits)
@@ -422,6 +423,7 @@ impl Renderer {
         let bloom = !self.engine.glow.is_empty();
         let alpha = self.gpu.light_format == "rgba16float";
         let gpu = Gpu::open(&sizes, errors, alpha, setup).await?;
+        let sizes = PoolSizes { pages: gpu.pages, ..sizes };
         let making = Making::new(false);
         let mut fresh = Self::build(self.canvas, gpu, sizes, size, bloom, making, |gpu, layout| {
             pipelines.change_device(gpu, layout, frame, blame, gently);

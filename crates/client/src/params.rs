@@ -785,8 +785,8 @@ pub fn leaner(made: String) -> String {
 /// The names that a page goes by. Low graphics take the plainer files, and a phone always does: it has no room for the others with
 /// high graphics either. `share`: what the page begins with. With a small one a computer takes them too: in 24,000 pages the whole of a large city
 /// never came to rest, and houses 40 m off had no fronts. Nothing else decides it, so neither the menu nor the map can ask for another.
-pub fn files_for(made: String, low: bool, phone: bool, share: Share) -> String {
-    if low || phone || share.is_small() { leaner(made) } else { made }
+pub fn files_for(made: String, low: bool, phone: bool, plainer: bool) -> String {
+    if low || phone || plainer { leaner(made) } else { made }
 }
 
 /// Whether a page that goes by these names takes a plainer file for this zone. It is there if its tables are.
@@ -865,7 +865,7 @@ mod tests {
         let share = |name| Share::named(name).unwrap();
         let on = |query: &str, low: bool, picked: &str, phone: bool, share: Share| {
             let p = Params::on_page(query, low, picked).unwrap();
-            let made = files_for(made.into(), p.low, phone, p.pools.unwrap_or(share));
+            let made = files_for(made.into(), p.low, phone, p.pools.unwrap_or(share).is_small());
             let tables = beside(&made, "city", "tables");
             assert_eq!(tables.contains("lean_"), zone(&made, "city").contains("lean_"), "never one with the other's tables");
             zone(&made, "city")

@@ -658,6 +658,8 @@ pub struct PoolSizes {
     pub pages: u32,
     /// So many of them are there from the start, if there are more.
     pub first: u32,
+    /// The others come later or never: such a card isn't asked for all at once.
+    pub only_late: bool,
     pub tiles: u32,
     /// So many of them are there from the start, if there are more. Eight lie in a layer.
     pub tiles_first: u32,
@@ -773,6 +775,7 @@ impl PoolSizes {
         // is asked for more detail for it, `client::steering::rows` ends at the same number.
         pages: 62_000,
         first: PAGES_AT_FIRST,
+        only_late: false,
         // 2,048 layers of eight, the most that a picture may have. 92 % may be needed at once, 15,073: a city beside other zones
         // takes more than the 11,315 of the pool before.
         tiles: 16_384,
@@ -819,6 +822,7 @@ impl PoolSizes {
     pub const MIDDLE: PoolSizes = PoolSizes {
         pages: 54_000,
         first: 32_000,
+        only_late: true,
         tiles: 12_288,
         tiles_first: 12_288,
         indices: 24 * 1024 * 1024,
@@ -892,6 +896,12 @@ impl PoolSizes {
             return (self.pages - self.first, true);
         }
         (if self.pages > PAGES_A_PIECE && !fits(self.pages) { PAGES_A_PIECE } else { 0 }, false)
+    }
+
+    /// What a card gets of these that binds so much. Where the others may only come late, one that can't take them later has the first ones.
+    pub fn on(&self, binds: f64, buffers: f64, late: bool) -> PoolSizes {
+        let cut = self.only_late && !self.first_piece(binds, buffers, late).1;
+        PoolSizes { pages: if cut { self.pages.min(self.first) } else { self.pages }, ..*self }
     }
 
     /// Tiles that aren't there at first, and come once somebody needs them: `Pools::grow_tiles`.
@@ -1632,7 +1642,12 @@ pub(crate) mod tests {
         // 500 MB at first and 844 in the end, and no zone is asked for more detail for it.
         assert_eq!(middle.first_piece(mb(512.0), 10.0, true), (22_000, true));
         assert_eq!((middle.biggest(22_000), middle.pages * 16 / 1_024, middle.rows()), (mb(500.0), 843, 1_280.0));
+        // Never all of the middle's at once: whoever can't take the late ones later goes without. A large one has them from the start then.
+        let has = |s: &PoolSizes, binds, buffers, late| s.on(mb(binds), buffers, late).pages;
+        assert_eq!((has(&middle, 4_096.0, 10.0, true), has(&middle, 4_096.0, 8.0, true), has(&middle, 4_096.0, 10.0, false), has(&middle, 128.0, 10.0, true)), (54_000, 32_000, 32_000, 32_000));
+        assert_eq!((has(&large, 4_096.0, 8.0, true), has(&large, 4_096.0, 10.0, false)), (large.pages, large.pages));
         for s in [PoolSizes::SMALL, iphone] {
+            assert_eq!(s.on(mb(4_096.0), 8.0, false), s);
             assert_eq!(s.first_piece(mb(4_096.0), 10.0, true), (0, false));
         }
         assert_eq!(middle.first_piece(mb(128.0), 10.0, true), (PAGES_A_PIECE, false));

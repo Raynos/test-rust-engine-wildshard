@@ -250,7 +250,7 @@ fn setup_of(p: &Params, taken: &Taken, has_world: bool) -> Setup {
         sunless: p.phone,
         low: p.low,
         two_mips: p.mips > 1,
-        late: p.late > 0 && has_world,
+        late: p.late > 0 && has_world && taken.may_grow(),
         refuses: p.late > LATE_AT_ONCE,
         makers: p.makers.unwrap_or(0),
         ..taken.setup(p.aa)
@@ -278,6 +278,8 @@ fn fill(r: &mut Renderer, p: &Params, groups: &[Option<Handle>]) -> Result<u32, 
 struct App {
     scope: DedicatedWorkerGlobalScope,
     taken: Taken,
+    /// What the next visit begins with, if that is less than this one has: `Taken::too_short`.
+    next: Option<Taken>,
     /// The device was given back only to open it with or without its clock.
     switching: bool,
     /// For the report of a lost card: the last frames sent, the newest first, what had been written
@@ -1198,7 +1200,7 @@ impl App {
                 let _ = self.scope.post_message(&obj(&all[self.flies as usize..]));
                 if let Some(seen) = self.taken.pictured() {
                     self.taken = seen;
-                    tell(&self.scope, "known", &seen.to_remember());
+                    tell(&self.scope, "known", &self.next.unwrap_or(seen).to_remember());
                 }
             } else if !self.flies && fit {
                 self.flies = true;
@@ -1214,10 +1216,14 @@ impl App {
         let Some(settled) = self.settled_at else {
             return;
         };
+        if self.next.is_none() && self.renderer.as_ref().is_some_and(|r| r.pools.stays_short(&r.gpu)) {
+            self.next = self.taken.too_short();
+            self.next.iter().for_each(|n| tell(&self.scope, "known", &n.to_remember()));
+        }
         if !self.proven && now - settled.max(self.opened_at) > WELL_MS {
             self.proven = true;
             self.taken = self.taken.proven();
-            tell(&self.scope, "known", &self.taken.to_remember());
+            tell(&self.scope, "known", &self.next.unwrap_or(self.taken).to_remember());
         }
         match self.measuring_since {
             None if now - settled >= if self.world.is_some() { 0.0 } else { WARMUP_MS } => {
@@ -2322,11 +2328,13 @@ async fn restart(app: Rc<RefCell<App>>) {
             tell(&a.scope, "lost", &reason);
         }
         if let Some(less) = less {
+            let next = a.next.or_else(|| a.taken.too_short().filter(|_| old.pools.has_grown()));
+            a.next = next.filter(|n| n.share.is_below(less.share));
             a.taken = less;
             a.most_pixels = a.most_pixels.min(less.share.pixels());
             tell(&a.scope, "pools", less.share.name());
             tell(&a.scope, "takes", &less.says());
-            tell(&a.scope, "known", &less.to_remember());
+            tell(&a.scope, "known", &a.next.unwrap_or(less).to_remember());
         }
         (state, a.params.clone(), a.groups.clone(), follows.blame)
     };
@@ -2437,8 +2445,11 @@ async fn run(
     let known = get(data, "known").as_string();
     let died = get(data, "died").as_string();
     let ends = get(data, "ends").as_f64().unwrap_or(0.0) as u32;
-    let first = || Taken::first_share(memory, phone, known.as_deref(), died.as_deref(), ends);
-    params.made = crate::params::files_for(params.made, params.low, phone, params.pools.unwrap_or_else(first));
+    let plainer = match params.pools {
+        Some(share) => share.is_small(),
+        None => Taken::takes_plainer(memory, phone, known.as_deref(), died.as_deref(), ends),
+    };
+    params.made = crate::params::files_for(params.made, params.low, phone, plainer);
     crate::looks::try_out(&params);
     if params.real() {
         params.pipelines = 0;
@@ -2573,6 +2584,7 @@ async fn run(
     let app = Rc::new(RefCell::new(App {
         scope: scope.clone(),
         taken,
+        next: None,
         switching: false,
         last_sent: Default::default(),
         written: 0.0,
