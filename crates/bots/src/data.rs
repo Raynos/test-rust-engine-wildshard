@@ -767,6 +767,50 @@ pub mod made {
         all.extend(block([-5.0, -1.0, 33.0], [5.0, 2.0, 45.0]));
         world(&all)
     }
+
+    /// The floor with a lift in its middle, 2 m wide and long: in 40 s it rests 6 s at 10 m, goes down, rests 10 s with
+    /// its deck 1 cm under the floor, and goes up again.
+    pub fn hoist() -> World {
+        let mut world = world(&floor());
+        let deck = block([-1.0, -0.3, -1.0], [1.0, 0.0, 1.0]);
+        let points: Vec<String> = deck
+            .iter()
+            .flatten()
+            .map(|p| (*p * 100.0).to_array().map(|v| v.to_string()).join(" "))
+            .collect();
+        let faces: Vec<String> = (0..points.len()).map(|i| i.to_string()).collect();
+        let text = format!(
+            "carries 1\nmover hoist 40 0 10 0\npoints {}\nfaces metal 1 {}\n",
+            points.join(" "),
+            faces.join(" ")
+        );
+        let (high, low) = (10.0, -0.01);
+        let keys = [
+            (0.0, high),
+            (0.15, high),
+            (0.4, low),
+            (0.65, low),
+            (0.9, high),
+            (1.0, high),
+        ]
+        .map(|(time, y)| ClipKey {
+            time,
+            pos: [0.0, y, 0.0],
+            rot: [0.0, 0.0, 0.0, 1.0],
+        });
+        let mover = Mover {
+            parent: -1,
+            period: 40.0,
+            key_count: keys.len() as u32,
+            ..Default::default()
+        };
+        let mut c = Carries::read(&text).expect("a lift");
+        let mut notes = c.tie(&[mover], &keys);
+        world.kinds[0].spots.lifts = lifts("made", &c, &mut notes);
+        world.kinds[0].carries = Some(c);
+        assert!(notes.is_empty(), "{notes:?}");
+        world
+    }
 }
 
 #[cfg(test)]

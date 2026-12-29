@@ -3,10 +3,10 @@
 
 use crate::Rng;
 use crate::body::Body;
-use crate::data::{Ladder, PITCH, World};
+use crate::data::{Ladder, Lift, PITCH, World};
 use crate::day::{Day, PATIENCE, Places, Thing, Travels, off_by, opens, soonest};
 use crate::finder::{Answer, Ask, Finder};
-use crate::paths::{Found, Goal, Need};
+use crate::paths::{Found, Goal, Need, UP};
 use crate::ways::What;
 use client::camera::WorldPos;
 use client::params::Choice;
@@ -194,6 +194,8 @@ pub struct Bot {
     steps: VecDeque<Vec3>,
     paced: Option<(usize, bool, f64)>,
     trail: VecDeque<Vec3>,
+    /// How high it stands over the middle of the lift that it takes.
+    deck: f32,
     /// How often it asked for a way here, where there is hardly any ground.
     traps: u8,
     /// When it last did.
@@ -268,6 +270,7 @@ impl Bot {
             steps: VecDeque::new(),
             paced: None,
             trail: VecDeque::new(),
+            deck: 0.0,
             traps: 0,
             trapped: f64::NEG_INFINITY,
             wants_out: false,
@@ -803,6 +806,18 @@ impl Bot {
         self.tally.waved += 1;
     }
 
+    /// The lift carries it, or it stands over the deck where the ground is no more than a step higher: at a stop the
+    /// deck may rest a hair under that. Once the lift goes, that is over at once if it doesn't take it along.
+    fn is_aboard(&self, lift: &Lift, kind: Option<usize>, now: &Now) -> bool {
+        let deck = kind.and_then(|k| now.touch.deck(k as u32, lift.number));
+        self.body.is_carried()
+            || deck.is_some_and(|p| {
+                let own = p.turn.inverse() * (self.body.feet() - p.pos);
+                let is_over = own.clamp(lift.ends[0], lift.ends[1]).with_y(own.y) == own;
+                is_over && (own.y - self.deck).abs() <= UP
+            })
+    }
+
     /// Chooses where to get on and off a lift.
     fn takes(&mut self, number: usize, ways: &Arc<Vec<Option<Vec<Vec3>>>>, now: &mut Now) {
         self.script.clear();
@@ -848,6 +863,8 @@ impl Bot {
         let (Some(mut get_on), Some(mut get_off)) = (ways[on].clone(), ways[off].clone()) else {
             return;
         };
+        let middle = lift.stops[on].pose.pos;
+        self.deck = get_on.last().map_or(0.0, |p| p.y - middle.y);
         get_off.reverse();
         let long = |w: &[Vec3]| w.windows(2).map(|p| p[0].distance(p[1])).sum::<f32>();
         let [first, last] = [&get_on, &get_off].map(|w| f64::from(long(w) / 4.5) + 0.5);
@@ -1012,7 +1029,7 @@ impl Bot {
                     return Goes::Fails("the lift has just left");
                 }
                 // Not on it any more, or not yet.
-                if !gets_on && !self.body.is_carried() && since > 3.0 {
+                if !gets_on && since > 3.0 && !self.is_aboard(lift, kind, now) {
                     return Goes::Fails("isn't on the lift");
                 }
                 let ready = if !gets_on {
@@ -1357,6 +1374,37 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn who_stands_over_a_deck_that_rests_under_the_floor_rides_up_again() {
+        let mut play = Play::new(made::hoist());
+        let mut bot = at(&play.world, 0.0, 10.1, 0.0);
+        // Down to the floor, where it stands for 10 s, and up again.
+        bot.script.push_back(Todo::At(0, 1, 0.0, false));
+        bot.script.push_back(Todo::At(0, 2, 1.0, false));
+        let (mut low, mut ticks) = (f32::MAX, 0);
+        while !bot.script.is_empty() && ticks < 20 * 60 {
+            play.go(&mut bot);
+            low = low.min(bot.body.feet().y);
+            ticks += 1;
+        }
+        let high = bot.body.feet().y;
+        assert!(low < 0.1 && high > 9.5, "{low} {high} {:?}", play.log);
+    }
+
+    #[test]
+    fn who_stands_beside_a_deck_that_rests_is_not_on_it() {
+        let mut play = Play::new(made::hoist());
+        // It has just come down.
+        play.time = 17.0;
+        let mut bot = at(&play.world, 2.0, 0.1, 0.0);
+        bot.script.push_back(Todo::At(0, 2, 1.0, false));
+        for _ in 0..20 * 5 {
+            play.go(&mut bot);
+        }
+        let told = |l: &String| l.contains("isn't on the lift");
+        assert!(play.log.iter().any(told), "{:?}", play.log);
     }
 
     #[test]
