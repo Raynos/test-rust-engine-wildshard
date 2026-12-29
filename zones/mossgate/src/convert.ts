@@ -129,6 +129,9 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
   // wedge on leaves that the room has in the sun. So these throw none, and no full crown thins out nearer than 80 m. Hazels and coppice change within the shadows, and there the room too
   // has the plain one throw them, at every distance.)
   const SWAPS: Record<string, [number, number, number]> = { oak: [78, 80, 102], woodlandOak: [84, 86, 110], villagePollard: [90, 92, 118], birch: [78, 80, 100], willow: [78, 80, 100], apple: [78, 80, 100], bankOak: [78, 80, 100] }, LOW_SWAP: [number, number, number] = [21, 22, 42];
+  // A phone has the list of a crown only as far off as a sixth of its metres, in low graphics a ninth. With `gone` alone the old pollards' list went at 13 to 20 m, and their plain crown comes at 90: between the two
+  // the trees stood bare. So these say `loads`: far enough that the one is there until the other is. That draws no more on a computer. The other trees' lists lie so that it is seldom seen.
+  const LOADS: Record<string, number> = { villagePollard: 900, woodlandOak: 800 };
   interface Planted { name: string; shape: BufferGeometry; plain?: { shape: BufferGeometry; from: number }; paint: ReturnType<typeof paintOf>; at: Matrix4[]; tint: Color[]; leaves: boolean }
   const kinds = new Map<string, Planted>(), feet = new Group(); feet.name = 'bank roots';
   for (const c of w.flora.field.cells) {
@@ -147,11 +150,11 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
       const mesh = new InstancedMesh(g, m, at.length); at.forEach((m, i) => { mesh.setMatrixAt(i, m); mesh.setColorAt(i, tint[i]); }); mesh.name = name; if (as) kind(mesh, as); world.add(mesh); tell(name, g.index!.count / 3, at.length); return mesh;
     };
     if (TREES.test(name) && other) {
-      const { trunk, crown } = trunkAndCrown(shape), [starts, thin, gone] = SWAPS[name] ?? LOW_SWAP, stands = (m: Mesh): Mesh => { m.name = `${name}, plain`; return far(throwsShade(m, false), 'auto', { starts }); };
-      far(plant(leaves(crown, { islands: true }), 'tree'), 'none', { thin, gone });
+      const { trunk, crown } = trunkAndCrown(shape), [starts, thin, gone] = SWAPS[name] ?? LOW_SWAP, loads = LOADS[name], stands = (m: Mesh): Mesh => { m.name = `${name}, plain`; return far(throwsShade(m, false), 'auto', { starts }); };
+      far(plant(leaves(crown, { islands: true }), 'tree'), 'none', { thin, gone, loads });
       const stood = stands(plant(trunkAndCrown(other.shape).crown, 'tree')); if (starts > 75) castsShadow(stood, false);
       // (the woodland oak's crown is a flat roof. The kit asks how much of the plain one lies outside of all that leaves with it, and without the trunk under it that would be half. So its trunk leaves too, and the same one stands there on)
-      if (name === 'woodlandOak') { far(plant(trunk, 'tree'), 'none', { thin, gone }); stands(plant(trunk, 'tree')); } else plant(trunk, 'tree');
+      if (name === 'woodlandOak') { far(plant(trunk, 'tree'), 'none', { thin, gone, loads }); stands(plant(trunk, 'tree')); } else plant(trunk, 'tree');
     } else if (TREES.test(name)) { const { trunk, crown } = trunkAndCrown(shape); if (trunk.index!.count) plant(trunk, 'tree'); if (crown.index!.count) {
       const full = plant(leaves(crown, { islands: true }), 'tree');
       // From 430 m on a skin stands for each crown of leaf masses. A pine's few tiers are cheap as they are.
