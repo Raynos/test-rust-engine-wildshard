@@ -71,8 +71,8 @@ const FACE = /* wgsl */ `
 /** what is left of a colour under the dirt of fifty years, in the mean */
 const WORN = 'vec3f(.88, .88, .86)';
 export const block = shader({
-  name: 'block', uses: ['air', 'falls', 'odd', 'end', 'comes'], textures: ['line', 'down', 'clouds', 'suns', 'noise', 'streaks'], extra: ['aKind', 'aAcross', 'aUp', 'aOwn'], kinds: ['aKind'],
-  code: NOISE + CAST + FIELDS + ROOF + IS_DEEP + LOW_SKY + /* wgsl */ `${SUN_AT}
+  name: 'block', uses: ['air', 'falls', 'dayed', 'odd', 'end', 'comes'], textures: ['line', 'down', 'clouds', 'suns', 'noise', 'streaks'], extra: ['aKind', 'aAcross', 'aUp', 'aOwn'], kinds: ['aKind'],
+  code: NOISE + CAST + FIELDS + ROOF + IS_DEEP + LOW_SKY + lodged() + /* wgsl */ `${SUN_AT}
 ${TONES}
 fn surface_block(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   // (a point far off keeps the mean, and far_block lays the sky out in it)
@@ -83,6 +83,7 @@ ${FACE}
   let paint = p.col.rgb;
   var q = paint;
   var shine = vec3f(0.0);
+  var mirror = 0.0;
   let house = p.extra.x > 63.5;
   if (house) {
     q = @roof(p.pos.xz, own, paint, y.stain, y.mid.r, p.pos.y + 250.0, abs(p.ddx_pos.xz) + abs(p.ddy_pos.xz)) * select(1.0, .35, n.y < 0.0);
@@ -94,7 +95,16 @@ ${FACE}
     let s = p.pos.xz / vec2f(1.35, .9);
     let r = floor(s.y);
     let u = s.x + @hash(r) * .7;
-    q = paint * ((@odd(vec2f(floor(u), r)) - .5) * .26 + 1.0) * (1.0 - max(@line(u, .02, g / 1.35), @line(s.y, .03, g / .9)) * .5);
+    let gap = max(@line(u, .02, g / 1.35), @line(s.y, .03, g / .9));
+    q = paint * ((@odd(vec2f(floor(u), r)) - .5) * .26 + 1.0) * (1.0 - gap * .5);
+    // the ground down there is never quite dry (the room: src/look/near/wet.ts, by its numbers): worn pale where the stone stands high, and dark water in what lies low, joints first; that mirrors the air over it, which is dark under a wall (with the dusk's own colour every terrace was lilac)
+    let wet = (1.0 - smoothstep(245.0, 265.0, p.pos.y + 250.0)) * (1.0 - smoothstep(150.0, 225.0, p.dist));
+    let high = (y.grit.r * .6 + mix(.5, y.fine.r, y.by) * .4) * (1.0 - gap);
+    let pool = smoothstep(0.0, .34, y.big.r * .75 + y.mid.r * .12 - high * .34 - .06);
+    let pale = smoothstep(.38, .66, y.mid.g * .55 + y.grit.g * .45);
+    q = mix(q, q * vec3f(1.05, 1.0, .92) * (mix(.72, 1.75, pale) * (1.0 - pool * .62)), wet);
+    let e = 1.0 - saturate(dot(p.view, n));
+    mirror = wet * pool * (e * e * e * e * .7 + .04) * ${f(HOUR.thrown / Math.PI)};
   } else if (kind == 3u || kind == 6u) {
     q = paint * (1.0 - @line(select(along, p.pos.x, level) / .5, .3, g / .5) * .2);
     q = mix(q, mix(vec3f(.17, .07, .03), vec3f(.26, .12, .05), y.mid.a), y.patch_ * .45 + y.runs * .3);
@@ -114,13 +124,16 @@ ${FACE}
   let lamp = !house && (kind == 13u || kind == 14u);
   // Past this shader a point keeps the mean of its dirt, which is smooth, and far_block lays the runs and the pours out in it.
   let c = select(mix(@fields(@worn(q, y), p, m, on, floor(own + .5), p.extra.y, p.extra.z, y.stain, y.patch_), q * ${WORN}, smoothstep(225.0, 245.0, p.dist)), q, lamp);
-  return @ends(@end(c * @falls(@air(m, p.pos, n, ${f(CELLS.off)}), n, p.sun * @sun(m, p.pos, n, p.dist)) + shine * (${f(HOUR.lit)} * mix(1.0, 3.5, smoothstep(55.0, 160.0, p.dist))), n), p, m);
+  let air = @air(m, p.pos, n, ${f(CELLS.off)});
+  return @ends(@end(c * @dayed(@falls(air, n, p.sun * @sun(m, p.pos, n, p.dist)), p.pos, n) * (n.y * .4 * step(250.01, max(abs(p.pos.x), abs(p.pos.z))) + 1.0) + air.rgb * mirror + shine * (${f(HOUR.lit)} * mix(1.0, 3.5, smoothstep(55.0, 160.0, p.dist))), n), p, m);
 }
 fn far_block(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Far {
   if (@deep(p)) { return Far(vec3f(0.0), @low(p, m) / ${v3(DEEP.mean)}, 0.0); }
 ${FACE}
   let pours = (@pcg(floor((p.pos.y + 250.0) / 3.6) * 31.0 + floor(along / 26.0) * 17.0 + 8800.0) - .5) * .3;
-  return Far(vec3f(0.0), @worn(vec3f(1.0 + select(pours, 0.0, level)), y) / ${WORN}, 0.0);
+  // (a lit pane over what lies there in the mean, rock in the city's dusk)
+  let lit = @lodged(p, along, g);
+  return Far(vec3f(0.0), @worn(vec3f(1.0 + select(pours, 0.0, level)), y) / ${WORN} * (1.0 - lit.a * .55) + lit.rgb * vec3f(16.0, 19.0, 28.0), 0.0);
 }`,
 });
 /** Boards with a shop's name on them (the room: pages/city/look.ts): four of ten are dark with letters of glass tube, two are boxes with a lamp inside, the rest are painted. */
@@ -172,14 +185,39 @@ ${FACE}
   return @ends(@end(q * @falls(@air(m, p.pos, n, ${f(CELLS.off)}), n, p.sun * @sun(m, p.pos, n, p.dist)) + shine * (${f(HOUR.lit)} * mix(1.0, 3.5, smoothstep(55.0, 160.0, p.dist))), n), p, m);
 }`,
 });
+/** Who looks in from another zone sees houses on every steep face inside, cliffs and plain blocks alike: V2 has no outside, and by day these were its largest dark slabs. One rule for both, by the place alone, as from afar
+ * the land wears the block's look (a look has one shader, the first that names it). In pieces of 26 m, one in five without any. Colour of the lit panes, and how much of a point is pane. They go out by themselves as one comes nearer than 40 m to the border: from inside nothing changes.
+ * And only what is more than 260 to 340 m away has them: nearer, one saw them on the beams of bridges and on the red temple too. */
+function lodged(): string { return /* wgsl */ `
+fn @lodged(p: PixelIn, along: f32, g: f32) -> vec4f {
+  let eye = p.pos + p.view * p.dist;
+  let away = smoothstep(250.0, 290.0, max(abs(eye.x), abs(eye.z))) * smoothstep(260.0, 340.0, p.dist);
+  if (away <= 0.0) { return vec4f(0.0); }
+  let face = cross(p.ddx_pos, p.ddy_pos);
+  let h = p.pos.y + 250.0;
+  // (none on the border itself, nor in the two road gates and the rock round them)
+  if (abs(face.y) > .45 * length(face) || max(abs(p.pos.x), abs(p.pos.z)) > 249.9 || (abs(p.pos.z) < 22.0 && abs(p.pos.x) > 190.0 && h < 300.0)) { return vec4f(0.0); }
+  let room = vec2f(along / 2.9, h / 3.0);
+  let cell = floor(room);
+  let house = @odd(vec2f(floor(along / 26.1) + 30.0, floor(h / 39.0)));
+  let dice = @odd(cell + 11.0);
+  let soft = min(vec2f(g) / vec2f(5.8, 6.0), vec2f(.2));
+  let q = 1.0 - smoothstep(vec2f(.25) - soft, vec2f(.25) + soft, abs(fract(room) - vec2f(.5, .48)));
+  let pane = q.x * q.y * step(.2, house) * step(.12, dice) * away;
+  return vec4f(mix(vec3f(1.0, .58, .27), vec3f(.7, .86, 1.0), step(.8, fract(dice * 37.0))) * (pane * step(.9 - house * .45, dice) * (fract(dice * 91.0) * .6 + .4)), pane);
+}`; }
 /** the rock's mean colour, and the mean light of its caves */
-const ROCK = 'vec3f(.13, .117, .09)', CAVES = 'vec3f(.03, .02, .011)', /** day on the wall that looks out */ OUTSIDE = 'vec3f(.33, .34, .36)';
+const ROCK = 'vec3f(.13, .117, .09)', /** the outer wall is of the city's grey concrete */ POURED = 'vec3f(.18, .167, .158)', CAVES = 'vec3f(.03, .02, .011)', /** day on the wall that looks out: little, or its foot is by far the brightest thing at dusk */ OUTSIDE = 'vec3f(.04, .0412, .0436)';
 export const land = shader({
-  name: 'land', uses: ['air', 'falls', 'odd', 'end'], textures: ['suns', 'noise'],
-  code: NOISE + /* wgsl */ `${SUN_AT}
+  name: 'land', uses: ['air', 'falls', 'odd', 'end'], textures: ['suns', 'noise', 'sheet'],
+  code: NOISE + lodged() + /* wgsl */ `${SUN_AT}
 struct @Rock { colour: vec3f, shine: vec3f }
 fn @rock(p: PixelIn, m: MaterialRow) -> @Rock {
-${FACE}
+  // (by the face itself: the corners of this land share their normals, so at the foot of a wall they look half up, and there the rock was drawn out into long smears)
+  let q = cross(p.ddx_pos, p.ddy_pos);
+  let side = select(p.nrm, normalize(q), dot(q, q) > 1e-20);
+  let by_x = abs(side.x) > abs(side.z);
+${FACE.replace('abs(n.y) > .6', 'abs(side.y) > .6').replace('abs(n.x) > abs(n.z)', 'by_x')}
   let h = p.pos.y + 250.0;
   let layer = y.big.r * 3.0 + h * .55 + y.mid.r * .9;
   let stone = mix(vec3f(.115, .11, .1), vec3f(.235, .215, .18), abs(fract(layer) - .5) * 2.0) * ((y.mid.a * .5 + .7) * (1.0 - y.runs * .25) * (1.0 - y.stain * .35));
@@ -198,12 +236,33 @@ ${FACE}
   let at = fract(room);
   // (none in the wall right on the border, src/edges.ts: from outside the city stands on plain rock; and none in the two road gates, src/gates.ts, nor in the rock round them: over the station's roof the lit ones hung in the dark like windows without a house)
   let mouth = step(abs(at.x - .5), .17) * step(abs(at.y - .45), .19) * among * step(.35, dug) * step(abs(n.y), .45) * step(max(abs(p.pos.x), abs(p.pos.z)), 249.99) * (1.0 - step(abs(p.pos.z), 22.0) * step(190.0, abs(p.pos.x)) * step(h, 300.0));
-  let c = mix(mix(face, vec3f(.03, .03, .035), mouth) * y.pores, rough, moss);
-  return @Rock(c, mix(vec3f(1.0, .5, .2), vec3f(1.0, .7, .4), fract(dug * 37.0)) * (mouth * step(.55, dug) * ${f(.9 * HOUR.lit)}));
+  var c = mix(mix(face, vec3f(.03, .03, .035), mouth) * y.pores, rough, moss);
+  // Up close it wears the room's own painted rock on its steep faces, laid in patches as the rock of things.ts does: the lower part of the sheet, 14 m wide, again every 8.64 m
+  let near = (1.0 - smoothstep(110.0, 170.0, p.dist)) * (1.0 - smoothstep(.55, .8, abs(side.y))) * (1.0 - @outer(p.pos));
+  if (near > 0.0) {
+    let drift = sin(p.pos.x * .071 - p.pos.z * .053 + h * .09) * .5 + sin(h * .047 + p.pos.x * .11 + .6) * .5;
+    let lies = (sin(p.pos.x * .29 + p.pos.z * .37 + sin(h * .23) * 1.3) + sin(h * .31 + p.pos.x * .17 - p.pos.z * .13 + 1.7)) * .45 + drift * 2.6 + 20.0;
+    let on_sheet = vec2f(along / 14.0, fract(h / 8.64) * .4655);
+    let dx = vec2f(select(p.ddx_pos.x, p.ddx_pos.z, by_x) / 14.0, p.ddx_pos.y / 18.56);
+    let dy = vec2f(select(p.ddy_pos.x, p.ddy_pos.z, by_x) / 14.0, p.ddy_pos.y / 18.56);
+    let one = ws_tex(m, $sheet, on_sheet + vec2f(floor(lies) * .381966, 0.0), dx, dy).rgb;
+    let next = ws_tex(m, $sheet, on_sheet + vec2f((floor(lies) + 1.0) * .381966, 0.0), dx, dy).rgb;
+    let grey = vec3f(.3, .59, .11);
+    let both = mix(one, next, smoothstep(.36, .64, fract(lies) + dot(next - one, grey) * .2));
+    let tone = mix(vec3f(.7, .75, .8), vec3f(1.18, 1.09, .98), sin(p.pos.x * .043 + p.pos.z * .061 - h * .052 + 2.1) * .3 + drift * .2 + .5);
+    let own = mix(both, vec3f(.92, .98, .46) * dot(both, grey), smoothstep(.01, .09, both.g - max(both.r, both.b)) * .75) * tone * (1.25 * y.pores);
+    // (its caves are for afar: near by they were yellow squares on the rock)
+    c = mix(c, own, near);
+  }
+  // (the outer wall: cast in storeys and panels, with their joints, and streaks of rain)
+  let joint = max(step(.95, at.y), step(.975, fract(along / 5.4))) * saturate(1.4 - g * 3.0);
+  let poured = ${POURED} * ((1.0 - joint * .45) * (y.big.r * .5 + .82) * (1.0 - y.runs * .35) * (1.0 - y.stain * .3) * (@odd(floor(vec2f(along / 5.4, h / 3.1)) + 7.0) * .16 + 1.0));
+  let lodged = @lodged(p, along, g);
+  return @Rock(mix(c, poured, @outer(p.pos)) * (1.0 - lodged.a * .7), (mix(vec3f(1.0, .5, .2), vec3f(1.0, .7, .4), fract(dug * 37.0)) * (mouth * step(.55, dug) * (1.0 - near)) + lodged.rgb) * ${f(.9 * HOUR.lit)});
 }
 // The wall right on the border (src/edges.ts) looks out of the city: day falls on it and no lamp of the city, and broad layers of rock can be told apart from the neighbours' far ends.
 fn @outer(at: vec3f) -> f32 { return step(249.99, max(abs(at.x), abs(at.z))); }
-fn @mean(at: vec3f) -> vec3f { let a = at.x + at.z; return ${ROCK} * (1.0 + @outer(at) * (.34 * sin(at.y * .13 + 1.8 * sin(a * .037)) + .24 * sin(a * .091 + at.y * .024))); }
+fn @mean(at: vec3f) -> vec3f { let a = at.x + at.z; return mix(${ROCK}, ${POURED} * (1.0 + .16 * sin(at.y * .13 + 1.8 * sin(a * .037)) + .12 * sin(a * .091 + at.y * .024)), @outer(at)); }
 fn surface_land(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let r = @rock(p, m);
   // Past this shader a point keeps the mean of all rock, which is smooth (a point in a lit cave would smear it over many metres), and far_land lays rock and caves out in it.
@@ -216,7 +275,7 @@ fn far_land(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Far {
   return Far(vec3f(0.0), (r.colour * light + r.shine) / (@mean(p.pos) * light + ${CAVES}), 0.0);
 }`,
 });
-/** The lamps that lie in the river of the west quay (the room: src/districts/riverside/river.ts and look.ts): place, colour, and half their size; two at one place are one. Its rafts with their fires aren't here, so theirs are left out */
+/** The lamps that lie in the river of the west quay (the room: src/districts/riverside/river.ts and look.ts): place, colour, and half their size; two at one place are one. The first three are the fires of its fishing rafts, each before the bow of ours: the brightest of all */
 const RIVER = river.map((v, i) => (i % 7 === 1 ? v - MIDDLE : v)), RIVER_ENDS = river.filter((_, i) => i % 7 === 2);
 export const water = shader({
   name: 'water', uses: ['air', 'end'],
@@ -262,12 +321,13 @@ fn surface_water(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let sky = mix(vec3f(.623, .323, .352), vec3f(.091, .093, .209), smoothstep(0.0, .55, max(r.y, 0.0))) * (smoothstep(40.0, 200.0, p.pos.y + 250.0) * .85 + .15);
   let air = @air(m, p.pos, vec3f(r.x, max(r.y, .1), r.z), 7.0);
   // (the river deep down has a sheet of its own in the room, nearly black and with less of the sky in it: src/districts/riverside/river.ts)
+  // (and a cold shine of its own where one looks along it: with the lamps' warm air alone the river was brown)
   let deep = 1.0 - smoothstep(100.0, 160.0, p.pos.y + 250.0);
-  let low = mix(vec3f(.006, .031, .042), vec3f(.007, .011, .011), deep);
-  let top = mix(vec3f(.012, .061, .08), vec3f(.014, .017, .018), deep);
+  let low = mix(vec3f(.006, .031, .042), vec3f(.004, .019, .029), deep);
+  let top = mix(vec3f(.012, .061, .08), vec3f(.009, .027, .042), deep);
   var bars = vec3f(0.0);
   if (deep > .5 && p.pos.z > ${f(Math.min(...RIVER_ENDS) - 60)} && p.pos.z < ${f(Math.max(...RIVER_ENDS) + 60)}) { bars = @bars(p.pos, p.view, p.dist, p.time); }
-  return @end(mix(low, top, clamp(s.x * 4.0 + .5, 0.0, 1.0)) * (air.a * .6 + .2 + air.rgb) + (sky + air.rgb * ${f(HOUR.thrown * .32)}) * (much * mix(1.0, .22, deep)) + bars, n);
+  return @end(mix(low, top, clamp(s.x * 4.0 + .5, 0.0, 1.0)) * (air.a * .6 + .2 + air.rgb) + (sky + air.rgb * (${f(HOUR.thrown * .32)} * mix(1.0, .3, deep))) * (much * mix(1.0, .22, deep)) + vec3f(.007, .018, .029) * (deep * pow(1.0 - clamp(p.view.y, 0.0, 1.0), 3.0)) + bars, n);
 }`,
 });
 void SUN; void v3;

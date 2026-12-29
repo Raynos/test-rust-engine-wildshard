@@ -4,6 +4,8 @@ import { BufferAttribute, BufferGeometry, Mesh, MeshBasicMaterial, Quaternion, V
 import { ConvexGeometry } from 'three/examples/jsm/geometries/ConvexGeometry.js';
 import { solid } from '@engine2/sdk';
 import { MIDDLE } from '../shaders/common.ts';
+import { backs, pieces, slits } from './slits.ts';
+import { facesOf, shapes, standing, type Line } from './standing.ts';
 import { bare } from './bare.ts';
 import { buried } from './buried.ts';
 import type { Piece } from './dressed.ts';
@@ -12,7 +14,8 @@ export interface Box { x: number; y: number; z: number; hx: number; hy: number; 
   /** Unseen, over a rail, for the hero on foot alone. 1 or -1: its +z or its -z is the side of the drop. Left out: the room opens them where a way leads through, here they shut 29 of the 81 main ways. */ edge?: number; hollow?: boolean; tone?: string }
 const WIDE = 125, SIDES = [[0, 4, 6, 2], [1, 3, 7, 5], [0, 1, 5, 4], [2, 6, 7, 3], [0, 2, 3, 1], [4, 5, 7, 6]] as const, inside = (v: number): number => Math.max(-250, Math.min(250, v));
 /** Everything that stays solid as it is drawn. */
-const DRAWN = /^(land|city|mid|once rock)/;
+/** What is solid as it is drawn */
+export const DRAWN = /^(land|city|mid|once rock)/;
 /** Metres: what is smaller stops nobody. */
 const LITTLE = .4;
 
@@ -45,5 +48,17 @@ export function solids(plain: readonly Box[], list: readonly Box[], pieces: read
   const rest = bare([boxed(plain.filter((b) => !b.edge)), boxed(held), ...as], pieces.filter((o) => !/^(leaf|glow|cloth|awning|goods)$/.test(o.skin)).map((o) => o.geometry));
   told['bare m2'] = Math.round(rest.m2); if (rest.geometry) { told['bare triangles'] = rest.geometry.index!.count / 3; unseen('roofs', quarter ? corner(rest.geometry) : rest.geometry); }
   return told;
+}
+/** Drawn walls, crates, boats and stalls beside the main ways that nothing solid lies in: src/standing.ts. After solids(), for it goes by what is solid already */
+export function besideWays(world: Group, ways: readonly Line[], told: Record<string, number>): void {
+  const { drawn, held } = shapes(world, DRAWN), found = pieces(standing(drawn, held, ways, told)), shut = slits((function* () { for (const d of held) yield facesOf(d); })(), found, told), one = Float32Array.from(found.flatMap((u, i) => (shut.has(i) ? [] : u.tris)));
+  told['kept'] = one.length / 9; for (const [side, all] of [['', one], ['back ', backs(one)]] as const) {
+  const cells = new Map<string, number[]>();
+  for (let i = 0; i < all.length; i += 9) { const id = [0, 1, 2].map((k) => Math.floor(((all[i + k]! + all[i + 3 + k]! + all[i + 6 + k]!) / 3 - (k === 1 ? MIDDLE : 0)) / WIDE)).join(' '), l = cells.get(id); if (l) l.push(i); else cells.set(id, [i]); }
+  for (const [id, list] of cells) {
+    // (shared corners once, as the solids' pages count them)
+    const at = new Map<string, number>(), pos: number[] = [], index: number[] = []; for (const i of list) for (let v = i; v < i + 9; v += 3) { const k = `${Math.round(all[v]! * 1000)} ${Math.round(all[v + 1]! * 1000)} ${Math.round(all[v + 2]! * 1000)}`; let n = at.get(k); if (n === undefined) { at.set(k, (n = pos.length / 3)); pos.push(inside(all[v]!), all[v + 1]!, inside(all[v + 2]!)); } index.push(n); }
+    const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3)); g.setIndex(index); g.computeVertexNormals(); const mesh = new Mesh(g, new MeshBasicMaterial({ name: 'unseen' })); mesh.name = `solid beside ${side}${id}`; mesh.visible = false; world.add(solid(mesh, { surface: 'stone', always: true }));
+  } }
 }
 function corner(g: BufferGeometry): BufferGeometry { const a = g.getAttribute('position').array, ix = g.index!.array, out: number[] = []; for (let i = 0; i < ix.length; i += 3) if (a[ix[i]! * 3]! >= 0 && a[ix[i]! * 3 + 2]! >= 0) out.push(ix[i]!, ix[i + 1]!, ix[i + 2]!); g.setIndex(out); return g; }

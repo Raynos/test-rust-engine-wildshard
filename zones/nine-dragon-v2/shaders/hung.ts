@@ -50,7 +50,7 @@ fn surface_hung(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   @rough = clamp(fract(p.extra.x) + (dirt - .5) * .3, .1, 1.0);
   var light: vec3f;
   var shines = vec3f(0.0);
-  if ($city > .5) { light = @there(m, p.pos, n, p.sun * @sun(m, p.pos, n, p.dist)); } else { light = @lit(m, p.pos, n, p.pos + p.view * p.dist, p.sun, false); shines = @glossy(m, p.pos, n, p.view, vec3f(.04), 1.0); }
+  if ($city > .5) { light = @there(m, p.pos, n, @shade(m, p, n)); } else { light = @lit(m, p.pos, n, p.pos + p.view * p.dist, p.sun, false); shines = @glossy(m, p.pos, n, p.view, vec3f(.04), 1.0); }
   return @end(own * (light - @comes * ((1.0 - @keeps) * ${f(1 / Math.PI)} * step($city, .5))) + @floor(own, n) + shines + dye * (floor(p.extra.x) * .1), n);
 }`,
 });

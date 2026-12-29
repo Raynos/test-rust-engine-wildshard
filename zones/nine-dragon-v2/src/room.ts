@@ -7,7 +7,7 @@ import * as city from './room/city.mjs';
 export interface V3 { x: number; y: number; z: number }
 export interface Quat extends V3 { w: number }
 /** A box of the plain city. `paint.as`: 16 and the number of its surface; 64 to 75 the walls of homes; 80 a bare back wall. */
-export interface Solid extends V3 { hx: number; hy: number; hz: number; rot?: Quat; hull?: number[]; nth?: number; near?: boolean; hollow?: boolean; tone?: string; paint?: { as: number; tint: number; pitch?: number; board?: boolean }; was?: Solid }
+export interface Solid extends V3 { hx: number; hy: number; hz: number; rot?: Quat; hull?: number[]; nth?: number; near?: boolean; hollow?: boolean; tone?: string; paint?: { as: number; tint: number; pitch?: number; board?: boolean }; was?: Solid; /** stands past the border: src/outside.ts */ out?: true }
 export interface Lamp { at: readonly [number, number, number]; colour: readonly [number, number, number]; power: number; reach: number; kind: 'sign' | 'lamp' | 'room' }
 
 export const room = city as any;
@@ -17,7 +17,7 @@ export interface City { solids: Solid[]; /** the file its parts were painted in:
 
 /** the kinds of boxes that get fronts with windows of their own (the room: src/zone/city/painters/fronts.ts); on whatever else has the paint of a house the windows are only painted, from near by too */
 const BUILT = new Set(['house', 'back wall', 'shop', 'bay', 'wall block']);
-export const hasFronts = (city: City, b: Solid): boolean => BUILT.has(city.kind(b)) && (room.isHouse(b) || room.isBoard(b));
+export const hasFronts = (city: City, b: Solid): boolean => b.nth !== undefined && BUILT.has(city.kind(b)) && (room.isHouse(b) || room.isBoard(b));
 /** The plain city as it stands with every district dressed and every open room open: what a district draws itself is left out. */
 export async function plainCity(): Promise<City> {
   const file = room.unpackCity(new Uint8Array(gunzipSync(readFileSync(DATA)))), now = room.now.city;

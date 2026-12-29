@@ -7,6 +7,12 @@ export const PER = 78;
 /** the sheet of letters, assets/letters.png: so many across and down */
 export const LETTERS = { across: 12, down: 12, cell: 84 } as const;
 
+/** added to how a sign burns: this small face is a letter's ink, or the tube round the board, and wears just that where only corners have a colour (src/boards.ts) */
+export const FAR = { ink: 128, rim: 256 } as const;
+/** m: a sign this long has such faces. A shorter one has only its four corners from afar, and they say the mean of the whole: `INKED` of a board is letters */
+export const LONG = 8;
+const INKED = .28;
+
 export const board = shader({
   name: 'board', uses: ['air', 'falls', 'end'], textures: ['suns', 'noise', 'letters'], extra: ['aWord', 'aHow', 'aLong', 'aTall'],
   // (each sign says its own word, and its steel sides are another kind than its face: joined from afar, the tall neon signs were dark slabs, and the lit ones blank)
@@ -20,7 +26,7 @@ fn surface_board(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let how = u32(p.extra.y + .5);
   let style = how & 3u;
   let alive = f32((how >> 2u) & 1u);
-  let gone = how >> 3u;
+  let gone = (how >> 3u) & 15u;
   let size = p.extra.zw * ${f(1 / PER)};
   let flags = u32(p.col.a * 63.75 + .5);
   let pick = flags % 6u;
@@ -51,7 +57,11 @@ fn surface_board(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let place = (vec2f(cell - row * ${f(LETTERS.across)}, row) + clamp(uv, vec2f(.01), vec2f(.99))) * vec2f(${f(1 / LETTERS.across)}, ${f(1 / LETTERS.down)});
   let dot_ = max(length(p.ddx_pos) + length(p.ddy_pos), 1e-5);
   let soft_ = dot_ / letter * .55;
-  let says = ws_tex(m, $letters, place, vec2f(soft_ * ${f(1 / LETTERS.across)}, 0.0), vec2f(0.0, soft_ * ${f(1 / LETTERS.down)})).rgb * on;
+  // (past 240 m a shape has only what this says at its corners, and the cook asks that from 400 m: a small face is all ink or all tube there, src/boards.ts)
+  let corner = p.dist > 239.0;
+  let part = how >> 7u;
+  let mean = select(select(0.0, ${f(INKED)}, long < ${f(LONG)}), f32(part & 1u) * select(1.0, .6, boxed), part != 0u);
+  let says = select(ws_tex(m, $letters, place, vec2f(soft_ * ${f(1 / LETTERS.across)}, 0.0), vec2f(0.0, soft_ * ${f(1 / LETTERS.down)})).rgb * on, vec3f(0.0, 0.0, mean), corner);
   // (its rust and dirt: the room's noise at the room's own heights)
   let up = p.pos.y + 250.0;
   let g = dot_ * .7;
@@ -61,9 +71,9 @@ fn surface_board(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let edge = min(size.x * .5 - abs(x), size.y * .5 - abs(y)) / k;
   let off = abs(edge - .064);
   let soft = dot_ / k;
-  let border = smoothstep(.012 + soft, .006, off) * min(.05 / soft, 1.0);
+  let border = select(smoothstep(.012 + soft, .006, off) * min(.05 / soft, 1.0), f32(part >> 1u) * .8, corner && part != 0u);
   // (from afar a tube is thinner than a dot of the picture: there the whole letter shines)
-  let away = smoothstep(.006, .03, dot_ / letter);
+  let away = select(smoothstep(.006, .03, dot_ / letter), 1.0, corner);
   let ink = select(select(select(vec3f(.08, .85, .62), vec3f(1.0, .09, .04), pick < 5u), vec3f(1.0, .68, .32), pick < 4u), dye, pick < 1u);
   let grey = mix(.3, .06, away);
   let hot_ink = mix(ink, vec3f((ink.r + ink.g + ink.b) * .33 + .35), grey);
@@ -71,9 +81,9 @@ fn surface_board(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let lost = select(1.0, .05, ((gone >> u32(nth)) & 1u) == 1u);
   let tubes = (hot_ink * mix(says.g * 6.5, says.b * 5.2, away) + ink * says.r * .55) * lost + hot_dye * border * 4.875 + dye * exp(off * -17.0) * .33;
   // lamps behind a pane, seen as two brighter bands; three in ten have a dark pane and clear letters
-  let bands = .83 - .17 * cos(select(y, x, tall) / short * 12.566);
+  let bands = .83 - select(.17, 0.0, corner) * cos(select(y, x, tall) / short * 12.566);
   let warm = mix(vec3f(1.0, .62, .3), dye, select(.1, .72, pick > 2u));
-  let pane = select(mix(warm, vec3f(.2, .012, .006), says.b), mix(dye * .16, vec3f(1.0, .76, .46), says.b), dark) * bands * smoothstep(.02, .16, edge) * (1.0 - worn * .45) * 1.25;
+  let pane = select(mix(warm, vec3f(.2, .012, .006), says.b), mix(dye * .16, vec3f(1.0, .76, .46), says.b), dark) * bands * select(smoothstep(.02, .16, edge), 1.0, corner) * (1.0 - worn * .45) * 1.25;
   // (a tired one flickers in the room; here it burns as brightly as that is in the mean)
   let shine = select(select(vec3f(0.0), pane, boxed), tubes, neon) * (alive * select(1.0, .775, tired) * .75);
   let steel = mix(vec3f(.075, .078, .082), vec3f(.14, .06, .03), worn * .8);
@@ -84,6 +94,6 @@ fn surface_board(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let tube = mix(vec3f(.014, .015, .018), vec3f(.2), min(says.g + border, 1.0));
   let face = select(select(painted, glass, boxed), tube, neon) * (1.0 - worn * .5);
   let q = select(face, steel, steel_);
-  return @end(q * @falls(@air(m, p.pos, n, ${f(CELLS.off)}), n, p.sun * @sun(m, p.pos, n, p.dist)) + select(shine, vec3f(0.0), steel_), n);
+  return @end(q * @falls(@air(m, p.pos, n, ${f(CELLS.off)}), n, @shade(m, p, n)) + select(shine, vec3f(0.0), steel_), n);
 }`,
 });

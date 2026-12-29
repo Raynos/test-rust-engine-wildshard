@@ -7,6 +7,7 @@ import { DEEP } from './heaven.ts';
 import { Boxes, later, LIFTS, waysOf } from './hidden.ts';
 import { hasFronts, room, type City, type Solid } from './room.ts';
 import { gates } from './gates.ts';
+import { outside } from './outside.ts';
 import { box, goesTill, isSimple, stand as put, type Simple } from './simple.ts';
 import { simpler } from './simpler.ts';
 import { sunk } from './sunk.ts';
@@ -31,7 +32,7 @@ function windowAt(b: Solid, side: boolean, high: boolean, many: number): number 
 const DRAWN: ReadonlySet<string> = new Set(['lift car', 'awning', 'porch cloth', 'street stall', 'market stall', 'tent', 'lean-to', 'tin roof', 'hood', 'washing', 'pennant', 'cloth', 'air box', 'drum', 'tank', 'sign']);
 /** the plain city's boxes, without those in whose place the room draws the real thing at every distance (assets/own.br: tools/the-city.ts): stalls, awnings, washing, tin, tanks, the cars of the lifts */
 const boxesOf = (city: City): Solid[] => city.solids.filter((b) => b.nth === undefined || !DRAWN.has(city.kind(b)));
-export function stand(city: City, boxes: Boxes): void { for (const b of [...boxesOf(city), ...ways()]) if (!b.hull) boxes.add(b.x, b.y, b.z, [b.hx, b.hy, b.hz], waysOf(b.rot)); }
+export function stand(city: City, boxes: Boxes): void { for (const b of [...boxesOf(city), ...ways(), ...outside(city)]) if (!b.hull) boxes.add(b.x, b.y, b.z, [b.hx, b.hy, b.hz], waysOf(b.rot)); }
 /** The city's boxes that lose a face only because something of a district lies on it. The plain city is solid as it is drawn, and what lies there need not be solid: so people would sink in, or walk through its wall. `boxes`: the city's and the districts' */
 export function opened(city: City, boxes: Boxes): Solid[] {
   const own = new Boxes(); stand(city, own); return boxesOf(city).filter((b) => { if (b.hull) return false; const w = waysOf(b.rot), h = [b.hx, b.hy, b.hz], way = (a: number, s: number): Vector3 => new Vector3(w[a * 3], w[a * 3 + 1], w[a * 3 + 2]).multiplyScalar(s);
@@ -91,11 +92,11 @@ function lay(city: City, some: readonly Solid[], into: Group, materials: Record<
       const dye = b.paint ? paints[b.paint.tint] ?? [.5, .5, .5] : [.4, .39, .35], fade = .92 + own / 256 * .16; q.set(b.rot?.x ?? 0, b.rot?.y ?? 0, b.rot?.z ?? 0, b.rot?.w ?? 1);
       const stands = kind % 16 === 0 && size[1] > .58 ? 1 : 0; small.push({ key: `block ${kind} ${stands}`, size, ...(b.near ? { till: Math.min(goesTill(size), ends) } : {}), tint: dye.map((v) => v * fade) as [number, number, number], matrix: spin.makeRotationFromQuaternion(q).setPosition(b.x, b.y, b.z).clone().multiply(grow.makeScale(...size)), shape: () => box(PLAIN, () => ({ colour: [1, 1, 1, 1], numbers: [kind, 0, stands, 60] })) }); return;
     }
-    q.set(b.rot?.x ?? 0, b.rot?.y ?? 0, b.rot?.z ?? 0, b.rot?.w ?? 1); const goes = b.near ? ends : ends * (own % 2 ? 1 : .82) * (stairs.has(b) ? 2 : 1), wide = b.near ? CLOSE : BLOCK, keyOf = (part: Part): string => `${as}${goes ? `till ${Math.round(goes)} ` : ''}${part} ${b.near && Math.max(...size) > CLOSE ? `alone ${no}` : [b.x, b.y - MIDDLE, b.z].map((v) => Math.floor(v / wide)).join(' ')}`, blockOf = (part: Part): { part: Part; bin: Bin } => { const key = keyOf(part); let block = blocks.get(key); if (!block) blocks.set(key, (block = { part, bin: new Bin() })); return block; };
+    q.set(b.rot?.x ?? 0, b.rot?.y ?? 0, b.rot?.z ?? 0, b.rot?.w ?? 1); const goes = b.near ? ends : ends * (own % 2 ? 1 : .82) * (stairs.has(b) ? 2 : 1), wide = b.near ? CLOSE : BLOCK, keyOf = (part: Part): string => `${as}${b.out ? 'out ' : ''}${goes ? `till ${Math.round(goes)} ` : ''}${part} ${b.near && Math.max(...size) > CLOSE ? `alone ${no}` : [b.x, b.y - MIDDLE, b.z].map((v) => Math.floor(v / wide)).join(' ')}`, blockOf = (part: Part): { part: Part; bin: Bin } => { const key = keyOf(part); let block = blocks.get(key); if (!block) blocks.set(key, (block = { part, bin: new Bin() })); return block; };
     const dye = b.paint ? paints[b.paint.tint] ?? [.5, .5, .5] : [.4, .39, .35], h = [b.hx, b.hy, b.hz];
     for (const f of FACES) {
       told.faces!++;
-      f.c.forEach((c, i) => { if (b.hull) { const o = ((c[0] > 0 ? 1 : 0) + (c[1] > 0 ? 2 : 0) + (c[2] > 0 ? 4 : 0)) * 3; p.set(b.hull[o]!, b.hull[o + 1]!, b.hull[o + 2]!); } else p.set(c[0] * h[0]!, c[1] * h[1]!, c[2] * h[2]!); P[i]!.copy(p).applyQuaternion(q); P[i]!.x += b.x; P[i]!.y += b.y; P[i]!.z += b.z; P[i]!.x = Math.max(-250, Math.min(250, P[i]!.x)); P[i]!.z = Math.max(-250, Math.min(250, P[i]!.z)); });
+      f.c.forEach((c, i) => { if (b.hull) { const o = ((c[0] > 0 ? 1 : 0) + (c[1] > 0 ? 2 : 0) + (c[2] > 0 ? 4 : 0)) * 3; p.set(b.hull[o]!, b.hull[o + 1]!, b.hull[o + 2]!); } else p.set(c[0] * h[0]!, c[1] * h[1]!, c[2] * h[2]!); P[i]!.copy(p).applyQuaternion(q); P[i]!.x += b.x; P[i]!.y += b.y; P[i]!.z += b.z; if (b.out) return; P[i]!.x = Math.max(-250, Math.min(250, P[i]!.x)); P[i]!.z = Math.max(-250, Math.min(250, P[i]!.z)); });
       n.crossVectors(new Vector3().subVectors(P[1]!, P[0]!), new Vector3().subVectors(P[2]!, P[0]!)); if (n.lengthSq() < 1e-14) n.crossVectors(new Vector3().subVectors(P[2]!, P[0]!), new Vector3().subVectors(P[3]!, P[0]!)); if (n.lengthSq() < 1e-14) continue; n.normalize(); if (boxes.covers(P, n)) { told.hidden!++; continue; }
       if (as) for (const v of P) { v.addScaledVector(n, AHEAD); v.x = Math.max(-250, Math.min(250, v.x)); v.z = Math.max(-250, Math.min(250, v.z)); }
       // (the top of a house is laid with the blocks: shaders/city.ts)
@@ -115,7 +116,7 @@ function lay(city: City, some: readonly Solid[], into: Group, materials: Record<
     }
   });
   const things = new Group(), stood = put(small, things, () => materials.block, `${as}city small`, 1, Infinity, (size) => { const m = leavesAt(size); return m && (m === 240 ? Math.min(goesTill(size), m) : m); }); told.small = stood.copies; told['small kinds'] = stood.kinds; if (as) { throwsShade(things, false); castsShadow(things, false); } into.add(things);
-  for (const [id, { part, bin }] of blocks) { const g = bin.geometry(PLAIN); if (!g.index!.count) continue; const till = +(/till (\d+)/.exec(id)?.[1] ?? 0), mesh = new Mesh(g, (till ? goes(till) : materials)[part]); mesh.name = as ? id : `city ${id}`; if (as) { throwsShade(mesh, false); castsShadow(mesh, false); } g.computeBoundingBox(); /* (by then every dot of it is gone: the way to its middle is longer than to its nearest corner) */ const left = Math.ceil(till + g.boundingBox!.getSize(new Vector3()).length() / 2);
+  for (const [id, { part, bin }] of blocks) { const g = bin.geometry(PLAIN); if (!g.index!.count) continue; const till = +(/till (\d+)/.exec(id)?.[1] ?? 0), mesh = new Mesh(g, (till ? goes(till) : materials)[part]); mesh.name = as ? id : `city ${id}`; if (as) throwsShade(mesh, false); /* (nor do the houses on the border's outside, src/outside.ts: V2 has none, and its evening sun comes in there) */ if (as || id.startsWith('out ')) castsShadow(mesh, false); g.computeBoundingBox(); /* (by then every dot of it is gone: the way to its middle is longer than to its nearest corner) */ const left = Math.ceil(till + g.boundingBox!.getSize(new Vector3()).length() / 2);
     if (till) far(mesh, 'none', { thin: left, gone: Math.ceil(left / .79), from: 'own middle', /* (it fits one page, and so do its coarser steps, a page each: two of them are enough) */ ...(g.index!.count / 3 <= 800 ? { rounder: 8 as const } : {}) }); into.add(mesh); told[part] = (told[part] ?? 0) + g.index!.count / 3; }
   return told;
 }
@@ -142,11 +143,19 @@ export function deep(into: Group, materials: Record<Part, Material>): void {
   const mesh = new Mesh(bin.geometry(PLAIN), materials.block); mesh.name = 'deep'; throwsShade(mesh, false); castsShadow(mesh, false); into.add(mesh);
 }
 export function plain(city: City, into: Group, materials: Record<Part, Material>, goes: Goes, boxes: Boxes): Record<string, number> {
-  const told = lay(city, [...boxesOf(city), ...ways()], into, materials, goes, boxes, '');
+  const told = lay(city, [...boxesOf(city), ...ways(), ...outside(city)], into, materials, goes, boxes, '');
   // ---- the land ----
   const tris: number[][][] = [], land = city.land; if (land.mesh) land.mesh((t: number[][]) => tris.push(t)); else room.landTris(land, (t: number[][]) => tris.push(t));
   const known = new Map<string, number>(), pos: number[] = [], index: number[] = []; for (const t of tris) for (const v of t) { const w = v.map((x, a) => Math.round((a === 1 ? x : Math.max(-250, Math.min(250, x))) * 1024) / 1024), k = w.join(); let i = known.get(k); if (i === undefined) { known.set(k, (i = pos.length / 3)); pos.push(...w); } index.push(i); }
-  const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3)); g.setIndex(new BufferAttribute(new Uint32Array(index), 1)); told['land, before'] = index.length / 3; const ground = gates(sunk(simpler(g, .12)), true); ground.computeVertexNormals(); const m = new Mesh(ground, materials.land); m.name = 'land'; into.add(m); told.land = ground.index!.count / 3;
+  const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3)); g.setIndex(new BufferAttribute(new Uint32Array(index), 1)); told['land, before'] = index.length / 3; const ground = gates(sunk(simpler(g, .12)), true); ground.computeVertexNormals();
+  // V2's evening sun comes in over the last ledge before the border, at some 200 m, where its picture of shadows no longer holds the land. So that ledge is a sheet of its own that throws none: with it in the sun's way,
+  // every tenth place that has the evening there lay in shade. The rest of the land throws its shadow as before: without it the sun reached the quay's wall at the bottom of the gorge. (3 m of both lie on each other, so no gap can open.)
+  const LEDGE = 240, spots = ground.getAttribute('position'), all = ground.index!.array, out = (i: number): number => { let x = 0, z = 0; for (let k = 0; k < 3; k++) { x += spots.getX(all[i + k]!) / 3; z += spots.getZ(all[i + k]!) / 3; } return Math.max(Math.abs(x), Math.abs(z)); };
+  for (const [name, has, casts] of [['land', (d: number) => d < LEDGE + 3, true], ['land ledge', (d: number) => d > LEDGE, false]] as const) {
+    const part = new BufferGeometry(), own: number[] = []; for (const [n, a] of Object.entries(ground.attributes)) part.setAttribute(n, a); for (let i = 0; i < all.length; i += 3) if (has(out(i))) own.push(all[i]!, all[i + 1]!, all[i + 2]!);
+    part.setIndex(own); const m = new Mesh(part, materials.land); m.name = name; if (!casts) castsShadow(m, false); into.add(m);
+  }
+  told.land = ground.index!.count / 3;
   edges(into, materials.land);
   const sheets = room.sheetsOf(city.water) as { pos: Float32Array; idx: Uint32Array }, w = new BufferGeometry(); w.setAttribute('position', new BufferAttribute(sheets.pos, 3)); w.setAttribute('normal', new BufferAttribute(sheets.pos.map((_, i) => +(i % 3 === 1)), 3)); w.setIndex(new BufferAttribute(sheets.idx, 1)); const wet = new Mesh(w, materials.water); wet.name = 'water'; into.add(wet); told.water = sheets.idx.length / 3;
   void WIDE; return told;
