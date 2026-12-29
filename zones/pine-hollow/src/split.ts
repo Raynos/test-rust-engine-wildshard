@@ -10,7 +10,7 @@ export interface Fineness { wide: number; gone: number; thin?: number; /** Loade
  *  made simpler together, and at 8 km they cost as much as all the land. The zone's haze hides nothing from outside: it ends at the zone's own box.
  *  What is 2 m wide and more stays for good. */
 export const SLIM: readonly Fineness[] = [{ wide: 1, gone: 850, thin: 530, cell: 120 }, { wide: 2, gone: 1700, thin: 1060, cell: 120 }];
-export interface SplitOptions { /** Metres a side of a place, and its height: the mines go 190 m down under the market. */ cell: number; /** Finest first. */ fine: readonly Fineness[]; /** The first of `fine` that may count for this piece, by its lowest and highest corner; 0 if left out. */ least?: (low: Vector3, high: Vector3, material: Material) => number; name: string; /** Another material for a piece, by its lowest and highest corner; null drops it. */ sort?: (low: Vector3, high: Vector3, material: Material) => Material | null }
+export interface SplitOptions { /** Metres a side of a place, and its height: the mines go 190 m down under the market. */ cell: number; /** Finest first. */ fine: readonly Fineness[]; /** The first of `fine` that may count for this piece, by its lowest and highest corner and the one that fits its width; 0 if left out. */ least?: (low: Vector3, high: Vector3, material: Material, fits: number) => number; name: string; /** Another material for a piece, by its lowest and highest corner; null drops it. */ sort?: (low: Vector3, high: Vector3, material: Material) => Material | null }
 
 /** A piece is what hangs together by its points. A quad stands alone in the room's kit, so its own width counts. */
 export function split(meshes: readonly Mesh[], { cell, fine, least, name, sort }: SplitOptions): Mesh[] {
@@ -27,7 +27,7 @@ export function split(meshes: readonly Mesh[], { cell, fine, least, name, sort }
       low.setScalar(Infinity); high.setScalar(-Infinity); for (const i of s.points) { a.fromBufferAttribute(p, i); low.min(a); high.max(a); }
       mid.addVectors(low, high).multiplyScalar(0.5);
       const material = sort ? sort(low, high, mesh.material as Material) : mesh.material as Material; if (!material) continue;
-      const wide = width(s.points.map((i) => new Vector3().fromBufferAttribute(p, i)), a, b, c), from = least?.(low, high, material) ?? 0, at = fine.findIndex((f, i) => i >= from && wide < f.wide), grade = at < 0 ? fine.length : at, side = fine[at]?.cell ?? (at < 0 ? Math.max(cell, 120) : cell), half = cell < 500 ? 0 : 0.5, folded = fold(material), like = folded?.material ?? material, names = (folded?.names(Object.keys(g.attributes)) ?? Object.keys(g.attributes)).sort();
+      const wide = width(s.points.map((i) => new Vector3().fromBufferAttribute(p, i)), a, b, c), from = least?.(low, high, material, fine.findIndex((f) => wide < f.wide)) ?? 0, at = fine.findIndex((f, i) => i >= from && wide < f.wide), grade = at < 0 ? fine.length : at, side = fine[at]?.cell ?? (at < 0 ? Math.max(cell, 120) : cell), half = cell < 500 ? 0 : 0.5, folded = fold(material), like = folded?.material ?? material, names = (folded?.names(Object.keys(g.attributes)) ?? Object.keys(g.attributes)).sort();
       // (a twin from apart() has its first one's uuid)
       if (!ids.has(like)) ids.set(like, ids.size);
       const key = `${ids.get(like)}/${grade}/${Math.floor(mid.x / side + half)}/${Math.floor(mid.z / side + half)}/${cell < 500 ? Math.floor(mid.y / side) : 0}/${names.join()}`;

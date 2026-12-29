@@ -11,11 +11,22 @@ import { lampsOf } from './lamps.ts';
 import { Kit, type Lamp } from './room/world/kit.ts';
 
 /** Rails, ropes and beads are gone first, then posts, planks and beams. Decks, roofs and the dark undersides of the bridges stay.
+ *  Nothing comes into the third by its width: `stays` puts there what a phone lacked. Its places are small, so that no eye loads one for a post at its far end.
  *  The first two are gone before a flight 400 m over the road, which is 230 to 270 m over the decks. */
-const FINE = [{ wide: 0.13, gone: 120 }, { wide: 0.5, gone: 215 }, ...SLIM];
+const FINE = [{ wide: 0.13, gone: 120 }, { wide: 0.5, gone: 215 }, { wide: 0.5, gone: 850, thin: 530 }, ...SLIM];
 /** The rope bridge in the east and the rail of the deck it hangs on, as seen from the plaza 120 m away: a phone loads what is gone at 120 m up to 20 m only, and what is gone
  *  at 215 up to 36. These go with the wider wood round them, which it loads up to 140. */
 const EAST = { low: new Vector3(60, 130, 59), high: new Vector3(102, 142, 108) }, inEast = (low: Vector3, high: Vector3): boolean => low.x > EAST.low.x && low.y > EAST.low.y && low.z > EAST.low.z && high.x < EAST.high.x && high.y < EAST.high.y && high.z < EAST.high.z;
+/** What a phone lacked from the plaza and the pond, by the 60 m squares it lies in (29 December): the pale posts and beams of three squares, and the ropes and spars of the whole town, which
+ *  are few triangles. They stay as long as the wider wood, 850 m; the wide pale beams in the north-west and the ropes in the west, which the pond sees from 160 to 190 m, as long as the widest. Only `fits` of FINE counts:
+ *  the thinnest go as before. */
+const HOLES = new Set(['1,0', '-2,-1', '-1,-2']);
+export function stays(name: string, low: Vector3, high: Vector3, fits: number): number {
+  const x = (low.x + high.x) / 2, z = (low.z + high.z) / 2, west = x < 0 && x > -120, rope = /^(kitrope|spar)/.test(name), pale = /^wood_pale/.test(name);
+  if (/^(wood_pale|kitrope)/.test(name) && inEast(low, high)) return 2;
+  if (fits === 1) return rope ? (west && z > 0 && z < 60 ? 4 : 2) : pale && HOLES.has(`${Math.floor(x / 60)},${Math.floor(z / 60)}`) ? 2 : 0;
+  return fits === 3 && pale && west && z < 0 && z > -120 ? 4 : 0;
+}
 /** Seconds the lift stands at each end, and its speed. */
 const WAIT = 7, SPEED = 7;
 
@@ -30,7 +41,7 @@ export async function town(zone: Zone): Promise<{ triangles: number; lamps: numb
   const taut = new Map<Material, Material>(), hangs = (m: Material): Material => { let r = taut.get(m); if (!r) taut.set(m, (r = apart(m as MeshStandardMaterial, 'rope that gives way like leaves'))); return r; };
   const ropes = new Set(meshes.map((m) => m.material as Material).filter((m) => ropeLike(m)));
   const group = new Group(); group.name = 'silverbough'; zone.add(group);
-  group.add(...split(meshes, { cell: 60, fine: FINE, least: (low, high, m) => (/^(wood_pale|kitrope)/.test(m.name) && inEast(low, high) ? 2 : 0), name: 'town', sort: (low, high, m) => (ropes.has(m) && high.y - low.y > 4 ? hangs(m) : m) }));
+  group.add(...split(meshes, { cell: 60, fine: FINE, least: (low, high, m, fits) => stays(m.name, low, high, fits), name: 'town', sort: (low, high, m) => (ropes.has(m) && high.y - low.y > 4 ? hangs(m) : m) }));
   // No lamp light is baked in the town, so every lamp counts.
   lampsOf(zone, lamps, { join: 6 });
   await lift(zone);
