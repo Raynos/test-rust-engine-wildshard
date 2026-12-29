@@ -7,6 +7,7 @@ import { MIDDLE } from '../shaders/common.ts';
 import * as land from '../shaders/land.ts';
 import * as things from '../shaders/things.ts';
 import { there, type Room } from './build-room.ts';
+import { patch } from './notch.ts';
 import { buried } from './buried.ts';
 import { strays } from './strays.ts';
 import { unseen } from './unseen.ts';
@@ -220,6 +221,8 @@ export function convert(room: Room, world: Object3D, T: Record<string, Texture>)
     // The road ring takes a wall of the zone's for a reason to end its own bank there. It passes over what is called a leaf (tools/world/src/solid.ts).
     const m = add(w.leaf ? 'rock leaf' : w.mouth ? 'canyon mouth' : 'edge', g, rockOf('wall')); if (m) rock.push(m);
   }
+  // Not solid: it hangs 61 m up in the cliff, and nobody may stand on it.
+  const notch = add('notch', patch(rock.filter((m) => m.name === 'land')), rockOf('wall')); if (notch) solid(notch, false);
 
   // ---- what stands once: every face its own points, so its normal is its own ----
   const BUILT = [...PLACE, ['color', 4], ['uv', 2], ['aKind', 1], ['aSky', 1], ['aShade', 1], ['aLamp', 1], ['aHue', 1]] as const;
