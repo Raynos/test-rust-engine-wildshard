@@ -158,7 +158,7 @@ test('--go takes only what a trial run of the same wish has laid out', async () 
 test('--go without a trial run stops where a trial run would, and nothing is online', async () => {
   const { t, url } = await place(), at = folder(); mkdirSync(join(at, 'world')); mkdirSync(join(at, 'page')); writeFileSync(join(at, 'in.tgz'), 'no archive');
   const cli = (...more: string[]): Promise<{ code: number | null; text: string }> => new Promise((yes) => {
-    const c = spawn(process.execPath, [join(import.meta.dirname, 'zone-online.ts'), join(at, 'in.tgz'), '--world', join(at, 'world'), '--page', join(at, 'page'), '--out', join(at, 'out'), '--to', url, ...['cook', 'tables', 'ways'].flatMap((p) => [`--${p}`, process.execPath]), ...more], { env: { ...process.env, ZONE_KEY: KEY } }); let text = '';
+    const c = spawn(process.execPath, [join(import.meta.dirname, 'zone-online.ts'), join(at, 'in.tgz'), '--world', join(at, 'world'), '--page', join(at, 'page'), '--out', join(at, 'out'), '--to', url, '--no-roads', ...['cook', 'tables', 'ways'].flatMap((p) => [`--${p}`, process.execPath]), ...more], { env: { ...process.env, ZONE_KEY: KEY } }); let text = '';
     for (const s of [c.stdout, c.stderr]) s.on('data', (b: Buffer) => { text += b.toString(); }); c.on('close', (code) => yes({ code, text }));
   });
   const r = await cli('--go'); assert.equal(r.code, 1, r.text); assert.match(r.text, /NOT DONE, and nothing has changed anywhere[^]*This is no hand-in/); assert.doesNotMatch(r.text, /ONLINE:/);
