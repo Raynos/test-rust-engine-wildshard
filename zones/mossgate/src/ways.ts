@@ -7,7 +7,9 @@ import { clamp } from './room/core/math.ts';
 import { glow, toon } from './room/render/toon.ts';
 import type { Heights } from './room/world/heights.ts';
 
-const WAY = { x: -170, z: -28 }, LIFT = { x: -36.5, z: 5.5 };
+const WAY = { x: -170, z: -28 }, SHAFT = { x: -36.5, z: 5.5 };
+// The deck stands 0.15 m west of its shaft's middle, so it stays clear of the shaft's east edge.
+const LIFT = { x: -36.65, z: SHAFT.z };
 /** What fills the strip of deck outside the root lift's straight rail, in the deck's own metres: at the rail as high as the rail, at the deck's rim 0.1 m, so 60 degrees and more: nobody stands on it. */
 export function railFill(): THREE.BufferGeometry {
   const at = (deg: number, r: number, y: number): number[] => { const a = (deg - 30) * Math.PI / 180 + 0.52; return [Math.cos(a) * r, y, Math.sin(a) * r]; };
@@ -117,7 +119,7 @@ export function ways(H: Heights): Ways {
     const shaft = new THREE.Mesh(sg.build(), wood); shaft.position.set(WAY.x, 0, WAY.z); down.add(shaft);
   }
   // ---- the root lift: its deck, and the root it climbs
-  const lift = { ...LIFT, top: H.h(LIFT.x, LIFT.z) + 0.16, bottom: H.floorAt(LIFT.x, LIFT.z) + 0.16 };
+  const lift = { ...LIFT, top: H.h(SHAFT.x, SHAFT.z) + 0.16, bottom: H.floorAt(SHAFT.x, SHAFT.z) + 0.16 };
   const dg = new Geo();
   dg.cyl(1.95, 2.05, 0.24, 12, [0, -0.24, 0], { color: C.plank, colorTop: C.plankLight, flat: true });
   dg.cyl(2.1, 2.1, 0.1, 12, [0, -0.3, 0], { color: 0x4a3626 });
