@@ -152,13 +152,8 @@ function roadPictures(roads: Texture): { roads: Texture; roadHeight: Texture; ro
 /** The room's own tint of all that is built (world/dress.ts). */
 const TINT = new Color(0xe5e5e5).r;
 const near = (v: number, by = 1000): number => Math.round(v * by);
-/** On the zone's outer line the land says of its beds what the walls outside say (`uv.y` 1): they share their points only while all they say is the same, and the cook holds the line shut only then. Said after the cut, for the cut mixes a new point from the rock on both sides of the line.
- *  Round `STEEP` it says so up to 40 m into the land, and less and less to 56 m: where the value runs from calm to loud the cook makes the rock simpler in another way than the wall outside, and that jump of the rim stood open by up to 3.5 m. */
-const STEEP = [195, 250] as const;
-const atLine = (s: Shape): Shape => { const W = s.width; for (let i = 0; i < s.row.length; i += W) {
-  const x = s.row[i], z = s.row[i + 2], round = Math.min(1, (56 - Math.hypot(x - STEEP[0], z - STEEP[1])) / 16);
-  s.row[i + 11] = Math.max(Math.abs(x), Math.abs(z)) > MIDDLE - .01 ? 1 : Math.max(s.row[i + 11], round);
-} return s; };
+/** All land says of its beds what the walls outside say (`uv.y` 1, loud), as the shaders had it for all rock before. How high a point stands over the ground before it (light.ts, `overGround`) would say it better, but wherever that value ran from calm to loud the cook made the land simpler in other groups, and the south rim stood open at 195 m by up to 3.5 m; one value everywhere is shut. Said after the cut, which mixes what a new point says. */
+const atLine = (s: Shape): Shape => { for (let i = 0; i < s.row.length; i += s.width) s.row[i + 11] = 1; return s; };
 
 export function convert(room: Room, world: Object3D, T: Record<string, Texture>): { report: Report; rock: Mesh[] } {
   const rock: Mesh[] = [];
