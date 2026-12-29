@@ -8,7 +8,7 @@ use stream::pos::WorldPos;
 use stream::sim::flight::{Camera, Flight, Rig, Stop, jumpy};
 use stream::sim::host::Net;
 use stream::sim::model::{Kind, LIGHT, MIDDLING, World, Zone};
-use stream::seats::{MODELS, PLANTS, TABLES};
+use stream::seats::{MODELS, PLAIN, PLANTS, SHADERS, TABLES, THROUGH};
 use stream::{Config, Needs, RUNGS, Sabotage, check};
 
 const COUNTS: [u32; 10] = [400, 60, 300, 50, 200, 40, 100, 20, 30, 1];
@@ -22,7 +22,7 @@ fn world_of(kinds: usize, half: i32) -> World {
     World { places: places.collect(), zones, real: Vec::new() }
 }
 
-/// The file, the tables, plants, models and shaders.
+/// The file, the tables, plants, models, and shaders: those that draw far away, those one sees through, and the plain ones.
 fn config(seats: [u32; RUNGS]) -> Config {
     Config { page_slots: 12_000, page_limit: 11_000, tile_slots: 6000, tile_limit: 5500, nodes: 30_000, kid_chunks: 30_000, tex_chunks: 12_000, seats, ..Config::laptop() }
 }
@@ -51,7 +51,7 @@ fn there_and_back(x: f64, up: f64, times: usize) -> Flight {
 #[test]
 fn whole_with_few_seats_and_tables_that_come_late_or_never() {
     let world = world_of(81, 4);
-    for (seed, seats) in [[30, 20, 4, 6, 2], [12, 6, 4, 2, 1], [4, 2, 2, 1, 1], [1; RUNGS]].into_iter().enumerate() {
+    for (seed, seats) in [[30, 20, 4, 6, 2, 2, 2], [12, 6, 4, 2, 1, 1, 1], [4, 2, 2, 1, 1, 1, 1], [1; RUNGS]].into_iter().enumerate() {
         let net = Net { latency_s: 0.02, jitter_s: 0.6, lost: 0.05, broken: 0.1, ..Net::local() };
         let mut rig = Rig::new(Config { timeout_s: 1.0, ..config(seats) }, net, &world, seed as u64);
         fly(&mut rig, &jumpy(seed as u64, 40, 4), 3000).unwrap_or_else(|e| panic!("{seats:?}: {e}"));
@@ -125,7 +125,7 @@ fn too_few_seats_take_from_the_farthest() {
         // The zone in the middle, and one in the corner.
         [drawn(144), drawn(0)]
     };
-    let (all, few) = (near([0; RUNGS]), near([60, 48, 4, 24, 4]));
+    let (all, few) = (near([0; RUNGS]), near([60, 48, 4, 24, 4, 4, 4]));
     println!("groups in the middle and in the corner: {all:?} with all tables, {few:?} with few");
     // Added up in the order in which they came, so the last digit may differ.
     assert!((all[0] - few[0]).abs() < 0.001 * all[0], "{all:?}, {few:?}");
@@ -136,7 +136,7 @@ fn too_few_seats_take_from_the_farthest() {
 #[test]
 fn wanted_again_on_its_way_out() {
     let world = world_of(81, 4);
-    let mut rig = Rig::new(config([20, 8, 2, 3, 2]), Net { jitter_s: 0.2, ..Net::local() }, &world, 1);
+    let mut rig = Rig::new(config([20, 8, 2, 3, 2, 2, 2]), Net { jitter_s: 0.2, ..Net::local() }, &world, 1);
     // Ever shorter hops across the place where seats run out.
     let mut stops = Vec::new();
     for i in 0..60 {
@@ -152,7 +152,7 @@ fn wanted_again_on_its_way_out() {
 #[test]
 fn costs_come_back_from_whoever_leaves() {
     let world = world_of(81, 4);
-    let mut rig = Rig::new(config([20, 8, 2, 3, 2]), Net::local(), &world, 1);
+    let mut rig = Rig::new(config([20, 8, 2, 3, 2, 2, 2]), Net::local(), &world, 1);
     let of = |k: u32| Costs { groups: vec![GroupCost::default(); 5 + k as usize], ..Costs::default() };
     rig.host.costs = (0..81).map(of).collect();
     let mut cam = Camera::new(&there_and_back(1500.0, 40.0, 4));
@@ -180,7 +180,7 @@ fn costs_come_back_from_whoever_leaves() {
 fn a_thousand_kinds_take_no_more_than_nine() {
     let bytes = [9, 100, 1000].map(|kinds| {
         let world = world_of(kinds, 16);
-        let mut rig = Rig::new(config([640, 24, 24, 96, 24]), Net::local(), &world, 1);
+        let mut rig = Rig::new(config([640, 24, 24, 96, 24, 24, 24]), Net::local(), &world, 1);
         let mut cam = Camera::new(&there_and_back(8000.0, 100.0, 3));
         while !cam.done {
             cam.step(rig.world.surface(&cam.pos));
@@ -216,7 +216,7 @@ fn budgets() -> Needs {
 fn budgets_hold() {
     let world = heavy_world(289, 8);
     let net = Net { latency_s: 0.02, jitter_s: 0.3, lost: 0.05, broken: 0.05, gpu_delay: 6, ..Net::local() };
-    let cfg = Config { budgets: budgets(), ..config([200, 24, 12, 96, 24]) };
+    let cfg = Config { budgets: budgets(), ..config([200, 24, 12, 96, 24, 24, 24]) };
     let mut rig = Rig::new(cfg, net, &world, 3);
     fly(&mut rig, &jumpy(3, 40, 4), 3000).unwrap();
     rig.settle(WorldPos::new(0, 0, [20.0, 60.0, 20.0]), 60.0);
@@ -228,12 +228,39 @@ fn budgets_hold() {
     assert!((9..=12).contains(&seated[PLANTS].0), "the cells round the camera: {seated:?}");
 }
 
+/// A kind's shaders sit on three rungs, and all of them come out of one budget, however late the card is. `Rig::check` looks in
+/// every frame.
+#[test]
+fn shaders_of_all_sorts_stay_within_one_budget() {
+    const MAY: u32 = 40;
+    const OWN: [usize; 3] = [SHADERS, THROUGH, PLAIN];
+    let mut world = world_of(81, 4);
+    for (c, z) in world.zones.iter_mut().enumerate() {
+        OWN.iter().zip(0..).for_each(|(&rung, k)| z.kind.needs[rung][0] = (mix(c as u64 * 3 + k) % 7) as u32);
+    }
+    let mut budgets = Needs::default();
+    OWN.iter().for_each(|&rung| budgets[rung][0] = MAY);
+    let net = Net { latency_s: 0.02, jitter_s: 0.3, lost: 0.05, broken: 0.05, gpu_delay: 6, ..Net::local() };
+    let mut rig = Rig::new(Config { budgets, ..config([81, 24, 12, 81, 24, 24, 24]) }, net, &world, 5);
+    fly(&mut rig, &jumpy(5, 40, 4), 3000).unwrap();
+    rig.settle(WorldPos::new(0, 0, [20.0, 60.0, 20.0]), 60.0);
+    rig.check().unwrap();
+    let taken = |rung: usize| -> u32 {
+        let sits = rig.host.gpu.seat_of.keys().filter(|k| usize::from(k.1) == rung);
+        sits.map(|k| world.zones[k.0 as usize].kind.needs[rung][0]).sum()
+    };
+    let each = OWN.map(taken);
+    println!("shaders far, seen through and plain: {each:?} of {MAY}");
+    let all: u32 = each.iter().sum();
+    assert!(all <= MAY && all > MAY / 2 && each.iter().all(|n| *n > 0), "{each:?}");
+}
+
 /// Four kinds that meet at a corner and take a ninth of a budget each all sit there.
 #[test]
 fn a_corner_of_heavy_kinds() {
     let mut world = heavy_world(289, 8);
     world.zones.iter_mut().for_each(|z| z.kind.needs[TABLES] = [133, 0, 0, 0, 0, 0, 0, 1333]);
-    let mut rig = Rig::new(Config { budgets: budgets(), ..config([200, 24, 12, 96, 24]) }, Net::local(), &world, 3);
+    let mut rig = Rig::new(Config { budgets: budgets(), ..config([200, 24, 12, 96, 24, 24, 24]) }, Net::local(), &world, 3);
     rig.settle(WorldPos::new(0, 0, [281.0, 5.0, 281.0]), 60.0);
     rig.check().unwrap();
     check::books(&rig.brain).unwrap();
@@ -261,7 +288,7 @@ fn two_cities_side_by_side() {
     }
     let mut b = Needs::default();
     b[TABLES] = [1200, 0, 0, 0, 33_554, 0, 0, 0];
-    let mut rig = Rig::new(Config { budgets: b, ..config([200, 24, 12, 96, 24]) }, Net::local(), &world, 3);
+    let mut rig = Rig::new(Config { budgets: b, ..config([200, 24, 12, 96, 24, 24, 24]) }, Net::local(), &world, 3);
     let at = |city: usize, x: f32| WorldPos::new(cells[city][0], cells[city][1], [x, 5.0, 20.0]);
     for (city, x) in [(0, 0.0), (0, 275.0), (1, -275.0), (1, 0.0), (0, 0.0)] {
         rig.settle(at(city, x), 60.0);
@@ -283,7 +310,7 @@ fn two_cities_side_by_side() {
 #[test]
 fn a_sharp_turn_moves_the_end_of_the_line_slowly() {
     let world = heavy_world(1089, 16);
-    let mut rig = Rig::new(Config { budgets: budgets(), ..config([640, 24, 12, 96, 24]) }, Net::local(), &world, 3);
+    let mut rig = Rig::new(Config { budgets: budgets(), ..config([640, 24, 12, 96, 24, 24, 24]) }, Net::local(), &world, 3);
     let (mut at, speed, step) = (WorldPos::new(-4, 0, [0.0, 40.0, 0.0]), 500.0f32, 1.0f64 / 120.0);
     rig.settle(at, 60.0);
     rig.step = step;
@@ -315,7 +342,7 @@ fn a_sharp_turn_moves_the_end_of_the_line_slowly() {
 #[test]
 fn nobody_waits_for_a_seat_for_ever() {
     const LATE: u32 = 40;
-    let few = [6, 4, 2, 3, 2];
+    let few = [6, 4, 2, 3, 2, 2, 2];
     let mut heavy = world_of(81, 4);
     for (c, z) in heavy.zones.iter_mut().enumerate() {
         z.kind.needs[TABLES] = [0, 0, 0, 0, 0, 0, 0, 500];
@@ -324,12 +351,14 @@ fn nobody_waits_for_a_seat_for_ever() {
     let mut budgets = Needs::default();
     (budgets[TABLES][7], budgets[MODELS][0]) = (4000, 2700);
     // For each rung, how many kinds can hold a seat at once: by the seats, or by the budget and the least that a kind needs.
-    let cases = [("seats run out", world_of(81, 4), few, Needs::default(), few), ("budgets run out", heavy, [6, 64, 2, 64, 2], budgets, [6, 8, 2, 9, 2])];
+    let cases = [("seats run out", world_of(81, 4), few, Needs::default(), few), ("budgets run out", heavy, [6, 64, 2, 64, 2, 2, 2], budgets, [6, 8, 2, 9, 2, 2, 2])];
     for (what, world, seats, budgets, most) in cases {
         let mut rig = Rig::new(Config { budgets, ..config(seats) }, Net { gpu_delay: LATE, latency_s: 0.0, jitter_s: 0.0, ..Net::local() }, &world, 1);
         let (mut waited, mut longest, mut taken) = (vec![[0u32; RUNGS]; 81], [0u32; RUNGS], [0u32; RUNGS]);
-        // Before it a kind may have the whole line, each waiting for the card, and all who sit may have to go, one a frame.
-        let limit = most.map(|n| n * (LATE + 1));
+        // Before it a kind may have the whole line, each waiting for the card, and all who sit may have to go, one a frame. The
+        // three rungs with shaders are one line.
+        let shaders: u32 = most[SHADERS..].iter().sum();
+        let limit: [u32; RUNGS] = std::array::from_fn(|k| (if k < SHADERS { most[k] } else { shaders }) * (LATE + 1));
         for (x, z) in [(-3, -3), (3, 3), (-3, 3), (3, -3), (0, 0), (-3, -3)] {
             let at = WorldPos::new(x, z, [200.0, 60.0, 150.0]);
             for f in 0..450 {
@@ -368,7 +397,7 @@ fn broken_rules_about_seats_are_noticed() {
     // With jumps the farthest kind isn't always one that nobody draws.
     let flight = jumpy(5, 40, 4);
     let fault = |sabotage| {
-        let mut rig = Rig::new(Config { sabotage, ..config([6, 4, 2, 2, 2]) }, Net { gpu_delay: 40, latency_s: 0.0, jitter_s: 0.0, ..Net::local() }, &world, 1);
+        let mut rig = Rig::new(Config { sabotage, ..config([6, 4, 2, 2, 2, 2, 2]) }, Net { gpu_delay: 40, latency_s: 0.0, jitter_s: 0.0, ..Net::local() }, &world, 1);
         let (mut cam, mut n) = (Camera::new(&flight), Taken::default());
         for f in 0..3000 {
             let on: Vec<[u32; RUNGS]> = (0..81).map(|c| std::array::from_fn(|k| rig.brain.drawn_from(c, k))).collect();

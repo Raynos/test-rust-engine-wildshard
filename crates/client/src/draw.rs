@@ -2223,7 +2223,8 @@ impl App {
             (Now::SeatsTables, seats[1] as f64),
             (Now::SeatsPlants, seats[2] as f64),
             (Now::SeatsModels, seats[3] as f64),
-            (Now::SeatsShaders, seats[4] as f64),
+            // Kinds with shaders of any sort: three rungs, one line.
+            (Now::SeatsShaders, seats[4..].iter().copied().max().unwrap_or(0) as f64),
             (Now::SeatsFilled, w.seats_filled as f64),
             (Now::RowsVisited, w.visited() as f64),
             (Now::ModelRooms, w.rooms_used() as f64),

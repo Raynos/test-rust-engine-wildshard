@@ -510,13 +510,18 @@ A world of 9, 32, 100 or 1,000 kinds takes the same memory, disk and time. So:
    file. The first that would break a budget has no seat, nor has anybody behind it. Nobody
    jumps the line: the place where it ends then moves no faster than the camera, so things can
    thin out towards it unseen.
-4. **Five rungs, each with a line of its own:**
+4. **Seven rungs, each with a line of its own, but for the last three:**
    - *0, the file,* 640 kinds: its coarse groups (over 1 m wrong), its light, its ground's picture.
    - *1, the seat,* 24 kinds: all that isn't named elsewhere, own skies, and own looks from afar. So every zone near
      enough has its look from afar before any has its near shaders. On phones the look from afar comes with those.
    - *2, round the camera,* the 3 x 3 cells at any speed: plants.
    - *3, copies,* 96 kinds: rows of models and parts, for forests seen from afar.
-   - *4, own shaders,* within 1,000 m if one stays (under 150 m/s, or 3 s).
+   - *4, own shaders that draw at any distance,* within 1,000 m if one stays (under 150 m/s, or 3 s): what is cut out by a
+     picture, what has two sides in a zone with a haze of its own, and the look that is never painted.
+   - *5, those for what one sees through,* which draw only in the 3 x 3 cells round the camera.
+   - *6, plain ones,* the solid rest, which past 240 m wears the painted look anyway. 4 to 6 have one budget and one line. First
+     comes what draws something from here, the nearest first, and then what soon would. So nobody's leaves go without
+     for the shaders of a zone that draws nothing with them.
 5. **Without a seat a zone is never a hole.** On rung 0 its land streams in the shared look, which
    already draws all land past 240 m. Farther out its far record stands in, with its light and
    its picture of the ground: the nearest, three to a page, on a 24th of the page pool. Then
@@ -532,9 +537,9 @@ A world of 9, 32, 100 or 1,000 kinds takes the same memory, disk and time. So:
    Far records come from the first loader: `records(turn, kinds)`, then `record(turn, kind, bytes)`
    for each. An answer without bytes means broken for good; none yet means a slow line.
 9. **`tables` refuses a world whose neighbours need more of a budget than there is:** 3 x 3 zones
-   always sit, and 2 x 2 on rungs 2 and 4, where four meet at a corner. It also counts zones, blocks,
+   always sit, and 2 x 2 on rung 2 and on 4 to 6 together, where four meet at a corner. It also counts zones, blocks,
    parts and movers against their rows. Then `name.kinds` is missing, and no page is packed without
-   it. The cook only warns of a zone over a ninth of a budget, or a quarter on rungs 2 and 4: such a
+   it. The cook only warns of a zone over a ninth of a budget, or a quarter on rung 2 and on 4 to 6: such a
    zone is fine while its neighbours take less. A sky is one pipeline.
 10. **Known gaps:** a zone without `.tables` that fit opens late: its pages come first, and the loader
     works the tables out from them. Until the new files, rung 0 reads whole fronts and links, again

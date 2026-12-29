@@ -29,7 +29,7 @@ use wasm_bindgen_futures::JsFuture;
 use web_sys::DedicatedWorkerGlobalScope;
 
 use stream::meta::{Placement, Record, WorldSource, ZoneInfo};
-use stream::seats::{FILE, Needs, PLANTS, SHADERS, TABLES};
+use stream::seats::{FILE, Needs, PLAIN, PLANTS, RUNGS, SHADERS, TABLES, THROUGH};
 use stream::{Brain, Config, Costs, DrawEntry, FrameInput};
 
 use crate::brief::{self, Brief, GRADE_WORDS};
@@ -1639,7 +1639,7 @@ impl World {
 
     /// Zones that show models or their copies right now.
     /// Kinds with a seat on each rung.
-    pub fn seats_taken(&self) -> [usize; 5] {
+    pub fn seats_taken(&self) -> [usize; RUNGS] {
         std::array::from_fn(|rung| self.tables.sits(rung).len())
     }
 
@@ -1695,7 +1695,7 @@ impl World {
     /// The first group that is compiling now, counted the same way.
     pub fn compiling(&self, r: &Renderer) -> f64 {
         let made = |&j: &Handle| r.pipelines.state(j) == State::Compiling;
-        for &k in [TABLES, SHADERS]
+        for &k in [TABLES, SHADERS, THROUGH, PLAIN]
             .into_iter()
             .flat_map(|r| self.tables.sits(r))
         {
@@ -1788,7 +1788,7 @@ impl World {
 
     fn has_shaders_within(&self, r: &Renderer, metres: f32) -> bool {
         let done = |&j: &Handle| matches!(r.pipelines.state(j), State::Ready | State::Dropped);
-        let mut kinds = [TABLES, SHADERS].into_iter().flat_map(|r| self.tables.sits(r));
+        let mut kinds = [TABLES, SHADERS, THROUGH, PLAIN].into_iter().flat_map(|r| self.tables.sits(r));
         // How far a kind is takes a look at every place of the world, so that is asked only of one that isn't done.
         self.tables.calm()
             && kinds.all(|&k| self.kinds[k as usize].jobs.iter().all(done) || self.kind_away(k) > metres)

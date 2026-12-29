@@ -129,9 +129,9 @@ fn main() {
     net.bytes_per_s = args.num("--mb-s", net.bytes_per_s / 1.0e6) * 1.0e6;
     let mut cfg = Config::laptop();
     cfg.lead_mul = args.num("--lead-mul", cfg.lead_mul);
-    // By rung: file, tables, plants, models, shaders. The page's: 640,24,24,96,24.
+    // By rung: file, tables, plants, models, and shaders: far, see-through, plain. The page's: 640,24,16,96,24,24,24.
     if let Some(seats) = args.text("--seats") {
-        cfg.seats.iter_mut().zip(seats.split(',')).for_each(|(n, t)| *n = t.parse().expect("--seats 640,24,24,96,24"));
+        cfg.seats.iter_mut().zip(seats.split(',')).for_each(|(n, t)| *n = t.parse().expect("--seats 640,24,16,96,24,24,24"));
     }
     cfg.queue_s = args.num("--queue", cfg.queue_s);
     cfg.lead_s = args.num("--lead", cfg.lead_s);
