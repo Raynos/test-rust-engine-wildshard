@@ -1140,6 +1140,9 @@ pub struct View {
     pub sun: Option<Vec3>,
     /// From how many metres towards that sun things still throw a shadow: `sun::ABOVE`, or less where that zone says so.
     pub sun_from: f32,
+    /// How much that picture counts beside the baked sun, from 0 to 1. It is drawn for one zone's sun, so past a border it goes
+    /// over to the next zone's in a single picture, and nobody sees that while it counts for nothing.
+    pub sun_there: f32,
     /// For test tools: draw that picture anew each time.
     pub sun_always: bool,
     /// Pixels each way of the shadow picture.
@@ -1385,6 +1388,7 @@ pub(crate) mod tests {
             trunks: None,
             sun: None,
             sun_from: crate::sun::ABOVE,
+            sun_there: 1.0,
             sun_always: false,
             sun_edge: 4096,
             contact: 0.0,

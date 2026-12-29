@@ -1842,6 +1842,7 @@ impl App {
             // Not on phones, until its price is known there.
             sun: world.as_deref().and_then(World::sun).filter(|_| self.sun > 0 && !self.phone),
             sun_from: world.as_deref().map_or(gpu::sun::ABOVE, World::sun_from),
+            sun_there: world.as_deref().map_or(0.0, World::sun_there),
             sun_always: self.sun == 2,
             settle: self.still || world.as_deref().is_some_and(World::arrives),
             // 32 MB, or 8 for a card that has less room.

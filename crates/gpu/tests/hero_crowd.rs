@@ -78,6 +78,7 @@ fn view(rotation: Quat) -> View {
         trunks: None,
         sun: None,
         sun_from: gpu::sun::ABOVE,
+        sun_there: 1.0,
         sun_always: false,
         sun_edge: 4096,
         contact: 0.0,

@@ -63,7 +63,7 @@ use crate::report::{Parts, part};
 use crate::floors::{self, Floors, Worn};
 use crate::rooms::{News, Room, Rooms, Rows, Took, Want};
 use crate::heaven::{self, Air};
-use crate::skies::{EYE_WAY, LENS_WAY, Own, Skies, come};
+use crate::skies::{EYE_WAY, LENS_WAY, LiveSun, Own, Skies, Sun, come};
 use crate::steering;
 use crate::steps::group_name;
 use crate::waiting::{Call, REACH, Taken};
@@ -440,12 +440,8 @@ pub struct World {
     floors: Floors,
     /// What the renderer gets of them.
     sky_views: [SkyView; SKIES],
-    /// The sun of the zone in `skies` that has most of the sky, of those in `SHADOWS`.
-    to_sun: Option<glam::Vec3>,
-    /// `View::sun_from`, of the same zone.
-    sun_from: f32,
-    stands_high: bool,
-    sun_share: f32,
+    /// The sun of the live shadow picture, of those of zones in `SHADOWS`, and how much it counts.
+    live: LiveSun,
     /// `View::contact`.
     contact: f32,
     /// `View::shafts`.
@@ -729,10 +725,7 @@ impl World {
             lens_here: None,
             floors: Floors::new(p),
             sky_views: Default::default(),
-            to_sun: None,
-            sun_from: gpu::sun::ABOVE,
-            stands_high: false,
-            sun_share: 0.0,
+            live: LiveSun::default(),
             contact: 0.0,
             shafts: None,
             beams: None,
@@ -1474,7 +1467,7 @@ impl World {
         self.heaven_row = self.heaven.step(here, inside, air, evening, dt.filter(|_| !self.jumped), time);
         let (mut shaders, mut skies_of) = ([None; SKIES], [NONE; SKIES]);
         self.sky_views = Default::default();
-        (self.to_sun, self.sun_share, self.stands_high, self.shafts, self.beams) = (None, 0.0, false, None, None);
+        (self.shafts, self.beams) = (None, None);
         let mut frames = [([0.0; 2], 0.0); SKIES];
         let mut wide = 0.0;
         self.contact = 0.0;
@@ -1483,7 +1476,7 @@ impl World {
         let looks = |n: u32| &self.kinds[n as usize].traits.looks;
         let near = near.filter(|&(n, _)| looks(n).lens().is_some() || looks(n).seen(0.0) != 1.0);
         self.lens_here = near.filter(|n| n.1 > 0.0).max_by(|a, b| a.1.total_cmp(&b.1));
-        let mut lenses = [(None, 0.0); SKIES];
+        let (mut lenses, mut suns, mut beams_sun) = ([(None, 0.0); SKIES], [(0.0, Sun::default()); SKIES], None);
         // An eye is only where the camera itself is. It and a neighbour's lens say the same thing: whoever has more of it here.
         let own = come([0, 0], inside, EYE_WAY);
         let mut eye = kind_of(here).filter(|_| self.eyes).and_then(|n| looks(n).eye(own, self.open));
@@ -1520,11 +1513,10 @@ impl World {
             let other = shut.as_ref().unwrap_or(&self.shared[0]);
             let row = k.spaces.first().unwrap_or(other);
             self.sky_views[i].row = *row;
-            if takes_shadows(k.traits.looks.light_of(0)) && s.share > self.sun_share {
-                let [x, y, z, _] = row.sun_dir;
-                (self.to_sun, self.sun_share) = (Some([x, y, z].into()), s.share);
-                self.stands_high = k.traits.looks.stands_high();
-                self.sun_from = k.traits.looks.shadows_from();
+            let [x, y, z, _] = row.sun_dir;
+            let sun = Sun { to: [x, y, z].into(), high: k.traits.looks.stands_high(), from: k.traits.looks.shadows_from() };
+            if takes_shadows(k.traits.looks.light_of(0)) {
+                suns[i] = (s.share, sun);
             }
             let strength = shafts_at(k.traits.looks.shafts(), s.share) * self.open;
             if strength > 0.0 {
@@ -1533,12 +1525,17 @@ impl World {
             // They go by the zone's exposure, as all its light does, and by the sun of its own shadows.
             if let Some(b) = k.traits.looks.beams(shafts_at(1.0, s.share) * self.open * row.sun_col[3]) {
                 self.beams = Some(b);
+                beams_sun = Some(sun.to);
             }
             let frame = if self.frames { k.traits.looks.frame() } else { [0.0; 2] };
             frames[i] = (frame, s.share);
             wide += k.traits.looks.wide() * s.share;
             self.contact += k.traits.looks.contact() * s.share;
         }
+        let goes_on = dt.filter(|_| !self.arrives());
+        self.live.step(&suns, r.sun_read(), goes_on);
+        // Until the picture has gone over to that zone's sun nobody knows where its beams are.
+        self.beams = self.beams.filter(|_| beams_sun.zip(self.live.of).is_some_and(|(to, live)| to.distance(live.to) <= 1e-4));
         self.move_seen(r);
         r.set_skies(shaders, skies_of);
         let before = self.looks.sky_row();
@@ -1560,17 +1557,22 @@ impl World {
 
     /// Whether that zone stands as high as one flies: then it has the picture's shadows at any height.
     pub fn stands_high(&self) -> bool {
-        self.stands_high
+        self.live.of.is_some_and(|s| s.high)
     }
 
     /// To the sun of the zone in view that takes its shadows from the shadow picture: `View::sun`.
     pub fn sun(&self) -> Option<glam::Vec3> {
-        self.to_sun
+        self.live.of.map(|s| s.to)
     }
 
     /// From how far things throw a shadow in that zone.
     pub fn sun_from(&self) -> f32 {
-        self.sun_from
+        self.live.of.map_or(gpu::sun::ABOVE, |s| s.from)
+    }
+
+    /// How much of those shadows there is, past a border less for a moment: `View::sun_there`.
+    pub fn sun_there(&self) -> f32 {
+        self.live.there
     }
 
     /// Dark lines where things meet, between two zones as much of each as of their skies: `View::contact`.

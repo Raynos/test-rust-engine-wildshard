@@ -29,8 +29,8 @@ struct Frame {
   // metres of depth and pixels at its sides that its neighbour has too. Then to the sun; w = metres to a pixel, 0
   // while there is none.
   sun: array<vec4f, 4>,
-  // Of each: metres from its middle to the camera, along it; the camera's depth, 1 nearest to the sun; its layer; is
-  // it there?
+  // Of each: metres from its middle to the camera, along it; the camera's depth, 1 nearest to the sun; its layer; how
+  // much of it counts, and the rest is the baked sun: 0 while it isn't there, 1 but past a border.
   strips: array<vec4f, 11>,
   beyond: array<vec4f, 4>,   // of each zone in view whose haze lies on what stands past its border: how it does, `SkyView::beyond`
   copies: vec4f,             // x = metres up to which every thing is wholly there that a plain shape stands in for: `ws_starts`

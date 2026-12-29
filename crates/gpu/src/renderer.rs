@@ -910,6 +910,11 @@ impl Renderer {
         self.lists.len()
     }
 
+    /// The sun that the shadow picture is drawn for, once it is read. Past a border it takes some pictures until the next one is.
+    pub fn sun_read(&self) -> Option<glam::Vec3> {
+        self.sun.as_ref().and_then(SunPicture::reads)
+    }
+
     pub fn frame_number(&self) -> u64 {
         self.frame
     }
