@@ -870,7 +870,8 @@ impl PoolSizes {
     /// phone held upright has far more of them, and so small that nobody sees a coarser shape; with
     /// detail for all of them the land would fall to a few percent, which looks like lumps.
     pub fn rows(&self) -> f32 {
-        self.pages.min(self.first) as f32 / 25.0
+        // What may only come late counts for nothing here. The large pools' late pages do.
+        (if self.only_late { self.pages.min(self.first) } else { self.pages }) as f32 / 25.0
     }
 
     /// Rows of the instances that zones, blocks and the poses of movers may take at most. What is left is for copies and plants.
