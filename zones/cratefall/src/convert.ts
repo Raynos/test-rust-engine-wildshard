@@ -1,5 +1,5 @@
 // Turns what the room built into what the engine can carry: its packed cells, sorted by paint; its loose parts; its stones, cloth and water.
-import { BufferAttribute, BufferGeometry, Color, Group, InstancedMesh, Matrix4, Mesh, Object3D, Vector3, type Material, type Texture } from 'three';
+import { BufferAttribute, BufferGeometry, ClampToEdgeWrapping, Color, Group, InstancedMesh, Matrix4, Mesh, Object3D, Vector3, type Material, type Texture } from 'three';
 import { around, far, kind, leaves, shareRepeats, surface, type Shader, type Space, type SurfaceMaterial, throwsShade } from '@engine2/sdk';
 import { WIDE, rows, sift, type Goes } from './petty.ts';
 import { SQUARES, trimmed } from './firs.ts';
@@ -214,7 +214,8 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>,
       const hot = m.emissive.r + m.emissive.g + m.emissive.b, look = m.alphaTest > 0 ? { ...(m.side === 2 ? DOUBLE : {}), alpha: 'mask', cutoff: m.alphaTest } : m.side === 2 ? DOUBLE : {};
       // (a belt's picture runs on with the clock: a tenth of a second says how fast)
       let flow = 0; if (/offset\.x/.test(String(m.onBeforeRender))) { const was = GU.uTime.value; GU.uTime.value = .1; m.onBeforeRender(); flow = -m.map.offset.x / .1; GU.uTime.value = was; }
-      return put(o, at, m.map ? 'signs and pictures' : 'fittings', plain(g, m.color, [], m.map), material(things.thing, { flow: +flow.toFixed(3), base: picture(m.map), rough: +m.roughness.toFixed(2), metal: +m.metalness.toFixed(2), shine: hot > 0 ? +(m.emissiveIntensity * Math.max(m.emissive.r, m.emissive.g, m.emissive.b)).toFixed(3) : 0 }, look));
+      // (Low keeps the pictures: painted at their points the signs were blank and the square had no slabs)
+      return put(o, at, m.map ? 'signs and pictures' : 'fittings', plain(g, m.color, [], m.map), material(things.thing, { flow: +flow.toFixed(3), base: picture(m.map), rough: +m.roughness.toFixed(2), metal: +m.metalness.toFixed(2), shine: hot > 0 ? +(m.emissiveIntensity * Math.max(m.emissive.r, m.emissive.g, m.emissive.b)).toFixed(3) : 0 }, m.map ? { ...look, painted: false } : look));
     }
     if (m.type === 'MeshBasicMaterial' && m.blending === 1 && !m.transparent) return put(o, at, 'glow', plain(g, m.color), material(things.glow, { base: picture(m.map) }, m.side === 2 ? DOUBLE : {}));
     if (m.type === 'ShaderMaterial' && Object.keys(m.uniforms).join() === 'uTime,uNoise') return put(o, at, 'falling slag', plain(g, new Color(1, 1, 1)), material(things.slagfall, {}, { ...DOUBLE, alpha: 'mask', cutoff: .5 }));
@@ -250,6 +251,9 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>,
     // What stands round it, for it to mirror. The lake's wall stands where the rock behind it rises, a basin's just past its corners.
     const half = b.getSize(new Vector3()), wide = bed ? 50 : Math.hypot(half.x, half.z) / 2 + 2, tall = bed ? 40 : Math.max(8, wide);
     const bank = around(spaces[at], worlds[at], { name: `bank of ${o.name || (bed ? 'the lake' : 'a basin')}`, from: [mid.x, y + .02, mid.z], radius: wide, low: y, high: y + tall, width: bed ? 2048 : 512, height: bed ? 256 : 128, near: .2, reach: bed ? 160 : 60, leave: (m) => m.name === 'water' });
+    // A picture that repeats is loaded for a hundred texels a metre, and from 40 m off a phone had only its last ones, half empty: where a ripple met the
+    // rock it mirrored nothing but bright haze, and the lake was full of white flecks. This one is laid once round the lake, so it says so.
+    bank.picture.wrapS = bank.picture.wrapT = ClampToEdgeWrapping;
     const mesh = new Mesh(g, material(things.water, { shallow: tuple(u.uA.value), bed: tuple(u.uB.value), dye: u.uAbsorb.value.toArray(), shore: bed ? 1 : 0, deepest: I.reduce((m, i) => Math.max(m, D[i]!), 0), round: bank.picture, wall: bank.wall, tall: bank.tall, air: [...room.light.spaces[at]!.fog] }, { alpha: 'blend' })); mesh.name = 'water'; worlds[at].add(mesh); tell('water', I.length / 3, 1);
   }
   if (process.env.CRATEFALL_TELL) { console.log('triangles left out:', gone); console.log('not carried over:', odd); }
