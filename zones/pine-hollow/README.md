@@ -13,6 +13,8 @@ room's commit. What the zone changes in the room's code is marked `(ours: ...)`.
   in the water, the broken glint of a torch on it, tufts of different height.
 - **Canoe and zipline** stand there and can't be ridden.
 - **Pictures** have one size each, in `src/pictures.ts`; none is stored twice.
+- **Two lists have a wider ball** than the cook gives them (`lists.txt`): the great hall's far wall and the
+  lodge's indoor wood. After a cook run `tools/listball.py` with that table, before `renew`.
 - **Nothing grows** on what is built or in the ways down (`src/bare.ts`): the plants' maps have a point
   every 2 m and would spread there.
 
