@@ -2,9 +2,10 @@
 //
 // Comes with the first press, and fetches nothing before everything needed to play is here and sharp. The files lie with the
 // world's data and are written by `tools/music/render.ts`: AAC, and each a loop without a seam. One is fetched when
-// its zone is near, and at most two are unpacked at once: the one that plays and the one that comes, 24 to 31 MB each. On phones
-// neither ever is as a whole: they are unpacked while they play, two seconds at a time, and give the same samples. Whatever goes
-// wrong here ends in silence, never in an error. `window.music.now()` tells what goes on, `window.music.volume(0 to 1)` sets it.
+// its zone is near, and at most two play at once: the one that goes and the one that comes. Neither ever lies here unpacked as a whole,
+// which would be 24 to 31 MB each: they are unpacked while they play, two seconds at a time, and give the same samples. Only a browser
+// that can't do that unpacks them whole, and a computer with `music=0` in the address. Whatever goes wrong here ends in silence, never
+// in an error. `window.music.now()` tells what goes on, `window.music.volume(0 to 1)` sets it.
 (() => {
   const EDGE = 0.25;
   const TICK_MS = 250, FADE = 2, QUIET = 0.35, FIRST_VOLUME = 0.7;
@@ -21,13 +22,15 @@
   const CELL = 562.5;
   /** Samples in a second, in every file. */
   const RATE = 32_000;
-  /** On phones: samples in a part, and how many of these it shares with the next one, where they pass over into each other. Both are
+  /** Samples in a part, and how many of these it shares with the next one, where they pass over into each other. Both are
    *  whole numbers of samples at 44100 and at 48000 too, or the browser would read each part between other samples than the last. */
   const PART = 2 * RATE, SEAM = 640;
-  /** Seconds that are unpacked before they are heard. The page draws in another thread, so its own hardly ever stops. */
-  const AHEAD = 4;
-  /** Only these unpack in parts: there a page is thrown out for its memory. */
   const phone = !!window.graphics?.phone;
+  /** Seconds that are unpacked before they are heard. The page draws in another thread, so its own hardly ever stops. A computer has
+   *  room for more of them, a quarter of a MB each, and then nobody hears it if it does. */
+  const AHEAD = phone ? 4 : 8;
+  /** `music=0` in the address: a computer unpacks each piece as a whole, as until release 59. */
+  const WHOLE = !phone && new URLSearchParams(location.search).get("music")?.match(/^(0|false)$/);
 
   // A tool that drives this page wants no sound, unless it says so and mutes its browser.
   if (navigator.webdriver && !window.wantsMusic) return;
@@ -87,10 +90,10 @@
     return file;
   }
   /** A buffer with the whole piece, at the rate that the file has: a second takes a third less memory than at the speakers' 48000.
-   *  On phones an `inParts`, unless the browser can't. */
+   *  Or rather an `inParts`, unless the browser can't. */
   async function unpacked(name) {
     const file = await fetched(name);
-    if (phone && window.AudioDecoder) {
+    if (!WHOLE && window.AudioDecoder) {
       try { return await inParts(file, loop(name)); } catch { /* then as a whole */ }
     }
     try {
@@ -147,6 +150,8 @@
 
   /** Buffers of parts that were heard, for the next ones. As garbage they would lie there until the browser counts them. */
   let spare = [];
+  /** What a decoder gives lies here until it is in its part. A new list for each would be a quarter of a MB of garbage a second. */
+  let desk = new Float32Array(PACKET);
 
   /** A piece that is unpacked while it plays. Comes with its first part unpacked, and fails if this browser can't do that. */
   async function inParts(file, seconds) {
@@ -162,7 +167,8 @@
         if (data.sampleRate !== RATE || data.numberOfChannels !== 2) return;
         if (b > a) {
           for (let c = 0; c < 2; c++) {
-            const all = new Float32Array(data.numberOfFrames);
+            if (desk.length < data.numberOfFrames) desk = new Float32Array(data.numberOfFrames);
+            const all = desk.subarray(0, data.numberOfFrames);
             data.copyTo(all, { planeIndex: c, format: "f32-planar" });
             put(c, all.subarray(a - begins, b - begins), a - at);
           }
@@ -260,7 +266,7 @@
   let sound = null, all = null;
   /** The volume that `all` was told last: some browsers may keep every word that they were told. */
   let told = NaN;
-  /** What plays: `{ name, source, level }`, on phones with `parts` for `source`. Two during a change, `[old, new]`. */
+  /** What plays: `{ name, source, level }`, in parts with `parts` for `source`. Two during a change, `[old, new]`. */
   let playing = [], busy = false, changed = 0;
   let stood = 0, stoodAt = 0;
   /** When one could play first, and whether the music's turn has come. */

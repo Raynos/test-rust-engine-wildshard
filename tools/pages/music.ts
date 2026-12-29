@@ -24,6 +24,7 @@ const LOOPS = lengths();
 const PAGE = `<!doctype html><title>music</title><div id="menu" data-mode="title"></div><button style="position:fixed;inset:0;width:100%">PLAY</button><script>
   window.here = { cell: [0, 0], x: 0, y: 2, z: 0, kind: "village", walking: true };
   window.whole = window.sharp = false;
+  window.graphics = { phone: /iPhone/.test(navigator.userAgent) };
   window.menuWorld = { place: () => window.here, says: (zone, what) => { const n = ${JSON.stringify(Object.fromEntries(LOOPS))}[zone || "roads"]; return what === "music" && n ? (zone ? [String(n)] : ["roads", String(n)]) : undefined; } };
   window.loadingScreen = { progress: () => ({ ready: window.whole, sharp: window.sharp }) };
   window.wrong = [];
@@ -32,9 +33,9 @@ const PAGE = `<!doctype html><title>music</title><div id="menu" data-mode="title
 </script><script src="./music.js"></script>`;
 
 const PHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1';
-/** Seconds of unpacked music that a phone may hold: three parts of two seconds of the piece that plays, and as much of the one that comes.
- *  The shortest piece has 91. */
-const MOST = 13;
+/** Seconds of unpacked music that a phone and a computer may hold: three parts of two seconds of the piece that plays, and as much of the one
+ *  that comes; five of each on a computer. The shortest piece has 91. */
+const MOST = { phone: 13, computer: 21 };
 
 let asked: string[] = [], broken = '';
 const server = createServer((ask, answer: ServerResponse) => {
@@ -118,12 +119,12 @@ for (const engine of ENGINES.filter((e) => !only || e === only)) {
     if (!right) bad++;
     console.log(`${right ? 'ok   ' : 'WRONG'} ${engine}: ${what}${seen === '' ? '' : ` (${typeof seen === 'string' ? seen : JSON.stringify(seen)})`}`);
   };
-  const open = async (wants = true, settings = '', phone = false) => {
+  const open = async (wants = true, settings = '', phone = false, address = '') => {
     const context = await browser.newContext(phone ? { userAgent: PHONE } : {}), page = await context.newPage();
     if (settings) await page.addInitScript((s: string) => localStorage.setItem('engine2-settings', s), settings);
     await page.addInitScript(deaf, wants);
     asked = [];
-    await page.goto(base);
+    await page.goto(base + address);
     if (!(await page.evaluate(() => (window as any).deaf && AudioNode.prototype.connect.toString().includes('AudioDestinationNode')))) throw new Error(`${engine}: the loudspeakers are still there`);
     const now = () => page.evaluate(() => (window as any).music?.now());
     const until = async (what: string, right: (n: any) => boolean, most = 15_000) => {
@@ -241,30 +242,33 @@ for (const engine of ENGINES.filter((e) => !only || e === only)) {
     check('off is remembered, and then nothing is fetched', !asked.length && (await v.now()).volume === 0, asked);
     await v.context.close();
 
-    // A phone never holds a whole piece, and two at a change least of all.
-    v = await open(true, '', true);
+    // Nobody ever holds a whole piece, and two at a change least of all.
+    for (const who of ['phone', 'computer'] as const) {
+    const is = who === 'phone';
+    v = await open(true, '', is);
     await v.page.evaluate(() => { (window as any).whole = (window as any).sharp = true; });
     await v.page.mouse.click(50, 50);
-    await v.until('a phone: the village plays', plays('village'));
+    await v.until(`a ${who}: the village plays`, plays('village'));
     await v.go({ x: 262 });
-    await v.until('a phone: then the road', plays('roads'));
+    await v.until(`a ${who}: then the road`, plays('roads'));
     await v.go({ cell: [1, 0], x: 0, kind: 'cratefall' });
-    await v.until('a phone: then the next zone', plays('cratefall'));
+    await v.until(`a ${who}: then the next zone`, plays('cratefall'));
     const most: number = await v.page.evaluate(() => (window as any).most);
-    check(`a phone never holds more than ${MOST} s of unpacked music, at two changes`, most > 0 && most <= MOST, `${most.toFixed(1)} s, ${(most * 0.256).toFixed(1)} MB`);
-    await v.page.waitForTimeout(8000);
+    check(`a ${who} never holds more than ${MOST[who]} s of unpacked music, at two changes`, most > 0 && most <= MOST[who], `${most.toFixed(1)} s, ${(most * 0.256).toFixed(1)} MB`);
+    await v.page.waitForTimeout(is ? 8000 : 14_000);
     const on = await v.level(), later: number = await v.page.evaluate(() => (window as any).most);
-    check('a phone: it still sounds 8 s later, in the same memory', on > -50 && later === most, `${on} dB, ${later.toFixed(1)} s`);
+    check(`a ${who}: it still sounds seconds later, in the same memory`, on > -50 && later === most, `${on} dB, ${later.toFixed(1)} s`);
     await v.go({}, 'measuring');
-    await v.page.waitForTimeout(9000);
+    await v.page.waitForTimeout(is ? 9000 : 13_000);
     await v.go({}, 'flying');
     await v.page.waitForTimeout(2500);
-    check('a phone: and again after a measurement', (await v.level()) > -50, `${await v.level()} dB`);
-    check('a phone: no error in the page', !(await v.wrong()).length, await v.wrong());
+    check(`a ${who}: and again after a measurement`, (await v.level()) > -50, `${await v.level()} dB`);
+    check(`a ${who}: no error in the page`, !(await v.wrong()).length, await v.wrong());
     await v.context.close();
 
-    // The parts put together are the piece, sample for sample, over the end of the loop as well: so the loop is a short one here.
-    v = await open(true, '', true);
+    // The parts put together are the piece, sample for sample, over the end of the loop as well: so the loop is a short one here. And what the
+    // loudspeakers would get of them is what they get of a whole piece in a loop: both are rendered without a sound, at the speakers' own rate.
+    v = await open(true, '', is);
     const LOOP = 9.4285625;
     await v.page.evaluate((loop: number) => {
       const w = window as any;
@@ -273,9 +277,21 @@ for (const engine of ENGINES.filter((e) => !only || e === only)) {
       w.whole = w.sharp = true;
     }, LOOP);
     await v.page.mouse.click(50, 50);
-    await v.until('a phone: a piece with a short loop plays', plays('village'));
-    await v.page.waitForTimeout(18_000);
-    const same: { parts: number; seconds: number; off: number } = await v.page.evaluate(async ([loop, edge]: [number, number]) => {
+    await v.until(`a ${who}: a piece with a short loop plays`, plays('village'));
+    await v.page.waitForTimeout(9000);
+    // Another tab in between: the parts go on where they were.
+    const away = (yes: boolean) => v.page.evaluate((yes: boolean) => {
+      Object.defineProperty(document, 'visibilityState', { value: yes ? 'hidden' : 'visible', configurable: true });
+      Object.defineProperty(document, 'hidden', { value: yes, configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, yes);
+    await away(true);
+    await v.until(`a ${who}: silent in a hidden tab`, (n) => n.state === 'suspended', 3000);
+    await v.page.waitForTimeout(3000);
+    await away(false);
+    await v.until(`a ${who}: and on again`, (n) => n.state === 'running', 3000);
+    await v.page.waitForTimeout(10_000);
+    const same: { parts: number; seconds: number; off: number; heard: Record<number, number> } = await v.page.evaluate(async ([loop, edge]: [number, number]) => {
       const w = window as any, heard = w.heard.splice(0), at = (h: any) => Math.round((h.when - heard[0].when) * 32_000);
       const whole = await new OfflineAudioContext(2, 1, 32_000).decodeAudioData(await (await fetch('./data/music-village.m4a')).arrayBuffer());
       // The last part goes out where the next one would begin.
@@ -286,16 +302,35 @@ for (const engine of ENGINES.filter((e) => !only || e === only)) {
         for (const h of heard) h.sides[c].forEach((v: number, i: number) => { sum[at(h) + i]! += v; });
         for (let i = 0; i < n; i++) off = Math.max(off, Math.abs(sum[i]! - side[Math.round(edge * 32_000) + (i % long)]!));
       }
-      return { parts: heard.length, seconds: n / 32_000, off };
+      const speakers: Record<number, number> = {}, secs = Math.floor(n / 32_000);
+      for (const rate of [44_100, 48_000]) {
+        const render = async (put: (to: OfflineAudioContext) => void) => { const to = new OfflineAudioContext(2, secs * rate, rate); put(to); return to.startRendering(); };
+        const parts = await render((to) => { for (const h of heard) { const b = new AudioBuffer({ numberOfChannels: 2, length: h.sides[0].length, sampleRate: 32_000 }); h.sides.forEach((s: any, c: number) => b.copyToChannel(s, c)); const from = to.createBufferSource(); from.buffer = b; from.connect(to.destination); from.start(at(h) / 32_000); } });
+        const one = await render((to) => { const from = to.createBufferSource(); Object.assign(from, { buffer: whole, loop: true, loopStart: edge, loopEnd: edge + loop }); from.connect(to.destination); from.start(0, edge); });
+        speakers[rate] = 0;
+        for (const c of [0, 1]) { const a = parts.getChannelData(c), b = one.getChannelData(c); for (let i = 0; i < a.length; i++) speakers[rate] = Math.max(speakers[rate]!, Math.abs(a[i]! - b[i]!)); }
+      }
+      return { parts: heard.length, seconds: n / 32_000, off, heard: speakers };
     }, [LOOP, EDGE]);
-    check('a phone: the parts are the piece, sample for sample, through two ends of the loop', same.seconds > 2 * LOOP && same.off < 1e-6, same);
+    check(`a ${who}: the parts are the piece, sample for sample, through two ends of the loop and a hidden tab`, same.seconds > 2 * LOOP && same.off < 1e-6, same);
+    // One step of 16 bits is 3e-5.
+    check(`a ${who}: and the loudspeakers would get the same, at 44100 and at 48000`, Object.values(same.heard).every((d) => d < 3e-5), same.heard);
     await v.context.close();
+    }
 
     // A phone whose browser has no such decoder.
     v = await open(true, '', true);
     await v.page.evaluate(() => { const w = window as any; delete w.AudioDecoder; w.whole = w.sharp = true; });
     await v.page.mouse.click(50, 50);
     await v.until('a phone that cannot unpack in parts plays all the same', plays('village'));
+    await v.context.close();
+
+    // The way back: a computer that is told so unpacks each piece as a whole, once.
+    v = await open(true, '', false, '?music=0');
+    await v.page.evaluate(() => { (window as any).whole = (window as any).sharp = true; });
+    await v.page.mouse.click(50, 50);
+    await v.until('a computer with music=0 plays', plays('village'));
+    check('and has the whole piece', (await v.page.evaluate(() => [(window as any).unpacked, (window as any).most])).every((n: number, i: number) => i ? n > 90 : n === 1), await v.page.evaluate(() => (window as any).most));
     await v.context.close();
 
     // Each file as this browser unpacks it: what follows the loop's end has to be what follows its beginning.
