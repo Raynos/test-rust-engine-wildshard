@@ -38,6 +38,15 @@ SIZE=1920x1080 SHOTS=<folder>/keeps.path.json node stills.ts <folder> new=<page>
 node keeps.ts judge <folder> new      # GREEN, or RED with the distances that show bare paint
 ```
 
+Where a frame's time goes says `cost.ts`: the card's passes and the computer's parts, each with one thing left out, at a place or on a
+flight over all zones. It also takes two worlds by turns, and swaps text in a zone's shaders in the page, so that a part of one has a
+price before anybody cooks. Its head has all the ways to call it. Like `price.ts` it wants the card alone.
+
+```sh
+PAGE=<page>:<data> node cost.ts pine-hollow-wood,nine-dragon-v2-market <folder>
+FLY=1 PAGE=<page>:<data> node cost.ts '' <folder>
+```
+
 | Setting          | Means                                         |
 |------------------|-----------------------------------------------|
 | `Q_OLD`, `Q_NEW` | goes behind the address, such as `&trunks=0`  |

@@ -343,7 +343,7 @@ impl Default for Params {
             grain: false,
             hiding: true,
             trunks: 20,
-            passes: 0,
+            passes: 1,
             looks: 0,
             wide: 1.0,
             sun: 1,

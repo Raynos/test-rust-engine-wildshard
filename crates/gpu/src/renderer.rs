@@ -126,14 +126,18 @@ struct Targets {
     /// What the main pass needs only while it runs.
     passing: Vec<GpuTexture>,
     main_pass: Object,
-    /// The world's second pass, and what the first one hides: `Setup::passes`.
+    /// The world's second pass, and what the first one hides: `Setup::passes`. Only while there are worlds in two passes, for
+    /// what is kept between them is large: `Renderer::keep_second`.
     second: Option<Second>,
+    /// The depth of every sample, while two passes or `lay` of shafts.wgsl, beams.wgsl or contact.wgsl read it. The main pass
+    /// draws into it as long as it is there.
+    deep: Option<Deep>,
+    /// The world's passes keep their depth for whoever reads it after them.
+    keeps: Cell<bool>,
     tone_bind: GpuBindGroup,
     /// Empty when bloom is off.
     glow: Vec<GlowPass>,
     glow_textures: Vec<GpuTexture>,
-    /// The world's passes keep their depth for the shafts of sun.
-    keeps: Cell<bool>,
     cover: cover::Screen,
     /// While there is mist: a picture of nothing but the sky.
     sky: Option<SkyPicture>,
@@ -146,6 +150,70 @@ struct Second {
     first: Object,
     pass: Object,
     grid: cover::Grid,
+    /// Every sample of the picture. The pass of a world in one go has its own, which takes no memory where the card can do that.
+    samples: GpuTexture,
+    /// The last frame that was drawn so.
+    used: u64,
+}
+
+/// See `Targets::deep`.
+struct Deep {
+    depth: GpuTexture,
+    /// The last frame that needed it.
+    used: u64,
+}
+
+impl Deep {
+    fn new(gpu: &Gpu, light: &GpuTexture) -> Result<Deep, String> {
+        let (size, usage) = ([light.width(), light.height()], RENDER_ATTACHMENT | TEXTURE_BINDING);
+        let depth = sampled_texture(gpu, "kept depth", "depth32float", size, usage, gpu.setup.samples)?;
+        Ok(Deep { depth, used: 0 })
+    }
+}
+
+/// Into which picture a pass draws its depth.
+fn draws_depth_into(pass: &Object, depth: &GpuTexture) {
+    if let Ok(view) = depth.create_view() {
+        set(&get(pass, "depthStencilAttachment").unchecked_into(), "view", &view.into());
+    }
+}
+
+/// Whether a pass leaves its depth behind.
+fn stores_depth(pass: &Object, on: bool) {
+    let depth: Object = get(pass, "depthStencilAttachment").unchecked_into();
+    set(&depth, "depthStoreOp", &if on { "store" } else { "discard" }.into());
+}
+
+/// So many frames after the last world that needed them the card gets the room of these back.
+const SECOND_STAYS: u64 = 240;
+
+impl Second {
+    fn new(
+        gpu: &Gpu,
+        engine: &Engine,
+        timers: &Timers,
+        cover: &Cover,
+        light: &GpuTexture,
+        depth: &GpuTexture,
+    ) -> Result<Option<Second>, String> {
+        let size = [light.width(), light.height()];
+        let usage = RENDER_ATTACHMENT | TEXTURE_BINDING;
+        let samples = sampled_texture(gpu, "kept samples", gpu.light_format, size, usage, gpu.setup.samples)?;
+        let Some(grid) = cover.grid(gpu, &engine.asked, Some(depth), size)? else {
+            samples.destroy();
+            return Ok(None);
+        };
+        let [first, pass] = world_in_two(light, &samples, depth)?;
+        timers.time(&first, Pass::Main, true, false);
+        timers.time(&pass, Pass::Main, false, true);
+        Ok(Some(Second { first, pass, grid, samples, used: 0 }))
+    }
+
+    fn destroy(&self, timers: &Timers) {
+        timers.forget_these(&[&self.first, &self.pass]);
+        self.grid.destroy();
+        self.samples.destroy();
+    }
 }
 
 /// Which part of the world is drawn: all of it, or the first or second pass of two.
@@ -644,7 +712,10 @@ impl Renderer {
         }
         old.cover.destroy();
         if let Some(second) = &old.second {
-            second.grid.destroy();
+            second.destroy(&self.timers);
+        }
+        if let Some(deep) = &old.deep {
+            deep.depth.destroy();
         }
         old.passing.iter().for_each(GpuTexture::destroy);
         for t in old.glow_textures {
@@ -1000,8 +1071,9 @@ impl Renderer {
         } else {
             8
         };
-        // What the main pass keeps between its two halves.
-        let kept = if self.targets.second.is_some() { (light + 4) * self.gpu.setup.samples as u64 } else { 0 };
+        // What the main pass keeps between its two halves, and for whoever reads the depth after it.
+        let per = |there: bool, bytes: u64| there as u64 * bytes * self.gpu.setup.samples as u64;
+        let kept = per(self.targets.second.is_some(), light) + per(self.targets.deep.is_some(), 4);
         let screen = self.targets.width as u64 * self.targets.height as u64;
         let shafts = self.shafts.pictures().into_iter().flat_map(|p| &p.textures);
         let beams = self.beams.pictures().map(|p| &p.marched);
@@ -1127,6 +1199,8 @@ impl Renderer {
         let sun = self.sun_due(view, &mut row, frame);
         let sunned = sun.is_some();
         let two = hiding && view.two_passes && self.repeat <= 1 && self.has_two_passes();
+        let reads = view.contact > 0.0 || glow && (view.shafts.is_some() || view.beams.is_some());
+        let two = self.keep_second(two, reads, frame);
         if two {
             self.worlds += !self.keep_names as u32;
             row.mist_from[3] = (self.worlds & 1) as i32;
@@ -1327,9 +1401,57 @@ impl Renderer {
         Some(report)
     }
 
+    /// Whether all is made that two passes are drawn with. What they keep is made by the first world that is drawn so.
     pub fn has_two_passes(&self) -> bool {
         let culls = self.engine.culls.as_ref().is_some_and(|c| c.iter().all(Later::is_there));
-        culls && self.targets.second.as_ref().is_some_and(|s| s.grid.is_there())
+        culls && self.cover.sees_whole()
+    }
+
+    /// Makes what is kept between two passes, and the depth alone for a picture with something that `reads` it. Both are given
+    /// back once no world has needed them for a while. Whether this one can be drawn in two.
+    fn keep_second(&mut self, two: bool, reads: bool, frame: u64) -> bool {
+        let t = &mut self.targets;
+        let needs = two || reads && self.gpu.setup.two_passes();
+        if needs && t.deep.is_none() {
+            t.deep = Deep::new(&self.gpu, &t.light).ok();
+            if let Some(deep) = &t.deep {
+                draws_depth_into(&t.main_pass, &deep.depth);
+            }
+        }
+        if let Some(deep) = t.deep.as_mut().filter(|_| needs) {
+            deep.used = frame;
+        }
+        if let Some(deep) = t.deep.as_ref().filter(|_| two && t.second.is_none()) {
+            t.second = Second::new(&self.gpu, &self.engine, &self.timers, &self.cover, &t.light, &deep.depth).unwrap_or(None);
+            if let Some(second) = &t.second {
+                stores_depth(&second.pass, t.keeps.get());
+            }
+        }
+        if let Some(second) = t.second.as_mut().filter(|_| two) {
+            second.used = frame;
+        }
+        // It reads the depth, and is never used later than that: so it goes first.
+        if let Some(old) = t.second.take_if(|s| frame > s.used + SECOND_STAYS) {
+            old.destroy(&self.timers);
+        }
+        if let Some(old) = t.deep.take_if(|d| frame > d.used + SECOND_STAYS) {
+            // Nobody has asked for it all that time, so the main pass doesn't store it either.
+            stores_depth(&t.main_pass, false);
+            t.keeps.set(false);
+            if let Some(own) = t.passing.last() {
+                draws_depth_into(&t.main_pass, own);
+            }
+            old.depth.destroy();
+            // They read the old one.
+            if let Some(pictures) = self.beams.forget() {
+                pictures.destroy();
+            }
+            if let Some(pictures) = self.shafts.forget() {
+                pictures.destroy();
+            }
+            self.contact.forget();
+        }
+        two && self.targets.second.is_some()
     }
 
     /// The world's first pass, what it hides, and the lists of the second: see passes.wgsl.
@@ -1369,7 +1491,11 @@ impl Renderer {
                 STEP_BYTES,
             );
         }
-        encoder.clear_buffer_with_u32_and_u32(&self.pools.lists, 0, LIST_WORDS * 4);
+        // The second pass goes on counting what is seen where the first one ended, for people look for the ground in both.
+        let kept = if part == Part::Second { SEEN_AT..SEEN_AT + 1 } else { 0..0 };
+        for words in [0..kept.start, kept.end..LIST_WORDS].into_iter().filter(|w| !w.is_empty()) {
+            encoder.clear_buffer_with_u32_and_u32(&self.pools.lists, words.start * 4, (words.end - words.start) * 4);
+        }
         if !sun {
             encoder.clear_buffer_with_u32_and_u32(&self.pools.order, 0, ORDER_CLEARED * 4);
         }
@@ -1818,8 +1944,8 @@ impl Renderer {
         let wanted = view.contact > 0.0 && self.gpu.setup.two_passes() && self.engine.tone.is_there();
         let (gpu, t, e) = (&self.gpu, &self.targets, &self.engine);
         let picture = |step: &contact::Step| {
-            let depth = t.passing.last().ok_or("no depth")?;
-            step.bind(gpu, &tone_parts(e, &t.light, t.glow_textures.first())?, depth)
+            let deep = t.deep.as_ref().ok_or("no depth")?;
+            step.bind(gpu, &tone_parts(e, &t.light, t.glow_textures.first())?, &deep.depth)
         };
         let share = self.contact.at(wanted, now_ms(), || contact::Step::new(gpu), contact::Step::is_there, picture);
         let Some(step) = self.contact.steps().filter(|_| share > 0.0) else { return false };
@@ -1833,7 +1959,7 @@ impl Renderer {
         let wanted = view.shafts.is_some() && !self.targets.glow.is_empty() && self.engine.glows();
         let (gpu, t) = (&self.gpu, &self.targets);
         let pictures = |steps: &Steps| {
-            let depth = if gpu.setup.two_passes() { t.passing.last() } else { None };
+            let depth = t.deep.as_ref().map(|d| &d.depth);
             Pictures::new(gpu, steps, &t.light, depth, &t.glow_textures[0], [t.width, t.height])
         };
         let share = self.shafts.at(wanted, now_ms(), || Steps::new(gpu), Steps::are_there, pictures);
@@ -1852,7 +1978,7 @@ impl Renderer {
     /// need the world's depth, so there are none where that isn't kept.
     fn has_beams(&mut self, view: &View, row: &FrameRow) -> bool {
         let (gpu, t) = (&self.gpu, &self.targets);
-        let depth = t.passing.last().filter(|_| gpu.setup.two_passes());
+        let depth = t.deep.as_ref().map(|d| &d.depth);
         let both = depth.zip(self.sun.as_ref().map(|s| &s.view));
         let wanted = view.beams.is_some() && both.is_some() && !t.glow.is_empty() && self.engine.glows();
         let pictures = |steps: &beams_picture::Steps| {
@@ -1872,9 +1998,8 @@ impl Renderer {
         if !self.gpu.setup.two_passes() || t.keeps.replace(on) == on {
             return;
         }
-        for pass in [Some(&t.main_pass), t.second.as_ref().map(|s| &s.pass)].into_iter().flatten() {
-            let depth: Object = get(pass, "depthStencilAttachment").unchecked_into();
-            set(&depth, "depthStoreOp", &if on { "store" } else { "discard" }.into());
+        for pass in [t.deep.as_ref().map(|_| &t.main_pass), t.second.as_ref().map(|s| &s.pass)].into_iter().flatten() {
+            stores_depth(pass, on);
         }
     }
 
@@ -2054,17 +2179,17 @@ fn grade_size(tables: u32) -> Array {
 }
 
 /// The same in two passes: the first keeps every sample and the depth, the second goes on from there.
-fn world_in_two(light: &GpuTexture, kept: &[GpuTexture]) -> Result<[Object; 2], String> {
+fn world_in_two(light: &GpuTexture, samples: &GpuTexture, depth: &GpuTexture) -> Result<[Object; 2], String> {
     let view = |t: &GpuTexture| -> Result<JsValue, String> {
         Ok(t.create_view().map_err(|e| message(&e))?.into())
     };
     let half = |load: &str, keep: &str| -> Result<Object, String> {
-        let target = obj(&[("view", view(&kept[0])?), ("loadOp", load.into()), ("storeOp", keep.into())]);
+        let target = obj(&[("view", view(samples)?), ("loadOp", load.into()), ("storeOp", keep.into())]);
         if keep == "discard" {
             set(&target, "resolveTarget", &view(light)?);
         }
         let depth = obj(&[
-            ("view", view(&kept[1])?),
+            ("view", view(depth)?),
             ("depthLoadOp", load.into()),
             ("depthStoreOp", keep.into()),
             ("depthClearValue", 0.into()),
@@ -2083,9 +2208,7 @@ fn world_pass(gpu: &Gpu, light: &GpuTexture) -> Result<(Object, Vec<GpuTexture>)
     let size = [light.width(), light.height()];
     let setup = gpu.setup;
     let mut usage = RENDER_ATTACHMENT;
-    if setup.two_passes() {
-        usage |= TEXTURE_BINDING;
-    } else if setup.transient {
+    if setup.transient {
         usage |= TRANSIENT_ATTACHMENT;
     }
     let passing = |label, format| sampled_texture(gpu, label, format, size, usage, setup.samples);
@@ -2203,15 +2326,6 @@ impl Targets {
         let light = texture(gpu, "light", gpu.light_format, width, height, usage)?;
         let (main_pass, passing) = world_pass(gpu, &light)?;
         timers.time(&main_pass, Pass::Main, true, true);
-        let second = match cover.grid(gpu, &engine.asked, passing.last(), [width, height])? {
-            Some(grid) => {
-                let [first, pass] = world_in_two(&light, &passing)?;
-                timers.time(&first, Pass::Main, true, false);
-                timers.time(&pass, Pass::Main, false, true);
-                Some(Second { first, pass, grid })
-            }
-            None => None,
-        };
         let view = |t: &GpuTexture| -> Result<JsValue, String> {
             Ok(t.create_view().map_err(|e| message(&e))?.into())
         };
@@ -2300,11 +2414,12 @@ impl Targets {
             light,
             passing,
             main_pass,
-            second,
+            second: None,
+            deep: None,
+            keeps: Cell::new(false),
             tone_bind,
             glow,
             glow_textures,
-            keeps: Cell::new(false),
             cover: cover.screen(gpu, &engine.asked, width, height)?,
             sky: None,
             warp,

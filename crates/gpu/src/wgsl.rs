@@ -635,7 +635,10 @@ pub fn cull_in_two(sizes: &crate::rows::PoolSizes) -> [String; 2] {
             .replacen("const ASKS = true;", "const ASKS = false;", 1)
             .replacen("  //@first\n", &first, 1)
             .replacen("  //@drawn\n", "  if (!ws_fits(triangles)) { return; }\n  ws_put(DRAWN, name);\n", 1),
-        whole.replacen("  //@first\n", key, 1).replacen("  //@second\n", second, 1),
+        whole
+            .replacen("  //@begin\n", "  if (id.x == 0u) { ws_lists.already = atomicLoad(&ws_lists.names[FIRST]); }\n", 1)
+            .replacen("  //@first\n", key, 1)
+            .replacen("  //@second\n", second, 1),
     ]
 }
 

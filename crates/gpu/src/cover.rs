@@ -309,6 +309,11 @@ impl Cover {
         self.pick.0.iter().chain([&self.draw.0, &self.pyramid.0]).all(Later::is_there)
     }
 
+    /// Whether the step is there that reads the depth of the world's first pass.
+    pub(crate) fn sees_whole(&self) -> bool {
+        self.whole.as_ref().is_some_and(Later::is_there)
+    }
+
     /// From the depth picture as it is now.
     pub(crate) fn pyramid(&self, encoder: &GpuCommandEncoder, screen: &Screen) {
         let Some(pyramid) = self.pyramid.0.get() else { return };
@@ -327,10 +332,6 @@ impl Cover {
 }
 
 impl Grid {
-    pub(crate) fn is_there(&self) -> bool {
-        self.pyramid.is_there()
-    }
-
     pub(crate) fn make(&self, encoder: &GpuCommandEncoder) {
         let Some(pyramid) = self.pyramid.get() else { return };
         let pass = encoder.begin_compute_pass();

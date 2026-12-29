@@ -60,7 +60,7 @@ impl Hiding {
 /// and then one frame goes the other way.
 #[derive(Debug)]
 pub struct Trial {
-    /// While on, a single frame in so many goes without.
+    /// While on, a single frame in so many goes without. 0: none does, and `hides` says when it leaves.
     leaves: u64,
     /// While off, so many frames in a row have it when it is tried.
     tries: u64,
@@ -71,10 +71,24 @@ pub struct Trial {
     was_on: u64,
     /// The newest frame that was counted, and its clusters.
     last: Option<(u64, u32)>,
+    /// With fewer clusters than this it isn't even tried: it could never save enough.
+    least: u32,
+    /// Clusters of the newest frame without it.
+    without: u32,
+    /// So many frames from one try to the next, and the frame at which the next one begins. Longer after each that saved too little:
+    /// what two passes keep has to be made for a try.
+    waits: u64,
+    next: u64,
+    /// Clusters without it when it last saved too little. With many more it is worth another try at once.
+    failed: u32,
+    /// The first frame of those in a row that have it.
+    began: Option<u64>,
 }
 
 /// While off, a single frame in so many has them.
 const COME_EVERY: u64 = 60;
+/// The longest wait between two tries of what gets tried less and less.
+const LONGEST: u64 = 7_680;
 /// Frames this near to each other show the same.
 const NEAR_BY: u64 = 4;
 
@@ -82,26 +96,54 @@ impl Trial {
     /// Trunks, rocks and houses: `gpu::trunks`.
     pub fn of_trunks() -> Trial {
         // Some ten seconds.
-        Trial { leaves: 600, tries: 1, worth: [WORTH, WORTH / 2], pays: true, was_on: 0, last: None }
+        Trial { leaves: 600, tries: 1, worth: [WORTH, WORTH / 2], pays: true, was_on: 0, last: None, least: 0, without: 0, waits: COME_EVERY, next: 0, failed: 0, began: None }
     }
 
     /// The world in two passes: `View::two_passes`. The first frame has no names to go by yet, so three are tried. What the
-    /// card has to keep between the passes costs about as much as 17,000 clusters: docs/two-passes.md.
+    /// card has to keep between the passes costs about as much as 17,000 clusters: docs/two-passes.md. While they are on, no frame
+    /// goes without for a trial: it has up to three times as many corners, and the driver never gives back the room it took for them.
     pub fn of_passes() -> Trial {
-        Trial { leaves: 120, tries: 3, worth: [30_000, 20_000], ..Trial::of_trunks() }
+        Trial { leaves: 0, tries: 3, worth: [30_000, 20_000], pays: false, least: 45_000, ..Trial::of_trunks() }
     }
 
     /// Which frames had it stays known: some of them are still being counted.
     pub fn jumped(&mut self) {
-        (self.pays, self.last) = (true, None);
+        (self.pays, self.last, self.began) = (true, None, None);
     }
 
     pub fn now(&mut self, frame: u64) -> bool {
-        let (every, tries) = if self.pays { (self.leaves, 1) } else { (COME_EVERY, self.tries) };
-        let on = self.pays != (frame % every < tries);
+        let on = match self.pays {
+            true => self.leaves == 0 || !frame.is_multiple_of(self.leaves),
+            false if self.least == 0 => frame % COME_EVERY < self.tries,
+            false => self.tries_now(frame),
+        };
         let bit = 1 << (frame % 64);
         self.was_on = self.was_on & !bit | if on { bit } else { 0 };
+        self.began = on.then(|| self.began.unwrap_or(frame));
         on
+    }
+
+    /// So many clusters it hid itself in a frame. With too few of them it leaves. Its first frames don't know yet what hides.
+    pub fn hides(&mut self, frame: u64, clusters: u32, hidden: u32) {
+        let knows = self.began.is_some_and(|began| frame >= began + self.tries);
+        if self.pays && self.leaves == 0 && knows && self.was_on(frame) && hidden < self.worth[1] {
+            (self.pays, self.next, self.failed) = (false, frame + COME_EVERY, clusters + hidden);
+        }
+    }
+
+    /// Whether a try falls on this frame, where each that saves too little puts off the next.
+    fn tries_now(&mut self, frame: u64) -> bool {
+        if self.without < self.least {
+            return false;
+        }
+        if self.without > self.failed / 2 * 3 {
+            (self.waits, self.next, self.failed) = (COME_EVERY, frame, self.without);
+        }
+        if frame >= self.next + self.tries {
+            (self.next, self.waits) = (frame + self.waits, (self.waits * 2).min(LONGEST));
+            self.failed = self.without;
+        }
+        frame >= self.next
     }
 
     pub fn was_on(&self, frame: u64) -> bool {
@@ -114,6 +156,9 @@ impl Trial {
             self.last = None;
             return;
         }
+        if !self.was_on(frame) {
+            self.without = clusters;
+        }
         if let Some((before, then)) = self.last.replace((frame, clusters))
             && frame.saturating_sub(before) <= NEAR_BY
             && self.was_on(frame) != self.was_on(before)
@@ -121,7 +166,14 @@ impl Trial {
             && (self.tries == 1 || !self.was_on(frame))
         {
             let saved = if self.was_on(frame) { then.saturating_sub(clusters) } else { clusters.saturating_sub(then) };
-            self.pays = saved > self.worth[self.pays as usize];
+            let paid = self.pays;
+            self.pays = saved > self.worth[paid as usize];
+            if self.pays {
+                (self.waits, self.failed) = (COME_EVERY, 0);
+            } else if paid {
+                // The place has changed, so what failed before says nothing.
+                (self.next, self.failed) = (frame + COME_EVERY, self.without);
+            }
         }
     }
 }
@@ -168,16 +220,22 @@ mod tests {
                     let drew = |t: &Trial, f: u64| if t.was_on(f) && t.was_on(f - 1) { with } else { without };
                     let count = drew(&t, f - 3 + u64::from(f == 3));
                     t.counted(f - 3, count, true);
+                    t.hides(f - 3, count, without - count);
                 }
             }
             on
         };
         // Brasscap's street, Pine Hollow's wood, the canyon, and the street again.
-        assert!(stand(1..1201, 8_459, 7_460) < 190);
-        assert_eq!(stand(1201..1801, 8_459, 7_460), 30);
+        assert_eq!(stand(1..1201, 8_459, 7_460), 0);
         assert!(stand(1801..3001, 141_000, 42_150) > 1130);
-        assert!(stand(3001..4201, 167_000, 78_700) > 1180);
-        assert!(stand(4201..5401, 8_459, 7_460) < 190);
+        assert_eq!(stand(3001..4201, 167_000, 78_700), 1200, "no frame of a heavy place goes without");
+        assert!(stand(4201..5401, 8_459, 7_460) < 10);
+        assert_eq!(stand(5401..6601, 8_459, 7_460), 0);
+        // A market with many clusters and little behind them: a few tries, less and less often.
+        let tries = [6601..7801, 7801..10201, 10201..15001].map(|f| stand(f, 80_000, 70_000));
+        assert!(tries[0] <= 15 && tries[1] <= 6 && tries[2] <= 6, "{tries:?}");
+        // From there into the wood.
+        assert!(stand(15001..16201, 141_000, 42_150) > 1130);
     }
 
     #[test]

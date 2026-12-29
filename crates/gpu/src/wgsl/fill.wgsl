@@ -32,8 +32,9 @@ fn fill(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) threa
   let id = (wg.y * FILL_ROW + wg.x) * 4u + which + WARM_CLUSTERS;
   let seen = ws_seen[id];
   let c = ws_cluster(seen.cluster);
-  // The last group may have less than four to do.
-  let triangles = select(0u, min(c.triangles, 96u), id < WARM_CLUSTERS + atomicLoad(&ws_lists.seen));
+  // The last group may have less than four to do, and what the first pass has drawn is done.
+  let due = id >= WARM_CLUSTERS + ws_lists.already && id < WARM_CLUSTERS + atomicLoad(&ws_lists.seen);
+  let triangles = select(0u, min(c.triangles, 96u), due);
   var key = 0u;
   // The shadow picture has only depth, so there each takes the next free place in its list.
   let any_order = ws_frame.soft.w < 0.0;
