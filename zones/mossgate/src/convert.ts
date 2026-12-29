@@ -89,7 +89,8 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
     const mottle = value('uMottle'), rim = value('uRim'), wind = value('uWindAmt'), leaf = { aSway: 1 };
     if ('MILL_WHEEL' in d) return { m: material(things.wheel, { water: value('uWheelWater') }, look), tint, keep: { aRest: 4 }, flat };
     if ('GRAIN' in d) return { m: material(things.wood, { mottle, rim, ...(cave ? { cave } : {}) }, look), tint, keep: { aGrain: 4 }, flat };
-    if ('CRACKS' in d || 'COURSE' in d || 'MOSS' in d) return { m: material(things.stone, { ...(cave ? { cave } : {}), moss: value('uMoss'), mottle, cracks: on('CRACKS'), course: on('COURSE'), boulder: on('FIELD_BOULDER'), mossy: (u.uMossCol.value as Color).toArray() }, look), tint, keep: { aGrain: 4 }, flat };
+    // (Low paints stone at its points: a pillar of cut stones was one pale block there, so what has courses keeps its shader)
+    if ('CRACKS' in d || 'COURSE' in d || 'MOSS' in d) return { m: material(things.stone, { ...(cave ? { cave } : {}), moss: value('uMoss'), mottle, cracks: on('CRACKS'), course: on('COURSE'), boulder: on('FIELD_BOULDER'), mossy: (u.uMossCol.value as Color).toArray() }, 'COURSE' in d ? { ...look, painted: false } : look), tint, keep: { aGrain: 4 }, flat };
     if ('ROOF_TURF' in d) return { m: material(plants.crown, { turf: 1, wind: 0, frond: picture(u.uTurfPigment.value) }, look), tint, keep: leaf, flat };
     if ('ANCIENT_CROWN' in d) return { m: material(plants.crown, { turf: 0, wind, frond: picture(u.uOakPigment.value) }, look), tint, keep: leaf, flat };
     if ('TREE' in d) return { m: material(plants.tree, { wind, rim, mottle, dabs: on('DABS'), oak: on('OAK_FOLIAGE'), pasture: on('PASTURE_OAK'), frond: u.uOakPigment ? picture(u.uOakPigment.value) : T.noise }, look), tint, keep: leaf, flat };
