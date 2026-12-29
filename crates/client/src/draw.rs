@@ -2481,17 +2481,23 @@ async fn run(
     let navigator = get(scope, "navigator");
     let browser = get(&navigator, "userAgent").as_string().unwrap_or_default();
     let phone = get(data, "phone").is_truthy();
+    let asked = params.tight;
     params.on_machine(&browser, phone);
     let memory = get(&navigator, "deviceMemory").as_f64();
     let known = get(data, "known").as_string();
     let died = get(data, "died").as_string();
     let ends = get(data, "ends").as_f64().unwrap_or(0.0) as u32;
     let plainer = match params.pools {
-        Some(share) if params.trials.tight => !share.holds_a_city_packed(),
+        Some(share) if asked == Some(true) => !share.holds_a_city_packed(),
         Some(share) => share.is_small(),
-        None if params.trials.tight => !Taken::holds_a_city_packed(memory, phone, known.as_deref(), died.as_deref(), ends),
+        None if asked == Some(true) => !Taken::holds_a_city_packed(memory, phone, known.as_deref(), died.as_deref(), ends),
         None => Taken::takes_plainer(memory, phone, known.as_deref(), died.as_deref(), ends),
     };
+    // A small computer's store has too few pages for the large city in full, packed too: from high up everything stayed coarse.
+    // Whoever takes the plainer city keeps plain shapes with it.
+    if plainer && !phone && asked.is_none() {
+        params.trials.tight = false;
+    }
     params.made = crate::params::files_for(params.made, params.low, phone, plainer);
     crate::looks::try_out(&params);
     if params.real() {
