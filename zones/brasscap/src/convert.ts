@@ -7,6 +7,7 @@ import * as land from '../shaders/land.ts';
 import * as things from '../shaders/things.ts';
 import { there, type Room } from './build-room.ts';
 import { buried } from './buried.ts';
+import { strays } from './strays.ts';
 import { isSoft } from './cuts/soft.ts';
 import { SIDES, cutsOf, walls, type Cut, type Side } from './edge.ts';
 import { KEPT, STONE, way, whole } from './grain.ts';
@@ -233,9 +234,9 @@ export function convert(room: Room, world: Object3D, T: Record<string, Texture>)
     casts = throws(o);
     if (o.isInstancedMesh) return copies(o);
     if (g.attributes.grain) {
-      const tint = u.uTint.value.r, me = nth++, both = new Map<string, Shape>(), hues = new Map<string, Set<number>>(), of = blocks(g, o.userData.rock, o.userData.near, o.userData.sight > 0), known = new Map<string, [number, number][]>();
+      const tint = u.uTint.value.r, me = nth++, both = new Map<string, Shape>(), hues = new Map<string, Set<number>>(), of = blocks(g, o.userData.rock, o.userData.near, o.userData.sight > 0), known = new Map<string, [number, number][]>(), stray = strays(g, inside);
       faces(g, (tri, n, lay, w, end, first, runs) => {
-        const mx = (P.getX(tri[0]) + P.getX(tri[1]) + P.getX(tri[2])) / 3, my = P.getY(tri[0]), mz = (P.getZ(tri[0]) + P.getZ(tri[1]) + P.getZ(tri[2])) / 3; if (!inside(mx, mz)) return;
+        const mx = (P.getX(tri[0]) + P.getX(tri[1]) + P.getX(tri[2])) / 3, my = P.getY(tri[0]), mz = (P.getZ(tri[0]) + P.getZ(tri[1]) + P.getZ(tri[2])) / 3; if (!inside(mx, mz) || stray(tri[0])) return;
         const corners = tri.map((i) => [P.getX(i), P.getY(i), P.getZ(i)] as const); if (!/^sump/.test(o.name) && under(corners)) return; // (what floats in a sump rises and falls)
         const soft = o.userData.through?.(corners) ?? isSoft(corners);
         const grain = way(corners, n as [number, number, number], runs, lay), blue = inLode(mx, my, mz), id = soft ? `soft|${of(first)}` : `${blue ? 'lode' : ''}|${of(first)}`, s = both.get(id) ?? both.set(id, heapFor(o, id, me)).get(id)!;
