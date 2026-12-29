@@ -267,6 +267,7 @@ fn fill(r: &mut Renderer, p: &Params, groups: &[Option<Handle>]) -> Result<u32, 
             idle: false,
             group,
             variant: Variant::SOLID,
+            of: gpu::rows::NONE,
         })
         .collect();
     r.set_lists(&lists, s.warm)?;

@@ -67,51 +67,48 @@ impl Numbers {
     }
 }
 
-/// The one picture that is always whole on the card, `texture_form::WHOLE8`: which of its tiles are there. One zone at a
-/// time has one, the first that comes near.
+/// The pictures that are always whole on the card, `texture_form::WHOLE8`: which of their tiles are there. Each zone that is
+/// near may have one, and neighbours don't share.
 #[derive(Default)]
-pub struct WholeOne {
-    /// The kind of zone it belongs to, and where it lies among its tiles.
-    of: Option<(u32, Whole)>,
+pub struct Wholes {
+    all: Vec<One>,
+}
+struct One {
+    kind: u32,
+    /// Where it lies among its kind's tiles.
+    lies: Whole,
     here: Vec<bool>,
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Lands {
-    /// The picture has to be made first.
-    New,
-    More,
-    /// Another zone's picture is there.
-    Taken,
-}
 
-impl WholeOne {
-    /// A tile of a kind's picture comes. `tabled`: does a kind have its tables on the card?
-    pub fn came(&mut self, kind: u32, w: Whole, tile: u32, tabled: impl Fn(u32) -> bool) -> Lands {
-        let is_new = match self.of {
-            Some((k, _)) if k != kind && tabled(k) => return Lands::Taken,
-            Some((k, _)) => k != kind,
-            None => true,
+impl Wholes {
+    /// A tile of a kind's picture comes. True if the picture has to be made first.
+    pub fn came(&mut self, kind: u32, lies: Whole, tile: u32) -> bool {
+        let at = self.all.iter().position(|o| o.kind == kind);
+        let one = match at {
+            Some(i) => &mut self.all[i],
+            None => {
+                self.all.push(One { kind, lies, here: vec![false; lies.count() as usize] });
+                self.all.last_mut().expect("just pushed")
+            }
         };
-        if is_new {
-            self.of = Some((kind, w));
-            self.here = vec![false; w.count() as usize];
-        }
-        self.here[(tile - w.first) as usize] = true;
-        if is_new { Lands::New } else { Lands::More }
+        one.here[(tile - lies.first) as usize] = true;
+        at.is_none()
     }
-    /// The streamer gave up a tile. True if that was the last, so the picture can go.
+    /// The streamer gave up a tile, one that was there or one of a block that only began to come. True if that was the
+    /// last, so the picture can go.
     pub fn left(&mut self, kind: u32, tile: u32) -> bool {
-        let Some((_, w)) = self.of.filter(|o| o.0 == kind && o.1.place(tile).is_some()) else { return false };
-        self.here[(tile - w.first) as usize] = false;
-        let is_last = !self.here.contains(&true);
+        let Some(i) = self.all.iter().position(|o| o.kind == kind && o.lies.place(tile).is_some()) else { return false };
+        let one = &mut self.all[i];
+        one.here[(tile - one.lies.first) as usize] = false;
+        let is_last = !one.here.contains(&true);
         if is_last {
-            self.of = None;
+            self.all.remove(i);
         }
         is_last
     }
     /// Is all of this kind's picture there?
     pub fn is_whole(&self, kind: u32) -> bool {
-        self.of.is_some_and(|o| o.0 == kind) && !self.here.contains(&false)
+        self.all.iter().any(|o| o.kind == kind && !o.here.contains(&false))
     }
 }
 
@@ -135,20 +132,29 @@ mod tests {
     fn a_picture_is_whole_once_all_its_tiles_came_and_goes_with_the_last() {
         let w = Whole { at: 3, tiles: [2, 2], first: 40 };
         assert_eq!([39, 40, 43, 44].map(|t| w.place(t)), [None, Some([0, 0]), Some([1, 1]), None]);
-        let mut one = WholeOne::default();
+        let mut all = Wholes::default();
         for (i, tile) in [42, 40, 41, 43].into_iter().enumerate() {
-            assert!(!one.is_whole(7));
-            assert_eq!(one.came(7, w, tile, |_| true), if i == 0 { Lands::New } else { Lands::More });
+            assert!(!all.is_whole(7));
+            assert_eq!(all.came(7, w, tile), i == 0);
         }
-        assert!(one.is_whole(7) && !one.is_whole(8));
-        assert!(!one.left(7, 41) && !one.is_whole(7), "one is missing");
-        assert_eq!(one.came(8, w, 40, |_| true), Lands::Taken, "no two at a time");
-        assert_eq!(one.came(7, w, 41, |_| true), Lands::More);
-        assert!(one.is_whole(7));
-        assert!(!one.left(7, 90), "another picture's tile");
-        assert_eq!([40, 41, 42, 43].map(|t| one.left(7, t)), [false, false, false, true]);
-        assert_eq!(one.came(8, w, 40, |_| true), Lands::New);
-        assert_eq!(one.came(7, w, 40, |_| false), Lands::New, "what a zone without tables left behind");
+        assert!(all.is_whole(7) && !all.is_whole(8));
+        assert!(!all.left(7, 41) && !all.is_whole(7), "one is missing");
+        assert!(!all.came(7, w, 41) && all.is_whole(7));
+        assert!(!all.left(7, 90), "another picture's tile");
+        assert_eq!([40, 41, 42, 43].map(|t| all.left(7, t)), [false, false, false, true]);
+        assert!(!all.left(7, 43) && all.came(7, w, 40), "it is made anew");
+    }
+
+    #[test]
+    fn two_neighbours_have_one_each() {
+        // Their tiles have the same numbers, and come mixed, as they do when one flies in between the two.
+        let (a, b) = (Whole { at: 0, tiles: [2, 1], first: 40 }, Whole { at: 5, tiles: [3, 1], first: 40 });
+        let mut all = Wholes::default();
+        assert_eq!([all.came(7, a, 40), all.came(8, b, 40), all.came(8, b, 41)], [true, true, false]);
+        assert_eq!([all.came(7, a, 41), all.is_whole(7), all.is_whole(8)], [false, true, false]);
+        assert!(!all.came(8, b, 42) && all.is_whole(7) && all.is_whole(8), "both at once");
+        assert_eq!([all.left(7, 40), all.left(7, 41)], [false, true]);
+        assert!(!all.is_whole(7) && all.is_whole(8), "the other one stays");
     }
 
     #[test]
