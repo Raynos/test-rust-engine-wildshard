@@ -291,9 +291,9 @@ export function convert(room: Room, spaces: Record<Where, Space>, make: Maker, s
     for (let i = 0; i < rows.n; i++) { v.fromArray(rows.data, i * W).applyMatrix4(back).toArray(rows.data, i * W); v.fromArray(rows.data, i * W + 3).applyMatrix3(turn).normalize().toArray(rows.data, i * W + 3); }
     if (back.determinant() < 0) for (let t = 0; t < rows.n; t += 3) { const a = rows.data.slice((t + 1) * W, (t + 2) * W); rows.data.copyWithin((t + 1) * W, (t + 2) * W, (t + 3) * W); rows.data.set(a, (t + 2) * W); }
     // (the hut's cloth lies 0 to 12 cm over two dark boards: from afar and in the low graphics the coarser cloth let them through as blotches. And it has a lining 2 cm under it that faces down: coarser, the two cross and the shaded one shows. Cloth is
-    // drawn from both sides, so from below one sees its underside without the lining)
+    // drawn from both sides, so from below one sees its underside without the lining. The cords along its edges are darker than .85 red and keep theirs)
     if (key.startsWith('nana-hut ')) for (let t = 0; t < rows.n; t += 3) { const under = [0, 1, 2].every((k) => Math.abs(Math.abs(rows.data[(t + k) * W]) - 2.7) < .01 && rows.data[(t + k) * W + 1] > 2.2); if (under) for (let k = 0; k < 3; k++) rows.data[(t + k) * W + 1] -= .12; }
-    if (key.startsWith('nana-hut ')) { const D = rows.data, lining = (t: number): boolean => [0, 1, 2].every((k) => { const o = (t + k) * W; return D[o + 1] > 2.2 && D[o + 4] < -.3 && D[o + 6] > .5; }); let kept = 0;
+    if (key.startsWith('nana-hut ')) { const D = rows.data, lining = (t: number): boolean => [0, 1, 2].every((k) => { const o = (t + k) * W; return D[o + 1] > 2.2 && D[o + 4] < -.3 && D[o + 6] > .85; }); let kept = 0;
       for (let t = 0; t < rows.n; t += 3) if (!lining(t)) { D.copyWithin(kept * W, t * W, (t + 3) * W); kept += 3; } rows.n = kept; }
     retile(rows, p.lower ? 'deep' : 'air', w); const g = lighter(rows.geometry(), w !== 'air'), look = make(things.BUILT[w], {}, key.startsWith('shore-boulder-') ? STONY : BOTH), by = new Map<Where, Matrix4[]>();
     for (const c of p.at) { let l = by.get(c.where); if (!l) by.set(c.where, (l = [])); l.push(c.m); let cut = gone.get(c.of); if (!cut) gone.set(c.of, (cut = [])); cut.push([c.from, c.to]); }
