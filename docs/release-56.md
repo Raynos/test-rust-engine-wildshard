@@ -1,0 +1,47 @@
+# Release 56
+
+Built and checked on 28 December 2026, not yet online.
+
+Two zones look more like their rooms, and Nine Dragon City is whole again on computers with little graphics memory, on top of [release 55](release-55.md).
+
+## New for players
+
+- **Computers with little graphics memory get the full Nine Dragon City back in high graphics:** the track in Hum Street with its railings and lamps, and the paving at the riverside.
+  Those with less than 8 GB of memory had got the phones' plainer city since 55, and so had any computer after its graphics card was lost. Some fronts farther off can be missing there again, as in 54
+- **The village's fields look as in the trailer:** the grass, the flax and the vegetables in their rows, near and from above. The tall grass has pale ears
+- **Nalati's lake mirrors the green of the slopes.** The brown strip at the west and south edge of the zone is meadow now
+
+## Loading again
+
+- The lists of the whole world, the village (26.3 MB, 0.7 less than before) and Nalati (29.6 MB)
+- Computers with little graphics memory load the city's full file, unless they still have it from 54
+
+## Going online
+
+- The people's server is built anew
+- The way back is 55, page and server together
+
+## Known
+
+- **In the full city a computer with little graphics memory never has room for everything.** Fronts farther off can be missing, and the picture may keep changing its detail. The cure is planned for release 56.1
+- **Beyond 130 m the village's fields are about a quarter brighter than in the trailer,** seen from above. In Low graphics its grass is a little bluer at one's feet than before
+- **On phones the village asks for a little more of the store of shapes on its main path and lane,** 1.5 and 1.2 %. Counted by a program, the speed on a phone isn't measured
+- **Nalati's far water is still darker than in its room,** and in Low it shows darker streaks along the lake
+- **Pine Hollow's cabin still falls under 30 FPS on an iPhone 13.** The cure that 55 planned for this release isn't in it
+- What else stands under "Known" in [release 55](release-55.md) stands here too, but for the plainer city on computers with less than 8 GB
+
+## For those who work on it
+
+- The browsers of our tools let names under `localhost` through again. Since the rule of 55 that keeps them on this computer, 16 tests of the page had stopped at once
+
+## How it was checked
+
+As Jake wished on 28 December: five minutes before the release, the rest is mended forward.
+
+- The tests of the page and of the drawing: all green on exactly this state. The streaming's part hasn't changed since 55
+
+## Not run before the release
+
+- Nothing was looked at on a phone. The village and Nalati's lake were seen in the phone's form on a Mac
+- The speed on phones and the browser's memory
+- Long walks, the page in every browser and size, who comes back after 55, the Mac app
