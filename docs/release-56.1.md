@@ -52,6 +52,7 @@ As Jake wished on 28 December: five minutes before the release, the rest is mend
 - Both rope bridges were crossed on foot, 4 walks of 4, on 56's page with the new list
 - Every file of the world by its sum: only the world's lists, the city and Cratefall are new, all others are as online
 - The download by its sums: 728.0 MB for computers, 2.3 less than 56; 563.7 for phones, 0.1 less
+- What the city costs the graphics card, 56 beside 56.1: 15.1 ms a picture against 18.6 in the Night Market, 13.1 against 13.5 from the air. The camera stood still; one load of 56.1, on a busy Mac
 - The jump into the city by the menu, 55 and 56 one after the other, alone on a Mac. Until one can walk after the first jump 55 took 7.9 and 7.1 s, 56 took 7.3 and 6.8
 
 ## Not run before the release
