@@ -204,6 +204,7 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
   for (const c of scene.children) walk(c, '');
   // What was built again and again and then merged is stored once. Of the rest, small loose pieces leave with distance (nobody sees a pot from 500 m).
   const SMALL = 1.5, built = world.children.filter((o: any) => o.isMesh && !o.isInstancedMesh && !['granite', STAYS].includes(o.name)) as Mesh[], own = new Group(); own.name = 'built';
+  highBeacon(built);
   for (const m of built) own.add(m);
   world.add(own); const found = shareRepeats(own); report['built, shared again'] = { shapes: found.things, copies: found.copies, triangles: found.after - found.before };
   for (const m of [...own.children] as Mesh[]) {
@@ -223,6 +224,21 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
 
   fires(); meadow(); under(); water();   // (water last: it mirrors all that stands round it)
   return { report, boar, dress };
+
+  /** The High Beacon leaves by itself, all at once, where its 10 m are a pixel wide. In the zone's last shape, 156 points at most, a peak may sink by 32 m, and this tower stands 38 m over the ridge:
+   *  so the cook held on to it with 54 points, and the mountain beside it was gone. The other two towers are 30 and 24 m tall. */
+  function highBeacon(from: Mesh[]): void {
+    const [bx, bz] = P.high_beacon, foot = w.H.h(bx, bz), WIDE = 6;
+    for (const m of from) {
+      if (m.name !== 'landmarks') continue;
+      const at = m.geometry.attributes.position, I = m.geometry.index!, tower: number[] = [], others: number[] = [];
+      for (let t = 0; t < I.count; t += 3) ([0, 1, 2].every((k) => Math.hypot(at.getX(I.getX(t + k)) - bx, at.getZ(I.getX(t + k)) - bz) < WIDE) ? tower : others).push(t);
+      if (!tower.length) continue;
+      const mesh = new Mesh(part(m.geometry, tower), m.material); mesh.name = 'high beacon'; m.geometry = part(m.geometry, others);
+      mesh.geometry.translate(-bx, -foot, -bz); mesh.position.set(bx, foot, bz);
+      world.add(far(mesh, 'none', { gone: 16000, thin: 12800, shares: 'the stone and the wood of one tower' })); tell('high beacon', tower.length, 1);
+    }
+  }
 
   /** The room's saddled boar, standing at rest. Its nose looks to +z there, and to -z here. */
   function boar(): Mesh {
