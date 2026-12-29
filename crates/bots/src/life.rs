@@ -187,6 +187,9 @@ impl Life {
             world.allow(home, WIDE);
         }
         world.tell(&mut self.crowd.touch, z.number, true);
+        if let Some(home) = self.home {
+            world.tables_round(&mut self.crowd.touch, home, Some(z.number));
+        }
         if let Some(known) = self.crowd.finder.knows() {
             known.put(z.number, ways, stops);
         }
@@ -275,12 +278,16 @@ impl Life {
         let Some(eyes) = eyes else { return };
         let here = eyes.at.cell;
         if self.home != Some(here) {
-            self.home = Some(here);
+            let is_first = self.home.replace(here).is_none();
             self.company_at = now;
             self.met.clear();
             self.dull_at = now + DULL * 1000.0;
             if let Some(world) = Arc::get_mut(&mut self.crowd.world) {
                 world.allow(here, WIDE);
+                // Later each zone's come as it opens, and those that are closed again only once somebody goes there.
+                if is_first {
+                    world.tables_round(&mut self.crowd.touch, here, None);
+                }
             }
         }
         let far = |b: &Bot| {
