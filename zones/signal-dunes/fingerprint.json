@@ -1,6 +1,6 @@
 {
   "light": {
-    "outside": [6.43, 1.86, 1.72],
+    "outside": [6.43, 1.86, 0.719],
     "undercroft": [0, 0.0366, 0.0366]
   },
   "lamps": {
@@ -21,6 +21,7 @@
     "solid stone and wood (solid), stone": [1, 210676],
     "south edge, stone": [5, 5908],
     "undercroft/solid undercroft (solid), stone": [1, 65533],
+    "walls at deep drops (solid), stone": [1, 145],
     "west edge, stone": [4, 12859]
   },
   "movers": {
@@ -46,11 +47,8 @@
     "texture-0": [1050625, 0.499, 0.875],
     "texture-1": [1050625, 0.119, 0.0255],
     "texture-11": [516096, 0.569, 1],
-    "texture-16": [262144, 0.487, 0.479],
     "texture-2": [1050625, 0.0448, 1],
-    "texture-3": [65536, 0.483, 0.475],
-    "the country behind it": [1310720, 0.556, 0.386],
-    "the country just past the square": [1179648, 0.51, 0.275]
+    "texture-3": [65536, 0.483, 0.475]
   },
   "plants": {},
   "materials": {
@@ -80,7 +78,7 @@
     "glass# b#e": [384],
     "glass# cfa#a": [1988],
     "glass# e#ddd#": [792],
-    "land-and-banks": [318038],
+    "land-and-banks": [318358],
     "leaf# cfa#a": [21704],
     "metal# #a#d#e": [632],
     "metal# #f#": [3204],
@@ -104,7 +102,7 @@
     "pottery# market cfa#a": [8656],
     "rock #c#e#": [11448],
     "rock be#b": [191272],
-    "rock cfb#c": [157311],
+    "rock cfb#c": [156991],
     "rock toll be#b": [23840],
     "salt": [10325],
     "silk": [9348],

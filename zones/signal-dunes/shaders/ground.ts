@@ -181,7 +181,11 @@ ${off(/* wgsl */ `  // The room has a low hill of sand where the road's bank sta
   // Soot in the bed of a camp fire and close round it, on all light: the sun's, the sky's and the fire's own.
   var pit = 1.0;
   if (dist < 90.0) { for (var i = 0; i < ${fires.length}; i++) { pit *= mix(0.076, 1.0, smoothstep(0.35, 1.22, distance(wp, dunes_ground_FIRES[i]) + d3.b * 0.5)); } }
-  var s: Surface; s.color = c * around * pit; s.alpha = 1.0; s.nrm = ns; s.rough = 1.0; s.glow = g * pit; s.metal = 0.0; s.lit = 0.0; return s;
+  var paint = c * around;
+${off(/* wgsl */ `  // A painted point holds no colour over 1, and it takes the light of the way it really looks. So most of what the foot gets from the sky is worked out here and glows:
+  // as bright as before from close by, and the same from afar. As plain colour its red was cut off there, and the strip was green.
+  if (foot > 0.0) { let part = 0.85 * foot * shade; g += paint * part * mix(z.amb_down.rgb, z.amb_up.rgb, ns.y * 0.5 + 0.5) * p.sky / 3.14159; paint *= 1.0 - part; }`)}
+  var s: Surface; s.color = paint * pit; s.alpha = 1.0; s.nrm = ns; s.rough = 1.0; s.glow = g * pit; s.metal = 0.0; s.lit = 0.0; return s;
 }`,
 });
 export const groundMaterial = (maps: Record<'shape' | 'kinds' | 'stones' | 'noise' | 'comb' | 'minerals' | 'halite', Texture>, fires: Parameters<typeof ground>[0], pan = false): SurfaceMaterial => surface(ground(fires, pan), maps, { name: pan ? 'salt' : 'land-and-banks' });
