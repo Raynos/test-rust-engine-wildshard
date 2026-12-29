@@ -1,10 +1,11 @@
-// What lies on the ground: the finds, and the river's bars.
+// What lies on the ground: the finds, and the river's bars. And the mist where the fall strikes.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import '../src/node-world.ts';
 import { BufferAttribute, BufferGeometry, Vector3 } from 'three';
 import { finds } from '../src/finds.ts';
 import { bars } from '../src/gravel.ts';
+import { fallMist } from '../src/vapours.ts';
 import { getZone, newSurface } from '../src/room/world/layout.ts';
 
 const land = getZone(), ground = (x: number, z: number): number => land.heightAt(x, z);
@@ -39,4 +40,17 @@ test('the bars are a piece of the land: every triangle is there once, in one of 
   }
   console.log(`${own.index!.count / 3} of ${before.length} triangles are bars; ${lost} of ${dry} m2 of dry stones lie outside them`);
   assert.ok(own.index!.count / 3 < 12000); assert.ok(lost < dry * .01);
+});
+
+test("the mist stands across the fall's foot, on the side the water runs to, and nowhere hangs over the ground", () => {
+  // (lip and foot as the room's water has them, read from the pack of release 56)
+  const top = { x: -144.1, y: 69.8, z: -158.4 }, foot = { x: -138.5, y: 0, z: -149 }; foot.y = ground(foot.x, foot.z) + .5;
+  const run = Math.hypot(foot.x - top.x, foot.z - top.z), ux = (foot.x - top.x) / run, uz = (foot.z - top.z) / run, all = fallMist(foot, top);
+  for (const r of all) {
+    const dx = r.foot.x - foot.x, dz = r.foot.z - foot.z, on = dx * ux + dz * uz, side = dz * ux - dx * uz;
+    assert.ok(on > .3 && on < 2.3 && Math.abs(side) < 3.3, `${on} m on, ${side} m aside`);
+    const under = r.foot.y - ground(r.foot.x, r.foot.z); assert.ok(under < .5 && under > -1.5, `its foot is ${under} m over the ground`);
+    assert.ok(r.foot.y + r.tall < top.y);
+  }
+  assert.equal(all.length, 9);
 });

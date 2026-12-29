@@ -6,7 +6,7 @@ import { ember, vapour } from '../shaders/air.ts';
 
 type P3 = { x: number; y: number; z: number };
 interface Ribbon { foot: P3; tall: number; /** How far the top has drifted, metres. */ lean: readonly [number, number]; /** Half the width at the foot and at the top. */ wide: readonly [number, number]; colour: readonly number[] }
-const ROWS = 7, SORTED: boolean = false;
+const ROWS = 7;
 
 /** `first`: how many ribbons came before, so that each has a number of its own. */
 function ribbons(list: readonly Ribbon[], first: number): BufferGeometry {
@@ -35,6 +35,15 @@ function farFlame(tall: number, wide: number): BufferGeometry {
   g.setIndex([0, 1, 2, 0, 2, 3, 0, 3, 4, 0, 4, 1, 5, 2, 1, 5, 3, 2, 5, 4, 3, 5, 1, 4]); return g;
 }
 
+/** Mist boils where the fall strikes, drifts off the pool the way the water was going, and climbs the face. Nine ribbons across the foot: from close by three to four lie over each other. */
+export function fallMist(foot: P3, top: P3): Ribbon[] {
+  const run = Math.hypot(foot.x - top.x, foot.z - top.z) || 1, ux = (foot.x - top.x) / run, uz = (foot.z - top.z) / run;
+  return Array.from({ length: 9 }, (_, i) => {
+    const side = (i - 4) * .8, on = .4 + ((i * .618) % 1) * 1.8;
+    return { foot: { x: foot.x - uz * side + ux * on, y: foot.y - .9, z: foot.z + ux * side + uz * on }, tall: 3.4 + ((i * .37) % 1) * 2.6, lean: [ux * 1.6, uz * 1.6], wide: [1.2, 1.95], colour: [.92, .92, .94] };
+  });
+}
+
 export function vapours(zone: Zone, barrow: Space, room: any, material: (s: Shader, set?: any, look?: object) => SurfaceMaterial, tell: (g: BufferGeometry, m: Material) => void): void {
   const { props, water } = room.world, fires = props.fires as (P3 & { size: number; kind: string })[], inside = (p: P3): boolean => Math.max(Math.abs(p.x), Math.abs(p.z)) < 248;
   const put = (to: Space, name: string, list: readonly Ribbon[], set: object, look: object): void => {
@@ -52,11 +61,7 @@ export function vapours(zone: Zone, barrow: Space, room: any, material: (s: Shad
   }
   put(zone, 'fire', burning.map((f) => ({ foot: { x: f.x, y: f.y - .12, z: f.z }, tall: .4 + .4 * f.size, lean: [.05, 0], wide: [.36 * f.size + .08, .3 * f.size + .05], colour: [1, .5, .1] })), { rise: .9, tall: .3, flame: 1 }, { fog: false });
   put(barrow, 'torch flames', ((room.barrow as any).fires as P3[]).map((f) => ({ foot: { x: f.x, y: f.y - .08, z: f.z }, tall: .8, lean: [0, 0], wide: [.24, .2], colour: [1, .5, .1] })), { rise: .9, tall: .22, flame: 1 }, { fog: false });
-  // Left out until the engine sorts see-through things by depth: a piece of the fall that is still drawn by its shader lies over mist that stands in
-  // front of it, and its neighbour that is paint doesn't, which cuts steps into the mist.
-  if (!SORTED) return;
-  // Mist boils where the fall strikes, drifts off the pool the way the water was going, and climbs the face.
-  const foot = water.fallFoot as P3, top = water.fallTop as P3, run = Math.hypot(foot.x - top.x, foot.z - top.z) || 1, ux = (foot.x - top.x) / run, uz = (foot.z - top.z) / run, mist: Ribbon[] = [];
-  for (let i = 0; i < 14; i++) { const side = (i - 6.5) * .55, on = .4 + ((i * .618) % 1) * 1.8; mist.push({ foot: { x: foot.x - uz * side + ux * on, y: foot.y - .5, z: foot.z + ux * side + uz * on }, tall: 3 + ((i * .37) % 1) * 2.6, lean: [ux * 1.6, uz * 1.6], wide: [1.2, 1.95], colour: [.92, .92, .94] }); }
-  put(zone, 'mist', mist, { rise: .05, thick: .7, tall: .22 }, {});
+  // The mist hangs on the zone itself, after everything in `world`, so its material comes behind the fall's, the stream's and the lake's: see-through
+  // things are drawn in that order, and it stands in front of all three.
+  put(zone, 'mist', fallMist(water.fallFoot as P3, water.fallTop as P3), { rise: .05, thick: .7, tall: .22 }, {});
 }
