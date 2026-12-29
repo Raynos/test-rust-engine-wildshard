@@ -89,9 +89,13 @@ ${toll ? `  // The raiders' toll painted on both walls of the Red Gate. The pigm
   let slab = 1.0 - 0.46 * hollow.x; let occ = mix(cavity, 0.93, dustK) * mix(1.0, slab, 0.47); a *= 1.0 + hollow.y * 0.28;
   let whole = 0.49 + 0.62 * occ; let sunK = (0.42 + 0.72 * smoothstep(0.21, 0.91, occ)) * whole * smoothstep(-0.36, 0.14, dot(N, L)); let skyK = (occ * 0.88 + 0.16) * slab * whole;
   let sh = p.sun; let ndv = clamp(dot(Nd, V), 0.0, 1.0); let fres = pow(1.0 - ndv, 4.0); let back = max(dot(-V, L), 0.0);
-  let both = min(skyK, sunK); var g = a * ${name}_amb(Nd) * (skyK - both) + a * SUNC * max(dot(Nd, L), 0.0) * sh * (sunK - both) + a * SUNC * vec3f(0.59, 0.30, 0.14) * 0.075 * (1.0 - N.y * 0.4) * slab * whole;
+  // Far away, where the points are painted: on a side turned away from the sun there is no sun to be added, so the colour takes all of the sky there.
+  // With the smaller of the two it came out nearly black with a strong glow, and a painted point, which has 6 bits a colour, then turned mauve or olive.
+  // From close by the smaller one is the room's own: the sum would be darker there, with bright lines in the cracks.
+  // The sum misses a little of the room's warmth there, which the colour adds below.
+  let turned = smoothstep(60.0, 200.0, p.dist) * (1.0 - smoothstep(-0.15, 0.0, max(dot(N, L), dot(Nd, L)))); let both = mix(min(skyK, sunK), skyK, turned); var g = a * ${name}_amb(Nd) * (skyK - both) + a * SUNC * max(dot(Nd, L), 0.0) * sh * (sunK - both) + a * SUNC * vec3f(0.59, 0.30, 0.14) * 0.075 * (1.0 - N.y * 0.4) * slab * whole;
   g += SUNC * pow(max(dot(Nd, normalize(L + V)), 0.0), 32.0) * 0.084 * sh * occ * (1.0 - dustK) + a * SUNC * fres * (0.044 + 0.37 * back * back) * (0.13 + 0.87 * sh) * occ + a * ${AMBS} * fres * 0.19 * occ;
-  var s: Surface; s.color = a * both; s.alpha = 1.0; s.nrm = Nd; s.rough = 1.0; s.glow = g; s.metal = 0.0; s.lit = 0.0; return s;
+  var s: Surface; s.color = a * both * mix(vec3f(1.0), vec3f(1.2, 1.05, 1.0), turned); s.alpha = 1.0; s.nrm = Nd; s.rough = 1.0; s.glow = g; s.metal = 0.0; s.lit = 0.0; return s;
 }`,
 });
 export const rock = make('dunes_rock', false), stone = make('dunes_sleeper', true), painted = make('dunes_toll', false, true);

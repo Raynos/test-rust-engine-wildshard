@@ -72,9 +72,22 @@ const MATT = `  let to_sun = dot(s.nrm, z.sun_dir.xyz); s.rough = 1.0;
     s.glow -= z.sun_col.rgb * p.sun * (to_sun * mirrored * 0.3183) * s.color;
   }
 ${HAZE}`;
+/** What the paint lacks against `by_view` near by. The cook paints the land once, as `stored`, for every direction and for Low. */
+const lacks = (c: typeof GRASS): string => { const part = (now: readonly number[]): string => vec(now.map((v, i) => +(v / c.stored[i]!).toFixed(4))); return `mix(${part(c.level)}, ${part(c.down)}, ${FROM_ABOVE})`; };
 const ground = wgsl({
   name: 'village_ground', matt: true, textures: ['colour', 'mask', 'grain'],
   code: /* wgsl */ `
+// Past the end of all shaders, 110 to 240 m off by the screen, the land wears the cook's paint. This gives it what the shader has up to there: the dark feet of the
+// blades seen from above, and the trailer's thicker air, HAZE. Without it the meadows turned lighter and yellower at that distance. Low graphics leave it out.
+fn far_village_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Far {
+  let k = ws_tex(m, $mask, p.pos.xz / 500.0 + 0.5, p.ddx_pos.xz / 500.0, p.ddy_pos.xz / 500.0);
+  var tone = mix(vec3f(1.0), ${lacks(GRASS)}, smoothstep(0.02, 0.11, k.r * ${n1(TALLEST)})) * mix(vec3f(1.0), ${lacks(CORN)}, smoothstep(0.6, 0.9, k.a));
+  // The haze is light of its own and a tone only multiplies, so it is told as a part of the light that comes from here. Next door's air has none of it.
+  let light = (mix(z.amb_down.rgb, z.amb_up.rgb, p.nrm.y * 0.5 + 0.5) * p.sky + z.sun_col.rgb * p.sun * max(dot(p.nrm, z.sun_dir.xyz), 0.0)) * 0.3183;
+  let hazy = vec3f(0.5, 0.7, 0.95) * (1.0 - exp(-0.00027 * max(min(p.dist, p.air + 60.0) - 30.0, 0.0)));
+  tone += min(hazy / max(p.col.rgb * light, vec3f(0.02)), vec3f(3.0));
+  return Far(vec3f(0.0), tone, 0.0);
+}
 // Ears of corn seen from the air: one in each cell of 36 cm. They stand, so each is long in the direction that runs up the screen.
 fn village_ground_ears(at: vec2f, up: vec2f, pixel: f32) -> f32 {
   let d = up / max(length(up), 1e-6); let first = floor(at / 0.36 - 0.5); let soft = min(pixel * 5.5, 0.9); var most = 0.0;
@@ -132,7 +145,7 @@ ${FIELDS_FROM_AFAR}  // A cloud's shade takes some of the sun and leaves the sky
 ${MATT}  return s;
 }`,
 });
-export const groundMaterial = (colour: Texture, mask: Texture, grain: Texture): SurfaceMaterial => surface(ground, { colour, mask, grain });
+export const groundMaterial = (colour: Texture, mask: Texture, grain: Texture): SurfaceMaterial => surface(ground, { colour, mask, grain }, { far: { look: 'land', turns: { mask: 1 / 500 } } });
 
 /** Takes from the sun all but `left`, and nothing from the sky. */
 const SHADED = `  if (left < 1.0) {
@@ -353,21 +366,26 @@ fn move_village_swell(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
 });
 export const swellMaterial = (air: readonly [number, number, number], name = 'swell', own: { through?: number; lift?: number; corn?: number } = {}): SurfaceMaterial => surface(swell, { ...own, air: new Color(...air) }, { name, side: 'double' });
 
-/** Smoke: a ribbon along the way that the film's puffs take, turned to face you. uv.x is -1 to 1 across, uv.y 0 at the mouth to 1 after 13 seconds. `puff`: half the width here in metres, and a number of its own. */
+/** Smoke: a tube along the way that the film's puffs take, laid flat and turned to face you. Its normal points away from the middle, uv.y is 0 at the mouth to 1 after 13 seconds. `puff`: half the width here in
+ * metres, a number of its own, and how thick the tube is at rest. Painted, past the end of all shaders, it stands at rest: parts/smoke.ts. */
 const smoke = wgsl({
   name: 'village_smoke', params: { thick: 0.85 }, extra: ['puff'], maxOffset: 2,
   code: /* wgsl */ `
+// Which way it goes there, and what lies across that for an eye in this direction.
+fn village_smoke_side(age: f32, to_eye: vec3f) -> vec3f {
+  let q = min(age * 0.1, 1.0); let blown = 0.1 + 0.62 * q * q * (3.0 - 2.0 * q) + 0.372 * q * (1.0 - q) * age * 0.1;
+  let side = cross(normalize(vec3f(0.9 * blown, 0.95 - 0.04 * age, -0.42 * blown)), to_eye); return side / max(length(side), 0.01);
+}
 fn move_village_smoke(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
-  let age = v.uv.y * 13.0; let q = min(age * 0.1, 1.0); let blown = 0.1 + 0.62 * q * q * (3.0 - 2.0 * q) + 0.372 * q * (1.0 - q) * age * 0.1;
-  let on = normalize(vec3f(0.9 * blown, 0.95 - 0.04 * age, -0.42 * blown)); let side = cross(on, v.eye - v.pos);
+  let age = v.uv.y * 13.0; let middle = v.pos - v.nrm * v.extra.z; let side = village_smoke_side(age, v.eye - middle);
   let swing = vec2f(sin(age * 0.55 + v.extra.y * 6.3 + v.time * 0.12), cos(age * 0.45 + v.extra.y * 9.1 + v.time * 0.1)) * 0.25 * smoothstep(0.0, 9.0, age);
-  return side / max(length(side), 0.01) * (v.uv.x * v.extra.x) + vec3f(swing.x, 0.0, swing.y);
+  return side * (dot(v.nrm, side) * v.extra.x) - v.nrm * v.extra.z + vec3f(swing.x, 0.0, swing.y);
 }
 fn surface_village_smoke(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   // Lumps as large as the puffs, going up as fast as they do.
-  let q = vec2f(p.uv.x * p.extra.x * 0.8 + p.extra.y * 37.0, p.uv.y * 9.0 - p.time * 0.4);
+  let u = dot(p.nrm, village_smoke_side(p.uv.y * 13.0, p.view)); let q = vec2f(u * p.extra.x * 0.8 + p.extra.y * 37.0, p.uv.y * 9.0 - p.time * 0.4);
   let puff = ws_noise2(q) * 0.6 + ws_noise2(q * 2.3 + 4.0) * 0.4;
-  let edge = 1.0 - smoothstep(0.1, 1.0, abs(p.uv.x) + (puff - 0.5) * 1.1);
+  let edge = 1.0 - smoothstep(0.1, 1.0, abs(u) + (puff - 0.5) * 1.1);
   let fade = smoothstep(0.0, 0.04, p.uv.y) * pow(max(1.0 - p.uv.y, 0.0), 1.15);
   var s: Surface;
   s.color = z.sun_col.rgb * 0.16 * (0.75 + 0.5 * puff) + z.amb_up.rgb * 0.3183;
@@ -375,7 +393,7 @@ fn surface_village_smoke(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   return s;
 }`,
 });
-export const smokeMaterial = (): SurfaceMaterial => surface(smoke, {}, { name: 'smoke', alpha: 'blend', side: 'double' });
+export const smokeMaterial = (): SurfaceMaterial => surface(smoke, {}, { name: 'smoke', alpha: 'blend' });
 
 /** Birds beat their wings now and then, each at its own pace, and rise and fall a little. */
 const bird = wgsl({

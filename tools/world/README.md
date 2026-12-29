@@ -44,6 +44,7 @@ Cook it like any other.
   nine kinds need nine sets, not one for every pair of neighbours. The world file needs no roads.
 - A zone whose land has a material named `land-and-verges` gets it on its verges and cliffs too, such as Glowfen, whose mist
   would otherwise end at a sharp line. The material has to use the points' colours.
+  Named `land-and-banks` it goes on the verges only, and the cliffs stay stone, as in Signal Dunes, whose sand is laid on from above.
 - `--shore -1.6` for a zone that ends in water: no verge goes lower than that, so the road's bank ends as a beach just under the
   still water, and a cliff goes on down from there.
 - `--hollow 12` for a zone of islands, whose own bridges hang out over the strip (Sky Reach): the verge lies that many metres
