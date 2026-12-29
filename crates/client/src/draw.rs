@@ -1303,7 +1303,7 @@ impl App {
         let allocations = alloc::count();
         self.parts.begin(start);
         let dt = self.next_times(raf);
-        self.tidy.go(raf, self.params.tidy.unwrap_or(0.0));
+        self.tidy.go(raf, self.params.tidy);
         let Some(r) = &mut self.renderer else {
             return true; // a new device is on its way
         };

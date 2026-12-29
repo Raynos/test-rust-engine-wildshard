@@ -113,8 +113,8 @@ pub struct Params {
     pub gap: Option<u32>,
     /// Little is loaded ahead at once: `Line::gently`. Where nobody says anything about it the browser decides: `OnBrowser::gently`.
     pub gently: Option<bool>,
-    /// Every so many seconds the browser gets a reason to tidy up: see `tidy`. 0: never. `None`: by the browser, `OnBrowser::tidy`.
-    pub tidy: Option<f64>,
+    /// Every so many seconds the browser gets a reason to tidy up, for trials: see `tidy`. 0: never.
+    pub tidy: f64,
     /// The line that loads ahead knows where a zone's models stand: `Spots`. See `Params::knows`.
     pub stands: bool,
     /// What is wanted takes its neighbours along: `order::ALONG`. See `Params::rides`.
@@ -282,7 +282,7 @@ impl Default for Params {
             packs: None,
             gap: None,
             gently: None,
-            tidy: None,
+            tidy: 0.0,
             stands: true,
             along: true,
             only: false,
@@ -416,7 +416,6 @@ impl Params {
         self.loaders.get_or_insert(on.loaders);
         self.rests.get_or_insert(on.rests);
         self.gently.get_or_insert(on.gently);
-        self.tidy.get_or_insert(on.tidy);
         // The painted look has few shaders anyway.
         self.own = self.own.or(on.own.filter(|_| self.painted == 0));
     }
@@ -559,7 +558,7 @@ impl Params {
             "packs" => self.packs = Some(between(value, 1, 64)?),
             "gap" => self.gap = Some(between(value, 0, 64)?),
             "gently" => self.gently = Some(value != "0"),
-            "tidy" => self.tidy = Some(between(value, 0.0, 60.0)?),
+            "tidy" => self.tidy = between(value, 0.0, 60.0)?,
             "stands" => self.stands = on()?,
             "along" => self.along = on()?,
             "only" => self.only = on()?,
@@ -689,9 +688,6 @@ pub struct OnBrowser {
     /// Whether little is loaded ahead at once: on an iPhone, for the same reason. How much a full line takes from a hot one's
     /// pictures nobody has measured yet.
     pub gently: bool,
-    /// Every how many seconds the browser gets a reason to tidy up: see `tidy`. Only in Safari's engine on phones and tablets, which
-    /// end a page that takes too much.
-    pub tidy: f64,
     /// How many helpers make the shaders. In Safari's engine the picture stands still while its card makes one: an iPhone 13 flew
     /// 57 s after a first visit began, and with a helper after 9. A Mac gets no helper: nobody has shown that it gains, and in the
     /// one visit that was tried all was sharp far later with it.
@@ -711,7 +707,6 @@ impl OnBrowser {
             loaders: if less && safaris { 1 } else { 4 },
             rests: if !less && name.contains("Chrome/") { 10.0 } else { 0.0 },
             gently: less && safaris,
-            tidy: if phone && safaris { 3.0 } else { 0.0 },
             makers: (phone && safaris) as u32,
             own: (phone && safaris).then_some(PHONES_OWN),
         }
@@ -949,9 +944,6 @@ mod tests {
         ];
         // An Android phone has the pools of a card that takes more, and as many loaders as a computer.
         assert!(others.iter().all(|name| makers_of(name, true) == 0 && loaders_of(name, true) == 4 && !loads_gently(name, true)));
-        let tidies = |name: &str, phone| OnBrowser::of(name, phone, false).tidy;
-        assert!(safari.iter().all(|name| tidies(name, true) == 3.0 && tidies(name, false) == 0.0));
-        assert!(others.iter().all(|name| tidies(name, true) == 0.0 && tidies(name, false) == 0.0));
         // Loaders end only where that is proved: Chrome's engine, on a computer, in high graphics.
         assert_eq!([rests_of(&others[0], false), rests_of(&others[0], true), rests_of(&others[1], true), rests_of(&others[2], false)], [10.0, 0.0, 0.0, 0.0]);
         assert!(safari.iter().all(|name| [true, false].iter().all(|&less| rests_of(name, less) == 0.0)));

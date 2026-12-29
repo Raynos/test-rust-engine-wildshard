@@ -1,9 +1,9 @@
-//! Gives the browser a reason to tidy up.
+//! Gives the browser a reason to tidy up. For trials: nobody has shown yet that the game needs it, so without a word it is off.
 //!
-//! Every picture leaves small objects of WebGPU behind, and each holds memory in the browser's graphics process until the browser
-//! looks through its own. Nobody can free them by hand. Safari's engine looks when its objects have grown enough by its own
-//! count, and there these hardly count: with a page that only draws, its graphics process went from 243 to 291 MB in 40 s and
-//! no end was seen. With this one it fell to 233 within 10 s and stayed there.
+//! Whatever a picture makes anew of WebGPU's objects holds memory in the browser's graphics process until the browser looks
+//! through its own, and nobody can free it by hand. In Safari's engine a page that made eight new views for each picture went
+//! from 239 to 276 MB in 30 s, and with this it fell to 233 and stayed there. The game makes one, the screen's: there such a
+//! page stood still without it, and so did the game itself for 70 s.
 
 /// Memory of a size that counts, let go of at once. Nobody touches it, so it takes no room itself.
 #[cfg(target_arch = "wasm32")]
