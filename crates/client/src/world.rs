@@ -628,7 +628,7 @@ impl World {
             kinds.get_mut(o.kind).ok_or(odd)?.open(o);
         }
 
-        let came = Came::new(TICKETS);
+        let came = Came::new(TICKETS, if p.gives { |m: Made| m.let_go() } else { drop });
         let to = came.inbox.clone();
         let solid_inbox = inbox(TICKETS);
         let to_solid = solid_inbox.clone();
