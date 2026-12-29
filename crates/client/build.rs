@@ -39,7 +39,7 @@ const KINDS_BY: [&str; 6] = [
 ];
 
 /// As `SAME`, for `name.kinds`.
-const SAME_KINDS: [u64; 2] = [1680651532589466097, 11579509480530251182];
+const SAME_KINDS: [u64; 2] = [13513963046089569558, 11579509480530251182];
 
 /// The server where people see each other. None by default: then a page looks for others only on the computer that it
 /// comes from, and the page online looks for nobody. PEOPLE_SERVER=wss://<name>/live builds a page that does.
