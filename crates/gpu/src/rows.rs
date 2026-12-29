@@ -185,6 +185,8 @@ pub const GRADE_SIDE: u32 = 32;
 
 /// Looks that can be on the card at once: see [`Looks`].
 pub const LOOKS: usize = 32;
+/// Which number of `Looks::rows` says what the light is multiplied by for a lens or an eye. 0 there: by nothing.
+pub const OPENING: usize = (LOOKS + 2) * 4 + 2;
 /// The last of them is for several skies at once.
 const SKY_LOOK: usize = LOOKS - 1;
 
@@ -280,6 +282,14 @@ impl Looks {
     pub fn set_lens(&mut self, lenses: [(Option<Lens>, f32); SKIES]) -> bool {
         let lens = Lens::mix(lenses);
         std::mem::replace(&mut self.lens, lens) != lens
+    }
+
+    /// The rows as the card gets them: pieces, each with the number it starts at. `holds`: somebody's lens or eye is at work, and how
+    /// far it is open only the card knows. That number is left out, or the light would jump each time the camera's shares change.
+    pub fn pieces(&self, holds: bool) -> impl Iterator<Item = (u32, &[f32])> {
+        let all = self.rows.as_flattened();
+        let (before, after) = if holds { (OPENING, OPENING + 1) } else { (all.len(), all.len()) };
+        [(0, &all[..before]), (after as u32, &all[after..])].into_iter().filter(|p| !p.1.is_empty())
     }
 
     /// The binary digits of a number, read in base 5. Four of these add up without a carry, so
@@ -1540,6 +1550,24 @@ pub(crate) mod tests {
         assert!(looks.wide() == 0.0 && looks.set_wide(0.5) && !looks.set_wide(0.5));
         looks.sky(code);
         assert!(looks.wide() == 0.5 && (looks.rows[LOOKS][3] - 0.2).abs() < 1e-6);
+    }
+
+    /// On the way over a border the shares change in every picture, and each of those writes had closed the lens again.
+    #[test]
+    fn how_far_a_lens_is_open_outlasts_a_change_of_the_looks() {
+        let mut looks = Looks::default();
+        let mut card = [9.0f32; (LOOKS + SKIES) * 4];
+        let write = |looks: &Looks, card: &mut [f32], holds| {
+            looks.pieces(holds).for_each(|(at, p)| card[at as usize..][..p.len()].copy_from_slice(p));
+        };
+        write(&looks, &mut card, false);
+        assert_eq!((&card[..], card[OPENING]), (looks.rows.as_flattened(), 0.0));
+        card[OPENING] = 1.4;
+        looks.set_wide(0.7);
+        write(&looks, &mut card, true);
+        assert_eq!((card[OPENING], card[(LOOKS + 1) * 4 + 2]), (1.4, 0.7));
+        card[OPENING] = 0.0;
+        assert_eq!(&card[..], looks.rows.as_flattened(), "and nothing else is left out");
     }
 
     #[test]
