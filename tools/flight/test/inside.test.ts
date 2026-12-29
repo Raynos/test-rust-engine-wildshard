@@ -1,10 +1,10 @@
 // The browsers of our tools reach this computer and nothing else, unless MAY_GO_OUT=1 says so. No test here asks the internet:
-// Chrome itself takes every name under "localhost" for this computer, so "outside.localhost" is a name of its own that would arrive.
+// "::1" is this computer too, but no address that the rule lets through. So it stands for all that is outside, and would arrive.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { createServer } from "node:http";
+import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -21,10 +21,10 @@ async function set<T>(open: boolean, then: () => T | Promise<T>): Promise<T> {
 
 test("the rule is one argument, and goes away with the switch", async () => {
   await set(false, () => {
-    assert.deepEqual(stayInside(), ["--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1 , EXCLUDE localhost"]);
-    assert.deepEqual(stayInside("MAP a.example 127.0.0.1"), ["--host-resolver-rules=MAP a.example 127.0.0.1 , MAP * ~NOTFOUND , EXCLUDE 127.0.0.1 , EXCLUDE localhost"]);
-    for (const url of ["https://example.org/", "wss://example.org/live", "http://127.0.0.1.example.org/", "http://192.0.2.1/"]) assert.throws(() => mustBeOpen(url), /MAY_GO_OUT=1/);
-    for (const url of ["http://127.0.0.1:8200/?a=1", "https://localhost:1/", "about:blank", "data:text/html,a"]) mustBeOpen(url);
+    assert.deepEqual(stayInside(), ["--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1 , EXCLUDE localhost , EXCLUDE *.localhost"]);
+    assert.deepEqual(stayInside("MAP a.example 127.0.0.1"), ["--host-resolver-rules=MAP a.example 127.0.0.1 , MAP * ~NOTFOUND , EXCLUDE 127.0.0.1 , EXCLUDE localhost , EXCLUDE *.localhost"]);
+    for (const url of ["https://example.org/", "wss://example.org/live", "http://127.0.0.1.example.org/", "http://192.0.2.1/", "http://[::1]/", "http://localhost.example.org/"]) assert.throws(() => mustBeOpen(url), /MAY_GO_OUT=1/);
+    for (const url of ["http://127.0.0.1:8200/?a=1", "https://localhost:1/", "http://demo.localhost:1/", "about:blank", "data:text/html,a"]) mustBeOpen(url);
   });
   await set(true, () => {
     assert.deepEqual(stayInside(), []);
@@ -34,13 +34,13 @@ test("the rule is one argument, and goes away with the switch", async () => {
 });
 
 test("a page asks for a name outside: nothing goes there by default, and with the switch it does", { skip: existsSync(CHROME) ? false : "there is no Chrome here" }, async () => {
-  const came: string[] = [], server = createServer((q, r) => {
-    came.push(`${q.headers.host!.split(":")[0]}${q.url}`);
+  const came: string[] = [], [server, other] = [0, 1].map(() => createServer((q, r) => {
+    came.push(q.url!);
     r.writeHead(200, { "access-control-allow-origin": "*", "content-type": "text/html" }).end("<!doctype html><title>here</title>");
-  });
-  server.on("upgrade", (q, socket) => { came.push(`${q.headers.host!.split(":")[0]}${q.url}`); socket.destroy(); });
+  }).on("upgrade", (q, socket) => { came.push(q.url!); socket.destroy(); })) as [Server, Server];
   await new Promise<void>((up) => server.listen(0, "127.0.0.1", up));
   const { port } = server.address() as AddressInfo;
+  await new Promise<void>((up, no) => other.once("error", no).listen(port, "::1", up));
   /** What the page heard of a fetch, a worker's fetch and a line of its own; and what arrived. */
   const ask = async () => {
     came.length = 0;
@@ -50,36 +50,37 @@ test("a page asks for a name outside: nothing goes there by default, and with th
       const heard = await chrome.evaluate<string[]>(`(async () => {
         const of = (url) => fetch(url).then((r) => "came", () => "nothing");
         const worker = new Worker(URL.createObjectURL(new Blob(["onmessage = (m) => fetch(m.data).then(() => postMessage('came'), () => postMessage('nothing'))"])));
-        const byWorker = new Promise((r) => { worker.onmessage = (m) => r(m.data); worker.postMessage("http://outside.localhost:${port}/worker"); });
-        const line = new Promise((r) => { const s = new WebSocket("ws://outside.localhost:${port}/line"); s.onclose = s.onerror = () => r("over"); });
+        const byWorker = new Promise((r) => { worker.onmessage = (m) => r(m.data); worker.postMessage("http://[::1]:${port}/worker"); });
+        const line = new Promise((r) => { const s = new WebSocket("ws://[::1]:${port}/line"); s.onclose = s.onerror = () => r("over"); });
         await line;
-        return [await of("http://localhost:${port}/near"), await of("http://outside.localhost:${port}/far"), await byWorker];
+        return [await of("http://localhost:${port}/near"), await of("http://some.localhost:${port}/near"), await of("http://[::1]:${port}/far"), await byWorker];
       })()`);
-      return { heard, outside: came.filter((c) => c.startsWith("outside.")).sort() };
+      return { heard, outside: came.filter((c) => /far|line|worker/.test(c)).sort() };
     } finally { await chrome.close(); }
   };
   try {
-    assert.deepEqual(await set(false, ask), { heard: ["came", "nothing", "nothing"], outside: [] });
-    assert.deepEqual(await set(true, ask), { heard: ["came", "came", "came"], outside: ["outside.localhost/far", "outside.localhost/line", "outside.localhost/worker"] });
-  } finally { server.close(); }
+    assert.deepEqual(await set(false, ask), { heard: ["came", "came", "nothing", "nothing"], outside: [] });
+    assert.deepEqual(await set(true, ask), { heard: ["came", "came", "came", "came"], outside: ["/far", "/line", "/worker"] });
+  } finally { server.close(); other.close(); }
 });
 
 // The proxy of `noWayOut` isn't there. Here one of ours stands in its place and writes down what would have gone out: ".invalid" is no name anywhere.
 for (const engine of ["webkit", "firefox"]) test(`${engine} has no way out but the proxy that isn't there`, { skip: process.env.PLAYWRIGHT ? false : "PLAYWRIGHT isn't set" }, async () => {
-  const came: string[] = [], asked = new Set<string>(), up = (s: ReturnType<typeof createServer>) => new Promise<number>((r) => s.listen(0, "127.0.0.1", () => r((s.address() as AddressInfo).port)));
+  const came: string[] = [], asked = new Set<string>(), up = (s: Server) => new Promise<number>((r) => s.listen(0, "127.0.0.1", () => r((s.address() as AddressInfo).port)));
   const site = createServer((q, r) => { came.push(q.url!); r.writeHead(200, { "content-type": "text/html" }).end("<!doctype html><title>here</title>"); });
   const proxy = createServer((q, r) => { asked.add(new URL(q.url!).hostname); r.writeHead(502).end(); });
   proxy.on("connect", (q, s) => { asked.add(q.url!.split(":")[0]!); s.end("HTTP/1.1 502 no\r\n\r\n"); }).on("upgrade", (q, s) => { asked.add(new URL(q.url!).hostname); s.destroy(); });
   const [port, there] = [await up(site), await up(proxy)], way = await set(false, noWayOut) as { proxy: { server: string; bypass: string } };
   assert.equal(way.proxy.server, "http://127.0.0.1:9");
-  const browser = await createRequire(import.meta.url)(process.env.PLAYWRIGHT!)[engine].launch({ headless: true, proxy: { ...way.proxy, server: `http://127.0.0.1:${there}` } });
+  const browser = await createRequire(import.meta.url)(process.env.PLAYWRIGHT!)[engine].launch({ headless: true, timeout: 30_000, proxy: { ...way.proxy, server: `http://127.0.0.1:${there}` } }).catch((e: Error) => { site.close(); proxy.close(); throw e; });
   try {
     const page = await browser.newPage(); await page.goto(`http://127.0.0.1:${port}/`);
     await page.evaluate(`(async () => {
       const of = (url) => fetch(url, { mode: "no-cors" }).catch(() => {}), line = (url) => new Promise((r) => { const s = new WebSocket(url); s.onclose = s.onerror = r; });
-      await of("http://localhost:${port}/near"); await of("http://a.invalid/"); await of("https://b.invalid/"); await line("ws://c.invalid/"); await line("wss://d.invalid/");
+      await of("http://localhost:${port}/near"); await of("http://some.localhost:${port}/under"); await of("http://a.invalid/"); await of("https://b.invalid/"); await line("ws://c.invalid/"); await line("wss://d.invalid/");
     })()`);
     assert.ok(came.includes("/near"), "this computer isn't reached");
+    assert.ok(![...asked].some((h) => h.endsWith("localhost")), "a name of this computer went to the proxy");
     assert.deepEqual([...asked].filter((h) => h.endsWith(".invalid")).sort(), ["a.invalid", "b.invalid", "c.invalid", "d.invalid"]);
   } finally { await browser.close(); site.close(); proxy.close(); }
 });
