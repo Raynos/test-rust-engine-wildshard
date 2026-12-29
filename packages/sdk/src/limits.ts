@@ -25,7 +25,7 @@ export const TABLES = { materials: 834, live: 69 } as const;
 /** The same for shaders of its own, of which four zones that meet at a corner need all: up to so many a zone stands beside any other. One with
  *  more needs neighbours with fewer (`--own` of `world.ts layout`), or the world is refused. What counts is what the cook makes: up to eight
  *  shaders in one, if they are drawn the same way. */
-export const SHADERS = 18;
+export const SHADERS = 19;
 /** Fields of plants: how many, samples along a side of a map, plants in a square metre, and blocks of 128 x 64 samples for all maps
  *  together. Of blocks a zone may take half of what there is, so that two such zones can stand side by side. */
 export const FIELDS = { many: 32, side: 2048, perM2: 256, blocks: 381, block: [128, 64] } as const;

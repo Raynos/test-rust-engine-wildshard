@@ -628,7 +628,7 @@ impl Params {
             "back" => self.back = between(value, 0.0, 4.0)?,
             "view" => self.view = on()?,
             "low" => _ = on()?, // `on_page` has read it before all others
-            "own" => self.own = Some(between(value, 1, 80)?),
+            "own" => self.own = Some(between(value, 1, format::limits::SHADERS.most)?),
             "painted" => self.painted = between(value, 0, 4)?,
             "floors" => self.floors = on()?,
             "grain" => self.grain = on()?,
@@ -1057,8 +1057,8 @@ mod tests {
             (p.own, stream::seats::most_of(most))
         };
         assert_eq!([own(&iphone, true, ""), own(&mac, true, "")], [(Some(40), 37); 2]);
-        assert_eq!([own(&iphone, true, "?low"), own(&mac, false, ""), own(android, true, "")], [(None, 74); 3]);
-        assert_eq!(["?own=22", "?own=32", "?own=80"].map(|q| own(&iphone, true, q).1), [21, 30, 74]);
+        assert_eq!([own(&iphone, true, "?low"), own(&mac, false, ""), own(android, true, "")], [(None, 76); 3]);
+        assert_eq!(["?own=22", "?own=32", "?own=82"].map(|q| own(&iphone, true, q).1), [21, 30, 76]);
         // The address goes before it.
         // Its pages lie in pieces, as a computer's: more shapes in the same room.
         let pieces = |query: &str, phone| {

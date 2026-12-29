@@ -37,7 +37,7 @@ pub const PART_SHAPES: usize = 1;
 /// Bytes of the engine's own text in a job's shader, at most. `KEPT` has only the zone's part, so its budget is less by this
 /// for every job that may sit.
 pub const ENGINE_TEXT: u32 = 64 << 10;
-const JOBS: u32 = 80 + 24 + 24;
+const JOBS: u32 = most::SHADERS.most + most::SKIES.most + SEATS[TABLES];
 
 /// Facts and shader text of all kinds with a seat, together with the engine's own text. The city alone has 15.2 MB, and one of each
 /// of the ten other kinds up to 12.5, and a twelfth of the budget is kept free (`fits`). Main memory, taken only as far as it is needed.

@@ -26,7 +26,7 @@ const PICTURE_ROW: u32 = PICTURE_TILES.next_multiple_of(4);
 const PICTURE_WORDS: u32 = PICTURE_ROW + 4;
 /// Draw lists for zones' own shaders: for solid things, and for see-through materials. Of those nearly
 /// each has its own.
-const OWN_LISTS: [u32; 2] = [BUDGETS[SHADERS][0] + FAR_LISTS, 141];
+const OWN_LISTS: [u32; 2] = [BUDGETS[SHADERS][0] + FAR_LISTS, 139];
 /// So many of the first sort are for looks from afar, one for each zone that sits. They come last, behind what is near.
 const FAR_LISTS: u32 = SEATS[TABLES];
 /// The first of the lists for see-through materials. The baked ones stand before all own ones of their sort.
