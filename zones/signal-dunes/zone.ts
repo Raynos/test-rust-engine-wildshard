@@ -26,6 +26,7 @@ import { solidShapes } from './src/room/core/physics.ts';
 import { camels } from './src/camels.ts';
 import { haze, MOST } from './src/haze.ts';
 import { HOUR, MOOD_NAME } from './src/hour.ts';
+import { drift } from './src/drift.ts';
 import { doors, undercroft } from './src/undercroft.ts';
 
 /** The bloom, by the room's own share for the hour. */
@@ -66,6 +67,8 @@ export default defineZone({ slug: 'signal-dunes', name: 'Signal Dunes', seed: 7,
   const later: ((space: Space) => void)[] = [], told = convert(room, maps, (m) => zone.add(m), cuts, later);
   told['cut edges'] = edges(zone, cuts, maps, loose);
   solids(zone);
+  // Where the salt meets the bank of the road: from the foot of Kestrel mesa to the corner, and from there to the dunes in the south.
+  for (const [side, from] of [['east', 76], ['south', 72]] as const) { const m = new Mesh(drift(side, from, (x, z) => room.terrain.heightAt(x, z)), groundMaterial(paints, fires, false, true)); m.name = `blown sand, ${side}`; zone.add(solid(m, { surface: 'sand' })); }
   const height = (x: number, z: number): number => room.terrain.heightAt(x, z);
   // The cook makes solid what is drawn, and at these drops the room holds people with walls that nobody sees: there they stand again.
   const rims = unseenWalls(solidShapes.map((s) => ({ points: s.pos, index: s.idx })), {

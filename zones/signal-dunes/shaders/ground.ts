@@ -18,7 +18,7 @@ const seat = (two: readonly { x: number; z: number; yaw: number }[], line: numbe
  */
 export const ground = (fires: readonly (readonly [number, number, number])[], pan = false): Shader => {
   const off = (text: string, there = ''): string => (pan ? there : text), own = ground_(fires, off);
-  return wgsl(pan ? { ...own, name: 'dunes_salt', code: own.code.replaceAll('dunes_ground', 'dunes_salt') } : own);
+  return wgsl(pan ? { ...own, name: 'dunes_salt', code: own.code.replaceAll('dunes_ground', 'dunes_salt') } : { ...own, params: { blown: 0 } });
 };
 const ground_ = (fires: readonly (readonly [number, number, number])[], off: (text: string, there?: string) => string) => ({
   // The shine is the room's own, in `glow`. Far away 1.19 is nearest to it from the eyes on the roads.
@@ -33,9 +33,9 @@ fn surface_dunes_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let uvZ = at / 500.0 + 0.5; let zx = ax / 500.0; let zy = ay / 500.0;
   let nt = ws_tex(m, $shape, uvZ, zx, zy); var N = vec3f(nt.r * 2.0 - 1.0, 0.0, nt.g * 2.0 - 1.0); N.y = sqrt(max(1.0 - dot(N.xz, N.xz), 0.0)); N = normalize(N);
 ${off(/* wgsl */ `  // The verge of the road round the zone wears the sand as well (its name in groundMaterial says so), and so does the upright foot under it: loose sand on their own slope,
-  // whatever the survey says of the ground under them. They are told by their place, beyond the land's edge or upright just inside it. Asking for the points' colour instead
+  // whatever the survey says of the ground under them. So does the drift before that foot (src/drift.ts), and it says so itself. The others are told by their place, beyond the land's edge or upright just inside it. Asking for the points' colour instead
   // would give all the zone's sand close-up pages of its own.
-  let rim = max(abs(wp.x), abs(wp.z)); let bank = rim > 249.97 || (rim > 248.5 && dot(p.nrm, N) < 0.8);
+  let rim = max(abs(wp.x), abs(wp.z)); let bank = $blown > 0.5 || rim > 249.97 || (rim > 248.5 && dot(p.nrm, N) < 0.8);
   // On an upright face the pictures run up along it.
   var foot = 0.0; if (bank) { N = p.nrm; let up = smoothstep(0.5, 0.9, 1.0 - N.y) * normalize(N.xz + 1e-5); at += up * wp.y; ax += up * p.ddx_pos.y; ay += up * p.ddy_pos.y;
     // The upright foot takes the light of the slope above it, or it stands there like a beam of wood.
@@ -188,4 +188,4 @@ ${off(/* wgsl */ `  // A painted point holds no colour over 1, and it takes the 
   var s: Surface; s.color = paint * pit; s.alpha = 1.0; s.nrm = ns; s.rough = 1.0; s.glow = g * pit; s.metal = 0.0; s.lit = 0.0; return s;
 }`,
 });
-export const groundMaterial = (maps: Record<'shape' | 'kinds' | 'stones' | 'noise' | 'comb' | 'minerals' | 'halite', Texture>, fires: Parameters<typeof ground>[0], pan = false): SurfaceMaterial => surface(ground(fires, pan), maps, { name: pan ? 'salt' : 'land-and-banks' });
+export const groundMaterial = (maps: Record<'shape' | 'kinds' | 'stones' | 'noise' | 'comb' | 'minerals' | 'halite', Texture>, fires: Parameters<typeof ground>[0], pan = false, blown = false): SurfaceMaterial => surface(ground(fires, pan), blown ? { ...maps, blown: 1 } : maps, { name: pan ? 'salt' : blown ? 'blown sand' : 'land-and-banks' });
