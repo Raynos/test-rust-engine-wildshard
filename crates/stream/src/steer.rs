@@ -2406,6 +2406,29 @@ mod tests {
         assert!(few.1 < 0.98 && enough.1 == 1.0, "{few:?} {enough:?}");
     }
 
+    /// Pages that come while somebody stands still are there for what they lack. In the page of release 56 the pool was 0.6 full after that, and
+    /// detail stayed at 0.85 for good: it had stood still for longer than `FREEZES_S`.
+    #[test]
+    fn pages_that_come_late_bring_detail_back_at_rest() {
+        let world = heavy();
+        for limit in [2_300, 2_600, 2_900] {
+            let mut rig = visit(&world, limit);
+            for f in 0..120 * 20 {
+                stand(&mut rig, 0.0, f == 0);
+            }
+            let was = rig.brain.stats.quality;
+            rig.brain.open_pages(11_000);
+            for _ in 0..120 * 30 {
+                stand(&mut rig, 0.0, false);
+            }
+            let s = &rig.brain.stats;
+            println!("LATE PAGES {limit}: detail {was:.3} before, {:.3} after, {:.2} full", s.quality, s.full[0]);
+            assert!(was < SHORT, "{limit}: nothing was missing, so this shows nothing");
+            assert_eq!(s.quality, 1.0, "{limit}: there is room, and detail stays at {was:.3}");
+            rig.check().unwrap();
+        }
+    }
+
     /// Where the pool stays far too small, detail that comes back faster doesn't swing: it comes to rest and stays.
     #[test]
     fn lumps_stay_as_they_are_where_there_is_no_room() {
