@@ -8,6 +8,8 @@ Driftwood, Nalati and Pine Hollow anew, and walls that have their colours sooner
 
 - **Walls have their colours sooner in flight, on computers.** On a flight at 40 m/s through a new city that is still being tried, at most 3 % of the picture stood without
   colours; before, up to 39 %. One run each. The page copies 1 MB at a time to the graphics card, and 512 KB before
+  Corrected later on 28 December: those shares were too high in size, before and after alike, because the test's mark glowed over its surroundings. Three rides without the glow show
+  at most 0.2 %
 - **Driftwood anew:** its sea is alive, with swell, turquoise under the crests and white water where they break. Shafts of sun fall into it, and the Deep has a net of
   light on its ceiling and much fuller ground cover. On phones the walls of the Deep are whole: until now neighbouring land hung there upside down. 1.7 MB lighter
 - **Nalati anew:** its crag is a mountain's flank. 0.7 MB lighter

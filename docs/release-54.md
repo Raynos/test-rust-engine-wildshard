@@ -25,10 +25,16 @@ Nine Dragon City anew, with railings, on top of [release 53.5](release-53.5.md).
 
 ## Known
 
+- **Only the stair tower's railings and landings were tested before the release.** The rest of the city's railings are being tested now. A first run of that test stood in these notes for
+  some minutes; it was void, because its list of railings lay 250 m too high
 - **The city's riverside costs more:** 64 FPS and 71 before, at 3456 x 2234 on this Mac, 12.7 ms a frame on the card and 10.9 before. The start on the
   Night Market costs the same, 43 to 45 FPS. The new city was loaded twice, the one online once
 - **More jumps that stay: 60 in the new city and 47 in the one before,** on the same flight, filmed on the same Mac with 1 MB a frame. 8 of the 13 come on the approach by air.
-  A jump that stays is a shape that changes at once and stays changed. The cure is looked for in the city's next cook, release 56
+  A jump that stays is a shape that changes at once and stays changed. All jumps together are 510, and 521 before. One cause is found: on the approach the window fronts of the plain
+  towers come up tile by tile as black squares over their lit windows, in the city before as well. The cure is planned for release 56
+- **On computers with little graphics memory the city has holes.** The browser says it has less than 8 GB, or has lost the graphics card before.
+  At the riverside one house has no front, in Hum Street windows and balconies are missing and black boxes stand there. Seen on 28 December
+  at eight places in High; both gates, the roof and the view from outside look nearly the same. Earlier releases weren't part of this comparison
 - **On phones the city is the one from before,** so its railings can still be walked through there
 - **On an iPhone 13 the page once climbed from 809 to 1,021 MB inside the city's east gate, and fell back at once.** Seen on 53.5, without a crash; the cause isn't found yet.
   At Driftwood's shore it falls under 30 FPS for some seconds
