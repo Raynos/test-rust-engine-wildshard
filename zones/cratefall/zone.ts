@@ -12,7 +12,8 @@ type Climb = { id: string; kind: 'wall' | 'ladder'; x: number; z: number; nx: nu
 const DROPS = [[-76.2, 7.7, 114.4, 9.6], [-161.9, 24.1, -205, 8.4], [-6.5, 23.4, -66.6, 5.7], [-1.8, 22.8, -72.3, 2.7], [-11.2, 22.8, -72.3, 2.7], [12.5, 12.7, -0.3, 6]] as const;
 const plain = (c: readonly number[]): Color => new Color(c[0], c[1], c[2]);
 
-export default defineZone({ slug: 'cratefall', name: 'Cratefall', seed: 5447, source: source.commit, ground: 0 }, async (zone) => {
+export default defineZone({ slug: 'cratefall', name: 'Cratefall', seed: 5447, source: source.commit, ground: 0,
+  budget: { steps: 1320, why: "the land's one shader also faces the south dock's flood bank with coursed stone; its steps for that are only taken there" } }, async (zone) => {
   const [{ buildRoom }, { convert, leavesIn, PLACES }, { pictures }, { meadow }, { movers }, { walls, rim }, { solids }, { fewer }, { doors }] = await Promise.all([import('./src/build-room.ts'), import('./src/convert.ts'), import('./src/maps.ts'), import('./src/meadow.ts'), import('./src/movers.ts'), import('./src/edge.ts'), import('./src/solids.ts'), import('./src/fewer.ts'), import('./src/doors.ts')]);
   const room = await buildRoom(), maps = pictures(room), light = room.light.spaces;
   if (room.trouble.length || room.missing.length) throw new Error(`cratefall: ${[...room.trouble, ...room.missing].join('; ')}`);
