@@ -1,6 +1,6 @@
 # Release 54
 
-Built and checked on 28 December 2026, not yet online.
+Online since 28 December 2026, 19:15.
 
 Nine Dragon City anew, with railings, on top of [release 53.5](release-53.5.md).
 
