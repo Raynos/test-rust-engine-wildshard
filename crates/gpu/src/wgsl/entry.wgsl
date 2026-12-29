@@ -79,15 +79,10 @@ const SHADE_ONLY = 0.27;
 
 // One point's numbers, as stored. Positions are in grid steps.
 struct Stored { pos: vec3f, nrm: vec3f, uv: vec2f, col: vec4f, light: vec2f }
-fn ws_point(at: u32) -> Stored {
-  let w0 = ws_pages[at];
-  let w1 = ws_pages[at + 1u];
-  let w3 = ws_pages[at + 3u];
-  let w4 = ws_pages[at + 4u];
-  let root = unpack4x8unorm(ws_pages[at + 2u]);
-  return Stored(vec3f(vec3u(w0 & 0x3ffffu, (w0 >> 18u) | ((w1 & 15u) << 14u), (w1 >> 4u) & 0x3ffffu)),
-                ws_oct(unpack4x8snorm(w3).xy), vec2f(vec2u(w4 & 0xffffu, w4 >> 16u)),
-                vec4f(root.rgb * root.rgb, root.a * root.a * 16.0), unpack4x8unorm(w3).zw);
+fn ws_point(p: Raw) -> Stored {
+  let root = unpack4x8unorm(p.look);
+  return Stored(vec3f(p.grid), ws_oct(unpack4x8snorm(p.light).xy), vec2f(vec2u(p.uv & 0xffffu, p.uv >> 16u)),
+                vec4f(root.rgb * root.rgb, root.a * root.a * 16.0), unpack4x8unorm(p.light).zw);
 }
 
 @vertex fn vs(@builtin(vertex_index) index: u32) -> Packed { return ws_pack(ws_corner(index), index >> 6u); }
@@ -101,21 +96,21 @@ fn ws_corner(index: u32) -> Varying {
   let z = ws_zones[space];
   ws_first_live = ws_own(z).x;
   let m = ws_materials[material];
-  let at = c.points_at + (index & 63u) * 5u;
-  var own = ws_point(at);
+  let raw = ws_raw(c, index & 63u);
+  var own = ws_point(raw);
   // Slide towards the coarser shape. Written so that a point that stays gives the same number
   // at every weight, or neighbours at other weights would show a crack.
   let weight = placed.material >> 16u;
   if (weight != 65535u) {
-    let to = ws_point(c.page_points + (ws_pages[at + 1u] >> 22u) * 5u);
+    let to = ws_point(ws_raw(c, raw.end));
     let k = 1.0 - f32(weight) / 65535.0;
     var slide = k;
     let stride = (c.flags >> 8u) & 63u;
     if ((c.flags & LOOSE) != 0u && stride >= 3u) {
       // Dropped leaves send every corner to one point. Kept ones scale
       // about their centre. Interpolate area, then recover the width.
-      let first = c.points_at + ((index & 63u) / stride) * stride * 5u;
-      let gone = (ws_pages[first + 1u] >> 22u) == (ws_pages[first + 6u] >> 22u);
+      let first = ((index & 63u) / stride) * stride;
+      let gone = ws_end(c, first) == ws_end(c, first + 1u);
       let s = select(f32(c.flags >> 16u) / 4096.0, 0.0, gone);
       // (sqrt(mix(1, s*s, k)) - 1) / (s - 1), stable even at s = 1.
       slide = k * (1.0 + s) / (1.0 + sqrt(mix(1.0, s * s, k)));

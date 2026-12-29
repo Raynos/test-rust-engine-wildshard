@@ -60,24 +60,18 @@ fn hero_base(inst: InstanceRow) -> vec3f {
 // A corner from the feet, and its baked sun and sky. As entry.wgsl has them.
 struct Lit { pos: vec3f, nrm: vec3f, light: vec2f }
 fn hero_corner(c: Cluster, which: u32, weight: f32, inst: InstanceRow, base: vec3f) -> Lit {
-  let at = c.points_at + which * 5u;
-  let to = c.page_points + (ws_pages[at + 1u] >> 22u) * 5u;
-  var pos = hero_grid(at);
-  let bytes = ws_pages[at + 3u];
-  var light = unpack4x8unorm(bytes).zw;
+  let own = ws_raw(c, which);
+  var pos = vec3f(own.grid);
+  var light = unpack4x8unorm(own.light).zw;
   if (weight < 1.0) {
-    pos = mix(hero_grid(to), pos, weight);
-    light = mix(unpack4x8unorm(ws_pages[to + 3u]).zw, light, weight);
+    let to = ws_raw(c, own.end);
+    pos = mix(vec3f(to.grid), pos, weight);
+    light = mix(unpack4x8unorm(to.light).zw, light, weight);
   }
-  let n = hero_oct(unpack4x8snorm(bytes).xy);
+  let n = hero_oct(unpack4x8snorm(own.light).xy);
   let local = vec4f(c.origin + pos * c.step, 1.0);
   return Lit(vec3f(dot(inst.r0, local), dot(inst.r1, local), dot(inst.r2, local)) + base,
              normalize(vec3f(dot(cross(inst.r1.xyz, inst.r2.xyz), n), dot(cross(inst.r2.xyz, inst.r0.xyz), n),
                              dot(cross(inst.r0.xyz, inst.r1.xyz), n))),
              light * unpack4x8unorm(inst.space).zw);
-}
-fn hero_grid(at: u32) -> vec3f {
-  let w0 = ws_pages[at];
-  let w1 = ws_pages[at + 1u];
-  return vec3f(vec3u(w0 & 0x3ffffu, (w0 >> 18u) | ((w1 & 15u) << 14u), (w1 >> 4u) & 0x3ffffu));
 }

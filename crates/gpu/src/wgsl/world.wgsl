@@ -109,8 +109,8 @@ const MISSING = 0xfffffffeu;   // from `ws_near_page`: it has one, which isn't h
 struct Cluster {
   center: vec3f, radius: f32, origin: vec3f, step: f32,
   uv_offset: vec2f, uv_step: vec2f,
-  cone: vec4f, first_point: u32, points_at: u32, triangles_at: u32, triangles: u32, points: u32, flags: u32,
-  page_points: u32, space: u32, material: u32,
+  cone: vec4f, first_point: u32, points_at: u32, triangles_at: u32, triangles: u32, points: u32, flags: u32,   // where: `ws_lie`
+  space: u32, material: u32,
 }
 const PAGE_WORDS = 4096u;    // the most that a page takes. One of copies takes it all, and starts at a multiple of it
 const PIECE_WORDS = 512u;    // where a page lies is counted in these
@@ -147,8 +147,6 @@ fn ws_cluster(at: u32) -> Cluster {
   let w11 = ws_pages[at + 11u];
   let page = at - 16u - (w11 >> 22u) * 16u;
   let w12 = ws_pages[at + 12u];
-  let offsets = ws_pages[page + 4u];         // clusters, then points: bytes into the page
-  let triangles = ws_pages[page + 5u] & 0xffffu;
   var c: Cluster;
   c.center = vec3f(ws_f32(at), ws_f32(at + 1u), ws_f32(at + 2u));
   c.radius = ws_f32(at + 3u);
@@ -158,9 +156,7 @@ fn ws_cluster(at: u32) -> Cluster {
   c.uv_offset = vec2f(ws_f32(at + 8u), ws_f32(at + 9u));
   c.cone = unpack4x8snorm(ws_pages[at + 10u]);
   c.first_point = w11 & 1023u;
-  c.page_points = page + (offsets >> 16u) / 4u;
-  c.points_at = c.page_points + c.first_point * 5u;
-  c.triangles_at = page + triangles / 4u + ((w11 >> 10u) & 4095u);
+  ws_lie(&c, page, w11);
   c.triangles = (w12 >> 8u) & 0xffu;
   c.points = w12 & 0xffu;
   c.flags = ws_pages[at + 15u];
@@ -169,8 +165,4 @@ fn ws_cluster(at: u32) -> Cluster {
   return c;
 }
 // Where a point stands in its cluster, in steps of its grid.
-fn ws_grid(at: u32) -> vec3f {
-  let w0 = ws_pages[at];
-  let w1 = ws_pages[at + 1u];
-  return vec3f(vec3u(w0 & 0x3ffffu, (w0 >> 18u) | ((w1 & 15u) << 14u), (w1 >> 4u) & 0x3ffffu));
-}
+fn ws_grid(c: Cluster, i: u32) -> vec3f { return vec3f(ws_raw(c, i).grid); }

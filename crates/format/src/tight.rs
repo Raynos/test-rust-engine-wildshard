@@ -113,7 +113,7 @@ impl Packer {
     /// a triangle lose their points. After an error, which is only a page that would grow too large or isn't one, the page is as it was.
     pub fn shape(&mut self, page: &mut [u32; PAGE_WORDS]) -> Result<usize> {
         let head: PageHeader = cast_slice(&page[..HEAD])[0];
-        if head.kind != page_kind::GEOMETRY || head.version != 1 || head.cluster_offset as usize != HEAD * 4 {
+        if head.kind != page_kind::GEOMETRY || head.version >= VERSION || head.cluster_offset as usize != HEAD * 4 {
             return Err(Error::Bad("not a plain page of shapes"));
         }
         let count = head.cluster_count as usize;
@@ -215,6 +215,14 @@ impl Packer {
         (head.version, head.reserved0, head.point_offset) = (VERSION, used as u16, tails_at as u16 * 4);
         Ok(used)
     }
+}
+
+/// A whole page of shapes packed, from its bytes. None: it is of another kind, or packed already.
+pub fn packed(page: &[u8]) -> Option<Box<[u32; PAGE_WORDS]>> {
+    let mut words = Box::new([0; PAGE_WORDS]);
+    cast_slice_mut::<u32, u8>(&mut words[..]).get_mut(..page.len())?.copy_from_slice(page);
+    let shapes = words[0] & 255 == page_kind::GEOMETRY as u32 && words[0] >> 8 & 255 != VERSION as u32;
+    shapes.then(|| Packer::default().shape(&mut words).expect("the engine's own pages have room")).map(|_| words)
 }
 
 /// `n` bits, 0 to 32, from bit `bit` after a word on. The shaders do the same.
