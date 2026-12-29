@@ -26,6 +26,19 @@ test('every find that the room shows at this hour stands on its ground, once', (
   assert.equal(triangles, 17686);
 });
 
+test('the herbs are flat all over, so the cook joins their points', () => {
+  const [a, b, c, n, face] = Array.from({ length: 5 }, () => new Vector3());
+  for (const { kind, shape } of finds(ground).filter((f) => ['wormwood', 'thyme', 'buckthorn', 'currant'].includes(f.kind))) {
+    const p = shape.getAttribute('position'), normal = shape.getAttribute('normal'), I = shape.index!, places = new Set<string>(); let least = 1;
+    for (let t = 0; t < I.count; t += 3) {
+      const at = [0, 1, 2].map((k) => I.getX(t + k)); [a, b, c].forEach((v, k) => v.fromBufferAttribute(p, at[k]!));
+      face.crossVectors(b.sub(a), c.sub(a)); if (face.length() < 1e-12) continue; face.normalize();
+      for (const i of at) { least = Math.min(least, n.fromBufferAttribute(normal, i).dot(face)); places.add([p.getX(i), p.getY(i), p.getZ(i)].map((v) => v.toFixed(5)).join()); }
+    }
+    assert.ok(least > .9995, `${kind}: ${least}`); assert.ok(places.size < I.count / 4, `${kind}: ${places.size} places for ${I.count} corners`);
+  }
+});
+
 test("the land is split into the room's own triangles, square by square, and all of them look up", () => {
   const p0 = new Set<string>(), key = (g: BufferGeometry, t: number): string => { const p = g.getAttribute('position'); return [0, 1, 2].map((k) => { const i = g.index!.getX(t + k); return `${p.getX(i)},${p.getZ(i)}`; }).sort().join('|'); };
   let own: BufferGeometry | undefined; const look = (o: any): void => { if (o?.isMesh && o.geometry.index?.count === (Math.sqrt(land.heights.length) - 1) ** 2 * 6) own ??= o.geometry; for (const c of o?.children ?? []) look(c); };
