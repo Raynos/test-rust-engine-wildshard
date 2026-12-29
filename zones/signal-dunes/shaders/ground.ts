@@ -32,10 +32,7 @@ fn surface_dunes_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let wp = p.pos; let at = wp.xz; let SUNC = ${SUNC}; let L = z.sun_dir.xyz; let V = p.view; let dist = p.dist;
   let uvZ = at / 500.0 + 0.5; let zx = p.ddx_pos.xz / 500.0; let zy = p.ddy_pos.xz / 500.0;
   let nt = ws_tex(m, $shape, uvZ, zx, zy); var N = vec3f(nt.r * 2.0 - 1.0, 0.0, nt.g * 2.0 - 1.0); N.y = sqrt(max(1.0 - dot(N.xz, N.xz), 0.0)); N = normalize(N);
-${off(/* wgsl */ `  // The verge of the road round the zone wears the sand as well (its name in groundMaterial says so) and brings its own colour along, where the land is white: there
-  // it is loose sand on the verge's own slope, whatever the survey says of the ground under it.
-  let bank = p.col.r < 0.99; if (bank) { N = p.nrm; }`, `  let bank = false;`)}
-  let crest = select(nt.b * 2.0 - 1.0, 0.0, bank); let ao = select(nt.a, 0.9, bank); let sA = select(ws_tex(m, $kinds, uvZ, zx, zy), vec4f(0.0), bank); let sB = select(ws_tex(m, $stones, uvZ, zx, zy), vec4f(0.0), bank);
+  let crest = nt.b * 2.0 - 1.0; let ao = nt.a; let sA = ws_tex(m, $kinds, uvZ, zx, zy); let sB = ws_tex(m, $stones, uvZ, zx, zy);
   let ash = sA.r; let salt = sA.g; let red = sA.b; let soil = sA.a; let rock = sB.g; let scree = sB.b; let roadD = (1.0 - sB.r) * 10.0;
   const w = vec2f(${f(WIND.x)}, ${f(WIND.z)}); let winds = mat2x2f(w.x, -w.y, w.y, w.x); let wq = winds * at; let wdx = winds * p.ddx_pos.xz; let wdy = winds * p.ddy_pos.xz;
   let slope = 1.0 - N.y; let lee = smoothstep(0.1, 0.155, slope) * smoothstep(0.1, 0.7, dot(normalize(N.xz + 1e-5), w));
@@ -176,4 +173,4 @@ ${off(/* wgsl */ `  // The road: packed bed, half-buried flagstones, wheel ruts.
   var s: Surface; s.color = c * around * pit; s.alpha = 1.0; s.nrm = ns; s.rough = 1.0; s.glow = g * pit; s.metal = 0.0; s.lit = 0.0; return s;
 }`,
 });
-export const groundMaterial = (maps: Record<'shape' | 'kinds' | 'stones' | 'noise' | 'comb' | 'minerals' | 'halite', Texture>, fires: Parameters<typeof ground>[0], pan = false): SurfaceMaterial => surface(ground(fires, pan), maps, { name: pan ? 'salt' : 'land-and-banks' });
+export const groundMaterial = (maps: Record<'shape' | 'kinds' | 'stones' | 'noise' | 'comb' | 'minerals' | 'halite', Texture>, fires: Parameters<typeof ground>[0], pan = false): SurfaceMaterial => surface(ground(fires, pan), maps, { name: pan ? 'salt' : 'sand' });

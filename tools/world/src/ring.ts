@@ -125,8 +125,6 @@ function only(points: readonly number[], uvs: readonly number[], tris: readonly 
 const CLEAR = 0.01;
 /** A zone whose land has a material of this name wants it on its verges and cliffs too: a mist of its own must not end at the land's edge. It has to use the points' colours. */
 export const DRESS = 'land-and-verges';
-/** The same for a zone that wants only its verges in it, and its cliffs in stone: a material that is laid on from above has nothing to say on an upright wall. */
-export const BANKS = 'land-and-banks';
 
 /** The zone with its roads, as one pack. `colours` are the land's own, linear, for its verges and cliffs. */
 export function addRing(zone: OpenPack, pieces: Pieces, land: Land, colours: Colours): { pack: Pack; data: PackData; notes: string[]; first: number; verge: ReturnType<typeof vergeOf> } {
@@ -370,12 +368,12 @@ export function addRing(zone: OpenPack, pieces: Pieces, land: Land, colours: Col
     }
     notes.push('Its banks wear the land of the gate they lie at.');
   }
-  const dress = zone.pack.materials.findIndex((m) => m.name === DRESS || m.name === BANKS);
+  const dress = zone.pack.materials.findIndex((m) => m.name === DRESS);
   if (dress >= 0) {
-    const banks = zone.pack.materials[dress]!.name === BANKS, own = pack.instances.slice(first).filter((g) => (banks ? /^(verge|lip)/ : /^(verge|lip|cliff)/).test(pack.meshes[g.mesh].name));
+    const own = pack.instances.slice(first).filter((g) => /^(verge|lip|cliff)/.test(pack.meshes[g.mesh].name));
     // Under their own name and with their own sides, for by those the cook tells what is solid, and as what.
     const worn = new Map<number, number>(); for (const g of own) { if (!worn.has(g.material)) { const { name, side } = pack.materials[g.material]; worn.set(g.material, pack.materials.push({ ...pack.materials[dress], name, side }) - 1); } g.material = worn.get(g.material)!; }
-    notes.push(`Its ${own.length} verges${banks ? '' : ' and cliffs'} wear the land's own material.`);
+    notes.push(`Its ${own.length} verges and cliffs wear the land's own material.`);
   }
 
   const grown = (b: readonly number[]): Pack['zone']['bounds'] => [Math.min(b[0], -HALF), Math.min(b[1], low), Math.min(b[2], -HALF), Math.max(b[3], HALF), Math.max(b[4], high), Math.max(b[5], HALF)];
