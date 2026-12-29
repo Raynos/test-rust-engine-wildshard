@@ -293,6 +293,7 @@ impl Taken {
             sunless: false,
             low: false,
             two_mips: false,
+            tight: false,
             late: false,
             refuses: false,
         }

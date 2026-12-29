@@ -40,6 +40,8 @@
 //! `--still 1 --border`, with `--on`: over the line beside a very large kind and back, on foot and riding, and to and fro on it, as today and with
 //! `Config::whole_round`: what changes in view in each second.
 //!
+//! `--tight`, with `--pieces`: every page takes what it would packed, see `format::tight`.
+//!
 //! `--round`, in every mode: `Config::whole_round`, if not as the page has it for these pools.
 //!
 //! `--spread [--zones A,B] [--up METRES]` stands 25 m over each kind's start and counts the pages needed there by distance and by error.
@@ -120,6 +122,50 @@ mod native {
         /// For `--pieces`: by group its first page, and by page what it takes in KiB and its near page.
         firsts: Vec<u32>,
         takes: Vec<(u8, u32)>,
+        /// For `--tight`: what a page takes packed for one of its groups. Near pages lie in `takes`.
+        packed: std::collections::HashMap<(u32, u32), u8>,
+    }
+
+    /// What each page takes packed: those of shapes as `format::tight` packs them for each group, near ones reckoned, in blocks of 32 points.
+    fn pack(body: &[u8], takes: &mut [(u8, u32)]) -> Result<std::collections::HashMap<(u32, u32), u8>, String> {
+        use format::zone::today::{PAGE_WORDS, Today};
+        let mut read = |at: u64, to: &mut [u8]| {
+            to.copy_from_slice(&body[at as usize..][..to.len()]);
+            Ok(())
+        };
+        let (_, mut zone) = Today::open(&mut read, body.len() as u64).map_err(|e| e.to_string())?;
+        let kinds: Vec<u8> = zone.pages().iter().map(|p| p.kind).collect();
+        let (mut out, mut packer) = (std::collections::HashMap::new(), format::tight::Packer::default());
+        let mut page = Box::new([0u32; PAGE_WORDS]);
+        let kib = |bytes: usize| bytes.div_ceil(1024).clamp(1, 16) as u8;
+        for (i, kind) in kinds.iter().enumerate().filter(|k| *k.1 != format::page_kind::INSTANCES) {
+            zone.page(i as u32, &mut read, &mut page).map_err(|e| e.to_string())?;
+            let head = *format::Page::header(bytemuck::cast_slice(&page[..])).map_err(|e| format!("{e:?}"))?;
+            if *kind == format::page_kind::NEAR {
+                let list = format::Page::parse_near(bytemuck::cast_slice(&page[..])).map_err(|e| format!("{e:?}"))?;
+                let block = |b: &[format::NearPoint]| {
+                    let wide = |k: usize| {
+                        let v = b.iter().map(|p| if k < 4 { p.color[k] } else { p.extra[k - 4] });
+                        let (low, high) = v.fold((u16::MAX, 0), |(l, h), v| (l.min(v), h.max(v)));
+                        16 - (high - low).leading_zeros() as usize
+                    };
+                    6 * 32 + b.len() * (0..8).map(wide).sum::<usize>()
+                };
+                takes[i].0 = kib(64 + list.chunks(32).map(block).sum::<usize>().div_ceil(8));
+                continue;
+            }
+            for group in head.first_group..head.first_group + u32::from(head.group_count) {
+                let mut one = page.clone();
+                for c in one[16..16 + usize::from(head.cluster_count) * 16].as_chunks_mut::<16>().0 {
+                    if c[13] != group {
+                        c[12] &= !0xff00;
+                    }
+                }
+                gpu::rows::number_clusters(&mut one[..]);
+                out.insert((group, i as u32), kib(packer.shape(&mut one).map_err(|e| format!("{e:?}"))? * 4));
+            }
+        }
+        Ok(out)
     }
 
     /// As `gpu::rows::page_kib` says it on the page.
@@ -187,7 +233,9 @@ mod native {
                 let (mut riders, mut movers, mut keys) = (Vec::new(), Vec::new(), Vec::new());
                 let mut read = [Vec::new(), Vec::new()];
                 let (mut firsts, mut taken) = (Vec::new(), Vec::new());
+                let mut packed = Default::default();
                 if let Ok(body) = std::fs::read(folder.join(format!("{name}.wshard"))) {
+                    let whole = std::env::args().any(|a| a == "--tight").then(|| body.clone());
                     let start = client::front::Start::read(&body)?;
                     let (_, facts, _) = Zone::open(Box::new(body), Some(&tables))?;
                     costs = Costs::from_words(&facts.costs).ok_or("no costs")?;
@@ -210,6 +258,9 @@ mod native {
                     }
                     firsts = shard.tables.groups.iter().map(|g| g.first_page).collect();
                     taken = shard.tables.pages.iter().map(takes).collect();
+                    if let Some(body) = whole {
+                        packed = pack(&body, &mut taken)?;
+                    }
                     riders = shard.tables.groups.iter().map(|g| by_model[usize::from(g.model)].clone()).collect();
                     read = [client::needs::Shaders::Few, client::needs::Shaders::All].map(|s| s.tiles_read(&facts, client::reads::OwnSky::of(&facts, false)));
                 }
@@ -226,6 +277,7 @@ mod native {
                     read,
                     firsts,
                     takes: taken,
+                    packed,
                 });
             }
             let place = |p: &layout::Place| Placement {
@@ -550,7 +602,7 @@ mod native {
                     tex: &tex,
                 };
                 if self.pieces {
-                    let sizes: Vec<u8> = (first..first + usize::from(a.pages)).map(kib).collect();
+                    let sizes: Vec<u8> = (first..first + usize::from(a.pages)).map(|p| z.packed.get(&(a.what, p as u32)).copied().unwrap_or_else(|| kib(p))).collect();
                     assert!(self.brain.arrived_sized(a.ticket, Some(record), &ups, &sizes));
                 } else {
                     self.brain.arrived_with(a.ticket, Some(record), &ups);

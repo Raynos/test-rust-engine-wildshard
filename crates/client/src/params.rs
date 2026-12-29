@@ -236,6 +236,8 @@ pub struct Params {
     pub eye: Option<bool>,
     /// Mips that low graphics read a texture from: 1, or 2 as high ones always do, to compare. `Setup::one_mip`.
     pub mips: u32,
+    /// 1: pages of shapes are packed on arrival, `Setup::tight`.
+    pub tight: bool,
     /// What the card counts as not having, so that any Mac shows what a lesser one would.
     pub lacks: Lacks,
     /// So many helpers make every pipeline before the card that draws does. 0: that one makes them alone. Without a word
@@ -353,6 +355,7 @@ impl Default for Params {
             beams: None,
             eye: None,
             mips: 1,
+            tight: false,
             lacks: Lacks::default(),
             fresh: 0,
             makers: None,
@@ -667,6 +670,7 @@ impl Params {
             "beams" => self.beams = Some(on()?),
             "eye" => self.eye = Some(on()?),
             "mips" => self.mips = between(value, 1, 2)?,
+            "tight" => self.tight = on()?,
             "looks" => self.looks = between(value, 0, 2)?,
             "wide" => self.wide = between(value, 0.0, 4.0)?,
             "sun" => self.sun = between(value, 0, 2)?,

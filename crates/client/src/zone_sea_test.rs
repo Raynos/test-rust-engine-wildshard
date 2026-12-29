@@ -50,7 +50,7 @@ fn sea_of(shard: &Shard, zone: &Zone, facts: &Facts) -> Sea {
         if middle.with_y(0.0).length() - group.sphere[3] > 260.0 {
             continue;
         }
-        let answer = zone.answer(bench, &Ask::Group(g)).unwrap();
+        let answer = zone.answer(bench, &Ask::Group(g, false)).unwrap();
         for (p, page) in answer[PAGES_AT..]
             .as_chunks::<PAGE_SIZE>()
             .0

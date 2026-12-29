@@ -537,6 +537,7 @@ pub fn number_clusters(page: &mut [u32]) {
 /// place of any copy.
 pub fn page_kib(head: &PageHeader) -> u8 {
     let end = match head.kind {
+        page_kind::GEOMETRY if head.version == format::tight::VERSION => head.reserved0 as usize * 4,
         page_kind::GEOMETRY => head.triangle_offset as usize + head.triangle_count as usize * 4,
         page_kind::NEAR => head.point_offset as usize + head.point_count as usize * size_of::<NearPoint>(),
         _ => PAGE_BYTES as usize,
@@ -633,6 +634,8 @@ pub struct Setup {
     pub low: bool,
     /// To compare: low graphics mix two mips, as high ones always do.
     pub two_mips: bool,
+    /// Pages of shapes lie packed on the card, and all shaders read them so: `format::tight`, `wgsl::tight`.
+    pub tight: bool,
     /// What a pool has beyond `PoolSizes::first` comes only when somebody needs it: `late.rs`.
     pub late: bool,
     /// For a test: the card says then that it has no room.
@@ -1815,7 +1818,7 @@ pub(crate) mod tests {
             assert_eq!(at - 16 - (w >> 22) as usize * 16, 0);
             assert_eq!((w & 1023, w >> 10 & 4095), (i as u32 * 4, 4095 - i as u32));
         }
-        let text = include_str!("wgsl/world.wgsl");
+        let text = crate::wgsl::WORLD;
         for part in ["at - 16u - (w11 >> 22u) * 16u", "w11 & 1023u", "((w11 >> 10u) & 4095u)", "at - 16u - (ws_pages[at + 11u] >> 22u) * 16u"] {
             assert!(text.contains(part), "{part}");
         }
