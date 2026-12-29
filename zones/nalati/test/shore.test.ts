@@ -4,7 +4,8 @@ import { test } from 'node:test';
 import '../src/node-world.ts';
 import { MeshBasicMaterial, Vector3 } from 'three';
 import { finds } from '../src/finds.ts';
-import { BARS, MIDDLE, RINGS, drawn, even, patch, stony } from '../src/gravel.ts';
+import { rng } from '../src/chance.ts';
+import { BARS, RINGS, drawn, over, patch, seated, stony } from '../src/gravel.ts';
 import { getZone, newSurface } from '../src/room/world/layout.ts';
 
 const land = getZone(), ground = (x: number, z: number): number => land.heightAt(x, z);
@@ -27,20 +28,25 @@ test('every find that the room shows at this hour stands on its ground, once', (
 test('a patch of river stones looks up, and its rim is in the ground wherever it can lie', () => {
   const g = patch(new MeshBasicMaterial()).geometry, p = g.getAttribute('position'), v = [0, 1, 2].map(() => new Vector3());
   for (let t = 0; t < g.index!.count; t += 3) { v.forEach((o, k) => o.fromBufferAttribute(p, g.index!.getX(t + k))); assert.ok(v[1]!.clone().sub(v[0]!).cross(v[2]!.clone().sub(v[0]!)).y > 0); }
-  // The field's map has a point each metre, the land is two triangles on 2 m: laid out over every bar as the card does it, big and at its widest.
-  const s = newSurface(), on = drawn(ground), flat = even(ground), [reach, deep] = RINGS[1]; let bars = 0, kept = 0, rims = 0, over = 0; const middle: number[] = [];
-  const size = 1.25, far = reach * size * 1.65;
-  for (let x = -247.5; x < 248; x += 1) for (let z = -247.5; z < 248; z += 1) {
-    land.surfaceAt(x, z, s); if (stony(s.gravel, 0, land.waterDepthAt(x, z)) < .5) continue;
-    bars++; if (flat(x, z) < .5) continue; kept++;
-    assert.ok(BARS.some(([, { centre, size: wide }]) => Math.abs(x - centre[0]) <= wide[0] / 2 && Math.abs(z - centre[1]) <= wide[1] / 2), `a bar at ${x}, ${z} is in no field`);
-    const h = [on(x - .5, z - .5), on(x + .5, z - .5), on(x - .5, z + .5), on(x + .5, z + .5)] as const, mid = (h[0] + h[1] + h[2] + h[3]) / 4, sx = (h[1] + h[3] - h[0] - h[2]) / 2, sz = (h[2] + h[3] - h[0] - h[1]) / 2;
-    middle.push(mid + MIDDLE * size - on(x, z));
-    for (let k = 0; k < 6; k++) { const a = k * Math.PI / 3, dx = Math.sin(a) * far, dz = Math.cos(a) * far; rims++; if (mid + sx * dx + sz * dz + deep * size > on(x + dx, z + dz)) over++; }
+  // Laid out over every bar as the card does it, at 20 places a square metre: where the map lets one stand, no rim may be out of the land.
+  const s = newSurface(), on = drawn(ground), sits = seated(on), r = rng('patches'); let bars = 0, kept = 0, laid = 0, off = 0, worst = -Infinity, step = -Infinity; 
+  const thick = (x: number, z: number): number => { land.surfaceAt(x, z, s); return stony(s.gravel, 0, land.waterDepthAt(x, z)); };
+  for (const [, { centre, size }] of BARS) for (let x = centre[0] - size[0] / 2 + 3; x < centre[0] + size[0] / 2 - 3; x++) for (let z = centre[1] - size[1] / 2; z < centre[1] + size[1] / 2 - 1; z++) {
+    const at = [[x, z], [x + 1, z], [x, z + 1], [x + 1, z + 1]] as const, bar = thick(x + .5, z + .5) >= .5, there = at.map(([a, b]) => (thick(a, b) > 0 ? sits(a, b) : 0));
+    if (bar) { bars++; kept += (there[0]! + there[1]! + there[2]! + there[3]!) / 4; }
+    if (!there.some((v) => v)) continue;
+    for (let k = 0; k < 20; k++) { const u = r(), v = r(), px = x + u, pz = z + v; laid++; const o = over(on, px, pz, RINGS[1]); worst = Math.max(worst, o); step = Math.max(step, over(on, px, pz, RINGS[0])); if (o > 0) off++; }
   }
-  middle.sort((a, b) => a - b);
-  console.log(`${bars} m2 of bars, ${kept} of them even enough; middles ${middle[Math.floor(middle.length * .05)]!.toFixed(3)} to ${middle[Math.floor(middle.length * .95)]!.toFixed(3)} m over the land in 90 of 100; ${over} of ${rims} rims in the air`);
-  assert.ok(kept > bars * .8); assert.ok(over < rims * .02); assert.ok(middle[Math.floor(middle.length * .1)]! > 0);
+  console.log(`${bars} m2 of bars, ${kept.toFixed(0)} with patches; ${off} of ${laid} patches have a corner in the air, the worst corner is ${worst.toFixed(3)} m over the land, the highest step ${step.toFixed(3)} m`);
+  assert.ok(bars > 12000); assert.ok(kept > bars * .5); assert.equal(off, 0); assert.ok(step < .19);
+});
+
+test('every bar is in one of the fields', () => {
+  const s = newSurface();
+  for (let x = -247.5; x < 248; x++) for (let z = -247.5; z < 248; z++) {
+    land.surfaceAt(x, z, s); if (stony(s.gravel, 0, land.waterDepthAt(x, z)) < .5) continue;
+    assert.ok(BARS.some(([, { centre, size }]) => Math.abs(x - centre[0]) <= size[0] / 2 && Math.abs(z - centre[1]) <= size[1] / 2), `a bar at ${x}, ${z} is in no field`);
+  }
 });
 
 test('no stones in the water, on a road or in the grass', () => {

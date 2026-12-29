@@ -7,7 +7,7 @@ import * as plants from '../shaders/plants.ts';
 import * as things from '../shaders/things.ts';
 import type { buildRoom } from './build-room.ts';
 import { PAINTS, finds } from './finds.ts';
-import { BARS, drawn, even, patch, stony } from './gravel.ts';
+import { BARS, SIZE, drawn, patch, seated, stony } from './gravel.ts';
 import { FLOWERS, bled, type Meadow } from './maps.ts';
 import { CLIFF_NAMES } from './room/world/cliffs.ts';
 import { rockKit } from './room/world/rocks.ts';
@@ -373,10 +373,10 @@ function meadowPlants(zone: Zone, maps: Meadow, material: (s: Shader, settings?:
   });
   // The river's stones for phones alone. Whole to 28 m, in low graphics to a third of that; computers have them on the ground itself.
   // A map each metre, of the land as it is drawn: from one each 2 m a patch would hang in the air or be buried wherever two triangles meet in a crease.
-  const flat = even(valley.heightAt), bars = material(land.gravel, {}, { alpha: 'mask', cutoff: .5 });
+  const lies = drawn(valley.heightAt), sits = seated(lies), bars = material(land.gravel, {}, { alpha: 'mask', cutoff: .5 });
   for (const [where, area] of BARS) zone.field(`gravel of ${where} for phones`, patch(bars), {
-    perM2: 1.3, whole: .1, reach: 30, onPhones: { reach: 30, whole: 28 }, shapes: 1, size: [.85, 1.25], step: 1, upright: 0, casts: false, area, height: drawn(valley.heightAt),
-    density: (x, z) => stony(maps.gravel(x, z), maps.dirt(x, z), valley.waterDepthAt(x, z)) * flat(x, z),
+    perM2: 2, whole: .1, reach: 30, onPhones: { reach: 30, whole: 28 }, shapes: 1, size: SIZE, step: 1, upright: 0, casts: false, area, height: lies,
+    density: (x, z) => { const thick = stony(maps.gravel(x, z), maps.dirt(x, z), valley.waterDepthAt(x, z)); return thick && thick * sits(x, z); },
   });
   // Grass for phones alone, of the near ring's own plants; the near ring itself isn't there. All of it stands to 15 m, in low graphics to a third of that, 5 m,
   // as many plants as the meadow had there before, and the last is gone at 60 m. Its reach stays 120 m, whose eighth is the same 15 m, for a page that doesn't know
