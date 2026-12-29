@@ -1,6 +1,6 @@
 # Release 58.1
 
-Built and checked on 29 December 2026, not yet online.
+Online since 29 December 2026, 07:32.
 
 Pine Hollow keeps its roofs, ropes and far walls on phones, and nobody climbs over its rails and falls, on top of [release 58](release-58.md).
 
