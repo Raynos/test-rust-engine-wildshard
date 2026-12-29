@@ -40,6 +40,7 @@ The lamps are lit when a jump by the menu ends, Mossgate's rope bridges can be c
 - **White flecks on Cratefall's lake on phones** are still there
 - **Steep gullies can still hold somebody for some seconds,** one chance walk in twenty in the Village; that comes with 58
 - **On computers with little graphics memory Nine Dragon City stays the plainer one**
+- **The Mac app doesn't compile from this release's sources:** one comparison in crates/gpu/src/timers.rs is unknown there. The cure comes right after
 
 ## For those who work on it
 
