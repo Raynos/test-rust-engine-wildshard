@@ -29,7 +29,7 @@ Mossgate's rope bridges can be crossed, Brasscap has its evening sun again, and 
 
 ## Known
 
-- **Some far towers still have no windows;** they come with 58. The round tower in the middle of Nine Dragon, seen from Signal Dunes, is one of them: 56.1's notes had promised it for 57
+- **The round tower in the middle of Nine Dragon has no windows from about 900 m on.** Up to 700 m, and so from the ground in Signal Dunes, all towers have theirs, as seen in pictures after the release
 - **Some large buildings of the city still vanish from afar;** that comes with 58
 - **From about 1,100 m on the city's outer wall is as pale as before,** and turns dark as one comes nearer, down to 700 m
 - **The first journey into the city by the menu still takes 6 to 10 seconds** until one can walk
