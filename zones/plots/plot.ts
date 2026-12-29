@@ -89,15 +89,17 @@ export function plot(o: PlotOptions): ZoneDefinition {
 const colour = (c: Rgb): Color => new Color(c[0], c[1], c[2]);
 const scaled = (c: Rgb, by: number): Color => new Color(c[0] * by, c[1] * by, c[2] * by);
 
+/** The world's sky (crates/client/src/heaven.rs), said in the light that these plots' film curve shows as the same colours. */
+const WORLD: { zenith: Rgb; horizon: Rgb } = { zenith: [0.011, 0.121, 0.724], horizon: [0.488, 0.962, 1.792] };
 function light(zone: Zone, plot: Plot): void {
   const key = plot.look.keys[0], { day, dayOverride } = plot.look, hour = (dayOverride ?? day.start) * 24, d2r = Math.PI / 180;
   // The hour stands still in a plot. Its shard counts the sun's way from the south.
   const height = day.maxElevation * Math.sin((Math.PI * (hour - 6)) / 12) * d2r, way = (90 + (hour - 6) * 15 + day.azimuth) * d2r;
   zone.sun({ towards: [-Math.sin(way) * Math.cos(height), Math.sin(height), Math.cos(way) * Math.cos(height)], colour: colour(key.sun.colour), intensity: key.sun.intensity });
   zone.ambient(scaled(key.ambient.sky, key.ambient.intensity), scaled(key.ambient.ground, key.ambient.intensity));
-  const horizon = colour(key.sky.horizon); zone.sky({ zenith: colour(key.sky.zenith), horizon, ground: horizon, shader: surface(look.sky) });
-  // Its haze goes from nothing to all between two distances, evenly eased. This one is within 3 % of that over the plot's own 700 m.
-  zone.fog({ colour: colour(key.fog.colour), start: key.fog.near, density: 1.7 / (key.fog.far - key.fog.near) });
+  // One sky and one air for the whole world: a plot has a sky and a haze of its own, and they stay behind. The haze is as thin as the village's.
+  const horizon = colour(WORLD.horizon); zone.sky({ zenith: colour(WORLD.zenith), horizon, ground: horizon, shader: surface(look.sky) });
+  zone.fog({ colour: horizon, density: 0.00023, start: 60, low: { density: 0.00022, height: 60 } });
   zone.halo(horizon); zone.glow(0.5); zone.grade((c) => tone.srgb(tone.agx(c)));
 }
 
