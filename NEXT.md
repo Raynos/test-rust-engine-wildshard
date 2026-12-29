@@ -437,7 +437,10 @@ since the file stores half floats, which skip some from there on.
 
 ## 4. Open branches
 
-They are at origin as `wip/<name>`. [docs/release-46-list.md](docs/release-46-list.md) has the details of most.
+**Since 29 December the repository has only `main`.** Every old branch named in this file (`wip/…` and the others) lies in one git
+bundle on the Mac where Engine 2 is made, `all.bundle`, with the list of its names beside it; it is not on GitHub.
+
+Their names there begin with `wip/`. [docs/release-46-list.md](docs/release-46-list.md) has the details of most.
 
 **Merge, in this order**
 
