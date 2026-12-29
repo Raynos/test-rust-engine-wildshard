@@ -628,7 +628,7 @@ impl World {
             kinds.get_mut(o.kind).ok_or(odd)?.open(o);
         }
 
-        let came = Came::new(TICKETS);
+        let came = Came::new(TICKETS, if p.gives { |m: Made| m.let_go() } else { drop });
         let to = came.inbox.clone();
         let solid_inbox = inbox(TICKETS);
         let to_solid = solid_inbox.clone();
@@ -2197,8 +2197,7 @@ impl World {
             let tiles = if a.tiles { a.pages as u32 } else { 0 };
             let near = match a.tiles {
                 true => (r.gpu.blocks == Blocks::Bc7) as u32,
-                false if a.near => a.first_page,
-                false => 0,
+                false => u32::from(r.gpu.setup.tight) * crate::loader::TIGHT | if a.near { a.first_page } else { 0 },
             };
             let ask = Array::of5(
                 &self.turn.into(),
@@ -2927,7 +2926,7 @@ impl Kind {
 
 /// How many bytes of zones all loaders together keep open. The smaller sizes are for phones.
 fn keep_open(r: &Renderer) -> u32 {
-    ROOM[(r.pools.sizes.pages >= gpu::rows::PoolSizes::MIDDLE.pages) as usize]
+    ROOM[(r.pools.sizes.as_plain(r.pools.sizes.pages) >= gpu::rows::PoolSizes::MIDDLE.pages) as usize]
 }
 
 /// The scheduler's name for a shader group.
@@ -2992,7 +2991,7 @@ fn new_brain(
     config.budgets = needs::budgets(own, &sizes);
     let rooms = [config.page_slots, config.page_limit];
     if pieces {
-        config.page_slots = steering::numbers(rooms[0]);
+        config.page_slots = steering::numbers(rooms[0], sizes.trials.tight);
         // What isn't there yet is closed by its place, in `place_pages`.
         (config.page_limit, config.pages_closed) = (config.page_slots, 0);
     }

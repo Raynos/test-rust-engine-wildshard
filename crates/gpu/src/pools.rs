@@ -34,6 +34,7 @@ pub(crate) const QUERY_RESOLVE: u32 = 0x200;
 
 pub struct Pools {
     pub sizes: PoolSizes,
+    tight: bool,
     queue: web_sys::GpuQueue,
     names: crate::device::Names,
     /// The next write into the whole picture and into the numbers is the first into a new texture.
@@ -538,6 +539,7 @@ impl Pools {
         let numbers_layout = obj(&[("bytesPerRow", 128.into()), ("rowsPerImage", 128.into())]);
         Ok(Pools {
             sizes,
+            tight: gpu.setup.tight,
             queue: gpu.queue.clone(),
             names: gpu.names(),
             new_whole: Cell::default(),
@@ -822,6 +824,9 @@ impl Pools {
     /// limit of 32 a frame.
     pub fn write_page(&self, piece: u32, page: &[u8]) {
         assert!(self.has(piece, PAGE_BYTES) && page.len() == PAGE_BYTES as usize);
+        // Far records, blocks and plants. What a loader brings is packed already.
+        let packed = self.tight.then(|| format::tight::packed(page)).flatten();
+        let page = packed.as_ref().map_or(page, |p| bytemuck::cast_slice(&p[..]));
         self.count(page.len());
         let (to, at) = self.page_at(piece);
         let _ = self.queue.write_buffer_with_f64_and_u8_slice(to, at, page);

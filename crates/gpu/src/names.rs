@@ -12,8 +12,9 @@ pub const LEVELS: u32 = 3;
 
 pub fn code() -> String {
     format!(
-        "const NAMES = {ROWS}u;\nconst NAME_WIDE = {WIDE}u;\nconst NAME_HIGH = {HIGH}u;\n{}{}",
+        "const NAMES = {ROWS}u;\nconst NAME_WIDE = {WIDE}u;\nconst NAME_HIGH = {HIGH}u;\n{}{}{}",
         include_str!("wgsl/world.wgsl"),
+        include_str!("wgsl/points.wgsl"),
         include_str!("wgsl/names.wgsl")
     )
 }

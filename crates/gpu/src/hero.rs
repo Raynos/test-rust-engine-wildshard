@@ -18,6 +18,7 @@ const FAR: f32 = 20.0;
 pub fn code() -> String {
     [
         include_str!("wgsl/world.wgsl"),
+        include_str!("wgsl/points.wgsl"),
         include_str!("../../../packages/shader/prelude/helpers.wgsl"),
         include_str!("wgsl/shade.wgsl"),
         &crate::wgsl::sun_read(),
@@ -33,6 +34,7 @@ pub fn code() -> String {
 pub fn light_code() -> String {
     [
         include_str!("wgsl/world.wgsl"),
+        include_str!("wgsl/points.wgsl"),
         crate::wgsl::FILL_ROW,
         include_str!("wgsl/hero_row.wgsl"),
         include_str!("wgsl/hero_light.wgsl"),

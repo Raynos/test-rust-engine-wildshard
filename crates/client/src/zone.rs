@@ -611,7 +611,7 @@ impl Zone {
     pub fn plan(&self, ask: &Ask) -> Result<Plan, String> {
         let (tiles, around) = match *ask {
             Ask::Tiles(first, count, blocks) => (Some((first, count, blocks)), None),
-            Ask::Group(group) => (None, Some(self.around(group)?)),
+            Ask::Group(group, _) => (None, Some(self.around(group)?)),
             Ask::Near(..) => (None, None),
             Ask::Solid(_) => return Err("solid pages come as they are".into()),
         };
@@ -621,7 +621,7 @@ impl Zone {
         let pages = pages_of(self.rows(), ask)?;
         let pages = pages.into_iter().map(|p| self.sheet(p));
         let pages = pages.collect::<Result<_, _>>()?;
-        Ok(Plan::Pages { around, pages })
+        Ok(Plan::Pages { around, pages, tight: matches!(ask, Ask::Group(_, true) | Ask::Near(.., true)) })
     }
 
     fn around(&self, group: u32) -> Result<Around, String> {
@@ -1671,7 +1671,7 @@ mod tests {
         parts.finish(&mut same, ground, later.end().unwrap());
         assert!(parts.links == zone.links && texts == codes && all_bytes(&same) == all_bytes(&facts));
         for group in 0..groups {
-            assert!(parts.plan(&Ask::Group(group)).unwrap() == zone.plan(&Ask::Group(group)).unwrap(), "group {group}");
+            assert!(parts.plan(&Ask::Group(group, false)).unwrap() == zone.plan(&Ask::Group(group, false)).unwrap(), "group {group}");
         }
         let start = Start::read(&file).unwrap();
         let shard = &start.shard().unwrap();
@@ -1718,12 +1718,12 @@ mod tests {
         }
         // What it doesn't have is refused, and ends nothing.
         for g in [groups, groups + 137, NONE] {
-            let asks = [Ask::Group(g), Ask::Near(g, 1), Ask::Tiles(tiles, 1, Blocks::Astc)];
+            let asks = [Ask::Group(g, false), Ask::Near(g, 1, false), Ask::Tiles(tiles, 1, Blocks::Astc)];
             assert!(asks.iter().all(|a| zone.answer(bench, a).is_err()), "{g}");
             assert!(zone.solid(g).is_err() && zone.map(g).is_err(), "{g}");
         }
         for g in 0..groups {
-            let answer = zone.answer(bench, &Ask::Group(g));
+            let answer = zone.answer(bench, &Ask::Group(g, false));
             let answer = answer.unwrap_or_else(|e| panic!("group {g}: {e}"));
             assert!(answer.len() > PAGES_AT);
             let head: Vec<u32> = self::words(&answer[..PAGES_AT]);
@@ -1743,7 +1743,7 @@ mod tests {
                 .fold(0, |w, p| w | 1 << p);
             if which != 0 {
                 let answer = zone
-                    .answer(bench, &Ask::Near(g, which))
+                    .answer(bench, &Ask::Near(g, which, false))
                     .unwrap_or_else(|e| panic!("{g}: {e}"));
                 assert_eq!(
                     answer.len(),
@@ -1844,13 +1844,13 @@ mod tests {
         let [mut here, mut there, mut olds] = [0; 3].map(|_| Bench::default());
         let (mut asks, t) = (Vec::new(), &shard.tables);
         for g in 0..t.groups.len() as u32 {
-            asks.push(Ask::Group(g));
+            asks.push(Ask::Group(g, false));
             let group = t.groups.get(g).unwrap();
             let near = |p: &u32| t.pages.get(group.first_page + p).unwrap().near_page != NONE;
             let pages = 0..group.page_count as u32;
             match pages.filter(near).fold(0, |w, p| w | 1 << p) {
                 0 => {}
-                which => asks.push(Ask::Near(g, which)),
+                which => asks.push(Ask::Near(g, which, false)),
             }
         }
         let tiles = shard.root.header.tile_count;

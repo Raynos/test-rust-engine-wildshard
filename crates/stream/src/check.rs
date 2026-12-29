@@ -346,12 +346,12 @@ fn blocks(b: &Brain) -> Result<(), String> {
 
 /// No piece of the card belongs to two pages, none in use is given out as free, and none is lost.
 pub fn places(b: &Brain) -> Result<(), String> {
-    use crate::pieces::{PIECE, PIECES};
+    use crate::pieces::PIECE;
     let Some((l, lie)) = b.pages.slots.blocks.as_ref().and_then(|l| Some((l, l.lie.as_ref()?))) else { return Ok(()) };
     let mut own = std::collections::HashMap::new();
     for (slot, (&at, &kib)) in lie.at.iter().zip(&l.slot).enumerate().filter(|(_, (_, k))| **k > 0) {
         for p in at..at + u32::from(kib) / PIECE {
-            if at / PIECES != p / PIECES || lie.pieces.is_free(p) {
+            if lie.pieces.block_of(at) != lie.pieces.block_of(p) || lie.pieces.is_free(p) {
                 return Err(format!("slot {slot} lies at piece {at}, {kib} KiB, on free ones or over a border"));
             }
             if let Some(other) = own.insert(p, slot) {

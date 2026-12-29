@@ -2188,13 +2188,16 @@ impl Brain {
         let slots = &self.pages.slots;
         let fixed = self.far_shape_pages();
         let blocks = slots.blocks.as_ref().map_or(0.0, |b| b.pressure(self.pages.needed - fixed, self.pages_loaded(), self.pages.promised));
+        // Spare pages keep their lists, up to seven eighths of these, and go as soon as those run short. So only the share of the needed ones
+        // counts, as in `fill_pools`. Else a store with many spare ones seems full for ever, and no detail that once gave way comes back.
+        let asked = self.pages.needed as f32 / (self.pages.needed + self.pages.spare).max(1) as f32;
         self.stats.full = [
             part(self.pages.needed, c.page_limit).max(blocks),
             part(self.tiles.needed, c.tile_limit),
             part(c.nodes - self.free_nodes.len() as u32, c.nodes - c.nodes / 32),
             part(c.entries - self.free_entries.len() as u32, c.entries - c.entries / 32),
-            part(c.kid_chunks - self.kid_lists.left() as u32, c.kid_chunks - c.kid_chunks / 32),
-            part(c.tex_chunks - self.tex_lists.left() as u32, c.tex_chunks - c.tex_chunks / 32),
+            asked * part(c.kid_chunks - self.kid_lists.left() as u32, c.kid_chunks - c.kid_chunks / 32),
+            asked * part(c.tex_chunks - self.tex_lists.left() as u32, c.tex_chunks - c.tex_chunks / 32),
             self.sizes.full_now,
         ];
         let pools = self.fullest(6);
@@ -2241,6 +2244,34 @@ mod tests {
             assert_eq!(b.sizes.sees_box(next), seen, "{dir:?}");
             assert!(b.sizes.sees_box([-280.0, -60.0, -280.0, 280.0, 40.0, 280.0]), "round the camera");
         }
+    }
+
+    /// Pages that nobody needs any more keep their lists, as long as there is room for those. That is no want of room: whoever comes
+    /// back to where all fitted sees all of it again.
+    #[test]
+    fn the_lists_of_spare_pages_hold_no_detail_down() {
+        let world = crate::sim::model::World::nine_kinds(1, 1, false, 650);
+        let net = crate::sim::host::Net::local();
+        let used = |b: &Brain| b.cfg.kid_chunks - b.kid_lists.left() as u32;
+        let cfg = Config { back_px_per_s: 0.8, view_first: true, ..Config::laptop() };
+        let home = WorldPos::new(0, 0, [0.0, 30.0, 0.0]);
+        let mut rig = crate::sim::flight::Rig::new(cfg, net, &world, 1);
+        rig.settle(home, 60.0);
+        // Room for what this place needs, and half as much again.
+        let few = Config { kid_chunks: used(&rig.brain) / 2 * 3, ..cfg };
+        let mut rig = crate::sim::flight::Rig::new(few, net, &world, 1);
+        rig.settle(home, 60.0);
+        for x in [-1, 1] {
+            for z in [-1, 1, 0] {
+                rig.settle(WorldPos::new(x, z, [0.0, 30.0, 0.0]), 20.0);
+            }
+        }
+        rig.settle(home, 60.0);
+        let (b, full) = (&rig.brain, rig.brain.stats.full[4]);
+        let held = used(b) as f32 / (b.cfg.kid_chunks - b.cfg.kid_chunks / 32) as f32;
+        assert!(held > ROOMY && b.pages.spare > 0, "spare pages have to fill the lists for this: {held}, {} spare", b.pages.spare);
+        assert!(full < ROOMY, "the lists count as {full} full, and {} of {} pages are spare", b.pages.spare, b.pages.spare + b.pages.needed);
+        assert_eq!(b.stats.quality, 1.0, "with room for all of it");
     }
 
     #[test]

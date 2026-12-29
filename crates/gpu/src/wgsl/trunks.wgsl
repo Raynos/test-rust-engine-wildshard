@@ -68,7 +68,7 @@ fn trunks(@builtin(global_invocation_id) id: vec3u) {
   for (var t = 0u; t < 96u; t++) {
     // What it lacks in triangles are points.
     var tri = 0u;
-    if (t < triangles) { tri = ws_pages[c.triangles_at + t]; }
+    if (t < triangles) { tri = ws_tri(c, t); }
     let o = (place * 96u + t) * 3u;
     ws_stand_indices[o] = (row << 6u) | (tri & 63u);
     ws_stand_indices[o + 1u] = (row << 6u) | ((tri >> 8u) & 63u);
