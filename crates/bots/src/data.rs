@@ -639,6 +639,25 @@ impl World {
         }
     }
 
+    /// The tables of the zones in the cells round `home`, of one kind or of all. Whoever comes near such a zone needs
+    /// them, and while a zone has just been opened they are at hand: later all of it would be opened again for them.
+    pub fn tables_round(&self, pages: &mut Pages, home: [i32; 2], only: Option<usize>) {
+        let mut near: Vec<Near> = Vec::new();
+        for &c in &self.allowed {
+            let [x, z] = [c[0] - home[0], c[1] - home[1]];
+            let Some(kind) = self.kind(c).filter(|_| x.abs() <= 1 && z.abs() <= 1) else {
+                continue;
+            };
+            let at = Vec3::new(x as f32, 0.0, z as f32) * PITCH;
+            near.push(Near { zone: kind as u32, at });
+        }
+        for n in near.iter().filter(|n| only.is_none_or(|k| k as u32 == n.zone)) {
+            let mut asks = [Ask::Tables { zone: 0 }; 1];
+            let count = pages.plan_tables(&near, n.at, &mut asks);
+            self.bring(pages, &asks[..count]);
+        }
+    }
+
     pub fn water_of(&self, kind: usize) -> Option<&Water> {
         self.kinds[kind].water.as_ref()
     }
@@ -744,6 +763,22 @@ mod tests {
         assert_eq!(world.home(), Some([0, 0]));
         assert_eq!(world.kinds[0].hero.map(Who::name), Some("elf"));
         assert_eq!(world.kinds[1].hero, None);
+    }
+
+    #[test]
+    fn the_tables_of_all_zones_round_home_are_asked_for_once() {
+        let mut kinds: Vec<Kind> = (0..25).map(|k| Kind::empty(&k.to_string())).collect();
+        kinds.iter_mut().for_each(|k| k.asks = true);
+        let mut world = World::of(kinds, (0..25).collect());
+        world.stay([0, 0], 1);
+        let mut pages = Pages::new();
+        let asked = |w: Wants| w.iter().filter(|a| matches!(a, Ask::Tables { .. })).count();
+        world.tables_round(&mut pages, [0, 0], Some(12));
+        assert_eq!(asked(world.wants()), 1);
+        world.tables_round(&mut pages, [0, 0], None);
+        assert_eq!(asked(world.wants()), 8);
+        world.tables_round(&mut pages, [0, 0], None);
+        assert_eq!(asked(world.wants()), 0);
     }
 
     #[test]

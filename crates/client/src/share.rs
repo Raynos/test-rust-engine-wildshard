@@ -92,6 +92,9 @@ pub struct Taken {
     tried: bool,
     /// The size was picked by hand, and stays.
     picked: bool,
+    /// A card went away in some visit. A minute of peace doesn't wipe it out, or a card that breaks because of what `has_room_for_passes`
+    /// allows would break once in every visit. Only a new `EDITION` forgets it.
+    lost: bool,
 }
 
 const AGAIN: &str = "again";
@@ -99,6 +102,7 @@ const PLAIN: &str = "plain";
 const DOWN: &str = "down";
 const BY_ENDS: &str = "ended";
 const TRIED: &str = "tried";
+const CARD_LOST: &str = "lost";
 
 impl Taken {
     /// `known`: what an earlier visit remembered.
@@ -123,6 +127,7 @@ impl Taken {
             ended: rest.contains(&BY_ENDS) || down && strikes == ENDED,
             tried: rest.contains(&TRIED),
             picked: known.is_some_and(|k| !k.contains(' ') && Share::named(k).is_some()),
+            lost: rest.contains(&CARD_LOST),
         }
     }
 
@@ -218,6 +223,10 @@ impl Taken {
     /// the same, then without smooth edges, then the smaller sizes, then without one suspect more
     /// each time. None if nothing is left to give up.
     pub fn less(self) -> Option<Taken> {
+        self.gives_up().map(|taken| Taken { lost: true, ..taken })
+    }
+
+    fn gives_up(self) -> Option<Taken> {
         if self.clock {
             let (clock, again) = (false, true);
             return Some(Taken {
@@ -290,9 +299,9 @@ impl Taken {
     }
 
     /// `Setup::passes` keeps 235 MB more at 2938 x 1670. Only cards with the large pools have shown that they bear it, which no
-    /// phone has. Low graphics take one sample, and `Setup::two_passes` says no to those. A card that was lost once does without.
+    /// phone has. Low graphics take one sample, and `Setup::two_passes` says no to those. A card that was ever lost does without.
     pub fn has_room_for_passes(self) -> bool {
-        self.share.name() == "large" && self.hiding() && !self.plain && !self.again
+        self.share.name() == "large" && self.hiding() && !self.plain && !self.again && !self.lost
     }
 
     pub fn own_shaders(self) -> bool {
@@ -319,7 +328,8 @@ impl Taken {
         let down = if self.down { " down" } else { "" };
         let ended = if self.ended { " ended" } else { "" };
         let tried = if self.tried { " tried" } else { "" };
-        format!("{} {EDITION}{without}{again}{plain}{strikes}{good}{down}{ended}{tried}", self.share.name())
+        let lost = if self.lost { " lost" } else { "" };
+        format!("{} {EDITION}{without}{again}{plain}{strikes}{good}{down}{ended}{tried}{lost}", self.share.name())
     }
 
     /// For the loading screen and for the details that a player can copy.
@@ -719,7 +729,7 @@ mod tests {
             let (taken, _) = Taken::begin(computer(Some(32.0)), false, known.as_deref(), None, 0);
             known = Some(taken.less().unwrap().to_remember());
         }
-        assert_eq!(known.as_deref(), Some(&*format!("middle {EDITION} again plain s2 down")));
+        assert_eq!(known.as_deref(), Some(&*format!("middle {EDITION} again plain s2 down lost")));
         let mut m = Visitor { known, ..Visitor::new(32.0) };
         assert_eq!(m.visits_until("large plain"), 3);
         assert_eq!(m.visits_until("large"), 1);
@@ -858,10 +868,19 @@ mod tests {
         for odd in ["tiny", "", &odd[0], &odd[1]] {
             assert_eq!(Taken::new(taken.share, false, Some(odd)).without, 0);
         }
-        // One loss a day costs nothing.
+        // One loss a day costs nothing that one sees. Only what keeps more memory stays off, in the next visits too.
         let one = Taken::new(Share::named("large").unwrap(), false, None);
         assert_eq!(one.less().unwrap().says(), one.says());
-        assert_eq!(one.less().unwrap().proven(), one);
+        let after = one.less().unwrap().proven();
+        assert_eq!(Taken { lost: false, ..after }, one);
+        let mut next = Some(after.to_remember());
+        for _ in 0..20 {
+            let taken = Taken::new(one.share, false, next.as_deref()).proven();
+            assert!(!taken.has_room_for_passes());
+            next = Some(taken.to_remember());
+        }
+        let other = next.unwrap().replace(&format!(" {EDITION}"), " 1");
+        assert!(Taken::new(one.share, false, Some(&other)).has_room_for_passes(), "another edition begins anew");
         let two = one.less().and_then(Taken::less).unwrap();
         assert_eq!(two.says(), "pools large, one sample");
         assert_eq!((two.setup(4).samples, one.setup(4).samples), (1, 4));
