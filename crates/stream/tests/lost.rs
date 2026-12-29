@@ -32,7 +32,7 @@ fn world(without: Option<u32>) -> World {
 }
 
 fn config(seats: bool) -> Config {
-    let seats = if seats { [30, 30, 30, 0, 0] } else { [0; RUNGS] };
+    let seats = if seats { [30, 30, 30, 0, 0, 0, 0] } else { [0; RUNGS] };
     Config { page_slots: 12_000, page_limit: 11_000, tile_slots: 6000, tile_limit: 5500, nodes: 14_000, kid_chunks: 40_000, tex_chunks: 12_000, back_px_per_s: 0.8, seats, ..Config::laptop() }
 }
 

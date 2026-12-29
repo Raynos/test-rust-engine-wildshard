@@ -86,12 +86,13 @@ fn grouped(list: &[ShaderModule], ways: &[u32], most: usize, steps: u32) -> Vec<
 /// The first mark in a shader's text that this cook doesn't know. The kit writes marks as constants that begin with `ws_`, and one
 /// that is only passed on would be lost without a word: the page reads them where the cook has put them, not from the text.
 fn unknown_mark(s: &ShaderModule) -> Option<&str> {
-    let known = format::far::matt_of(&s.wgsl, &s.name).map(|_| format!("ws_matt_{}", s.name));
+    let matt = format::far::matt_of(&s.wgsl, &s.name).map(|_| format!("ws_matt_{}", s.name));
+    let ends = format::far::ends_of(&s.wgsl, &s.name).then(|| format!("ws_ends_{}", s.name));
     let marks = s.wgsl.match_indices("const ws_").map(|(at, _)| {
         let rest = &s.wgsl[at + 6..];
         &rest[..rest.find(|c: char| !c.is_ascii_alphanumeric() && c != '_').unwrap_or(rest.len())]
     });
-    marks.into_iter().find(|m| Some(*m) != known.as_deref())
+    marks.into_iter().find(|m| ![&matt, &ends].iter().any(|k| k.as_deref() == Some(*m)))
 }
 
 /// Fills the shader tables. Returns the function number of each of the pack's shaders.
@@ -195,13 +196,14 @@ fn group(list: &[ShaderModule], ways: &[u32], (most, room): (usize, u32), out: &
             let moves = s.wgsl.contains(&format!("fn move_{}(", s.name));
             let far = s.wgsl.contains(&format!("fn far_{}(", s.name));
             let haze = s.wgsl.contains(&format!("fn haze_{}(", s.name));
+            let ends = moves && format::far::ends_of(&s.wgsl, &s.name);
             numbers[i] = out.shader_functions.len() as u32;
             out.shader_functions.push(ShaderFunction {
                 name,
                 group: g as u32,
                 nodes: s.nodes,
                 textures: s.textures as u16,
-                flags: moves as u16 | (s.animated as u16) << 1 | (!s.uses_extra.is_empty() as u16) << 2 | (far as u16) << 3 | (haze as u16) << 4,
+                flags: moves as u16 | (s.animated as u16) << 1 | (!s.uses_extra.is_empty() as u16) << 2 | (far as u16) << 3 | (haze as u16) << 4 | (ends as u16) << 5,
                 max_offset: s.max_offset,
                 ..Default::default()
             });
@@ -455,7 +457,8 @@ mod tests {
         };
         assert_eq!(says(""), Ok(()));
         assert_eq!(says("const ws_matt_sand = 31u;"), Ok(()));
-        for (mark, named) in [("const ws_glint_sand = 3u;", "ws_glint_sand"), ("const ws_matt_sand = 40u;", "ws_matt_sand"), ("const ws_matt_rock = 3u;", "ws_matt_rock")] {
+        assert_eq!(says("const ws_matt_sand = 31u;\nconst ws_ends_sand = 1u;"), Ok(()));
+        for (mark, named) in [("const ws_glint_sand = 3u;", "ws_glint_sand"), ("const ws_matt_sand = 40u;", "ws_matt_sand"), ("const ws_matt_rock = 3u;", "ws_matt_rock"), ("const ws_ends_rock = 1u;", "ws_ends_rock")] {
             assert!(says(mark).unwrap_err().contains(&format!("doesn't know its mark '{named}'")), "{mark}");
         }
     }

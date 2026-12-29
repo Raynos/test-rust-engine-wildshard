@@ -1,6 +1,8 @@
 // The world in two passes: `Setup::passes`. The first draws what showed in the last world. What that hides, all other
 // clusters are asked against, and the second draws the rest. So nothing is late: whatever the first one left out, the
 // second has asked for in the same picture. Who shows is kept by name, for a cluster has another place in every picture.
+// The second one's clusters come behind the first one's in `ws_seen`, for people, their shadows and the waves look there for the
+// ground and the lamps, whichever pass drew them.
 // Two that share a name only cost: one of them is drawn in vain, or asked for again.
 const NAMES = 131072u;      // words of a table, a bit for each name
 const DRAWN = 2u * NAMES;   // the table of what the first pass draws. Before it, one for the last world and one for this

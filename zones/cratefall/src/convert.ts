@@ -1,5 +1,5 @@
 // Turns what the room built into what the engine can carry: its packed cells, sorted by paint; its loose parts; its stones, cloth and water.
-import { BufferAttribute, BufferGeometry, Color, Group, InstancedMesh, Matrix4, Mesh, Object3D, Vector3, type Material, type Texture } from 'three';
+import { BufferAttribute, BufferGeometry, ClampToEdgeWrapping, Color, Group, InstancedMesh, Matrix4, Mesh, Object3D, Vector3, type Material, type Texture } from 'three';
 import { around, far, kind, leaves, shareRepeats, surface, type Shader, type Space, type SurfaceMaterial, throwsShade } from '@engine2/sdk';
 import { WIDE, rows, sift, type Goes } from './petty.ts';
 import { SQUARES, trimmed } from './firs.ts';
@@ -37,12 +37,6 @@ export const INDOORS = { gone: 260, thin: 180 };
 /** Across the arena one sees 115 m. A phone in Low draws 390 rows and loads up to a fifth of these metres, 52 of 260: the far windows had no glass there, and
  * the neighbours' red cliffs stood in them. So the arena loads further than it is drawn. The other halls are short enough. */
 export const leavesIn = (at: string): typeof INDOORS & { loads?: number } => (at === 'arena' ? { ...INDOORS, loads: 640 } : INDOORS);
-/** A beam's points with the opacity that its shader gives it along its length, dust and depth at their means (.7 and .45). In Low it is painted, and stood there as a solid cone. */
-function thinning(g: BufferGeometry, strength: number, flip: number): BufferGeometry {
-  const c = g.attributes.color, along = g.attributes.uv, out = new Float32Array(c.count * 4);
-  for (let i = 0; i < c.count; i++) { const v = along.getY(i), y = Math.min(1, Math.max(0, v + (1 - 2 * v) * flip)); out.set([c.getX(i), c.getY(i), c.getZ(i), .315 * (1 - y) ** 1.3 * strength], i * 4); }
-  const thin = g.clone(); return thin.setAttribute('color', new BufferAttribute(out, 4));
-}
 /** Points of one paint in one place, gathered from many of the room's cells. */
 class Heap { P: number[] = []; N: number[] = []; U: number[] = []; C: number[] = []; E: number[] = []; I: number[] = []; }
 type Row = readonly [number, number, number];
@@ -69,7 +63,10 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>,
     if (layer >= 80) return material(W.litter, { base: maps.base(T.LITTER), glow: light[at].glow }, { ...CUT, cutoff: .5 });
     if (layer >= 64) return material(W.decal, { base: maps.decalSheet, glow: light[at].glow }, { ...CUT, cutoff: .5 });
     // (in the halls even plain things may be a wet floor: planks, gratings, the bilge's water)
-    const [own, more] = PAINT[layer] ?? [W.plain], s = own === W.plain && at !== 'outside' ? W.paving : own; return material(s, { base: maps.base(layer), detail: maps.detail(layer), ...lamps(at), ...(s === W.paving ? wet(at) : {}), ...more }, sides === 2 ? DOUBLE : own === W.rock && at === 'outside' ? { far: { look: 'rock', turns: { noise: .03 } } } : {});
+    // Low graphics paints everything built in one colour a point. The outside walls and chimneys keep their bricks and blocks there: without them they
+    // were bare brown pipes. Both wear one shader, which the zone has anyway, so it needs no more than before.
+    const walls = at === 'outside' && (layer === T.REDBRICK || layer === T.BRICK) ? { painted: false } : {};
+    const [own, more] = PAINT[layer] ?? [W.plain], s = own === W.plain && at !== 'outside' ? W.paving : own; return material(s, { base: maps.base(layer), detail: maps.detail(layer), ...lamps(at), ...(s === W.paving ? wet(at) : {}), ...more }, sides === 2 ? { ...DOUBLE, ...walls } : own === W.rock && at === 'outside' ? { far: { look: 'rock', turns: { noise: .03 } } } : walls);
   };
   const NAMES = Object.fromEntries(Object.entries(T).map(([k, v]) => [v, k.toLowerCase()])), nameOf = (l: number): string => (l >= 100 ? 'leaves' : l >= 80 ? 'fallen leaves' : l >= 64 ? 'marks' : NAMES[l] ?? `layer ${l}`);
   const setUv = (h: Heap, layer: number, u: number, v: number): void => { if (layer >= 64 && layer < 80) { const d = layer - 64; h.U.push((d % 4 + u) / 4, (Math.floor(d / 4) + 1 - v) / 4); } else { const k = layer === T.BRICK ? .52 : 1; h.U.push(u * k, v * k); } };
@@ -217,13 +214,14 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>,
       const hot = m.emissive.r + m.emissive.g + m.emissive.b, look = m.alphaTest > 0 ? { ...(m.side === 2 ? DOUBLE : {}), alpha: 'mask', cutoff: m.alphaTest } : m.side === 2 ? DOUBLE : {};
       // (a belt's picture runs on with the clock: a tenth of a second says how fast)
       let flow = 0; if (/offset\.x/.test(String(m.onBeforeRender))) { const was = GU.uTime.value; GU.uTime.value = .1; m.onBeforeRender(); flow = -m.map.offset.x / .1; GU.uTime.value = was; }
-      return put(o, at, m.map ? 'signs and pictures' : 'fittings', plain(g, m.color, [], m.map), material(things.thing, { flow: +flow.toFixed(3), base: picture(m.map), rough: +m.roughness.toFixed(2), metal: +m.metalness.toFixed(2), shine: hot > 0 ? +(m.emissiveIntensity * Math.max(m.emissive.r, m.emissive.g, m.emissive.b)).toFixed(3) : 0 }, look));
+      // (Low keeps the pictures: painted at their points the signs were blank and the square had no slabs)
+      return put(o, at, m.map ? 'signs and pictures' : 'fittings', plain(g, m.color, [], m.map), material(things.thing, { flow: +flow.toFixed(3), base: picture(m.map), rough: +m.roughness.toFixed(2), metal: +m.metalness.toFixed(2), shine: hot > 0 ? +(m.emissiveIntensity * Math.max(m.emissive.r, m.emissive.g, m.emissive.b)).toFixed(3) : 0 }, m.map ? { ...look, painted: false } : look));
     }
     if (m.type === 'MeshBasicMaterial' && m.blending === 1 && !m.transparent) return put(o, at, 'glow', plain(g, m.color), material(things.glow, { base: picture(m.map) }, m.side === 2 ? DOUBLE : {}));
     if (m.type === 'ShaderMaterial' && Object.keys(m.uniforms).join() === 'uTime,uNoise') return put(o, at, 'falling slag', plain(g, new Color(1, 1, 1)), material(things.slagfall, {}, { ...DOUBLE, alpha: 'mask', cutoff: .5 }));
     if (m.uniforms?.uHorizon) return put(o, at, 'quarry windows', plain(g, new Color(1, 1, 1)), material(things.pane, { horizon: picture(m.uniforms.uHorizon.value) }, { ...DOUBLE, fog: false }));
     // The room hazes its walls, and not the light that stands in the air before them.
-    if (m.uniforms?.uFlip) return put(o, at, 'beams of light', thinning(plain(g, m.uniforms.uColor.value), m.uniforms.uK.value, m.uniforms.uFlip.value), material(things.beam, { strength: m.uniforms.uK.value, flip: m.uniforms.uFlip.value }, { ...DOUBLE, alpha: 'add', fog: false }));
+    if (m.uniforms?.uFlip) return put(o, at, 'beams of light', plain(g, m.uniforms.uColor.value), material(things.beam, { strength: m.uniforms.uK.value, flip: m.uniforms.uFlip.value }, { ...DOUBLE, alpha: 'add', fog: false }));
     if (m.uniforms?.uAbsorb) return void waters.push([o, at]);
     odd[`${m.type} ${m.name} ${Math.round((g.index?.count ?? g.attributes.position.count) / 3)}t ${key.slice(0, 20)}`] = (odd[`${m.type} ${m.name} ${Math.round((g.index?.count ?? g.attributes.position.count) / 3)}t ${key.slice(0, 20)}`] ?? 0) + 1;
   };
@@ -233,9 +231,9 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>,
   // ---- water: a sheet of 2 m squares where there is some, each point knowing how deep it is ----
   for (const [o, at] of waters) {
     const u = (o.material as any).uniforms; if (u.uMode.value > .5) continue;
-    o.geometry.computeBoundingBox(); const b = o.geometry.boundingBox!.clone().applyMatrix4(o.matrixWorld), y = b.max.y, P: number[] = [], D: number[] = [], I: number[] = [], ids = new Map<string, number>(), bed = u.uShore.value.w > .5 && at === 'outside', step = bed ? 2 : 4;
+    o.geometry.computeBoundingBox(); const b = o.geometry.boundingBox!.clone().applyMatrix4(o.matrixWorld), y = b.max.y, P: number[] = [], D: number[] = [], F: number[] = [], I: number[] = [], ids = new Map<string, number>(), bed = u.uShore.value.w > .5 && at === 'outside', step = bed ? 2 : 4;
     const mid = b.getCenter(new Vector3()), r = Math.min(b.max.x - b.min.x, b.max.z - b.min.z) / 2, round = o.geometry.type === 'CircleGeometry';
-    const id = (x: number, z: number): number => { const k = `${x} ${z}`; let i = ids.get(k); if (i === undefined) { ids.set(k, (i = P.length / 3)); P.push(x, y, z); D.push(bed ? Math.min(8, y - terrain.h(x, z)) : u.uBedDepth.value); } return i; };
+    const id = (x: number, z: number): number => { const k = `${x} ${z}`; let i = ids.get(k); if (i === undefined) { ids.set(k, (i = P.length / 3)); P.push(x, y, z); D.push(bed ? Math.min(8, y - terrain.h(x, z)) : u.uBedDepth.value); F.push(...(bed ? [(terrain.h(x - 2, z) - terrain.h(x + 2, z)) / 4, (terrain.h(x, z - 2) - terrain.h(x, z + 2)) / 4] : [0, 0])); } return i; };
     const edges = (lo: number, hi: number): number[] => { const n = Math.max(1, Math.ceil((hi - lo) / step)); return Array.from({ length: n + 1 }, (_, i) => lo + (hi - lo) * i / n); }, xs = edges(b.min.x, b.max.x), zs = edges(b.min.z, b.max.z);
     for (let j = 0; j + 1 < zs.length; j++) for (let i = 0; i + 1 < xs.length; i++) {
       if (round && Math.hypot((xs[i] + xs[i + 1]) / 2 - mid.x, (zs[j] + zs[j + 1]) / 2 - mid.z) > r) continue;
@@ -249,11 +247,14 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>,
       for (let k = 0; k < I.length; k += 3) size.set(top(I[k]), (size.get(top(I[k])) ?? 0) + 1);
       const lake = [...size].sort((q, r) => r[1] - q[1])[0]?.[0], kept = I.filter((_, k) => top(I[k - (k % 3)]) === lake); I.length = 0; for (const i of kept) I.push(i);
     }
-    const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(Float32Array.from(P), 3)); g.setAttribute('aDeep', new BufferAttribute(Float32Array.from(D), 1)); g.setAttribute('uv', new BufferAttribute(new Float32Array(P.length / 3 * 2), 2)); g.setIndex(I); g.computeVertexNormals();
+    const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(Float32Array.from(P), 3)); g.setAttribute('aDeep', new BufferAttribute(Float32Array.from(D), 1)); g.setAttribute('aFall', new BufferAttribute(Float32Array.from(F), 2)); g.setAttribute('uv', new BufferAttribute(new Float32Array(P.length / 3 * 2), 2)); g.setIndex(I); g.computeVertexNormals();
     // What stands round it, for it to mirror. The lake's wall stands where the rock behind it rises, a basin's just past its corners.
     const half = b.getSize(new Vector3()), wide = bed ? 50 : Math.hypot(half.x, half.z) / 2 + 2, tall = bed ? 40 : Math.max(8, wide);
     const bank = around(spaces[at], worlds[at], { name: `bank of ${o.name || (bed ? 'the lake' : 'a basin')}`, from: [mid.x, y + .02, mid.z], radius: wide, low: y, high: y + tall, width: bed ? 2048 : 512, height: bed ? 256 : 128, near: .2, reach: bed ? 160 : 60, leave: (m) => m.name === 'water' });
-    const mesh = new Mesh(g, material(things.water, { shallow: tuple(u.uA.value), bed: tuple(u.uB.value), dye: u.uAbsorb.value.toArray(), shore: bed ? 1 : 0, round: bank.picture, wall: bank.wall, tall: bank.tall, air: [...room.light.spaces[at]!.fog] }, { alpha: 'blend' })); mesh.name = 'water'; worlds[at].add(mesh); tell('water', I.length / 3, 1);
+    // A picture that repeats is loaded for a hundred texels a metre, and from 40 m off a phone had only its last ones, half empty: where a ripple met the
+    // rock it mirrored nothing but bright haze, and the lake was full of white flecks. This one is laid once round the lake, so it says so.
+    bank.picture.wrapS = bank.picture.wrapT = ClampToEdgeWrapping;
+    const mesh = new Mesh(g, material(things.water, { shallow: tuple(u.uA.value), bed: tuple(u.uB.value), dye: u.uAbsorb.value.toArray(), shore: bed ? 1 : 0, deepest: I.reduce((m, i) => Math.max(m, D[i]!), 0), round: bank.picture, wall: bank.wall, tall: bank.tall, air: [...room.light.spaces[at]!.fog] }, { alpha: 'blend' })); mesh.name = 'water'; worlds[at].add(mesh); tell('water', I.length / 3, 1);
   }
   if (process.env.CRATEFALL_TELL) { console.log('triangles left out:', gone); console.log('not carried over:', odd); }
   /** One of the room's packed shapes, ready to be hung on something that moves. */

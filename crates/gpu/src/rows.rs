@@ -5,6 +5,8 @@ use bytemuck::{Pod, Zeroable};
 use format::{NearPoint, PageHeader, page_kind};
 use glam::{Mat4, Quat, Vec3, Vec4};
 
+use crate::beams::Beams;
+use crate::eye::Eye;
 use crate::sun::STRIPS;
 
 /// Metres from one cell's centre to the next.
@@ -185,6 +187,8 @@ pub const GRADE_SIDE: u32 = 32;
 
 /// Looks that can be on the card at once: see [`Looks`].
 pub const LOOKS: usize = 32;
+/// Which number of `Looks::rows` says what the light is multiplied by for a lens or an eye. 0 there: by nothing.
+pub const OPENING: usize = (LOOKS + 2) * 4 + 2;
 /// The last of them is for several skies at once.
 const SKY_LOOK: usize = LOOKS - 1;
 
@@ -199,6 +203,8 @@ pub struct Looks {
     used: usize,
     /// Of the zones the camera sees. How far it is open only the card knows, in the last row but one.
     pub lens: Option<Lens>,
+    /// The eye of the zone that the camera is in: `eye.rs`. Not both at once.
+    pub eye: Option<Eye>,
 }
 
 impl Default for Looks {
@@ -209,6 +215,7 @@ impl Default for Looks {
             rows,
             used: 0,
             lens: None,
+            eye: None,
         }
     }
 }
@@ -280,6 +287,19 @@ impl Looks {
     pub fn set_lens(&mut self, lenses: [(Option<Lens>, f32); SKIES]) -> bool {
         let lens = Lens::mix(lenses);
         std::mem::replace(&mut self.lens, lens) != lens
+    }
+
+    /// Gives whether it is another than before.
+    pub fn set_eye(&mut self, eye: Option<Eye>) -> bool {
+        std::mem::replace(&mut self.eye, eye) != eye
+    }
+
+    /// The rows as the card gets them: pieces, each with the number it starts at. `holds`: somebody's lens or eye is at work, and how
+    /// far it is open only the card knows. That number is left out, or the light would jump each time the camera's shares change.
+    pub fn pieces(&self, holds: bool) -> impl Iterator<Item = (u32, &[f32])> {
+        let all = self.rows.as_flattened();
+        let (before, after) = if holds { (OPENING, OPENING + 1) } else { (all.len(), all.len()) };
+        [(0, &all[..before]), (after as u32, &all[after..])].into_iter().filter(|p| !p.1.is_empty())
     }
 
     /// The binary digits of a number, read in base 5. Four of these add up without a carry, so
@@ -360,6 +380,9 @@ impl PlacedRow {
     pub const MIRROR: u32 = 1 << 15;
     /// Add this for a material with `fog: false`.
     pub const NO_FOG: u32 = 1 << 14;
+    /// Add this for a material whose thing ends where its own look does, `format::far::ends_text`. Only in the table of
+    /// materials: the steps that choose what is drawn read it and clear it, for what is drawn has other things in this bit.
+    pub const ENDS: u32 = 1 << 24;
     /// Add this for a standard material: `params[0].w` is how rough it is and `params[1].w`
     /// how metallic.
     pub const STANDARD: u32 = 1 << 27;
@@ -380,7 +403,9 @@ pub const SHEETS_IN_ORDER: u32 = 2048;
 /// With `Setup::passes` three tables of names of so many words lie behind the lists, and then two counts: passes.wgsl.
 pub const NAME_WORDS: u32 = 131_072;
 /// `Lists` in wgsl/cut.wgsl, in words.
-pub const LIST_WORDS: u32 = 262 + 64 + 4 * SHEETS + LIST_STEPS;
+pub const LIST_WORDS: u32 = 263 + 64 + 4 * SHEETS + LIST_STEPS;
+/// Where `seen` lies in it.
+pub const SEEN_AT: u32 = 256;
 /// Buckets in which the clusters of a list get their order: wgsl/order.wgsl. Two words for each and one for each
 /// 32 are empty at the start of a frame. After them comes a word for each cluster in view.
 pub const BUCKETS: u32 = 65_536;
@@ -548,6 +573,11 @@ pub struct LampRow {
     pub pulse_rate: f32,
     pub spare: f32,
 }
+
+/// A lamp shines on a cluster only if it's at most so many rows behind the first that reaches it: `ws_lamp_put` in
+/// wgsl/world.wgsl, which also has 14 bits for the row of the first one.
+pub const LAMPS_AHEAD: u32 = 1023;
+const _: () = assert!(PoolSizes::LAPTOP.lamps < 1 << 14);
 
 impl LampRow {
     pub const NO_CONE: [f32; 2] = [-1.5, -2.0];
@@ -1112,12 +1142,19 @@ pub struct View {
     pub sun: Option<Vec3>,
     /// From how many metres towards that sun things still throw a shadow: `sun::ABOVE`, or less where that zone says so.
     pub sun_from: f32,
+    /// How much that picture counts beside the baked sun, from 0 to 1. It is drawn for one zone's sun, so past a border it goes
+    /// over to the next zone's in a single picture, and nobody sees that while it counts for nothing.
+    pub sun_there: f32,
     /// For test tools: draw that picture anew each time.
     pub sun_always: bool,
     /// Pixels each way of the shadow picture.
     pub sun_edge: u32,
+    /// How strong the dark lines are where things meet, 1 is plain. 0: none, and the picture is as without them.
+    pub contact: f32,
     /// Where the camera is has shafts of sun: the way to that sun, and how strong they are. Needs bloom.
     pub shafts: Option<(Vec3, f32)>,
+    /// Where the camera is has sunbeams in the air. Needs bloom, and `sun`.
+    pub beams: Option<Beams>,
     /// Metres from the camera down to the ground, more or less, and 0 for whoever is on foot: from high up that
     /// picture is of less use.
     pub high: f32,
@@ -1281,6 +1318,11 @@ impl View {
         Some([[x, y, strength, width / height], [width, height, self.near, 0.0]])
     }
 
+    /// `ws_contact_row` of contact.wgsl for a picture so many pixels high, `share` of which has come in.
+    pub fn contact_row(&self, share: f32, height: u32) -> [f32; 4] {
+        [self.contact * share, self.near, height as f32 / (2.0 * (self.fov_y * 0.5).tan()), 0.0]
+    }
+
     /// Can the haze of a zone in view hide what stands past its border so well that the sky shows there? `ws_beyond` lets it in
     /// where less than 0.015 is left. A zone whose haze always leaves more never reads the sky's picture.
     pub fn may_show_sky(&self) -> bool {
@@ -1348,9 +1390,12 @@ pub(crate) mod tests {
             trunks: None,
             sun: None,
             sun_from: crate::sun::ABOVE,
+            sun_there: 1.0,
             sun_always: false,
             sun_edge: 4096,
+            contact: 0.0,
             shafts: None,
+            beams: None,
             high: 0.0,
             settle: false,
         }
@@ -1484,7 +1529,7 @@ pub(crate) mod tests {
             format!("const BUCKETS = {BUCKETS}u;"),
             format!(
                 "const RINGS = {}u;",
-                LIST_WORDS - 262 - 4 * SHEETS - LIST_STEPS
+                LIST_WORDS - 263 - 4 * SHEETS - LIST_STEPS
             ),
         ] {
             assert!(code.contains(&line), "{line}");
@@ -1540,6 +1585,24 @@ pub(crate) mod tests {
         assert!(looks.wide() == 0.0 && looks.set_wide(0.5) && !looks.set_wide(0.5));
         looks.sky(code);
         assert!(looks.wide() == 0.5 && (looks.rows[LOOKS][3] - 0.2).abs() < 1e-6);
+    }
+
+    /// On the way over a border the shares change in every picture, and each of those writes had closed the lens again.
+    #[test]
+    fn how_far_a_lens_is_open_outlasts_a_change_of_the_looks() {
+        let mut looks = Looks::default();
+        let mut card = [9.0f32; (LOOKS + SKIES) * 4];
+        let write = |looks: &Looks, card: &mut [f32], holds| {
+            looks.pieces(holds).for_each(|(at, p)| card[at as usize..][..p.len()].copy_from_slice(p));
+        };
+        write(&looks, &mut card, false);
+        assert_eq!((&card[..], card[OPENING]), (looks.rows.as_flattened(), 0.0));
+        card[OPENING] = 1.4;
+        looks.set_wide(0.7);
+        write(&looks, &mut card, true);
+        assert_eq!((card[OPENING], card[(LOOKS + 1) * 4 + 2]), (1.4, 0.7));
+        card[OPENING] = 0.0;
+        assert_eq!(&card[..], looks.rows.as_flattened(), "and nothing else is left out");
     }
 
     #[test]
@@ -1711,7 +1774,7 @@ pub(crate) mod tests {
         "hero corners", "hero indexes", "kind of a crowd", "crowd", "moments of a crowd", "bones of a crowd",
         "where the pages go", "pages that came later", "ground under a crowd", "light of a crowd", "whose light", "order of a crowd",
         "shafts", "bodies", "corners of bodies", "indexes of bodies", "moments of bodies", "bones of bodies", "order of bodies",
-        "light of bodies", "whose light, of bodies", "shadows of bodies", "under the shadows of bodies", "lens", "eye",
+        "light of bodies", "whose light, of bodies", "shadows of bodies", "under the shadows of bodies", "lens", "dark lines", "beams", "now of the eye", "eye",
     ];
 
     /// So that nobody makes a buffer that no budget knows of.

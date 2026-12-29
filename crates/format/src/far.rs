@@ -62,6 +62,17 @@ pub fn matt_of(text: &str, shader: &str) -> Option<u32> {
     rest[..rest.find("u;")?].parse().ok().filter(|n| (1..=MATT).contains(n))
 }
 
+/// What a shader has in its own text whose `move_` brings its thing out of sight before its own look ends: past that nothing of
+/// it is drawn. The kit writes it, `wgsl({ ends: 'own look' })`. To a page that doesn't know it, it is a constant that nobody asks.
+pub fn ends_text(shader: &str) -> String {
+    format!("const ws_ends_{shader} = 1u;")
+}
+
+/// Whether this text says so of the shader.
+pub fn ends_of(text: &str, shader: &str) -> bool {
+    text.contains(&ends_text(shader))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

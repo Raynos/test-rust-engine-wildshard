@@ -121,6 +121,11 @@ impl SunPicture {
         self.reach.unwrap_or(0.0)
     }
 
+    /// Whose sun it is drawn for, if it is read at all.
+    pub fn reads(&self) -> Option<Vec3> {
+        self.strips.as_ref().filter(|_| self.reach() > 0.0).map(|s| s.to_sun)
+    }
+
     /// Tells the eye's record where they lie.
     pub fn lie(&self, view: &View, row: &mut FrameRow) {
         if let Some(s) = &self.strips {

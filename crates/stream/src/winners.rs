@@ -220,11 +220,11 @@ impl Brain {
     /// The distance within which something is loaded and drawn that nobody sees.
     #[inline]
     pub(crate) fn ladder(&self, reach: f32) -> f32 {
-        self.whole(reach) * self.cfg.limit_px / LADDER_PX
+        self.whole(reach) * self.cfg.limit_px / LADDER_PX * (-self.sizes.starving.down).exp2()
     }
 
     /// The distance within which something is loaded or drawn, by who sees it. The ladder gives way to
-    /// nothing.
+    /// nothing, but where not even that fits: see `starve`.
     #[inline]
     pub(crate) fn far(&self, soft: &Soft, [reach, cap]: [f32; 2], seen: bool) -> f32 {
         if !seen && !self.winners.by_view {

@@ -91,6 +91,7 @@ pub mod share;
 pub mod shelf;
 pub mod shown;
 pub mod rest;
+pub mod rests;
 pub mod heaven;
 pub mod skies;
 pub mod spots;
@@ -153,6 +154,7 @@ mod stable;
 mod start;
 #[cfg(any(target_arch = "wasm32", feature = "native"))]
 mod cast;
+pub mod reused;
 pub mod tidy;
 #[cfg(any(target_arch = "wasm32", feature = "native"))]
 mod voices;

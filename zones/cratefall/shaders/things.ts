@@ -46,7 +46,9 @@ fn surface_fountain(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let c = @lit(p.col.rgb + .2 * edge + .12 * smoothstep(.7, .94, lace), p.nrm, .2, .34, 1.0, sun, p, z);
   return @end(c, .25 + .42 * edge + .24 * smoothstep(.18, .94, lace), p.nrm, p, z);
 }` });
-/** A lamp's light, or the day's, seen in the air of the arena: a cone, strongest where the light comes in and where it is looked into deepest. */
+/** A lamp's light, or the day's, seen in the air of the arena: a cone, strongest where the light comes in and where it is looked into deepest.
+ * It is only ever added, so colour times opacity is all that counts, and the opacity stands in the colour: Low has a paint of the colour alone, and
+ * the beams stood there as solid cones. */
 export const beam = shader({
   name: 'beam', uses: ['noise'], params: { strength: .2, flip: 0 },
   code: `
@@ -55,7 +57,7 @@ fn surface_beam(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let y = clamp(mix(p.uv.y, 1.0 - p.uv.y, $flip), 0.0, 1.0);
   let dust = @n(m, vec2f(p.uv.x, y), vec2f(2.0, .5), vec2f(0.0, -p.time * .06), p.ddx_uv, p.ddy_uv).r;
   let a = deep * (.4 + .6 * dust) * pow(max(1.0 - y, .0001), 1.3) * $strength;
-  return Surface(p.col.rgb, clamp(a, 0.0, 1.0), p.nrm, 1.0, vec3f(0.0), 0.0, 1.0);
+  return Surface(p.col.rgb * clamp(a, 0.0, 1.0), 1.0, p.nrm, 1.0, vec3f(0.0), 0.0, 1.0);
 }` });
 /** The slag that falls from the sluice in the slag yard (the room: world/dressing/ambient.ts). Its own light, holes at its edges. */
 export const slagfall = shader({
@@ -144,9 +146,9 @@ fn surface_board(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let c = @lit(alb, p.nrm, mix(.42, p.extra.y, paint), max(p.extra.x, 1.0 - paint), 1.0, p.sun * @clouds(p, m, z), p, z);
   return @end(c + p.col.rgb * t.rgb * (p.extra.z * .4), 1.0, p.nrm, p, z);
 }` });
-/** Open water. extra: metres of water over the bed. */
+/** Open water. extra: metres of water over the bed, and how fast the bed falls there to +x and to +z. */
 export const water = shader({
-  name: 'water', uses: ['end'], textures: ['noise', 'round'], extra: ['aDeep'], params: { shallow: [.14, .19, .13], shore: 0, bed: [.021, .063, .074], dye: [.5, .2, .24], wall: [0, 0, 1, 1], tall: [0, 1, .01, 0], air: [.5, .5, .5] },
+  name: 'water', uses: ['end'], textures: ['noise', 'round'], extra: ['aDeep', 'aFall'], params: { shallow: [.14, .19, .13], shore: 0, deepest: 6, bed: [.021, .063, .074], dye: [.5, .2, .24], wall: [0, 0, 1, 1], tall: [0, 1, .01, 0], air: [.5, .5, .5] },
   code: `${aroundWgsl('water', 'round')}
 fn @r(m: MaterialRow, p: PixelIn, s: f32, o: vec2f) -> vec4f { return ws_tex(m, $noise, p.pos.xz * s + o * p.time, p.ddx_pos.xz * s, p.ddy_pos.xz * s); }
 /** The net of light on the bed: where two drifting fields of the noise are equal (the room's gfx/caustics.ts). */
@@ -170,17 +172,21 @@ fn surface_water(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let R = reflect(-p.view, N);
   let sky = mix(z.sky_horizon.rgb, z.sky_zenith.rgb, .45) * 2.381;
   let day = clamp(dot(sky, vec3f(.21, .72, .07)), .025, 1.2);
-  let through = max(d, 0.0) / max(p.view.y, .2);
+  // How much water the eye looks through, as the room measures it in its finished frame: down the ray to the bed. Where the bed falls away
+  // from the eye that is far more than what the depth right here says, and without it the shore's sand shows pale a long way out.
+  let falls = dot(p.extra.yz, -p.view.xz) * $shore;
+  let through = min(max(d, 0.0) / max(p.view.y - falls, mix(.2, .02, $shore)), max($deepest, d) / max(p.view.y, .05));
   let pass_ = exp(-through * $dye);
-  let keep = dot(pass_, vec3f(.3333));
+  let keep = min(pass_.r, min(pass_.g, pass_.b));
   let body = mix($shallow, $bed, 1.0 - exp(-through * .5)) * ((.15 + .85 * day) * (.94 + .1 * n1.g));
   // The bed: sand at the edge, blue-green silt from 2.5 m down, and the net that the ripples throw on it. What stands
-  // behind shows with one opacity for all colours, so what each colour has more or less of it is added here.
+  // behind shows with one opacity for all colours: that of the colour the water swallows most, and what the others have more of it is added here.
+  // With the mean of the three, pale sand would shine through in red, which nothing here can take away again.
   let bed = mix(vec3f(.3, .25, .17), vec3f(.069, .12, .143), smoothstep(.3, 2.5, d) * .8 * $shore);
   let light = z.sun_col.rgb * (z.sun_dir.y * p.sun * .3183);
   let soft = clamp(d / 5.0, 0.0, 1.0);
   let net = @net(m, p, q + (z.sun_dir.xz / max(z.sun_dir.y, .3) - p.view.xz / max(p.view.y, .3) * .7) * d, soft) * 1.25 - .22;
-  let under = bed * (light + z.amb_up.rgb * .3183);
+  let under = bed * .8 * (light + z.amb_up.rgb * .3183);
   var a = 1.0 - keep;
   var c = max(body * (1.0 - pass_) + under * (pass_ - keep) + bed * light * pass_ * (net * smoothstep(0.0, .22, d) * (1.0 - soft * soft)), vec3f(0.0)) / max(a, .02);
   let shine = .025 + .975 * e * e * e * e * e;

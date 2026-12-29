@@ -324,7 +324,10 @@ fn surface_water(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   var sky = mix(${v3(DAY.fog.map((v) => v * .9))}, ${v3(DAY.up.map((v) => v * 1.15))}, clamp(up * 1.6, 0.0, 1.0));
   sky = mix(sky, ${v3(DAY.fogSun)}, pow(glare, 8.0) * .55) * mix(1.0, .92, running);
   // A lake shut in by forest and rock mirrors those: its bank as a picture (src/convert.ts).
-  if ($shut > 0.0) { let bank = water_around(m, p.pos, vec3f(r.x, up, r.z), $wall, $tall, max(length(p.ddx_pos), length(p.ddy_pos)) / max(p.dist, .5)); sky = mix(sky, bank.rgb, bank.a); }
+  if ($shut > 0.0) { let bank = water_around(m, p.pos, vec3f(r.x, up, r.z), $wall, $tall, max(length(p.ddx_pos), length(p.ddy_pos)) / max(p.dist, .5)); sky = mix(sky, bank.rgb, bank.a);
+    // As in the room, more than half of that is the slopes' own grass, in wide patches between the dark wood.
+    let meads = smoothstep(.40, .52, ws_tex(m, $noise, p.pos.xz * .021 + r.xz * .06, p.ddx_pos.xz * .021, p.ddy_pos.xz * .021).b);
+    sky = mix(sky, vec3f(.047, .129, .051), meads * bank.a); }
   sky *= mix(vec3f(1.0), $shallow * 1.6, .25) * mix(1.0, .75 + .5 * ws_tex(m, $noise, p.uv * vec2f(.018, .22) - vec2f(t * .35, 0.0), p.ddx_uv * vec2f(.018, .22), p.ddy_uv * vec2f(.018, .22)).b, running);
   let h = normalize(p.view + z.sun_dir.xyz);
   let nh = max(dot(n, h), 0.0);

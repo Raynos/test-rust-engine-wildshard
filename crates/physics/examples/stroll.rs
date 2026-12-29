@@ -51,6 +51,8 @@ use std::collections::{BinaryHeap, HashMap, HashSet};
 
 #[allow(dead_code)]
 mod zone;
+#[path = "zone/beside.rs"]
+mod beside;
 
 const CELL: f32 = format::GROUND_CELL;
 const DT: f32 = 1.0 / 60.0;
@@ -425,18 +427,8 @@ fn main() {
         near.extend(first.iter().map(|f| Near { zone: 1, at: *f + Vec3::Y * (half.y - 0.05) }));
     }
     let mut touch = Touch::new();
-    // Its water, if there is a file of it beside the zone: without that people sink where a player swims. Its winds say
-    // how deep a fall may go.
     for (i, kind) in kinds.iter().enumerate() {
-        let text = |end: &str| std::fs::read_to_string(std::path::Path::new(kind).with_extension(end)).ok();
-        if let Some(text) = text("water") {
-            touch.put_water(i as u32, physics::Water::read(&text).expect("its water"));
-            println!("  with its water");
-        }
-        if let Some(text) = text("winds") {
-            touch.put_winds(i as u32, physics::Winds::read(&text).expect("its winds"));
-            println!("  with its winds");
-        }
+        beside::put(&mut touch, i as u32, kind);
     }
     let mut page = Box::new([0u32; SLOT]);
     let mut fetch = |touch: &mut Touch, at: Vec3, velocity: Vec3, whole: bool| {

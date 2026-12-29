@@ -15,11 +15,9 @@ use crate::device::Gpu;
 use crate::layouts::Painter;
 use crate::js::{Answer, callback, list, message, now_ms, obj};
 use crate::pools::{COPY_DST, Pools, STORAGE, UNIFORM, bind, buffer, layout};
-use crate::rows::{LOOKS, Lens};
+use crate::rows::{Lens, OPENING};
 use crate::wgsl;
 
-/// Where `Looks::rows` has room for what the light is multiplied by, in bytes. 0 there: by nothing.
-const OPENING: u32 = (LOOKS as u32 + 2) * 16 + 8;
 /// Pictures from one reading to the next.
 const EVERY: u32 = 8;
 
@@ -56,7 +54,7 @@ impl Meter {
         Ok(Meter {
             layout,
             now: buffer(gpu, "lens", size_of::<[[f32; 4]; 2]>() as u64, UNIFORM | COPY_DST)?,
-            eye: buffer(gpu, "eye", 8, STORAGE | 0x4)?, // COPY_SRC
+            eye: buffer(gpu, "eye", 8, STORAGE | COPY_DST | 0x4)?, // COPY_SRC
             pipeline,
             bind: None,
             last: None,
@@ -73,6 +71,12 @@ impl Meter {
     /// The next reading is taken whole, and before the picture is shown.
     pub fn anew(&mut self) {
         self.last = None;
+    }
+
+    /// It goes on from what is written into the buffer that comes back, how far it is open: `eye.x` in lens.wgsl.
+    pub fn goes_on(&mut self) -> &GpuBuffer {
+        (self.last, self.since) = (Some(now_ms()), EVERY);
+        &self.eye
     }
 
     /// Whether this picture is measured: before it is shown, and at its end.
@@ -115,7 +119,7 @@ impl Meter {
         pass.dispatch_workgroups(1);
         pass.end();
         encoder
-            .copy_buffer_to_buffer_with_u32_and_u32_and_u32(&self.eye, 4, looks, OPENING, 4)
+            .copy_buffer_to_buffer_with_u32_and_u32_and_u32(&self.eye, 4, looks, OPENING as u32 * 4, 4)
             .map_err(|e| message(&e))
     }
 }

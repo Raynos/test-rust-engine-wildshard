@@ -10,10 +10,11 @@ use stream::pos::{PITCH, WorldPos};
 use stream::sim::flight::Rig;
 use stream::sim::host::Net;
 use stream::sim::model::{Kind, LIGHT, MIDDLING, WHOLE, World, Zone};
-use stream::{Config, check};
+use stream::{Config, Sabotage, check};
 
 const COUNTS: [u32; 10] = [400, 60, 300, 50, 200, 40, 100, 20, 30, 1];
-const HERE: [f32; 3] = [20.0, 30.0, 20.0];
+/// Near enough to the middle that the lamps next door are in reach: 581 m from the middle of theirs.
+const HERE: [f32; 3] = [10.0, 30.0, 10.0];
 
 /// 7 x 3 zones in a row from west to east, with or without lamps in a whole picture.
 fn world(lamps: bool) -> World {
@@ -116,4 +117,47 @@ fn every_zones_lamps_light() {
         stand(&mut rig, -3);
         assert!(lights(&rig, &world, [-3, 0]));
     }
+}
+
+/// Jumps from three zones away over a slow line into one with a great deal in it. In seconds: when its lamps light, when one is let go
+/// for what stands near by, when for the whole view, and when nothing is to come any more.
+fn jump(sabotage: Sabotage) -> [f64; 4] {
+    let mut world = world(true);
+    let many = [3000, 1200, 2400, 700, 1000, 300, 400, 80, 30, 1];
+    let to = world.places.iter().position(|p| p.origin.cell == [0, 0]).unwrap();
+    world.zones[to] = Zone::exact(Kind { near: true, whole: true, ..LIGHT[0] }, 7, many, 1, 650);
+    let slow = Net { bytes_per_s: 4.0e6, ..net() };
+    let mut rig = Rig::new(Config { sabotage, ..with_tiles(6000) }, slow, &world, 1);
+    rig.brain.line_brings(slow.bytes_per_s as f32, 0.04);
+    stand(&mut rig, -3);
+    assert!(!lights(&rig, &world, [0, 0]), "else the jump shows nothing");
+    let (began, mut out) = (rig.now, [f64::NAN; 4]);
+    for f in 0..60 * 120 {
+        rig.frame(WorldPos::new(0, 0, HERE), [0.0; 3], f == 0, &mut |work| work());
+        let s = &rig.brain.stats;
+        let done = f > 60 && s.queued + s.in_flight == 0;
+        let now = [lights(&rig, &world, [0, 0]), rig.brain.stands_near(30.0), rig.brain.fit_to_fly(), done];
+        for (at, is) in out.iter_mut().zip(now) {
+            if is && at.is_nan() {
+                *at = rig.now - began;
+            }
+        }
+        if done {
+            break;
+        }
+    }
+    println!("{sabotage:?}: lamps after {:.2} s, near by after {:.2} s, the view after {:.2} s, all after {:.2} s", out[0], out[1], out[2], out[3]);
+    rig.check().unwrap();
+    out
+}
+
+/// Whoever jumps into the city stands under its lamps long before all of it is sharp, and never sees them come on. Nor do they wait
+/// longer for that.
+#[test]
+fn after_a_jump_nobody_is_let_go_before_the_lamps_light() {
+    let [now, was] = [Sabotage::None, Sabotage::LampsWait].map(jump);
+    assert!(now[0] < 0.4 * now[3], "lamps after {} s, all of it after {} s", now[0], now[3]);
+    assert!(now[1] >= now[0] && now[2] >= now[0], "let go in the dark: {now:?}");
+    assert!(was[1] < was[0], "else it shows nothing: {was:?}");
+    assert!(now[1] <= was[1] + 0.5, "the wait got longer: {now:?}, {was:?}");
 }

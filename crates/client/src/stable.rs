@@ -6,6 +6,7 @@ use gpu::renderer::Renderer;
 use crate::crowd::PLACES;
 use crate::hero::Body;
 use crate::others::Other;
+use crate::reused::Reused;
 use crate::steeds::{self, Steed};
 
 /// Seconds without a rider after which a kind leaves the card.
@@ -24,8 +25,14 @@ struct Stall {
 pub struct Stable(Vec<Stall>);
 
 impl Stable {
-    /// The next step towards having those that are ridden. Returns what went wrong, once.
-    pub fn go(&mut self, r: &mut Renderer, others: &[Other], dt: f32) -> Option<String> {
+    /// The next step towards having those that are ridden, in the memory that `files` keeps. Returns what went wrong, once.
+    pub fn go(
+        &mut self,
+        r: &mut Renderer,
+        files: &Reused,
+        others: &[Other],
+        dt: f32,
+    ) -> Option<String> {
         let ridden = |k| (others.iter()).any(|o| o.steed.is_some_and(|s| s.number() == k));
         self.0.resize_with(steeds::kinds(), Stall::default);
         for (k, stall) in self.0.iter_mut().enumerate() {
@@ -56,7 +63,7 @@ impl Stable {
             }
             let mut came = None;
             let url = Steed::numbered(k)?.url.into();
-            let why = (stall.body).load((&r.gpu, &r.pools), &mut came, url, false);
+            let why = (stall.body).load((&r.gpu, &r.pools), files, &mut came, url, false);
             r.steeds[k].extend(came);
             if why.is_some() {
                 (stall.failed, stall.body) = (true, Body::default());

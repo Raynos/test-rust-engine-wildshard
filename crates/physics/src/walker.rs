@@ -1539,6 +1539,16 @@ impl Walker {
         };
     }
 
+    /// Among rocks the way down onto the ground may end a little inside the next stone. Whether there is room beside that,
+    /// `out` from here, and nothing on the way to it from `start`. Held back instead, they would stand there for ever.
+    fn has_room_beside(&self, touch: Here, near: &[Near], start: Vec3, out: Vec3) -> bool {
+        let beside = self.feet + out;
+        self.ground.is_some()
+            && out.length() < RADIUS * 0.5
+            && (touch.sweep(near, &self.body(), middle(start), beside - start)).is_none_or(|h| h.part > 0.99)
+            && touch.out_of(near, &self.body(), middle(beside)).length() < 0.005
+    }
+
     fn motion(&mut self, touch: Here, near: &[Near], mut velocity: Vec3, face: Option<Vec3>) {
         let start = self.feet;
         let now = ([start, velocity, face.unwrap_or_default()], touch.changes());
@@ -1682,6 +1692,7 @@ impl Walker {
         let mut held = false;
         if out.length_squared() > 0.01 * 0.01
             && touch.out_of(near, &self.body(), middle(start)) == Vec3::ZERO
+            && !(face.is_some() && self.has_room_beside(touch, near, start, out))
         {
             held = true;
             self.feet = start;

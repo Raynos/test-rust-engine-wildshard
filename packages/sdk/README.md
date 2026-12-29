@@ -76,7 +76,7 @@ export default defineZone({ slug: 'pine-watch', name: 'Pine Watch', seed: 7 }, (
 | `zone.exposure / halo` | Brightness, and the glow seen from afar |
 | `zone.glow(0.8)` | Bloom, 0 to 1; or `glow` in a space's options |
 | `zone.grade((light) => ...)` | The last colour step; also per space |
-| `zone.light({ at, range, ... })` | A lamp; may pulse, or follow a live value. At most 255 in a zone |
+| `zone.light({ at, range, ... })` | A lamp; may pulse, or follow a live value. At most 834 in a zone |
 | `zone.space(name, options, build)` | An interior or level with its own light |
 | `zone.opening({ from, to, at, size })` | A hole from one space to another |
 | `zone.mover(name, object, motion)` | Something that moves |
@@ -121,6 +121,18 @@ export default defineZone({ slug: 'pine-watch', name: 'Pine Watch', seed: 7 }, (
 | `zone.swapMaterials((m, object) => ...)` | Replace materials in one place |
 | `zone.loss(text)` | Record something the port left out |
 
+`zone.look({ eye: { bright: { at: .42, to: .66 }, dark: { at: .16, top: .24, to: 1.7 } } })` is an eye that gets used to dark
+and bright. It closes when the picture is brighter than `bright.at`, down to .66 of the light, opens when it is darker than
+`dark.at` as long as its brightest eighth stays under `dark.top`, up to 1.7 times the light, and leaves everything between as
+it is. `halls` is another pair for the zone's own halls, and `opens` and `closes` say how fast. It begins at the zone's border
+and never goes in a step. A zone that says nothing has none; so far phones and Low have none either (`?eye=1` tries it there).
+
+`zone.look({ sunShadows: true, beams: { strength: 1.3, colour: [1, .815, .51], high: [14, 34] } })` lets the air shine where the sun
+gets through to it, from 4 m to `reach` (44 m) from the eye. The live shadows say where that is, so it needs `sunShadows`. `high`
+is where the crowns or roofs are: above them all air is sunny, and that would be a veil. `shafts` is something else: it draws
+out what is bright on the screen, so it needs a piece of bright sky in view, and is gone with the sun at one's side. A shader that already adds
+the beams' mean to its own light gets it twice with these: take it out there. None in halls, in Low and on phones (`?beams=1`).
+
 `zone.look({ outside: .45 })` is for a zone whose room closes its lens when one looks at it from outside: whoever looks
 in from another zone sees that share of its light. Left out, all of it. The lens itself is `lens: { exposure, key, share,
 most }`, by the room's own numbers. `glowFrom` lets light glow whole from that brightness on, and `tall: true` beside
@@ -128,6 +140,9 @@ most }`, by the room's own numbers. `glowFrom` lets light glow whole from that b
 the shadows of whatever stands more than 280 m from the camera towards the sun; without it that is 800 m.
 
 A space has the same calls as the zone, from `part` to `mover`.
+
+`contact: 1` draws a thin dark line where things meet: a post on the ground, a stair and the next. It is for zones whose room
+shades its creases on the screen, costs nothing elsewhere, and phones don't have it.
 
 **Tried in one zone only** so far, so look closely: `glowFrom`, `evenGlow`, `inShade` of a field, `phones` and `early` in
 `zone.menu`, and `zone.swapMaterials`. `shade` and `back` in `zone.look` are two ways to say one thing: say one of them.

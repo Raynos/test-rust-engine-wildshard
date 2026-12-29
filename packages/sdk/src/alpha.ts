@@ -101,6 +101,7 @@ function surfaceOf(module: ShaderModule, wanted: readonly string[], whole = fals
     call: (fn, args, line): Val | undefined => {
       if (fn === 'ws_screen') return B.fill('vec3', 0);
       if (fn === 'ws_live') return B.f(0);
+      if (fn === 'ws_own_look') return B.f(160);
       if (fn === 'Surface') return exec.construct({ name: 'Surface' }, args, line);
       if (fn !== 'ws_tex') return undefined;
       const slot = exec.n(args[1], line);

@@ -105,12 +105,12 @@ test('a zone has no more loose things than the server keeps in step', () => {
   assert.equal(THINGS, Number(/MOST_THINGS: usize = (\d+)/.exec(readFileSync(join(import.meta.dirname, '../../../crates/net/src/things.rs'), 'utf8'))?.[1]));
 });
 
-test('a zone has no more lamps than the picture looks at', () => {
+test('a zone has no more lamps than its share of the table, and the picture looks at all of them', () => {
   assert.deepEqual(limits(parcel(), zone({ lights: Array(LAMPS).fill({}) })), []);
-  assert.match(limits(parcel(), zone({ lights: Array(299).fill({}) }))[0]!, /^The zone has 299 lamps, and only the first 255 shine: 44 too many\. Join lamps/);
-  const shader = readFileSync(join(import.meta.dirname, '../../../crates/gpu/src/wgsl/cull.wgsl'), 'utf8');
-  assert.equal(LAMPS, Number(/min\(lamps, (\d+)u\)/.exec(shader)?.[1]), 'cull.wgsl looks at as many');
-  assert.ok(LAMPS * 9 <= 8192 / 12 * 11, 'and nine such zones fit side by side, by format::limits::LAMPS');
+  assert.match(limits(parcel(), zone({ lights: Array(LAMPS + 44).fill({}) }))[0]!, /^The zone has 878 lamps, and 834 is the most: 44 too many\. Join lamps/);
+  const shader = (name: string): string => readFileSync(join(import.meta.dirname, '../../../crates/gpu/src/wgsl', name), 'utf8');
+  assert.doesNotMatch(shader('cull.wgsl'), /min\(lamps, \d+u\)/, 'cull.wgsl has no limit of its own');
+  assert.ok(LAMPS <= Number(/const LAMPS_AHEAD = (\d+)u;/.exec(shader('world.wgsl'))?.[1]), 'and the last lamp of a zone can stand behind the first');
 });
 
 test('the numbers are the engine\'s own', () => {
@@ -121,7 +121,7 @@ test('the numbers are the engine\'s own', () => {
   assert.deepEqual(TABLES, { materials: share('MATERIALS'), live: share('LIVE') });
   assert.equal(SHADERS, Math.floor(usable(number(list, /SHADERS: Limit = four\("[^"]+", (\d+)\)/)) / 4));
   assert.equal(FIELDS.blocks, Math.floor(usable(most('MAP_BLOCKS')) / 2));
-  assert.ok(LAMPS <= share('LAMPS'));
+  assert.equal(LAMPS, share('LAMPS'));
   assert.ok(FIELDS.many <= most('FIELDS') / 4 && SPACES <= share('SPACES'), 'what an author may have always fits');
   // Nobody has a list of their own: the page and the cook take theirs from there.
   assert.doesNotMatch(/BUDGETS: Needs = \[([\s\S]*?)\n\];/.exec(rust('client/src/needs.rs'))![1]!, /\d{2}/);

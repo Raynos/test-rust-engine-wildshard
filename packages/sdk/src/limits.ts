@@ -25,15 +25,15 @@ export const TABLES = { materials: 834, live: 69 } as const;
 /** The same for shaders of its own, of which four zones that meet at a corner need all: up to so many a zone stands beside any other. One with
  *  more needs neighbours with fewer (`--own` of `world.ts layout`), or the world is refused. What counts is what the cook makes: up to eight
  *  shaders in one, if they are drawn the same way. */
-export const SHADERS = 18;
+export const SHADERS = 19;
 /** Fields of plants: how many, samples along a side of a map, plants in a square metre, and blocks of 128 x 64 samples for all maps
  *  together. Of blocks a zone may take half of what there is, so that two such zones can stand side by side. */
 export const FIELDS = { many: 32, side: 2048, perM2: 256, blocks: 381, block: [128, 64] } as const;
-/** What picks the lamps of a cluster looks at so many of a zone, in all its spaces together (`cull.wgsl`). One after that would never shine,
- *  and nothing would say so. */
-export const LAMPS = 255;
+/** Lamps of a zone, in all its spaces together: a ninth of the page's table, so that nine such zones fit side by side. Every one of them may
+ *  shine; `cull.wgsl` looks at them all for each cluster it draws, so fewer are cheaper. */
+export const LAMPS = 834;
 /** What to say when there are more. */
-export const tooManyLamps = (n: number): string => `The zone has ${n} lamps, and only the first ${LAMPS} shine: ${n - LAMPS} too many. Join lamps that hang close together into one, as bright as all of them and in their middle, and leave out those that nobody sees.`;
+export const tooManyLamps = (n: number): string => `The zone has ${n} lamps, and ${LAMPS} is the most: ${n - LAMPS} too many. Join lamps that hang close together into one, as bright as all of them and in their middle, and leave out those that nobody sees.`;
 export const SPACES = 255, TEXTURE = 8192;
 /** Things in a zone that can be pushed over. One message to a page has room for so many, and the server leaves out a zone with more. */
 export const THINGS = 64;

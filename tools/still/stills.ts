@@ -69,7 +69,9 @@ try {
       for (const [i, p] of s.poses.entries()) {
         if (p) await ev(`void engine2.pose(${JSON.stringify(p)})`); if (!await calm(i ? 5 : 17, i ? 40 : 170)) rough++; // the first of a walk stands for 2 s, the others for 0.6
         if (s.plants) { for (let n = 0; n < 200 && !JSON.parse(await ev('JSON.stringify(engine2.results(true))')).stream.plant_blocks; n++) await sleep(100); await calm(5, 40); } // fields come after the first picture
-        const r = JSON.parse(await ev('JSON.stringify(engine2.results(true))')); lost = r.stream.numbers_lost; blocks = r.stream.plant_blocks; if (i === 0 || i === s.poses.length - 1) tri.push((r.frames.triangles?.p50 / 1e6).toFixed(2)); if (process.env.TELL && i === 0) console.log(`${name} ${s.name}: ${JSON.stringify(r.stream).slice(0, 1800)}`);
+        // The count is the middle of what was drawn since `reset`: without it the way here and the places before would count too.
+        const counts = i === 0 || i === s.poses.length - 1; if (counts) { await ev('engine2.reset()'); await sleep(400); }
+        const r = JSON.parse(await ev('JSON.stringify(engine2.results(true))')); lost = r.stream.numbers_lost; blocks = r.stream.plant_blocks; if (counts) tri.push((r.frames.triangles?.p50 / 1e6).toFixed(2)); if (process.env.TELL && i === 0) console.log(`${name} ${s.name}: ${JSON.stringify(r.stream).slice(0, 1800)}`);
         if (s.plants && !r.stream.plant_blocks) { console.log(`BARE ${name} ${s.name}: no field of plants grows here`); bad++; }
         writeFileSync(`${out}/${s.name}-${String(i).padStart(3, '0')}-${name}.png`, Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).result.data, 'base64'));
       }

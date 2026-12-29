@@ -29,6 +29,7 @@ use crate::others::Other;
 use crate::params::Choice;
 use crate::pause::{Pause, after_break};
 use crate::ready;
+use crate::reused::{Reused, Room};
 use crate::steeds::{Steed, ride_of};
 use crate::steps::{let_go, sleep};
 use crate::under::{Seen, Under};
@@ -57,14 +58,14 @@ enum State {
     Off,
     /// A request or the card is at work.
     Busy,
-    /// Here, but not on this card.
+    /// Here, but not on the card yet.
     Here,
     Ready,
 }
 
 enum News {
-    /// The file, and what is in it.
-    File(Vec<u8>, Box<Result<Hero, String>>),
+    /// The file laid out, and what is in it.
+    File(Room, Box<Result<Hero, String>>),
     Painter(Box<HeroPainter>),
     Failed(String),
 }
@@ -98,9 +99,9 @@ pub struct Body {
     who: Option<Who>,
     state: State,
     inbox: Inbox,
-    file: Rc<Vec<u8>>,
-    /// What is in it, until it goes to the card. For another card it is read once more.
-    read: Option<Result<Hero, String>>,
+    /// The file laid out, and what is in it, until it goes to the card. For another card it is fetched once more: the
+    /// files of three bodies and a mount are up to 7 MB, and a card is seldom lost.
+    read: Option<(Room, Result<Hero, String>)>,
     /// It has the `Moves` too.
     learnt: bool,
 }
@@ -110,14 +111,15 @@ impl Body {
     pub fn load(
         &mut self,
         (gpu, pools): (&Gpu, &Pools),
+        files: &Reused,
         to: &mut Option<HeroPainter>,
         url: String,
         soon: bool,
     ) -> Option<String> {
         let news = self.inbox.borrow_mut().take();
         match news {
-            Some(News::File(file, read)) => {
-                (self.file, self.read) = (Rc::new(file), Some(*read));
+            Some(News::File(bytes, read)) => {
+                self.read = Some((bytes, *read));
                 self.state = State::Here;
             }
             Some(News::Painter(p)) => {
@@ -130,13 +132,14 @@ impl Body {
         match self.state {
             State::Off => {
                 self.state = State::Busy;
-                let inbox = self.inbox.clone();
+                let (inbox, files) = (self.inbox.clone(), files.clone());
                 spawn_local(async move {
-                    let news = match fetch(&url, soon).await {
+                    let news = match again(&url, soon, None).await {
                         Ok(file) => {
-                            let read = move || (read(&file), file);
-                            let (read, file) = ready::aside(read).await;
-                            News::File(file, Box::new(read))
+                            let bytes = lay(file, &files);
+                            let read = move || (read(&bytes), bytes);
+                            let (read, bytes) = ready::aside(read).await;
+                            News::File(bytes, Box::new(read))
                         }
                         Err(e) => News::Failed(e),
                     };
@@ -144,13 +147,16 @@ impl Body {
                 });
             }
             State::Here => {
+                let Some((bytes, read)) = self.read.take() else {
+                    self.state = State::Off;
+                    return None;
+                };
                 self.state = State::Busy;
-                let read = self.read.take().unwrap_or_else(|| read(&self.file));
-                let made = read.and_then(|h| Ok((Tools::new(gpu, pools, &h, &self.file)?, h)));
-                let (inbox, file) = (self.inbox.clone(), self.file.clone());
+                let made = read.and_then(|h| Ok((Tools::new(gpu, pools, &h, &bytes)?, h)));
+                let inbox = self.inbox.clone();
                 spawn_local(async move {
                     let made = match made {
-                        Ok((tools, hero)) => HeroPainter::new(tools, hero, &file).await,
+                        Ok((tools, hero)) => HeroPainter::new(tools, hero, &bytes).await,
                         Err(e) => Err(e),
                     };
                     let painter = |p| News::Painter(Box::new(p));
@@ -174,6 +180,8 @@ const SEATS: usize = gpu::hero::SEATS;
 #[derive(Default)]
 pub struct Walks {
     bodies: [Body; SEATS],
+    /// Every body's file lies in the same memory, one after the other.
+    files: Reused,
     moves: Moves,
     /// Those that can't be had, a bit for each `Who`. Where one is wanted, somebody else goes on.
     failed: Vec<Who>,
@@ -332,7 +340,7 @@ impl Walks {
             if rests || !body.rests() {
                 let card = (&r.gpu, &r.pools);
                 let soon = soon && Some(who) == wants[0];
-                let why = body.load(card, &mut r.heroes[own], who.url(), soon);
+                let why = body.load(card, &self.files, &mut r.heroes[own], who.url(), soon);
                 if why.is_some() {
                     self.failed.push(who);
                     *body = Body::default();
@@ -405,7 +413,7 @@ impl Walks {
             return None;
         }
         let card = (&r.gpu, &r.pools);
-        let why = (horse.body).load(card, &mut r.mount, steed.url.into(), true)?;
+        let why = (horse.body).load(card, &self.files, &mut r.mount, steed.url.into(), true)?;
         (horse.failed, horse.body) = (true, Body::default());
         Some(why)
     }
@@ -423,12 +431,17 @@ impl Walks {
     pub fn new_card(&mut self) {
         for body in (self.bodies.iter_mut()).chain([&mut self.horse.body]) {
             body.inbox = Inbox::default();
-            body.state = if body.file.is_empty() {
+            body.state = if body.read.is_none() {
                 State::Off
             } else {
                 State::Here
             };
         }
+    }
+
+    /// Where the bodies' files go. Those of others' mounts go there too.
+    pub fn files(&self) -> &Reused {
+        &self.files
     }
 
     /// The place in `HAVE`. Where the zones say who one is, somebody else goes on until that one comes.
@@ -765,17 +778,35 @@ fn read(file: &[u8]) -> Result<Hero, String> {
     Hero::read(file).map_err(|e| e.to_string())
 }
 
+/// A file as it came, in the browser's memory. The browser would keep it until it tidies up, a whole file of every zone
+/// that one has been in, so it goes as soon as nobody has it.
+struct Came(Uint8Array);
+impl Drop for Came {
+    fn drop(&mut self) {
+        let_go(&self.0);
+    }
+}
+
+/// Copies a file into this worker's own memory.
+fn lay(came: Came, files: &Reused) -> Room {
+    let long = came.0.length() as usize;
+    let mut bytes = files.take(long);
+    bytes.resize(long, 0);
+    came.0.copy_to(&mut bytes);
+    bytes
+}
+
 /// After everything that the world still wants, unless the player waits for it. While the line is gone, or the server has
 /// a fault, it asks again now and then: an error means that the file can't be had at all.
 pub async fn fetch(url: &str, soon: bool) -> Result<Vec<u8>, String> {
-    again(url, soon, None).await
+    Ok(again(url, soon, None).await?.0.to_vec())
 }
 /// The same for a part of it, or as much of that as there is.
 /// One try. None: the line broke, or the server had a fault.
 pub async fn fetch_part(url: &str, part: std::ops::Range<u64>) -> Result<Option<Vec<u8>>, String> {
-    once(url, false, Some(&part)).await
+    Ok(once(url, false, Some(&part)).await?.map(|b| b.0.to_vec()))
 }
-async fn again(url: &str, soon: bool, part: Option<std::ops::Range<u64>>) -> Result<Vec<u8>, String> {
+async fn again(url: &str, soon: bool, part: Option<std::ops::Range<u64>>) -> Result<Came, String> {
     let mut breaks = 0;
     loop {
         if let Some(file) = once(url, soon, part.as_ref()).await? {
@@ -788,7 +819,7 @@ async fn again(url: &str, soon: bool, part: Option<std::ops::Range<u64>>) -> Res
 }
 
 /// None: the line broke, or the server had a fault.
-async fn once(url: &str, soon: bool, part: Option<&std::ops::Range<u64>>) -> Result<Option<Vec<u8>>, String> {
+async fn once(url: &str, soon: bool, part: Option<&std::ops::Range<u64>>) -> Result<Option<Came>, String> {
     let text = |e: JsValue| message(&e);
     let scope: DedicatedWorkerGlobalScope = js_sys::global().unchecked_into();
     let ask = obj(&[("priority", if soon { "high" } else { "low" }.into())]);
@@ -823,13 +854,10 @@ async fn once(url: &str, soon: bool, part: Option<&std::ops::Range<u64>>) -> Res
     // Some servers send all of it whatever they are asked.
     let (whole, all) = (response.status() != 206, bytes.map(|b| Uint8Array::new(&b)));
     Ok(all.map(|b| {
-        let own = match part.filter(|_| whole) {
-            Some(p) => b.subarray(p.start as u32, p.end.min(b.length().into()) as u32).to_vec(),
-            None => b.to_vec(),
-        };
-        // The browser would keep it until it tidies up, a whole file of every zone that one has been in.
-        let_go(&b);
-        own
+        Came(match part.filter(|_| whole) {
+            Some(p) => b.subarray(p.start as u32, p.end.min(b.length().into()) as u32),
+            None => b,
+        })
     }))
 }
 

@@ -12,7 +12,7 @@ export interface Wish { size: number; seed: number; middle: string; kinds: reado
   /** How many shaders of its own a kind has, as `cook check` says. Where four zones meet they share `CORNER`, and a world that asks for more anywhere is refused. */ own?: Readonly<Record<string, number>> }
 export interface Grid { size: number; /** Row by row from the north-west; numbers into `names`. */ cells: number[]; names: string[]; notes: string[]; touching: number; repeats: number; /** Corners whose zones have more shaders of their own than fit. */ crowded: number; seed: number }
 /** So many shaders of zones' own have room where four zones meet: `most_of(SHADERS)` in crates/format/src/limits.rs. */
-export const CORNER = 74;
+export const CORNER = 76;
 
 /** Numbers from 0 to 1 that are the same on every machine. */
 export function randomFrom(seed: number): () => number {

@@ -29,7 +29,7 @@ use wasm_bindgen_futures::JsFuture;
 use web_sys::DedicatedWorkerGlobalScope;
 
 use stream::meta::{Placement, Record, WorldSource, ZoneInfo};
-use stream::seats::{FILE, Needs, PLANTS, SHADERS, TABLES};
+use stream::seats::{FILE, Needs, PLAIN, PLANTS, RUNGS, SHADERS, TABLES, THROUGH};
 use stream::{Brain, Config, Costs, DrawEntry, FrameInput};
 
 use crate::brief::{self, Brief, GRADE_WORDS};
@@ -45,6 +45,7 @@ use crate::layout::{Layout, Place};
 use crate::loader::{MAP, SOLID, near_out};
 use crate::loaders::{LOADERS, Loaders};
 use crate::looks::{light_of_all, shafts_at, takes_shadows};
+use crate::rests::{self, Line};
 use crate::traits::{Told, Traits};
 use crate::who::Who;
 use crate::maps;
@@ -63,7 +64,7 @@ use crate::report::{Parts, part};
 use crate::floors::{self, Floors, Worn};
 use crate::rooms::{News, Room, Rooms, Rows, Took, Want};
 use crate::heaven::{self, Air};
-use crate::skies::{LENS_WAY, Own, Skies, come};
+use crate::skies::{EYE_WAY, LENS_WAY, LiveSun, Own, Skies, Sun, come};
 use crate::steering;
 use crate::steps::group_name;
 use crate::waiting::{Call, REACH, Taken};
@@ -114,6 +115,9 @@ const LATE_S: f32 = 0.5;
 /// Milliseconds after which one can fly whatever is still missing, once all that was to come is on the
 /// disk: with ground to stand on, and without. On a slow computer detail may arrive for ever.
 const PATIENCE: [f64; 2] = [10_000.0, 30_000.0];
+/// While detail still grows from what is known of a place, the first picture of all waits so many milliseconds more: who plays
+/// already would see each step.
+const RISES_MOST: f64 = 2_000.0;
 /// Whoever has jumped may go on as soon as all is there within so many metres, whatever is missing further off.
 const NEAR_M: f32 = 30.0;
 /// The same behind a still picture, where nobody has to look on while the rest of the street comes.
@@ -316,6 +320,8 @@ pub struct World {
     /// After a jump: whoever is here may go on, as all is there within `NEAR_M`. Not at the start of a visit: that waits
     /// for the whole view, `flown`.
     let_go: bool,
+    /// Since when the first picture of all is good enough to fly: see `RISES_MOST`.
+    good_at: f64,
     /// Something lies over the picture, and all is there within `UNSEEN_M` since the camera was put here.
     unseen: bool,
     street_here: bool,
@@ -394,6 +400,13 @@ pub struct World {
     /// Detail slides quickly since that changed, until it is where it belongs. Not until some time: with long frames the
     /// slide takes longer, and what was left of it then came at the usual 3 % a second.
     slides: bool,
+    /// What held at rest in zones that don't fit: what came with the world, and what this browser remembers, also of other
+    /// sizes of the store. `Params::rested`.
+    rests: [Vec<Line>; 2],
+    keeps_rests: bool,
+    store_pages: u32,
+    /// `Params::made`.
+    made: String,
     /// `Params::lead` and `Params::behind`.
     lead: f32,
     behind: f32,
@@ -440,20 +453,22 @@ pub struct World {
     floors: Floors,
     /// What the renderer gets of them.
     sky_views: [SkyView; SKIES],
-    /// The sun of the zone in `skies` that has most of the sky, of those in `SHADOWS`.
-    to_sun: Option<glam::Vec3>,
-    /// `View::sun_from`, of the same zone.
-    sun_from: f32,
-    stands_high: bool,
-    sun_share: f32,
+    /// The sun of the live shadow picture, of those of zones in `SHADOWS`, and how much it counts.
+    live: LiveSun,
+    /// `View::contact`.
+    contact: f32,
     /// `View::shafts`.
     shafts: Option<(glam::Vec3, f32)>,
+    /// `View::beams`.
+    beams: Option<gpu::beams::Beams>,
     /// 1 under the open sky, 0 in a hall under the ground, where the sun throws no shafts. It takes a second.
     open: f32,
     sky_look: f32,
     looks: Looks,
     /// The picture gets darker towards its corners, where the zone's original does.
     pub frames: bool,
+    /// Zones that ask for an eye have one: `Params::has_eye`.
+    pub eyes: bool,
     /// Nothing may take time, for comparing pictures.
     pub still: bool,
     /// For `View::whole_to`.
@@ -552,6 +567,7 @@ impl World {
         let mut names = Vec::new();
         let mut found = Vec::new();
         let mut traits = Told::default();
+        let mut held = Vec::new();
         let odd = "a loader sent something odd";
         // All at once: one that fails must not wait for one that is still loading.
         let all = JsFuture::from(js_sys::Promise::all(&l.first)).await;
@@ -567,6 +583,7 @@ impl World {
             if let Some(text) = get(&first, "traits").as_string() {
                 match Told::read(&text) {
                     Ok(all) => {
+                        held = rests::read(&text);
                         crate::who::meet(&all);
                         traits = all;
                     }
@@ -723,15 +740,15 @@ impl World {
             lens_here: None,
             floors: Floors::new(p),
             sky_views: Default::default(),
-            to_sun: None,
-            sun_from: gpu::sun::ABOVE,
-            stands_high: false,
-            sun_share: 0.0,
+            live: LiveSun::default(),
+            contact: 0.0,
             shafts: None,
+            beams: None,
             open: 1.0,
             sky_look: 0.0,
             looks: Looks::default(),
             frames: true,
+            eyes: true,
             still: false,
             whole_to: 0.0,
             showed: vec![NO_PART; entries],
@@ -758,6 +775,7 @@ impl World {
             jumped: false,
             frames_here: 0,
             fit_here: false,
+            good_at: f64::INFINITY,
             let_go: false,
             unseen: false,
             street_here: false,
@@ -799,6 +817,10 @@ impl World {
             is_swift: false,
             regain: SWIFT_S,
             slides: false,
+            rests: if p.remembers { [held, rests::read(&p.rested)] } else { [Vec::new(), Vec::new()] },
+            keeps_rests: p.remembers && p.world.is_some(),
+            store_pages: 0,
+            made: p.made.clone(),
             page_part: vec![NO_PART; brain.cfg.page_slots as usize],
             pushed: Pushed::new(brain.cfg.page_slots as usize),
             asked_of: vec![Asked::default(); TICKETS],
@@ -842,9 +864,41 @@ impl World {
         ];
         gpu::js::step("laid", gpu::js::obj(&laid).into());
         (0..world.kinds.len()).for_each(|k| world.only_read(k));
+        world.knows_rests(r.pools.sizes.pages);
         world.stand_whole();
         world.fill(r).await?;
         Ok(world)
+    }
+
+    /// What the browser calls a zone: the name of its tables, for the release is in it.
+    fn mark_of(&self, name: &str) -> String {
+        crate::params::beside(&self.made, name, "tables").rsplit('/').next().unwrap_or(name).to_owned()
+    }
+
+    /// Tells the streamer where something held. The browser's own come last, and so they count where both know the same place.
+    fn knows_rests(&mut self, pages: u32) {
+        self.store_pages = pages;
+        for (kind, k) in (0..).zip(&self.kinds) {
+            let file = self.mark_of(&k.name);
+            for l in rests::fitting(&self.rests[0], &k.name, pages).chain(rests::fitting(&self.rests[1], &file, pages)) {
+                self.brain.knows_rest(kind, &l.rest);
+            }
+        }
+    }
+
+    /// All that the browser is to remember, whenever there is something new: also what it knew of other sizes of the store.
+    pub fn rested(&mut self) -> Option<String> {
+        if !self.brain.has_rested_anew() || !self.keeps_rests {
+            return None;
+        }
+        let pages = self.store_pages;
+        let names: Vec<_> = self.kinds.iter().map(|k| self.mark_of(&k.name)).collect();
+        let mut all: Vec<_> = self.brain.known_rests().map(|(kind, rest)| Line { zone: names[kind as usize].clone(), pages, rest }).collect();
+        let others = self.rests[1].drain(..).filter(|l| l.pages != pages && names.contains(&l.zone));
+        all.extend(others);
+        all.truncate(rests::MOST);
+        self.rests[1] = all;
+        Some(rests::write(&self.rests[1]))
     }
 
     /// Tells the streamer which pictures of a kind that is open anything reads, where few shaders are made, and else which only
@@ -967,6 +1021,7 @@ impl World {
         self.brain = new_brain(&self.source, r, shapes, self.detail, (self.back, self.view), ahead, self.own_most, self.pieces)?;
         self.first_shape = r.pools.sizes.pages.saturating_sub(shapes);
         self.few_pages = steering::page_limit(&r.pools.sizes, shapes, 0);
+        self.knows_rests(r.pools.sizes.pages);
         shut_out(&mut self.brain, &self.kinds);
         // Whoever flies already has seen it all.
         let mist = if self.fit_here { 0.0 } else { self.mist };
@@ -992,6 +1047,7 @@ impl World {
         self.last_at = None;
         (self.fit_here, self.frames_here, self.idle_for) = (false, 0, 0.0);
         self.let_go = false;
+        self.good_at = f64::INFINITY;
         self.street_here = false;
         self.fill(r).await
     }
@@ -1465,17 +1521,25 @@ impl World {
         self.heaven_row = self.heaven.step(here, inside, air, evening, dt.filter(|_| !self.jumped), time);
         let (mut shaders, mut skies_of) = ([None; SKIES], [NONE; SKIES]);
         self.sky_views = Default::default();
-        (self.to_sun, self.sun_share, self.stands_high, self.shafts) = (None, 0.0, false, None);
+        (self.shafts, self.beams) = (None, None);
         let mut frames = [([0.0; 2], 0.0); SKIES];
         let mut wide = 0.0;
+        self.contact = 0.0;
         let near = (0..9).map(|i| [i % 3 - 1, i / 3 - 1]);
         let near = near.filter_map(|[x, z]| Some((kind_of([here[0] + x, here[1] + z])?, come([x, z], inside, LENS_WAY))));
         let looks = |n: u32| &self.kinds[n as usize].traits.looks;
         let near = near.filter(|&(n, _)| looks(n).lens().is_some() || looks(n).seen(0.0) != 1.0);
         self.lens_here = near.filter(|n| n.1 > 0.0).max_by(|a, b| a.1.total_cmp(&b.1));
-        let mut lenses = [(None, 0.0); SKIES];
+        let (mut lenses, mut suns, mut beams_sun) = ([(None, 0.0); SKIES], [(0.0, Sun::default()); SKIES], None);
+        // An eye is only where the camera itself is. It and a neighbour's lens say the same thing: whoever has more of it here.
+        let own = come([0, 0], inside, EYE_WAY);
+        let mut eye = kind_of(here).filter(|_| self.eyes).and_then(|n| looks(n).eye(own, self.open));
         if let Some((n, share)) = self.lens_here {
-            lenses[0] = (looks(n).lens(), share);
+            let lens = looks(n).lens();
+            if lens.is_some() && share >= own {
+                eye = None;
+            }
+            lenses[0] = (lens.filter(|_| eye.is_none()), share);
         }
         for (i, s) in self.skies.shown.iter().enumerate() {
             let Some(kind) = kind_of(s.cell).filter(|_| s.share > 0.0) else {
@@ -1503,20 +1567,29 @@ impl World {
             let other = shut.as_ref().unwrap_or(&self.shared[0]);
             let row = k.spaces.first().unwrap_or(other);
             self.sky_views[i].row = *row;
-            if takes_shadows(k.traits.looks.light_of(0)) && s.share > self.sun_share {
-                let [x, y, z, _] = row.sun_dir;
-                (self.to_sun, self.sun_share) = (Some([x, y, z].into()), s.share);
-                self.stands_high = k.traits.looks.stands_high();
-                self.sun_from = k.traits.looks.shadows_from();
+            let [x, y, z, _] = row.sun_dir;
+            let sun = Sun { to: [x, y, z].into(), high: k.traits.looks.stands_high(), from: k.traits.looks.shadows_from() };
+            if takes_shadows(k.traits.looks.light_of(0)) {
+                suns[i] = (s.share, sun);
             }
             let strength = shafts_at(k.traits.looks.shafts(), s.share) * self.open;
             if strength > 0.0 {
                 self.shafts = self.heaven.sun().map(|sun| (sun, strength));
             }
+            // They go by the zone's exposure, as all its light does, and by the sun of its own shadows.
+            if let Some(b) = k.traits.looks.beams(shafts_at(1.0, s.share) * self.open * row.sun_col[3]) {
+                self.beams = Some(b);
+                beams_sun = Some(sun.to);
+            }
             let frame = if self.frames { k.traits.looks.frame() } else { [0.0; 2] };
             frames[i] = (frame, s.share);
             wide += k.traits.looks.wide() * s.share;
+            self.contact += k.traits.looks.contact() * s.share;
         }
+        let goes_on = dt.filter(|_| !self.arrives());
+        self.live.step(&suns, r.sun_read(), goes_on);
+        // Until the picture has gone over to that zone's sun nobody knows where its beams are.
+        self.beams = self.beams.filter(|_| beams_sun.zip(self.live.of).is_some_and(|(to, live)| to.distance(live.to) <= 1e-4));
         self.move_seen(r);
         r.set_skies(shaders, skies_of);
         let before = self.looks.sky_row();
@@ -1525,7 +1598,8 @@ impl World {
         let framed = self.looks.frame(frames);
         let widened = self.looks.set_wide(wide);
         let other_lens = self.looks.set_lens(lenses);
-        if turned || framed || widened || other_lens {
+        let other_eye = self.looks.set_eye(eye);
+        if turned || framed || widened || other_lens || other_eye {
             r.write_looks(&self.looks);
         }
     }
@@ -1537,22 +1611,37 @@ impl World {
 
     /// Whether that zone stands as high as one flies: then it has the picture's shadows at any height.
     pub fn stands_high(&self) -> bool {
-        self.stands_high
+        self.live.of.is_some_and(|s| s.high)
     }
 
     /// To the sun of the zone in view that takes its shadows from the shadow picture: `View::sun`.
     pub fn sun(&self) -> Option<glam::Vec3> {
-        self.to_sun
+        self.live.of.map(|s| s.to)
     }
 
     /// From how far things throw a shadow in that zone.
     pub fn sun_from(&self) -> f32 {
-        self.sun_from
+        self.live.of.map_or(gpu::sun::ABOVE, |s| s.from)
+    }
+
+    /// How much of those shadows there is, past a border less for a moment: `View::sun_there`.
+    pub fn sun_there(&self) -> f32 {
+        self.live.there
+    }
+
+    /// Dark lines where things meet, between two zones as much of each as of their skies: `View::contact`.
+    pub fn contact(&self) -> f32 {
+        self.contact
     }
 
     /// Shafts of sun where the camera is: `View::shafts`.
     pub fn shafts(&self) -> Option<(glam::Vec3, f32)> {
         self.shafts
+    }
+
+    /// Sunbeams in the air where the camera is: `View::beams`.
+    pub fn beams(&self) -> Option<gpu::beams::Beams> {
+        self.beams
     }
 
     /// The mist in the next picture: see `View::mist`.
@@ -1606,7 +1695,7 @@ impl World {
 
     /// Zones that show models or their copies right now.
     /// Kinds with a seat on each rung.
-    pub fn seats_taken(&self) -> [usize; 5] {
+    pub fn seats_taken(&self) -> [usize; RUNGS] {
         std::array::from_fn(|rung| self.tables.sits(rung).len())
     }
 
@@ -1662,7 +1751,7 @@ impl World {
     /// The first group that is compiling now, counted the same way.
     pub fn compiling(&self, r: &Renderer) -> f64 {
         let made = |&j: &Handle| r.pipelines.state(j) == State::Compiling;
-        for &k in [TABLES, SHADERS]
+        for &k in [TABLES, SHADERS, THROUGH, PLAIN]
             .into_iter()
             .flat_map(|r| self.tables.sits(r))
         {
@@ -1699,7 +1788,8 @@ impl World {
         let waits = !self.fit_here && waits();
         // Finer detail would only take the line from the zones that one waits for.
         self.brain.wait_for_zones(waits);
-        self.brain.only_to_fly(self.only && !self.fit_here);
+        let was_good = self.good_at < f64::INFINITY;
+        self.brain.only_to_fly(self.only && !self.fit_here && !was_good);
         self.brain.sky_counts(if self.fit_here { 1.0 } else { self.sky });
         if waits {
             return false;
@@ -1707,7 +1797,11 @@ impl World {
         if !r.can_draw() {
             return false;
         }
-        let good = self.brain.fit_to_fly();
+        let mut good = self.brain.fit_to_fly();
+        if good && !self.flown && self.keeps_rests {
+            self.good_at = self.good_at.min(now_ms());
+            good = !self.brain.is_still_low() || now_ms() - self.good_at > RISES_MOST;
+        }
         let came = self.frames_here > 3;
         // Where nearly all is painted, and shaders are made beside the pictures, nothing is missing until then: the
         // sky is a plain one, and leaves are painted too.
@@ -1755,7 +1849,7 @@ impl World {
 
     fn has_shaders_within(&self, r: &Renderer, metres: f32) -> bool {
         let done = |&j: &Handle| matches!(r.pipelines.state(j), State::Ready | State::Dropped);
-        let mut kinds = [TABLES, SHADERS].into_iter().flat_map(|r| self.tables.sits(r));
+        let mut kinds = [TABLES, SHADERS, THROUGH, PLAIN].into_iter().flat_map(|r| self.tables.sits(r));
         // How far a kind is takes a look at every place of the world, so that is asked only of one that isn't done.
         self.tables.calm()
             && kinds.all(|&k| self.kinds[k as usize].jobs.iter().all(done) || self.kind_away(k) > metres)

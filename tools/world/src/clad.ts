@@ -7,6 +7,7 @@ import type { OpenPack } from '../../../packages/sdk/src/read.ts';
 import { PITCH, SIDE } from '../../../zones/roads/bend.ts';
 import type { Room, Shape } from './faults.ts';
 import type { Side } from './solid.ts';
+import type { Sheet as Whole } from './bank.ts';
 
 const LAY: Lay = { gap: 5, out: 1.3, halfway: 4, tufts: 2 };
 
@@ -81,6 +82,20 @@ export function faceOf(side: Side, { pos, tris }: Sheet): (along: number, y: num
 
 /** Under this a cliff is a bank, and stays bare. */
 export const LOW = 5;
+/** Takes the stretches out of a cliff's sheet that are nowhere as tall as `LOW`. `along`: which of x, y, z runs along the side. `tall` leaves those faces out of another list of the same sheet's. */
+export function lowBank(sheet: Whole, along: number): { sheet: Whole; tall: (tris: readonly number[]) => number[] } {
+  const faces: { from: number; to: number; k: number }[] = []; for (let k = 0; k < sheet.tris.length; k += 3) { const a = [0, 1, 2].map((n) => sheet.pos[sheet.tris[k + n]! * 3 + along]!); faces.push({ from: Math.min(...a), to: Math.max(...a), k }); }
+  const out: Whole = { pos: [], uv: [], tris: [] }, kept: number[] = [], gone = new Set<number>(), order = [...faces].sort((a, b) => a.from - b.from);
+  for (let i = 0; i < order.length;) {
+    let end = order[i]!.to, j = i, bottom = Infinity, top = -Infinity;
+    for (; j < order.length && order[j]!.from <= end + 1e-3; j++) { end = Math.max(end, order[j]!.to); for (let n = 0; n < 3; n++) { const y = sheet.pos[sheet.tris[order[j]!.k + n]! * 3 + 1]!; bottom = Math.min(bottom, y); top = Math.max(top, y); } }
+    if (top - bottom < LOW) for (const f of order.slice(i, j)) gone.add(f.k); i = j;
+  }
+  const at = new Map<number, number>(), low = new Set<number>();
+  for (const f of faces) for (let n = 0; n < 3; n++) { const p = sheet.tris[f.k + n]!; if (!gone.has(f.k)) { kept.push(p); continue; } low.add(p); let q = at.get(p); if (q === undefined) { q = out.pos.length / 3; at.set(p, q); out.pos.push(...sheet.pos.slice(p * 3, p * 3 + 3)); out.uv.push(...sheet.uv.slice(p * 2, p * 2 + 2)); } out.tris.push(q); }
+  sheet.tris = kept;
+  return { sheet: out, tall: (tris) => tris.flatMap((_, k) => (k % 3 || [0, 1, 2].every((n) => low.has(tris[k + n]!)) ? [] : [tris[k]!, tris[k + 1]!, tris[k + 2]!])) };
+}
 /** A wall of the zone's own whose middle is this near to the face counts as standing on it. */
 const NEAR = 4;
 /** Metres by which a wall steps out of the way of the zone's own. Only as far as its back stays in the sheet, or one would look in behind it: a piece's open edge lies mostly
