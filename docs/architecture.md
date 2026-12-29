@@ -397,6 +397,9 @@ fn haze_NAME(light: vec3f, p: PixelIn, m: MaterialRow, z: ZoneRow) -> vec3f   //
   the engine's curve, in which the sky is always drawn. Nothing of a zone's stands in the sky: no hills, no towers.
   A zone that is lit for the evening says `evening` in `zone.look`: so much of its light the sky has over it, the same clouds in it,
   and it dims slowly from a whole zone's width before the border on.
+- **A smaller picture** where a zone is too much for the card: `least` in `zone.look`. On computers the picture gives way down to 0.70 of
+  the screen's width and height everywhere, and in such a zone further, in small steps, as far as about 93 pictures a second need
+  (`fit::Pace::may_go_to`). Whoever leaves it has 0.70 back within two seconds. Phones have a floor of their own.
 - **A sky shader** is an ordinary `surface_NAME`, and is seen in two places only: below the horizon in a zone that says `below`
   in `zone.look`, as Sky Reach does for its sea of cloud, and in a space that has the same one as the zone's first, as the sea has.
   `nrm` is the direction you look, so `view` is `-nrm`. It returns finished light with `lit` 1. It belongs to a material like any
