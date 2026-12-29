@@ -71,11 +71,19 @@ export function water(world: GameWorld, shore: Shore) {
     const still = beach.looks(x, z, past(x, z) > 0 ? 24 : Infinity), open = world.sea.exposureAt(x, z), r = Math.hypot(x - MAELSTROM.x, z - MAELSTROM.z), out = .3 + .7 * step(MAELSTROM.rWall, MAELSTROM.rOuter, r);
     return { y: SEA - (hole ? bowl(r) : 0), col: [shore.fall(x, z), 1, 1], more: [(.08 + .92 * step(.2, 14, still)) * (.3 + .7 * open) * out, open * step(1, 11, still) * (SWELL_CALM + SWELL_STORM) * out, step(.4, 6, still) * out, .12 * (1 - step(.5, 2, still))] };
   };
+  /** How high the Deep's ceiling hangs. Under an island, where the room has none, it keeps above the roots, so that they hang free as in the room. */
+  const ceilingAt = (x: number, z: number): number => {
+    const flat = CEIL - sagAt(x, z), round = [-10, -5, 0, 5, 10].flatMap((a) => [-10, -5, 0, 5, 10].map((b): [number, number] => [x + a, z + b])), beds = round.map(([a, b]) => land.upperRawAt(a, b));
+    if (beds.some((y) => y < CEIL + 1.5)) return flat;
+    return Math.max(flat, Math.min(Math.max(...round.map(([a, b]) => land.rootAt(a, b))) + 2.5, Math.min(...beds) - 2));
+  };
   // (an island may stand on the Maelstrom's place: then there is none)
   const wet = (_x: number, _z: number, c: [number, number][]): boolean => c.some(([x, z]) => bed(x, z) < SEA + 1);
   return {
     above: sheet(2, true, wet, swell, hole && MAELSTROM.rWall, SEA_PAST), below: sheet(2, false, wet, swell, hole && MAELSTROM.rWall, SEA_PAST), throat: hole ? throat() : null,
     floor: sheet(10, true, (x, z, c) => !inTrench(x, z) && c.some(([a, b]) => bed(a, b) < CEIL + 1), () => ({ y: CEIL }), hole),
-    ceiling: sheet(5, false, (x, z, c) => c.some(([a, b]) => !inTrench(a, b)) && c.some(([a, b]) => land.upperRawAt(a, b) < CEIL + 1.5), (x, z) => ({ y: CEIL - sagAt(x, z) }), hole),
+    // (squares of 10 m: its shortest wave is 34 m long. A phone holds all of it at once, and at 5 m it took 60 pages more. It goes on under the islands, behind their roots: a phone
+    // dissolves these from afar, and what one then saw through the gap was the island above, in daylight)
+    ceiling: sheet(10, false, (x, z, c) => [...c, [x, z], [x - 5, z], [x + 5, z], [x, z - 5], [x, z + 5]].some(([a, b]) => !inTrench(a, b)), (x, z) => ({ y: ceilingAt(x, z) }), hole),
   };
 }

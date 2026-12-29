@@ -131,6 +131,10 @@ const ROOTED = .03;
 const YARD = 60;
 /** The same of a wide sheet, such as the Deep's floor. */
 const TILE_ACROSS = 62.5;
+/** The Deep's ground lies in tiles, and a tile loads the less far the fewer lines a screen has and the lower its detail is: gone at 500 m, it came only from 93 m on in the
+ * iPhone form, at a detail of .55, and a rock spire with the ground behind it was missing. So those that close the view, by rising so many metres, load further. */
+const GROUND_LOADS = 650, CLOSES = 70;
+const closing = (g: BufferGeometry): Partial<Leaving> => { g.computeBoundingBox(); return g.boundingBox!.max.y - g.boundingBox!.min.y > CLOSES ? { gone: 500, thin: 400, loads: GROUND_LOADS } : {}; };
 /** How far the grounds nobody sees from afar may move where points go, in metres. */
 const SLIM = .08;
 /** The same for the islands' own ground. */
@@ -283,6 +287,8 @@ export function convert(room: Room, spaces: Record<Where, Space>, make: Maker, s
     if (p.at.length < 2) continue; const w = lit(p.at[0].where), rows = rowsOf(p.at[0].of, 'built', p.lower ? 'deep' : 'air', kitHigh, p.at[0]), back = p.at[0].m.clone().invert(), W = rows.width, turn = new Matrix3().getNormalMatrix(back);
     for (let i = 0; i < rows.n; i++) { v.fromArray(rows.data, i * W).applyMatrix4(back).toArray(rows.data, i * W); v.fromArray(rows.data, i * W + 3).applyMatrix3(turn).normalize().toArray(rows.data, i * W + 3); }
     if (back.determinant() < 0) for (let t = 0; t < rows.n; t += 3) { const a = rows.data.slice((t + 1) * W, (t + 2) * W); rows.data.copyWithin((t + 1) * W, (t + 2) * W, (t + 3) * W); rows.data.set(a, (t + 2) * W); }
+    // (the hut's cloth lies 0 to 12 cm over two dark boards: from afar and in the low graphics the coarser cloth let them through as blotches)
+    if (key.startsWith('nana-hut ')) for (let t = 0; t < rows.n; t += 3) { const under = [0, 1, 2].every((k) => Math.abs(Math.abs(rows.data[(t + k) * W]) - 2.7) < .01 && rows.data[(t + k) * W + 1] > 2.2); if (under) for (let k = 0; k < 3; k++) rows.data[(t + k) * W + 1] -= .12; }
     retile(rows, p.lower ? 'deep' : 'air', w); const g = lighter(rows.geometry(), w !== 'air'), look = make(things.BUILT[w], {}, BOTH), by = new Map<Where, Matrix4[]>();
     for (const c of p.at) { let l = by.get(c.where); if (!l) by.set(c.where, (l = [])); l.push(c.m); let cut = gone.get(c.of); if (!cut) gone.set(c.of, (cut = [])); cut.push([c.from, c.to]); }
     // (one more boulder: it fills a corner between two of Mossback's cliff rocks that a walker could squeeze into)
@@ -429,7 +435,7 @@ export function convert(room: Room, spaces: Record<Where, Space>, make: Maker, s
       const loose = list.some((o) => /^(buildings|shore|lift|cliff)/.test(o.name)), wide = !m.transparent && !ring && list.some((o) => /^(ground|roots)/.test(o.name)), { rest, blocks } = loose ? apart(g, YARD / 2) : { rest: g, blocks: [] }, all = [...wide ? tiles(rest, TILE_ACROSS, 1.5) : [rest], ...blocks].filter((p) => p.index!.count);
       // (from beside the zone the shoals are near when its middle is far, so what lies in the sea goes by its own middle: the water over it is closed by then)
       const own = where === 'sea' && !m.transparent && !ring && !list.some((o) => /^sea from below/.test(o.name));
-      const ones = all.map((p) => { if (own) { p.computeBoundingBox(); p.boundingBox!.getCenter(v); } else v.set(x, y, z); const one = new Mesh(p.translate(-v.x, -v.y, -v.z), m); one.name = `${where}: ${[...new Set(list.map((o) => o.name.replace(LOW, '')))].join(', ')}`; one.position.copy(v); far(one, 'none', own ? undefined : together(where, one.geometry)); if (list.some((o) => /^(roots|sea from below|open sea floor|ceiling)/.test(o.name))) throwsShade(one, false); if (list.every((o) => SILENT.test(o.name))) castsShadow(one, false); if (list.every((o) => THROUGH.test(o.name))) open(one); return one; });
+      const ones = all.map((p) => { if (own) { p.computeBoundingBox(); p.boundingBox!.getCenter(v); } else v.set(x, y, z); const one = new Mesh(p.translate(-v.x, -v.y, -v.z), m); one.name = `${where}: ${[...new Set(list.map((o) => o.name.replace(LOW, '')))].join(', ')}`; one.position.copy(v); far(one, 'none', own ? undefined : where === 'deep' && wide && /^ground/.test(list[0].name) ? { ...together(where, one.geometry), ...closing(one.geometry) } : together(where, one.geometry)); if (list.some((o) => /^(roots|sea from below|open sea floor|ceiling)/.test(o.name))) throwsShade(one, false); if (list.every((o) => SILENT.test(o.name))) castsShadow(one, false); if (list.every((o) => THROUGH.test(o.name))) open(one); return one; });
       let solid = false; for (const o of list) { const i = solids.indexOf(o); if (i >= 0) { solids.splice(i, 1); solid = true; } else if (solids.includes(o.parent as Object3D)) solid = true; o.removeFromParent(); } if (solid) solids.push(...ones); spaces[where].add(...ones);
     }
   }
