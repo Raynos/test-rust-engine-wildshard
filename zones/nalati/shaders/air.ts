@@ -29,6 +29,18 @@ fn surface_vapour(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 }`,
 });
 
+/** The soft shaft of light over what lies there to be found (the room: play/worldviews.ts). aOut: which way out from its middle line, and how far up, 0 to 1. At rest it is that line. */
+export const shaft = shader({
+  name: 'shaft', extra: ['aOut'], maxOffset: 2,
+  code: /* wgsl */ `
+fn move_shaft(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f { return vec3f(v.extra.x, 0.0, v.extra.y) * mix(.3, .75, v.extra.z); }
+fn surface_shaft(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
+  let out = vec3f(p.extra.x, 0.0, p.extra.y) / max(length(p.extra.xy), .01);
+  let a = pow(clamp(1.0 - p.extra.z, 0.0, 1.0), 1.5) * pow(abs(dot(out, p.view)), 1.3) * (.75 + .25 * sin(p.time * 2.3 + p.origin.x * .37 + p.origin.z * .61));
+  return Surface(p.col.rgb * (a * a * 2.2), 1.0, vec3f(0.0, 1.0, 0.0), 1.0, vec3f(0.0), 0.0, 1.0);
+}`,
+});
+
 /** A flame far away: a small solid shape. While its shader runs it is folded to a line, so it opens just where the ribbon above fades out. aIn: metres back to its middle line. */
 export const ember = shader({
   name: 'ember', extra: ['aIn'], maxOffset: 2,

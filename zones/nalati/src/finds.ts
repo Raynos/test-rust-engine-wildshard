@@ -1,6 +1,6 @@
 // What lies in the valley to be found: herbs and berries, the cirque's lotus, feathers, ribbons, scratched stones, a herder's seat, things for a
-// yurt's wall and the raiders' hoards. The room draws each as itself and stands a shaft of light over what can be taken; here nothing can be
-// taken, so the shafts are left out on purpose. The shapes are the room's own, line by line (play/worldviews.ts `pickupGeometry`).
+// yurt's wall and the raiders' hoards. The room draws each as itself and stands a shaft of light over what can be taken (src/vapours.ts
+// `shafts`); here nothing can be taken yet. The shapes are the room's own, line by line (play/worldviews.ts `pickupGeometry`).
 import * as THREE from 'three';
 import { MeshBuilder, col } from './room/gfx/materials.ts';
 import { PICKUPS } from './room/play/placements.ts';

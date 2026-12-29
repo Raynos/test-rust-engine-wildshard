@@ -16,7 +16,7 @@ import { DAY } from '../shaders/common.ts';
 import { roomGrade } from './grade.ts';
 import { halved } from './far-cards.ts';
 import { plainRock } from './plain-rock.ts';
-import { vapours } from './vapours.ts';
+import { shafts, vapours } from './vapours.ts';
 
 type Room = Awaited<ReturnType<typeof buildRoom>>;
 type Settings = Record<string, any>;
@@ -157,7 +157,8 @@ export async function convert(room: Room, zone: Zone, maps: Meadow, world: Objec
   }
 
   // ---- what lies there to be found, each as itself. Nobody stands on them or bumps into them, as in the room ----
-  for (const { kind: what, paint, shape, at } of finds((x, z) => w.ground(x, z))) {
+  const found = finds((x, z) => w.ground(x, z)); shafts(zone, found, material, tell);
+  for (const { kind: what, paint, shape, at } of found) {
     const [settings, look] = PAINTS[paint], mesh = copies(what, plain(shape, 'aColor', ['aData']), material(things.paint, settings, look), at);
     if (mesh) solid(mesh, false);
   }

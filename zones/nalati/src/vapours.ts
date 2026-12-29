@@ -1,8 +1,9 @@
 // Smoke over the fires and smoke holes, mist at the waterfall's foot, and flames. Each is a ribbon a few points high (shaders/air.ts). At rest
 // it is folded to a line, so it fades out where the engine changes from shader to paint: 240 m away at most.
-import { BufferAttribute, BufferGeometry, InstancedMesh, Matrix4, Mesh, type Material } from 'three';
-import { fadesOut, far, throwsShade, type Space, type Shader, type SurfaceMaterial, type Zone } from '@engine2/sdk';
-import { ember, vapour } from '../shaders/air.ts';
+import { BufferAttribute, BufferGeometry, Color, InstancedMesh, Matrix4, Mesh, type Material } from 'three';
+import { fadesOut, far, solid, throwsShade, type Space, type Shader, type SurfaceMaterial, type Zone } from '@engine2/sdk';
+import { ember, shaft, vapour } from '../shaders/air.ts';
+import type { Find } from './finds.ts';
 
 type P3 = { x: number; y: number; z: number };
 interface Ribbon { foot: P3; tall: number; /** How far the top has drifted, metres. */ lean: readonly [number, number]; /** Half the width at the foot and at the top. */ wide: readonly [number, number]; colour: readonly number[] }
@@ -42,6 +43,22 @@ export function fallMist(foot: P3, top: P3): Ribbon[] {
     const side = (i - 4) * .8, on = .4 + ((i * .618) % 1) * 1.8;
     return { foot: { x: foot.x - uz * side + ux * on, y: foot.y - .9, z: foot.z + ux * side + uz * on }, tall: 3.4 + ((i * .37) % 1) * 2.6, lean: [ux * 1.6, uz * 1.6], wide: [1.2, 1.95], colour: [.92, .92, .94] };
   });
+}
+
+/** The colour of the light over each kind of find; what isn't named has the last one. */
+const LIGHTS: Record<string, number> = { ribbon: 0xff9a8a, petroglyph: 0xffc27a, cache: 0xffd060, snow_lotus: 0xbfe6ff, feather: 0xffe6a8 }, OTHER = 0xffe0a0;
+
+/** A shaft of light 3.4 m tall over every find, as the room has it up to 160 m away. It has no bottom and no lid. */
+export function shafts(zone: Zone, all: readonly Find[], material: (s: Shader, set?: any, look?: object) => SurfaceMaterial, tell: (what: string, triangles: number, copies: number) => void): void {
+  const SIDES = 14, pos: number[] = [], out: number[] = [], index: number[] = [];
+  for (let i = 0; i <= SIDES; i++) for (const h of [0, 1]) { const a = i / SIDES * Math.PI * 2; pos.push(0, h * 3.4, 0); out.push(Math.sin(a), Math.cos(a), h); }
+  for (let i = 0; i < SIDES * 2; i += 2) index.push(i, i + 2, i + 1, i + 1, i + 2, i + 3);
+  const g = new BufferGeometry(), put = (name: string, v: number[]): void => { g.setAttribute(name, new BufferAttribute(Float32Array.from(v), 3)); };
+  put('position', pos); put('normal', pos.map((_, i) => (i % 3 === 1 ? 1 : 0))); put('aOut', out); g.setIndex(index);
+  const at = all.flatMap((f) => f.at.map((m) => ({ m, colour: LIGHTS[f.kind] ?? OTHER }))), mesh = new Mesh(g, material(shaft, {}, { alpha: 'add', side: 'double', fog: false })); mesh.name = 'light over finds'; far(solid(mesh, false), 'none', { gone: 160, thin: 128, loads: 420 });
+  // (on an iPhone a thing is loaded a sixth as far: 420 is 70 m there. The engine ends its shaders nearer than that, and there it fades)
+  zone.scatter('lights over finds', throwsShade(mesh, false), at.length, (spot, i) => { spot.position.setFromMatrixPosition(at[i]!.m); spot.tint = new Color(at[i]!.colour); spot.alpha = 0; });
+  tell('light over finds', SIDES * 2, at.length);
 }
 
 export function vapours(zone: Zone, barrow: Space, room: any, material: (s: Shader, set?: any, look?: object) => SurfaceMaterial, tell: (g: BufferGeometry, m: Material) => void): void {
