@@ -400,7 +400,7 @@ fn fault_of_map(text: &str) -> Option<String> {
 /// The head of `world.traits`: where people meet, and whom one can be, each with a place that stays. It is written by hand
 /// in `world.head` beside the world file. Heroes of zones that aren't in there come last, by their names, so that
 /// the order of the zones changes nothing. The same for the mounts that zones bring.
-fn head(world: &Path, zones: &[&str]) -> Result<String, String> {
+fn head(world: &Path, zones: &[&str], grid: &str) -> Result<String, String> {
     let from = world.with_extension("head");
     let said = std::fs::read_to_string(&from).unwrap_or_else(|_| {
         println!("no {}: nobody meets anywhere, and the heroes are in the order of their names", from.display());
@@ -459,10 +459,18 @@ fn head(world: &Path, zones: &[&str]) -> Result<String, String> {
     }
     let home = told.home.map_or(String::new(), |h| format!("home {h}\n"));
     // What only the page's scripts read, as how long the music of the roads is.
-    let rest = |l: &&str| !["world", "home", "hero", "mount", "zone"].contains(&l.split(' ').next().unwrap_or_default());
+    let rest = |l: &&str| !["world", "home", "hero", "mount", "grid", "zone"].contains(&l.split(' ').next().unwrap_or_default());
     let rest: String = said.lines().skip(1).filter(rest).filter(|l| !l.trim().is_empty()).map(|l| format!("{l}\n")).collect();
     let lines = |what: &str, all: &[String]| all.iter().map(|h| format!("{what} {h}\n")).collect::<String>();
-    Ok(format!("world 1\n{home}{rest}{}{}", lines("hero", &all), lines("mount", &mounts)))
+    Ok(format!("world 1\n{home}{rest}{}{}grid {grid}\n", lines("hero", &all), lines("mount", &mounts)))
+}
+
+/// `net::heroes::grid`: the same number for the same zones in the same cells, whatever is in the zones.
+fn grid(zones: &[&str], places: &[layout::Place]) -> String {
+    let line = |p: &layout::Place| format!("{} {} {}\n", p.cell[0], p.cell[1], zones[p.kind as usize]);
+    let mut all: Vec<String> = places.iter().map(line).collect();
+    all.sort();
+    format::hash16(all.concat().as_bytes())[..4].iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// The engine begins in the middle of the world, and the menu in the zone that `home` names. So that one has to stand there.
@@ -486,7 +494,8 @@ fn write_texts(name: &str, (what, fault): (&str, Fault), only_check: bool) -> Re
     let mut silent = Vec::new();
     let (zones, places) = layout::from_world(&file)?;
     if what == "traits" {
-        out = head(path, &zones.iter().map(|f| &f.name[..]).collect::<Vec<_>>())?;
+        let names: Vec<&str> = zones.iter().map(|f| &f.name[..]).collect();
+        out = head(path, &names, &grid(&names, &places.places))?;
         let middle = places.places.iter().find(|p| p.cell == [0, 0]);
         begins_at_home(&out, middle.map(|p| &zones[p.kind as usize].name[..]))?;
     }
@@ -727,12 +736,12 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("wshard-mounts-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let put = |name: &str, text: &str| std::fs::write(folder.join(name), text).unwrap();
-        let head = || head(&folder.join("world.wsworld"), &["mill", "shore"]);
+        let head = || head(&folder.join("world.wsworld"), &["mill", "shore"], "1f");
         put("world.head", "world 1\nhome mill\nhero spirit\nmount zebra\n");
         put("mill.traits", "traits 1\nhero miller Miller\nmount dragon like ship\n");
         put("mill.winds", "winds 1\nmount dragon 0 0 0 1\nmount horse 1 0 0 0\n");
         put("shore.traits", "traits 1\nmount zebra like horse\n");
-        assert_eq!(head().unwrap(), "world 1\nhome mill\nhero spirit\nhero miller\nmount zebra\nmount dragon\n");
+        assert_eq!(head().unwrap(), "world 1\nhome mill\nhero spirit\nhero miller\nmount zebra\nmount dragon\ngrid 1f\n");
         put("shore.winds", "winds 1\nmount unicorn 1 0 0 0\n");
         assert!(head().unwrap_err().contains("shore calls for a unicorn, and no zone brings one"));
         put("shore.winds", "winds 1\n");

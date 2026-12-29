@@ -48,7 +48,7 @@ impl List {
             all.push(Known { name: keep(name), text: keep(text), home: keep(home) });
         }
         let [heroes, mounts] = [&told.heroes, &told.mounts].map(|l| l.iter().map(String::as_str));
-        List(all, net::heroes::print(heroes, mounts))
+        List(all, net::heroes::print(heroes, mounts, told.grid.as_deref()))
     }
     /// For the menu: name, text and zone, a line for each.
     fn lines(&self) -> String {

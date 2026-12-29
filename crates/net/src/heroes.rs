@@ -1,8 +1,9 @@
 //! Whom one can be in a world, and what one can ride there. The world's own file says it, `world.traits`: its head, before
 //! the first zone, is `world 1`, then `home name`, the zone where people meet, a line `hero name` for each, the spirit
-//! first, and a line `mount name` for each mount that a zone brings. Pages tell each other the places in these lists, so a
+//! first, a line `mount name` for each mount that a zone brings, and `grid number`: which zone stands in which cell. Pages tell each other the places in these lists, so a
 //! page and its server must have the same ones: the first word of a page carries `print`, and whoever has another list is
-//! told to load the page again.
+//! told to load the page again. A place is a cell and metres in it, so the same goes for another grid: there somebody would
+//! walk through others' walls.
 
 /// So many a world can have: a place has eleven bits, and 0 says that one is whoever the zone has.
 pub const MOST_HEROES: usize = 2047;
@@ -30,22 +31,29 @@ pub fn home(traits: &str) -> Option<&str> {
     said(traits, "home ").next()
 }
 
-/// `print` of what a world's traits say.
-pub fn print_of(traits: &str) -> u32 {
-    print(names(traits), mounts(traits))
+/// A number for which zone stands in which cell. A world from before release 57 says none.
+pub fn grid(traits: &str) -> Option<&str> {
+    said(traits, "grid ").next()
 }
 
-/// One number for both lists, 0 only for empty ones. FNV-1a over the names, each with an end, and with an empty one
-/// between the lists if there are mounts.
+/// `print` of what a world's traits say.
+pub fn print_of(traits: &str) -> u32 {
+    print(names(traits), mounts(traits), grid(traits))
+}
+
+/// One number for both lists and the grid, 0 only if there is nothing of them. FNV-1a over the names, each with an end, and with
+/// an empty one between the lists if there are mounts. The grid comes last, behind two empty ones.
 pub fn print<'a>(
     heroes: impl IntoIterator<Item = &'a str>,
     mounts: impl IntoIterator<Item = &'a str>,
+    grid: Option<&'a str>,
 ) -> u32 {
     let mut any = false;
     let mut print = 0x811c_9dc5_u32;
     let mut mounts = mounts.into_iter().peekable();
     let between = mounts.peek().map(|_| "");
-    for name in heroes.into_iter().chain(between).chain(mounts) {
+    let grid = grid.into_iter().flat_map(|g| ["", "", g]);
+    for name in heroes.into_iter().chain(between).chain(mounts).chain(grid) {
         any = true;
         for b in name.bytes().chain(*b"\n") {
             print = (print ^ u32::from(b)).wrapping_mul(0x0100_0193);
@@ -63,7 +71,7 @@ mod tests {
         let text = "world 1\nhome a\nhero spirit\nhero smith\nzone a\ntraits 1\nhero smith Smith\n";
         assert_eq!(names(text), ["spirit", "smith"]);
         assert_eq!((names(""), home(text), home("")), (vec![], Some("a"), None));
-        let of = |n: &[&'static str]| print(n.iter().copied(), []);
+        let of = |n: &[&'static str]| print(n.iter().copied(), [], None);
         assert_eq!(of(&[]), 0);
         assert_ne!(of(&["spirit", "smith"]), of(&["smith", "spirit"]));
         assert_ne!(of(&["ab", "c"]), of(&["a", "bc"]));
@@ -71,9 +79,14 @@ mod tests {
         // A mount counts too, and not as a hero.
         let rides = "world 1\nhero spirit\nmount dragon\nzone a\ntraits 1\nmount dragon like ship\n";
         assert_eq!(mounts(rides), ["dragon"]);
-        assert_eq!(print_of(rides), print(["spirit"], ["dragon"]));
+        assert_eq!(print_of(rides), print(["spirit"], ["dragon"], None));
         assert_ne!(print_of(rides), of(&["spirit"]));
         assert_ne!(print_of(rides), of(&["spirit", "dragon"]));
-        assert_ne!(print([], ["dragon"]), 0);
+        assert_ne!(print([], ["dragon"], None), 0);
+        // The same zones in other cells are another world.
+        let [one, other] = ["1f", "2e"].map(|g| rides.replace("zone a", &format!("grid {g}\nzone a")));
+        assert_eq!((grid(&one), grid(rides)), (Some("1f"), None));
+        assert_ne!(print_of(&one), print_of(rides));
+        assert_ne!(print_of(&one), print_of(&other));
     }
 }
