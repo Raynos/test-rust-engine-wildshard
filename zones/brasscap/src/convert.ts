@@ -20,7 +20,7 @@ import { noiseTexture } from './room/render/noiseTex.ts';
 import { shapeOf as pieceOf } from './room/world/props/packs.ts';
 import { strataTexture } from './room/world/terrain.ts';
 
-interface Bins { /** How far each point's paint is drawn in, as @pale in shaders/things.ts does it. */ drawn: number[]; /** Whether it throws a shadow in the room. */ casts: boolean; name: string; g: BufferGeometry; plant: boolean; wind: number; wrap: number; past: number; at: Matrix4[]; tints: Color[] }
+interface Bins { /** How far each point's paint is drawn in, as @pale in shaders/things.ts does it. */ drawn: number[]; /** Whether it throws a shadow in the room. */ casts: boolean; name: string; g: BufferGeometry; plant: boolean; wind: number; wrap: number; past: number; /** Metres by which it is gone, for what nobody bumps into: the contests' small things. */ gone?: number; at: Matrix4[]; tints: Color[] }
 export interface Report { [what: string]: { shapes: number; copies: number; stored: number; placed: number } }
 export const pictures = (): Record<string, Texture> => ({ noise: noiseTexture(), detail: detailTexture(), cloud: cloudTexture(), strata: strataTexture() });
 
@@ -289,7 +289,7 @@ export function convert(room: Room, world: Object3D, T: Record<string, Texture>)
     const u = (o.material as any).uniforms, wind = u.uWind.value as number, tint = u.uTint.value.r as number, name = String(o.userData.cost).replace('kind:', ''), m = new Matrix4(), c = new Color(), at: Matrix4[] = [], tints: Color[] = [];
     for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, m); if (!inside(m.elements[12], m.elements[14])) continue; at.push(m.clone().setPosition(m.elements[12] - MIDDLE, m.elements[13] - MIDDLE, m.elements[14] - MIDDLE)); if (o.instanceColor) { o.getColorAt(i, c); tints.push(c.clone()); } }
     if (!at.length) return;
-    const shape = shapeOf(o.geometry, name, tint, wind > 0, o.userData.past), bin = shape.bins; bin.casts ||= casts;
+    const shape = shapeOf(o.geometry, name, tint, wind > 0, o.userData.past), bin = shape.bins; bin.casts ||= casts; bin.gone = o.userData.gone;
     at.forEach((x, i) => { bin.at.push(x); if (tints.length) bin.tints[bin.at.length - 1] = tints[i]; });
   }
   for (const p of room.placed) {
@@ -323,7 +323,7 @@ export function convert(room: Room, world: Object3D, T: Record<string, Texture>)
     const mesh = new InstancedMesh(b.g, b.plant ? material(things.plant, { wind: b.wind, wrap: b.wrap }, { side: b.wind === .006 ? 'front' : 'double' }) : material(things.copy, { drawn: calm ? 1 : 0 }), b.at.length);
     b.at.forEach((m, i) => { mesh.setMatrixAt(i, m); if (b.tints.length) mesh.setColorAt(i, b.tints[i] ?? new Color(1, 1, 1)); });
     mesh.name = b.name; if (!b.casts) castsShadow(mesh, false); world.add(mesh); tell(b.plant ? 'plants' : 'copies of things', b.g.index!.count / 3, b.at.length);
-    if (!b.plant && b.past < 1e8) far(mesh, 'none');
+    if (b.gone) { far(mesh, 'none', { thin: b.gone * .7, gone: b.gone }); solid(mesh, false); } else if (!b.plant && b.past < 1e8) far(mesh, 'none');
     if (b.plant) kind(mesh, /cottonwood|juniper|mesquite|willow/.test(b.name) ? 'tree' : 'plant'); else if (/stone|pebble/.test(b.name)) kind(mesh, 'rock');
     // Pebbles of 8 cm. In the room nobody bumps into them; as solid things they wedged somebody who fell between a cliff's foot and those lying over it.
     if (b.name === 'stones') solid(mesh, false);
