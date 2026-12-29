@@ -22,5 +22,5 @@ test('only what lies wholly in the rock is left out', () => {
 });
 
 test('every kind of ground with beds holds them calm near the ground', () => {
-  for (const [name, { textures, code }] of Object.entries(ROCK)) if (textures.includes('strata')) assert.match(code, /smoothstep\(0\.0, 1\.0, p\.uv\.y\)/, name);
+  for (const [name, { textures, code }] of Object.entries(ROCK)) if (textures.includes('strata')) assert.match(code, /smoothstep\(0\.0, 1\.0, @loud\(m, wp, sn, p\.dist\)\)/, name);
 });
