@@ -23,6 +23,7 @@ Seventeen small zones join the ten large ones, and the world is laid out anew, o
 
 ## Known
 
+- **Click on the map in seven of the small zones:** the world still holds the drawing of the cook before, so one may land a few metres beside. The next world brings the new one.
 - **The seventeen small zones have no residents and no voices yet**
 - **They have the world's sky and haze,** not the night or the storm that some of them were built for
 - **The graphics process needs more memory than with 59,** and not only in Pine Hollow: there about 400 MB (measured with 58), on the way into Nine Dragon City 600 to 1,300 MB at the highest, and in the city 372 MB at rest. A cure comes with the next release
