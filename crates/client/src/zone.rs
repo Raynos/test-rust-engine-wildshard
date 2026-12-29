@@ -597,7 +597,7 @@ impl Zone {
         let pages = pages_of(self.rows(), ask)?;
         let pages = pages.into_iter().map(|p| self.sheet(p));
         let pages = pages.collect::<Result<_, _>>()?;
-        Ok(Plan::Pages { around, pages, tight: matches!(ask, Ask::Group(_, true)) })
+        Ok(Plan::Pages { around, pages, tight: matches!(ask, Ask::Group(_, true) | Ask::Near(.., true)) })
     }
 
     fn around(&self, group: u32) -> Result<Around, String> {
@@ -1684,7 +1684,7 @@ mod tests {
         }
         // What it doesn't have is refused, and ends nothing.
         for g in [groups, groups + 137, NONE] {
-            let asks = [Ask::Group(g, false), Ask::Near(g, 1), Ask::Tiles(tiles, 1, Blocks::Astc)];
+            let asks = [Ask::Group(g, false), Ask::Near(g, 1, false), Ask::Tiles(tiles, 1, Blocks::Astc)];
             assert!(asks.iter().all(|a| zone.answer(bench, a).is_err()), "{g}");
             assert!(zone.solid(g).is_err() && zone.map(g).is_err(), "{g}");
         }
@@ -1709,7 +1709,7 @@ mod tests {
                 .fold(0, |w, p| w | 1 << p);
             if which != 0 {
                 let answer = zone
-                    .answer(bench, &Ask::Near(g, which))
+                    .answer(bench, &Ask::Near(g, which, false))
                     .unwrap_or_else(|e| panic!("{g}: {e}"));
                 assert_eq!(
                     answer.len(),
@@ -1816,7 +1816,7 @@ mod tests {
             let pages = 0..group.page_count as u32;
             match pages.filter(near).fold(0, |w, p| w | 1 << p) {
                 0 => {}
-                which => asks.push(Ask::Near(g, which)),
+                which => asks.push(Ask::Near(g, which, false)),
             }
         }
         let tiles = shard.root.header.tile_count;

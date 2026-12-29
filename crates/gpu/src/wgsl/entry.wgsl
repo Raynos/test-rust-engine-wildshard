@@ -149,9 +149,9 @@ fn ws_corner(index: u32) -> Varying {
   let bare = near == MISSING && c.material != BAKED;
   // A near page has only zeros for clusters in the painted look, and would take their opacity.
   if (near < MISSING && c.material != BAKED) {
-    let e = near + 16u + (c.first_point + (index & 63u)) * 4u;
-    v.col = vec4f(unpack2x16float(ws_pages[e]), unpack2x16float(ws_pages[e + 1u])) * inst.tint;
-    v.extra = vec4f(unpack2x16float(ws_pages[e + 2u]), unpack2x16float(ws_pages[e + 3u]));
+    let live = ws_near_point(near, c.first_point + (index & 63u));
+    v.col = vec4f(unpack2x16float(live.x), unpack2x16float(live.y)) * inst.tint;
+    v.extra = vec4f(unpack2x16float(live.z), unpack2x16float(live.w));
   }
   v.origin = vec3f(inst.r0.w, inst.r1.w, inst.r2.w);
   v.seed = fract(inst.seed);

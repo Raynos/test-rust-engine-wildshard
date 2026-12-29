@@ -60,8 +60,8 @@ pub const SOLID: u32 = u32::MAX;
 /// In place of a number of tiles: asks for the map of a field, cut into the card's blocks. Which of them
 /// may stand at place 7.
 pub const MAP: u32 = u32::MAX - 1;
-/// In place of near pages, for a group: its shapes come packed, `format::tight`.
-pub const TIGHT: u32 = u32::MAX;
+/// Beside the bits that name near pages, or alone for a group: they come packed, `format::tight`. A group has 16 pages at most.
+pub const TIGHT: u32 = 1 << 31;
 
 /// What the last part of an answer says.
 fn is_map(ask: &Array) -> JsValue {
@@ -1509,9 +1509,8 @@ impl Loader {
             return self.let_go(ask); // the page has asked that one too
         }
         let wants = match (n(4), n(5)) {
-            (0, 0) => Ask::Group(what, false),
-            (0, TIGHT) => Ask::Group(what, true),
-            (0, near) => Ask::Near(what, near),
+            (0, near) if near & !TIGHT == 0 => Ask::Group(what, near == TIGHT),
+            (0, near) => Ask::Near(what, near & !TIGHT, near & TIGHT != 0),
             (SOLID, _) => Ask::Solid(what),
             (tiles, 0) => Ask::Tiles(what, tiles, Blocks::Astc),
             (tiles, _) => Ask::Tiles(what, tiles, Blocks::Bc7),

@@ -537,7 +537,7 @@ pub fn number_clusters(page: &mut [u32]) {
 /// place of any copy.
 pub fn page_kib(head: &PageHeader) -> u8 {
     let end = match head.kind {
-        page_kind::GEOMETRY if head.version == format::tight::VERSION => head.reserved0 as usize * 4,
+        page_kind::GEOMETRY | page_kind::NEAR if head.version == format::tight::VERSION => head.reserved0 as usize * 4,
         page_kind::GEOMETRY => head.triangle_offset as usize + head.triangle_count as usize * 4,
         page_kind::NEAR => head.point_offset as usize + head.point_count as usize * size_of::<NearPoint>(),
         _ => PAGE_BYTES as usize,

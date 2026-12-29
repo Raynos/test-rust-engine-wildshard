@@ -8,7 +8,7 @@ use format::coder::bc7;
 use format::zone::Blocks;
 use format::zone::today::{self, Maker, Order, Pack, Trouble};
 use format::tight::Packer;
-use format::{Model, NONE, PAGE_SIZE, PageEntry, PageLimits, SEGMENT_PAGES, Segment, U64, page_kind};
+use format::{Model, NONE, PAGE_SIZE, PageEntry, PageLimits, SEGMENT_PAGES, Segment, U64};
 
 use crate::zone::{
     COARSER_AT, MOST_KIDS, PAGES_AT, TEXTURES_AT, WEARS_AT, Wears, note_ball, patch, words as list_from,
@@ -118,7 +118,7 @@ pub enum Plan {
     Pages {
         around: Option<Around>,
         pages: Vec<(PageEntry, Sheet)>,
-        /// Shapes are packed on arrival: `format::tight`.
+        /// They are packed on arrival, but for pages of copies: `format::tight`.
         tight: bool,
     },
     /// Texture tiles, one after another, in the blocks that the card reads.
@@ -140,14 +140,20 @@ pub enum TileFrom {
 const PAGES: u32 = 0;
 const NEAR: u32 = 1;
 const TILES: u32 = 2;
-/// `PAGES`, packed.
+/// `PAGES` and `NEAR`, packed.
 const PACKED: u32 = 3;
+const NEAR_PACKED: u32 = 4;
 
 impl Plan {
     pub fn put(&self, out: &mut Vec<u32>) {
         match self {
             Plan::Pages { around, pages, tight } => {
-                out.push(if around.is_none() { NEAR } else if *tight { PACKED } else { PAGES });
+                out.push(match (around.is_some(), *tight) {
+                    (true, false) => PAGES,
+                    (true, true) => PACKED,
+                    (false, false) => NEAR,
+                    (false, true) => NEAR_PACKED,
+                });
                 if let Some(a) = around {
                     out.extend([a.group, a.first_part]);
                     put(out, &a.kids);
@@ -240,7 +246,7 @@ impl Plan {
             Some((entry, sheet))
         };
         let pages = (0..count).map(page).collect::<Option<_>>()?;
-        Some(Plan::Pages { around, pages, tight: what == PACKED })
+        Some(Plan::Pages { around, pages, tight: what == PACKED || what == NEAR_PACKED })
     }
 
     /// Hands over each stretch of the file that it takes: its first byte and its length. Some may come twice.
@@ -355,9 +361,9 @@ impl Bench {
                         };
                         patch(to, a, part, &mut wears).map_err(|e| bad(&e))?;
                         note_ball(to, &kit.balls);
-                        if *tight && entry.kind == page_kind::GEOMETRY {
-                            self.pack(to).map_err(|e| bad(&e))?;
-                        }
+                    }
+                    if *tight {
+                        self.pack(to).map_err(|e| bad(&e))?;
                     }
                 }
                 head[WEARS_AT / 4..].copy_from_slice(&wears);
@@ -393,7 +399,7 @@ impl Bench {
     /// The page as the card gets it, if its shaders read packed ones.
     fn pack(&mut self, page: &mut [u32]) -> Result<(), String> {
         let page: &mut [u32; PAGE_SIZE / 4] = page.try_into().map_err(|_| "room for a page")?;
-        self.packer.shape(page).map(|_| ()).map_err(|e| e.to_string())
+        self.packer.page(page).map_err(|e| e.to_string())
     }
 
     /// Makes one page, and returns its number.
@@ -690,7 +696,7 @@ mod tests {
         let mut page = vec![0u32; PAGE_SIZE / 4];
         let (points, clusters) = (400u32, 12u32);
         let first = 16 + clusters * 16;
-        (page[0], page[3]) = (page_kind::GEOMETRY as u32 | 1 << 8, clusters << 16);
+        (page[0], page[3]) = (format::page_kind::GEOMETRY as u32 | 1 << 8, clusters << 16);
         (page[4], page[5]) = (64 | (first * 4) << 16, (first + points * 5) * 4 | points << 16);
         page[6] = clusters;
         for c in 0..clusters {

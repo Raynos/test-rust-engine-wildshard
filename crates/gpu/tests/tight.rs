@@ -10,6 +10,7 @@ use wgpu::util::DeviceExt as _;
 
 /// For each cluster: 64 points with four words, the same of their ends, whether the first two have one end, and 96 triangles.
 const ROW: usize = 64 * 11 + 96;
+const _: () = assert!(ROW >= 800);
 const READ: &str = "
 @group(0) @binding(30) var<storage, read> asks: array<u32>;
 @group(0) @binding(31) var<storage, read_write> told: array<u32>;
@@ -31,13 +32,21 @@ fn put(at: u32, r: Raw) {
   }
   for (var t = 0u; t < c.triangles; t++) { told[row + 64u * 11u + t] = ws_tri(c, t); }
 }
+// For near pages: each ask is a page and how many points it has, and a row holds 200 of them.
+@compute @workgroup_size(1) fn near(@builtin(global_invocation_id) id: vec3u) {
+  let row = id.x * ROW;
+  for (var i = 0u; i < 200u; i++) {
+    let v = ws_near_point(asks[id.x] & 0xfffff000u, (asks[id.x] & 4095u) + i);
+    for (var k = 0u; k < 4u; k++) { told[row + i * 4u + k] = v[k]; }
+  }
+}
 ";
 
-fn read(device: &wgpu::Device, queue: &wgpu::Queue, code: &str, halves: Option<usize>, pages: &[u32], asks: &[u32]) -> Vec<u32> {
+fn read(device: &wgpu::Device, queue: &wgpu::Queue, entry: &str, code: &str, halves: Option<usize>, pages: &[u32], asks: &[u32]) -> Vec<u32> {
     let code = format!("const ROW = {ROW}u;\n{code}{READ}");
     let code = halves.map_or(code.clone(), |first| in_two(&code, first as u32));
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: None, source: wgpu::ShaderSource::Wgsl(code.into()) });
-    let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor { label: None, layout: None, module: &module, entry_point: Some("main"), compilation_options: Default::default(), cache: None });
+    let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor { label: None, layout: None, module: &module, entry_point: Some(entry), compilation_options: Default::default(), cache: None });
     let store = |words: &[u32]| device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents: bytemuck::cast_slice(words), usage: wgpu::BufferUsages::STORAGE });
     let size = (asks.len() * ROW * 4) as u64;
     let told = device.create_buffer(&wgpu::BufferDescriptor { label: None, size, usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC, mapped_at_creation: false });
@@ -99,8 +108,26 @@ fn made_up(clusters: &[(u8, u8)], spread: u32) -> [u32; PAGE_WORDS] {
     out
 }
 
+/// Near pages: made up ones, and those of `ZONES`.
+fn all_near() -> Vec<[u32; PAGE_WORDS]> {
+    let made = [3u32, 11, 16, 27, 32].map(|spread| {
+        let mut out = [0; PAGE_WORDS];
+        let head = PageHeader { kind: page_kind::NEAR, version: 1, point_offset: 64, point_count: 803, ..Default::default() };
+        out[..16].copy_from_slice(bytemuck::cast_slice(&[head]));
+        let mut last = spread;
+        for w in &mut out[16..16 + 803 * 4] {
+            last = last.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            *w = last.rotate_left(9) >> (32 - spread);
+        }
+        out
+    });
+    pages_of(page_kind::NEAR, made.to_vec())
+}
 fn all_pages() -> Vec<[u32; PAGE_WORDS]> {
-    let mut all: Vec<_> = [1, 5, 13, 22, 32].iter().map(|&s| made_up(&[(64, 96), (1, 1), (3, 1), (33, 40), (2, 9), (64, 30)], s)).collect();
+    let made = [1, 5, 13, 22, 32].iter().map(|&s| made_up(&[(64, 96), (1, 1), (3, 1), (33, 40), (2, 9), (64, 30)], s)).collect();
+    pages_of(page_kind::GEOMETRY, made)
+}
+fn pages_of(kind: u8, mut all: Vec<[u32; PAGE_WORDS]>) -> Vec<[u32; PAGE_WORDS]> {
     let nth = std::env::var("NTH").ok().and_then(|n| n.parse().ok()).unwrap_or(97);
     for path in std::env::var("ZONES").iter().flat_map(|z| z.split(',')) {
         let bytes = std::fs::read(path).expect("reads the zone");
@@ -109,7 +136,7 @@ fn all_pages() -> Vec<[u32; PAGE_WORDS]> {
             Ok(())
         };
         let (_, mut zone) = Today::open(&mut read, bytes.len() as u64).map_err(|e| e.to_string()).expect("a zone");
-        let list: Vec<u32> = zone.pages().iter().enumerate().filter(|p| p.1.kind == page_kind::GEOMETRY).map(|p| p.0 as u32).collect();
+        let list: Vec<u32> = zone.pages().iter().enumerate().filter(|p| p.1.kind == kind).map(|p| p.0 as u32).collect();
         for &page in list.iter().step_by(nth) {
             let mut out = [0; PAGE_WORDS];
             zone.page(page, &mut read, &mut out).map_err(|e| e.to_string()).expect("a page");
@@ -149,9 +176,9 @@ fn the_card_reads_the_same_from_packed_pages() {
     let half = plain.len() / PAGE_WORDS / 2;
     let mut clusters = 0;
     for asks in asks.chunks(20_000) {
-        let from_plain = read(&device, &queue, WORLD, None, &plain, asks);
+        let from_plain = read(&device, &queue, "main", WORLD, None, &plain, asks);
         for halves in [None, Some(half)] {
-            let from_packed = read(&device, &queue, &tight(WORLD), halves, &packed, asks);
+            let from_packed = read(&device, &queue, "main", &tight(WORLD), halves, &packed, asks);
             let wrong = from_plain.iter().zip(&from_packed).position(|(a, b)| a != b);
             assert!(wrong.is_none(), "cluster {} word {} in {halves:?}", wrong.unwrap_or(0) / ROW, wrong.unwrap_or(0) % ROW);
         }
@@ -171,4 +198,28 @@ fn the_card_reads_the_same_from_packed_pages() {
         clusters += asks.len();
     }
     println!("{clusters} clusters of {} pages read alike", plain.len() / PAGE_WORDS);
+
+    // Near pages: a thousand at most, or a buffer would be too large.
+    let (mut plain, mut packed, mut asks) = (vec![], vec![], vec![]);
+    for page in all_near().into_iter().take(1_000) {
+        let mut tight = page;
+        packer.near(&mut tight).expect("room");
+        assert!(format::tight::same_near(&page, &tight));
+        let points = page[5] >> 16;
+        asks.extend((0..points).step_by(200).map(|i| plain.len() as u32 | i));
+        plain.extend(page);
+        packed.extend(tight);
+    }
+    let points = |k: usize| (plain[(asks[k] & !4095) as usize + 5] >> 16) - (asks[k] & 4095);
+    let from_plain = read(&device, &queue, "near", WORLD, None, &plain, &asks);
+    for halves in [None, Some(plain.len() / PAGE_WORDS / 2)] {
+        let from_packed = read(&device, &queue, "near", &tight(WORLD), halves, &packed, &asks);
+        for (k, &ask) in asks.iter().enumerate() {
+            let many = points(k).min(200) as usize * 4;
+            let at = (ask & !4095) as usize + 16 + (ask & 4095) as usize * 4;
+            assert_eq!(from_packed[k * ROW..][..many], plain[at..][..many], "{k} in {halves:?}");
+            assert_eq!(from_plain[k * ROW..][..many], plain[at..][..many]);
+        }
+    }
+    println!("{} near pages read alike", plain.len() / PAGE_WORDS);
 }

@@ -35,7 +35,7 @@ pub enum Ask {
     /// All of a group: `Zone::answer`. Its shapes packed or not: `format::tight`.
     Group(u32, bool),
     /// Near pages of a group, a bit for each: `Zone::near_pages`.
-    Near(u32, u32),
+    Near(u32, u32, bool),
     /// So many texture tiles from this one on, in the blocks that the card reads: `Zone::tiles`.
     Tiles(u32, u32, Blocks),
     /// `Zone::solid`.
@@ -260,7 +260,7 @@ impl Pieces {
                     add(page.segment as usize);
                 }
             }
-            Ask::Near(group, which) => {
+            Ask::Near(group, which, _) => {
                 let g = t.groups.get(group).ok_or("no such group")?;
                 for i in (0..32).filter(|i| which >> i & 1 == 1) {
                     let owner = (i < g.page_count as u32).then(|| t.pages.get(g.first_page + i));
@@ -386,7 +386,7 @@ impl Rows<'_> {
 pub fn pages_of(rows: Rows, ask: &Ask) -> Result<Vec<u32>, String> {
     let (group, which) = match *ask {
         Ask::Group(group, _) => (group, None),
-        Ask::Near(group, which) => (group, Some(which)),
+        Ask::Near(group, which, _) => (group, Some(which)),
         _ => return Ok(Vec::new()),
     };
     let own = rows.of_group(group).ok_or("no such group")?;
@@ -524,7 +524,7 @@ mod tests {
                 match which.fold(0, |w, p| w | 1 << p) {
                     0 => {}
                     which => {
-                        ask(Ask::Near(g, which));
+                        ask(Ask::Near(g, which, false));
                     }
                 }
             }

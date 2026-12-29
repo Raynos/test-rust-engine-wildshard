@@ -15,5 +15,10 @@ fn ws_raw(c: Cluster, i: u32) -> Raw {
 }
 // The end alone.
 fn ws_end(c: Cluster, i: u32) -> u32 { return (ws_pages[c.points_at + i * 5u + 1u] >> 22u) - c.first_point; }
+// The author's colour and extra value of a point, four halves each, from a near page: two in a word. `i` counts all points of the page.
+fn ws_near_point(near: u32, i: u32) -> vec4u {
+  let at = near + 16u + i * 4u;
+  return vec4u(ws_pages[at], ws_pages[at + 1u], ws_pages[at + 2u], ws_pages[at + 3u]);
+}
 // The three corners of a triangle, a byte each: numbers of the cluster's points.
 fn ws_tri(c: Cluster, t: u32) -> u32 { return ws_pages[c.triangles_at + t]; }

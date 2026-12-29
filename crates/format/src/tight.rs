@@ -21,6 +21,18 @@
 //!           that they turn into and that aren't among them, all in the order x y z end u v, r g b glow, normal x y sun sky
 //! ```
 //!
+//! A NEAR page is packed too, in blocks of 32 points, since it names no clusters. Its values are halves, and their bits are packed as
+//! whole numbers:
+//!
+//! ```text
+//! header    version 2; reserved0: words used
+//! blocks    6 words for each 32 points:
+//!   0 to 3  lowest colour r g b a, lowest extra x y z w, 16 bits each
+//!   4       bits of r, g, b, a: 5 each | first word of the block's points, from the page's start: 12
+//!   5       bits of x, y, z, w: 5 each
+//! bits      the points of each block, all eight numbers side by side. A block starts a word
+//! ```
+//!
 //! An end is a number in the cluster's own list, points first. Where every point of a cluster stays where it is, ends take no bits.
 //! What lies behind the points turns into itself, whatever its end says.
 
@@ -33,6 +45,9 @@ use crate::zone::today::PAGE_WORDS;
 /// In the header of a page in this form.
 pub const VERSION: u8 = 2;
 pub const TAIL_WORDS: usize = 8;
+/// Of a near page: points in a block, and words that say how they are packed.
+pub const BLOCK_POINTS: usize = 32;
+pub const BLOCK_WORDS: usize = 6;
 const HEAD: usize = size_of::<PageHeader>() / 4;
 const RECORD: usize = 16;
 /// Numbers of a point that are packed, but for its end: x y z u v, then eight bytes.
@@ -95,6 +110,7 @@ impl Bits {
 /// Packs pages. One for many of them: it keeps its room.
 pub struct Packer {
     tails: Vec<[u32; TAIL_WORDS]>,
+    blocks: Vec<[u32; BLOCK_WORDS]>,
     bits: Bits,
     /// The page's points that the cluster in hand needs, its own first.
     list: Vec<u16>,
@@ -104,7 +120,7 @@ pub struct Packer {
 }
 impl Default for Packer {
     fn default() -> Self {
-        Packer { tails: vec![], bits: Bits::default(), list: vec![], seen: Box::new([(0, 0); 1024]), round: 0 }
+        Packer { tails: vec![], blocks: vec![], bits: Bits::default(), list: vec![], seen: Box::new([(0, 0); 1024]), round: 0 }
     }
 }
 
@@ -217,12 +233,97 @@ impl Packer {
     }
 }
 
-/// A whole page of shapes packed, from its bytes. None: it is of another kind, or packed already.
+/// A point's eight halves as numbers.
+fn halves(p: &[u32]) -> [u32; 8] {
+    std::array::from_fn(|k| p[k / 2] >> (16 * (k % 2)) & 0xffff)
+}
+
+impl Packer {
+    /// Packs a near page in its place, and says how many words it takes now. After an error the page is as it was.
+    pub fn near(&mut self, page: &mut [u32; PAGE_WORDS]) -> Result<usize> {
+        let head: PageHeader = cast_slice(&page[..HEAD])[0];
+        if head.kind != page_kind::NEAR || head.version >= VERSION || head.point_offset as usize != HEAD * 4 {
+            return Err(Error::Bad("not a plain near page"));
+        }
+        let count = head.point_count as usize;
+        let points = page.get(HEAD..HEAD + count * 4).ok_or(Error::Bad("near points of a page"))?.as_chunks::<4>().0;
+        let bits_at = HEAD + count.div_ceil(BLOCK_POINTS) * BLOCK_WORDS;
+        self.blocks.clear();
+        self.bits.words.clear();
+        for block in points.chunks(BLOCK_POINTS) {
+            let (mut low, mut high) = ([u32::MAX; 8], [0; 8]);
+            for p in block {
+                let v = halves(p);
+                for k in 0..8 {
+                    low[k] = low[k].min(v[k]);
+                    high[k] = high[k].max(v[k]);
+                }
+            }
+            let wide: [u32; 8] = std::array::from_fn(|k| bits_of(high[k] - low[k]));
+            let four = |v: &[u32]| v[0] | v[1] << 5 | v[2] << 10 | v[3] << 15;
+            let start = bits_at + self.bits.words.len();
+            if start >= PAGE_WORDS {
+                return Err(Error::Bad("a near page that grows too large when it is packed"));
+            }
+            let two = |k: usize| low[k * 2] | low[k * 2 + 1] << 16;
+            self.blocks.push([two(0), two(1), two(2), two(3), four(&wide[..4]) | (start as u32) << 20, four(&wide[4..])]);
+            for p in block {
+                let v = halves(p);
+                (0..8).for_each(|k| self.bits.put(v[k] - low[k], wide[k]));
+            }
+            self.bits.close();
+        }
+        let used = bits_at + self.bits.words.len();
+        if used > PAGE_WORDS {
+            return Err(Error::Bad("a near page that grows too large when it is packed"));
+        }
+        page[HEAD..bits_at].copy_from_slice(cast_slice(&self.blocks));
+        page[bits_at..used].copy_from_slice(&self.bits.words);
+        page[used..].fill(0);
+        let head: &mut PageHeader = &mut cast_slice_mut(&mut page[..HEAD])[0];
+        (head.version, head.reserved0) = (VERSION, used as u16);
+        Ok(used)
+    }
+
+    /// Packs a page of either kind. One of copies stays as it is.
+    pub fn page(&mut self, page: &mut [u32; PAGE_WORDS]) -> Result<()> {
+        match (page[0] & 255) as u8 {
+            page_kind::GEOMETRY => self.shape(page).map(|_| ()),
+            page_kind::NEAR => self.near(page).map(|_| ()),
+            _ => Ok(()),
+        }
+    }
+}
+
+/// Near point `i` of a packed page, as the plain one has it.
+pub fn near_point(page: &[u32], i: usize) -> [u32; 4] {
+    let block = &page[HEAD + i / BLOCK_POINTS * BLOCK_WORDS..][..BLOCK_WORDS];
+    let wide: [u32; 8] = std::array::from_fn(|k| block[4 + k / 4] >> (5 * (k % 4)) & 31);
+    let mut at = (i % BLOCK_POINTS) as u32 * wide.iter().sum::<u32>();
+    let v = wide.map(|n| {
+        at += n;
+        take(page, (block[4] >> 20) as usize, at - n, n)
+    });
+    std::array::from_fn(|k| block[k] + (v[k * 2] | v[k * 2 + 1] << 16))
+}
+/// Holds a packed near page against the plain one that it was made from. `false` if a bit differs.
+pub fn same_near(plain: &[u32], packed: &[u32]) -> bool {
+    let head: PageHeader = cast_slice(&plain[..HEAD])[0];
+    let header = (0..HEAD).all(|k| match k {
+        0 => packed[0] == plain[0] & !0xff00 | (VERSION as u32) << 8,
+        6 => packed[6] & 0xffff == plain[6] & 0xffff,
+        _ => packed[k] == plain[k],
+    });
+    header && (0..head.point_count as usize).all(|i| near_point(packed, i) == plain[HEAD + i * 4..][..4])
+}
+
+/// A whole page of shapes or near points packed, from its bytes. None: it is of another kind, or packed already.
 pub fn packed(page: &[u8]) -> Option<Box<[u32; PAGE_WORDS]>> {
     let mut words = Box::new([0; PAGE_WORDS]);
     cast_slice_mut::<u32, u8>(&mut words[..]).get_mut(..page.len())?.copy_from_slice(page);
-    let shapes = words[0] & 255 == page_kind::GEOMETRY as u32 && words[0] >> 8 & 255 != VERSION as u32;
-    shapes.then(|| Packer::default().shape(&mut words).expect("the engine's own pages have room")).map(|_| words)
+    let kinds = [page_kind::GEOMETRY, page_kind::NEAR].map(u32::from);
+    let plain = kinds.contains(&(words[0] & 255)) && words[0] >> 8 & 255 != VERSION as u32;
+    plain.then(|| Packer::default().page(&mut words).expect("the engine's own pages have room")).map(|_| words)
 }
 
 /// `n` bits, 0 to 32, from bit `bit` after a word on. The shaders do the same.
@@ -365,6 +466,28 @@ mod tests {
                 assert_eq!(packed[6] >> 16, used as u32);
                 assert!(packer.shape(&mut packed).is_err(), "a page is packed once");
             }
+        }
+    }
+
+    #[test]
+    fn a_near_page_gives_the_same_words() {
+        for (count, spread) in [(0u32, 1), (1, 32), (32, 9), (33, 32), (700, 32), (1000, 5)] {
+            let mut plain = [0; PAGE_WORDS];
+            let head = PageHeader { kind: page_kind::NEAR, version: 1, point_offset: 64, point_count: count as u16, page: 9, ..Default::default() };
+            plain[..HEAD].copy_from_slice(cast_slice(&[head]));
+            let mut last = 3u32;
+            for w in &mut plain[HEAD..HEAD + count as usize * 4] {
+                last = last.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                *w = last.rotate_left(9) >> (32 - spread);
+            }
+            let mut packed = plain;
+            let used = Packer::default().near(&mut packed).expect("room");
+            assert!(same_near(&plain, &packed) && packed[6] >> 16 == used as u32, "{count} {spread}");
+            if count > 1 {
+                packed[used - 1] ^= 1;
+                assert!(!same_near(&plain, &packed));
+            }
+            assert!(Packer::default().near(&mut packed).is_err(), "a page is packed once");
         }
     }
 

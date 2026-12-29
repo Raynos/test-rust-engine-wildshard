@@ -2186,9 +2186,7 @@ impl World {
             let tiles = if a.tiles { a.pages as u32 } else { 0 };
             let near = match a.tiles {
                 true => (r.gpu.blocks == Blocks::Bc7) as u32,
-                false if a.near => a.first_page,
-                false if r.gpu.setup.tight => crate::loader::TIGHT,
-                false => 0,
+                false => u32::from(r.gpu.setup.tight) * crate::loader::TIGHT | if a.near { a.first_page } else { 0 },
             };
             let ask = Array::of5(
                 &self.turn.into(),

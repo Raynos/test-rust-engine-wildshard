@@ -1788,7 +1788,7 @@ mod tests {
                 .find(guard)
                 .expect("only the others read the near page");
             assert!(own < near);
-            let reads = |text: &str| text.matches("= near + 16u").count();
+            let reads = |text: &str| text.matches("= ws_near_point(near, ").count();
             let (before, after) = code.split_at(near);
             let inside = &after[..after.find("\n  }").unwrap()];
             assert_eq!((reads(before), reads(inside), reads(after)), (0, 1, 1));

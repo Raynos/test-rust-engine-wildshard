@@ -102,7 +102,7 @@ fn sea_of(shard: &Shard, zone: &Zone, facts: &Facts) -> Sea {
             sea.near.push(NONE);
             let of = tables.pages.get(group.first_page + p as u32).unwrap();
             if of.near_page != NONE {
-                let near = zone.answer(bench, &Ask::Near(g, 1 << p)).unwrap();
+                let near = zone.answer(bench, &Ask::Near(g, 1 << p, false)).unwrap();
                 *sea.near.last_mut().unwrap() = (sea.pages.len() / PAGE) as u32;
                 sea.pages
                     .extend(words::<u32>(&near[PAGES_AT..][..PAGE_SIZE]));

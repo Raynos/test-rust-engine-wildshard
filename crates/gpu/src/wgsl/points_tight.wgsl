@@ -54,3 +54,21 @@ fn ws_tri(c: Cluster, t: u32) -> u32 {
   let v = ws_take(c.triangles_at, t * 3u * n, 3u * n);
   return extractBits(v, 0u, n) | (extractBits(v, n, n) << 8u) | (extractBits(v, 2u * n, n) << 16u);
 }
+fn ws_two(at: u32, bit: u32, x: u32, y: u32) -> u32 {
+  let v = ws_take(at, bit, x + y);
+  return extractBits(v, 0u, x) | (extractBits(v, x, y) << 16u);
+}
+fn ws_near_point(near: u32, i: u32) -> vec4u {
+  let block = near + 16u + (i >> 5u) * 6u;
+  let own = ws_pages[block + 4u];
+  let a = (vec4u(own) >> vec4u(0u, 5u, 10u, 15u)) & vec4u(31u);
+  let b = (vec4u(ws_pages[block + 5u]) >> vec4u(0u, 5u, 10u, 15u)) & vec4u(31u);
+  let two = vec4u(a.x + a.y, a.z + a.w, b.x + b.y, b.z + b.w);
+  let at = near + (own >> 20u);
+  let b0 = (i & 31u) * (two.x + two.y + two.z + two.w);
+  let b1 = b0 + two.x;
+  let b2 = b1 + two.y;
+  let b3 = b2 + two.z;
+  return vec4u(ws_pages[block], ws_pages[block + 1u], ws_pages[block + 2u], ws_pages[block + 3u])
+       + vec4u(ws_two(at, b0, a.x, a.y), ws_two(at, b1, a.z, a.w), ws_two(at, b2, b.x, b.y), ws_two(at, b3, b.z, b.w));
+}
