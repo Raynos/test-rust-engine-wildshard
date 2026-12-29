@@ -2,7 +2,7 @@
 // hides the sun from it (the evening glow then shines there), and what the lamps give it. All in the room's own metres.
 import { Color, DataUtils } from 'three';
 import { pixels } from '@engine2/sdk';
-import { AIR, OVER, SKY } from '../shaders/common.ts';
+import { AIR, CALM, SKY } from '../shaders/common.ts';
 import { there, type Room } from './build-room.ts';
 import { lighting } from './room/render/lit.ts';
 
@@ -18,13 +18,13 @@ export function skyAt(channel = 0): (x: number, y: number, z: number) => number 
   };
 }
 
-/** How high a point of a wall stands over the ground seven metres before it, as a share of OVER, 1 where there is no level ground (the room: `overGround` in base/air.ts, with its picture of the ground read as its card reads it). Down there it holds the beds calm. */
+/** How high a point of a wall stands over the ground seven metres before it, from 0 where the beds are still calm to 1 where they are loud, 1 where there is no level ground (the room: `overGround` in base/air.ts, with its picture of the ground read as its card reads it). Outside that step it says the same everywhere, so the cook may simplify the rock as freely as before. */
 export function overGround(): (x: number, y: number, z: number, n: readonly number[]) => number {
   const { data, width: nx, height: nz } = lighting.uSunLine.value!.image as { data: Uint16Array; width: number; height: number }, O = lighting.uSunLineO.value, I = lighting.uSunLineInv.value;
   const ground = (i: number, k: number): number => DataUtils.fromHalfFloat(data[(clamp(k, 0, nz - 1) * nx + clamp(i, 0, nx - 1)) * 2 + 1]);
   return (x, y, z, n) => {
     const l = Math.max(Math.hypot(n[0], n[2]), .05), u = (x + n[0] / l * 7 - O.x) * I.x * nx - .5, w = (z + n[2] / l * 7 - O.y) * I.y * nz - .5, i = Math.floor(u), k = Math.floor(w), a = u - i, b = w - k;
-    return clamp((y - (ground(i, k) * (1 - a) + ground(i + 1, k) * a) * (1 - b) - (ground(i, k + 1) * (1 - a) + ground(i + 1, k + 1) * a) * b) / OVER, 0, 1);
+    return clamp((y - (ground(i, k) * (1 - a) + ground(i + 1, k) * a) * (1 - b) - (ground(i, k + 1) * (1 - a) + ground(i + 1, k + 1) * a) * b - CALM[0]) / (CALM[1] - CALM[0]), 0, 1);
   };
 }
 
