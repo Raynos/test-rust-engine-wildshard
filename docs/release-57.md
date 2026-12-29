@@ -39,6 +39,7 @@ Mossgate's rope bridges can be crossed, Brasscap has its evening sun again, and 
 - **White flecks on Cratefall's lake on phones** are still there
 - **Steep gullies can still hold somebody for some seconds,** one chance walk in twenty in the Village; that comes with 58
 - **On computers with little graphics memory Nine Dragon City stays the plainer one**
+- **On computers with a middling amount of graphics memory a large shadow beside the city's arrival square is missing.** What throws it stands 157 m off and is let go at 143 m. Seen after the release, by the code it was so in 56.1 too
 - **The Mac app doesn't compile from this release's sources:** one comparison in crates/gpu/src/timers.rs is unknown there. The cure comes right after
 
 ## For those who work on it
