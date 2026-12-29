@@ -10,8 +10,9 @@ pub const SMALLEST: f32 = 0.7;
 const SMALLER: f32 = 0.05;
 const LARGER: f32 = 0.02;
 /// A zone may let the picture get smaller than `SMALLEST` where that isn't enough: `Pace::may_go_to`. Then a frame may take so
-/// much longer than the usual aim, 8 ms and not 6, which is about 93 pictures a second. It goes no further down than that needs.
-const SOFTER: f32 = 4.0 / 3.0;
+/// much longer than the usual aim, 8.7 ms and not 6, which is 93 to 97 pictures a second on an M5 Max. It goes no further down than
+/// that needs: with 8 ms a street that had 103 at `SMALLEST` lost sharpness and won nothing.
+const SOFTER: f32 = 1.45;
 /// Down there it changes by so much at once, since every dot is larger.
 const FINE: f32 = 0.02;
 /// Seconds between two such steps on the way back, for whoever has left that zone.
@@ -307,7 +308,8 @@ impl Pace {
             let larger = (was + FINE).min(SMALLEST);
             if over > SOFTER * 1.03 {
                 self.part = (was - FINE).max(self.floor);
-            } else if over * (larger / was).powi(2) < SOFTER * 0.98 {
+            } else if over * larger / was < SOFTER * 0.98 {
+                // Only about half of a frame's time there goes by the picture's size.
                 self.part = larger;
             }
         } else if over > 1.05 {
@@ -484,7 +486,7 @@ mod tests {
         let down = on_a_computer(&mut pace, fixed, whole, 60.0);
         assert!(down.windows(2).all(|w| w[1] < w[0] && w[0] - w[1] < FINE + 1e-4), "{down:?}");
         let at = *down.last().unwrap();
-        assert!((0.55..0.58).contains(&at), "{at}");
+        assert!((0.59..0.64).contains(&at), "{at}");
         // It stays where it is.
         assert_eq!(on_a_computer(&mut pace, fixed, whole, 120.0), [at]);
         // Lighter by 1.5 ms, and it needs less.
@@ -493,6 +495,24 @@ mod tests {
         // With room for the usual smallest it goes back to that, and with more beyond it.
         assert_eq!(on_a_computer(&mut pace, 1.0, 11.5, 60.0).last(), Some(&SMALLEST));
         assert_eq!(on_a_computer(&mut pace, 1.0, 3.0, 60.0).last(), Some(&1.0));
+    }
+
+    #[test]
+    fn a_street_with_pictures_enough_keeps_the_usual_smallest_and_gets_it_back() {
+        // 8.3 ms at 0.70, 103 pictures a second.
+        let (fixed, whole) = (2.7, 11.5);
+        let mut pace = Pace::new(6.0);
+        pace.may_go_to(Some(0.55));
+        assert_eq!(on_a_computer(&mut pace, fixed, whole, 60.0).last(), Some(&SMALLEST));
+        assert_eq!(pace.smallest, SMALLEST);
+        // And so it does for whoever comes from the fullest place.
+        assert_eq!(on_a_computer(&mut pace, 20.0, 20.0, 30.0).last(), Some(&0.55));
+        assert_eq!(on_a_computer(&mut pace, fixed, whole, 60.0).last(), Some(&SMALLEST));
+        // Where a frame goes by the picture's size alone it doesn't swing either.
+        for whole in [17.0, 19.0, 21.0, 23.0, 25.0, 27.0] {
+            on_a_computer(&mut pace, 0.0, whole, 30.0);
+            assert_eq!(on_a_computer(&mut pace, 0.0, whole, 60.0).len(), 1, "{whole}");
+        }
     }
 
     #[test]
