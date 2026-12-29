@@ -429,6 +429,8 @@ pub(crate) struct Starving {
     pub down: f32,
     /// For so many seconds something has waited in vain.
     waits_s: f32,
+    /// So many pages had been copied by the last frame.
+    copied: u32,
     /// It gave way here, so nothing comes back before the camera moves.
     gave: bool,
     /// After a jump: the distances still grow, and detail waits for that.
@@ -1343,6 +1345,13 @@ impl Brain {
         }
     }
 
+    /// The pools got larger. What didn't fit at this rest may fit now, so detail looks once more, however long somebody has stood still.
+    pub(crate) fn has_more_room(&mut self) {
+        let z = &mut self.sizes;
+        (z.quiet_s, z.too_fine, z.fitted) = (0.0, None, None);
+        (z.rest_rises, z.patience, z.barred) = (0, 0.0, 0.0);
+    }
+
     /// Picks the margin and the quality from the last sweep.
     fn choose(&mut self) {
         // The pools gave up what is shown, though it still stands there. So they tell what the goal needs, and that
@@ -1417,7 +1426,7 @@ impl Brain {
         // Shapes that haven't come yet bring more, and how much is anybody's guess: in the city, at the lowest detail there is,
         // 9,154 pages of them brought 10,800. So detail grows once only a few are left, and as if each brought four.
         // An old sweep doesn't know what has come since. Then all that still waits in line counts.
-        let missing = if by_need || self.cfg.begins_least { (self.queued.len() as u32 + self.stats.in_flight) as f32 } else { at(&self.sizes.blind, halvings) };
+        let missing = if by_need || self.cfg.begins_least { self.still_waits() } else { at(&self.sizes.blind, halvings) };
         let unseen = missing / (self.pages.needed as f32).max(1.0);
         let fills_to = if by_need { FILLS_BY_NEED } else { ARRIVES_TO } / (1.0 + ARRIVAL_BRINGS * unseen);
         let (over, to) = match (self.settling, self.cfg.back_px_per_s > 0.0) {
@@ -1744,6 +1753,12 @@ impl Brain {
         self.stats.seen_px[0] * land.max(models) <= self.cfg.limit_px * 1.02
     }
 
+    /// How much waits, without what can't be had, such as textures that don't fit even at their least sharp.
+    fn still_waits(&self) -> f32 {
+        let s = &self.stats;
+        (self.queued.len() as u32 + s.in_flight).saturating_sub(s.lost_queued + s.lost_pages + s.no_room) as f32
+    }
+
     /// While something waits in vain because the pools are too small for all that is needed, everything gives way, step by step. And it
     /// comes back only as far as that surely fits. Only with `Config::begins_least`: a roomier store has levels enough.
     fn starve(&mut self) {
@@ -1756,18 +1771,23 @@ impl Brain {
         // At rest what was let go comes back only below the mark, see `gaps.rs`. The levels of detail go there by themselves if they can.
         let ends = self.rests() && self.now - self.sizes.changed_at > f64::from(STARVES_S[1]);
         let most = if ends { MARK + MARK_IS_HELD } else { FULL };
-        let waits = self.queued.len() as f32 + self.stats.in_flight as f32 > needed * FEW_WAIT;
+        let waits = self.still_waits() > needed * FEW_WAIT;
+        // Pages are here and find no place, though the store isn't quite full: what is free lies in pieces too small for them. Nothing
+        // is spare then, so only less detail makes room, and all else that has come waits behind them.
+        let copied = self.stats.copied_pages;
+        let stuck = copied == self.sizes.starving.copied && self.pages.spare == 0 && self.held.iter().any(|h| h & crate::load::TILE == 0);
+        self.sizes.starving.copied = copied;
         let begins = self.settles_yet();
         let s = &mut self.sizes.starving;
         if self.jump {
             let least = if self.arrive.grows { STARVES_FIRST } else { 0.0 };
-            *s = Starving { down: least, feeds: least > 0.0, brings: FEED_BRINGS[1], ..Starving::default() };
+            *s = Starving { down: least, feeds: least > 0.0, brings: FEED_BRINGS[1], copied, ..Starving::default() };
             return;
         }
         if self.moved > 0.0 {
             (s.gave, s.feeds) = (false, false);
         }
-        if full > most {
+        if full > most || stuck {
             s.same_s = 0.0;
             if heard {
                 s.waits_s += self.dt;
@@ -2358,12 +2378,12 @@ mod tests {
 
     /// Whoever stands still for a while gets no other quality any more, and that would have woken everybody. Shared out
     /// otherwise, the same quality still means another reach for each part. Whoever has slept through it does something new
-    /// when all are woken once more.
+    /// when all are woken once more. Pages that come let detail look again, and that wakes everybody too: so once without them.
     #[test]
     fn nobody_sleeps_on_when_detail_is_shared_anew() {
         let world = heavy();
         // Two pools that are too small for all of it.
-        for limit in [2_300, 2_550] {
+        for (limit, opens) in [(2_300, false), (2_550, false), (2_300, true), (2_550, true)] {
             let mut rig = visit(&world, limit);
             let rest = |rig: &mut crate::sim::flight::Rig, seconds: u32| {
                 for _ in 0..seconds * 120 {
@@ -2376,13 +2396,17 @@ mod tests {
             };
             let was = rest(&mut rig, 30);
             rig.brain.gives_way(0.0);
-            rig.brain.open_pages(limit);
+            if opens {
+                rig.brain.open_pages(limit);
+            }
             let now = rest(&mut rig, 20);
             rig.brain.wake(true, true);
             let woken = rest(&mut rig, 20);
             let all = format!("{limit} pages: {was:?}, then {now:?}, and all woken {woken:?}");
-            println!("LATE {all}");
-            assert!(was.0 < 1.0 && now.1 != was.1, "nothing is shared otherwise, so this shows nothing: {all}");
+            println!("LATE {opens} {all}");
+            // Where detail looks again, it fills the pool to the same mark as before: as many pages, and other ones.
+            let is_other = if opens { now != was } else { now.0 == was.0 && now.1 != was.1 };
+            assert!(was.0 < 1.0 && is_other, "nothing is shared otherwise, so this shows nothing: {all}");
             assert_eq!(now, woken, "some sleep on: {all}");
         }
     }
@@ -2404,6 +2428,29 @@ mod tests {
         let (few, enough) = (short(2_300), short(11_000));
         assert!(few.0 && !enough.0, "{few:?} {enough:?}");
         assert!(few.1 < 0.98 && enough.1 == 1.0, "{few:?} {enough:?}");
+    }
+
+    /// Pages that come while somebody stands still are there for what they lack. In the page of release 56 the pool was 0.6 full after that, and
+    /// detail stayed at 0.85 for good: it had stood still for longer than `FREEZES_S`.
+    #[test]
+    fn pages_that_come_late_bring_detail_back_at_rest() {
+        let world = heavy();
+        for limit in [2_300, 2_600, 2_900] {
+            let mut rig = visit(&world, limit);
+            for f in 0..120 * 20 {
+                stand(&mut rig, 0.0, f == 0);
+            }
+            let was = rig.brain.stats.quality;
+            rig.brain.open_pages(11_000);
+            for _ in 0..120 * 30 {
+                stand(&mut rig, 0.0, false);
+            }
+            let s = &rig.brain.stats;
+            println!("LATE PAGES {limit}: detail {was:.3} before, {:.3} after, {:.2} full", s.quality, s.full[0]);
+            assert!(was < SHORT, "{limit}: nothing was missing, so this shows nothing");
+            assert_eq!(s.quality, 1.0, "{limit}: there is room, and detail stays at {was:.3}");
+            rig.check().unwrap();
+        }
     }
 
     /// Where the pool stays far too small, detail that comes back faster doesn't swing: it comes to rest and stays.

@@ -1,7 +1,7 @@
 //! Checks that the picture is whole. They look at the imitation GPU, not at the brain's own
 //! notes, so a mistake in the brain can't hide itself.
 
-use crate::brain::{BLOCK_RECORD, BLOCK_TRIS, Brain, COPIES, DrawEntry, EASING, FIXED, GROW_WAY, NEAR_LACKS, NO_CAP, NO_SLOT, Node, ON, PAGE, SUPER_RECORD, USED, ZONE_RECORD, ZONE_TRIS, key};
+use crate::brain::{BLOCK_RECORD, BLOCK_TRIS, Brain, COPIES, DrawEntry, EASING, FIXED, GROW_WAY, NEAR_LACKS, NO_CAP, NO_SLOT, Node, ON, PAGE, SUPER_RECORD, UNSEEN, USED, ZONE_RECORD, ZONE_TRIS, key};
 use crate::layout::mix;
 use crate::meta::{ChildRef, MODEL, NEAR};
 use crate::seats::{Needing, RUNGS, tighter};
@@ -833,6 +833,26 @@ pub fn near_lacks(b: &Brain) -> [u32; 2] {
         if b.lacks_near(n, b.shown_at(n)) {
             let bare = finer(b, i).next().is_none() || finer(b, i).any(|(bit, k, _)| n.kids_on >> bit & 1 == 0 && b.sees(n.cell, &k.bounds()));
             out[usize::from(!(bare && b.sees(n.cell, &n.bx)))] += u32::from(n.pages);
+        }
+    }
+    out
+}
+
+/// Groups that are to be drawn, are loaded, and wait for near pages which nobody has asked for.
+pub fn waits_in_vain(b: &Brain) -> Vec<u32> {
+    let mut out = Vec::new();
+    for n in b.nodes.iter().filter(|n| n.is(USED) && !n.is(FIXED) && !n.is(ON) && n.linked == n.need) {
+        let a = &b.pages.assets[n.asset as usize];
+        let least = b.nearest(b.local(n.cell), n.cell, n.group, false);
+        let reach = b.far(&b.soft, [n.reach, n.cap], !n.is(UNSEEN)).min(b.held(n));
+        let due = a.state == State::Live && least.until < 0.0 && box_dist(b.local(n.cell), &n.bx).max(least.near) < reach;
+        let settled = n.parents().iter().all(|p| {
+            let p = &b.nodes[(p >> 5) as usize];
+            p.is(ON) && p.w == 1.0
+        });
+        let d = b.shown_at(n);
+        if due && settled && d <= b.live[0] && b.waits_for_near(n, d) && b.pages.table.get(a.key ^ u64::from(NEAR)).is_none() {
+            out.push(n.group);
         }
     }
     out

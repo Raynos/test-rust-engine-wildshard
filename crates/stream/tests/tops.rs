@@ -9,7 +9,7 @@ use stream::nearest::Stands;
 use stream::pos::{Box3, V3, box_dist, len, sub};
 use stream::real::RealZone;
 use stream::sim::{flight::Rig, host::Net, model::World};
-use stream::{Config, WorldPos, check};
+use stream::{Config, Sabotage, WorldPos, check};
 
 /// Bytes on a boundary that a shard's records need.
 struct File(Vec<u128>, usize);
@@ -244,4 +244,80 @@ fn who_flies_up_to_it_sees_what_who_jumps_there_sees() {
             }
         }
     }
+}
+
+/// Whoever stands among copies while detail is low sees all that is to come on. The last group of a model counts as near by its
+/// batches, and nothing that hangs from it comes before it. Its own nearest copy may stand farther off than it would load for.
+#[test]
+#[ignore = "reads whole shards"]
+fn nothing_waits_for_near_pages_that_nobody_asks_for() {
+    let mut before = 0;
+    for (path, file) in files() {
+        let shard = format::Shard::parse(file.bytes()).expect("a shard; a published file has to go through `cook back` first");
+        let costs = Costs::of(&shard).unwrap();
+        let (stands, near) = (Stands::of(&shard, &costs, &|_, _| None), shard.tables.pages.iter().map(|e| e.near_page).collect::<Vec<u32>>());
+        let zone = RealZone::read(file.bytes()).unwrap();
+        // Where a batch counts as here and the nearest copy of its model stands so far off that only the zone's own shader reaches
+        // it. Of small models, which load late: one spot for each, evenly out of all of them.
+        let all = hangs(&zone, &costs);
+        let (mut dice, mut tops) = (Dice(0x9E37_79B9), Vec::<(u32, V3)>::new());
+        for h in &all {
+            let error = zone.ups(h.batch).iter().find(|u| u.group == h.top).expect("its top").error;
+            if tops.iter().any(|t| t.0 == h.top) || !(0.02..0.075).contains(&error) || !zone.tex(h.top).iter().any(|t| t.is_near()) {
+                continue;
+            }
+            let copies: Vec<&Clump> = all.iter().filter(|o| o.top == h.top).flat_map(|o| &costs.clumps[o.clumps.clone()]).collect();
+            let at = (0..200).map(|_| -> V3 { std::array::from_fn(|k| dice.roll(h.own[k] - 14.0, h.own[k + 3] + 14.0)) }).find(|&at| {
+                let (top, copy) = (stands.away(&costs, h.top, at, 0.0), copies.iter().map(|c| len(sub(c.at, at)) - c.radius).fold(f32::MAX, f32::min));
+                box_dist(at, &h.wide).max(top.near) == 0.0 && top.until < 0.0 && (36.0..41.0).contains(&copy)
+            });
+            tops.extend(at.map(|at| (h.top, at)));
+        }
+        let spots: Vec<V3> = tops.iter().step_by((tops.len() / 16).max(1)).map(|t| t.1).take(16).collect();
+        println!("{path}: {} models have such a spot, {} of them are looked at", tops.len(), spots.len());
+        let world = World::from_layout(vec![zone], &[0]);
+        // TOPS_SPOT=x,y,z is looked at first: where a jump into the zone ends.
+        let named = std::env::var("TOPS_SPOT").ok().map(|s| s.split(',').map(|n| n.parse::<f32>().expect("metres")).collect::<Vec<_>>());
+        let spots: Vec<V3> = named.iter().map(|n| [n[0], n[1], n[2]]).chain(spots).take(8).collect();
+        // The longest that any group waits in vain, in frames. Pages come over a line, so most of them after the first picture.
+        let run = |sabotage: Sabotage, view_first: bool| {
+            let cfg = Config { sabotage, view_first, ..Config::laptop() };
+            let net = Net { segment: 1, bytes_per_s: 25.0e6, ..Net::local() };
+            let (mut longest, mut pages) = (Vec::new(), 0);
+            for &at in &spots {
+                let mut rig = Rig::new(cfg, net, &world, 7);
+                rig.host.near_pages = vec![near.clone()];
+                rig.step = 1.0 / 60.0;
+                rig.brain.set_costs(0, costs.clone());
+                rig.brain.set_stands(0, stands.clone());
+                rig.brain.line_brings(25.0e6, 0.02);
+                rig.brain.is_too_large(0, true);
+                rig.brain.is_unseen(true);
+                let mut since = std::collections::HashMap::<u32, u32>::new();
+                let mut most = (0, 0);
+                for f in 0..10 * 60 {
+                    rig.brain.look([-1.0, 0.0, 0.0]);
+                    rig.frame(WorldPos::new(0, 0, at), [0.0; 3], f == 0, &mut |work| work());
+                    let now: BTreeSet<u32> = check::waits_in_vain(&rig.brain).into_iter().collect();
+                    since.retain(|g, _| now.contains(g));
+                    for g in now {
+                        let n = since.entry(g).or_default();
+                        *n += 1;
+                        most = most.max((*n, g));
+                    }
+                }
+                longest.push(most);
+                pages += check::near_held(&rig.brain);
+            }
+            println!("{path}, {sabotage:?}, view first {view_first}: longest wait in vain at each place, in frames, and whose: {longest:?}; {pages} near pages held");
+            longest.iter().map(|m| m.0).max().unwrap_or(0)
+        };
+        for view_first in [false, true] {
+            before = before.max(run(Sabotage::OnlyItsCopyAsks, view_first));
+            let after = run(Sabotage::None, view_first);
+            // A group asks when its turn to be looked at comes, and that takes some frames: 4 to 7 here, against 60 and more without asking.
+            assert!(after <= 12, "{path}, view first {view_first}: {after} frames");
+        }
+    }
+    assert!(before > 60, "by the nearest copy alone some have to wait in vain for a second, or this test sees nothing");
 }

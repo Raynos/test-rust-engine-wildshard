@@ -55,11 +55,15 @@ pub enum In {
     /// On phones: goes up by one when the page is hidden, and by one when it is seen again. So while it is odd nothing goes to the
     /// card, and whoever finds it changed knows that the page was away, even if nobody ran meanwhile. See `gpu::device::is_hidden`.
     Hidden,
-    /// 1 while a still picture lies over the canvas, on the way to another place. Then no hand moves the camera, and what is missing comes at full width.
+    /// 1 while a still picture lies over the canvas, on the way to another place, 2 while it only fades in: see [`UNDER_WAY`]. Then no hand moves the camera, and what is missing comes at full width.
     Unseen,
     Name,
     Count = In::Name as isize + MOST_LETTERS as isize,
 }
+
+/// `In::Unseen` while the still picture fades in. The camera is at the other place already and all that it needs is on its way,
+/// but the canvas keeps the last picture of the old place, or one would see the other half made.
+pub const UNDER_WAY: i32 = 2;
 
 #[derive(Clone)]
 pub struct Shared {

@@ -113,6 +113,68 @@ fn his_head_stays_out_of_a_wall_and_steps_go_by_under_him() {
     assert!(r.feet().x < 20.0, "at {}", r.feet());
 }
 
+/// Steps from x = 4 on, so high and so deep each, and level ground behind the last.
+fn steps(rise: f32, tread: f32, count: u32) -> Touch {
+    let mut all = floor(0.0);
+    for i in 0..count {
+        let from = Vec3::new(4.0 + i as f32 * tread, -1.0, -30.0);
+        all.extend(block(from, Vec3::new(60.0, (i + 1) as f32 * rise, 30.0)));
+    }
+    land(&all, false)
+}
+
+#[test]
+fn every_beast_gets_up_the_stairs_that_somebody_on_foot_gets_up() {
+    for mount in [&HORSE, &CAMEL, &BOAR, &ELK] {
+        // 17, 31, 39, 45 and 48 degrees, straight on and askew, from rest and close by.
+        for (rise, tread) in [(0.12, 0.4), (0.17, 0.28), (0.2, 0.25), (0.3, 0.3), (0.45, 0.4)] {
+            let t = steps(rise, tread, 24);
+            for (x, askew) in [(1.0f32, 0.0f32), (1.0, 20.0), (1.0, -35.0), (3.0, 0.0)] {
+                let (z, x_) = askew.to_radians().sin_cos();
+                let way = Vec3::new(x_, 0.0, z);
+                let mut r = on_a(mount, Vec3::new(x, 0.5, -z * 6.0));
+                go(&t, &mut r, ride(way, false), None, 4.0);
+                go(&t, &mut r, Wish::default(), None, 1.0);
+                let (high, top) = (r.ground().y, 24.0 * rise);
+                assert!(
+                    (high - top).abs() < 0.05,
+                    "number {} stands at {high} of {top}, steps of {rise} by {tread}, {askew} askew",
+                    mount.number
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn no_beast_gets_up_a_wall_or_steps_that_are_too_high() {
+    for mount in [&HORSE, &CAMEL, &BOAR, &ELK] {
+        // A wall, one behind a step, one behind two, and steps of 0.7 m.
+        let wall = |x: f32, high: f32| {
+            block(Vec3::new(x, -1.0, -9.0), Vec3::new(60.0, high, 9.0))
+        };
+        for (what, all) in [
+            ("a wall", wall(5.0, 0.9)),
+            ("a step", [wall(5.0, 0.3), wall(5.5, 1.3)].concat()),
+            (
+                "two steps",
+                [wall(5.0, 0.4), wall(5.4, 0.8), wall(5.8, 2.5)].concat(),
+            ),
+            (
+                "high steps",
+                (0..8).flat_map(|i| wall(5.0 + i as f32 * 0.7, (i + 1) as f32 * 0.7)).collect(),
+            ),
+        ] {
+            let t = land(&[floor(0.0), all].concat(), false);
+            for run in [false, true] {
+                let mut r = on_a(mount, Vec3::new(-10.0, 0.5, 0.0));
+                let [_, high] = go(&t, &mut r, ride(Vec3::X, run), None, 6.0);
+                assert!(high < 0.85, "number {} is at {high} behind {what}", mount.number);
+            }
+        }
+    }
+}
+
 #[test]
 fn wades_to_the_belly_and_turns_back() {
     // A beach: dry up to x = 0, then a metre down on six.

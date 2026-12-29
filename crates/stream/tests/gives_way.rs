@@ -38,11 +38,17 @@ fn world() -> World {
 
 /// As a page sets it up that has a small store.
 fn rig(world: &World, pages: u32, mb_s: f64) -> Rig<'_> {
+    rig_with(world, pages, mb_s, 5500, false)
+}
+
+/// `pieces`: each page takes only as many pieces of 2 KiB as it needs, side by side in one room of 16.
+fn rig_with(world: &World, pages: u32, mb_s: f64, tiles: u32, pieces: bool) -> Rig<'_> {
+    let numbers = if pieces { pages * 2 } else { pages };
     let cfg = Config {
-        page_slots: pages,
-        page_limit: pages / 20 * 19,
-        tile_slots: 6000,
-        tile_limit: 5500,
+        page_slots: numbers,
+        page_limit: if pieces { numbers } else { pages / 20 * 19 },
+        tile_slots: tiles / 19 * 20,
+        tile_limit: tiles,
         lists_drop: true,
         view_first: true,
         back_px_per_s: 0.8,
@@ -54,6 +60,10 @@ fn rig(world: &World, pages: u32, mb_s: f64) -> Rig<'_> {
     let net = Net { bytes_per_s: mb_s * 1.0e6, latency_s: 0.03, jitter_s: 0.01, segment: 1, ..Net::local() };
     let mut rig = Rig::new(cfg, net, world, 1);
     rig.step = 1.0 / 60.0;
+    if pieces {
+        rig.host.packed = true;
+        rig.brain.place_pages(pages, pages / 20 * 19, 0).unwrap();
+    }
     rig.brain.line_brings(net.bytes_per_s as f32, 0.04);
     rig.brain.is_too_large(LARGE, true);
     rig
@@ -155,4 +165,31 @@ fn who_begins_at_full_detail_there_comes_to_rest_too() {
         println!("{pages} pages from full detail: {:.2} full, {} left, {} missing:{}", end.full, end.left, end.missing, end.says);
         assert!(end.full <= 1.0 && end.left == 0 && end.missing == 0, "{pages} pages: {:.2} full, {} left, {} missing", end.full, end.left, end.missing);
     }
+}
+
+/// As a card has it: pages of all sizes that share rooms, and fewer tiles than even the least sharp textures take. Then what is free may
+/// lie in pieces too small for the next page, and the tiles that find no room mustn't count as something still to come.
+#[test]
+fn it_comes_to_rest_with_pages_in_pieces_and_too_few_tiles() {
+    let world = world();
+    let mut bad = Vec::new();
+    for pages in [1600, 1100, 800, 600, 450] {
+        for tiles in [5500, 380, 95] {
+            let mut r = rig_with(&world, pages, 12.0, tiles, true);
+            for _ in 0..120 {
+                r.frame(FROM, [0.0; 3], false, &mut |work| work());
+            }
+            for turn in 0..4 {
+                let end = stay(&mut r, turn as f32 * std::f32::consts::FRAC_PI_2, turn == 0, if turn == 0 { 40.0 } else { 15.0 }, [0.0; 2], 1.0);
+                let s = &r.brain.stats;
+                let left = end.left.saturating_sub(s.no_room);
+                let what = format!("{pages} pages, {tiles} tiles, direction {turn}: {:.2} and {:.2} full, {left} left and {} without room, {} missing", end.full, s.full[1], s.no_room, end.missing);
+                println!("{what}, rows {:.0}:{}", r.brain.cfg.rows, end.says);
+                if left > 0 || end.missing > 0 {
+                    bad.push(what);
+                }
+            }
+        }
+    }
+    assert!(bad.is_empty(), "not at rest in {} of 60:\n{}", bad.len(), bad.join("\n"));
 }

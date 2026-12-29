@@ -400,6 +400,8 @@ pub struct Renderer {
     pub most_in_flight: u64,
     /// To find out what costs what: single parts of a picture, each a bit of [`part`]: they are left out.
     pub skip: u32,
+    /// The canvas keeps the picture it has. All that is written still goes to the card.
+    pub keeps_picture: bool,
     /// So many times a picture's pages are chosen and drawn, in one go. An iPhone's card lowers its clock when it has pauses, so
     /// only without any does the time of a picture tell what is in it.
     pub repeat: u32,
@@ -644,6 +646,7 @@ impl Renderer {
             reports,
             most_in_flight: MOST_IN_FLIGHT,
             skip: 0,
+            keeps_picture: false,
             repeat: 1,
             last: None,
             keep_names: false,
@@ -1165,7 +1168,7 @@ impl Renderer {
             report.work.started = self.pipelines.start(frame);
             return report;
         }
-        if !self.can_draw() {
+        if self.keeps_picture || !self.can_draw() {
             // Whoever waits for the card to be done with a frame hears of this one too.
             let encoder = self.gpu.device.create_command_encoder();
             let submit = self.reports.done() + self.reports.in_flight() + 1;
@@ -1386,7 +1389,7 @@ impl Renderer {
     /// A picture without a new world: the last one, moved to where the camera is now, with everybody drawn anew. What else moves
     /// by itself stands still in it. `None` if there is no world that fits: then it takes a new one.
     pub fn draw_between(&mut self, view: &View) -> Option<FrameReport> {
-        if !self.has_room() || !self.is_apart(view) || self.last?.fov_y < view.fov_y * 0.99 {
+        if self.keeps_picture || !self.has_room() || !self.is_apart(view) || self.last?.fov_y < view.fov_y * 0.99 {
             return None;
         }
         self.frame += 1;

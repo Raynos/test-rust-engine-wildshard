@@ -18,7 +18,7 @@ use crate::params::Asked;
 use crate::params::Params;
 use crate::report::{self, Facts, FrameRow, JobRow, Now, STATES, frame, job};
 use crate::asleep::{Cure, Flight, LOOK_MS, Next, Pictures, Seen, Watch};
-use crate::shared::{In, Shared};
+use crate::shared::{In, Shared, UNDER_WAY};
 use crate::spawn_worker;
 use crate::who::Called;
 
@@ -1095,7 +1095,9 @@ fn publish(page: &Rc<Page>) {
     set(&api, "mouseSpeed", speed.as_ref());
     speed.forget();
     let p = page.clone();
-    let unseen = Closure::<dyn FnMut(bool)>::new(move |is: bool| p.shared.store(In::Unseen, is as i32));
+    let unseen = Closure::<dyn FnMut(bool, Option<bool>)>::new(move |is: bool, under_way: Option<bool>| {
+        p.shared.store(In::Unseen, if is && under_way == Some(true) { UNDER_WAY } else { is as i32 });
+    });
     set(&api, "unseen", unseen.as_ref());
     unseen.forget();
     // What others read over one's head. Where nobody is looked for, it isn't there.
