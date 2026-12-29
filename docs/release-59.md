@@ -1,6 +1,6 @@
 # Release 59
 
-Built and checked on 29 December 2026, not yet online.
+Online since 29 December 2026, 08:46.
 
 Nine Dragon City keeps more of its large houses from afar, on top of [release 58.1](release-58.1.md).
 
