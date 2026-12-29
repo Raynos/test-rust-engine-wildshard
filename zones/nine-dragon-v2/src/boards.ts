@@ -3,6 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { castsShadow, far, solid } from '@engine2/sdk';
 import { BufferAttribute, BufferGeometry, Color, Mesh, type Group, type Material } from 'three';
+import { PER } from '../shaders/boards.ts';
 
 /** where it stands, its turn, how long, high and thick it is, its dye, 0 neon, 1 a box, 2 painted, whether it burns, its own number from 0 to 1, and its word */
 export type Told = readonly [x: number, y: number, z: number, yaw: number, l: number, h: number, w: number, dye: number, style: 0 | 1 | 2, on: 0 | 1, seed: number, word: number];
@@ -27,7 +28,7 @@ export function boards(into: Group, material: Material, only?: (x: number, y: nu
   const { words, signs } = JSON.parse(readFileSync(new URL('../assets/boards.json', import.meta.url), 'utf8')) as Boards, cells = new Map<string, number[][]>(), at = (v: number): number => Math.round(v * 2048) / 2048; let n = 0;
   for (const [x, y, z, yaw, l, h, w, dye, style, on, seed, word] of signs) {
     if (only && !only(x, y, z)) continue; n++;
-    const [first, many] = words[word]!, { word: says, how, alpha } = codeOf(seed, style, on, first, many), side = codeOf(seed, 3, 0, first, many).how, k = Math.min(1.5, Math.max(.45, Math.min(l, h) / .9)), c = Math.cos(yaw), s = Math.sin(yaw), d = new Color(dye), size = [l, h].map((v) => Math.min(1023, Math.round(v * 100)));
+    const [first, many] = words[word]!, { word: says, how, alpha } = codeOf(seed, style, on, first, many), side = codeOf(seed, 3, 0, first, many).how, k = Math.min(1.5, Math.max(.45, Math.min(l, h) / .9)), c = Math.cos(yaw), s = Math.sin(yaw), d = new Color(dye), size = [l, h].map((v) => Math.min(2047, Math.round(v * PER)));
     const key = [x, y, z].map((v) => Math.floor(v / CELL)).join(' '); let rows = cells.get(key); if (!rows) cells.set(key, (rows = []));
     const quad = (dots: readonly (readonly [number, number, number])[], nrm: readonly [number, number, number], code: number, face: number): void => {
       const all = dots.map(([a, b, e]) => [at(x + a * c + e * s), at(y + b), at(z + e * c - a * s), nrm[0] * c + nrm[2] * s, nrm[1], nrm[2] * c - nrm[0] * s, d.r, d.g, d.b, alpha, a * face, -b, says, code, ...size]);

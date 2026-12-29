@@ -65,6 +65,8 @@ pub enum Sabotage {
     BeginAtFull,
     /// After a jump the sky waits behind all large shapes.
     SkyWaits,
+    /// A sweep takes as long as it takes, however little a slow processor leaves it.
+    SweepAsItComes,
 }
 
 #[derive(Clone, Copy, Debug)]

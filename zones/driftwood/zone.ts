@@ -31,7 +31,7 @@ export default defineZone({ slug: 'driftwood', name: 'Driftwood', seed: 1717, so
   // The dark corners of the room's last step, fitted to its own formula. Not decided yet: only with ?looks=1.
   zone.view([-62, 4.5, 122], 0.49, -0.015); zone.music(110.76925);
   // Emberpeak is cut through at the border. Its skin is basalt: metres along the wall and up it, the kind of stone (2, basalt), and each column its own violet grey.
-  zone.cliffs({ rock: 'cliff', flank: true, pillars: { wide: 2.5, colour: [.18, .145, .185], at: 'aRk', stone: 2 } });
+  zone.cliffs({ rock: 'cliff', flank: true, shell: true, pillars: { wide: 2.5, colour: [.18, .145, .185], at: 'aRk', stone: 2 } });
   zone.underfoot('land', 'bed', 'floor');
   zone.hero('castaway'); zone.look({ sunShadows: true }); zone.tryLook({ frame: { dark: .13, from: .15 } });
   zone.mustHave('shade');

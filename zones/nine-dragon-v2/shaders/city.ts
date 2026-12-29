@@ -1,9 +1,10 @@
 // The plain city behind and between the districts (the room: pages/city/look.ts and facade.ts): walls with rain and years on them, homes with a light in every third window, rock and old paving.
 import { SUN_AT } from './sun.ts';
-import { CELLS, f, HOUR, shader, SUN, v3 } from './common.ts';
+import { CELLS, f, HOUR, MIDDLE, shader, SUN, v3 } from './common.ts';
 import { FIELDS, ROOF, TONES } from './wall.ts';
 import { IS_DEEP, LOW_SKY } from './sky.ts';
 import { DEEP } from '../src/heaven.ts';
+import river from '../assets/river.json' with { type: 'json' };
 
 const NOISE = /* wgsl */ `
 fn @noise(one: WsOnce, q: vec2f, g: f32) -> vec4f { return ws_wide(one, q, g); }
@@ -70,7 +71,7 @@ const FACE = /* wgsl */ `
 /** what is left of a colour under the dirt of fifty years, in the mean */
 const WORN = 'vec3f(.88, .88, .86)';
 export const block = shader({
-  name: 'block', uses: ['air', 'falls', 'odd', 'end', 'comes'], textures: ['suns', 'noise', 'streaks', 'line', 'down'], extra: ['aKind', 'aAcross', 'aUp', 'aOwn'],
+  name: 'block', uses: ['air', 'falls', 'odd', 'end', 'comes'], textures: ['line', 'down', 'clouds', 'suns', 'noise', 'streaks'], extra: ['aKind', 'aAcross', 'aUp', 'aOwn'], kinds: ['aKind'],
   code: NOISE + CAST + FIELDS + ROOF + IS_DEEP + LOW_SKY + /* wgsl */ `${SUN_AT}
 ${TONES}
 fn surface_block(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
@@ -125,6 +126,8 @@ ${FACE}
 /** Boards with a shop's name on them (the room: pages/city/look.ts): four of ten are dark with letters of glass tube, two are boxes with a lamp inside, the rest are painted. */
 export const sign = shader({
   name: 'sign', uses: ['air', 'falls', 'odd', 'end', 'comes'], textures: ['suns', 'noise', 'sheet'], extra: ['aKind', 'aAcross', 'aUp', 'aOwn'],
+  // (a board's sides are another kind than its face, src/plain.ts, and no two boards are one: joined from afar, those on the bridges had lost their names)
+  kinds: ['aKind', 'aOwn'],
   code: NOISE + /* wgsl */ `${SUN_AT}
 fn surface_sign(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 ${FACE}
@@ -170,7 +173,7 @@ ${FACE}
 }`,
 });
 /** the rock's mean colour, and the mean light of its caves */
-const ROCK = 'vec3f(.13, .117, .09)', CAVES = 'vec3f(.03, .02, .011)';
+const ROCK = 'vec3f(.13, .117, .09)', CAVES = 'vec3f(.03, .02, .011)', /** day on the wall that looks out */ OUTSIDE = 'vec3f(.33, .34, .36)';
 export const land = shader({
   name: 'land', uses: ['air', 'falls', 'odd', 'end'], textures: ['suns', 'noise'],
   code: NOISE + /* wgsl */ `${SUN_AT}
@@ -193,27 +196,62 @@ ${FACE}
   let tier = floor(cell.y / 3.0);
   let among = step(.76 - smoothstep(348.0, 358.0, tier * 9.3) * .32 + smoothstep(424.0, 434.0, tier * 9.3) * .28, @odd(vec2f(floor(cell.x / 5.0) + 90.0, tier * 4.7)));
   let at = fract(room);
-  // (none in the wall right on the border, src/edges.ts: from outside the city stands on plain rock)
-  let mouth = step(abs(at.x - .5), .17) * step(abs(at.y - .45), .19) * among * step(.35, dug) * step(abs(n.y), .45) * step(max(abs(p.pos.x), abs(p.pos.z)), 249.99);
+  // (none in the wall right on the border, src/edges.ts: from outside the city stands on plain rock; and none in the two road gates, src/gates.ts, nor in the rock round them: over the station's roof the lit ones hung in the dark like windows without a house)
+  let mouth = step(abs(at.x - .5), .17) * step(abs(at.y - .45), .19) * among * step(.35, dug) * step(abs(n.y), .45) * step(max(abs(p.pos.x), abs(p.pos.z)), 249.99) * (1.0 - step(abs(p.pos.z), 22.0) * step(190.0, abs(p.pos.x)) * step(h, 300.0));
   let c = mix(mix(face, vec3f(.03, .03, .035), mouth) * y.pores, rough, moss);
   return @Rock(c, mix(vec3f(1.0, .5, .2), vec3f(1.0, .7, .4), fract(dug * 37.0)) * (mouth * step(.55, dug) * ${f(.9 * HOUR.lit)}));
 }
+// The wall right on the border (src/edges.ts) looks out of the city: day falls on it and no lamp of the city, and broad layers of rock can be told apart from the neighbours' far ends.
+fn @outer(at: vec3f) -> f32 { return step(249.99, max(abs(at.x), abs(at.z))); }
+fn @mean(at: vec3f) -> vec3f { let a = at.x + at.z; return ${ROCK} * (1.0 + @outer(at) * (.34 * sin(at.y * .13 + 1.8 * sin(a * .037)) + .24 * sin(a * .091 + at.y * .024))); }
 fn surface_land(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let r = @rock(p, m);
   // Past this shader a point keeps the mean of all rock, which is smooth (a point in a lit cave would smear it over many metres), and far_land lays rock and caves out in it.
   let gone = smoothstep(225.0, 245.0, p.dist);
-  return @end(mix(r.colour, ${ROCK}, gone) * @falls(@air(m, p.pos, p.nrm, ${f(CELLS.off)}), p.nrm, p.sun * @sun(m, p.pos, p.nrm, p.dist)) + mix(r.shine, ${CAVES}, gone), p.nrm);
+  return @end(mix(r.colour, @mean(p.pos), gone) * mix(@falls(@air(m, p.pos, p.nrm, ${f(CELLS.off)}), p.nrm, p.sun * @sun(m, p.pos, p.nrm, p.dist)), ${OUTSIDE}, @outer(p.pos)) + mix(r.shine, ${CAVES}, gone), p.nrm);
 }
 fn far_land(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Far {
   let r = @rock(p, m);
-  let light = @falls(@air(m, p.pos, p.nrm, ${f(CELLS.off)}), p.nrm, @sun(m, p.pos, p.nrm, 200.0));
-  return Far(vec3f(0.0), (r.colour * light + r.shine) / (${ROCK} * light + ${CAVES}), 0.0);
+  let light = mix(@falls(@air(m, p.pos, p.nrm, ${f(CELLS.off)}), p.nrm, @sun(m, p.pos, p.nrm, 200.0)), ${OUTSIDE}, @outer(p.pos));
+  return Far(vec3f(0.0), (r.colour * light + r.shine) / (@mean(p.pos) * light + ${CAVES}), 0.0);
 }`,
 });
+/** The lamps that lie in the river of the west quay (the room: src/districts/riverside/river.ts and look.ts): place, colour, and half their size; two at one place are one. Its rafts with their fires aren't here, so theirs are left out */
+const RIVER = river.map((v, i) => (i % 7 === 1 ? v - MIDDLE : v)), RIVER_ENDS = river.filter((_, i) => i % 7 === 2);
 export const water = shader({
   name: 'water', uses: ['air', 'end'],
   code: /* wgsl */ `
 fn @wave(at: vec2f, way: vec2f, k: f32, high: f32, t: f32, g: f32) -> vec2f { return way * (cos(dot(at, way) * k + t * sqrt(k) * 1.5) * high * (1.0 - smoothstep(.6, 2.4, g * k))); }
+const @LAMPS = array<f32, ${RIVER.length}>(${RIVER.map((v) => f(+v.toFixed(3))).join(', ')});
+/** one swell of the stream, by its way, its length, its pace and its height */
+fn @swell(s: vec2f, way: vec2f, long: f32, pace: f32, high: f32, t: f32) -> vec2f { return way * (sin((dot(s, way) - t * pace) / long * 6.283 + sin(s.y * .9 / long + s.x * .17) * 1.6) * high * .06); }
+/** The lamps on its banks lie in it as long broken bars, reckoned and not mirrored (its src/look/water.ts, 'lampsIn', number for number) */
+fn @bars(P: vec3f, v: vec3f, dist: f32, t: f32) -> vec3f {
+  // along the stream, and across it from its middle
+  let s = vec2f(P.z, P.x + 46.3 + 34.0 * smoothstep(-100.0, 10.0, P.z));
+  let k = (@swell(s, vec2f(.94, .34), 3.4, .9, 1.0, t) + @swell(s, vec2f(.8, -.6), 1.7, 1.2, .7, t) + @swell(s, vec2f(.99, .12), .83, 1.5, .5, t) + @swell(s, vec2f(.5, .86), .47, 1.1, .4, t) + @swell(s, vec2f(.7, -.71), .29, .8, .3, t)) * (smoothstep(90.0, 10.0, dist) * .8 + .2) * .95;
+  let ray = reflect(-v, normalize(vec3f(-k.y, 1.0, -k.x)));
+  let ahead = -v.xz / max(length(v.xz), .05);
+  let across = vec2f(-ahead.y, ahead.x);
+  let push = dot(-k.yx, across) * .22;
+  let wide = .03 - smoothstep(45.0, 8.0, dist) * .014;
+  var sum = vec3f(0.0);
+  for (var i = 0u; i < ${RIVER.length}u; i += 7u) {
+    let to = vec3f(@LAMPS[i], @LAMPS[i + 1u], @LAMPS[i + 2u]) - P;
+    let far = max(length(to), .4);
+    let flat_ = max(length(to.xz), .05);
+    let front = dot(to.xz, ahead) / flat_;
+    if (far > 60.0 || front < 0.0) { continue; }
+    let size = @LAMPS[i + 6u] / far;
+    let u = ray.y - to.y / far;
+    let q = (dot(to.xz, across) / flat_ - push) / (wide + size);
+    let d = u / (size * 1.6 + .085);
+    sum += vec3f(@LAMPS[i + 3u], @LAMPS[i + 4u], @LAMPS[i + 5u]) * ((exp(-(q * q + d * d)) + exp(-(abs(q) * .6 + u * u * 30.0)) * .05) * smoothstep(0.0, .2, front) * smoothstep(60.0, 24.0, far));
+  }
+  // small waves break every bar into thin strokes that wander
+  let stroke = sin(s.y * 11.0 + sin(s.x * .9 + t * .35) * 2.2 - t * .9) + sin(s.x * 5.3 - t * 1.1 + s.y * 3.1) * .55;
+  return sum * ((pow(1.0 - clamp(v.y, 0.0, 1.0), 3.0) * 1.9 + .22) * mix(.55, smoothstep(-.1, .75, stroke) * 1.05 + .04, smoothstep(60.0, 14.0, dist)));
+}
 fn surface_water(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let at = p.pos.xz;
   let g = max(length(p.ddx_pos), length(p.ddy_pos));
@@ -227,7 +265,9 @@ fn surface_water(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let deep = 1.0 - smoothstep(100.0, 160.0, p.pos.y + 250.0);
   let low = mix(vec3f(.006, .031, .042), vec3f(.007, .011, .011), deep);
   let top = mix(vec3f(.012, .061, .08), vec3f(.014, .017, .018), deep);
-  return @end(mix(low, top, clamp(s.x * 4.0 + .5, 0.0, 1.0)) * (air.a * .6 + .2 + air.rgb) + (sky + air.rgb * ${f(HOUR.thrown * .32)}) * (much * mix(1.0, .22, deep)), n);
+  var bars = vec3f(0.0);
+  if (deep > .5 && p.pos.z > ${f(Math.min(...RIVER_ENDS) - 60)} && p.pos.z < ${f(Math.max(...RIVER_ENDS) + 60)}) { bars = @bars(p.pos, p.view, p.dist, p.time); }
+  return @end(mix(low, top, clamp(s.x * 4.0 + .5, 0.0, 1.0)) * (air.a * .6 + .2 + air.rgb) + (sky + air.rgb * ${f(HOUR.thrown * .32)}) * (much * mix(1.0, .22, deep)) + bars, n);
 }`,
 });
 void SUN; void v3;

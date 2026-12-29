@@ -9,10 +9,10 @@ import { WALL } from './wall.ts';
 /** what a corner's kind says (the room: src/fronts/middle.ts) */
 export const IS = { wall: 0, glass: 1, part: 2, bars: 3, stripes: 4, ribs: 5, glows: 6, top: 7 } as const;
 /** m from the eye: what stands out of a wall comes out of it here. Nearer than that a copy of the real thing is there (src/fronts.ts) */
-export const COMES = [13, 19] as const;
+export const COMES = [40, 56] as const;
 /** m: while a copy of the real thing may stand there too (src/fronts.ts, `LEAVES`, and some metres for the width of a bay), all of this lies so far behind its own place, along its normals. Many faces of both lie in one plane, and which
  *  of them one saw was chance. It is one step of the corners, and not two: with 8 mm the slats of a closed shutter, which lie 7 to 8 mm deeper, came into the plane instead (609 m2 in a quarter of the city) */
-const BEHIND = 1 / 256, BOTH = [25, 32] as const;
+const BEHIND = 1 / 256, BOTH = [62, 70] as const;
 const extra = ['aWhat', 'aWide', 'aHigh', 'aOut'] as const;
 /** What a corner of these meshes says, in four whole numbers of 12 bits, stored 2,048 lower: the cook keeps a shader's values as 16-bit floats, and those hold whole numbers only up to 2,048. In numbers of 16 bits half of the panes
  *  lost their kind and were drawn as walls. The lowest bits first:

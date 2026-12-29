@@ -2260,6 +2260,7 @@ impl Engine {
                 let code = match variant.alpha {
                     Alpha::Solid if low => wgsl::floored(),
                     Alpha::Mask if low => wgsl::cut_by_picture(),
+                    Alpha::Mask => wgsl::cut_where_it_can(),
                     alpha => wgsl::group(&[], alpha),
                 };
                 let m = module(with_halves(has_f16, code.into()));

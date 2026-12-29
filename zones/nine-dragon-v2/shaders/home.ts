@@ -16,7 +16,7 @@ export const PAINTED = [92, 112] as const;
 const WALLS = v3([.2, .19, .155]), LAMPS = v3([.251, .179, .121]), DYE = [.42, .39, .33] as const;
 
 export const home = shader({
-  name: 'home', uses: ['air', 'falls', 'odd', 'end', 'comes'], textures: ['suns', 'noise', 'colour', 'slope', 'rough', 'streaks'], extra: ['aKind', 'aAcross', 'aUp', 'aOwn'],
+  name: 'home', uses: ['air', 'falls', 'odd', 'end', 'comes'], textures: ['suns', 'noise', 'colour', 'slope', 'streaks'], extra: ['aKind', 'aAcross', 'aUp', 'aOwn'], kinds: ['aKind'],
   code: WALL + FIELDS + /* wgsl */ `${SUN_AT}
 ${TONES}
 fn @rained(c: vec3f, o: @Old, pores: f32) -> vec3f { return c * mix(vec3f(1.06, 1.05, 1.03), vec3f(.6, .6, .56), o.stain) * ((1.0 - o.runs * .42) * (o.mid.a * .16 + .92) * pores); }
@@ -130,7 +130,8 @@ fn surface_home(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let painted = step(95.5, p.extra.x);
   let kind = p.extra.x - painted * 32.0;
   var pores = 1.0;
-  let o = @aged(m, vec2f(along, y), max(length(p.ddx_pos), length(p.ddy_pos)), painted, p.dist, &pores);
+  let g = max(length(p.ddx_pos), length(p.ddy_pos));
+  let o = @aged(m, vec2f(along, y), g, painted, p.dist, &pores);
   let own = floor(p.extra.w + .5);
   let back = kind > 79.5;
   let tall = select(3.0, 3.2, back);
@@ -163,33 +164,49 @@ fn surface_home(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
     c = mix(c, ${WALLS}, gone);
     shine = mix(shine, ${LAMPS}, gone);
   }
-  // right before it the plaster itself, scanned, in the house's colour
-  let near = (1.0 - @soft(14.0, 20.0 + painted * 6.0, p.dist)) * max(painted, 1.0 - f32(back));
+  // The plaster itself, scanned, in the house's colour: on a house's back wall too, and as far as the room has its real fronts (45 m). What is only painted has it right before it
+  let near = 1.0 - @soft(32.0, 45.0, p.dist + painted * 18.0);
   if (near > 0.0) {
     let all = array<f32, ${PLASTERS.length}>(${PLASTERS.map(f).join(', ')});
     let k = select(min(5, i32(@pcg(i32(round(H * 1000000.0))) * 6.0)), 6 + i32(@odd(vec2f(own, 3.0)) * 3.0), painted > 0.0) * 6;
-    let t = normalize(vec3f(n.z, 0.0, -n.x));
+    let t = vec3f(n.z, 0.0, -n.x);
+    let on = vec2f(dot(p.pos, t), y);   // (along the wall itself: many a house stands askew)
     let size = vec2f(${f(ATLAS.size / W)}, ${f(ATLAS.size / H)});
     let scale = size / all[k + 2];
-    let at = vec2f(all[k], all[k + 1]) + fract(vec2f(dot(p.pos, t), p.pos.y) / all[k + 2] + vec2f(@odd(vec2f(own, 11.0)), @odd(vec2f(own, 17.0))) * painted) * size;
+    let at = vec2f(all[k], all[k + 1]) + fract(on / all[k + 2] + @odd(vec2f(own, 11.0)) * painted) * size;
     let dx = vec2f(dot(p.ddx_pos, t), p.ddx_pos.y) * scale;
     let dy = vec2f(dot(p.ddy_pos, t), p.ddy_pos.y) * scale;
     let relief = ws_tex(m, $slope, at, dx, dy).rgb;
     let slope = (relief.rg * 2.0 - 1.0) * near;
-    let mean = vec3f(all[k + 3], all[k + 4], all[k + 5]);
-    let skin = ws_tex(m, $colour, at, dx, dy).rgb;
+    let skin = ws_tex(m, $colour, at, dx, dy).rgb / vec3f(all[k + 3], all[k + 4], all[k + 5]);
+    let grain = mix(vec3f(dot(skin, vec3f(.3, .55, .15))), skin, .8 - painted * .45);
     if (painted > 0.0) {
-      let grain = clamp(skin / mean, vec3f(.12), vec3f(2.6)) * .6 + .4;
       let dirt = (1.0 - relief.b) * .45 * (o.stain * .7 + .5);
-      c = mix(c, min(c * mix(vec3f(dot(grain, vec3f(.3, .55, .15))), grain, .35) * mix(vec3f(1.0), vec3f(.4, .36, .31), dirt)
-        * ((ws_tex(m, $rough, at, dx, dy).g * .45 + .55) * 1.24 * (1.0 - o.runs * .182)), vec3f(.9)), near);
+      c = mix(c, min(c * (grain * .6 + .4) * (1.0 - dirt * vec3f(.6, .64, .69)) * (1.18 - o.runs * .215), vec3f(.9)), near);
     } else {
-      let grain = mix(vec3f(dot(skin, vec3f(.2126, .7152, .0722))), skin, .8) * vec3f(.95, 1.0, 1.06) / mean;
-      c = mix(c, @rained(min(wall * grain * (o.mid.g * .5 + o.mid.r * .3 + .6), vec3f(.9)), o, pores), near);
+      // (its dirt, number for number the room's scans/material.ts for a front, make.ts 'coat': runs from under each floor, long faint ones down the whole height, soot along the foot, and most of it in the hollows)
+      let one = ws_once(m, $noise, 0u);
+      let thin = @noise(one, on * vec2f(.31, .017), g * .31).b;
+      let long = @noise(one, on * vec2f(.083, .0037), g * .083).b;
+      let streak = ws_wide(ws_once(m, $streaks, 0u), vec2f(on.x * .31 + o.mid.g * .05, clamp(1.0 - (tall - high) / mix(1.1, 3.6, o.mid.r), .002, .998)), g * .31).r;
+      var soot = streak * 1.15 + exp(high * -3.2) * (o.grit.g * 1.3 + .15) + @soft(.42, .95, (long + o.mid.r - .5) * .6 + thin * .4) * .55;
+      var boards = 1.0;
+      if (k == 12) {
+        // (cast concrete shows the boards it was cast in from across the street: PIECES there)
+        let size = vec2f(1.8, 1.2);
+        let laid = on / size;
+        let q = abs(fract(laid) - .5) * size;
+        let line = max(p.dist * .0011, .012);
+        let ends = smoothstep(vec2f(line), vec2f(line * 2.3), vec2f(min(.9 - q.x, .6 - q.y), length(q - vec2f(.486, .3))));
+        boards = mix(1.0, (@odd(floor(laid)) * .62 + .72) * min(mix(.7 - o.grit.g * .5, 1.0, ends.x), ends.y * .75 + .25), @soft(3.0, 14.0, p.dist));
+        soot += exp((fract(laid.y) - 1.0) * 3.12) * @soft(.35, .75, thin) * .75;
+      }
+      c = mix(c, mix(min(wall * grain * vec3f(.95, 1.0, 1.06) * (dot(o.mid.rg, vec2f(.3, .5)) + .6), vec3f(.9)), vec3f(.05, .034, .02), min(soot * (1.35 - relief.b * .7), 1.0) * .69) * boards, near);
     }
     bent = normalize(n + t * slope.x + vec3f(0.0, slope.y, 0.0));
   }
-  return @ends(@end(c * @falls(@air(m, p.pos, n, ${f(CELLS.off)}), bent, p.sun * @sun(m, p.pos, n, p.dist)) + shine, n), p, m);
+  // (what end and comes would do, put together once)
+  return Surface(max(c * @falls(@air(m, p.pos, n, ${f(CELLS.off)}), bent, p.sun * @sun(m, p.pos, n, p.dist)) + shine, vec3f(0.0)), @comes(p, m), n, .9, vec3f(0.0), 0.0, 1.0);
 }
 fn far_home(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Far {
   let n = p.nrm;

@@ -39,7 +39,7 @@ const GATES = ['north', 'south', 'east', 'west', 'middle'] as const;
 const FORM: Shape = { points: 'whole', corners: 'ref', triangles: list('whole') };
 const PACK: Shape = {
   zone: { slug: 'string', name: 'string', seed: 'number', source: 'string', bounds: 'box', ground: 'number', 'budget?': { groups: 'whole', steps: 'whole', why: 'string' }, 'open?': list({ side: ['west', 'east', 'north', 'south'], from: 'number', to: 'number', why: 'string' }),
-    'cliffs?': { 'rock?': 'string', 'colour?': list('number'), 'extra?': 'object', 'wall?': { near: 'string', 'far?': 'string', kinds: 'whole', 'gap?': 'number', 'out?': 'number', 'halfway?': 'number', 'tufts?': 'whole', 'ribs?': 'number', 'strata?': 'boolean' }, 'tuft?': 'string', 'flank?': 'boolean', 'pillars?': { wide: 'number', colour: list('number'), at: 'string', stone: 'number' }, 'clouds?': 'string' } },
+    'cliffs?': { 'rock?': 'string', 'colour?': list('number'), 'extra?': 'object', 'wall?': { near: 'string', 'far?': 'string', kinds: 'whole', 'gap?': 'number', 'out?': 'number', 'halfway?': 'number', 'tufts?': 'whole', 'ribs?': 'number', 'strata?': 'boolean' }, 'tuft?': 'string', 'flank?': 'boolean', 'shell?': 'boolean', 'pillars?': { wide: 'number', colour: list('number'), at: 'string', stone: 'number' }, 'clouds?': 'string' } },
   meshes: list({ name: 'string', pos: 'ref', idx: 'ref', 'nrm?': 'ref', 'uv?': 'ref', 'col?': 'ref', 'extra?': list({ name: 'string', size: 'whole', data: 'ref' }), 'leaves?': { each: 'whole', steps: list(list('number')) }, 'foliage?': { fine: FORM, plain: FORM, rows: 'ref', 'tubes?': 'boolean' }, 'panels?': { walls: 'ref', rows: 'ref', laws: list('whole') } }),
   materials: list({
     name: 'string', side: ['front', 'double'], alpha: ['opaque', 'mask', 'blend', 'add'], 'cutoff?': 'number', 'screen?': ['refract', 'mirror'], 'fog?': 'boolean', 'painted?': 'boolean', 'meanwhile?': ['nothing', 'whole'], 'takesShade?': 'boolean', 'ownLight?': 'boolean',
@@ -48,7 +48,7 @@ const PACK: Shape = {
     'far?': { look: 'string', turns: list('number') },
   }),
   textures: list({ name: 'string', w: 'whole', h: 'whole', layers: 'whole', srgb: 'boolean', wrap: ['repeat', 'clamp'], rgba: 'ref', 'exact?': 'boolean', 'whole?': 'boolean', 'placed?': { reach: 'number', squares: 'ref', 'missing?': list('whole') } }),
-  shaders: list({ name: 'string', wgsl: 'string', hash: 'string', nodes: 'whole', textures: 'whole', maxOffset: 'number', usesExtra: list('string'), animated: 'boolean' }),
+  shaders: list({ name: 'string', wgsl: 'string', hash: 'string', nodes: 'whole', textures: 'whole', maxOffset: 'number', usesExtra: list('string'), 'kinds?': list('string'), animated: 'boolean' }),
   instances: list({ mesh: 'whole', material: 'whole', space: 'whole', xf: 'ref', 'tint?': 'ref', kind: ['static', 'plant', 'tree', 'rock'], 'strands?': 'boolean', 'undergrowth?': 'boolean', 'far?': ['auto', 'none', 'card', 'keep'], 'gone?': 'number', 'thin?': 'number', 'loads?': 'number', 'starts?': 'number', 'rounder?': 'whole', 'shade?': 'boolean', 'casts?': 'boolean', 'solid?': 'boolean', 'mover?': 'whole' }),
   spaces: list({
     name: 'string', sun: { either: null, or: { dir: 'vec3', color: 'vec3', 'offset?': { normal: 'number', along: 'number' } } }, sky: { zenith: 'vec3', horizon: 'vec3', ground: 'vec3', 'material?': 'whole' },

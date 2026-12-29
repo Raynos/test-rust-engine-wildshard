@@ -107,7 +107,10 @@ fn find(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) threa
     let p = hero_corner(c, tri & 63u, weight, inst, base);
     let q = hero_corner(c, (tri >> 8u) & 63u, weight, inst, base);
     let r = hero_corner(c, (tri >> 16u) & 63u, weight, inst, base);
-    if (falls && dot(p.nrm + q.nrm + r.nrm, hero.sun.xyz) > 0.0) {
+    // The world doesn't draw the back of what has only one side. Laid there, the shadow's depth alone would stay and keep the
+    // sky out: a black wall. `-hero.rel` is the camera, from the feet.
+    let shows = (c.flags & DOUBLE_SIDED) != 0u || dot(cross(q.pos - p.pos, r.pos - p.pos), -hero.rel.xyz - p.pos) > 0.0;
+    if (falls && shows && dot(p.nrm + q.nrm + r.nrm, hero.sun.xyz) > 0.0) {
       let a = hero_in_sun(p.pos).xy;
       let b = hero_in_sun(q.pos).xy;
       let d = hero_in_sun(r.pos).xy;

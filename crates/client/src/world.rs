@@ -378,6 +378,8 @@ pub struct World {
     /// `Params::lead` and `Params::behind`.
     lead: f32,
     behind: f32,
+    /// `Params::far_first`.
+    far_first: Option<f32>,
     grades: Grades,
     /// How far away each table's nearest zone is, in cells, squared.
     grades_far: Vec<u32>,
@@ -667,7 +669,7 @@ impl World {
             zones_of[p.kind as usize].push(i as u32);
         }
         let shapes = shape_slots(&layout, kinds.len());
-        let mut brain = new_brain(&source, r, shapes, p.detail, (p.back, p.view), (p.lead, p.behind), p.own, p.in_pieces() > 0)?;
+        let mut brain = new_brain(&source, r, shapes, p.detail, (p.back, p.view), (p.lead, p.behind, p.copies()), p.own, p.in_pieces() > 0)?;
         shut_out(&mut brain, &kinds);
         brain.mist_over(p.mist / 100.0, far_errors(&layout));
         let entries = brain.entries().len();
@@ -764,6 +766,7 @@ impl World {
             view: p.view,
             lead: p.lead,
             behind: p.behind,
+            far_first: p.far_first,
             own_most: p.own,
             pieces: p.in_pieces() > 0,
             sums: vec![(0, 0, None); if p.in_pieces() > 1 { brain.cfg.page_slots as usize } else { 0 }],
@@ -907,7 +910,7 @@ impl World {
             let kind = self.layout.places[place as usize].kind;
             if steering::wants_all_pages(&self.source.needs[kind as usize]) {
                 self.wants_pages = true;
-                self.brain.gives_way(steering::far_first(true));
+                self.brain.gives_way(self.far_first.unwrap_or(steering::far_first(true)));
             }
             if !std::mem::replace(&mut self.was_near[kind as usize], true) {
                 self.brain.may_come(kind);
@@ -927,7 +930,7 @@ impl World {
         self.solid_inbox.borrow_mut().clear();
         self.map_inbox.borrow_mut().clear();
         let shapes = shape_slots(&self.layout, self.kinds.len());
-        let ahead = (self.lead, self.behind);
+        let ahead = (self.lead, self.behind, self.most_bytes[0]);
         for kind in 0..self.kinds.len() {
             self.costs_back(kind as u32, true);
         }
@@ -2817,7 +2820,7 @@ fn new_brain(
     shapes: u32,
     detail: f32,
     (back, view): (f32, bool),
-    (lead, behind): (f32, f32),
+    (lead, behind, copies): (f32, f32, u32),
     own: Option<u32>,
     pieces: bool,
 ) -> Result<Brain, String> {
@@ -2829,6 +2832,7 @@ fn new_brain(
     config.tile_limit = steering::tile_limit(&sizes, config.tiles_closed);
     (config.lead_s, config.tile_lead_s) = (config.lead_s * lead, config.tile_lead_s * lead);
     config.behind_in_flight = behind;
+    config.frame_bytes = copies;
     config.budgets = needs::budgets(own, &sizes);
     let rooms = [config.page_slots, config.page_limit];
     if pieces {

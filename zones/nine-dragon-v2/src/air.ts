@@ -39,29 +39,55 @@ function lines(t: Texture): Texture {
   t.image = { data, width, height: height * 2 }; t.needsUpdate = true;
   return t;
 }
+/** a list, as the shader reads it: for each eighth of its place which of its names reach into it, then the names: how far in steps of `fine` a lamp hangs from the place's corner, its reach, its number */
+interface List { place: number; masks: number[]; names: { at: number[]; reach: number; lamp: number }[] }
+/** m: a face asks at a place this far before itself, so a lamp may count that ends so far before an eighth */
+const ASKED = .52;
+/** The baked lists, and where each lamp hangs, in steps of `fine` from the city's low corner. A name stays only where its lamp gets to: nothing else is left out, and the order stays */
+export function listsOf(first: (i: number, j: number, k: number) => number, names: Uint8Array, wide: number, table: Uint8Array): { lists: List[]; hangs: Map<number, number[]> } {
+  const lists: List[] = [], hangs = new Map<number, number[]>(), digit = (v: number): number => Math.floor(v / 255 * 22), F = LAMPS.fine, W = LAMPS.wide * 4;
+  for (let j = 0; j < P; j++) for (let k = 0; k < P; k++) for (let i = 0; i < P; i++) {
+    const from = first(i, j, k); if (!from) continue; const at = [i, j, k], corner = at.map((v) => Math.floor((v * LAMPS.side - LAMPS.before) / LAMPS.cell) - 1), out: List = { place: (j * P + k) * P + i, masks: Array(8).fill(0), names: [] };
+    for (let n = (from - 1) * 4, end = n + LAMPS.most; n < end; n++) {
+      const o = ((Math.floor(n / LAMPS.row) * 8 + 2) * wide + (n % LAMPS.row) * 4 + 2) * 4, l = o + 4 * wide * 4; if (!names[o]) break;
+      const lamp = digit(names[l]!) + digit(names[l + 1]!) * 22 + digit(names[l + 2]!) * 484, T = ((Math.floor(lamp / LAMPS.wide) * 8 + 2) * W + (lamp % LAMPS.wide) * 4 + 2) * 4, reach = table[T + 3]!;
+      const m = [0, 1, 2].map((a) => (corner[a]! + Math.round(names[o + a]! / 255 * LAMPS.steps) + table[T + a]! / 255) * LAMPS.cell), was = hangs.get(lamp); if (was && was.some((v, a) => Math.abs(v * F - m[a]!) > 1e-3)) throw new Error(`lamp ${lamp} hangs at two places`); hangs.set(lamp, m.map((v) => v / F));
+      let any = false; const bit = out.names.length;
+      for (let e = 0; e < 8; e++) { const gap = [e >> 1 & 1, e >> 2, e & 1].map((s, a) => { const v = at[a]!, low = v === 0 && !s ? -FAR : v * LAMPS.side + s * LAMPS.side / 2 - ASKED, high = v === P - 1 && s ? FAR : v * LAMPS.side + (s + 1) * LAMPS.side / 2 + ASKED; return Math.max(low - m[a]!, 0, m[a]! - high); }); if (Math.hypot(...gap) < reach / 255 * LAMPS.reach + .02) { out.masks[e]! += 2 ** bit; any = true; } }
+      if (any) out.names.push({ at: m.map((v, a) => Math.floor(v / F) - corner[a]! * LAMPS.cell / F), reach, lamp });
+    }
+    if (out.names.length) lists.push(out);
+  }
+  return { lists, hangs };
+}
 /** All numbers of the lamps in one picture (SHEET in shaders/common.ts says where), each byte in a texel of one channel: on the card four of them are one texel, and the picture is there as a whole, so a shader never looks a tile up for them */
 function sheet(): Texture {
   const of = (t: Texture) => t.image as { data: Uint8Array; width: number; height: number }, lists = of(numbers('light-lists')), names = of(squares('light-names', LAMPS.row * 4, 'names')), lamps = of(squares('light-lamps', LAMPS.wide * 4, 'table')), seen = of(numbers('light-seen')), ends = of(lines(numbers('light-ends')));
-  const first = namesAt(), wide = SHEET.wide * 4, high = Math.ceil((first + Math.ceil(told.rows * LAMPS.row / SHEET.names) * 2) / 120) * 120, bytes = new Uint8Array(wide * high), E = LAMPS.eyes, T = 24;
-  const put = (x: number, y: number, c: number, v: number): void => { bytes[(y * SHEET.wide + x) * 4 + c] = v; }, digit = (v: number): number => Math.floor(v / 255 * 22);
-  for (let j = 0; j < P; j++) for (let k = 0; k < P; k++) for (let i = 0; i < P; i++) { // the lists: which name is each place's first, by fours and counted from 1
-    const o = ((Math.floor(j / LAMPS.across) * P + k) * lists.width + ((j % LAMPS.across) * P + i) * 2) * 4, x = (j % SHEET.lists.across) * SHEET.lists.wide + (i >> 1), y = SHEET.lists.y + Math.floor(j / SHEET.lists.across) * P + k;
-    for (let c = 0; c < 2; c++) put(x, y, (i & 1) * 2 + c, lists.data[o + c * 4]!);
-  }
+  const all = listsOf((i, j, k) => { const o = ((Math.floor(j / LAMPS.across) * P + k) * lists.width + ((j % LAMPS.across) * P + i) * 2) * 4; return lists.data[o]! + lists.data[o + 4]! * 256; }, names.data, names.width, lamps.data), starts: number[] = [];
+  let next = 0; for (const { names: { length } } of all.lists) { const n = 4 + Math.ceil(length / 4) * 4; if (next % SHEET.names + n > SHEET.names) next = Math.ceil(next / SHEET.names) * SHEET.names; starts.push(next); next += n; } // (a list lies in one row)
+  if (next / 4 >= 65535) throw new Error('more lists of lamps than two bytes can count');
+  const first = namesAt(), wide = SHEET.wide * 4, high = Math.ceil((first + Math.ceil(next / SHEET.names) * 2) / 120) * 120, bytes = new Uint8Array(wide * high), E = LAMPS.eyes, T = 24;
+  const put = (x: number, y: number, c: number, v: number): void => { bytes[(y * SHEET.wide + x) * 4 + c] = v; };
+  all.lists.forEach(({ place, masks, names: hung }, nth) => {
+    const start = starts[nth]!, X = start % SHEET.names, Y = first + Math.floor(start / SHEET.names) * 2, i = place % P, k = Math.floor(place / P) % P, j = Math.floor(place / P / P), x = (j % SHEET.lists.across) * SHEET.lists.wide + (i >> 1), y = SHEET.lists.y + Math.floor(j / SHEET.lists.across) * P + k;
+    [start / 4 + 1 & 255, start / 4 + 1 >> 8].forEach((v, c) => put(x, y, (i & 1) * 2 + c, v)); // which name is each place's first, by fours and counted from 1
+    masks.forEach((v, e) => { for (let c = 0; c < 4; c++) put(X + (e & 3), Y + (e >> 2), c, Math.floor(v / 256 ** c) & 255); });
+    hung.forEach(({ at, reach, lamp }, n) => { [...at, reach].forEach((v, c) => put(X + 4 + n, Y, c, v)); put(X + 4 + n, Y + 1, 0, lamp & 255); put(X + 4 + n, Y + 1, 1, lamp >> 8); });
+  });
   for (let j = 0; j < E; j++) for (let k = 0; k < E; k++) for (let i = 0; i < E; i++) for (let c = 0; c < 4; c++) { // how far lamps reach, and lines: each layer with the next one
     const from = Math.min(j + (c & 1), E - 1), o = ((c >> 1) * E * Math.ceil(E / 8) + Math.floor(from / 8) * E + k) * ends.width + (from % 8) * E + i; put((j % SHEET.eyes.across) * E + i, SHEET.eyes.y + Math.floor(j / SHEET.eyes.across) * E + k, c, ends.data[o * 4]!);
   }
   for (let q = 0; q < told.lamps; q++) {
     const at = (lower: number): number => ((Math.floor(q / LAMPS.wide) * 8 + lower * 4 + 2) * lamps.width + (q % LAMPS.wide) * 4 + 2) * 4, x = SHEET.lamps.x + q % SHEET.lamps.wide, y = SHEET.lamps.y + Math.floor(q / SHEET.lamps.wide) * 2;
-    for (let c = 0; c < 4; c++) { put(x, y, c, lamps.data[at(0) + c]!); put(x, y + 1, c, lamps.data[at(1) + c]!); }
+    for (let c = 0; c < 4; c++) { const v = c < 3 ? all.hangs.get(q)?.[c] : undefined; put(x, y, c, v === undefined ? lamps.data[at(0) + c]! : Math.round((v - Math.floor(v)) * 255)); put(x, y + 1, c, lamps.data[at(1) + c]!); }
     const four = q >> 2, X = (four % SHEET.maps.across) * T, Y = SHEET.maps.y + Math.floor(four / SHEET.maps.across) * T, u = (q % LAMPS.maps) * T, v = Math.floor(q / LAMPS.maps) * T;
     for (let b = 0; b < T; b++) for (let a = 0; a < T; a++) put(X + a, Y + b, q & 3, seen.data[((v + b) * seen.width + u + a) * 4]!);
   }
-  for (let n = 0; n < told.rows * LAMPS.row; n++) { // the names: the cell a lamp hangs in and its reach, then its number
-    const at = (lower: number): number => ((Math.floor(n / LAMPS.row) * 8 + lower * 4 + 2) * names.width + (n % LAMPS.row) * 4 + 2) * 4, x = n % SHEET.names, y = first + Math.floor(n / SHEET.names) * 2, o = at(1);
-    if (!names.data[at(0)]) continue;
-    for (let c = 0; c < 4; c++) put(x, y, c, names.data[at(0) + c]!);
-    const q = digit(names.data[o]!) + digit(names.data[o + 1]!) * 22 + digit(names.data[o + 2]!) * 484; put(x, y + 1, 0, q & 255); put(x, y + 1, 1, q >> 8);
+  const { x: X, y: Y, side, low: from, many, reach } = SHEET.lying;
+  if (lying.length / 7 > 96) throw new Error('more lamps lie in the floor than three texels have bits');
+  for (let i = 0; i < lying.length; i += 7) for (let k = 0; k < many[1]; k++) for (let j = 0; j < many[0]; j++) {
+    const gap = [[lying[i]!, from[0] + j * side], [lying[i + 2]!, from[1] + k * side]].map(([v, a]) => Math.max(a! - v!, 0, v! - a! - side)), no = i / 7;
+    if (Math.hypot(...gap) < reach + .01) { const o = ((Y + k) * SHEET.wide + X + j * 3 + (no >> 5)) * 4 + (no >> 3 & 3); bytes[o]! |= 1 << (no & 7); }
   }
   if (SHEET.lamps.y + Math.ceil(told.lamps / SHEET.lamps.wide) * 2 > SHEET.maps.y) throw new Error('more lamps than the picture of their numbers has room for');
   const grey = new Uint8Array(bytes.length * 4).fill(255); for (let o = 0; o < bytes.length; o++) grey[o * 4] = grey[o * 4 + 1] = grey[o * 4 + 2] = bytes[o]!;
