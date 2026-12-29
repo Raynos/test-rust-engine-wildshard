@@ -108,7 +108,8 @@ fn too_far(stands: &Stands, costs: &Costs, h: &Hang, at: V3, copies: &[(V3, f32)
     // The brain takes the box round all copies for the finer groups too.
     let copy = copies.iter().map(|(p, r)| (len(sub(*p, at)) - r).max(0.0)).fold(f32::MAX, f32::min).max(box_dist(at, &h.wide));
     // And it is there as long as a copy in the batch can be seen.
-    (d - copy.min(box_dist(at, &h.own))).max(if last.until > batch.until { last.until - batch.until } else { f32::MIN })
+    // The batch itself counts by its nearest clump, but never as nearer than its box.
+    (d - copy.min(box_dist(at, &h.own).max(batch.near))).max(if last.until > batch.until { last.until - batch.until } else { f32::MIN })
 }
 
 #[test]
@@ -128,7 +129,8 @@ fn no_last_group_counts_as_farther_than_what_waits_for_it() {
         }).collect();
         let (mut dice, mut looks) = (Dice(0x9E37_79B9), 0u64);
         let world = zone.info.bounds;
-        for i in 0..2000 {
+        // Each look asks every last group for the clumps of all its batches.
+        for i in 0..if all.len() > 5_000 { 150 } else { 2000 } {
             let h = &all[(dice.roll(0.0, all.len() as f32) as usize).min(all.len() - 1)];
             // Anywhere, beside a batch, and at where the last of its copies goes, a little nearer and a little farther.
             let at: V3 = match i % 3 {

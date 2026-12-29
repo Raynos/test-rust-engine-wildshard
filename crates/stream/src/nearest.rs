@@ -185,6 +185,16 @@ fn batch_until(costs: &Costs, group: u32, at: V3) -> f32 {
     all.iter().map(|c| len(sub(c.at, at)) - c.radius - c.gone_at).fold(f32::MAX, f32::min) - f32::from(g.fill)
 }
 
+/// Metres to the nearest clump of a batch, or less. A batch is as wide as its copies stand apart, so whoever stands in its box may have
+/// none of them near: in the largest city 2,000 batches and the last shapes of 8,000 models counted as right at one's feet, whatever the
+/// detail. 0, and so by its box alone, where something carries one of its copies, or if nobody said where they stand.
+fn batch_near(costs: &Costs, group: u32, at: V3) -> f32 {
+    let Some(g) = costs.groups.get(group as usize) else { return 0.0 };
+    let Some(all) = costs.clumps.get(g.first_clump as usize..g.first_clump as usize + usize::from(g.clumps)) else { return 0.0 };
+    let near = |c: &Clump| if c.rides > 0 { 0.0 } else { (len(sub(c.at, at)) - c.radius).max(0.0) };
+    all.iter().map(near).reduce(f32::min).unwrap_or(0.0)
+}
+
 impl Stands {
     /// `paths`: where movers are that go by the clock. What rides on another, such as a craft that somebody steers, counts
     /// as near all along its mover's box.
@@ -333,8 +343,8 @@ impl Stands {
     /// For a report: how far a group counts as, by its copies, or by its batches if it is the last one of its model.
     pub fn away(&self, costs: &Costs, group: u32, at: V3, clock: f64) -> Least {
         match (self.model(group), self.top_of(group)) {
-            (0, 0) => Least { until: batch_until(costs, group, at), ..Least::BOX },
-            (0, m) => self.nearest_list(costs, m, at),
+            (0, 0) => Least { near: batch_near(costs, group, at), until: batch_until(costs, group, at) },
+            (0, m) => self.nearest_list(costs, m, at, &|b| batch_near(costs, b, at)),
             (m, _) => self.nearest(costs, m, at, Some(clock)),
         }
     }
@@ -348,12 +358,15 @@ impl Stands {
     }
 
     /// For the last group of a model: no more than what any batch that places it says of itself, less [`FIRST_M`].
-    fn nearest_list(&self, costs: &Costs, model: usize, at: V3) -> Least {
+    fn nearest_list(&self, costs: &Costs, model: usize, at: V3, near: &dyn Fn(u32) -> f32) -> Least {
         let lists = &self.lists[self.lists_first[model] as usize..self.lists_first[model + 1] as usize];
         let boxes = &self.boxes[self.boxes.len() - self.batches.len()..];
         let mut least = Least { near: f32::MAX, until: f32::MAX };
         for &b in lists {
-            least.near = least.near.min(box_dist(at, &boxes[b as usize]));
+            let bx = box_dist(at, &boxes[b as usize]);
+            if bx < least.near {
+                least.near = least.near.min(bx.max(near(self.batches[b as usize])));
+            }
             if least.until > f32::NEG_INFINITY {
                 least.until = least.until.min(batch_until(costs, self.batches[b as usize], at));
             }
@@ -443,25 +456,30 @@ struct Known {
 /// Many groups ask for the same model in a frame, and the camera moves little between two frames.
 pub(crate) struct Nearest {
     known: Vec<Cell<Known>>,
+    /// The same for batches, by their groups. Many models ask for the same ones.
+    lists: Vec<Cell<Known>>,
 }
 
 /// Room for that many. A power of two.
 const KNOWN: usize = 8192;
 /// How far the eye may move before a distance is worked out anew, in metres and as a share of it.
 const STALE: [f32; 2] = [0.25, 0.02];
+/// For batches less: a last shape has to count as nearer than all that wait for it, and it has only [`FIRST_M`] to spare.
+const STALE_LISTS: [f32; 2] = [0.25, 0.005];
 
 impl Nearest {
     pub fn new() -> Self {
-        Self { known: vec![Cell::new(Known { key: u64::MAX, at: [0.0; 3], least: Least::BOX, beat: 0 }); KNOWN] }
+        let none = vec![Cell::new(Known { key: u64::MAX, at: [0.0; 3], least: Least::BOX, beat: 0 }); KNOWN];
+        Self { lists: none.clone(), known: none }
     }
 
     /// The distances may no longer hold.
     pub fn forget(&self) {
-        self.known.iter().for_each(|k| k.set(Known { key: u64::MAX, ..k.get() }));
+        self.known.iter().chain(&self.lists).for_each(|k| k.set(Known { key: u64::MAX, ..k.get() }));
     }
 
     pub fn bytes(&self) -> usize {
-        size_of_val(&self.known[..])
+        size_of_val(&self.known[..]) + size_of_val(&self.lists[..])
     }
 }
 
@@ -474,9 +492,28 @@ impl Brain {
         let stands = &self.stands[content];
         let (part, top) = (stands.model(group), stands.top_of(group));
         if part.max(top) == 0 {
-            return Least { until: batch_until(&self.costs[content], group, at), ..Least::BOX };
+            return Least { near: self.list_near(content, cell, group, at), until: batch_until(&self.costs[content], group, at) };
         }
         self.recall(at, cell, [part.max(top) as u32, u32::from(top > 0)], stands.wakes(group), ahead)
+    }
+
+    /// [`batch_near`], remembered for the next one who asks. What isn't a batch counts by its box.
+    fn list_near(&self, content: usize, cell: u32, group: u32, at: V3) -> f32 {
+        if self.costs[content].groups.get(group as usize).is_none_or(|g| g.clumps == 0) {
+            return 0.0;
+        }
+        let key = u64::from(cell) << 32 | u64::from(group);
+        let place = &self.nearest.lists[(key.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 51) as usize % KNOWN];
+        let k = place.get();
+        if k.key == key {
+            let moved = len(sub(at, k.at));
+            if moved <= STALE_LISTS[0].max(k.least.near * STALE_LISTS[1]) {
+                return (k.least.near - moved).max(0.0);
+            }
+        }
+        let near = batch_near(&self.costs[content], group, at);
+        place.set(Known { key, at, least: Least { near, ..Least::BOX }, beat: 0 });
+        near
     }
 
     /// Something is drawn at least so many metres from the eye. The last group of a model too is drawn only where its own copies
@@ -502,7 +539,7 @@ impl Brain {
             }
         }
         let (stands, costs, model) = (&self.stands[content], &self.costs[content], model as usize);
-        let least = if top > 0 { stands.nearest_list(costs, model, at) } else { stands.nearest(costs, model, at, (!self.cfg.whole_round).then_some(self.clock)) };
+        let least = if top > 0 { stands.nearest_list(costs, model, at, &|b| self.list_near(content, cell, b, at)) } else { stands.nearest(costs, model, at, (!self.cfg.whole_round).then_some(self.clock)) };
         place.set(Known { key, at, least, beat });
         least
     }
@@ -586,35 +623,52 @@ mod tests {
         assert_eq!(near(&Costs::default(), 1, 60.0), Least::BOX, "without the clumps nobody knows");
     }
 
+    /// A batch whose copies stand all over a town is no nearer than the nearest of them, and neither are the last shapes it needs.
+    #[test]
+    fn whoever_stands_between_the_copies_of_a_batch_has_none_of_them_at_their_feet() {
+        let (s, mut costs) = wood();
+        costs.groups = vec![Default::default(); 9];
+        costs.groups[7] = crate::costs::GroupCost { first_clump: 0, clumps: 2, ..Default::default() };
+        let near = |costs: &Costs, x: f32| {
+            let at = [x, 0.0, 0.0];
+            (box_dist(at, &s.boxes[1]).max(batch_near(costs, 7, at)), s.nearest_list(costs, 1, at, &|b| batch_near(costs, b, at)).near)
+        };
+        assert_eq!((near(&costs, 50.0), near(&costs, 1.0).0), ((48.0, 48.0 - FIRST_M), 0.0));
+        assert_eq!(batch_near(&costs, 8, [50.0, 0.0, 0.0]), 0.0, "of this one nobody said where its copies are");
+        costs.clumps[1].rides = 1;
+        assert_eq!(near(&costs, 50.0), (0.0, 0.0), "what rides may be anywhere in the box");
+    }
+
     #[test]
     fn the_last_group_of_a_model_counts_by_the_batches_that_wait_for_it() {
         let (s, costs) = wood();
         assert_eq!((s.model(1), s.top_of(1), s.model(2), s.top_of(2)), (1, 0, 0, 1));
         // Between its two batches, inside the box round all copies.
-        assert_eq!((s.nearest_list(&costs, 1, [-25.0, 0.0, 0.0]).near, s.nearest_list(&costs, 1, [0.0, 40.0, 0.0]).near), (22.0 - FIRST_M, 37.0 - FIRST_M));
+        assert_eq!((s.nearest_list(&costs, 1, [-25.0, 0.0, 0.0], &|b| batch_near(&costs, b, [-25.0, 0.0, 0.0])).near, s.nearest_list(&costs, 1, [0.0, 40.0, 0.0], &|b| batch_near(&costs, b, [0.0, 40.0, 0.0])).near), (22.0 - FIRST_M, 37.0 - FIRST_M));
         for x in -90..150 {
             let at = [x as f32, 1.0, 0.0];
-            assert!(s.nearest_list(&costs, 1, at).near <= s.nearest(&costs, 1, at, Some(0.0)).near, "a finer group hangs from it, at {x} m");
+            assert!(s.nearest_list(&costs, 1, at, &|b| batch_near(&costs, b, at)).near <= s.nearest(&costs, 1, at, Some(0.0)).near, "a finer group hangs from it, at {x} m");
         }
         // The first batch says where its copies stand, at 0 and 100 m, and both are gone at 30.
         let ends = |c: &Clump| Clump { gone_at: 30.0, ..*c };
         let mut told = Costs { clumps: costs.clumps.iter().map(ends).collect(), groups: vec![Default::default(); 9], ..Costs::default() };
         told.groups[7] = crate::costs::GroupCost { first_clump: 0, clumps: 2, fill: 5, ..Default::default() };
         let middle = [50.0, 0.0, 0.0];
-        assert_eq!(s.nearest_list(&costs, 1, middle), Least::BOX, "in its box");
+        assert_eq!(s.nearest_list(&costs, 1, middle, &|b| batch_near(&costs, b, middle)), Least::BOX, "in its box");
         // The second batch has a copy at -50, and what it says comes last.
         told.groups[8] = crate::costs::GroupCost { first_clump: 2, clumps: 1, fill: 5, ..Default::default() };
         assert_eq!((batch_until(&told, 7, middle), batch_until(&told, 8, middle)), (48.0 - 5.0 - 30.0, 98.0 - 5.0 - 30.0));
-        assert_eq!((s.until(&told, 1, middle), s.nearest_list(&told, 1, middle).until), (13.0, 13.0 - FIRST_M));
+        assert_eq!((s.until(&told, 1, middle), s.nearest_list(&told, 1, middle, &|b| batch_near(&told, b, middle)).until), (13.0, 13.0 - FIRST_M));
         for x in -90..150 {
             let at = [x as f32, 1.0, 0.0];
-            let (top, finer, list) = (s.nearest_list(&told, 1, at), s.nearest(&told, 1, at, Some(0.0)), Least { until: batch_until(&told, 7, at), ..Least::BOX });
+            let (top, finer, list) = (s.nearest_list(&told, 1, at, &|b| batch_near(&told, b, at)), s.nearest(&told, 1, at, Some(0.0)), Least { near: batch_near(&told, 7, at), until: batch_until(&told, 7, at) });
             for reach in [5.0, 15.0, 30.0, 400.0] {
                 let last = top.from(0.0, reach);
                 assert!(last <= list.from(box_dist(at, &s.boxes[1]), reach) && last <= finer.from(0.0, reach), "both wait for it, at {x} m");
-                // At any detail it is there exactly if its box is in reach, as ever, and a copy may stand there.
+                // At any detail it is there exactly if its box and one of its clumps are in reach, and a copy may stand there.
                 let stands = told.clumps[..2].iter().any(|c| len(sub(c.at, at)) - c.radius - 5.0 < 30.0);
-                assert_eq!(list.from(box_dist(at, &s.boxes[1]), reach) < reach, box_dist(at, &s.boxes[1]) < reach && stands, "{x} m, reach {reach}");
+                let near = told.clumps[..2].iter().map(|c| len(sub(c.at, at)) - c.radius).fold(f32::MAX, f32::min);
+                assert_eq!(list.from(box_dist(at, &s.boxes[1]), reach) < reach, box_dist(at, &s.boxes[1]).max(near) < reach && stands, "{x} m, reach {reach}");
             }
         }
         told.groups[7].fill = 255;
@@ -758,7 +812,7 @@ mod tests {
                 // Refused, or harmless.
                 if let Some(s) = Stands::from_words(&w) {
                     (0..s.model.len() as u32).map(|g| s.model(g)).filter(|&m| m > 0).for_each(|m| _ = [Some(5.0), None].map(|clock| s.nearest(&wood().1, m, [1.0; 3], clock)));
-                    (0..s.model.len() as u32).map(|g| s.top_of(g)).filter(|&m| m > 0).for_each(|m| _ = s.nearest_list(&wood().1, m, [1.0; 3]));
+                    (0..s.model.len() as u32).map(|g| s.top_of(g)).filter(|&m| m > 0).for_each(|m| _ = s.nearest_list(&wood().1, m, [1.0; 3], &|_| 0.0));
                 }
             }
         }
