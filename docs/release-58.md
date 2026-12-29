@@ -1,6 +1,6 @@
 # Release 58
 
-Built and checked on 29 December 2026, not yet online.
+Online since 29 December 2026, 05:40.
 
 Horses get up stairs, and detail comes back where it had stayed coarse, on top of [release 57](release-57.md).
 
