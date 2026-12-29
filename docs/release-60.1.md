@@ -1,6 +1,6 @@
 # Release 60.1
 
-Built on 29 December 2026, its pictures are still to be looked at. Not yet online.
+Built and checked on 29 December 2026, not yet online.
 
 The city opens in parts, music takes less memory on computers, and nobody hangs for good on two climbs any more, on top of [release 60](release-60.md).
 
@@ -54,7 +54,7 @@ The city opens in parts, music takes less memory on computers, and nobody hangs 
 As Jake wished on 28 December: five minutes before the release, the rest is mended forward.
 
 - **Smoke** with the very page, server and world that go online. By the menu into the game in Chrome (in after 24.0 s, 60 pictures a second) and in Safari (26.3 s, 58), without an error; two players see each other and one is alone again when the other goes
-- **Pictures** of all zones beside those of 60: not looked at yet
+- **Pictures** of the ten zones and three small ones in high graphics beside those of 60: the 13 look the same, and no difference above the counting threshold. The city market had not quite settled when its picture was taken
 - **Music** in the real page: it plays at the start in the Village, and after the border the piece of Nalati plays. Both were unpacked in parts, none as a whole, no error
 - **Tests:** 1,432 Rust tests green, none failed, 12 left out. They ran on this page with the memory cure still in it; without it they were not run again
 - **Climbing** by its own count before and after the cure, with the same starts: the ladder in Brasscap 2 of 2,196 tries hung, now none; the wall in Nalati 5 of 55 downwards, now none. All 28 ladders and walls, 72,424 tries: 6 hang, the same 6 as before
