@@ -5,6 +5,7 @@ clean room at the commit in `source.json`; the room's code is in `src/room`, and
 `src/*.ts`, `src/cuts` and `shaders` are this zone's own.
 
 - **Build**: `wshard build zones/cratefall --no-cook`.
+- **After the cook**: `tools/keepform.rs` on the finished file, else 28 leaf drifts and marks turn into flat patches on phones; numbers and check in `keep.txt`.
   Seven of the room's files have no stated origin. They are read from the room's folder beside this
   repository, or from `CRATEFALL_ROOM`: see `assets/SOURCES.md`.
 - **Copies**: the room merges all it builds into large shapes. `src/room/world/chunks.ts` keeps the
