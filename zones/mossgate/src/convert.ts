@@ -388,8 +388,8 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
     zone.field('grass', name(new Mesh(blade, material(plants.blade, {}, { side: 'double' })), 'tuft'), {
       // (whole to 45 m, as in the room, which has it gone at 54. What it loses in shade comes from this zone's own shaders, run with sun and without)
       // Of the cook's coarser tufts the second is as good as the first. The last is one small triangle, and for low grass it came in from 20 m on: a bare lawn.
-      // An iPhone has 54 pictures a second with it, 47 in the worst one.
-      whole: 45, shapes: 2, onPhones: { whole: 45, shapes: 2 }, inShade: { sunny: [.89, .831, .604], turned: .929 },
+      // On phones with all its shapes: an iPhone has 54 pictures a second so, 47 in the worst one. Whole tufts are twice the triangles, untimed, and too bright in shade there.
+      whole: 45, shapes: 2, onPhones: { whole: 45 }, inShade: { sunny: [.89, .831, .604], turned: .929 },
       perM2: 13.8, reach: 60, size: [LOWEST, TALL], step: 1, density: (x, z) => land.grass(x, z).keep, tint: (x, z) => land.grass(x, z).colour.map((v) => v * 3) as [number, number, number],
       tall: (x, z) => { const t = land.grass(x, z); return top(.35 * (.75 + t.lush * .4) * (.55 + .85 * t.clump)); }, height: (x, z) => w.H.h(x, z) - 250.03,
     });
