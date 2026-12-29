@@ -57,6 +57,10 @@ const ENOUGH_LEAST: u64 = 1 << 20;
 /// answer begins is under way: see `Line::fill`. That is just enough for a full line. More would hold up the small pieces,
 /// and each of them leads to the next ones: with twice as much their first byte took 0.15 s instead of 0.06.
 const FILLS: f64 = 1.0;
+/// Until the first picture is sharp, so many times as much. The speed of the line is only known by what came, so a line that is once
+/// half empty is taken for a slower one and stays so: at 200 Mbit/s and 0.1 s it brought 15 of 25 MB a second from second 2 to 18. Small
+/// pieces may take a little longer meanwhile: PLAY waits for the whole world, not for them.
+const FILLS_AT_FIRST: f64 = 2.0;
 /// Nothing has been wanted for so many seconds: then nobody waits any more. Between two lots of small pieces the streamer
 /// wants nothing for a moment, and large requests that went in it held up the next lot by half a second at 200 Mbit/s.
 const QUIET: f64 = 0.5;
@@ -1180,7 +1184,7 @@ impl Line {
     }
 
     fn fills(&self) -> u64 {
-        ((self.rate * self.first_byte * FILLS) as u64).max(LEAST)
+        ((self.rate * self.first_byte * if self.sharpens { FILLS_AT_FIRST } else { FILLS }) as u64).max(LEAST)
     }
 
     /// For the first view, or for anything else that the streamer has asked for: near things, in view or behind one.
