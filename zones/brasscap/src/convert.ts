@@ -9,6 +9,7 @@ import * as things from '../shaders/things.ts';
 import { there, type Room } from './build-room.ts';
 import { buried } from './buried.ts';
 import { strays } from './strays.ts';
+import { unseen } from './unseen.ts';
 import { isSoft } from './cuts/soft.ts';
 import { SIDES, cutsOf, walls, type Cut, type Side } from './edge.ts';
 import { KEPT, STONE, way, whole } from './grain.ts';
@@ -340,5 +341,24 @@ export function convert(room: Room, world: Object3D, T: Record<string, Texture>)
       return [x - MIDDLE, y - MIDDLE, z - MIDDLE, 0, 1, 0, -U.getY(i), -U.getX(i) * wide, F.getX(i), F.getY(i), sky(x, y, z)]; }));
     add('river', s.clip().geometry(), material(things.river, { bed: table(rgba, bed.width, bed.height, 'bed'), bedAt: [box.x - MIDDLE, box.y - MIDDLE, box.z, box.w] }, { alpha: 'blend' }));
   }
+  // What the built things hide of each other and of themselves. The rooms one enters stay as they are, and nothing that leaves by distance hides anything but itself.
+  const built = world.children.filter((m): m is Mesh => m instanceof Mesh && !(m instanceof InstancedMesh) && (HIDES.has(m.name) || TRIMS.has(m.name)));
+  const houses = world.children.filter((m): m is Mesh => m instanceof Mesh && m.name === 'rooms to enter').map((m) => { const b = new Box3().setFromBufferAttribute(m.geometry.attributes.position as BufferAttribute).translate(m.position.clone().addScalar(MIDDLE)).expandByScalar(.5); return [...b.min.toArray(), ...b.max.toArray()]; }), hidden: number[] = [];
+  unseen(built.map((m) => ({ faces: corners(m), stays: HIDES.has(m.name), trim: TRIMS.has(m.name) })), houses).forEach((less, k) => {
+    if (!less.size) return; const all = corners(built[k]); for (const t of less) for (let c = 0; c < 9; c++) hidden.push(all[t * 9 + c] - MIDDLE);
+    without(built[k].geometry, less); const row = (report['left out, as nobody sees it'] ??= { shapes: 0, copies: 0, stored: 0, placed: 0 }); row.shapes++; row.stored -= less.size; row.placed -= less.size;
+  });
+  // (the cook makes solid what is drawn; so that what is solid stays as it was, those faces are one hidden shape that always holds)
+  if (hidden.length) { const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(Float32Array.from(hidden), 3)); g.setIndex(Array.from({ length: hidden.length / 3 }, (_, i) => i)); g.computeVertexNormals(); const m = solid(new Mesh(g), { always: true }); m.name = 'solid faces nobody sees'; m.visible = false; world.add(m); }
   return { report, rock };
+}
+/** What never goes by distance and is closed: it may hide things. And the things of which it is asked whether anybody sees a face. */
+const HIDES = new Set(['land', 'mine', 'edge', 'canyon mouth', 'props', 'props of the lode']), TRIMS = new Set(['props', 'props of the lode', 'small props', 'mine props']);
+/** Nine numbers a face, in the room's metres. */
+function corners(m: Mesh): Float64Array { const P = m.geometry.attributes.position, I = m.geometry.index!.array, at = m.position.toArray(), out = new Float64Array(I.length * 3); for (let i = 0; i < I.length; i++) for (let c = 0; c < 3; c++) out[i * 3 + c] = P.getComponent(I[i], c) + at[c] + MIDDLE; return out; }
+/** Takes faces out of a shape, by their numbers, and the points only they had. */
+function without(g: BufferGeometry, less: Set<number>): void {
+  const I = Array.from(g.index!.array).filter((_, i) => !less.has(Math.floor(i / 3))), to = new Map<number, number>(), index = I.map((i) => to.get(i) ?? to.set(i, to.size).get(i)!), from = [...to.keys()];
+  for (const [name, a] of Object.entries(g.attributes) as [string, BufferAttribute][]) { const d = new Float32Array(from.length * a.itemSize); from.forEach((i, k) => { for (let c = 0; c < a.itemSize; c++) d[k * a.itemSize + c] = a.getComponent(i, c); }); g.setAttribute(name, new BufferAttribute(d, a.itemSize)); }
+  g.setIndex(index);
 }
