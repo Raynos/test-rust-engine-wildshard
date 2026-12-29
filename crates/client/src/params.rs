@@ -100,6 +100,7 @@ pub struct Params {
     /// Workers that load, 1 to 4. Fewer only to measure what they are good for.
     pub loaders: Option<u32>,
     /// Whether the loaders' answers give their memory back as soon as they are on the card, and not when the browser tidies up.
+    /// `gives=0`: the old way.
     pub gives: bool,
     /// After so many seconds in which nobody asked for anything all loaders but one end: see `rest`. 0: never. `None`: by the
     /// browser, `OnBrowser::rests`.
@@ -293,7 +294,7 @@ impl Default for Params {
             tiles: None,
             late: 1,
             loaders: None,
-            gives: false,
+            gives: true,
             rests: None,
             ahead: 4,
             fps: 0.0,
