@@ -245,7 +245,11 @@ impl One {
             let y = self.w.feet().y;
             self.go(world, m, way, false);
             climbed += (self.w.feet().y - y).max(0.0);
-            free = if self.w.climbing().is_none() { free + 1 } else { 0 };
+            free = if self.w.climbing().is_none() {
+                free + 1
+            } else {
+                0
+            };
             if free > 90 {
                 return (Ends::Off, longest as f32 * DT);
             }
@@ -288,8 +292,9 @@ fn main() {
         zone: &zone,
     };
     let rises_up = std::env::var("UP").is_ok();
-    // TRACE=part,height,degrees: where that one is, ten times a second.
+    // TRACE=part,height,degrees: where that one is, ten times a second. With ONLY=1 no other one begins.
     let trace = std::env::var("TRACE").ok();
+    let only = trace.clone().filter(|_| std::env::var("ONLY").is_ok());
     let ahead = if rises_up { -1.0 } else { 1.0 };
     for line in text.lines() {
         let mut parts = line.split_whitespace();
@@ -316,7 +321,7 @@ fn main() {
         let mut told = Vec::new();
         let air = std::env::var("AIR").is_ok();
         let long = m.head.y - m.foot.y;
-        let mut inside = 0;
+        let (mut inside, mut buried) = (0, 0);
         let starts: Vec<[f32; 3]> = if air {
             let outs = (0..5).map(|o| 0.32 + o as f32 * 0.25);
             let all = outs.flat_map(|out| (-6..=6).map(move |p| [out, p as f32 * 0.17 / m.half]));
@@ -347,7 +352,20 @@ fn main() {
                 inside += 1;
                 continue;
             }
+            // Nor is anybody under ground that is solid from above only: nothing lies over them, but from above something does.
+            let (ball, high) = (Body::ball(0.05), Vec3::Y * 8.0);
+            let lies = |from, way| world.touch.sweep(&world.near, &ball, from, way).is_some();
+            if !lies(middle, high) && lies(middle + high, -high) {
+                buried += 1;
+                continue;
+            }
             for turn in (-75..=75).step_by(if air { 30 } else { 15 }) {
+                if only
+                    .as_ref()
+                    .is_some_and(|o| *o != format!("{part},{k},{turn}"))
+                {
+                    continue;
+                }
                 let mut e = One::at(world, from);
                 for _ in 0..if air { 40 } else { 12 } {
                     e.go(world, m, -m.out, false);
@@ -473,7 +491,7 @@ fn main() {
             }
         }
         println!(
-            "ROUND {name}: {tries} held on, {off} came off ({fast} of them faster than 12 m/s), {circles} in a circle, {hangs} hang, {later} came off later, {overs} over the top each time, {sideways} press only sideways; {inside} places had no room"
+            "ROUND {name}: {tries} held on, {off} came off ({fast} of them faster than 12 m/s), {circles} in a circle, {hangs} hang, {later} came off later, {overs} over the top each time, {sideways} press only sideways; {inside} places had no room, {buried} lay under the ground"
         );
         told.iter().for_each(|t| println!("{t}"));
     }

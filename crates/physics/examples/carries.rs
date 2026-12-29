@@ -15,7 +15,9 @@
 //! With `ALL=16`: `PLACE="0.71 -1.06 stands"` rides only from that place on the deck, `LAST=1` tells the last 2.4 seconds
 //! of a ride that went wrong (`LAST=300` the last 30), `DECK=1` only what a film from the page needs to know, `HEIGHTS=1` only which floor it
 //! takes, `OLD=1` begins where it used to, on a cage perhaps on its roof. `SOLID=file`: the solids of another file, such
-//! as those of a zone that isn't cooked yet.
+//! as those of a zone that isn't cooked yet. `SEED=7`: other places on the deck, other moments, other ways round, always the
+//! same ones for the same number. Whoever rides the board stood there on foot for half a second before, as every
+//! player did; `THROWN=1` puts it down at rest in the world, also on a deck that goes at 5 m/s, as this program used to.
 
 mod zone;
 
@@ -37,6 +39,8 @@ struct World<'a> {
     backs: bool,
     /// Metres of its edge where nobody is put.
     rim: f32,
+    /// What `SEED` shifts, from 0 to 1 each: the places along and across, the moment, the ways. Without it the middles.
+    shift: [f32; 4],
     touch: Touch,
     solid: Solid<'a>,
     zone: &'a Zone,
@@ -88,11 +92,15 @@ impl World<'_> {
         for i in 0..13 {
             for k in 0..13 {
                 // Not on its edge, outside its walls.
-                let part = |i: i32, a: f32, b: f32| {
+                let part = |i: i32, a: f32, b: f32, shift: f32| {
                     let edge = ((b - a) * 0.25).min(self.rim);
-                    a + edge + (b - a - 2.0 * edge) * (i as f32 + 0.5) / 13.0
+                    a + edge + (b - a - 2.0 * edge) * (i as f32 + shift) / 13.0
                 };
-                let top = Vec3::new(part(i, min.x, max.x), max.y + 1.0, part(k, min.z, max.z));
+                let top = Vec3::new(
+                    part(i, min.x, max.x, self.shift[0]),
+                    max.y + 1.0,
+                    part(k, min.z, max.z, self.shift[1]),
+                );
                 let mut from = pose.pos + pose.turn * top;
                 let end = pose.pos.y + min.y - 4.0;
                 for _ in 0..8 {
@@ -120,6 +128,23 @@ impl World<'_> {
 }
 
 impl World<'_> {
+    /// The board under somebody who stood on that mover, there, at that time.
+    fn boards(&mut self, index: usize, begin: f64, place: Vec3) -> Rider {
+        if std::env::var("THROWN").is_ok() {
+            return Rider::new(place, Vec3::ZERO, 0.0);
+        }
+        const STOOD: f64 = 0.5;
+        let pose = |w: &Self, s: f64| w.touch.carries(0).expect("its movers").list(s)[index].2;
+        let (then, now) = (pose(self, begin - STOOD), pose(self, begin));
+        let from = then.pos + then.turn * (now.turn.inverse() * (place - now.pos));
+        self.fetch(from);
+        self.touch.set_time(begin - STOOD);
+        let mut w = Walker::new(from + Vec3::Y * EYES, Vec3::ZERO);
+        self.walk(&mut w, begin - STOOD, STOOD - DT as f64 * 0.5, Vec3::ZERO);
+        self.touch.set_time(begin);
+        self.fetch(place);
+        Rider::new(w.feet(), w.velocity(), 0.0).with_ride(w.ride())
+    }
     /// Walks one way for `secs` seconds from a time on.
     fn walk(&mut self, w: &mut Walker, from: f64, secs: f64, way: Vec3) {
         let mut t = 0.0;
@@ -380,7 +405,7 @@ fn everywhere(
                     continue;
                 }
                 let mut who = if how == "board" {
-                    Who::Board(Box::new(Rider::new(*place, Vec3::ZERO, 0.0)))
+                    Who::Board(Box::new(world.boards(i, begin, *place)))
                 } else {
                     Who::Foot(Box::new(Walker::new(*place + Vec3::Y * EYES, Vec3::ZERO)))
                 };
@@ -404,9 +429,10 @@ fn everywhere(
                     let to = match how {
                         "walks" if secs % 2.0 < 1.0 => first + inner,
                         "runs" => {
+                            let round = if world.shift[3] < 0.5 { -0.5 } else { 0.5 };
                             first
                                 + inner * (0.5 - 0.5 * (secs * 3.0).cos())
-                                + inner.cross(Vec3::Y) * 0.5 * (secs * 3.0).sin()
+                                + inner.cross(Vec3::Y) * round * (secs * 3.0).sin()
                         }
                         _ => first,
                     };
@@ -548,7 +574,7 @@ fn everywhere(
         let rests = pose(world, leave - 0.2);
         let here = rests.pos + rests.turn * stands;
         for a in 0..16 {
-            let a = a as f32 * std::f32::consts::TAU / 16.0;
+            let a = (a as f32 + world.shift[3] - 0.5) * std::f32::consts::TAU / 16.0;
             let out = Vec3::new(a.cos(), 0.0, a.sin());
             // Off it while it rests: whoever comes to stand on the landing is who runs up.
             world.touch.set_time(leave - 0.2);
@@ -570,7 +596,7 @@ fn everywhere(
             }
             let Some(land) = on_land else { continue };
             for late in 0..8 {
-                let late = late as f64 * 0.15;
+                let late = (late as f64 + world.shift[2] as f64 - 0.5).max(0.0) * 0.15;
                 // They jump at its rim, so that they come down on it `late` after it left.
                 let far = (here - land).with_y(0.0).length();
                 let secs = (far / 6.0) as f64;
@@ -657,6 +683,21 @@ fn everywhere(
     bad + lost
 }
 
+/// Four shares between 0.05 and 0.95 out of `SEED`, or the middles.
+fn shifts() -> [f32; 4] {
+    let Some(mut n) = (std::env::var("SEED").ok()).map(|s| s.parse::<u64>().expect("a number"))
+    else {
+        return [0.5; 4];
+    };
+    std::array::from_fn(|_| {
+        // Splitmix64.
+        n = n.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let z = (n ^ (n >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        let z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        0.05 + 0.9 * ((z ^ (z >> 31)) >> 40) as f32 / (1u64 << 24) as f32
+    })
+}
+
 enum Who {
     Foot(Box<Walker>),
     Board(Box<Rider>),
@@ -688,11 +729,13 @@ fn main() {
         } else {
             0.4
         },
+        shift: shifts(),
         touch,
         solid: zone.solid(),
         zone: &zone,
         page: Box::new([0; SLOT]),
     };
+    let moment = world.shift[2] as f64 - 0.5;
     let only = std::env::var("ONE").ok();
     let rounds = std::env::var("ROUNDS").map_or(1.0, |s| s.parse().expect("a number of rounds"));
     let says = std::env::var("SAY").is_ok();
@@ -710,7 +753,7 @@ fn main() {
         // While it rests, if it ever does: nobody can get on in the middle of a fast ride.
         let mut times: Vec<(f32, f64)> = (0..64)
             .map(|k| {
-                let s = 1000.0 + *period as f64 * k as f64 / 64.0;
+                let s = 1000.0 + *period as f64 * (k as f64 + moment) / 64.0;
                 let at = |s: f64| world.touch.carries(0).expect("its movers").list(s)[i].2.pos;
                 ((at(s).distance(at(s + 1.0)) * 10.0).round(), s)
             })
@@ -744,7 +787,7 @@ fn main() {
             // most places are free on the lowest floor that is ever free.
             let mut rests: Vec<(f64, Vec<f32>)> = vec![];
             for k in 0..64 {
-                let s = 1000.0 + *period as f64 * k as f64 / 64.0;
+                let s = 1000.0 + *period as f64 * (k as f64 + moment) / 64.0;
                 if pose(&world, s).pos.distance(pose(&world, s + 0.5).pos) < 0.002 {
                     let found = world.places(i, s);
                     rests.push((s, found.iter().map(|p| local(&world, s, *p).y).collect()));
@@ -801,7 +844,7 @@ fn main() {
             world.touch.set_time(begin);
             world.fetch(place);
             let mut who = if how == "board" {
-                Who::Board(Box::new(Rider::new(place, Vec3::ZERO, 0.0)))
+                Who::Board(Box::new(world.boards(i, begin, place)))
             } else {
                 Who::Foot(Box::new(Walker::new(place + Vec3::Y * EYES, Vec3::ZERO)))
             };
