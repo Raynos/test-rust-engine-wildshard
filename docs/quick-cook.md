@@ -80,3 +80,11 @@ open. Only an opening that is meant may stay, with its reason in the zone's own 
 `cook <in> <out> rounded shut` looks for places where the two sides of a border part. If it
 finds one, it holds the whole line on both sides and makes the detail tree anew. Light,
 models and solid ground stay as they are. See `crates/cook/src/rim.rs`.
+
+## A wall that nobody stands before: `calm=`
+
+The cook cuts edges longer than 3 m where the look changes along them. The painted look needs those points, and it
+begins far off, but they lie in the finest step, which is drawn close by. For a wall that falls away below a zone's rim
+that was 6 MB: 36,000 triangles became 624,000. `calm=<how the shapes' names begin>:<metres>[:<below this height>]`, any
+number of times, cuts these shapes from so many metres on. Where such a shape ends or meets another one, both sides are
+cut as ever, so no slit opens. Without it a cook writes the same bytes as before. The file's head says that it was used.
