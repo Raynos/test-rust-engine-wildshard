@@ -19,6 +19,14 @@ test('it knows the same markers as `group` in wgsl.rs', () => {
   const sorted = (found: Iterable<string>): string[] => [...new Set(found)].sort();
   assert.deepEqual(sorted((entry + suns).match(/\/\/@\w+/g) ?? []), sorted([...group.matchAll(/\.replace\(\s*"(\/\/@\w+)/g)].map((m) => m[1]!)));
 });
+test('what the engine puts before a shader only when it is asked for, the check puts there too', () => {
+  const asked = [...rust.slice(rust.indexOf('fn join(')).matchAll(/\("(ws_\w+)", ([A-Z_]+)\)/g)].map((m) => m[1]!);
+  assert.ok(asked.length >= 3, 'the list in `join` was not found');
+  for (const name of asked) {
+    const asks = [{ module: { name: 'own', maxOffset: 0, wgsl: `fn surface_own() { ${name}(); }` }, info: { state: { alpha: 'opaque' } } }] as unknown as typeof own;
+    assert.match(groupWgsl(asks), new RegExp(`fn ${name}\\(`), name); assert.doesNotMatch(groupWgsl(own), new RegExp(`fn ${name}\\(`), name);
+  }
+});
 test('leaves are cut out of the shadow picture by the same words as in the engine', () => {
   const code = groupWgsl(own, 'mask'), from = code.indexOf('fn fs_sun('), sun = code.slice(from), hole = rust.slice(rust.indexOf('fn hole('), rust.indexOf('pub fn sky('));
   assert.ok(from > 0 && !groupWgsl(own, 'opaque').includes('fn fs_sun('), 'only what has holes');

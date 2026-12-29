@@ -5,11 +5,11 @@ import { ShaderError } from '../ir.ts';
 import { engineText, HELPERS_WGSL } from '../prelude.ts';
 
 const usesScreen = (list: readonly ShaderModule[]): boolean => list.some((s) => s.wgsl.includes('ws_screen'));
-const reads = (list: readonly ShaderModule[], name: 'whole' | 'once'): string => (list.some((s) => s.wgsl.includes(`ws_${name}`)) ? engineText(name) : '');
+const reads = (list: readonly ShaderModule[], name: 'whole' | 'once' | 'own_look'): string => (list.some((s) => s.wgsl.includes(`ws_${name}`)) ? engineText(name) : '');
 /** What a mirror shows where it has no picture. The engine uses the zone's sky shader if there is one. */
 const FAR_SKY = 'fn ws_far_sky(d: vec3f, z: ZoneRow) -> vec3f {\n  return ws_space_sky(d, z);\n}\n';
 function join(list: readonly ShaderModule[], entry: string): string {
-  const all = [engineText('world'), HELPERS_WGSL, engineText('shade'), reads(list, 'whole'), reads(list, 'once'), usesScreen(list) ? `${engineText('screen')}\n${FAR_SKY}` : '', ...list.map((s) => `${s.wgsl}\n`), entry].join('');
+  const all = [engineText('world'), HELPERS_WGSL, engineText('shade'), reads(list, 'whole'), reads(list, 'once'), reads(list, 'own_look'), usesScreen(list) ? `${engineText('screen')}\n${FAR_SKY}` : '', ...list.map((s) => `${s.wgsl}\n`), entry].join('');
   const left = /\/\/@\w+/.exec(all); if (left) throw new ShaderError(`the engine's code has a new marker, ${left[0]}: bring src/check/engine.ts up to date with crates/gpu/src/wgsl.rs`);
   return all;
 }

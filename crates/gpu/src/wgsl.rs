@@ -230,11 +230,7 @@ const KEEP_MOVE: &str = "let keep = select(1.0 - smoothstep(ws_frame.blend.x, ws
 const HOLD_MOVE: &str = "let keep = select(select(1.0 - smoothstep(ws_frame.blend.x, ws_frame.blend.y, length(v.pos + base)), 1.0, held), 0.0, bare);";
 
 /// Only a zone that asks for it has this in its text.
-const OWN_LOOK: &str = "
-// Metres from the eye where the own look of zones begins to give way to the painted one: 160 on a large screen, less on a
-// small one or when detail gives way. What ends with it has to be out of sight by then.
-fn ws_own_look() -> f32 { return ws_frame.blend.x; }
-";
+const OWN_LOOK: &str = include_str!("wgsl/own_look.wgsl");
 
 /// The whole module for a group. With no shaders it is the baked look.
 pub fn group(shaders: &[ZoneShader], alpha: Alpha) -> String {
