@@ -891,7 +891,8 @@ impl Renderer {
 
     /// The looks whose codes the spaces have. Write both between the same two frames.
     pub fn write_looks(&self, looks: &Looks) {
-        self.pools.write(&self.engine.looks, 0, &looks.rows);
+        let holds = looks.lens.is_some();
+        looks.pieces(holds).for_each(|(at, numbers)| self.pools.write(&self.engine.looks, at, numbers));
         self.wide.set(looks.wide() > 0.0);
         self.lens.set(looks.lens);
     }

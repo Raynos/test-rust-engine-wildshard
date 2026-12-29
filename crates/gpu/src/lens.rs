@@ -15,11 +15,9 @@ use crate::device::Gpu;
 use crate::layouts::Painter;
 use crate::js::{Answer, callback, list, message, now_ms, obj};
 use crate::pools::{COPY_DST, Pools, STORAGE, UNIFORM, bind, buffer, layout};
-use crate::rows::{LOOKS, Lens};
+use crate::rows::{Lens, OPENING};
 use crate::wgsl;
 
-/// Where `Looks::rows` has room for what the light is multiplied by, in bytes. 0 there: by nothing.
-const OPENING: u32 = (LOOKS as u32 + 2) * 16 + 8;
 /// Pictures from one reading to the next.
 const EVERY: u32 = 8;
 
@@ -115,7 +113,7 @@ impl Meter {
         pass.dispatch_workgroups(1);
         pass.end();
         encoder
-            .copy_buffer_to_buffer_with_u32_and_u32_and_u32(&self.eye, 4, looks, OPENING, 4)
+            .copy_buffer_to_buffer_with_u32_and_u32_and_u32(&self.eye, 4, looks, OPENING as u32 * 4, 4)
             .map_err(|e| message(&e))
     }
 }
