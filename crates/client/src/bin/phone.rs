@@ -480,6 +480,7 @@ mod native {
             let mut brain = Brain::new(config, world)?;
             if tries.pieces {
                 brain.place_pages(rooms, limit, if is_late { closed } else { 0 })?;
+                brain.holds_as_much_as(sizes.as_plain(rooms));
             }
             for kind in 0..world.contents() {
                 brain.is_too_large(kind, steering::is_too_large(&world.needs(kind), limit));

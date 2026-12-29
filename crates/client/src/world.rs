@@ -2998,6 +2998,7 @@ fn new_brain(
     let mut brain = Brain::new(config, source)?;
     if pieces {
         brain.place_pages(rooms[0], rooms[1], closed)?;
+        brain.holds_as_much_as(sizes.as_plain(rooms[0]));
     }
     for kind in 0..source.contents() {
         brain.is_too_large(kind, steering::is_too_large(&source.needs(kind), rooms[1]));
