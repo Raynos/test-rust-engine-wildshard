@@ -1,6 +1,6 @@
 # Release 56.1
 
-Built and checked on 29 December 2026, not yet online.
+Online since 29 December 2026, 00:40.
 
 Nine Dragon City has its evening sun inside too, and small computers can't lose the ground there any more, on top of [release 56](release-56.md).
 
