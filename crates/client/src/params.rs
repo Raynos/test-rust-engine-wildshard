@@ -372,7 +372,7 @@ impl Params {
         !self.low && self.shafts.unwrap_or(!self.phone)
     }
 
-    /// See `pieces`. Phones too: in the same 8,192 pages Sky Reach, a night market and a wood of pines come out much finer.
+    /// See `pieces`. Phones too: in the same 8,192 pages floating islands, a night market and a wood of pines come out much finer.
     pub fn in_pieces(&self) -> u32 {
         self.pieces.unwrap_or(1)
     }
