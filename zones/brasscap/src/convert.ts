@@ -248,7 +248,7 @@ export function convert(room: Room, world: Object3D, T: Record<string, Texture>)
         })));
       });
       for (const [id, s] of both) {
-        const [lode, block] = id.split('|'); if (block && lode !== 'soft') continue; const shape = whole(s.clip(SHORT).geometry()); if (lode === 'soft') { if (block) fading('water and cloth', shape, limp); else add('water and cloth', shape, limp); continue; } add(lode ? 'props of the lode' : 'props', shape, painted);
+        const [lode, block] = id.split('|'); if (block && lode !== 'soft') continue; const shape = whole(s.clip(SHORT).geometry()); if (lode === 'soft') { if (block) { const m = fading('water and cloth', shape, limp), gone = o.userData.gone as number | undefined; if (m && gone) far(m, 'none', { thin: gone * .7, gone }); } else add('water and cloth', shape, limp); continue; } add(lode ? 'props of the lode' : 'props', shape, painted);
       }
     } else if (o.name === 'river') river(o);
     else if (g.attributes.uv && u.uTint) {
