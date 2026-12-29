@@ -184,6 +184,8 @@ pub struct Params {
     /// 0: each page on the card takes 16 KiB. 1: only as many pieces of 2 KiB as it needs. 2: the same, and what lies there can
     /// be checked, see `right_pages`. Without a word 1 on computers: see `Params::in_pieces`.
     pub pieces: Option<u32>,
+    /// `Config::far_first` near a very large kind, for trials: 0.75 as everywhere else, 0 where all detail gives way alike.
+    pub far_first: Option<f32>,
     /// When the pages are full, what lies outside the view gives way first: `Config::view_first`.
     /// With `view=0` everything around gives way together.
     pub view: bool,
@@ -311,6 +313,7 @@ impl Default for Params {
             worn: 0,
             apart: true,
             pieces: None,
+            far_first: None,
             view: true,
             low: false,
             phone: false,
@@ -572,6 +575,7 @@ impl Params {
             "worn" => self.worn = between(value, 0, 2)?,
             "apart" => self.apart = on()?,
             "pieces" => self.pieces = Some(between(value, 0, 2)?),
+            "farfirst" => self.far_first = Some(between(value, 0.0, 1.0)?),
             "loaders" => self.loaders = Some(between(value, 1, 4)?),
             "rests" => self.rests = Some(between(value, 0.0, 3_600.0)?),
             "ahead" => self.ahead = between(value, 1, 4)?,

@@ -199,6 +199,14 @@ const LIVE_RISES: f32 = 0.9;
 /// Near pages are loaded this much further off than that.
 pub(crate) const LIVE_MORE: f32 = 1.15;
 
+/// While detail is low although there is room, a sweep takes no longer than about so many seconds. Only its end can bring detail back, and on a busy
+/// processor it got so little of each frame that a flight into a city stayed at 62 % of its detail for 18 s, with a third of the store free.
+const SWEEP_S: f32 = 1.5;
+/// A frame that took longer than this counts as so long.
+const LONG_FRAME_S: f32 = 0.1;
+/// There is room while no more than this part of the pages is needed.
+const HAS_ROOM: f32 = 0.8;
+
 /// Detail that must go again within this many seconds came back too soon.
 const TAKEN_BACK: f64 = 6.0;
 /// Metres of flight after which that says nothing any more.
@@ -279,6 +287,8 @@ pub(crate) struct Sizes {
     live: Levels,
     at: usize,
     sweep: u32,
+    /// What this sweep has counted so far, and what the last whole one did.
+    counted: Two<u32>,
     begun: f64,
     /// When the last sweep for here began.
     begun_here: f64,
@@ -429,6 +439,7 @@ impl Sizes {
             live: [0.0; LEVELS],
             at: 0,
             sweep: 1,
+            counted: [0; 2],
             begun: 0.0,
             begun_here: 0.0,
             now_sum: [[0.0; VIEWS]; 2],
@@ -503,6 +514,7 @@ impl Sizes {
         *self.sum = Curves::EMPTY;
         self.now_sum = [[0.0; VIEWS]; 2];
         self.at = 0;
+        self.counted[0] = 0;
         self.sweep += 1;
         self.begun = now;
         self.swept_dir = if self.here { self.dir } else { self.swept_dir };
@@ -1129,7 +1141,12 @@ impl Brain {
         }
         // Hurry while things are changing. That is when an old answer does harm.
         let hurry = self.snap || self.speed > 200.0 || self.down.max(self.aims) > 0.0 || self.queued.len() + self.held.len() > 64;
-        let budget = self.paced(if hurry { 12_288 } else { 3072 }).min(most);
+        // Without room it could bring nothing back, and detail would only rise and fall again.
+        let has_room = (self.stats.pages_needed as f32) < HAS_ROOM * self.cfg.page_limit as f32;
+        let is_low = has_room && self.down.max(self.aims) > 0.0 && !matches!(self.cfg.sabotage, Sabotage::SweepAsItComes | Sabotage::WaitForSweep);
+        let [counted, last] = self.sizes.counted;
+        let least = if is_low { (counted.max(last) as f32 * self.dt.min(LONG_FRAME_S) / SWEEP_S) as u32 } else { 0 };
+        let budget = self.paced(if hurry { 12_288 } else { 3072 }).min(most.max(least));
         let (cells, blocks) = (self.places.len(), self.blocks as usize);
         let first_entry = (self.supers + self.blocks) as usize;
         let mut work = 0;
@@ -1167,10 +1184,13 @@ impl Brain {
                 work += 1;
                 work += self.size_up(id as u32);
             } else {
+                self.sizes.counted[1] = self.sizes.counted[0] + work;
                 self.finish_sweep();
-                break;
+                self.stats.work[3] = work;
+                return;
             }
         }
+        self.sizes.counted[0] += work;
         self.stats.work[3] = work;
     }
 

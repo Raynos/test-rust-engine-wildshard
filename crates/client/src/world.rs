@@ -378,6 +378,8 @@ pub struct World {
     /// `Params::lead` and `Params::behind`.
     lead: f32,
     behind: f32,
+    /// `Params::far_first`.
+    far_first: Option<f32>,
     grades: Grades,
     /// How far away each table's nearest zone is, in cells, squared.
     grades_far: Vec<u32>,
@@ -764,6 +766,7 @@ impl World {
             view: p.view,
             lead: p.lead,
             behind: p.behind,
+            far_first: p.far_first,
             own_most: p.own,
             pieces: p.in_pieces() > 0,
             sums: vec![(0, 0, None); if p.in_pieces() > 1 { brain.cfg.page_slots as usize } else { 0 }],
@@ -907,7 +910,7 @@ impl World {
             let kind = self.layout.places[place as usize].kind;
             if steering::wants_all_pages(&self.source.needs[kind as usize]) {
                 self.wants_pages = true;
-                self.brain.gives_way(steering::far_first(true));
+                self.brain.gives_way(self.far_first.unwrap_or(steering::far_first(true)));
             }
             if !std::mem::replace(&mut self.was_near[kind as usize], true) {
                 self.brain.may_come(kind);
