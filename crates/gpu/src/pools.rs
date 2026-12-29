@@ -826,7 +826,7 @@ impl Pools {
         assert!(self.has(piece, PAGE_BYTES) && page.len() == PAGE_BYTES as usize);
         // Far records, blocks and plants. What a loader brings is packed already.
         let packed = self.tight.then(|| format::tight::packed(page)).flatten();
-        let page = packed.as_deref().map_or(page, bytemuck::cast_slice);
+        let page = packed.as_ref().map_or(page, |p| bytemuck::cast_slice(&p[..]));
         self.count(page.len());
         let (to, at) = self.page_at(piece);
         let _ = self.queue.write_buffer_with_f64_and_u8_slice(to, at, page);
