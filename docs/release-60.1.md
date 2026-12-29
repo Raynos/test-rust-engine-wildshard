@@ -1,6 +1,6 @@
 # Release 60.1
 
-Built and checked on 29 December 2026, not yet online.
+Online since 29 December 2026, 13:01.
 
 The city opens in parts, music takes less memory on computers, and nobody hangs for good on two climbs any more, on top of [release 60](release-60.md).
 
