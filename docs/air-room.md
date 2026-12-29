@@ -37,3 +37,10 @@ kept from frame to frame: its directions stand still.
    `far = 1 - smoothstep(12, 42, z)`, `dim = 1 - smoothstep(.42, 2, luma)`: nothing past 42 m or on what is bright.
 
 That is 13 looks at the depth for a pixel, 9 on a phone. It runs before exposure, on sunlight and lamplight alike.
+
+Built on 28 December 2026 as crates/gpu/src/wgsl/contact.wgsl, by these numbers. A zone asks for it: `zone.look({
+contact: 1 })`, 1 being the strength above, and `?contact=1` shows it in every zone for a trial. Brightness counts
+after exposure there, so the 0.42 and 2 of step 5 are 0.57 and 2.72. The falloff of step 3 is the same for both sides,
+the smaller one, or flat ground seen at a slant got 3 % darker. It sits in the last step of the picture, made anew for
+zones that ask. Only computers with the large pools have it: elsewhere the depth of a picture is never kept, and that
+of all four samples would be 47 MB at 2532 x 1170, an iPhone 13's screen.

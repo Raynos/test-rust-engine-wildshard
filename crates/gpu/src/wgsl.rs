@@ -66,6 +66,10 @@ pub fn first_tone(samples: u32) -> String {
     }
     out
 }
+/// `TONE` with dark lines where things meet: `Painter::Contact`.
+pub fn contact() -> String {
+    TONE.replacen("//@contact\n", "  light *= ws_contact(vec2i(p), light);\n", 1) + include_str!("wgsl/contact.wgsl")
+}
 pub const WARP: &str = include_str!("wgsl/warp.wgsl");
 pub const BLOOM: &str = concat!(
     include_str!("wgsl/looks.wgsl"),
@@ -830,6 +834,7 @@ pub fn own() -> Vec<Own> {
     put("bloom".into(), BLOOM.into(), Painter::Glow);
     put("shafts of sun".into(), SHAFTS.into(), Painter::Shafts);
     put("tone".into(), TONE.into(), Painter::Tone);
+    put("tone with dark lines".into(), contact(), Painter::Contact);
     put("lens".into(), LENS.into(), Painter::Lens);
     put("tone of the first pictures".into(), first_tone(4), Painter::Tone);
     put("tone of the first pictures, one sample a pixel".into(), first_tone(1), Painter::Tone);
@@ -1456,6 +1461,10 @@ mod tests {
             assert_eq!(first.contains("ws_nearest_look(here)"), samples > 1);
         }
         check(BLOOM);
+        check(&contact());
+        assert!(contact().contains("light *= ws_contact(") && !TONE.contains("ws_contact"));
+        // All others have a line there that says nothing.
+        assert_eq!(TONE.lines().filter(|l| l.contains("@contact")).collect::<Vec<_>>(), ["//@contact"]);
         check(LENS);
         check(SHAFTS);
     }
@@ -1627,7 +1636,7 @@ mod tests {
     fn every_shader_of_the_engine_becomes_a_pipeline() {
         let all = own();
         let one = all.iter().filter(|o| !o.name.ends_with("pages in two")).count();
-        assert_eq!(one, 123, "a text more or less than before: is every one that the engine makes a module of in `own`?");
+        assert_eq!(one, 124, "a text more or less than before: is every one that the engine makes a module of in `own`?");
         for Own { name, code, given, .. } in all {
             pipeline(&code, given).unwrap_or_else(|e| panic!("{name}: {e}"));
         }

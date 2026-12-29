@@ -47,6 +47,8 @@ pub struct Look {
     /// How far the eye is open for who looks in from another zone, up to 1. 0: the zone says nothing, and it is as far open
     /// as inside. See `Looks::seen`.
     pub outside: f32,
+    /// How strong the dark lines are where things meet, contact.wgsl; 1 is plain, 0 is none.
+    pub contact: f32,
     /// How strong the shafts of sun are, `rays` in shafts.wgsl; 0 is none.
     pub shafts: f32,
     /// Below the horizon it shows what its own sky's shader paints there, a sea of cloud. Above it all zones have the world's sky.
@@ -75,6 +77,7 @@ impl Look {
                 self.lens = Some(Lens { exposure, key, share, most });
             }
             "outside" => [self.outside] = numbers(rest).filter(|[n]| *n > 0.0 && *n <= 1.0)?,
+            "contact" => [self.contact] = numbers(rest).filter(|[n]| (0.0..=2.0).contains(n))?,
             "shafts" => [self.shafts] = numbers(rest).filter(|[n]| (0.0..=4.0).contains(n))?,
             "frame" => self.frame = numbers(rest)?,
             "shadows" => self.shadows = numbers(rest)? != [0.0],
@@ -185,6 +188,11 @@ impl Looks {
         self.now(TRIAL.load(Relaxed)).wide * f32::from_bits(WIDER.load(Relaxed))
     }
 
+    /// How strong the dark lines of a zone are where things meet, or 0.
+    pub fn contact(&self) -> f32 {
+        self.now(TRIAL.load(Relaxed)).contact
+    }
+
     /// How strong the shafts of sun of a zone are, or 0.
     pub fn shafts(&self) -> f32 {
         self.now(TRIAL.load(Relaxed)).shafts
@@ -233,6 +241,16 @@ mod tests {
         assert_eq!(asked(&p), (1, 0.0));
         p.made = "-45".into();
         assert_eq!(asked(&p), asked(&Params::default()));
+    }
+
+    /// `World::contact` adds up these, and at 0 the renderer makes nothing for them and takes the last step it always took.
+    #[test]
+    fn dark_lines_are_only_where_a_zone_asks_for_them() {
+        assert_eq!(Looks::default().contact(), 0.0);
+        let mut own = Look::default();
+        own.read("contact", &["0.8"]).unwrap();
+        assert_eq!(Looks { own, ..Looks::default() }.contact(), 0.8);
+        assert!(own.read("contact", &["2.1"]).is_none() && Params::default().contact.is_none());
     }
 
     #[test]

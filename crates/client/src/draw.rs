@@ -429,6 +429,8 @@ struct App {
     sun_edge: Option<u32>,
     /// `Params::frame`, or what `testMode` says instead.
     frames: bool,
+    /// What a test wants of the dark lines where things meet: `Params::contact`.
+    contact: Option<f32>,
     /// Shafts of sun where a zone has them: `Params::has_shafts`.
     shafts: bool,
     names: bool,
@@ -554,6 +556,7 @@ impl App {
             self.sun = n("sun").map_or(self.params.sun, |s| s as u32);
             self.sun_edge = n("sunEdge").map(|e| e as u32).filter(|e| [1024, 2048, 4096].contains(e));
             self.frames = n("frame").map_or(self.params.frame, |f| f != 0.0);
+            self.contact = n("contact").map(|c| c as f32).or(self.params.contact);
             // The same page with and without them, to find out what they cost. Where `Params::has_shafts` says no there are none.
             self.shafts = self.params.has_shafts() && n("shafts").is_none_or(|s| s != 0.0);
             self.part = n("size").filter(|&s| s > 0.0).map(|s| s as f32);
@@ -1835,6 +1838,7 @@ impl App {
             settle: self.still || world.as_deref().is_some_and(World::arrives),
             // 32 MB, or 8 for a card that has less room.
             sun_edge: self.sun_edge.unwrap_or(if small { 2048 } else { 4096 }),
+            contact: if self.params.low { 0.0 } else { self.contact.unwrap_or_else(|| world.as_deref().map_or(0.0, World::contact)) },
             shafts: world.as_deref().and_then(World::shafts).filter(|_| self.shafts),
             high: (world.as_deref())
                 .filter(|w| !self.walking && !w.stands_high())
@@ -2684,6 +2688,7 @@ async fn run(
         sun: params.sun,
         sun_edge: None,
         frames: params.frame,
+        contact: params.contact,
         shafts: params.has_shafts(),
         names: false,
         show_missing: false,

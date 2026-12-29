@@ -446,6 +446,8 @@ pub struct World {
     sun_from: f32,
     stands_high: bool,
     sun_share: f32,
+    /// `View::contact`.
+    contact: f32,
     /// `View::shafts`.
     shafts: Option<(glam::Vec3, f32)>,
     /// 1 under the open sky, 0 in a hall under the ground, where the sun throws no shafts. It takes a second.
@@ -727,6 +729,7 @@ impl World {
             sun_from: gpu::sun::ABOVE,
             stands_high: false,
             sun_share: 0.0,
+            contact: 0.0,
             shafts: None,
             open: 1.0,
             sky_look: 0.0,
@@ -1468,6 +1471,7 @@ impl World {
         (self.to_sun, self.sun_share, self.stands_high, self.shafts) = (None, 0.0, false, None);
         let mut frames = [([0.0; 2], 0.0); SKIES];
         let mut wide = 0.0;
+        self.contact = 0.0;
         let near = (0..9).map(|i| [i % 3 - 1, i / 3 - 1]);
         let near = near.filter_map(|[x, z]| Some((kind_of([here[0] + x, here[1] + z])?, come([x, z], inside, LENS_WAY))));
         let looks = |n: u32| &self.kinds[n as usize].traits.looks;
@@ -1516,6 +1520,7 @@ impl World {
             let frame = if self.frames { k.traits.looks.frame() } else { [0.0; 2] };
             frames[i] = (frame, s.share);
             wide += k.traits.looks.wide() * s.share;
+            self.contact += k.traits.looks.contact() * s.share;
         }
         self.move_seen(r);
         r.set_skies(shaders, skies_of);
@@ -1548,6 +1553,11 @@ impl World {
     /// From how far things throw a shadow in that zone.
     pub fn sun_from(&self) -> f32 {
         self.sun_from
+    }
+
+    /// Dark lines where things meet, between two zones as much of each as of their skies: `View::contact`.
+    pub fn contact(&self) -> f32 {
+        self.contact
     }
 
     /// Shafts of sun where the camera is: `View::shafts`.

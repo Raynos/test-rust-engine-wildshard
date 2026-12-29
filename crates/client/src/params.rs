@@ -222,6 +222,8 @@ pub struct Params {
     pub sun: u32,
     /// The picture gets darker towards its corners, in zones whose original does.
     pub frame: bool,
+    /// For trials: dark lines where things meet are so strong in every zone, or none with 0: `Look::contact`.
+    pub contact: Option<f32>,
     /// Shafts of sun, in zones whose original has them, if the address says something of them: `Params::has_shafts`.
     pub shafts: Option<bool>,
     /// Mips that low graphics read a texture from: 1, or 2 as high ones always do, to compare. `Setup::one_mip`.
@@ -336,6 +338,7 @@ impl Default for Params {
             wide: 1.0,
             sun: 1,
             frame: true,
+            contact: None,
             shafts: None,
             mips: 1,
             lacks: Lacks::default(),
@@ -637,6 +640,7 @@ impl Params {
             "trunks" => self.trunks = between(value, 0, 1000)?,
             "passes" => self.passes = between(value, 0, 2)?,
             "frame" => self.frame = on()?,
+            "contact" => self.contact = Some(between(value, 0.0, 2.0)?),
             "shafts" => self.shafts = Some(on()?),
             "mips" => self.mips = between(value, 1, 2)?,
             "looks" => self.looks = between(value, 0, 2)?,

@@ -129,6 +129,9 @@ the shadows of whatever stands more than 280 m from the camera towards the sun; 
 
 A space has the same calls as the zone, from `part` to `mover`.
 
+`contact: 1` draws a thin dark line where things meet: a post on the ground, a stair and the next. It is for zones whose room
+shades its creases on the screen, costs nothing elsewhere, and phones don't have it.
+
 **Tried in one zone only** so far, so look closely: `glowFrom`, `evenGlow`, `inShade` of a field, `phones` and `early` in
 `zone.menu`, and `zone.swapMaterials`. `shade` and `back` in `zone.look` are two ways to say one thing: say one of them.
 

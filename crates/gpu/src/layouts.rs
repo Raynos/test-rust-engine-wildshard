@@ -161,6 +161,8 @@ pub enum Painter {
     /// `wgsl/shafts.wgsl`. Only its last step reads the world's depth.
     Shafts,
     Tone,
+    /// The same with dark lines where things meet, `wgsl::contact`. It reads the world's depth too.
+    Contact,
     /// It measures the light for a lens that opens and closes.
     Lens,
     Warp,
@@ -171,6 +173,8 @@ impl Painter {
     /// `in_two` says that the pages lie in two buffers.
     pub fn groups(self, entry: &str, in_two: bool) -> Vec<Layout> {
         let looks = [(FRAGMENT, Kind::Picture), (FRAGMENT, Kind::Sampler)];
+        let volume = (FRAGMENT, Kind::Volume);
+        let tone = [looks[0], looks[0], looks[1], (FRAGMENT, Uniform), looks[0], volume, (FRAGMENT, Uniform)];
         match self {
             Painter::World => vec![world(in_two, false)],
             Painter::Floors => vec![world(in_two, true)],
@@ -247,15 +251,12 @@ impl Painter {
                 all.extend((entry == "lay").then_some((FRAGMENT, Kind::DepthSamples)));
                 vec![row(&all)]
             }
-            Painter::Tone => vec![row(&[
-                looks[0],
-                looks[0],
-                looks[1],
-                (FRAGMENT, Uniform),
-                looks[0],
-                (FRAGMENT, Kind::Volume),
-                (FRAGMENT, Uniform),
-            ])],
+            Painter::Tone => vec![row(&tone)],
+            Painter::Contact => {
+                let mut all = tone.to_vec();
+                all.extend([(FRAGMENT, Kind::DepthSamples), (FRAGMENT, Uniform)]);
+                vec![row(&all)]
+            }
             Painter::Lens => vec![row(&[(COMPUTE, Kind::Picture), (COMPUTE, Kind::Sampler), (COMPUTE, Uniform), (COMPUTE, Writes)])],
             Painter::Warp => vec![row(&[looks[0], (FRAGMENT, Kind::Depth), (FRAGMENT, Uniform)])],
         }

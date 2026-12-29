@@ -1134,6 +1134,8 @@ pub struct View {
     pub sun_always: bool,
     /// Pixels each way of the shadow picture.
     pub sun_edge: u32,
+    /// How strong the dark lines are where things meet, 1 is plain. 0: none, and the picture is as without them.
+    pub contact: f32,
     /// Where the camera is has shafts of sun: the way to that sun, and how strong they are. Needs bloom.
     pub shafts: Option<(Vec3, f32)>,
     /// Metres from the camera down to the ground, more or less, and 0 for whoever is on foot: from high up that
@@ -1299,6 +1301,11 @@ impl View {
         Some([[x, y, strength, width / height], [width, height, self.near, 0.0]])
     }
 
+    /// `ws_contact_row` of contact.wgsl for a picture so many pixels high, `share` of which has come in.
+    pub fn contact_row(&self, share: f32, height: u32) -> [f32; 4] {
+        [self.contact * share, self.near, height as f32 / (2.0 * (self.fov_y * 0.5).tan()), 0.0]
+    }
+
     /// Can the haze of a zone in view hide what stands past its border so well that the sky shows there? `ws_beyond` lets it in
     /// where less than 0.015 is left. A zone whose haze always leaves more never reads the sky's picture.
     pub fn may_show_sky(&self) -> bool {
@@ -1368,6 +1375,7 @@ pub(crate) mod tests {
             sun_from: crate::sun::ABOVE,
             sun_always: false,
             sun_edge: 4096,
+            contact: 0.0,
             shafts: None,
             high: 0.0,
             settle: false,
@@ -1747,7 +1755,7 @@ pub(crate) mod tests {
         "hero corners", "hero indexes", "kind of a crowd", "crowd", "moments of a crowd", "bones of a crowd",
         "where the pages go", "pages that came later", "ground under a crowd", "light of a crowd", "whose light", "order of a crowd",
         "shafts", "bodies", "corners of bodies", "indexes of bodies", "moments of bodies", "bones of bodies", "order of bodies",
-        "light of bodies", "whose light, of bodies", "shadows of bodies", "under the shadows of bodies", "lens", "eye",
+        "light of bodies", "whose light, of bodies", "shadows of bodies", "under the shadows of bodies", "lens", "dark lines", "eye",
     ];
 
     /// So that nobody makes a buffer that no budget knows of.
