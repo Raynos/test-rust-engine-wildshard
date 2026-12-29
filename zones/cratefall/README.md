@@ -51,8 +51,8 @@ the same way. Nothing of the land was cut for it.
   so the build lists for each 6 m of floor the twelve lamps that show most there, and the shader reads that list
   (`src/streaks.ts`, `src/patches.ts`).
 - **The lake and the lock** mirror their banks from a picture that the build paints (`around` in the kit, `src/convert.ts`).
-- **Hills, freight yard and mountains behind the rim** are a picture round the sky (`src/beyond.ts`), painted from the room's own land
-  and seen only by who is in this zone. Near hills loom a little less than in the room: neighbours stand there.
+- **Crags, hills, freight yard and mountains behind the rim** aren't here: the room has them 16 m and more outside the square, where other
+  zones stand, and the world has one sky without land in it (docs/architecture.md).
 - **Beams of daylight** in the arena and at the Benches are the room's own shapes, drawn by `beam` in `shaders/things.ts`.
 - **The bake's floors**: the vault's light is worked out for its own floor (`floorY` in `src/build-room.ts`). Without that line
   the shafts down to the arena, far below, count as its floor, and the halls go dark.

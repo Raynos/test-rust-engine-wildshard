@@ -1,10 +1,9 @@
 // Cratefall: a foundry town, its freight yards and its works, on a clear morning.
 import { Color, Group, Mesh } from 'three';
-import { defineZone, solid, surface, type Space } from '@engine2/sdk';
+import { defineZone, solid, type Space } from '@engine2/sdk';
 import source from './source.json' with { type: 'json' };
 import { roomGrade } from './src/grade.ts';
 import { HAZE } from './shaders/common.ts';
-import { SKY, sky } from './shaders/sky.ts';
 import { grass } from './shaders/things.ts';
 
 /** What the room lets somebody climb. */
@@ -12,10 +11,9 @@ type Climb = { id: string; kind: 'wall' | 'ladder'; x: number; z: number; nx: nu
 const plain = (c: readonly number[]): Color => new Color(c[0], c[1], c[2]);
 
 export default defineZone({ slug: 'cratefall', name: 'Cratefall', seed: 5447, source: source.commit, ground: 0 }, async (zone) => {
-  const [{ buildRoom }, { convert, leavesIn, PLACES }, { pictures }, { cloudPicture }, { meadow }, { movers }, { walls, rim }, { solids }, { fewer }, { doors }, { beyond }] = await Promise.all([import('./src/build-room.ts'), import('./src/convert.ts'), import('./src/maps.ts'), import('./src/cards.ts'), import('./src/meadow.ts'), import('./src/movers.ts'), import('./src/edge.ts'), import('./src/solids.ts'), import('./src/fewer.ts'), import('./src/doors.ts'), import('./src/beyond.ts')]);
+  const [{ buildRoom }, { convert, leavesIn, PLACES }, { pictures }, { meadow }, { movers }, { walls, rim }, { solids }, { fewer }, { doors }] = await Promise.all([import('./src/build-room.ts'), import('./src/convert.ts'), import('./src/maps.ts'), import('./src/meadow.ts'), import('./src/movers.ts'), import('./src/edge.ts'), import('./src/solids.ts'), import('./src/fewer.ts'), import('./src/doors.ts')]);
   const room = await buildRoom(), maps = pictures(room), light = room.light.spaces;
   if (room.trouble.length || room.missing.length) throw new Error(`cratefall: ${[...room.trouble, ...room.missing].join('; ')}`);
-  for (const [k, want] of Object.entries(SKY)) { const got = (room.light.sky as Record<string, any>)[k]; if ([want].flat().some((v: number, i: number) => Math.abs(v - [got].flat()[i]) > 2e-4)) throw new Error(`cratefall: shaders/sky.ts says ${k} is ${want}, the room at this hour says ${got}`); }
   const spaces = {} as Record<(typeof PLACES)[number], Space>;
   const worlds = Object.fromEntries(PLACES.map((p) => [p, Object.assign(new Group(), { name: p })])) as Record<(typeof PLACES)[number], Group>;
   for (const p of PLACES) {
@@ -29,10 +27,6 @@ export default defineZone({ slug: 'cratefall', name: 'Cratefall', seed: 5447, so
       space.fog({ colour: plain(l.fog), low: { density: l.fogDensity + l.fogEven, height: 1e6 } });
     }
     space.add(worlds[p]);
-  }
-  {
-    const l = light.outside, { picture, wall, tall } = beyond(zone, room, maps);
-    zone.sky({ zenith: plain(l.zenith), horizon: plain(l.horizon), ground: plain(l.ground), shader: surface(sky, { noise: maps.world.noise, cards: cloudPicture(room.scene, room.light.sky), country: picture, wall, tall }) });
   }
   zone.halo(plain(room.light.sky.horizon));
   // The dark corners of the room's last step, fitted to its own formula. Not decided yet: only with ?looks=1.
@@ -64,7 +58,7 @@ export default defineZone({ slug: 'cratefall', name: 'Cratefall', seed: 5447, so
   zone.loss('people, robots, enemies, quests and what they need');
   zone.loss('the eye that adapts, sun shafts, vignette, sharpening, grain and shade in creases drawn over the finished picture');
   zone.loss('worn pale edges on what is built; streaks of lamps on wet ground in the open');
-  zone.loss('the firs, lights and traffic beyond the square; its hills, yard and mountains are a picture in the sky');
+  zone.loss('the country beyond the square: its crags, hills, freight yard and mountains, with their firs, lights and traffic');
   zone.spawn([-30, .1, 6], Math.PI / 2);
   if (process.env.CRATEFALL_TELL) { console.log(moving.join('\n')); console.log(stood); console.table(report); console.table(lifted); const sum = Object.values(report).reduce((s, r) => [s[0] + r.stored, s[1] + r.placed], [0, 0]); console.log('triangles stored', sum[0], 'placed', sum[1]); }
 });
