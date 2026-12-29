@@ -17,12 +17,6 @@ test('things far apart get ends that differ by centimetres, neighbours the same,
   const g = new Group(), m = new MeshStandardMaterial(), put = (x: number, name: string, loads?: number): Mesh => { const o = new Mesh(new BoxGeometry(4, 4, 4), m); o.name = name; o.position.x = x; g.add(far(o, 'none', { gone: 170, thin: 120, loads })); return o; };
   const a = put(0, 'town a'), b = put(10, 'town b'), c = put(300, 'town c'), other = put(300, 'forest d'), more = put(300, 'town e', 500);
   neighbours(g, /^town /); const end = (o: Mesh): number => marksOf(o).leaving!.gone!;
-  assert.equal(end(a), end(b)); assert.ok(Math.abs(Math.abs(end(c) - end(a)) - APART) < 1e-9); assert.equal(end(other), 170); assert.equal(end(more), 170); assert.equal(marksOf(more).leaving!.loads, 500);
-  for (const o of [a, b, c]) assert.notEqual(Math.fround(end(c)), Math.fround(end(a)), o.name);
-});
-
-test('two rooms never share an end, however near their things', () => {
-  const g = new Group(), m = new MeshStandardMaterial(), all = [0, 1, 2, 3].map((i) => { const o = new Mesh(new BoxGeometry(2, 2, 2), m); o.name = `mines ${i}`; o.position.x = i * 3; g.add(far(o, 'none', { gone: 170 })); return o; });
-  neighbours(g, /^mines/, 60, (x) => (x < 4 ? 'a' : 'b')); const ends = all.map((o) => marksOf(o).leaving!.gone);
-  assert.equal(ends[0], ends[1]); assert.equal(ends[2], ends[3]); assert.notEqual(ends[0], ends[2]);
+  assert.equal(end(a), end(b)); assert.ok(Math.abs(Math.abs(end(c) - end(a)) - APART) < 1e-9); assert.equal(end(other), 170); assert.ok(Math.abs(end(more) - 170) < 1); assert.ok(Math.abs(marksOf(more).leaving!.loads! - 500) < 1);
+  assert.equal(new Set([a, c, more].map((o) => Math.fround(end(o)))).size, 3, 'no heap has the end of another, whatever else they are told');
 });

@@ -26,19 +26,22 @@ export function neighbourhoods(balls: readonly Ball[], wide: number): number[][]
   }
   return out;
 }
-/** Gives every neighbourhood of the single things of this name an end of its own, and no neighbourhood reaches from one `room` into another. Copies of one shape stay as they are. */
-export function neighbours(scene: Object3D, names: RegExp, wide = 60, room: (x: number, y: number, z: number) => string = () => ''): number {
+/** Gives every neighbourhood of the single things of this name an end of its own. Copies of one shape stay as they are. */
+export function neighbours(scene: Object3D, names: RegExp, wide = 60): number {
   scene.updateMatrixWorld(true); const same = new Map<string, Mesh[]>(), uses = new Map<object, number>();
   scene.traverse((o) => { const m = o as Mesh; if (m.isMesh) uses.set(m.geometry, (uses.get(m.geometry) ?? 0) + 1); });
   scene.traverse((o) => {
     const m = o as Mesh, leaving = marksOf(m).leaving; if (!m.isMesh || (m as unknown as InstancedMesh).isInstancedMesh || !leaving?.gone || leaving.starts !== undefined || uses.get(m.geometry) !== 1 || !names.test(m.name)) return;
     const key = [leaving.gone, leaving.thin, leaving.loads, leaving.rounder].join(); same.set(key, [...(same.get(key) ?? []), m]);
   });
-  let count = 0; const at = new Vector3();
+  // An end that another heap already has would join the two in one list, so it's passed over.
+  let count = 0; const at = new Vector3(), taken = new Set<number>();
   for (const list of same.values()) {
     const balls = list.map((m): Ball => { if (!m.geometry.boundingSphere) m.geometry.computeBoundingSphere(); const s = m.geometry.boundingSphere!; at.copy(s.center).applyMatrix4(m.matrixWorld); return { x: at.x, y: at.y, z: at.z, r: s.radius * m.matrixWorld.getMaxScaleOnAxis() }; });
-    const rooms = new Map<string, number[]>(); balls.forEach((b, i) => { const r = room(b.x, b.y, b.z); rooms.set(r, [...(rooms.get(r) ?? []), i]); });
-    [...rooms.values()].flatMap((own) => neighbourhoods(own.map((i) => balls[i]), wide).map((one) => one.map((i) => own[i]))).forEach((one, i) => { count++; for (const k of one) { const l = marksOf(list[k]).leaving!; far(list[k], 'none', { ...l, gone: l.gone! + i * APART, ...(l.loads === undefined ? {} : { loads: l.loads + i * APART }) }); } });
+    neighbourhoods(balls, wide).forEach((one) => {
+      const from = marksOf(list[one[0]]).leaving!.gone!; let i = 0; while (taken.has(Math.fround(from + i * APART))) i++; taken.add(Math.fround(from + i * APART)); count++;
+      for (const k of one) { const l = marksOf(list[k]).leaving!; far(list[k], 'none', { ...l, gone: l.gone! + i * APART, ...(l.loads === undefined ? {} : { loads: l.loads + i * APART }) }); }
+    });
   }
   return count;
 }

@@ -13,7 +13,6 @@ import { split } from './split.ts';
 import { lampsOf, underLand } from './lamps.ts';
 import { meshesIn } from './town.ts';
 import { neighbours } from './ends.ts';
-import { roomsOf } from './rooms.ts';
 import { MAW, SHAFT } from './ways.ts';
 import { Kit, type Lamp } from './room/world/kit.ts';
 import { marketLight } from './room/world/marketlight.ts';
@@ -24,8 +23,7 @@ import { CART_PATH, DEEP_LIFT_PATH, buildMines } from './room/world/mines.ts';
 const ROCK = { gone: 170, thin: 136 }, FINE = [{ wide: 0.13, gone: 120, thin: 80 }, { wide: Infinity, gone: 170, thin: 120 }];
 /** A phone in Low draws 390 rows and loads up to a fifth of the metres given, 34 of 170: at the end of the great hall and of the stair behind it stood night sky.
  *  So the six pieces of rock along that one line are gone at 520 m only. Once a page's store is small even that is too little for the far wall: from the other end, 90 m off, it was
- *  missing again (29 December). No number cures that, for a list is asked for by the metres to its ball, and a small store asks for next to none: `lists.txt` gives the wall a ball that
- *  holds the hall, so whoever stands in there has it. */
+ *  missing again (29 December). No number cures that, for a list is asked for by the metres to its ball: rooms.txt gives it a ball that holds the hall, so whoever stands in there has it. */
 const NAVE = { gone: 520, thin: 400 }, inNave = ({ min, max }: Box3): boolean => min.x > 98 && max.x < 125 && min.y > -38 && max.y < -11 && min.z > -142 && max.z < -5;
 /** What hangs before the hall's far wall: the rods and rings of its last lights, four small pieces. They load as far as the wall behind them. */
 const atItsEnd = ({ min, max }: Box3): boolean => min.x > 110 && max.x < 125 && max.y > -32 && max.y < -11 && min.z > -60 && max.z < -5;
@@ -57,7 +55,8 @@ export async function mines(zone: Zone): Promise<{ rock: number; props: number; 
   let left = 0;
   for (const m of rocks) { const g = rockShape(m.geometry); if (g) { slim(g, 0.09, { normal: 0.05, color: 0.2, aCave: 0.08 }); left += g.index!.count / 3; const one = new Mesh(g, stone); one.name = m.name; const from = inNave(g.boundingBox!) ? NAVE : ROCK, at = g.boundingBox!.getCenter(one.position); g.translate(-at.x, -at.y, -at.z); group.add(far(one, 'none', from)); } }
   furnish(rest); group.add(...split(rest, { cell: 56, fine: FINE, name: 'mines' }).map((m) => (atItsEnd(new Box3().setFromObject(m)) ? far(m, 'none', NAVE) : m)));
-  neighbours(group, /^mines/, 60, roomsOf);
+  // Small neighbourhoods, each a list of its own. After the cook each list's ball is made to hold every place from which one sees it (tools/sees.ts, rooms.txt).
+  neighbours(group, /^mines/, 40);
   under.add(solid(group, { surface: 'stone' }));
   under.add(throwsShade(far(new Mesh(shell(), behindMaterial() as unknown as Material), 'none', { gone: 480, thin: 370 }), false));
   lampsOf(under as never, lamps, { join: 6, least: 40, reach: underLand, ball: 8 }); flames(under as never, fires, 120);
