@@ -202,11 +202,15 @@ export class Traits {
         words.push(`shapes ${shapes}`);
       }
       if (onPhones) {
-        const { reach: far, whole: full } = onPhones, most = far ?? reach;
+        const { reach: far, whole: full, shapes: finest } = onPhones, most = far ?? reach;
         if (!(most >= 0 && most <= reach)) throw new ZoneError(who, `it reaches ${far} m on phones`, `give 0 for not at all, or metres up to its reach, ${reach}`);
         if (full !== undefined && !(full > 0 && full <= most)) throw new ZoneError(who, `it stands whole up to ${full} m on phones`, most ? `give metres above 0 and up to its reach there, ${most}` : 'leave it out: with a reach of 0 nothing stands there');
         if (far !== undefined) words.push(`phone_reach ${far}`);
         if (full !== undefined) words.push(`phone_whole ${full}`);
+        if (finest !== undefined) {
+          if (!(Number.isInteger(finest) && finest > 0)) throw new ZoneError(who, `shapes is ${finest} on phones`, 'give a whole number from 1 on');
+          words.push(`phone_shapes ${finest}`);
+        }
       }
       if (inShade) {
         const [r, g, b, a] = [...inShade.sunny, inShade.turned].map((v) => { if (!(v >= 0 && v <= 1)) throw new ZoneError(who, `inShade has ${v}`, 'give shares from 0 to 1'); return Math.round(v * 255); }) as [number, number, number, number];

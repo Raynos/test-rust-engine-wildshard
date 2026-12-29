@@ -181,9 +181,10 @@ export interface FieldOptions {
   /** Metres up to which all plants stand, before they thin out towards `reach`: an eighth of it, if left out. Where a graphics card has little room, as on
    *  phones, it is always that, unless `onPhones` says otherwise. */
   whole?: number;
-  /** The same two on phones and on computers whose graphics card has as little room, where every kind of plant costs its search, however few stand: `reach`, up to the field's own, and with 0 it isn't there at all;
-   *  `whole`, an eighth of that reach if left out. Low graphics keep a third of `whole`. */
-  onPhones?: { reach?: number; whole?: number };
+  /** These on phones and on computers whose graphics card has as little room, where every kind of plant costs its search, however few stand: `reach`, up to the field's own, and with 0 it isn't there at all;
+   *  `whole`, an eighth of that reach if left out. Low graphics keep a third of `whole`. And `shapes`, all of them if left out, whatever `shapes` below says: the finer ones cost, so
+   *  look at a real phone's pictures a second before you set it. */
+  onPhones?: { reach?: number; whole?: number; shapes?: number };
   /** The cook makes coarser and coarser shapes of a plant for further off. This many of them, with the finest, still look like the whole plant, and no others are drawn. All, if left out. */
   shapes?: number;
   /** What the painted look of the plant, all that is known of it far off, loses of its light where no sun comes, 0 to 1: `sunny` for red, green and blue on what looks at the sun,

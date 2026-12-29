@@ -81,6 +81,9 @@ pub struct Needs {
     pub phone_reach: Option<f32>,
     /// Only on phones: how far it stands whole there. Without it that is an eighth of its reach.
     pub phone_whole: Option<f32>,
+    /// Only on phones: `shapes` there. Without it phones draw all steps: a bell is a few petals without a stalk then, and a tuft of grass one
+    /// triangle, so that more grass is only more specks. Each zone that forbids those has to be timed on one.
+    pub phone_shapes: u32,
     /// How many of its steps, finest first, still show the whole plant; 0 for all of them. The coarser ones may have lost
     /// a flower's petals, or its stalk.
     pub shapes: u32,
@@ -101,6 +104,7 @@ impl Needs {
                 "phone_reach" => own.phone_reach = Some(metres(n)?),
                 "phone_whole" => own.phone_whole = Some(metres(n).filter(|m| *m > 0.0)?),
                 "shapes" => own.shapes = n.parse().ok()?,
+                "phone_shapes" => own.phone_shapes = n.parse().ok()?,
                 "dark" => own.dark = u32::from_str_radix(n, 16).ok()?,
                 _ => {}
             }
@@ -122,9 +126,7 @@ const STEPS: usize = 2;
 pub fn stand_whole(needs: &[(u32, Needs)], small: bool, fields: &mut [FieldRow]) {
     for f in fields {
         let own = needs.iter().find(|n| n.0 == f.seed).map_or(Needs::default(), |n| n.1);
-        // The steps a zone forbids stay forbidden on phones: a bell was a few petals without a stalk, and a tuft of grass one
-        // triangle, so that more grass was only more specks.
-        let far = if small { Needs { whole: own.phone_whole, ..own } } else { own };
+        let far = if small { Needs { whole: own.phone_whole, shapes: own.phone_shapes, ..own } } else { own };
         match own.phone_reach.filter(|_| small) {
             Some(0.0) => f.per_m2 = 0.0,
             Some(metres) => f.reach = f.reach.min(metres),
@@ -302,10 +304,10 @@ mod tests {
 
     /// A meadow of grass and three kinds of flowers, with what a zone says of each.
     const NEEDS: [(u32, Needs); 4] = [
-        (2026, Needs { whole: Some(45.0), phone_reach: None, phone_whole: None, shapes: 0, dark: 0xed9a_d4e3 }),
-        (2027, Needs { whole: Some(45.0), phone_reach: None, phone_whole: None, shapes: 1, dark: 0xff84_a0ae }),
-        (2028, Needs { whole: Some(45.0), phone_reach: None, phone_whole: None, shapes: 2, dark: 0xff84_a0ae }),
-        (2029, Needs { whole: Some(45.0), phone_reach: None, phone_whole: None, shapes: 1, dark: 0xff84_a0ae }),
+        (2026, Needs { whole: Some(45.0), phone_reach: None, phone_whole: None, phone_shapes: 0, shapes: 0, dark: 0xed9a_d4e3 }),
+        (2027, Needs { whole: Some(45.0), phone_reach: None, phone_whole: None, phone_shapes: 0, shapes: 1, dark: 0xff84_a0ae }),
+        (2028, Needs { whole: Some(45.0), phone_reach: None, phone_whole: None, phone_shapes: 0, shapes: 2, dark: 0xff84_a0ae }),
+        (2029, Needs { whole: Some(45.0), phone_reach: None, phone_whole: None, phone_shapes: 0, shapes: 1, dark: 0xff84_a0ae }),
     ];
     fn rows(reaches: &[f32]) -> Vec<FieldRow> {
         let row = |(i, &reach)| FieldRow { reach, seed: 2026 + i as u32, steps: 3, ..meadow().0 };
@@ -330,11 +332,10 @@ mod tests {
         assert_eq!(now, was);
         assert!(now.iter().all(|f| further(f) == 1.0));
         stand_whole(&NEEDS, true, &mut moss);
-        assert!(moss.iter().all(|f| further(f) == 1.0));
-        assert_eq!(moss.iter().map(|f| f.reserved[STEPS]).collect::<Vec<_>>(), [0, 1, 2, 1], "no petals without a stalk");
+        assert!(moss.iter().all(|f| further(f) == 1.0 && f.reserved[STEPS] == 0));
         for (f, was) in moss.iter_mut().zip(&phone) {
             assert_ne!(f.reserved[DARK], 0, "bright in shade");
-            (f.reserved[DARK], f.reserved[STEPS]) = (0, 0);
+            f.reserved[DARK] = 0;
             assert_eq!(f, was);
         }
         // What the zone's tables say goes first.
@@ -357,6 +358,11 @@ mod tests {
             assert_eq!([phone[1].plants(), (other[1].plants() > 0) as u32], [0, 1]);
         }
         assert_eq!(Needs::read(&["phone_whole", "0"]), None);
+        // Which shapes a phone leaves out is said for phones alone.
+        let bells = [(2026, say(&["shapes", "1", "phone_shapes", "2"])), (2027, say(&["shapes", "1"]))];
+        stand_whole(&bells, true, &mut phone);
+        stand_whole(&bells, false, &mut other);
+        assert_eq!([&phone, &other].map(|f| [f[0].reserved[STEPS], f[1].reserved[STEPS]]), [[2, 0], [1, 1]]);
     }
 
     /// What a field needs goes with the field, wherever it stands in the list.

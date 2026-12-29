@@ -388,7 +388,8 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
     zone.field('grass', name(new Mesh(blade, material(plants.blade, {}, { side: 'double' })), 'tuft'), {
       // (whole to 45 m, as in the room, which has it gone at 54. What it loses in shade comes from this zone's own shaders, run with sun and without)
       // Of the cook's coarser tufts the second is as good as the first. The last is one small triangle, and for low grass it came in from 20 m on: a bare lawn.
-      whole: 45, shapes: 2, inShade: { sunny: [.89, .831, .604], turned: .929 },
+      // An iPhone has 54 pictures a second with it, 47 in the worst one.
+      whole: 45, shapes: 2, onPhones: { whole: 45, shapes: 2 }, inShade: { sunny: [.89, .831, .604], turned: .929 },
       perM2: 13.8, reach: 60, size: [LOWEST, TALL], step: 1, density: (x, z) => land.grass(x, z).keep, tint: (x, z) => land.grass(x, z).colour.map((v) => v * 3) as [number, number, number],
       tall: (x, z) => { const t = land.grass(x, z); return top(.35 * (.75 + t.lush * .4) * (.55 + .85 * t.clump)); }, height: (x, z) => w.H.h(x, z) - 250.03,
     });
@@ -409,7 +410,7 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
       const what = ['daisies', 'umbels', 'spikes'][k];
       zone.field(what, name(new Mesh(g2, material(plants.flower, { close: k === 2 ? 0 : .28 }, { side: 'double' })), what), {
         // Of the coarser shapes the cook left the daisies and umbels a stalk without petals and the bells petals without a stalk.
-        whole: 45, shapes: 1, inShade: { sunny: [.682, .627, .518], turned: 1 },
+        whole: 45, shapes: 1, onPhones: { shapes: 1 }, inShade: { sunny: [.682, .627, .518], turned: 1 },
         // (without `whole` the engine keeps every plant up to an eighth of the reach: 20 m, about where the room starts to fade them)
         perM2: 1.43, reach: 160, size: [.82, 2], step: 1, density: (x, z) => { const f = land.flowers(x, z); return f.keep * f.kinds[k]; }, tint: (x, z) => land.flowers(x, z).petals[k],
         tall: (x, z) => ((.82 + .54 * (((x * 41.3 + z * 17.7) % 1 + 1) % 1)) * (1 + .47 * land.flowers(x, z).big) - .82) / 1.18, height: (x, z) => w.H.h(x, z) - 250.02,

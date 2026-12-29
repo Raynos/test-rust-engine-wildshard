@@ -90,7 +90,7 @@ impl Traits {
     /// - `glow_from brightness`, `lens exposure key share most`: `Look::glow_from` and `Look::lens`
     /// - `called What People Say`, `hero name What The Menu Says`
     /// - `field seed name` and then any of `whole metres`, `phone_reach metres`, `phone_whole metres`, `shapes count`,
-    ///   `dark hexadecimal`: see `Needs`
+    ///   `phone_shapes count`, `dark hexadecimal`: see `Needs`
     /// - `menu early` or `menu none`, `view x y z yaw pitch`, `inside words`, `music seconds`: see `Card`. Only the menus and maps ask,
     ///   `web/menu.js` and `lands.rs` in crates/app
     /// - `phones none`, or `phones iphone phone`, the pools of phones that carry it: only `web/menu.js` asks
