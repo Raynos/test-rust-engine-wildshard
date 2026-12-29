@@ -63,6 +63,8 @@ pub enum Sabotage {
     TrustFulls,
     /// After a jump detail begins as high as it was, also where it can't fit.
     BeginAtFull,
+    /// Near pages are asked for by a group's nearest copy alone, also where it comes on for the batches that wait for it.
+    OnlyItsCopyAsks,
     /// After a jump the sky waits behind all large shapes.
     SkyWaits,
     /// Load the lamps of the zone one stands in behind all that is only finer, and let one go before they light.
