@@ -231,7 +231,7 @@ mod tests {
         let traits = "traits 1\ncalled An Old Mill\nhero miller The Miller\nshade 2\ntrial frame 0.2 0.3\nview 1 2 3 0.5 -0.1\nmusic 96.5\n\
             inside in the mill\nfield 7 moss whole 45 phone_reach 0 shapes 2 phone_shapes 1 dark ed9ad4e3\nunderfoot mill_ground\n\
             afar low\nground low\nland coarse\nshadows_from 280\nmust shade hides\nmenu early\nphones none\n\
-            mount dragon like ship\nmount dragon speed 9 14\nshafts 1.3\nbelow 1\nevening 0.4\ntall 1\nglow_from 3.432\nlens 1 0.057 0.516 1.5\noutside 0.45\n";
+            mount dragon like ship\nmount dragon speed 14 9\nshafts 1.3\nbelow 1\nevening 0.4\ntall 1\nglow_from 3.432\nlens 1 0.057 0.516 1.5\noutside 0.45\n";
         [
             ("traits", traits.into()),
             ("winds", "winds 1\nmount elk 1 0 0 0\ndeep pit -300\nlost well 1 2 3 4 5\n".into()),
@@ -326,7 +326,7 @@ mod tests {
             "trial hero x X", "trial shade 7", "shade NaN", "view 1 2 3 4 1e9", "menu", "menu late", "menu early none", "phones", "phones none iphone",
             "phones iphone <b>", "field 7 moss singing 3", "field 7 moss whole 9000", "field 7 moss whole NaN", "field 7 moss phone_reach", "outside 2",
             "afar", "afar high", "ground low low", "land", "land fine", "shadows_from 50",
-            "lens 1 0.057", "called A\ncalled B", "hero elf Elf\nhero cook Cook", "menu early\nmenu none",
+            "lens 1 0.057", "mount dragon like ship\nmount dragon speed 9 14", "called A\ncalled B", "hero elf Elf\nhero cook Cook", "menu early\nmenu none",
         ];
         for odd in traits {
             assert!(fault("traits", &format!("traits 1\n{odd}\n")).is_some(), "{odd}");
