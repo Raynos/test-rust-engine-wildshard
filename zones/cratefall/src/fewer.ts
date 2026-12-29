@@ -6,11 +6,12 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 /** A thing in a hall with fewer triangles than this, all its copies counted, joins what else wears its paint there. */
 const LITTLE = 500;
 
-/** Puts the little things of one hall together, one shape for each paint. Call it when the movers have taken what is theirs. */
+/** Puts the little things of one hall together, one shape for each paint. Call it when the movers have taken what is theirs. What is air (air.ts) stays
+ * by itself: joined, the hoist chains lost that word and held people again. */
 export function fewer(hall: Object3D, leaving: { gone: number; thin: number }): { things: number; shapes: number; more: number } {
   hall.updateMatrixWorld(true); const back = hall.matrixWorld.clone().invert(), by = new Map<string, Mesh[]>(), told = { things: 0, shapes: 0, more: 0 };
   hall.traverse((o) => {
-    const m = o as InstancedMesh; if (!m.isMesh || Array.isArray(m.material) || !m.geometry.index || m.geometry.morphAttributes.position || m.children.length || /sways|leaves|beams|^way /.test(m.name)) return;
+    const m = o as InstancedMesh; if (!m.isMesh || Array.isArray(m.material) || !m.geometry.index || m.geometry.morphAttributes.position || m.children.length || /sways|leaves|beams|^way |, air$/.test(m.name)) return;
     if (m.geometry.index.count / 3 * (m.isInstancedMesh ? m.count : 1) > LITTLE) return;
     const key = `${(m.material as Material).uuid} ${m.castShadow} ${!!m.userData.shadeless} ${Object.entries(m.geometry.attributes).map(([k, a]) => `${k}${a.itemSize}`).sort().join(' ')}`; by.set(key, [...(by.get(key) ?? []), m]);
   });
