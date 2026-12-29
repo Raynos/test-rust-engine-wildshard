@@ -958,6 +958,9 @@ pub struct Brain {
     /// How many halvings of their distances textures have given up, and since when.
     pub(crate) blur: f32,
     pub(crate) blur_at: f64,
+    /// On the way: did the last step give sharpness back, and at which blur did that overflow, and where: see `AGAIN_M`.
+    pub(crate) gave_back: bool,
+    pub(crate) burst: Option<(f32, WorldPos)>,
     /// When it was last counted whether sharp textures fit, and what was needed then: see `Brain::least_blur`.
     pub(crate) counted: (f64, [u32; 3]),
     pub(crate) counting: crate::steer::Counting,
@@ -1219,6 +1222,8 @@ impl Brain {
             loads: 0.0,
             blur: 0.0,
             blur_at: 0.0,
+            gave_back: false,
+            burst: None,
             counted: (0.0, [0; 3]),
             counting: crate::steer::Counting::with_room(cfg.tile_slots),
             tight: false,

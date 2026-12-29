@@ -1,12 +1,13 @@
 //! Detail follows the line. The first picture is there early and gets finer, a slow line costs detail
 //! and not time, and the picture is whole at every moment.
 
+use stream::costs::{Clump, Costs, Curves, GroupCost, STEPS};
 use stream::layout::mix;
 use stream::meta::Placement;
 use stream::pos::{PITCH, WorldPos};
 use stream::sim::flight::{Camera, Rig, jumpy};
 use stream::sim::host::Net;
-use stream::sim::model::{Kind, LIGHT, MIDDLING, SKY, World, Zone};
+use stream::sim::model::{COPIES_TO, Kind, LIGHT, MIDDLING, SKY, World, Zone};
 use stream::{Config, check, follow::SLOW_PX};
 
 const COUNTS: [u32; 10] = [400, 60, 300, 50, 200, 40, 100, 20, 30, 1];
@@ -520,4 +521,29 @@ fn whoever_flies_at_some_35_metres_a_second_sees_nothing_flicker() {
         seen.push((changes, was.unwrap()));
     }
     assert_eq!(seen, [(0, false), (0, false), (0, true), (0, true), (0, false), (0, false)], "changes at each speed, and is it fast");
+}
+
+/// A list of copies is as wide as they stand apart, and whoever stands among them may have none near. It isn't loaded then, and so it
+/// may not count as missing either.
+#[test]
+fn copies_that_all_stand_far_off_are_not_missing() {
+    let world = small_world(2);
+    let stand = |up: f32| {
+        let mut rig = Rig::new(small(), Net { bytes_per_s: 60.0e6, segment: 1, ..Net::local() }, &world, 1);
+        for (content, zone) in (0..).zip(&world.zones) {
+            let list = |g: u32| GroupCost { clumps: u16::from(g > 0 && zone.place_of(g).0 <= COPIES_TO), ..GroupCost::default() };
+            let clumps = vec![Clump { at: [0.0, up, 0.0], radius: 400.0, count: 1.0, ..Clump::default() }];
+            let costs = Costs { groups: (0..zone.pages()).map(list).collect(), clumps, curves: Curves::of(&[[[1.0, 90.0]; STEPS]]), ..Costs::default() };
+            rig.brain.set_costs(content, costs);
+        }
+        rig.brain.look([1.0, 0.0, 0.0]);
+        for _ in 0..30 * 120 {
+            rig.frame(WorldPos::new(0, 0, HERE), [0.0; 3], false, &mut |work| work());
+        }
+        rig.check().unwrap();
+        (rig.brain.stats.pages_needed, rig.brain.stats.rough)
+    };
+    let (here, far) = (stand(0.0), stand(9_000.0));
+    assert!(far.0 < here.0, "lists whose copies are all far off cost nothing: {far:?}, and near ones {here:?}");
+    assert_eq!((here.1, far.1), (0.0, 0.0), "all that should be there is there");
 }

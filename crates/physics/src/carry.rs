@@ -810,17 +810,19 @@ impl Carried {
                                 .map(|b| b.of(from).y - from.y)
                                 .fold(0.0, f32::min)
                         };
-                        if rose || falls && !on.is_ship() {
+                        // A post beside its way would brush off whoever is at its edge.
+                        let passes = !on.is_ship() && goes.with_y(0.0).length() > 2.0 * goes.y.abs();
+                        if rose || passes || falls && !on.is_ship() {
                             let at = *feet + middle;
-                            let (way, soon) = gives_way(touch, near, body, at, goes, &deepest, on);
-                            let moves = self.speed.y.abs() > MOVES;
+                            let (way, soon) = gives_way(touch, near, body, at, goes, passes, &deepest, on);
+                            let moves = if passes { self.speed.length() } else { self.speed.y.abs() } > MOVES;
                             if moves || self.wants.dot(way) >= 0.0 {
                                 *feet += way * long;
                             }
                             if moves && soon {
                                 self.aside = way.normalize_or_zero();
                             }
-                            if moves && !rose {
+                            if moves && !rose && falls {
                                 // Clear of the ledge isn't enough if the next step leads back over it.
                                 let at = *feet + middle;
                                 let meets = |to| {
@@ -966,14 +968,15 @@ fn is_overhead(touch: Here, near: &[Near], body: &Body, at: Vec3) -> bool {
 }
 
 /// Metres a second to the side, and whether it is urgent: out from under a beam that the head would go into on the next
-/// `up` metres, or off a ledge that the feet would stay on if that leads down, and at last to `deepest`. Only as far as
-/// the floor of the lift goes.
+/// `up` metres, or off a ledge that the feet would stay on if that leads down, and at last to `deepest`. If it `passes`
+/// things on its way to a side, then out of the way of a post there. Only as far as the floor of the lift goes.
 fn gives_way(
     touch: Here,
     near: &[Near],
     body: &Body,
     at: Vec3,
     up: Vec3,
+    passes: bool,
     deepest: &dyn Fn() -> f32,
     on: On,
 ) -> (Vec3, bool) {
@@ -984,11 +987,16 @@ fn gives_way(
         radius: body.radius + ROOM,
         ..*body
     };
-    let Some(hit) = (up.y.abs() > 0.001)
+    let meets = |h: &Hit| {
+        if passes {
+            return h.normal.dot(up.normalize_or_zero()) < -0.2;
+        }
+        h.normal.y * up.y.signum() < -0.2 && (up.y > 0.0 || deepest() < up.y * h.part - PASSES)
+    };
+    let Some(hit) = (passes || up.y.abs() > 0.001)
         .then(|| still.sweep(near, &roomy, at, up))
         .flatten()
-        .filter(|h| h.normal.y * up.y.signum() < -0.2)
-        .filter(|h| up.y > 0.0 || deepest() < up.y * h.part - PASSES)
+        .filter(meets)
     else {
         return (Vec3::ZERO, false);
     };
