@@ -38,7 +38,7 @@ The lamps are lit when a jump by the menu ends, Mossgate's rope bridges can be c
 - **The city's phone file is the one of 55:** nothing of the new evening light is in it
 - **From 340 m on some of the city's lit squares lie on beams and on the temple**
 - **White flecks on Cratefall's lake on phones** are still there
-- **Steep gullies can still hold somebody**
+- **Steep gullies can still hold somebody for some seconds,** one chance walk in twenty in the Village; that comes with 58
 - **On computers with little graphics memory Nine Dragon City stays the plainer one**
 
 ## For those who work on it
@@ -59,6 +59,7 @@ As Jake wished on 28 December: five minutes before the release, the rest is mend
 - What the city costs the graphics card against 56.1's: 19.37 ms a picture against 19.45 in the fullest view from the air, 19.99 against 20.01 in the fullest street. One and two pairs only
 - All 162 main ways of the city can be walked, and its people stand on the new file as on the old one
 - The same 400 walks at one place between the Village's rocks, on the file that is online: 26 got stuck with 56.1's rules, none with these
+- 2,400 chance walks of 15 s through the whole Village: 119 were held for some seconds and helped out, 121 with 56.1's rules, and nobody fell out of the world. 2,384 of them are the same to the bit
 - The first jump into the city, six times each in turns, a fresh browser every time, on a busy Mac, 57 without its last changes: 56.1 took 6.8 to 10.0 s, half of them more than 8.7; 57 took 6.3 to 10.4 s, half of them more than 7.5. No slower, and too spread to say more
 - Both rope bridges of Mossgate's Canopy Walk, walked on the solids: 34 of 34 get across, before 0 of 34
 
