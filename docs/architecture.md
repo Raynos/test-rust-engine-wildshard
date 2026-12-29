@@ -194,11 +194,14 @@ What finds no place then is counted in the report as `numbers_lost`, and any abo
 
 **Whole pictures.** `whole(texture)` is for numbers that are read many times in every point, such as lists of
 lamps: `Texture.form` 2, one channel, 8 bits, one size, its width a multiple of 120 and at most 8,160. A zone may have one. Its tiles
-are in the file as for `exact`, but on the card all of it is one plain picture (rgba8unorm, binding 18 of the
+are in the file as for `exact`, but on the card all of it is one plain picture (rgba8unorm, binding 22 of the
 world's group), in which four texels side by side are one, so a read looks up no tile and four numbers come at
-once. It is made when the zone comes near and let go with the zone, and at most one is there at a time; a world
-without one takes a single texel. So `tables --kinds` refuses a world where two zones that have one are less than
-three cells apart, and names both. Its tiles are never spares. While not all of them are there `ws_whole` is false.
+once. It is made when the zone comes near and let go with the zone, and neighbours may each have one: every
+draw list belongs to one zone, so the second picture lies at the same binding in a second group, set only where that
+zone's lists are drawn. Shaders, layouts and the number of bindings know nothing of it, and a world with one or none
+takes no more memory and sets no group more. A world without one takes a single texel. Each takes a byte a number,
+10.8 MB for the largest so far, so `tables --kinds` says how much there is where two are near. Its tiles are never
+spares. While not all of them are there `ws_whole` is false.
 
 **No shadow.** What throws no shadow in its room is marked with `castsShadow(object, false)`, or
 `casts: false` for a field of plants. The sun shines through it in the baked light, the sky's light
@@ -378,6 +381,9 @@ fn haze_NAME(light: vec3f, p: PixelIn, m: MaterialRow, z: ZoneRow) -> vec3f   //
 - `px` is the pixel's place on screen, for dither patterns. In the far bake it is 0, so a
   shader must look right on average without it.
 - Movement may depend on `eye`, for things that turn to face you, but never past `maxOffset`.
+- A move ends with the zone's own look, and the painted one shows the thing where it stood. For what a move hides with
+  distance, such as window fronts that sink into their wall, say `ends: 'own look'`: past that nothing of it is drawn.
+  `ws_own_look()` is where that begins, in metres from the eye, and the move must be done at nine tenths of it.
 - A live value reaches a shader as a parameter holding its index: `ws_live(u32(param))`.
 - **Less in low graphics:** `/*ws_high*/ this /*ws_low or that*/`, which the kit's `high(this, that)` writes. The page
   cuts one of the two out before the card gets the text, with the marks (`wgsl::for_graphics`). So high graphics have the

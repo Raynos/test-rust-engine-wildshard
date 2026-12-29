@@ -77,7 +77,8 @@ repeats what they say.
 |                 |          | of detail is shown, 0.25 to 2                  |
 | `low`           |          | 1: the low graphics, 0: the full ones; without |
 |                 |          | it the menu's setting, which is low on phones. |
-|                 |          | Low is `painted=1`, `density=1`, `sun=0`,      |
+|                 |          | Low is `painted=3`, `density=1` (on phones     |
+|                 |          | 1.5 by `phone.js`), `sun=0`,                   |
 |                 |          | `floors=1`, `aa=1`, `edges=1`, `blades=1`,     |
 |                 |          | `fps=60` and `ms=0`, and each of them in the   |
 |                 |          | address goes before it, as it goes before the  |
@@ -134,7 +135,9 @@ repeats what they say.
 |                 |          | where that saves time                          |
 | `hold`          | 0        | so many pictures a second to hold: it takes    |
 |                 |          | the largest picture that can, at least half of |
-|                 |          | the screen each way. 0: `ms` decides           |
+|                 |          | the screen each way, and never under 0.8 dots  |
+|                 |          | where `density` is 1 or more. 0: `ms` decides. |
+|                 |          | Phones in low graphics have 36                 |
 | `fps`           | 0        | so many pictures a second are enough; 0: as    |
 |                 |          | many as the screen shows                       |
 | `ms`            | 6        | milliseconds a frame may take on the card; 0   |

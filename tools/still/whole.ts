@@ -9,6 +9,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { heldByParent, takeTurn } from '../flight/src/steps.ts';
+import { stayInside } from '../flight/src/inside.ts';
 const ROOT = join(import.meta.dirname, '../..'), RUN = process.env.RUNNING ?? join(ROOT, 'out/flight/running'), SERVER = process.env.SERVER ?? join(ROOT, 'target/release/server');
 const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', [out, side] = process.argv.slice(2) as [string, string], [page, data] = side.split(':') as [string, string];
 const shots = JSON.parse(readFileSync(process.env.SHOTS!, 'utf8')) as { name: string; poses: number[][] }[], [W, H] = (process.env.SIZE ?? '780x1688').split('x').map(Number) as [number, number];
@@ -24,7 +25,7 @@ setTimeout(() => { console.log('OVER TIME'); process.exit(1); }, Number(process.
 mkdirSync(out, { recursive: true });
 const prof = mkdtempSync(join(tmpdir(), 'whole-')), port = 9400 + Math.floor(Math.random() * 400);
 let bad = 0;
-const chrome = spawn(CHROME, ['--headless=new', '--mute-audio', '--use-mock-keychain', '--password-store=basic', '--no-first-run', '--no-default-browser-check', `--user-data-dir=${prof}`, `--remote-debugging-port=${port}`, 'about:blank'], { stdio: 'ignore' });
+const chrome = spawn(CHROME, ['--headless=new', '--mute-audio', '--use-mock-keychain', '--password-store=basic', ...stayInside(), '--no-first-run', '--no-default-browser-check', `--user-data-dir=${prof}`, `--remote-debugging-port=${port}`, 'about:blank'], { stdio: 'ignore' });
 running.add(chrome);
 try {
   let tabs: any[] = [];

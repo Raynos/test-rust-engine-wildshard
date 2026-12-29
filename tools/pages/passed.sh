@@ -17,7 +17,7 @@ things() {
     (cd "$commit/tools" && shasum -a 256 $SCREENS) && node --version; } > "$to/screens.sums" || return 1
 }
 # All that check is made of, seen from tools/. passed.test.ts knows if one is missing.
-SCREENS="pages/loads.ts pages/twice.ts pages/browsers.ts pages/like.ts pages/fits.ts pages/names.ts pages/online.ts pages/kinds.ts flight/src/chrome.ts flight/src/steps.ts flight/src/temp.ts flight/src/card.ts flight/src/cdp.ts"
+SCREENS="pages/loads.ts pages/twice.ts pages/browsers.ts pages/like.ts pages/fits.ts pages/names.ts pages/online.ts pages/kinds.ts flight/src/chrome.ts flight/src/inside.ts flight/src/steps.ts flight/src/temp.ts flight/src/card.ts flight/src/cdp.ts"
 # The browsers, and the system they run on. Without PLAYWRIGHT nobody knows which ones they are: then the file stays empty, and nothing is remembered.
 browsers() {
   [ -n "${PLAYWRIGHT:-}" ] || return 0

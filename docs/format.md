@@ -78,6 +78,10 @@ shader's text, `const ws_matt_NAME = 31u;`. In the page it goes on in bits 24 to
 that were free there. The names stand in `crates/format/src/far.rs` and not with `cluster_flags`, since `types.rs` counts for
 the fingerprint of all tables: `MADE_BY` in `crates/client/build.rs`.
 
+**What ends with its own look.** Bit 5 of `ShaderFunction::flags`, from the shader's text, `const ws_ends_NAME = 1u;`. The page
+puts it into bit 24 of the material's word, and `cull`, `cover` and `trunks` read it there and clear it: past `blend.x` nothing
+of such a thing is drawn. A page that doesn't know the bit shows it as before, and so does Low graphics, where all is painted.
+
 **The fog's height and reach** lie in the first two of `Space.reserved`: metres over y 0 to which it stands, and the
 share of it, 0 to 1, that also lies on what stands past the zone's border, seen from inside. 0 is as it was before either
 existed: it ends with the zone's highest thing, and with its border.

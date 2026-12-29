@@ -181,9 +181,10 @@ export interface FieldOptions {
   /** Metres up to which all plants stand, before they thin out towards `reach`: an eighth of it, if left out. Where a graphics card has little room, as on
    *  phones, it is always that, unless `onPhones` says otherwise. */
   whole?: number;
-  /** The same two on phones and on computers whose graphics card has as little room, where every kind of plant costs its search, however few stand: `reach`, up to the field's own, and with 0 it isn't there at all;
-   *  `whole`, an eighth of that reach if left out. Low graphics keep a third of `whole`. */
-  onPhones?: { reach?: number; whole?: number };
+  /** These on phones and on computers whose graphics card has as little room, where every kind of plant costs its search, however few stand: `reach`, up to the field's own, and with 0 it isn't there at all;
+   *  `whole`, an eighth of that reach if left out. Low graphics keep a third of `whole`. And `shapes`, all of them if left out, whatever `shapes` below says: the finer ones cost, so
+   *  look at a real phone's pictures a second before you set it. */
+  onPhones?: { reach?: number; whole?: number; shapes?: number };
   /** The cook makes coarser and coarser shapes of a plant for further off. This many of them, with the finest, still look like the whole plant, and no others are drawn. All, if left out. */
   shapes?: number;
   /** What the painted look of the plant, all that is known of it far off, loses of its light where no sun comes, 0 to 1: `sunny` for red, green and blue on what looks at the sun,
@@ -467,12 +468,18 @@ export class Zone extends Space {
    *  rock. Names are those of the zone's materials and meshes, without the folders before them. */
   cliffs(wear: Cliffs): void {
     if (this.cliffWear) throw new ZoneError('zone.cliffs()', 'it was said twice', 'say all of it in one call');
-    if (!wear.rock && (wear.colour || wear.extra || wear.wall || wear.tuft || wear.flank || wear.pillars)) throw new ZoneError('zone.cliffs()', 'it names no rock', 'give the name of a material of the zone with `rock`');
+    if (!wear.rock && (wear.colour || wear.extra || wear.wall || wear.tuft || wear.flank || wear.shell || wear.pillars)) throw new ZoneError('zone.cliffs()', 'it names no rock', 'give the name of a material of the zone with `rock`');
     this.cliffWear = wear;
   }
   /** The shaders that the ground wears, by name. The low graphics paint everything plainly, and for these floors they make one picture of what the shader
    *  draws and lay it there in its place: one stands on the ground and sees it from a metre and a half. `wshard check` says if a shader sounds like ground and isn't named. */
   underfoot(...shaders: string[]): void { this.traits.underfoot(...shaders); }
+  /** Low graphics make the shaders' `far_` looks too, which they otherwise leave out: for a town, whose windows are in there. It costs phones time in every picture. */
+  keepsAfar(): void { this.traits.keepsAfar(); }
+  /** Low graphics draw this zone's ground (`underfoot`) with its own shader, which else is a picture there: for wet streets that mirror the lamps. It costs phones time in every picture. */
+  keepsGround(): void { this.traits.keepsGround(); }
+  /** Phones draw no finer land here than up to release 54: for a zone whose wood already takes all of a picture's time. */
+  coarseOnPhones(): void { this.traits.coarseOnPhones(); }
   /** How one says that somebody is there: "on the island". Without it, "in" and the zone's name. */
   inside(words: string): void { this.traits.inside(words); }
   /** How the engine finishes the zone's light and picture: shade, live shadows of the sun, dark corners, glow. `wshard traits` writes it, without a cook. */

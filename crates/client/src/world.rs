@@ -50,7 +50,7 @@ use crate::who::Who;
 use crate::maps;
 use crate::mover::{Pose, pose};
 use crate::needs::{self, SEATS, Shaders};
-use crate::numbers::{Lands, Numbers, WholeOne};
+use crate::numbers::{Numbers, Wholes};
 use crate::openings::BESIDE;
 use crate::order::AROUND;
 use crate::packed::Message;
@@ -76,6 +76,18 @@ pub use crate::loaders::Loading;
 
 /// Tickets the streamer has: an answer's place is its number, modulo this.
 const TICKETS: usize = 1024;
+/// What a ticket was asked for: a group of pages, or a block of tiles by its first.
+#[derive(Clone, Copy)]
+struct Asked {
+    kind: u32,
+    what: u32,
+    tiles: bool,
+}
+impl Default for Asked {
+    fn default() -> Self {
+        Self { kind: NONE, what: NONE, tiles: false }
+    }
+}
 /// Maps of fields that may come between two frames without a longer list for them.
 const MOST_MAPS: usize = SEATS[PLANTS] as usize * format::field::MAX_FIELDS;
 /// Entries this close together are sent in one go.
@@ -92,8 +104,8 @@ const FLOORS_EVERY: u32 = 8;
 const SWIFT: [f32; 2] = [12.0, 25.0];
 /// Whoever is faster than this, in metres a second, needs all loaders: see `rest`. A horse is slower.
 const HURRY: f32 = 20.0;
-/// Seconds in which detail halves then, and comes back.
-const SWIFT_S: f64 = 6.0;
+/// Seconds in which detail halves then. How soon it comes back says `World::regain`: whoever stops looks at it.
+const SWIFT_S: f32 = 6.0;
 /// When nothing has been on its way for so many seconds although something is missing, it has no
 /// room. Then what is there is all there will be: one can fly, and the view is complete.
 const NO_MORE: [f32; 2] = [1.0, 3.0];
@@ -171,6 +183,8 @@ struct Kind {
     is_open: bool,
     /// Its file was opened without its fields of plants. They come once one can fly.
     is_bare: bool,
+    /// Its file is the plainer one for phones: `Kind::shaders`.
+    plain: bool,
     /// The materials that its own shaders draw, if near pages come only for those: see `World::only_read`.
     wears_own: Option<Wears>,
     facts: Facts,
@@ -351,11 +365,11 @@ pub struct World {
     /// Copies that somebody has pushed.
     pub pushed: Pushed,
     /// By ticket: which kind of zone it asked, and for which group or first tile.
-    asked_of: Vec<[u32; 2]>,
+    asked_of: Vec<Asked>,
     /// Where tiles of numbers lie.
     pub numbers: Numbers,
-    /// The picture of numbers that is always whole on the card, and whose.
-    whole: WholeOne,
+    /// The pictures of numbers that are always whole on the card, and whose.
+    wholes: Wholes,
     /// `Params::detail`.
     detail: f32,
     /// `Params::back` and `Params::view`.
@@ -369,15 +383,22 @@ pub struct World {
     sums: Vec<(u8, u32, Option<u32>)>,
     /// The first of the pages that never leave, counted in whole ones: they have the end of the pool.
     first_shape: u32,
+    /// So many pages at most in a zone that says `Traits::coarse_on_phones`: what fits where each takes a whole one.
+    few_pages: u32,
     /// `Params::swift`, and whether one flies that fast: from `SWIFT[1]` metres a second on, until it is less than `SWIFT[0]`.
     /// Whoever knows the pools sets it.
     pub swift: f32,
     is_swift: bool,
-    /// When detail has slid to where it belongs since that changed. 0: it has.
-    slides_until: f64,
+    /// `Params::regain`.
+    pub regain: f32,
+    /// Detail slides quickly since that changed, until it is where it belongs. Not until some time: with long frames the
+    /// slide takes longer, and what was left of it then came at the usual 3 % a second.
+    slides: bool,
     /// `Params::lead` and `Params::behind`.
     lead: f32,
     behind: f32,
+    /// `Params::far_first`.
+    far_first: Option<f32>,
     grades: Grades,
     /// How far away each table's nearest zone is, in cells, squared.
     grades_far: Vec<u32>,
@@ -421,6 +442,8 @@ pub struct World {
     sky_views: [SkyView; SKIES],
     /// The sun of the zone in `skies` that has most of the sky, of those in `SHADOWS`.
     to_sun: Option<glam::Vec3>,
+    /// `View::sun_from`, of the same zone.
+    sun_from: f32,
     stands_high: bool,
     sun_share: f32,
     /// `View::shafts`.
@@ -571,6 +594,7 @@ impl World {
         let mut jobs = 0;
         for k in &mut kinds {
             k.far_with_near = p.phone;
+            k.plain = crate::params::is_plain(&p.made, &k.name);
             if let Some((_, own)) = traits.zones.iter().find(|t| t.0 == k.name) {
                 k.traits = own.clone();
                 k.hero = own.hero.as_ref().and_then(|h| Who::named(&h.name));
@@ -667,7 +691,7 @@ impl World {
             zones_of[p.kind as usize].push(i as u32);
         }
         let shapes = shape_slots(&layout, kinds.len());
-        let mut brain = new_brain(&source, r, shapes, p.detail, (p.back, p.view), (p.lead, p.behind), p.own, p.in_pieces() > 0)?;
+        let mut brain = new_brain(&source, r, shapes, p.detail, (p.back, p.view), (p.lead, p.behind, p.copies()), p.own, p.in_pieces() > 0)?;
         shut_out(&mut brain, &kinds);
         brain.mist_over(p.mist / 100.0, far_errors(&layout));
         let entries = brain.entries().len();
@@ -700,6 +724,7 @@ impl World {
             floors: Floors::new(p),
             sky_views: Default::default(),
             to_sun: None,
+            sun_from: gpu::sun::ABOVE,
             stands_high: false,
             sun_share: 0.0,
             shafts: None,
@@ -764,18 +789,21 @@ impl World {
             view: p.view,
             lead: p.lead,
             behind: p.behind,
+            far_first: p.far_first,
             own_most: p.own,
             pieces: p.in_pieces() > 0,
             sums: vec![(0, 0, None); if p.in_pieces() > 1 { brain.cfg.page_slots as usize } else { 0 }],
             first_shape: r.pools.sizes.pages.saturating_sub(shapes),
+            few_pages: steering::page_limit(&r.pools.sizes, shapes, 0),
             swift: 1.0,
             is_swift: false,
-            slides_until: 0.0,
+            regain: SWIFT_S,
+            slides: false,
             page_part: vec![NO_PART; brain.cfg.page_slots as usize],
             pushed: Pushed::new(brain.cfg.page_slots as usize),
-            asked_of: vec![[NONE; 2]; TICKETS],
+            asked_of: vec![Asked::default(); TICKETS],
             numbers: Numbers::new(brain.cfg.tile_slots, r.pools.sizes.numbers),
-            whole: WholeOne::default(),
+            wholes: Wholes::default(),
             grades: Grades::default(),
             grades_far: Vec::new(),
             grades_wait: false,
@@ -823,10 +851,11 @@ impl World {
     /// the zone's own shaders read.
     fn only_read(&mut self, kind: usize) {
         let k = &self.kinds[kind];
-        if self.worn > 0 && self.own_shaders != Shaders::All && k.is_open {
-            self.brain.read_only(kind as u32, self.own_shaders.tiles_read(&k.facts, k.paints_sky()));
-            self.kinds[kind].wears_own = (self.worn > 1).then(|| self.own_shaders.wears_own(&self.kinds[kind].facts));
-        } else if self.own_shaders == Shaders::All && k.is_open {
+        let own = k.shaders(self.own_shaders);
+        if self.worn > 0 && own != Shaders::All && k.is_open {
+            self.brain.read_only(kind as u32, own.tiles_read(&k.facts, k.paints_sky()));
+            self.kinds[kind].wears_own = (self.worn > 1).then(|| own.wears_own(&self.kinds[kind].facts));
+        } else if own == Shaders::All && k.is_open {
             let mut reads = Shaders::All.tiles_read(&k.facts, k.paints_sky());
             if !self.apart {
                 // Nothing told apart, only what is loaded for nobody.
@@ -897,7 +926,8 @@ impl World {
     }
 
     /// A kind that comes into the 5 x 5 for the first time may bring its detail from now on.
-    fn look_who_is_near(&mut self, [x, z]: [i32; 2]) {
+    fn look_who_is_near(&mut self, [x, z]: [i32; 2], sizes: &gpu::rows::PoolSizes) {
+        let mut large = None;
         for cell in
             (x - AROUND..=x + AROUND).flat_map(|x| (z - AROUND..=z + AROUND).map(move |z| [x, z]))
         {
@@ -907,12 +937,15 @@ impl World {
             let kind = self.layout.places[place as usize].kind;
             if steering::wants_all_pages(&self.source.needs[kind as usize]) {
                 self.wants_pages = true;
-                self.brain.gives_way(steering::far_first(true));
+                self.brain.gives_way(self.far_first.unwrap_or(steering::far_first(true)));
+                let off = (cell[0] - x).abs().max((cell[1] - z).abs());
+                large = Some(large.map_or(off, |l: i32| l.min(off)));
             }
             if !std::mem::replace(&mut self.was_near[kind as usize], true) {
                 self.brain.may_come(kind);
             }
         }
+        self.brain.goes_round(sizes.is_large() && steering::whole_round(large, self.brain.cfg.whole_round));
     }
 
     /// Starts again on a new device, with nothing loaded.
@@ -922,17 +955,18 @@ impl World {
         self.came.forget();
         self.pushed.forget();
         self.numbers.forget();
-        self.whole = WholeOne::default();
+        self.wholes = Wholes::default();
         self.floors.forget();
         self.solid_inbox.borrow_mut().clear();
         self.map_inbox.borrow_mut().clear();
         let shapes = shape_slots(&self.layout, self.kinds.len());
-        let ahead = (self.lead, self.behind);
+        let ahead = (self.lead, self.behind, self.most_bytes[0]);
         for kind in 0..self.kinds.len() {
             self.costs_back(kind as u32, true);
         }
         self.brain = new_brain(&self.source, r, shapes, self.detail, (self.back, self.view), ahead, self.own_most, self.pieces)?;
         self.first_shape = r.pools.sizes.pages.saturating_sub(shapes);
+        self.few_pages = steering::page_limit(&r.pools.sizes, shapes, 0);
         shut_out(&mut self.brain, &self.kinds);
         // Whoever flies already has seen it all.
         let mist = if self.fit_here { 0.0 } else { self.mist };
@@ -1372,7 +1406,7 @@ impl World {
                 r.pipelines.draw_with(h, frame);
             }
             if away <= BESIDE {
-                k.keep_sky(r, self.own_shaders, away);
+                k.keep_sky(r, k.shaders(self.own_shaders), away);
             }
         }
         let coming = r.pipelines.scheduler().counts();
@@ -1429,7 +1463,7 @@ impl World {
         };
         let evening = |cell| self.kinds[kind_of(cell)? as usize].traits.looks.evening();
         self.heaven_row = self.heaven.step(here, inside, air, evening, dt.filter(|_| !self.jumped), time);
-        let mut shaders = [None; SKIES];
+        let (mut shaders, mut skies_of) = ([None; SKIES], [NONE; SKIES]);
         self.sky_views = Default::default();
         (self.to_sun, self.sun_share, self.stands_high, self.shafts) = (None, 0.0, false, None);
         let mut frames = [([0.0; 2], 0.0); SKIES];
@@ -1462,6 +1496,7 @@ impl World {
                 row: Default::default(),
             };
             let from = k.sky_from(if s.cell == here { hall } else { 0 });
+            skies_of[i] = kind;
             shaders[i] = own.filter(|_| from != 0.0).and_then(|_| k.sky_job());
             self.heaven_row[9][i] = if shaders[i].is_some() { from } else { 0.0 };
             let shut = shut.map(|_| space_row(&k.brief.space, &k.brief.head.bounds));
@@ -1472,6 +1507,7 @@ impl World {
                 let [x, y, z, _] = row.sun_dir;
                 (self.to_sun, self.sun_share) = (Some([x, y, z].into()), s.share);
                 self.stands_high = k.traits.looks.stands_high();
+                self.sun_from = k.traits.looks.shadows_from();
             }
             let strength = shafts_at(k.traits.looks.shafts(), s.share) * self.open;
             if strength > 0.0 {
@@ -1482,7 +1518,7 @@ impl World {
             wide += k.traits.looks.wide() * s.share;
         }
         self.move_seen(r);
-        r.set_skies(shaders);
+        r.set_skies(shaders, skies_of);
         let before = self.looks.sky_row();
         self.sky_look = self.looks.sky(self.heaven_look);
         let turned = self.looks.sky_row() != before;
@@ -1507,6 +1543,11 @@ impl World {
     /// To the sun of the zone in view that takes its shadows from the shadow picture: `View::sun`.
     pub fn sun(&self) -> Option<glam::Vec3> {
         self.to_sun
+    }
+
+    /// From how far things throw a shadow in that zone.
+    pub fn sun_from(&self) -> f32 {
+        self.sun_from
     }
 
     /// Shafts of sun where the camera is: `View::shafts`.
@@ -1802,7 +1843,11 @@ impl World {
         if self.last_at.is_none_or(|l| l.cell != at.cell) {
             let place = self.place_at.get(&at.cell);
             self.here = place.map_or(self.here, |&i| i as usize);
-            self.look_who_is_near(at.cell);
+            let k = &self.kinds[self.layout.places[self.here].kind as usize];
+            if self.pieces && k.far_with_near {
+                self.brain.cfg.page_limit = if k.traits.coarse_on_phones { self.few_pages } else { self.brain.cfg.page_slots };
+            }
+            self.look_who_is_near(at.cell, &r.pools.sizes);
             self.measure_grades(at.cell);
         }
         if self.grades_wait {
@@ -1865,12 +1910,13 @@ impl World {
             let share = if is_swift { self.swift } else { 1.0 };
             set_picture(&mut self.brain, r.size(), self.most_rows, share);
             // Quicker than for another canvas: nobody sees it in such flight, and whoever stops wants to look.
-            self.slides_until = now + SWIFT_S;
+            let seconds = if is_swift { SWIFT_S } else { self.regain };
+            self.slides = true;
             let cfg = &mut self.brain.cfg;
-            let quick = 1.1 * std::f32::consts::LN_2 / SWIFT_S as f32;
+            let quick = 1.1 * std::f32::consts::LN_2 / seconds;
             (cfg.coarser_per_s, cfg.finer_per_s) = (quick, quick);
-        } else if self.slides_until > 0.0 && now > self.slides_until {
-            self.slides_until = 0.0;
+        } else if self.slides && !self.brain.slides() {
+            self.slides = false;
             let usual = Config::laptop();
             (self.brain.cfg.coarser_per_s, self.brain.cfg.finer_per_s) = (usual.coarser_per_s, usual.finer_per_s);
         }
@@ -1920,6 +1966,13 @@ impl World {
         for &t in self.brain.drops() {
             self.loaders.give_up(self.turn, t);
             self.came.let_go(t);
+            // Some of its tiles may lie in a whole picture already, and nobody says of those that they leave.
+            let Asked { kind, what, tiles } = self.asked_of[t as usize % TICKETS];
+            for tile in (what..what + stream::meta::MAX_PAGES as u32).take_while(|_| tiles) {
+                if self.wholes.left(kind, tile) {
+                    r.pools.drop_whole(kind);
+                }
+            }
         }
         for c in self.brain.copies() {
             let Some(made) = self.came.get(c.ticket) else {
@@ -1931,24 +1984,16 @@ impl World {
             };
             if c.tiles {
                 let from = c.part as u32 * TILE_BYTES;
-                let [kind, first] = self.asked_of[c.ticket as usize % TICKETS];
+                let Asked { kind, what: first, .. } = self.asked_of[c.ticket as usize % TICKETS];
                 let facts = &self.kinds[kind as usize].facts;
                 let tile = first + c.part as u32;
                 if let Some((w, at)) = facts.whole().and_then(|w| Some((w, w.place(tile)?))) {
-                    let tabled = |k: u32| self.kinds[k as usize].at.tabled();
-                    match self.whole.came(kind, w, tile, tabled) {
-                        Lands::New => {
-                            if let Err(e) = r.pools.make_whole(&r.gpu, w.tiles) {
-                                r.gpu.errors.borrow_mut().add(e);
-                            }
-                        }
-                        Lands::More => {}
-                        Lands::Taken => {
-                            r.gpu.errors.borrow_mut().add("two zones near each other have a whole picture, and there is room for one".into());
-                            continue;
-                        }
+                    if self.wholes.came(kind, w, tile)
+                        && let Err(e) = r.pools.make_whole(&r.gpu, kind, w.tiles)
+                    {
+                        r.gpu.errors.borrow_mut().add(e);
                     }
-                    r.pools.write_whole_from(at, made.bytes(), from);
+                    r.pools.write_whole_from(kind, at, made.bytes(), from);
                     continue;
                 }
                 let numbers = facts.holds_numbers(tile);
@@ -1979,7 +2024,7 @@ impl World {
                     _ => NO_PART,
                 };
                 let is_copies = stamp.what == PageUse::Copies as u32;
-                let [kind, _] = self.asked_of[c.ticket as usize % TICKETS];
+                let kind = self.asked_of[c.ticket as usize % TICKETS].kind;
                 let page = is_copies.then_some([kind, stamp.number]);
                 self.pushed.came(c.slot as u32, page);
             }
@@ -2066,7 +2111,7 @@ impl World {
                 false => a.due_in,
             };
             ask.set(6, rank.into());
-            self.asked_of[a.ticket as usize % TICKETS] = [a.content, a.what];
+            self.asked_of[a.ticket as usize % TICKETS] = Asked { kind: a.content, what: a.what, tiles: a.tiles };
             self.loaders.ask(a.content, ask);
         }
         for s in self.brain.sooner() {
@@ -2705,6 +2750,13 @@ impl Kind {
         row
     }
 
+    /// Which of its own shaders are made where the world makes these. A plainer file holds nothing that low graphics don't read, so what
+    /// is painted there is painted in high ones too: `cook unread`. And a zone may ask for its ground's: `Traits::ground_in_low`.
+    fn shaders(&self, own: Shaders) -> Shaders {
+        let own = if self.plain && own == Shaders::All { Shaders::Water } else { own };
+        if self.traits.ground_in_low { own.and_ground() } else { own }
+    }
+
     /// One whose file isn't open yet.
     fn shut((name, brief): (String, Brief)) -> Kind {
         Kind {
@@ -2714,6 +2766,7 @@ impl Kind {
             hero: None,
             is_open: false,
             is_bare: false,
+            plain: false,
             wears_own: None,
             facts: Facts {
                 head: brief.head,
@@ -2744,6 +2797,7 @@ impl Kind {
     fn open(&mut self, o: Opened) {
         let mut facts = o.facts;
         facts.stand_on(&self.traits.underfoot);
+        facts.afar_in_low = self.traits.afar_in_low;
         let bare = |n| facts.field_blocks.iter().all(|b| b[0] != n) as u32 as f32;
         self.spread = (0..facts.fields.len() as u32).map(bare).collect();
         self.clouds = facts.clouds();
@@ -2817,7 +2871,7 @@ fn new_brain(
     shapes: u32,
     detail: f32,
     (back, view): (f32, bool),
-    (lead, behind): (f32, f32),
+    (lead, behind, copies): (f32, f32, u32),
     own: Option<u32>,
     pieces: bool,
 ) -> Result<Brain, String> {
@@ -2829,6 +2883,7 @@ fn new_brain(
     config.tile_limit = steering::tile_limit(&sizes, config.tiles_closed);
     (config.lead_s, config.tile_lead_s) = (config.lead_s * lead, config.tile_lead_s * lead);
     config.behind_in_flight = behind;
+    config.frame_bytes = copies;
     config.budgets = needs::budgets(own, &sizes);
     let rooms = [config.page_slots, config.page_limit];
     if pieces {

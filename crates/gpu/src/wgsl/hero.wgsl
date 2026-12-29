@@ -227,8 +227,7 @@ struct Fallen {
   // Never less than none: the sum of both divides below. Two bodies that each multiply by a large number below zero, as
   // when somebody gets off a mount, would leave a pixel thousands of times as bright.
   let light = max(v.light, vec2f(0.0));
-  let sun = z.sun_col.rgb * max(level, 0.0) * light.x * hero.size.w;
-  let sky = mix(z.amb_down.rgb, z.amb_up.rgb, n.y * 0.5 + 0.5) * light.y;
+  let sky = ws_ground_sky(n.y, light.y, z);
   let at = hero_in_sun(v.pos);
   // Away from the body the edge of the shadow is softer, and at last it is gone.
   let behind = dot(HERO_MIDDLE - v.pos, hero.sun.xyz);
@@ -246,6 +245,11 @@ struct Fallen {
     glow = vec3f(1.0, 0.74, 0.42) * (0.3 * max(dot(n, to), 0.0) / (sqrt(d2) * (d2 + 0.2)) * around / max(z.sun_col.w, 1e-3));
     shade *= 0.7;
   }
+  // The sun that is there, as the ground's own pixel asks for it: in the shade of a tree there is none to take away, though
+  // the cook's light says so. Nobody asks where nothing of all this gets to.
+  var there = light.x;
+  if (shade > 0.0 || under > 1e-4 || hero.heart.w > 0.0) { there = ws_sun(light.x, v.pos + hero.rel.xyz, n, hero.place.x, 0u); }
+  let sun = z.sun_col.rgb * max(level, 0.0) * there * hero.size.w;
   // What is taken away, and not what is left: where neither sun nor sky gets to, nothing changes.
   let left = 1.0 - (sun * shade + sky * under - glow) / max(sun + sky, vec3f(1e-4));
   // On ground that the haze of the zone one stands in has turned into sky there is no shadow either.

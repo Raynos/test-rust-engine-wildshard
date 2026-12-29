@@ -93,9 +93,10 @@ pub struct Pools {
     /// How many tiles have room there.
     numbers_room: u32,
     numbers_layout: GpuTexelCopyBufferLayout,
-    /// A zone's picture that is always whole, and its size. None while no such zone is near.
-    whole: Option<(GpuTexture, [u32; 2])>,
-    no_picture: JsValue,
+    /// The pictures that are always whole, of the zones near that have one. The first is in `world`, and each other one in groups
+    /// of its own, so that a world with one has nothing more to do.
+    wholes: Vec<WholePicture>,
+    no_whole: JsValue,
     pub(crate) world_layout: GpuBindGroupLayout,
     pub(crate) world: Grounded,
     /// The same without a picture of the sky, to draw that picture with.
@@ -103,6 +104,9 @@ pub struct Pools {
     /// What a crowd reads of `world`, made anew whenever the picture of the sky comes or goes.
     pub(crate) crowd_layout: GpuBindGroupLayout,
     pub(crate) crowd_world: Grounded,
+    /// The same for the shadows of a zone's bodies on the ground: the picture of shadows says where the sun is.
+    pub(crate) shade_layout: GpuBindGroupLayout,
+    pub(crate) shade_world: Grounded,
     /// What is in it, but for the pictures of the sky and of shadows.
     world_parts: Vec<(u32, JsValue)>,
     /// Those two, as `world` has them now, and what stands there for none.
@@ -113,6 +117,17 @@ pub struct Pools {
     floors: Option<Floors>,
     /// Layout and buffers of each of `wgsl::cut_steps`.
     pub(crate) cut: Vec<(GpuBindGroupLayout, Grounded)>,
+}
+
+/// A zone's picture of numbers that is always whole.
+struct WholePicture {
+    /// Whose: the kind of zone.
+    of: u32,
+    texture: GpuTexture,
+    view: JsValue,
+    size: [u32; 2],
+    /// `Pools::world` and `Pools::world_plain` with this picture in them. None for the first.
+    own: Option<[Grounded; 2]>,
 }
 
 /// How much work each step of the cut leaves for the next, the way an indirect dispatch
@@ -240,12 +255,12 @@ fn with_pictures(ground: &Ground, layout: &GpuBindGroupLayout, parts: &[(u32, Js
     parts.extend([SKY_PICTURE, SUN_PICTURE].into_iter().zip(pictures.clone()));
     ground.bind(layout, parts)
 }
-/// What a crowd is drawn with, with this picture of the sky.
-fn crowd_with(ground: &Ground, layout: &GpuBindGroupLayout, parts: &[(u32, JsValue)], sky: &JsValue) -> Grounded {
-    let of_world = Painter::Crowd.group("", false, 0);
-    let all = parts.iter().cloned().chain([(SKY_PICTURE, sky.clone())]);
-    let parts: Vec<_> = all.filter(|p| of_world.has(p.0)).collect();
-    ground.bind(layout, parts)
+/// What this painter reads of the world and no more, with these pictures of the sky and of shadows.
+fn some_of(who: Painter, ground: &Ground, layout: &GpuBindGroupLayout, parts: &[(u32, JsValue)], pictures: &[JsValue; 2]) -> Grounded {
+    let in_two = parts.iter().any(|p| p.0 == PAGES_ON);
+    let of_world = who.group("", in_two, 0);
+    let all = parts.iter().cloned().chain([SKY_PICTURE, SUN_PICTURE].into_iter().zip(pictures.clone()));
+    ground.bind(layout, all.filter(|p| of_world.has(p.0)).collect::<Vec<_>>())
 }
 /// Room for so many tiles of pictures.
 fn tiles_of(gpu: &Gpu, room: u32) -> Result<GpuTexture, String> {
@@ -485,11 +500,13 @@ impl Pools {
         }
         world_parts.extend(pages_on.iter().map(|b| (PAGES_ON, whole(b))));
         let none = all_strips(&depth_texture(gpu, [1, 1], 1)?)?;
-        let no_picture = empty_picture.clone();
+        let no_whole = empty_picture.clone();
         let empty_views = [empty_picture, none];
         let world_plain = with_pictures(&ground, &world_layout, &world_parts, &empty_views);
         let crowd_layout = layout(gpu, &Painter::Crowd.group("", in_two, 0));
-        let crowd_world = crowd_with(&ground, &crowd_layout, &world_parts, &empty_views[0]);
+        let crowd_world = some_of(Painter::Crowd, &ground, &crowd_layout, &world_parts, &empty_views);
+        let shade_layout = layout(gpu, &Painter::BodiesShade.group("", in_two, 0));
+        let shade_world = some_of(Painter::BodiesShade, &ground, &shade_layout, &world_parts, &empty_views);
         // From binding 3 on; 0 and 1 are the frame and the pages. What each step reads and writes of them: `layouts`.
         let step = |name: &str, parts: &[&GpuBuffer]| {
             let what = Painter::Cut.group(name, in_two, 0);
@@ -568,13 +585,15 @@ impl Pools {
             numbers: None,
             numbers_room: 0,
             numbers_layout: numbers_layout.unchecked_into(),
-            whole: None,
-            no_picture,
+            wholes: Vec::new(),
+            no_whole,
             world_layout,
             world: world_plain.clone(),
             world_plain,
             crowd_layout,
             crowd_world,
+            shade_layout,
+            shade_world,
             world_parts,
             seen_now: empty_views.clone(),
             empty_views,
@@ -599,7 +618,7 @@ impl Pools {
     /// The clouds of the world's sky, once for all.
     pub(crate) fn show_clouds(&mut self, clouds: JsValue) {
         self.world_parts.iter_mut().filter(|p| p.0 == CLOUDS).for_each(|p| p.1 = clouds.clone());
-        self.world_plain = with_pictures(&self.ground, &self.world_layout, &self.world_parts, &self.empty_views);
+        self.bind_again(true);
         self.show(0, None);
     }
 
@@ -610,8 +629,36 @@ impl Pools {
 
     fn show(&mut self, which: usize, view: Option<JsValue>) {
         self.seen_now[which] = view.unwrap_or_else(|| self.empty_views[which].clone());
-        self.world = with_pictures(&self.ground, &self.world_layout, &self.world_parts, &self.seen_now);
-        self.crowd_world = crowd_with(&self.ground, &self.crowd_layout, &self.world_parts, &self.seen_now[0]);
+        self.bind_again(false);
+    }
+
+    /// All groups with what the world is drawn with. `plain`: something beside the pictures of the sky and of shadows changed.
+    fn bind_again(&mut self, plain: bool) {
+        let group = |parts: &[_], pictures| with_pictures(&self.ground, &self.world_layout, parts, pictures);
+        for (i, w) in self.wholes.iter_mut().enumerate() {
+            let mut parts = self.world_parts.clone();
+            parts.iter_mut().filter(|p| p.0 == WHOLE).for_each(|p| p.1 = w.view.clone());
+            w.own = (i > 0).then(|| [group(&parts, &self.seen_now), group(&parts, &self.empty_views)]);
+        }
+        if plain {
+            self.world_plain = group(&self.world_parts, &self.empty_views);
+        }
+        self.world = group(&self.world_parts, &self.seen_now);
+        self.crowd_world = some_of(Painter::Crowd, &self.ground, &self.crowd_layout, &self.world_parts, &self.seen_now);
+        self.shade_world = some_of(Painter::BodiesShade, &self.ground, &self.shade_layout, &self.world_parts, &self.seen_now);
+    }
+
+    /// With which group this kind of zone is drawn: 0 is `world`, or `world_plain`. None if it is all the same to it.
+    pub(crate) fn group_of(&self, kind: u32) -> Option<usize> {
+        self.wholes.iter().position(|w| w.of == kind)
+    }
+    /// That group. `plain`: the one without a picture of the sky and of shadows.
+    pub(crate) fn world_with(&self, group: usize, plain: bool) -> &Grounded {
+        match self.wholes.get(group).and_then(|w| w.own.as_ref()) {
+            Some(own) => &own[plain as usize],
+            None if plain => &self.world_plain,
+            None => &self.world,
+        }
     }
 
     /// Changes whenever other pages are drawn.
@@ -656,16 +703,14 @@ impl Pools {
         for part in self.world_parts.iter_mut().filter(|p| p.0 == binding) {
             part.1 = view.clone();
         }
-        self.world_plain = with_pictures(&self.ground, &self.world_layout, &self.world_parts, &self.empty_views);
-        self.world = with_pictures(&self.ground, &self.world_layout, &self.world_parts, &self.seen_now);
-        self.crowd_world = crowd_with(&self.ground, &self.crowd_layout, &self.world_parts, &self.seen_now[0]);
+        self.bind_again(true);
         crate::js::step("memory", (self.bytes() as f64).into());
     }
 
-    /// Room for a zone's picture that is always whole, `texture_form::WHOLE8`: so many tiles wide and high. Empty until
-    /// all its tiles are written, and nobody may read it before that.
-    pub fn make_whole(&mut self, gpu: &Gpu, tiles: [u32; 2]) -> Result<(), String> {
-        self.drop_whole();
+    /// Room for a zone's picture that is always whole, `texture_form::WHOLE8`: so many tiles wide and high. `of`: the kind of
+    /// zone. Empty until all its tiles are written, and nobody may read it before that.
+    pub fn make_whole(&mut self, gpu: &Gpu, of: u32, tiles: [u32; 2]) -> Result<(), String> {
+        self.wholes.retain(|w| w.of != of);
         let size = [tiles[0] * TILE_ADDS / 4, tiles[1] * TILE_ADDS];
         let d = obj(&[
             ("label", WHOLE_NAME.into()),
@@ -673,28 +718,31 @@ impl Pools {
             ("format", "rgba8unorm".into()),
             ("usage", (0x2 | 0x4).into()), // COPY_DST | TEXTURE_BINDING
         ]);
-        let (made, view) = self.names.by(WHOLE_NAME, || {
+        let (texture, view) = self.names.by(WHOLE_NAME, || {
             let made = gpu.device.create_texture(d.unchecked_ref()).map_err(|e| message(&e))?;
             let view = made.create_view().map_err(|e| message(&e))?.into();
             Ok::<_, String>((made, view))
         })?;
         self.new_whole.set(true);
-        self.whole = Some((made, size));
-        self.rebind(WHOLE, &view);
+        self.wholes.push(WholePicture { of, texture, view, size, own: None });
+        self.bind_wholes();
         Ok(())
     }
-    /// The zone is far away again.
-    pub fn drop_whole(&mut self) {
+    /// That kind of zone is far away again.
+    pub fn drop_whole(&mut self, of: u32) {
         // (not destroyed: what was put together for this frame may still name it)
-        if self.whole.take().is_some() {
-            let none = self.no_picture.clone();
-            self.rebind(WHOLE, &none);
-        }
+        self.wholes.retain(|w| w.of != of);
+        self.bind_wholes();
+    }
+    /// The first of them is the world's, and all others get groups of their own.
+    fn bind_wholes(&mut self) {
+        let first = self.wholes.first().map_or(&self.no_whole, |w| &w.view).clone();
+        self.rebind(WHOLE, &first);
     }
     /// Tile `x`, `y` of that picture without its rim, from byte `at` of what a loader has made. Four of its texels side by
     /// side are one of the picture's.
-    pub fn write_whole_from(&self, [x, y]: [u32; 2], from: &crate::js::Made, at: u32) {
-        let Some((texture, _)) = &self.whole else { return };
+    pub fn write_whole_from(&self, of: u32, [x, y]: [u32; 2], from: &crate::js::Made, at: u32) {
+        let Some(texture) = self.wholes.iter().find(|w| w.of == of).map(|w| &w.texture) else { return };
         self.count((TILE_ADDS * TILE_ADDS) as usize);
         let to = obj(&[
             ("texture", texture.into()),
@@ -730,7 +778,7 @@ impl Pools {
     /// What it takes of the card's memory now.
     pub fn bytes(&self) -> u64 {
         let floors = if self.floors.is_some() { Floors::bytes() } else { 0 };
-        let whole = self.whole.as_ref().map_or(0, |(_, [w, h])| u64::from(w * h * 4));
+        let whole = self.wholes.iter().map(|w| u64::from(w.size[0] * w.size[1] * 4)).sum::<u64>();
         let late = if self.late.is_open() { 0 } else { u64::from(self.first_piece - 1) * u64::from(PAGE_BYTES) };
         let late = late + u64::from(self.sizes.tiles - self.tiles_room) * u64::from(TILE_BYTES);
         self.sizes.bytes() - late + self.numbers_room as u64 * TILE_BYTES as u64 + floors + whole
@@ -952,6 +1000,16 @@ impl Pools {
         piece >= whole_page(self.first_page()) && piece as u64 * PIECE_BYTES as u64 + bytes as u64 <= self.sizes.pages as u64 * PAGE_BYTES as u64
     }
 
+    /// The card has said no to the pages that come late, or never could take any.
+    pub fn stays_short(&self, gpu: &Gpu) -> bool {
+        gpu.too_narrow || self.late == Late::Refused
+    }
+
+    /// Those pages were asked for, and the card hasn't said no.
+    pub fn has_grown(&self) -> bool {
+        !matches!(self.late, Late::Never | Late::Waits | Late::Refused)
+    }
+
     /// Somebody near needs all pages that these sizes have. Does something the first time only, and nothing where all are there.
     /// `first_page` says when they may be used. If the card has no room they never may, and nothing else changes.
     pub fn grow(&mut self, gpu: &Gpu) {
@@ -1157,8 +1215,6 @@ impl Pools {
         if let Some((numbers, _)) = &self.numbers {
             numbers.destroy();
         }
-        if let Some((whole, _)) = &self.whole {
-            whole.destroy();
-        }
+        self.wholes.iter().for_each(|w| w.texture.destroy());
     }
 }

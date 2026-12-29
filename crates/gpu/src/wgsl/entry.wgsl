@@ -195,7 +195,8 @@ fn ws_corner(index: u32) -> Varying {
   // that weight, and the material's number says so. The place is taken before the cell's turn, since
   // the picture lies in the zone's own metres.
   var look = material;
-  if (z.box_min.w > 0.0 && c.material == BAKED && (c.flags & HAS_UV) == 0u) {
+  // A far shape that wears a shader all the same has that one's material: `by_near` in cull.wgsl.
+  if (z.box_min.w > 0.0 && c.material == BAKED && (c.flags & HAS_UV) == 0u && (material == 0u || (placed.bits & KEEPS) == 0u)) {
     look = BAKED;
     o.extra.x = v.uv.x;
     // Only a far record counts in steps this fine. It slides into a block of zones, which can't

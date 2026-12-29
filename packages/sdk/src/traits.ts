@@ -25,6 +25,9 @@ export interface LookOptions {
   /** With `sunShadows`: the zone's houses go up as far as one flies, so its live shadows stay however high the camera is. Left out, they reach
    *  the less far the higher it flies, since elsewhere only roofs and ground are below. */
   tall?: boolean;
+  /** With `sunShadows`: from how many metres towards the sun things still throw a live shadow, 100 to 800, counted from the camera. Left out, 800. For a zone whose room
+   *  leaves out what is far: there a giant tree 300 m away would darken a path that is sunny in the room. */
+  shadowsFrom?: number;
   /** How bright light has to be to the eye to glow, after the exposure, and then it glows whole. Left out, only what of it is over white glows. */
   glowFrom?: number;
   /** A lens that opens in the dark and closes in the light, all over the picture, while the camera is in the zone: for a room that has one.
@@ -127,6 +130,12 @@ export class Traits {
       this.under.add(s);
     }
   }
+  /** See `Zone.keepsAfar`. */
+  keepsAfar(): void { this.once('zone.keepsAfar()', 'afar', 'low'); }
+  /** See `Zone.keepsGround`. */
+  keepsGround(): void { this.once('zone.keepsGround()', 'ground', 'low'); }
+  /** See `Zone.coarseOnPhones`. */
+  coarseOnPhones(): void { this.once('zone.coarseOnPhones()', 'land', 'coarse'); }
   private readonly must = new Set<Needed>();
   /** See `Zone.mustHave`. */
   mustHave(...what: Needed[]): void {
@@ -168,6 +177,10 @@ export class Traits {
       if (o.tall && !o.sunShadows) throw new ZoneError(who, 'tall is said without sunShadows', 'it is about the live shadows: say both, or neither');
       yes('tall', o.tall);
     }
+    if (o.shadowsFrom !== undefined) {
+      if (!o.sunShadows) throw new ZoneError(who, 'shadowsFrom is said without sunShadows', 'it is about the live shadows: say both, or neither');
+      put('shadows_from', within('shadowsFrom', o.shadowsFrom, 100, 800));
+    }
     if (o.glowFrom !== undefined) put('glow_from', within('glowFrom', o.glowFrom, least(.001), 100));
     if (o.lens) put('lens', within('lens.exposure', o.lens.exposure, .001, 100), within('lens.key', o.lens.key, .001, 10), within('lens.share', o.lens.share, .001, 1), within('lens.most', o.lens.most, .001, 3.75));
     if (o.wideGlow !== undefined) put('wide', within('wideGlow', o.wideGlow, 0, 10));
@@ -190,11 +203,15 @@ export class Traits {
         words.push(`shapes ${shapes}`);
       }
       if (onPhones) {
-        const { reach: far, whole: full } = onPhones, most = far ?? reach;
+        const { reach: far, whole: full, shapes: finest } = onPhones, most = far ?? reach;
         if (!(most >= 0 && most <= reach)) throw new ZoneError(who, `it reaches ${far} m on phones`, `give 0 for not at all, or metres up to its reach, ${reach}`);
         if (full !== undefined && !(full > 0 && full <= most)) throw new ZoneError(who, `it stands whole up to ${full} m on phones`, most ? `give metres above 0 and up to its reach there, ${most}` : 'leave it out: with a reach of 0 nothing stands there');
         if (far !== undefined) words.push(`phone_reach ${far}`);
         if (full !== undefined) words.push(`phone_whole ${full}`);
+        if (finest !== undefined) {
+          if (!(Number.isInteger(finest) && finest > 0)) throw new ZoneError(who, `shapes is ${finest} on phones`, 'give a whole number from 1 on');
+          words.push(`phone_shapes ${finest}`);
+        }
       }
       if (inShade) {
         const [r, g, b, a] = [...inShade.sunny, inShade.turned].map((v) => { if (!(v >= 0 && v <= 1)) throw new ZoneError(who, `inShade has ${v}`, 'give shares from 0 to 1'); return Math.round(v * 255); }) as [number, number, number, number];

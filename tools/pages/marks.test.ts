@@ -55,7 +55,7 @@ for (const [way, alone, ends] of [['by the page between', true, true], ['by load
     await until('window.engine2 && window.menu && localStorage.getItem("engine2.starting") && localStorage.getItem("loading-last")');
     assert.equal(await chrome.evaluate('window.died'), null);
     await chrome.evaluate('window.old = true');
-    for (const text of ['Settings', '1.5×', 'Load the page again']) await click(text);
+    for (const text of ['Settings', '2×', 'Load the page again']) await click(text);
     if (!ends) {
       await until('localStorage.getItem("left")');
       await sleep(2500);                         // in flight or not, the loading screen writes its mark every second
@@ -75,7 +75,7 @@ for (const [way, alone, ends] of [['by the page between', true, true], ['by load
     await sleep(500);
     assert.equal(await chrome.evaluate('localStorage.getItem("left")'), '1', 'the engine was left first');
     assert.equal(asked.filter((f) => f === `/${FRESH}`).length, alone && ends ? 2 : 1, 'the way it went');
-    assert.deepEqual(await chrome.evaluate('[localStorage.getItem("engine2.graphics"), window.pickedGraphics, location.search]'), ['low', 'density=1.5', `?menu=1&x=${ends ? '' : 'never'}`], 'what was picked');
+    assert.deepEqual(await chrome.evaluate('[localStorage.getItem("engine2.graphics"), window.pickedGraphics, location.search]'), ['low', 'density=2', `?menu=1&x=${ends ? '' : 'never'}`], 'what was picked');
     assert.equal(await chrome.evaluate('window.died'), null, 'the next page takes the start before for one that died, and smaller pools');
     assert.doesNotMatch(await chrome.evaluate<string>('document.body.innerText'), /Last time this page stopped/);
     assert.deepEqual(reports, []);

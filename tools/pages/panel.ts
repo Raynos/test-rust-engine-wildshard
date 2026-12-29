@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { takeTurn } from '../flight/src/steps.ts';
 import { temporary } from '../flight/src/temp.ts';
 import { serve } from './line.ts';
+import { noWayOut, stayInside } from '../flight/src/inside.ts';
 
 const [site, data, engine] = process.argv.slice(2), sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 if (!site || !data || !['chrome', 'safari'].includes(engine!)) throw new Error('Usage: panel.ts <site> <data> chrome|safari');
@@ -14,7 +15,7 @@ const work = temporary('panel-'), safari = engine === 'safari', pw = createRequi
 const s = await serve(site, data, work);
 for (let said = ''; ;) { const b = takeTurn(process.env.TURN ?? join(import.meta.dirname, '../../out/flight/running'), undefined, 'picture'); if (!b) break; if (b.other !== said) console.log(`waiting for ${said = b.other}`); await sleep(2000); }
 const ctx = await pw[safari ? 'webkit' : 'chromium'].launchPersistentContext(mkdtempSync(join(work, 'profile-')), { headless: true, ignoreHTTPSErrors: true, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true,
-  ...(safari ? (process.env.WEBKIT ? { executablePath: process.env.WEBKIT } : {}) : { channel: 'chrome', args: ['--mute-audio', '--use-mock-keychain', '--password-store=basic', s.trust] }) });
+  ...(safari ? { ...noWayOut(), ...(process.env.WEBKIT ? { executablePath: process.env.WEBKIT } : {}) } : { channel: 'chrome', args: ['--mute-audio', '--use-mock-keychain', '--password-store=basic', ...stayInside(), s.trust] }) });
 let bad = 0;
 try {
   await ctx.addInitScript(`{ const real = window.fetch, W = window.Worker; window.workers = [];

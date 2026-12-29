@@ -10,6 +10,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { heldByParent, takeTurn } from '../flight/src/steps.ts';
+import { stayInside } from '../flight/src/inside.ts';
 const ROOT = join(import.meta.dirname, '../..'), RUN = process.env.RUNNING ?? join(ROOT, 'out/flight/running'), SERVER = process.env.SERVER ?? join(ROOT, 'target/release/server'), CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', [out, ...sides] = process.argv.slice(2) as [string, ...string[]];
 const shots = JSON.parse(readFileSync(process.env.SHOTS!, 'utf8')) as { name: string; at?: number; poses: (number[] | null)[]; plants?: boolean }[], sizeOf = (side = '') => (process.env['SIZE_' + side] ?? process.env.SIZE ?? '2938x1670').split('x').map(Number) as [number, number], sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 if (!heldByParent(RUN) && !heldByParent(RUN, process.ppid)) while (takeTurn(RUN, undefined, 'picture')) await sleep(1000);
@@ -17,7 +18,7 @@ const running = new Set<ChildProcess>(), t0 = Date.now(); process.on('exit', () 
 setTimeout(() => { console.log('OVER TIME'); process.exit(1); }, Number(process.env.LIMIT ?? 290) * 1000).unref();
 mkdirSync(out, { recursive: true });
 const prof = mkdtempSync(join(tmpdir(), 'shots-')); let bad = 0;
-const chrome = spawn(CHROME, ['--headless=new', '--mute-audio', '--use-mock-keychain', '--password-store=basic', '--no-first-run', '--no-default-browser-check', `--user-data-dir=${prof}`, '--remote-debugging-port=0', 'about:blank'], { stdio: 'ignore' }); running.add(chrome);
+const chrome = spawn(CHROME, ['--headless=new', '--mute-audio', '--use-mock-keychain', '--password-store=basic', ...stayInside(), '--no-first-run', '--no-default-browser-check', `--user-data-dir=${prof}`, '--remote-debugging-port=0', 'about:blank'], { stdio: 'ignore' }); running.add(chrome);
 try {
   let l: any[] = []; for (let i = 0; i < 200 && !l.length; i++) { try { l = await (await fetch(`http://127.0.0.1:${readFileSync(join(prof, 'DevToolsActivePort'), 'utf8').split('\n')[0]}/json`)).json() as any[]; } catch { /* not yet */ } await sleep(100); }
   const ws = new WebSocket(l.find((t) => t.type === 'page').webSocketDebuggerUrl); await new Promise((r) => (ws.onopen = r));
@@ -68,7 +69,9 @@ try {
       for (const [i, p] of s.poses.entries()) {
         if (p) await ev(`void engine2.pose(${JSON.stringify(p)})`); if (!await calm(i ? 5 : 17, i ? 40 : 170)) rough++; // the first of a walk stands for 2 s, the others for 0.6
         if (s.plants) { for (let n = 0; n < 200 && !JSON.parse(await ev('JSON.stringify(engine2.results(true))')).stream.plant_blocks; n++) await sleep(100); await calm(5, 40); } // fields come after the first picture
-        const r = JSON.parse(await ev('JSON.stringify(engine2.results(true))')); lost = r.stream.numbers_lost; blocks = r.stream.plant_blocks; if (i === 0 || i === s.poses.length - 1) tri.push((r.frames.triangles?.p50 / 1e6).toFixed(2)); if (process.env.TELL && i === 0) console.log(`${name} ${s.name}: ${JSON.stringify(r.stream).slice(0, 1800)}`);
+        // The count is the middle of what was drawn since `reset`: without it the way here and the places before would count too.
+        const counts = i === 0 || i === s.poses.length - 1; if (counts) { await ev('engine2.reset()'); await sleep(400); }
+        const r = JSON.parse(await ev('JSON.stringify(engine2.results(true))')); lost = r.stream.numbers_lost; blocks = r.stream.plant_blocks; if (counts) tri.push((r.frames.triangles?.p50 / 1e6).toFixed(2)); if (process.env.TELL && i === 0) console.log(`${name} ${s.name}: ${JSON.stringify(r.stream).slice(0, 1800)}`);
         if (s.plants && !r.stream.plant_blocks) { console.log(`BARE ${name} ${s.name}: no field of plants grows here`); bad++; }
         writeFileSync(`${out}/${s.name}-${String(i).padStart(3, '0')}-${name}.png`, Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).result.data, 'base64'));
       }

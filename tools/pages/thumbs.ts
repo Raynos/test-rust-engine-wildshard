@@ -15,6 +15,7 @@ import { createRequire } from 'node:module';
 import type { AddressInfo } from 'node:net';
 import { extname, join } from 'node:path';
 import { KINDS, ZONES } from './kinds.ts';
+import { noWayOut, stayInside } from '../flight/src/inside.ts';
 
 const root = join(import.meta.dirname, '../..'), WEB = join(root, 'web'), words = process.argv.slice(2), at = words.indexOf('--out');
 const out = at < 0 ? join(root, 'out/thumbs') : words.splice(at, 2)[1]!, sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -122,7 +123,7 @@ async function visit(engine: string, [width, height]: readonly [number, number])
     if (wrong.length || process.env.ALL) console.log(`${wrong.length ? 'WRONG' : 'ok   '} ${where}: ${what}${wrong.length ? `\n        ${wrong.join('\n        ')}` : ''}`);
   };
   const same = (what: string, is: unknown, should: unknown) => say(what, JSON.stringify(is) === JSON.stringify(should) ? [] : [`it is ${JSON.stringify(is)} and should be ${JSON.stringify(should)}`]);
-  const browser = await pw[engine].launch({ headless: true, ...(engine === 'chromium' ? { args: ['--mute-audio', '--disable-gpu'] } : {}) });
+  const browser = await pw[engine].launch({ headless: true, ...(engine === 'chromium' ? { args: ['--mute-audio', '--disable-gpu', ...stayInside()] } : noWayOut()) });
   try {
     const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 3, hasTouch: true, isMobile: true, userAgent: PHONE });
     await context.addInitScript(`Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => false }); window.lamp = null; Object.defineProperty(window, 'keepAwake', { get: () => (who, on) => { window.lamp = who + ' ' + on; }, set() {} });`);

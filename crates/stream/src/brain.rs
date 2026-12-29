@@ -65,6 +65,8 @@ pub enum Sabotage {
     BeginAtFull,
     /// After a jump the sky waits behind all large shapes.
     SkyWaits,
+    /// A sweep takes as long as it takes, however little a slow processor leaves it.
+    SweepAsItComes,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -186,6 +188,9 @@ pub struct Config {
     /// The least it gives in flight, and until [`crate::steer::STOOD_S`] after: what nobody sees then isn't loaded so fine.
     /// Turning on the spot isn't flight. 0: no other least.
     pub behind_in_flight: f32,
+    /// What moves by the clock counts as near as it ever comes, all the time. Else it goes by where it is, needs fewer pages
+    /// while it is far off, and changes its shapes before somebody who only stands there.
+    pub whole_round: bool,
     pub sabotage: Sabotage,
 }
 
@@ -247,6 +252,7 @@ impl Config {
             fill_gaps: Fill::InTurns,
             behind: crate::winners::BEHIND,
             behind_in_flight: 0.0,
+            whole_round: false,
             sabotage: Sabotage::None,
         }
     }
@@ -1372,6 +1378,10 @@ impl Brain {
     pub fn set_picture(&mut self, rows: f32, aspect: f32) {
         self.rows[1] = rows.max(100.0);
         self.cfg.aspect = aspect;
+    }
+    /// Is detail still on its way to where [`Self::set_picture`] wants it?
+    pub fn slides(&self) -> bool {
+        self.rows[0] != self.rows[1]
     }
 
     /// What the graphics card really had on its lists, a few frames ago. `short`: something

@@ -17,22 +17,35 @@ fn @deep(p: PixelIn) -> bool {
   let in_ = p.nrm.xz * p.pos.xz < vec2f(-200.0);
   return p.pos.y < ${f(DEEP.y + 1)} || (out.x && in_.x) || (out.y && in_.y);
 }`;
-/** the sky below the horizon, for a point on that */
-export const LOW_SKY = /* wgsl */ `
-fn @low(p: PixelIn, m: MaterialRow) -> vec3f {
-  let d = -p.view;
-  let high = asin(clamp(d.y, -1.0, ${f(LINE.to - .01)}));
-  let low = high < ${f(DOWN.to)};
-  let row = select(${row(0)}, ${row(1)}, low);
-  let along = p.ddx_pos - d * dot(p.ddx_pos, d);
-  let dot_ = vec2f(length(along) / p.dist * .15915494, 0.0);
+/** the painted sky in direction d, out of the band that it goes through; a dot is `dot_` wide. (`clouds` is the high band: `high` is a setting of the block's shader, and settings win over pictures.) */
+const PAINTED = /* wgsl */ `
+fn @painted(m: MaterialRow, d: vec3f, dot_: vec2f) -> vec3f {
+  let high = asin(clamp(d.y, -1.0, 1.0));
+  let which = select(select(2u, 0u, high < ${f(LINE.to)}), 1u, high < ${f(DOWN.to)});
+  let row = array<vec2f, 3>(${rows})[which];
+  let picture = select(select($clouds, $line, which == 0u), $down, which == 1u);
   let at = vec2f(atan2(d.z, d.x) * .15915494, high * row.x + row.y);
-  let s = ws_tex(m, select($line, $down, low), at, dot_, dot_).rgb;
+  var kept = ws_tex(m, picture, at, dot_, dot_).rgb;
+  // (the packed file keeps soft air in squares of 8 and 16 texels, each of one colour. Eight times smaller the same picture has a slope there. So over the horizon that one shows, and the full size only where it says something else: towers, hills, lamps)
+  if (which == 0u && high > .02) {
+    let wide = max(dot_, vec2f(${f(8 / LINE.wide)}, 0.0));
+    let soft = ws_tex(m, picture, at, wide, wide).rgb;
+    let off = abs(kept - soft) / max(soft, vec3f(.02));
+    kept = mix(soft, kept, max(smoothstep(.1, .25, max(off.r, max(off.g, off.b))), 1.0 - smoothstep(.02, .05, high)));
+  }
+  let s = select(kept, kept * ${v3(HIGH.span)} + ${v3(HIGH.low)}, which == 2u);
   return s * (${f(KNEE)} / max(1.0 - max(s.r, max(s.g, s.b)), .05));
 }`;
+/** the same for a point on what closes the cell: an eye deep in the gorge sees its walls far above the horizon too, so it reads all three bands */
+export const LOW_SKY = PAINTED + /* wgsl */ `
+fn @low(p: PixelIn, m: MaterialRow) -> vec3f {
+  let d = -p.view;
+  let along = p.ddx_pos - d * dot(p.ddx_pos, d);
+  return @painted(m, d, vec2f(length(along) / p.dist * .15915494, 0.0));
+}`;
 export const sky = shader({
-  name: 'sky', uses: ['end'], textures: ['line', 'down', 'high', 'streets'],
-  code: IS_DEEP + /* wgsl */ `
+  name: 'sky', uses: ['end'], textures: ['line', 'down', 'clouds', 'streets'],
+  code: IS_DEEP + PAINTED + /* wgsl */ `
 fn @block(m: MaterialRow, at: vec2f, k: f32) -> vec4f {
   let row = floor((k + .5) / ${f(across)});
   // until its tile is there a picture gives (.5, .5, .5, 1), which would be white far off: then what the outer streets have on average
@@ -67,13 +80,7 @@ fn haze_sky(light: vec3f, p: PixelIn, m: MaterialRow, z: ZoneRow) -> vec3f {
 }
 fn surface_sky(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let d = normalize(p.nrm);
-  let high = asin(clamp(d.y, -1.0, 1.0));
-  let which = select(select(2u, 0u, high < ${f(LINE.to)}), 1u, high < ${f(DOWN.to)});
-  let row = array<vec2f, 3>(${rows})[which];
   // (by its own angle a way knows how large a dot is: along the picture's edge the turn jumps)
-  let dot_ = vec2f(length(p.ddx_pos) * .15915494, 0.0);
-  let kept = ws_tex(m, which, vec2f(atan2(d.z, d.x) * .15915494, high * row.x + row.y), dot_, dot_).rgb;
-  let s = select(kept, kept * ${v3(HIGH.span)} + ${v3(HIGH.low)}, which == 2u);
-  return @end(s * (${f(KNEE)} / max(1.0 - max(s.r, max(s.g, s.b)), .05)), d);
+  return @end(@painted(m, d, vec2f(length(p.ddx_pos) * .15915494, 0.0)), d);
 }`,
 });

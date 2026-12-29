@@ -250,7 +250,7 @@ fn setup_of(p: &Params, taken: &Taken, has_world: bool) -> Setup {
         sunless: p.phone,
         low: p.low,
         two_mips: p.mips > 1,
-        late: p.late > 0 && has_world,
+        late: p.late > 0 && has_world && taken.may_grow(),
         refuses: p.late > LATE_AT_ONCE,
         makers: p.makers.unwrap_or(0),
         ..taken.setup(p.aa)
@@ -267,6 +267,7 @@ fn fill(r: &mut Renderer, p: &Params, groups: &[Option<Handle>]) -> Result<u32, 
             idle: false,
             group,
             variant: Variant::SOLID,
+            of: gpu::rows::NONE,
         })
         .collect();
     r.set_lists(&lists, s.warm)?;
@@ -277,6 +278,8 @@ fn fill(r: &mut Renderer, p: &Params, groups: &[Option<Handle>]) -> Result<u32, 
 struct App {
     scope: DedicatedWorkerGlobalScope,
     taken: Taken,
+    /// What the next visit begins with, if that is less than this one has: `Taken::too_short`.
+    next: Option<Taken>,
     /// The device was given back only to open it with or without its clock.
     switching: bool,
     /// For the report of a lost card: the last frames sent, the newest first, what had been written
@@ -371,6 +374,7 @@ struct App {
     rests: bool,
     /// The beat of the last picture that was sent to the card.
     drawn_raf: f64,
+    tidy: crate::tidy::Tidy,
     /// Where the time of this frame went.
     parts: Parts,
     rows: usize,
@@ -1196,7 +1200,7 @@ impl App {
                 let _ = self.scope.post_message(&obj(&all[self.flies as usize..]));
                 if let Some(seen) = self.taken.pictured() {
                     self.taken = seen;
-                    tell(&self.scope, "known", &seen.to_remember());
+                    tell(&self.scope, "known", &self.next.unwrap_or(seen).to_remember());
                 }
             } else if !self.flies && fit {
                 self.flies = true;
@@ -1212,10 +1216,14 @@ impl App {
         let Some(settled) = self.settled_at else {
             return;
         };
+        if self.next.is_none() && self.renderer.as_ref().is_some_and(|r| r.pools.stays_short(&r.gpu)) {
+            self.next = self.taken.too_short();
+            self.next.iter().for_each(|n| tell(&self.scope, "known", &n.to_remember()));
+        }
         if !self.proven && now - settled.max(self.opened_at) > WELL_MS {
             self.proven = true;
             self.taken = self.taken.proven();
-            tell(&self.scope, "known", &self.taken.to_remember());
+            tell(&self.scope, "known", &self.next.unwrap_or(self.taken).to_remember());
         }
         match self.measuring_since {
             None if now - settled >= if self.world.is_some() { 0.0 } else { WARMUP_MS } => {
@@ -1302,6 +1310,7 @@ impl App {
         let allocations = alloc::count();
         self.parts.begin(start);
         let dt = self.next_times(raf);
+        self.tidy.go(raf, self.params.tidy);
         let Some(r) = &mut self.renderer else {
             return true; // a new device is on its way
         };
@@ -1821,6 +1830,7 @@ impl App {
             trunks: (self.params.trunks > 0 && trunks).then_some(self.params.trunks as f32 / 1000.0),
             // Not on phones, until its price is known there.
             sun: world.as_deref().and_then(World::sun).filter(|_| self.sun > 0 && !self.phone),
+            sun_from: world.as_deref().map_or(gpu::sun::ABOVE, World::sun_from),
             sun_always: self.sun == 2,
             settle: self.still || world.as_deref().is_some_and(World::arrives),
             // 32 MB, or 8 for a card that has less room.
@@ -2318,11 +2328,13 @@ async fn restart(app: Rc<RefCell<App>>) {
             tell(&a.scope, "lost", &reason);
         }
         if let Some(less) = less {
+            let next = a.next.or_else(|| a.taken.too_short().filter(|_| old.pools.has_grown()));
+            a.next = next.filter(|n| n.share.is_below(less.share));
             a.taken = less;
             a.most_pixels = a.most_pixels.min(less.share.pixels());
             tell(&a.scope, "pools", less.share.name());
             tell(&a.scope, "takes", &less.says());
-            tell(&a.scope, "known", &less.to_remember());
+            tell(&a.scope, "known", &a.next.unwrap_or(less).to_remember());
         }
         (state, a.params.clone(), a.groups.clone(), follows.blame)
     };
@@ -2353,7 +2365,7 @@ async fn restart(app: Rc<RefCell<App>>) {
         let filled = match &mut world {
             Some(w) => {
                 w.own_shaders = Shaders::of(taken.own_shaders(), params.painted);
-                w.swift = params.swift_on(taken.share); // the pools may be smaller now
+                (w.swift, w.regain) = (params.swift_on(taken.share), params.regain); // the pools may be smaller now
                 w.refill(&mut r).await
             }
             None => fill(&mut r, &params, &groups).map(|_| ()),
@@ -2429,13 +2441,20 @@ async fn run(
     let browser = get(&navigator, "userAgent").as_string().unwrap_or_default();
     let phone = get(data, "phone").is_truthy();
     params.on_machine(&browser, phone);
-    params.made = crate::params::files_for(params.made, params.low, phone);
+    let memory = get(&navigator, "deviceMemory").as_f64();
+    let known = get(data, "known").as_string();
+    let died = get(data, "died").as_string();
+    let ends = get(data, "ends").as_f64().unwrap_or(0.0) as u32;
+    let plainer = match params.pools {
+        Some(share) => share.is_small(),
+        None => Taken::takes_plainer(memory, phone, known.as_deref(), died.as_deref(), ends),
+    };
+    params.made = crate::params::files_for(params.made, params.low, phone, plainer);
     crate::looks::try_out(&params);
     if params.real() {
         params.pipelines = 0;
     }
     let canvas: OffscreenCanvas = get(data, "canvas").unchecked_into();
-    let memory = get(&navigator, "deviceMemory").as_f64();
     // The files come in while the card gets ready.
     let loading = params
         .real()
@@ -2443,9 +2462,6 @@ async fn run(
         .transpose()?;
     let card = gpu::rows::Card::asked().await;
     let machine = Machine { memory, phone, card };
-    let known = get(data, "known").as_string();
-    let died = get(data, "died").as_string();
-    let ends = get(data, "ends").as_f64().unwrap_or(0.0) as u32;
     let (mut taken, news) = match params.pools {
         Some(share) => (Taken::new(share, params.clock, known.as_deref()), None),
         None => Taken::begin(machine, params.clock, known.as_deref(), died.as_deref(), ends),
@@ -2495,7 +2511,7 @@ async fn run(
     let world = if let Some(loading) = loading {
         let world = match World::open(&params, &mut renderer, loading, Shaders::of(taken.own_shaders(), params.painted)).await {
             Ok(mut w) => {
-                w.swift = params.swift_on(taken.share);
+                (w.swift, w.regain) = (params.swift_on(taken.share), params.regain);
                 w
             }
             Err(e) => {
@@ -2568,6 +2584,7 @@ async fn run(
     let app = Rc::new(RefCell::new(App {
         scope: scope.clone(),
         taken,
+        next: None,
         switching: false,
         last_sent: Default::default(),
         written: 0.0,
@@ -2629,6 +2646,7 @@ async fn run(
         back_at: f64::NEG_INFINITY,
         rests: false,
         drawn_raf: 0.0,
+        tidy: Default::default(),
         parts: Parts::default(),
         rows: 0,
         job_rows: 0,
@@ -2654,7 +2672,7 @@ async fn run(
         crowded: 0.0,
         copies_lowest: 1.0,
         triangles_drawn_most: 0,
-        pace: if params.hold > 0.0 { Pace::held(params.hold) } else { Pace::new(params.ms) },
+        pace: match params.hold.filter(|fps| *fps > 0.0) { Some(fps) => Pace::held(fps, params.density), None => Pace::new(params.ms) },
         canvas: Canvas::default(),
         most_pixels: taken.share.pixels(),
         test: (params.hide, params.within),

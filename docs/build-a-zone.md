@@ -105,10 +105,15 @@ folders. If something is wrong, it says what, and makes nothing. Who lives there
 A zone's name in files (`mill`) can't end in a number like `-50`, in `-wide` or `-missing`, or begin with `above-`: files
 are called so online. `wshard new` says so.
 
-The 281.25 m hold for every zone. A shader of your own may take 1,200 steps for a pixel, or the cook refuses
-it. This is the kit's rough count, and the insides of the engine's helpers aren't in it. A zone that needs up to 1,600 says why in `defineZone`: `budget: { groups: 8, steps: 1600, why: '...' }`. Every loop
-runs a fixed number of times, 16 at most, such as `loop(8, ...)`. In WGSL of your own it may be 96, and the text has to say
-so: `for (var i = 0; i < 9; i++)`, or `i < min(n, 9)` for an end that is worked out.
+The 281.25 m hold for every zone. A shader of your own may take 1,200 steps for a pixel, or the cook refuses it. This is
+the kit's rough count, and the insides of the engine's helpers aren't in it. A zone that needs up to 1,600 says why in
+`defineZone`: `budget: { groups: 8, steps: 1600, why: '...' }`. Every loop runs a fixed number of times, 16 at most, such
+as `loop(8, ...)`. In WGSL of your own it may be 96, and the text has to say so: `for (var i = 0; i < 9; i++)`, or
+`i < min(n, 9)` for an end that is worked out.
 
 Whoever takes the zone counts its shaders in another way, with every round of a loop and all that is in the engine's helpers:
 16,000 steps and 600 reads for a pixel at most by that count, however few the kit has said. One `ws_tex` is about 6 reads. Ours take 11,443 and 432.
+
+Fine things that should end with distance, such as frames before a wall that has them painted on too, sink into it with a
+`move_` and say `wgsl({ ends: 'own look' })`. Then none of them is drawn past `ws_own_look()` metres, about 160 on a large
+screen and 45 in a small window. Without that word they would come back there. In Low graphics, so on phones, they stay.

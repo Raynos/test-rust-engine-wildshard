@@ -33,6 +33,15 @@
 //! that, and how far off, how many pages were copied while walking and while flying, and how many groups came late for want of
 //! pages or behind others. `--ways`: so many directions, one after the other.
 //!
+//! `--still SECONDS [--on large|low|iphone] [--turns N] [--card PART] [--round 0|1] [--zones A,B]` stands at each kind's start and in its corner and looks N ways, while everything
+//! that moves goes its way. For each it prints the slides from one shape to the next that began in view, on what moves and on what stands, the
+//! most that a shape changed in one picture, the pages and triangles, and how long the choice of pages took. Nobody should see any of it.
+//! It also says when the late pages came (`Pools::grow`), and why. `--on`: with all that the page has by itself on a computer, in high graphics or low, or on an iPhone.
+//! `--still 1 --border`, with `--on`: over the line beside a very large kind and back, on foot and riding, and to and fro on it, as today and with
+//! `Config::whole_round`: what changes in view in each second.
+//!
+//! `--round`, in every mode: `Config::whole_round`, if not as the page has it for these pools.
+//!
 //! `--spread [--zones A,B] [--up METRES]` stands 25 m over each kind's start and counts the pages needed there by distance and by error.
 //!
 //! `--skies-in-time [--speed M_PER_S] [--crossings N]` flies straight over the world, 40 m up, one zone after the other. It prints how many metres before
@@ -333,6 +342,10 @@ mod native {
         finest: f32,
         /// `Config::land_alone`.
         alone: Option<f32>,
+        /// `Config::whole_round`.
+        round: Option<f32>,
+        /// `Config::frame_bytes`.
+        copies: Option<u32>,
         /// 1: only tiles that low graphics read.
         worn: u32,
         /// `Params::apart`, where `worn` is 0.
@@ -362,6 +375,10 @@ mod native {
         no_near: bool,
         pieces: bool,
         late: Option<LatePages>,
+        /// When somebody asked for the late pages, and was it for want of pages?
+        asked_late: Option<(f64, bool)>,
+        /// `Config::whole_round`, wherever no very large kind is beside.
+        round: bool,
         /// The cell that was looked round last, and whether a very large kind was near yet or `--far-first` says how detail gives way.
         seen: Option<[i32; 2]>,
         is_settled: bool,
@@ -409,8 +426,10 @@ mod native {
             }
             config.finest = tries.finest;
             config.land_alone = tries.alone.unwrap_or(config.land_alone);
+            config.whole_round = tries.round.map_or(config.whole_round, |r| r > 0.0);
+            config.frame_bytes = tries.copies.unwrap_or(config.frame_bytes);
             config.least_pace = tries.least_pace.unwrap_or(config.least_pace);
-            let (limit, rooms) = (config.page_limit, config.page_slots);
+            let (limit, rooms, round) = (config.page_limit, config.page_slots, config.whole_round);
             if tries.pieces {
                 (config.page_slots, config.pages_closed) = (steering::numbers(rooms), 0);
                 config.page_limit = config.page_slots;
@@ -453,6 +472,8 @@ mod native {
                 no_near: tries.worn > 1,
                 pieces: tries.pieces,
                 late,
+                asked_late: None,
+                round,
                 seen: None,
                 is_settled: tries.far_first.is_some(),
             })
@@ -463,13 +484,19 @@ mod native {
         fn open_pages(&mut self, cell: [i32; 2]) {
             if self.seen.replace(cell) != Some(cell) {
                 let world = self.world;
-                let round = (-AROUND..=AROUND).flat_map(|x| (-AROUND..=AROUND).map(move |z| [cell[0] + x, cell[1] + z]));
-                if round.filter_map(|c| world.kind_at(c)).any(|k| steering::wants_all_pages(&world.briefs[k].needs)) {
+                let large = |around: i32| {
+                    let mut round = (-around..=around).flat_map(|x| (-around..=around).map(move |z| [cell[0] + x, cell[1] + z]));
+                    round.any(|c| world.kind_at(c).is_some_and(|k| steering::wants_all_pages(&world.briefs[k].needs)))
+                };
+                let off = (0..=AROUND).find(|&cells| large(cells));
+                self.brain.goes_round(self.round && steering::whole_round(off, self.brain.cfg.whole_round));
+                if off.is_some() {
                     if !std::mem::replace(&mut self.is_settled, true) {
                         self.brain.gives_way(steering::far_first(true));
                     }
                     if let Some(late) = &mut self.late {
                         late.left.get_or_insert(LATE_PICTURES);
+                        self.asked_late.get_or_insert((self.now, false));
                     }
                 }
             }
@@ -477,6 +504,7 @@ mod native {
             let Some(late) = &mut self.late else { return };
             if is_short {
                 late.left.get_or_insert(LATE_PICTURES);
+                self.asked_late.get_or_insert((self.now, true));
             }
             match &mut late.left {
                 None => {}
@@ -1170,6 +1198,140 @@ mod native {
         Ok(())
     }
 
+    /// What one stands still for: how long, and how many ways one looks.
+    #[derive(Clone, Copy)]
+    struct Rest { seconds: f64, turns: u32, card: f32 }
+
+    /// `--border`: see the top. Metres from the line on, positive outside, and what changed in view in each second of the way.
+    fn border(world: &World, sizes: &PoolSizes, shape: [f32; 2], mb_s: f64, tries: Tries) -> Result<(), String> {
+        let is_large = |c: [i32; 2]| world.kind_at(c).is_some_and(|k| steering::wants_all_pages(&world.briefs[k].needs));
+        let kind = (0..world.names.len()).find(|&k| steering::wants_all_pages(&world.briefs[k].needs)).ok_or("no very large kind")?;
+        let beside = |c: [i32; 2]| (-1..=1).any(|x| (-1..=1).any(|z| is_large([c[0] + x, c[1] + z])));
+        let mut lines = world.cells(kind).into_iter().flat_map(|c| [[1, 0], [-1, 0], [0, 1], [0, -1]].map(|d| (c, d)));
+        let (c, d) = lines.find(|(c, d)| world.kind_at([c[0] + 2 * d[0], c[1] + 2 * d[1]]).is_some() && !beside([c[0] + 2 * d[0], c[1] + 2 * d[1]])).ok_or("no line round it")?;
+        let outside = [c[0] + 2 * d[0], c[1] + 2 * d[1]];
+        let d = d.map(|v| v as f32);
+        let up = world.briefs[world.kind_at(outside).unwrap_or(0)].head.ground + 6.0;
+        let at = |u: f32| WorldPos { cell: outside, m: [0.0, up, 0.0] }.moved([d[0] * (u - 0.5 * stream::pos::PITCH), 0.0, d[1] * (u - 0.5 * stream::pos::PITCH)]);
+        println!("BORDER from {} {outside:?} towards {} {c:?}; before the line {:?}, behind it {:?}", world.names[world.kind_at(outside).unwrap_or(0)], world.names[kind], at(1.0).cell, at(-1.0).cell);
+        for round in [0.0f32, 1.0] {
+            for (name, speed, legs) in [("walks in", 5.0f32, vec![30.0f32, -30.0]), ("walks out", 5.0, vec![-30.0, 30.0]), ("rides in", 12.0, vec![72.0, -72.0]), ("rides out", 12.0, vec![-72.0, 72.0]), ("to and fro", 5.0, (0..21).map(|k| if k % 2 == 0 { 1.0 } else { -1.0 }).collect()), ("far out", 25.0, vec![-150.0, 900.0]), ("far in", 25.0, vec![900.0, -150.0])] {
+                let mut t = Try::new(world, sizes, shape, mb_s, Tries { round: Some(round), ..tries })?;
+                t.card = Some(0.25);
+                let towards = |to: f32, from: f32| [d[0] * (to - from).signum(), -0.05, d[1] * (to - from).signum()];
+                let look = towards(legs[1], legs[0]);
+                t.settle(at(legs[0]), look, 90.0, true);
+                let mut was = std::collections::HashMap::<u32, (u32, f32, bool)>::new();
+                // By second: slides that began in view, the shapes that changed, and the most pixels in one picture.
+                let mut seconds = std::collections::BTreeMap::<i32, (u32, u32, f32)>::new();
+                let (mut lines, mut detail, mut mb, mut slides) = (0, 1.0f32, [f64::MAX, 0.0], 0);
+                let (mut u, mut told) = (legs[0], false);
+                for leg in &legs[1..] {
+                    while (leg - u).abs() > 1.0e-3 {
+                        let step = (leg - u).clamp(-speed * FRAME as f32, speed * FRAME as f32);
+                        lines += u32::from((u > 0.0) != (u + step > 0.0));
+                        u += step;
+                        t.vel = [d[0] * step / FRAME as f32, 0.0, d[1] * step / FRAME as f32];
+                        t.frame(at(u), look, false);
+                        let s = t.brain.stats;
+                        let closed = if t.late.is_some() { sizes.first_piece(f64::MAX, f64::MAX, true).0 } else { 0 };
+                        let needs = f64::from(s.full[0]) * f64::from(steering::page_limit(sizes, world.shapes(), closed)) * f64::from(gpu::rows::PAGE_BYTES) / 1e6;
+                        (detail, mb) = (detail.min(s.quality), [mb[0].min(needs), mb[1].max(needs)]);
+                        // Seconds before the line and after it, in the way one goes.
+                        let second = ((u - legs[0]) / (legs[1] - legs[0]).signum() - legs[0].abs()) / speed;
+                        let sum = seconds.entry(second.floor() as i32).or_default();
+                        let mut now = std::collections::HashMap::with_capacity(was.len());
+                        check::drawn(&t.brain, |n| {
+                            let (w, eased) = was.get(&n.id).filter(|o| o.0 == n.group).map_or((0.0, false), |o| (o.1, o.2));
+                            if told && n.seen && n.w != w {
+                                (sum.1, sum.2) = (sum.1 + 1, sum.2.max((n.w - w).abs() * n.px));
+                            }
+                            if told && n.seen && n.eases && !eased {
+                                (sum.0, slides) = (sum.0 + 1, slides + 1);
+                            }
+                            now.insert(n.id, (n.group, n.w, n.eases));
+                        });
+                        (was, told) = (now, true);
+                    }
+                }
+                let list: Vec<String> = seconds.iter().map(|(k, (a, _, px))| format!("{k}:{a}/{px:.2}")).collect();
+                println!("BORDER {} {name:10} crosses {lines} times | slides {slides} | detail at least {detail:.3} | needs {:.1} to {:.1} MB | by second, slides/most px in a picture: {}", if round > 0.0 { "new  " } else { "today" }, mb[0], mb[1], list.join(" "));
+            }
+        }
+        Ok(())
+    }
+
+    /// `--still`: see the top.
+    fn still(world: &World, sizes: &PoolSizes, shape: [f32; 2], mb_s: f64, tries: Tries, kind: usize, rest: Rest) -> Result<String, String> {
+        let h = &world.briefs[kind].head;
+        let cell = *world.cells(kind).first().ok_or("a kind without a place")?;
+        let mut told = String::new();
+        for (place, m) in [("start", [h.spawn[0], h.spawn[1] + 1.7, h.spawn[2]]), ("corner", [240.0, h.ground + 3.0, 240.0])] {
+            for turn in 0..rest.turns {
+                let yaw = 0.8 + turn as f32 / rest.turns as f32 * std::f32::consts::TAU;
+                let mut t = Try::new(world, sizes, shape, mb_s, tries)?;
+                t.card = Some(rest.card);
+                let (at, came) = (WorldPos { cell, m }, t.now);
+                let mut needs = [f64::MAX, 0.0, 0.0];
+                t.settle(at, dir(yaw, 0.0), 40.0, true);
+                let frames = (rest.seconds / FRAME) as u32;
+                let mut was = std::collections::HashMap::<u32, (u32, f32, bool)>::new();
+                // By content and whether it moves: slides that began in view, the most pixels, and the shapes that changed at all.
+                let mut sums = std::collections::BTreeMap::<(u32, bool), (u32, f32, std::collections::HashSet<(u32, u32)>, f32)>::new();
+                let mut worst = std::collections::BTreeMap::<(u32, u32), (u32, f32)>::new();
+                let (mut looks, mut most, mut pages, mut tris, mut took, mut longest, mut quality) = (0u32, 0u32, [u32::MAX, 0, 0], [f64::MAX, 0.0, 0.0], 0u64, 0u64, [1.0f32, 0.0]);
+                for k in 0..frames {
+                    t.frame(at, dir(yaw, 0.0), false);
+                    let s = t.brain.stats;
+                    let closed = if t.late.is_some() { sizes.first_piece(f64::MAX, f64::MAX, true).0 } else { 0 };
+                    let mb = f64::from(s.full[0]) * f64::from(steering::page_limit(sizes, world.shapes(), closed)) * f64::from(gpu::rows::PAGE_BYTES) / 1e6;
+                    needs = [needs[0].min(mb), needs[1].max(mb), needs[2] + mb / f64::from(frames)];
+                    (took, longest) = (took + t.took, longest.max(t.took));
+                    (quality[0], quality[1]) = (quality[0].min(s.quality), quality[1].max(s.quality));
+                    let (mut now, mut eases, mut all) = (std::collections::HashMap::with_capacity(was.len()), 0, 0.0f64);
+                    check::drawn(&t.brain, |d| {
+                        eases += u32::from(d.eases);
+                        all += f64::from(d.tris) * f64::from(u8::from(d.seen));
+                        let old = was.get(&d.id).filter(|o| o.0 == d.group);
+                        let (w, eased) = old.map_or((0.0, false), |o| (o.1, o.2));
+                        if k > 0 && d.seen && (d.w != w || d.eases) {
+                            let sum = sums.entry((world.places[d.cell as usize].content, d.wakes)).or_default();
+                            sum.2.insert((d.cell, d.group));
+                            sum.3 = sum.3.max((d.w - w).abs() * d.px);
+                            if d.eases && !eased {
+                                (sum.0, sum.1) = (sum.0 + 1, sum.1.max(d.px));
+                                let x = worst.entry((d.cell, d.group)).or_default();
+                                *x = (x.0 + 1, x.1.max(d.px));
+                            }
+                        }
+                        now.insert(d.id, (d.group, d.w, d.eases));
+                    });
+                    was = now;
+                    (looks, most) = (looks + u32::from(eases > 0), most.max(eases));
+                    pages = [pages[0].min(s.pages_needed), pages[1].max(s.pages_needed), pages[2] + s.pages_needed / 60];
+                    tris = [tris[0].min(all), tris[1].max(all), tris[2] + all / f64::from(frames)];
+                }
+                told += &format!("STILL {} {place} {turn}: slides in {looks} of {frames} pictures, {most} at once; pages {} to {} mean {}; Mtris in view {:.3} to {:.3} mean {:.3}; detail {:.3} to {:.3}; {:.1} us a picture, longest {:.0}\n",
+                    world.names[kind], pages[0], pages[1], pages[2] * 60 / frames.max(1), tris[0] / 1e6, tris[1] / 1e6, tris[2] / 1e6, quality[0], quality[1], took as f64 / f64::from(frames) / 1e3, longest as f64 / 1e3);
+                let late = match t.asked_late {
+                    None => "never".to_string(),
+                    Some((when, short)) => format!("after {:.1} s, {}", when - came, if short { "for want of pages" } else { "for a large kind near" }),
+                };
+                told += &format!("    needs {:.1} to {:.1} mean {:.1} MB; late pages asked for: {late}\n", needs[0], needs[1], needs[2]);
+                for ((content, moves), (slides, px, shapes, step)) in &sums {
+                    told += &format!("    {} {}: {slides} slides, {px:.2} px at most; {} shapes changed, by {step:.3} px in a picture at most\n", world.names[*content as usize], if *moves { "what moves" } else { "what stands" }, shapes.len());
+                }
+                let mut worst: Vec<_> = worst.into_iter().collect();
+                worst.sort_by(|a, b| b.1.1.total_cmp(&a.1.1));
+                for ((cell, group), (n, px)) in worst.iter().take(4) {
+                    let place = &world.places[*cell as usize];
+                    told += &format!("      {} cell {:?} group {group}: {n} times, {px:.2} px\n", world.names[place.content as usize], place.origin.cell);
+                }
+            }
+        }
+        Ok(told)
+    }
+
     pub fn run() -> Result<(), String> {
         let args: Vec<String> = std::env::args().skip(1).collect();
         let folder = args.first().ok_or("phone <folder> [--pages N] …")?;
@@ -1207,6 +1369,8 @@ mod native {
             least_pace: given("--least-pace")?,
             finest: given("--finest")?.unwrap_or(0.0),
             alone: given("--alone")?,
+            round: given("--round")?,
+            copies: None,
             worn: num("--worn", 0.0)? as u32,
             apart: num("--apart", 1.0)? > 0.0,
             without: [false; 2],
@@ -1214,6 +1378,45 @@ mod native {
         };
         let quick = args.iter().any(|a| a == "--quick");
         let world = World::read(Path::new(folder))?;
+        if let Some(seconds) = given("--still")? {
+            let only = text("--zones");
+            let kinds: Vec<usize> = (0..world.names.len()).filter(|&k| only.is_none_or(|o| o.split(',').any(|z| z == world.names[k]))).collect();
+            // As the page itself has it, see `tiles_rest`.
+            let on = text("--on").map(String::as_str);
+            let page = on.map(|on| Params::on_page(if on == "large" { "" } else { "?low=1" }, false, "")).transpose()?;
+            let (share, shape) = if on == Some("iphone") { ("iphone", [720.0, 390.0 / 720.0]) } else { ("large", [2234.0, 3456.0 / 2234.0]) };
+            let (sizes, tries, [rows, aspect]) = match page {
+                None => (sizes, tries, [rows, aspect]),
+                Some(mut p) => {
+                    if share == "iphone" {
+                        p.on_machine("Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Mobile/15E148 Safari/604.1", true);
+                    }
+                    let sizes = p.sizes(Share::named(share).ok_or("no such share")?);
+                    let tries = Tries { lead: Some(p.lead), worn: p.worn, apart: p.apart, behind_in_flight: p.behind, swift: 1.0, pieces: p.in_pieces() > 0, round: tries.round, copies: Some(p.copies()), ..Tries::default() };
+                    (sizes, tries, [steering::rows(shape[0], sizes.rows()), shape[1]])
+                }
+            };
+            // What the streamer was given, beside what `world::new_brain` works out for these pools.
+            let (t, shapes) = (Try::new(&world, &sizes, [rows, aspect], mb_s, tries)?, world.shapes());
+            let (c, closed) = (&t.brain.cfg, sizes.first_piece(f64::MAX, f64::MAX, true).0);
+            println!("SETTINGS streamer: rows {} aspect {:.3}, numbers {}, closed {}, whole round {}, copies {}, pieces {}, tiles {}", c.rows, c.aspect, c.page_slots, c.pages_closed, c.whole_round, c.frame_bytes, t.pieces, c.tile_slots);
+            println!("SETTINGS page: rows {}, numbers {}, rooms {}, at first {}, closed {closed}, needed at once {} at first and {} with all, shapes that stay {shapes}", steering::rows(shape[0], sizes.rows()), steering::numbers(sizes.pages - shapes), sizes.pages, sizes.pages - closed, steering::page_limit(&sizes, shapes, closed), steering::page_limit(&sizes, shapes, 0));
+            if args.iter().any(|a| a == "--border") {
+                return border(&world, &sizes, [rows, aspect], mb_s, tries);
+            }
+            let rest = Rest { seconds: f64::from(seconds), turns: num("--turns", 4.0)? as u32, card: num("--card", 0.25)? as f32 };
+            let next = AtomicUsize::new(0);
+            return std::thread::scope(|scope| {
+                let work = || -> Result<(), String> {
+                    while let Some(&kind) = kinds.get(next.fetch_add(1, Relaxed)) {
+                        print!("{}", still(&world, &sizes, [rows, aspect], mb_s, tries, kind, rest)?);
+                    }
+                    Ok(())
+                };
+                let all: Vec<_> = (0..4).map(|_| scope.spawn(work)).collect();
+                all.into_iter().try_for_each(|w| w.join().map_err(|_| "a thread broke off".to_string())?)
+            });
+        }
         if args.iter().any(|a| a == "--tiles-fit") {
             let only = text("--zones");
             let kinds: Vec<usize> = (0..world.names.len()).filter(|&k| only.is_none_or(|o| o.split(',').any(|z| z == world.names[k]))).collect();

@@ -50,6 +50,7 @@ fn body_look(b: BodyIn) -> BodyOut {
   let q1 = -dpdy(b.to_eye * b.dist);
   let base = body_picture(b, b.uv, WHOLE, vec2f(1.0));
   let slope = body_picture(b, b.uv * vec2f(1.0, SLOPES_HIGH) + vec2f(0.0, SLOPES), WHOLE, vec2f(1.0, SLOPES_HIGH));
+  if (part >= 4u) { return horse_look(b, base, part == 5u); }
   var N = normalize(b.nrm);
   let V = b.to_eye;
   let albedo = base.rgb;
@@ -132,6 +133,34 @@ fn body_look(b: BodyIn) -> BodyOut {
   }
   let s = Matter(albedo, N, 0.86, 0.2, 0.1, ao, b.sun, 0.0);
   out.glow = light_of(s, b) + rim(albedo, N, against, dot(N, b.to_sun), ao, b);
+  return out;
+}
+// A horse. Its corners say how much of the coat's colour is there, how much of the points', where white may be, and what it is:
+// 1 coat, 0.8 mane and tail, 0.6 horn, 0.4 an eye. Then the coat's tone, how much light gets into its folds, and its dark skin.
+// A look: 0 = the coat's colour, and from where on the white shows; 1 = the colour of the points.
+fn horse_look(b: BodyIn, base: vec4f, hair: bool) -> BodyOut {
+  var out = BodyOut(vec3f(0.0), 0.0, 1.0, 0.0, vec3f(0.0), true, 0.0);
+  let coat = body_number(0u);
+  let points = body_number(1u).rgb;
+  var N = normalize(b.nrm);
+  if (hair) {
+    if (base.a < mix(0.45, 0.25, smoothstep(6.0, 24.0, b.dist))) { out.there = false; return out; }
+    N = normalize(vec3f(N.x * 0.5, abs(N.y) * 0.6 + 0.55, N.z * 0.5));
+    let lock = (points * (0.6 + 1.4 * base.r) + vec3f(0.050, 0.026, 0.014) * (base.r * base.r)) * mix(1.0, base.g, 0.85);
+    out.glow = light_of(Matter(lock, N, 0.9, 0.5, 0.1, mix(0.6, 1.0, smoothstep(-0.9, 0.15, N.y)), b.sun, 1.0), b);
+    return out;
+  }
+  let kind = b.colour.a;
+  var hide = coat.rgb * b.colour.r + points * b.colour.g;
+  hide = mix(hide, vec3f(0.9, 0.88, 0.84), smoothstep(coat.a - 0.025, coat.a + 0.025, b.colour.b) * step(0.001, b.colour.b));
+  hide = mix(hide * (0.542 + 1.1 * b.stuff.x), points * 0.55, b.stuff.z);
+  let albedo = select(b.colour.rgb, hide, kind > 0.8) * mix(1.0, b.stuff.y, 0.85);
+  let horn = select(0.0, 1.0, kind > 0.5 && kind < 0.7);
+  let eye = select(0.0, 1.0, kind > 0.35 && kind <= 0.5);
+  let s = Matter(albedo, N, 0.8 - 0.38 * horn - 0.6 * eye, 0.2, 0.3, mix(0.6, 1.0, smoothstep(-0.9, 0.15, N.y)), b.sun, 1.0);
+  let glint = normalize(b.to_eye + normalize(vec3f(b.to_sun.x * 0.6, 0.9, b.to_sun.z * 0.6)));
+  let sheen = pow(sat(dot(N, normalize(b.to_eye + b.to_sun))), 9.0) * smoothstep(0.0, 0.35, dot(N, b.to_sun)) * 0.42 * b.sun * select(0.0, 1.0, kind > 0.8);
+  out.glow = light_of(s, b) + albedo * SUN * sheen + (vec3f(0.5) + SUN * 0.5) * (eye * pow(sat(dot(N, glint)), 300.0) * key_of(s, b.to_sun));
   return out;
 }
 // With the sun behind somebody its light runs round their edge.

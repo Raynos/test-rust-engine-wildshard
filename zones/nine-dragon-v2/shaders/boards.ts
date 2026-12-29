@@ -2,11 +2,15 @@
 import { SUN_AT } from './sun.ts';
 import { CELLS, f, shader } from './common.ts';
 
+/** a sign's length and height are told in whole numbers, so many to a metre: the tallest is 26 m, and the file keeps no more than 2,048 */
+export const PER = 78;
 /** the sheet of letters, assets/letters.png: so many across and down */
 export const LETTERS = { across: 12, down: 12, cell: 84 } as const;
 
 export const board = shader({
   name: 'board', uses: ['air', 'falls', 'end'], textures: ['suns', 'noise', 'letters'], extra: ['aWord', 'aHow', 'aLong', 'aTall'],
+  // (each sign says its own word, and its steel sides are another kind than its face: joined from afar, the tall neon signs were dark slabs, and the lit ones blank)
+  kinds: ['aWord', 'aHow', 'aLong', 'aTall'],
   code: /* wgsl */ `${SUN_AT}
 fn surface_board(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let n = select(-p.nrm, p.nrm, p.front);
@@ -17,7 +21,7 @@ fn surface_board(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let style = how & 3u;
   let alive = f32((how >> 2u) & 1u);
   let gone = how >> 3u;
-  let size = p.extra.zw * .01;
+  let size = p.extra.zw * ${f(1 / PER)};
   let flags = u32(p.col.a * 63.75 + .5);
   let pick = flags % 6u;
   let dark = (flags / 6u) % 2u == 1u;

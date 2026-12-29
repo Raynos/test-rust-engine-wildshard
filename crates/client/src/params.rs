@@ -100,8 +100,9 @@ pub struct Params {
     pub rests: Option<f64>,
     /// Frames the graphics card may be behind.
     pub ahead: u64,
-    /// So many pictures a second the picture's size has to hold: `fit::Pace::held`. 0: `ms` alone decides.
-    pub hold: f64,
+    /// So many pictures a second the picture's size has to hold: `fit::Pace::held`. 0: `ms` alone decides, and so it
+    /// does without a word about it, but on a phone in low graphics: `PHONES_HOLD`.
+    pub hold: Option<f64>,
     /// So many pictures a second are enough. 0: as many as the screen shows.
     pub fps: f64,
     pub cap: usize,
@@ -113,6 +114,8 @@ pub struct Params {
     pub gap: Option<u32>,
     /// Little is loaded ahead at once: `Line::gently`. Where nobody says anything about it the browser decides: `OnBrowser::gently`.
     pub gently: Option<bool>,
+    /// Every so many seconds the browser gets a reason to tidy up, for trials: see `tidy`. 0: never.
+    pub tidy: f64,
     /// The line that loads ahead knows where a zone's models stand: `Spots`. See `Params::knows`.
     pub stands: bool,
     /// What is wanted takes its neighbours along: `order::ALONG`. See `Params::rides`.
@@ -164,10 +167,15 @@ pub struct Params {
     /// `Config::behind_in_flight`: so many halvings coarser is what lies behind the camera while one flies. A trial for low
     /// graphics: less is copied. 0 is off, 2 the most.
     pub behind: f32,
+    /// Kilobytes copied to the graphics card in 1/120 s, at the most: `Config::frame_bytes`. Where the address says nothing:
+    /// `Params::copies`.
+    pub copied: Option<u32>,
     /// In fast flight detail is chosen for a picture of only this part of its height: `World::swift`. What is near flies past
     /// before anybody could look at it, and loading it takes a hot phone the power that its pictures need. 1 is off.
     /// Where the address says nothing the pools decide: `swift_on`.
     pub swift: Option<f32>,
+    /// Seconds until whoever stops after such flight has all of the detail again.
+    pub regain: f32,
     /// A picture is sent before the streamer works for the next one: `World::update`. For Safari, which begins a worker's next
     /// picture only when the graphics card is done with the last, so that otherwise each of the two waits for the other.
     pub early: bool,
@@ -179,8 +187,10 @@ pub struct Params {
     /// far off as it would show.
     pub apart: bool,
     /// 0: each page on the card takes 16 KiB. 1: only as many pieces of 2 KiB as it needs. 2: the same, and what lies there can
-    /// be checked, see `right_pages`. Without a word 1 on computers: see `Params::in_pieces`.
+    /// be checked, see `right_pages`. Without a word 1: see `Params::in_pieces`.
     pub pieces: Option<u32>,
+    /// `Config::far_first` near a very large kind, for trials: 0.75 as everywhere else, 0 where all detail gives way alike.
+    pub far_first: Option<f32>,
     /// When the pages are full, what lies outside the view gives way first: `Config::view_first`.
     /// With `view=0` everything around gives way together.
     pub view: bool,
@@ -272,12 +282,13 @@ impl Default for Params {
             rests: None,
             ahead: 4,
             fps: 0.0,
-            hold: 0.0,
+            hold: None,
             cap: 192,
             compiles: 4,
             packs: None,
             gap: None,
             gently: None,
+            tidy: 0.0,
             stands: true,
             along: true,
             only: false,
@@ -301,12 +312,15 @@ impl Default for Params {
             back: 0.8,
             lead: 1.0,
             behind: 0.0,
+            copied: None,
             swift: None,
+            regain: 2.0,
             early: false,
             between: 0,
             worn: 0,
             apart: true,
             pieces: None,
+            far_first: None,
             view: true,
             low: false,
             phone: false,
@@ -358,9 +372,9 @@ impl Params {
         !self.low && self.shafts.unwrap_or(!self.phone)
     }
 
-    /// See `pieces`. Phones have whole pages until somebody has weighed the others there.
+    /// See `pieces`. Phones too: in the same 8,192 pages floating islands, a night market and a wood of pines come out much finer.
     pub fn in_pieces(&self) -> u32 {
-        self.pieces.unwrap_or(u32::from(!self.phone))
+        self.pieces.unwrap_or(1)
     }
 
     pub fn sizes(&self, share: Share) -> gpu::rows::PoolSizes {
@@ -391,6 +405,13 @@ impl Params {
         self.swift.unwrap_or(if less { 0.5 } else { 1.0 })
     }
 
+    /// `copied` in bytes. With 512 KB up to 39 % of the picture stood there without its colours in flight at 40 m/s through a city,
+    /// with 1 MB up to 3 %, and 99 of 100 pictures took the processor as long as before. With 2 MB they took it 1.5 ms longer.
+    /// Phones and low graphics keep the half until somebody has measured the whole there.
+    pub fn copies(&self) -> u32 {
+        self.copied.unwrap_or(if self.low || self.phone { 512 } else { 1024 }) * 1024
+    }
+
     /// Whether its loaders say where models stand. Not on a phone, which asks for the same in the same order as before, nor where
     /// little is loaded ahead.
     pub fn knows(&self) -> bool {
@@ -410,6 +431,9 @@ impl Params {
         self.loaders.get_or_insert(on.loaders);
         self.rests.get_or_insert(on.rests);
         self.gently.get_or_insert(on.gently);
+        if phone && self.low {
+            self.hold.get_or_insert(PHONES_HOLD);
+        }
         // The painted look has few shaders anyway.
         self.own = self.own.or(on.own.filter(|_| self.painted == 0));
     }
@@ -552,6 +576,7 @@ impl Params {
             "packs" => self.packs = Some(between(value, 1, 64)?),
             "gap" => self.gap = Some(between(value, 0, 64)?),
             "gently" => self.gently = Some(value != "0"),
+            "tidy" => self.tidy = between(value, 0.0, 60.0)?,
             "stands" => self.stands = on()?,
             "along" => self.along = on()?,
             "only" => self.only = on()?,
@@ -561,10 +586,11 @@ impl Params {
             "worn" => self.worn = between(value, 0, 2)?,
             "apart" => self.apart = on()?,
             "pieces" => self.pieces = Some(between(value, 0, 2)?),
+            "farfirst" => self.far_first = Some(between(value, 0.0, 1.0)?),
             "loaders" => self.loaders = Some(between(value, 1, 4)?),
             "rests" => self.rests = Some(between(value, 0.0, 3_600.0)?),
             "ahead" => self.ahead = between(value, 1, 4)?,
-            "hold" => self.hold = between(value, 0.0, 240.0)?,
+            "hold" => self.hold = Some(between(value, 0.0, 240.0)?),
             "fps" => self.fps = between(value, 0.0, 240.0)?,
             "overlay" => self.overlay = on()?,
             "loading" => self.loading = on()?,
@@ -622,8 +648,10 @@ impl Params {
             "clock" => self.clock = on()?,
             "ms" => self.ms = between(value, 0.0, 100.0)?,
             "lead" => self.lead = between(value, 0.0, 4.0)?,
+            "copied" => self.copied = Some(between(value, 64.0, 4096.0)? as u32),
             "behind" => self.behind = between(value, 0.0, 2.0)?,
             "swift" => self.swift = Some(between(value, 0.25, 1.0)?),
+            "regain" => self.regain = between(value, 0.5, 20.0)?,
             "early" => self.early = on()?,
             "between" => self.between = between(value, 0.0, 4.0)? as u32,
             "hide" => self.hide = between(value, 0, 3)?,
@@ -705,6 +733,10 @@ impl OnBrowser {
     }
 }
 
+/// A phone in low graphics draws as many pixels as let it have so many pictures a second, from 0.8 each way for one of the page's own up to
+/// what `density` says, 1.5 without a pick. One alone was a ninth of an iPhone's screen: no sign in a town could be read.
+const PHONES_HOLD: f64 = 36.0;
+
 /// See `OnBrowser::own`.
 pub const PHONES_OWN: u32 = 40;
 
@@ -741,7 +773,7 @@ pub fn beside(made: &str, name: &str, ending: &str) -> String {
     }
 }
 
-/// Before the name of a file that stands in for another one on phones, and in low graphics anywhere: a zone that is too much for a phone has a
+/// Before the name of a file that stands in for another one on phones, on computers with little graphics memory, and in low graphics anywhere: a zone that is too much for a phone has a
 /// plainer file of its own, with tables of its own, and with it goes a world file that knows it. All else is the same for everybody.
 /// The zone keeps its name wherever one is said.
 const LEAN: &str = "lean_";
@@ -755,17 +787,21 @@ pub fn leaner(made: String) -> String {
 }
 
 /// The names that a page goes by. Low graphics take the plainer files, and a phone always does: it has no room for the others with
-/// high graphics either. This is the only place that decides it, so neither the menu nor the map nor the address can ask for another.
-pub fn files_for(made: String, low: bool, phone: bool) -> String {
-    if low || phone { leaner(made) } else { made }
+/// high graphics either. `share`: what the page begins with. With a small one a computer takes them too: in 24,000 pages the whole of a large city
+/// never came to rest, and houses 40 m off had no fronts. Nothing else decides it, so neither the menu nor the map can ask for another.
+pub fn files_for(made: String, low: bool, phone: bool, plainer: bool) -> String {
+    if low || phone || plainer { leaner(made) } else { made }
 }
 
-/// The address of a zone's own file. It has no sum in its name. A plainer one is there if its tables are.
+/// Whether a page that goes by these names takes a plainer file for this zone. It is there if its tables are.
+pub fn is_plain(made: &str, name: &str) -> bool {
+    beside(made, name, "tables").rsplit('/').next().is_some_and(|n| n.starts_with(LEAN))
+}
+
+/// The address of a zone's own file. It has no sum in its name.
 pub fn zone(made: &str, name: &str) -> String {
-    let tables = beside(made, name, "tables");
-    let lean = tables.rsplit('/').next().is_some_and(|n| n.starts_with(LEAN));
     let own = format!("./data/{name}.wshard");
-    if lean { own.replacen("/data/", &["/data/", LEAN].concat(), 1) } else { own }
+    if is_plain(made, name) { own.replacen("/data/", &["/data/", LEAN].concat(), 1) } else { own }
 }
 
 /// The same for what goes with the world file at this address.
@@ -830,13 +866,15 @@ mod tests {
     #[test]
     fn a_phone_never_gets_the_file_that_has_a_plainer_one() {
         let made = "world-11.wsworld lean_world-22.wsworld city-66.tables lean_city-77.tables sky-99.tables";
-        let file = |query: &str, low: bool, picked: &str, phone: bool| {
+        let share = |name| Share::named(name).unwrap();
+        let on = |query: &str, low: bool, picked: &str, phone: bool, share: Share| {
             let p = Params::on_page(query, low, picked).unwrap();
-            let made = files_for(made.into(), p.low, phone);
+            let made = files_for(made.into(), p.low, phone, p.pools.unwrap_or(share).is_small());
             let tables = beside(&made, "city", "tables");
             assert_eq!(tables.contains("lean_"), zone(&made, "city").contains("lean_"), "never one with the other's tables");
             zone(&made, "city")
         };
+        let file = |query: &str, low, picked: &str, phone| on(query, low, picked, phone, share("large"));
         let (plainer, whole) = ("./data/lean_city.wshard", "./data/city.wshard");
         for query in ["", "?zone=city", "?world=world", "?low=0", "?zone=city&low=0", "?low=0&pools=large", "?pools=large&pages=62000", "?density=2&sun=1&aa=4"] {
             for (low, picked) in [(true, ""), (false, ""), (false, "density=2")] {
@@ -845,6 +883,9 @@ mod tests {
         }
         assert_eq!([file("", true, "", false), file("?low=1", false, "", false)], [plainer; 2], "low graphics on a computer");
         assert_eq!([file("", false, "", false), file("?zone=city&low=0", true, "", false)], [whole; 2]);
+        // A computer with little graphics memory, in high graphics too, and the address may say which size it plays.
+        assert_eq!(["large", "middle", "small", "tiny"].map(|n| on("", false, "", false, share(n))), [whole, whole, plainer, plainer]);
+        assert_eq!([on("?pools=small", false, "", false, share("large")), on("?pools=large", false, "", false, share("small"))], [plainer, whole]);
     }
 
     #[test]
@@ -892,12 +933,29 @@ mod tests {
         };
         assert_eq!([of_loading(""), of_loading("?low=1")], [(1.0, None, 1.0), (0.25, None, 0.35)]);
         assert_eq!(of_loading("?low=1&loaders=2&plants=1&lead=1"), (1.0, Some(2), 1.0));
+        let copies = |query: &str, phone: bool| {
+            let mut p = Params::on_page(query, false, "").unwrap();
+            p.on_machine("", phone);
+            p.copies() >> 10
+        };
+        assert_eq!([copies("", false), copies("?low=1", false), copies("", true), copies("?copied=2048", true)], [1024, 512, 512, 2048]);
         // A phone with more room flies fast with all detail.
         let swift = |query: &str, size| Params::on_page(query, false, "").unwrap().swift_on(Share::named(size).unwrap());
         assert_eq!([swift("", "iphone"), swift("?low=1", "iphone"), swift("?low=1", "tiny"), swift("?low=1", "phone")], [1.0, 0.5, 0.5, 1.0]);
         assert_eq!([swift("?low=1&swift=1", "iphone"), swift("?swift=.7", "phone")], [1.0, 0.7]);
         // Somebody else's options aren't ours, and take nothing away.
         assert_eq!(of("?fbclid=low", true), low);
+    }
+
+    #[test]
+    fn only_phones_in_low_graphics_hold_so_many_pictures() {
+        let of = |query: &str, phone| {
+            let mut p = Params::on_page(query, false, "density=1.5").unwrap();
+            p.on_machine("", phone);
+            (p.hold, p.density)
+        };
+        assert_eq!([of("?low=1", true), of("?low=1", false), of("", true)], [(Some(PHONES_HOLD), 1.5), (None, 1.5), (None, 1.5)]);
+        assert_eq!([of("?low=1&hold=0", true), of("?low=1&hold=30&density=1", true)], [(Some(0.0), 1.5), (Some(30.0), 1.0)]);
     }
 
     fn makers_of(name: &str, phone: bool) -> u32 {
@@ -1002,6 +1060,13 @@ mod tests {
         assert_eq!([own(&iphone, true, "?low"), own(&mac, false, ""), own(android, true, "")], [(None, 74); 3]);
         assert_eq!(["?own=22", "?own=32", "?own=80"].map(|q| own(&iphone, true, q).1), [21, 30, 74]);
         // The address goes before it.
+        // Its pages lie in pieces, as a computer's: more shapes in the same room.
+        let pieces = |query: &str, phone| {
+            let mut p = Params::parse(query).unwrap();
+            p.on_machine(&iphone, phone);
+            p.in_pieces()
+        };
+        assert_eq!([pieces("?low=1", true), pieces("", true), pieces("", false), pieces("?pieces=0", true)], [1, 1, 1, 0]);
         let mut p = Params::parse("?pages=12288&loaders=4&gently=0&makers=0").unwrap();
         p.on_machine(&iphone, true);
         assert_eq!((p.sizes(Share::named("iphone").unwrap()).pages, p.loaders, p.gently, p.makers), (12_288, Some(4), Some(false), Some(0)));

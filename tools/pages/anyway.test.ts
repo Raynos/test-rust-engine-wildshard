@@ -11,6 +11,7 @@ import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { Chrome, sleep } from '../flight/src/chrome.ts';
+import { noWayOut } from '../flight/src/inside.ts';
 import { isolation } from './headers.ts';
 
 const root = join(import.meta.dirname, '../..'), ANYWAY = readFileSync(join(root, 'crates/gpu/src/anyway.js'), 'utf8');
@@ -36,7 +37,7 @@ setInterval(() => { first.counters[1]++; if (first.counters[THERE] > 0) postMess
 interface Tab { goto(url: string): Promise<unknown>; evaluate<T>(what: string): Promise<T>; close(): Promise<unknown> }
 async function tab(): Promise<Tab> {
   if (!process.env.WEBKIT) return await Chrome.start({ headed: false, width: 800, height: 600, flags: ['--disable-gpu'] }) as unknown as Tab;
-  const { webkit } = createRequire(import.meta.url)(process.env.PLAYWRIGHT ?? 'playwright-core'), browser = await webkit.launch({ executablePath: process.env.WEBKIT }), page = await browser.newPage();
+  const { webkit } = createRequire(import.meta.url)(process.env.PLAYWRIGHT ?? 'playwright-core'), browser = await webkit.launch({ ...noWayOut(), executablePath: process.env.WEBKIT }), page = await browser.newPage();
   return { goto: (url) => page.goto(url, { waitUntil: 'commit' }), evaluate: (what) => page.evaluate(what), close: () => browser.close() };
 }
 /** What the page heard until somebody lived there, or it failed. `controlled`: every file has the headers, as from a service worker. */

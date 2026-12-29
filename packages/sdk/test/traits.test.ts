@@ -24,6 +24,14 @@ test('a trial can switch off what the look has, and a look of its own says nothi
   assert.throws(() => lines((t) => t.look({ crowns: 0 }, false)), /crowns is 0/);
 });
 
+test('a zone may say from how far things throw a live shadow', () => {
+  const z = zone();
+  z.look({ sunShadows: true, shadowsFrom: 280 });
+  assert.deepEqual(z.traits.text().trimEnd().split('\n'), ['traits 1', 'shadows 1', 'shadows_from 280']);
+  assert.throws(() => zone().look({ shadowsFrom: 280 }), /without sunShadows/);
+  for (const m of [99, 801, NaN]) assert.throws(() => zone().look({ sunShadows: true, shadowsFrom: m }), /shadowsFrom is/);
+});
+
 test('a look may have a lens, a glow and shadows of its own', () => {
   const z = zone(), lens = { exposure: 1, key: .057, share: .516, most: 1.5 };
   z.look({ sunShadows: true, tall: true, glowFrom: 3.432, lens });
@@ -53,9 +61,9 @@ test('what a field needs is said at the field, and goes by its seed', () => {
   const { traits } = zone(), field = (name: string, more: object) => ({ name, options: { density: () => 1, perM2: 1, size: [1, 1] as const, reach: 160, ...more } });
   const grass = field('grass', { whole: 45, inShade: { sunny: [.89, .831, .604], turned: .929 } }), plain = field('moss', {}), bells = field('blue bells', { shapes: 1 });
   assert.equal(traits.text(2026, [grass, plain, bells]), 'traits 1\nfield 2026 grass whole 45 dark ed9ad4e3\nfield 2028 blue-bells shapes 1\n');
-  const phones = [{ whole: 48, shapes: 1, onPhones: { reach: 16, whole: 7.5 } }, { onPhones: { reach: 0 } }, { onPhones: { whole: 30 } }, { onPhones: {} }].map((o) => field('x', o));
-  assert.equal(traits.text(7, phones), 'traits 1\nfield 7 x whole 48 shapes 1 phone_reach 16 phone_whole 7.5\nfield 8 x phone_reach 0\nfield 9 x phone_whole 30\n');
-  for (const onPhones of [{ reach: -1 }, { reach: 161 }, { reach: NaN }, { reach: 0, whole: 5 }, { reach: 16, whole: 17 }, { whole: 0 }, { whole: 161 }]) assert.throws(() => traits.text(1, [field('x', { onPhones })]), /on phones/);
+  const phones = [{ whole: 48, shapes: 1, onPhones: { reach: 16, whole: 7.5 } }, { onPhones: { reach: 0 } }, { onPhones: { whole: 30, shapes: 2 } }, { onPhones: {} }].map((o) => field('x', o));
+  assert.equal(traits.text(7, phones), 'traits 1\nfield 7 x whole 48 shapes 1 phone_reach 16 phone_whole 7.5\nfield 8 x phone_reach 0\nfield 9 x phone_whole 30 phone_shapes 2\n');
+  for (const onPhones of [{ reach: -1 }, { reach: 161 }, { reach: NaN }, { reach: 0, whole: 5 }, { reach: 16, whole: 17 }, { whole: 0 }, { whole: 161 }, { shapes: 0 }, { shapes: 1.5 }]) assert.throws(() => traits.text(1, [field('x', { onPhones })]), /on phones/);
   for (const odd of [{ whole: 0 }, { whole: 161 }, { shapes: 0 }, { shapes: 1.5 }, { inShade: { sunny: [2, 0, 0], turned: 0 } }]) assert.throws(() => traits.text(1, [field('x', odd)]));
 });
 
@@ -71,6 +79,8 @@ test('a zone says what its ground wears, where it looks good and how long its mu
   z.view([1, 2.5, -3], .5, -.1); z.music(112.5); z.inside('on the meadow'); z.underfoot('meadow_ground', 'bog'); z.underfoot('bog');
   assert.equal(z.traits.text(), 'traits 1\nview 1 2.5 -3 0.5 -0.1\nmusic 112.5\ninside on the meadow\nunderfoot bog meadow_ground\n');
   assert.throws(() => z.underfoot('Meadow Ground'), /names of shaders/);
+  const town = zone(); town.keepsAfar(); assert.equal(town.traits.text(), 'traits 1\nafar low\n'); assert.throws(() => town.keepsAfar(), /said twice/); const wet = zone(); wet.keepsGround(); assert.equal(wet.traits.text(), 'traits 1\nground low\n');
+  const wood = zone(); wood.coarseOnPhones(); assert.equal(wood.traits.text(), 'traits 1\nland coarse\n');
   assert.throws(() => z.music(0)); assert.throws(() => zone().music(301), /300 at most/); assert.throws(() => zone().inside(' '));
 });
 

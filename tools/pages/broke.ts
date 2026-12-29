@@ -15,6 +15,7 @@ import { takeTurn } from '../flight/src/steps.ts';
 import { temporary } from '../flight/src/temp.ts';
 import { serve } from './line.ts';
 import { asked, givenOut, madeOf } from './names.ts';
+import { noWayOut, stayInside } from '../flight/src/inside.ts';
 
 const { values: o, positionals } = parseArgs({ allowPositionals: true, options: { turn: { type: 'string' }, mbit: { type: 'string', default: '50' }, seconds: { type: 'string', default: '5' } } });
 const ENGINES = [['chrome', 'chromium'], ['safari', 'webkit']] as const;
@@ -32,7 +33,7 @@ async function visit(name: string, engine: string): Promise<string[]> {
   site.line(Number(o.mbit), 50);
   const began = site.breaks((n) => n === SMALL[0], Number(o.seconds));
   const context = await pw[engine].launchPersistentContext(mkdtempSync(join(work, 'profile-')), { headless: true, viewport: { width: 1280, height: 720 }, ...(name === 'chrome'
-    ? { channel: 'chrome', args: ['--mute-audio', '--use-mock-keychain', '--password-store=basic', site.trust] } : { ignoreHTTPSErrors: true }) });
+    ? { channel: 'chrome', args: ['--mute-audio', '--use-mock-keychain', '--password-store=basic', ...stayInside(), site.trust] } : { ignoreHTTPSErrors: true, ...noWayOut() }) });
   try {
     await context.addInitScript("Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => false });");
     const p = await context.newPage();

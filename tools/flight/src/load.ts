@@ -5,6 +5,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { loadavg } from "node:os";
 import { join } from "node:path";
 import { Chrome, SHARP, sleep } from "./chrome.ts";
+import { mustBeOpen } from "./inside.ts";
 import { type Line, openLine } from "./line.ts";
 import { LoadMeter, type LoadSample } from "./mac.ts";
 import { ALONE, hand, timeless, WHY } from "./pair.ts";
@@ -136,6 +137,7 @@ export async function loads(o: LoadOptions): Promise<LoadReport & { stalled: (nu
       await look("window.__before = true");
       const from = Date.now();
       steps.say(`load ${i} of ${o.times}`);
+      if (i === 1) mustBeOpen(address);
       if (i === 1) await chrome.send("Page.navigate", { url: address }, limit * 1000).catch(() => {});
       else await chrome.send("Page.reload", {}, limit * 1000).catch(() => {});
       let state = "", why = `not ready after ${limit} s`, up = false, came = 0, until: number | null = null;

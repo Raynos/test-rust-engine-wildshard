@@ -14,6 +14,7 @@ import { join } from 'node:path';
 import { heldByParent, takeTurn } from '../flight/src/steps.ts';
 import { temporary } from '../flight/src/temp.ts';
 import { serve } from './line.ts';
+import { noWayOut, stayInside } from '../flight/src/inside.ts';
 
 const words = process.argv.slice(2), [site, data, engine, name] = words.filter((w) => !w.startsWith('--')), sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 if (!site || !data || !['chrome', 'safari'].includes(engine!)) throw new Error('Usage: away.ts <site> <data> chrome|safari');
@@ -81,7 +82,7 @@ const card = process.env.TURN ?? join(import.meta.dirname, '../../out/flight/run
 for (let said = ''; !heldByParent(card);) { const b = takeTurn(card, undefined, true); if (!b) break; if (b.other !== said) console.log(`waiting for ${said = b.other}`); await sleep(2000); }
 const ctx = await pw[safari ? 'webkit' : 'chromium'].launchPersistentContext(mkdtempSync(join(work, 'profile-')), { headless: true, ignoreHTTPSErrors: true, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true,
   userAgent: name !== 'android' ? 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Mobile/15E148 Safari/604.1' : 'Mozilla/5.0 (Linux; Android 16; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Mobile Safari/537.36',
-  ...(safari ? (process.env.WEBKIT ? { executablePath: process.env.WEBKIT } : {}) : { channel: 'chrome', args: ['--mute-audio', '--use-mock-keychain', '--password-store=basic', s.trust] }) });
+  ...(safari ? { ...noWayOut(), ...(process.env.WEBKIT ? { executablePath: process.env.WEBKIT } : {}) } : { channel: 'chrome', args: ['--mute-audio', '--use-mock-keychain', '--password-store=basic', ...stayInside(), s.trust] }) });
 let bad = 0;
 try {
   await ctx.addInitScript(`{ const real = window.fetch; window.fetch = (to, how) => String(to?.url ?? to).includes('workers.dev') ? Promise.reject(new Error('a test')) : real.call(window, to, how);

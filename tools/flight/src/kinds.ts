@@ -6,6 +6,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { loadavg } from "node:os";
 import { join } from "node:path";
 import { Chrome, SHARP, sleep } from "./chrome.ts";
+import { mustBeOpen } from "./inside.ts";
 import { openLine } from "./line.ts";
 import type { Mark } from "./ride.ts";
 import { CELL, type Scenario } from "./scenario.ts";
@@ -312,6 +313,7 @@ async function flyOne(o: KindsOptions, kinds: number, size: number, again: boole
     // Whatever way this ends, what came and what was kept until then is told.
     const finish = async () => { clearInterval(reading); await read(); f.came = line.bytes(); f.whole = route && await sort({ files: line.files(), begins: line.begins() }, route.of); f.first = start && await sort(early, start.of); f.card = Math.max(...meter.samples.filter((x) => x.at >= from).map((x) => x.gpu)); };
     reading = setInterval(() => void read().catch(() => {}), 2000);
+    mustBeOpen(url.href);
     await chrome.send("Page.navigate", { url: url.href }, LIMITS.ready * 1000).catch(() => {});
     for (let state = "";;) {
       state = await look<string>(`window.engine2?.state?.() ?? "no window.engine2"`) ?? "no answer";

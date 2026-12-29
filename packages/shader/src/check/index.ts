@@ -93,6 +93,7 @@ struct Far { bend: vec3f, tone: vec3f, sun: f32 }
 @group(0) @binding(4) var<storage, read_write> bench_out: array<f32>;
 fn bench_wave(x: f32) -> f32 { return abs(fract(x) - 0.5) * 2.0; }
 fn ws_live(i: u32) -> f32 { return bench_live[i]; }
+fn ws_own_look() -> f32 { return 160.0; }
 fn ws_tex(m: MaterialRow, slot: u32, uv: vec2f, ddx: vec2f, ddy: vec2f) -> vec4f {
   let s = f32(slot);
   let fade = 1.0 / (1.0 + 4.0 * (abs(ddx.x) + abs(ddx.y) + abs(ddy.x) + abs(ddy.y)));

@@ -41,6 +41,7 @@ import { heldByParent, takeTurn } from '../flight/src/steps.ts';
 import { temporary } from '../flight/src/temp.ts';
 import { BIN, serve, type Asked, type Site } from './line.ts';
 import { forget, kept, portOf } from './origins.ts';
+import { noWayOut, stayInside } from '../flight/src/inside.ts';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const root = join(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -94,7 +95,7 @@ const chromes = async (profile: string) => {
 async function browse(browser: 'safari' | 'chrome', site: Site, picture: string, query: string): Promise<Visit[]> {
   const phone = (o.size ?? (browser === 'safari' ? 'phone' : 'computer')) === 'phone', profile = temporary('waterfall-'), before = new Set((await webkits()).map((w) => w.pid));
   const context = await pw[browser === 'safari' ? 'webkit' : 'chromium'].launchPersistentContext(profile, {
-    headless: true, ...(browser === 'chrome' ? { channel: 'chrome', args: ['--mute-audio', '--use-mock-keychain', '--password-store=basic', site.trust, ...(o['no-card'] ? ['--disable-gpu'] : [])] } : { ignoreHTTPSErrors: true }),
+    headless: true, ...(browser === 'chrome' ? { channel: 'chrome', args: ['--mute-audio', '--use-mock-keychain', '--password-store=basic', ...stayInside(), site.trust, ...(o['no-card'] ? ['--disable-gpu'] : [])] } : { ignoreHTTPSErrors: true, ...noWayOut() }),
     ...(phone ? { viewport: { width: 402, height: 874 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true, userAgent: PHONE } : { viewport: { width: 1496, height: 752 }, deviceScaleFactor: 2 }),
   });
   const slowed = new Map<number, ChildProcess>(), visits: Visit[] = [];

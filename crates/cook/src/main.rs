@@ -176,6 +176,14 @@ fn run(args: &[String]) -> Result<(), String> {
             let zones: Result<Vec<_>, _> = zones.chunks(2).map(|z| Ok::<_, String>((read(&z[0])?, read(&z[1])?, traits_of(&z[1])?))).collect();
             write(output, &cook::grain::grain(&zones?)?)
         }
+        // A plainer file for phones without the texture tiles that low graphics never read: `unread IN OUT LIST`, the list by `tables unread IN`.
+        [cmd, input, output, list] if cmd == "unread" => {
+            let list = std::fs::read_to_string(list).map_err(|e| format!("{list}: {e}"))?;
+            let tiles: Result<Vec<usize>, _> = list.lines().map(str::parse).collect();
+            let (new, said) = cook::renew::without_tiles(&read(input)?, &tiles.map_err(|e| format!("the list: {e}"))?)?;
+            println!("{said}");
+            write(output, &new)
+        }
         [cmd, input, output] if cmd == "relink" => write(output, &cook::renew::relink(&read(input)?)?),
         // For files that are there already. The zone file says how fine its steps are.
         [cmd, old, zone, made] if cmd == "check-back" => {

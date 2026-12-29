@@ -219,6 +219,19 @@ fn matt(shaders: &[ZoneShader]) -> Vec<usize> {
     shaders.iter().enumerate().filter(|(_, s)| says(s)).map(|(i, _)| i).collect()
 }
 
+/// Which of them say that their thing ends where its own look does.
+fn ending(shaders: &[ZoneShader]) -> Vec<usize> {
+    let says = |s: &ZoneShader| s.moves && shaders.iter().any(|t| format::far::ends_of(&t.wgsl, &s.name));
+    shaders.iter().enumerate().filter(|(_, s)| says(s)).map(|(i, _)| i).collect()
+}
+
+/// How much of a move is left where the own look gives way. What ends there stays where its move has brought it.
+const KEEP_MOVE: &str = "let keep = select(1.0 - smoothstep(ws_frame.blend.x, ws_frame.blend.y, length(v.pos + base)), 0.0, bare);";
+const HOLD_MOVE: &str = "let keep = select(select(1.0 - smoothstep(ws_frame.blend.x, ws_frame.blend.y, length(v.pos + base)), 1.0, held), 0.0, bare);";
+
+/// Only a zone that asks for it has this in its text.
+const OWN_LOOK: &str = include_str!("wgsl/own_look.wgsl");
+
 /// The whole module for a group. With no shaders it is the baked look.
 pub fn group(shaders: &[ZoneShader], alpha: Alpha) -> String {
     group_under(None, shaders, alpha)
@@ -261,6 +274,7 @@ fn assemble(
     let mut moves = String::new();
     let mut surfaces = String::new();
     let matt = matt(shaders);
+    let ending = ending(shaders);
     if shaders.is_empty() {
         surfaces.push_str("  let baked = ws_baked(v.baked, v.col.a, unlit, ws_finish(v.ids), p);\n  light = ws_shade(baked, p, z);\n");
         surfaces.push_str("  alpha = baked.alpha;\n");
@@ -296,8 +310,9 @@ fn assemble(
             if s.moves {
                 writeln!(
                     moves,
-                    "      case {i}u: {{ offset = move_{}(v, m, z); }}",
-                    s.name
+                    "      case {i}u: {{ offset = move_{}(v, m, z);{} }}",
+                    s.name,
+                    if ending.contains(&i) { " held = true;" } else { "" }
                 )
                 .unwrap();
             }
@@ -330,6 +345,10 @@ fn assemble(
         .replace("//@LOOK\n", look)
         .replace("//@MIST\n", mist);
     let mut entry = entry;
+    if !ending.is_empty() {
+        debug_assert_eq!(entry.matches(KEEP_MOVE).count(), 1);
+        entry = entry.replacen("    var offset = vec3f(0.0);\n", "    var offset = vec3f(0.0);\n    var held = false;\n", 1).replacen(KEEP_MOVE, HOLD_MOVE, 1);
+    }
     let texts = if text.is_empty() { shaders } else { text };
     if let Some(s) = sky.filter(|_| hazes(sky, texts)) {
         entry = entry.replacen("light = ws_fog(light, p, z);", "light = ws_zone_fog(light, p, z);", 1);
@@ -407,12 +426,15 @@ fn ws_comes(material: u32) -> f32 {
 }
 ";
 
+/// Where `there` is asked: the pixel is a hole.
+const IF_HOLE: &str = "  if (there < f32((v.ids.z >> 16u) & 255u) / 255.0) { discard; return vec4f(0.0); }\n";
+
 /// What to change in the text of what is cut out, each with what stands there instead, so that it comes softly over the
 /// painted look that stood there before: its colours, its holes and how it moves. The page does it with its own strings.
 pub fn comes_softly() -> [(&'static str, String); 4] {
     const FAR: &str = "length(v.pos + base)), 0.0, bare);\n";
     const NEAR: &str = "let keep = select(live, 0.0, bare);\n";
-    const HOLE: &str = "  if (there < f32((v.ids.z >> 16u) & 255u) / 255.0) { discard; return vec4f(0.0); }\n";
+    const HOLE: &str = IF_HOLE;
     const START: &str = "@fragment fn fs(packed: Packed";
     let soft = "  let comes = ws_comes(v.ids.y);\n  if (comes < 1.0) { there = mix(ws_cut_by_picture(v.ids.y, p), there, comes); }\n";
     [
@@ -430,6 +452,32 @@ pub fn cut_by_picture() -> String {
     debug_assert_eq!(code.matches(LIT).count(), 1);
     // The first of the two: the other is the shadow picture's.
     code.replacen(&whole, PICTURE_HOLE, 1).replacen(LIT, &format!("{BOTH_SIDES}{LIT}{SKY_BACK}"), 1) + PICTURE
+}
+
+/// Does a material's first picture say where its holes are? One that repeats doesn't: see [`PICTURE`]. Nor does one that is
+/// nowhere laid out: a far wood whose crowns are only shapes has the same place of the picture at all its points. And what shows
+/// nothing until its own shader is there would never show here.
+const IS_CUT: &str = "
+fn ws_is_cut(material: u32, p: PixelIn) -> bool {
+  if (material == BAKED || p.uv.x < 0.0) { return false; }
+  if (max(dot(p.ddx_uv, p.ddx_uv), dot(p.ddy_uv, p.ddy_uv)) < 1e-14) { return false; }
+  let m = ws_materials[material];
+  let first = m.tex[0];
+  if (first == NONE || (m.tex[15] >> 16u) == 0xfffeu) { return false; }
+  return (ws_tex_table[first].z & 2u) == 0u;
+}
+";
+
+/// The same where a zone has no seat for its own shaders: `stream::seats`. Its trees stand far off, and as whole squares they
+/// looked otherwise on arrival than after a visit. Here nothing else is coming, so what this look can't cut stays whole and as
+/// it was: gone would be worse than square.
+pub fn cut_where_it_can() -> String {
+    let code = group(&[], Alpha::Mask);
+    let whole = hole(&[]);
+    debug_assert_eq!((code.matches(LIT).count(), code.matches(&whole).count(), whole.matches(IF_HOLE).count()), (1, 1, 1));
+    let cut = whole.replacen(IF_HOLE, &format!("  let cuts = ws_is_cut(v.ids.y, p);\n  if (cuts) {{ there = ws_cut_by_picture(v.ids.y, p); }}\n{IF_HOLE}"), 1);
+    let lit = format!("  if (cuts) {{\n{BOTH_SIDES}  }}\n{LIT}  if (cuts) {{\n{SKY_BACK}  }}\n");
+    code.replacen(&whole, &cut, 1).replacen(LIT, &lit, 1) + PICTURE + IS_CUT
 }
 
 /// One text for all that the painted look draws, solid, cut out or see-through: which one a cluster is its flags say. The
@@ -669,7 +717,7 @@ fn join(shaders: &[ZoneShader], sky: Option<&ZoneShader>, entry: &str) -> String
     out.push_str(SHADE);
     let screen = uses_screen(shaders);
     // A sky's text comes in with its haze, so it counts too.
-    for (name, text) in [("ws_whole", WHOLE), ("ws_once", ONCE)] {
+    for (name, text) in [("ws_whole", WHOLE), ("ws_once", ONCE), ("ws_own_look", OWN_LOOK)] {
         let reads = |s: &ZoneShader| s.wgsl.contains(name);
         if shaders.iter().any(reads) || hazes(sky, shaders) && sky.is_some_and(reads) {
             out.push_str(text);
@@ -759,6 +807,7 @@ pub fn own() -> Vec<Own> {
     }
     put("painted look with floors".into(), floored(), Painter::Floors);
     put("painted look, cut out by its picture".into(), cut_by_picture(), Painter::Floors);
+    put("painted look, cut out where a picture says so".into(), cut_where_it_can(), Painter::World);
     put("painted look of everything".into(), every_look(), Painter::Floors);
     put("sky".into(), sky(None), Painter::World);
     put("sky out of a small picture".into(), small_sky(), Painter::World);
@@ -809,6 +858,22 @@ pub fn own() -> Vec<Own> {
     let two: Vec<_> = two.collect();
     all.extend(two);
     all
+}
+
+/// `ws_sun` of entry.wgsl with what it names, for the texts that lay a body's shadow on the ground: they take away the sun that
+/// the ground's own pixel has there. It is cut out of there, so there is only one, and the world's own texts stay as they are.
+/// And how much light is left without it.
+pub(crate) fn sun_read() -> String {
+    SUN_PARTS.iter().map(|part| cut_out(part).expect("entry.wgsl has it")).chain([include_str!("wgsl/ground_sky.wgsl")]).collect()
+}
+const SUN_PARTS: [[&str; 2]; 3] = [
+    ["@group(0) @binding(15) var ws_sun_picture", "\n// What a corner hands on"],
+    ["const TWO_SIDED = ", "const BARE = "],
+    ["fn ws_sun(", "\n// `dx` and `dy` are how far"],
+];
+fn cut_out([from, to]: &[&str; 2]) -> Option<&'static str> {
+    let rest = &ENTRY[ENTRY.find(from)?..];
+    Some(&rest[..rest.find(to)?])
 }
 
 /// Lines that are there for the shadow picture, each with what stands there for a page that never draws one: `Setup::sunless`.
@@ -934,6 +999,22 @@ mod tests {
         .validate(&module)
         .unwrap_or_else(|e| panic!("{}", e.emit_to_string(code)));
         module
+    }
+
+    /// A body's shadow on the ground asks for the sun with the very text that the ground asks with, once.
+    #[test]
+    fn whoever_lays_a_shadow_asks_for_the_sun_as_the_ground_does() {
+        let ground = group(&[], Alpha::Solid);
+        let read = sun_read();
+        assert_eq!((read.matches("\nfn ").count() + read.starts_with("fn ") as usize, read.matches("@binding").count()), (2, 2), "{read}");
+        for part in SUN_PARTS {
+            assert!(ground.contains(cut_out(&part).unwrap()), "{part:?}");
+        }
+        for code in [crate::hero::code(), crate::crowd::code(), crate::bodies::code(crate::bodies::PLAIN)] {
+            assert!(code.contains(&read) && code.matches("fn ws_sun(").count() == 1);
+            // Without it both get what the cook stored, as before: on phones and in low graphics.
+            assert!(!without_sun(&code).split("fn ws_sun(").nth(1).unwrap().split("/*").next().unwrap().contains("ws_sun_picture"));
+        }
     }
 
     /// Whatever a phone draws the world with does without the shadow picture, a zone's own shaders too.
@@ -1146,6 +1227,32 @@ mod tests {
         assert!(ends < light.find("sqrt(").unwrap());
     }
 
+    /// What ends with its own look stays sunk past it, and a zone without such a shader has the text it always had.
+    #[test]
+    fn what_ends_with_its_own_look_is_held_and_others_keep_their_code() {
+        assert!(ENTRY.contains(KEEP_MOVE));
+        let mut bars = shader("bars", true);
+        bars.wgsl = bars.wgsl.replace("v.time + v.seed", "v.time + v.seed + ws_own_look()") + "\n" + &format::far::ends_text("bars");
+        for alpha in [Alpha::Solid, Alpha::Mask] {
+            let before = group(&[shader("rock", false), shader("leaf", true)], alpha);
+            assert!(!before.contains("var held") && !before.contains("ws_own_look") && before.contains(KEEP_MOVE));
+            let code = group(&[shader("leaf", true), bars.clone()], alpha);
+            check(&code);
+            assert!(code.contains("offset = move_leaf(v, m, z); }") && code.contains("offset = move_bars(v, m, z); held = true; }"));
+            assert!(code.contains(HOLD_MOVE) && !code.contains(KEEP_MOVE));
+        }
+        // What nothing moves can't be out of sight, so the word alone does nothing. Nor does a neighbour's.
+        assert_eq!(super::ending(&[ZoneShader { moves: false, ..bars.clone() }, shader("bar", true), bars]), [2]);
+        use crate::rows::PlacedRow;
+        // The three steps that choose what is drawn read the mark out of the table, and none hands it on.
+        for (name, code) in [("cull", include_str!("wgsl/cull.wgsl")), ("cover", include_str!("wgsl/cover.wgsl")), ("trunks", include_str!("wgsl/trunks.wgsl"))] {
+            assert!(code.contains(&format!("const ENDS = {:#x}u;", PlacedRow::ENDS)), "{name}");
+            assert_eq!(code.matches("bits &= ~ENDS;").count(), (name != "cover") as usize, "{name}");
+        }
+        let others = PlacedRow::bits(7, true, 255, 255) | PlacedRow::NO_FOG | PlacedRow::MIRROR | PlacedRow::STANDARD | PlacedRow::KEEPS[0] | PlacedRow::KEEPS[1];
+        assert_eq!(others & PlacedRow::ENDS, 0);
+    }
+
     /// The finish goes from a cluster's flags to its pixels, past all else that goes the same way: the layer of a floor and
     /// the level of a cut-out lie in bits 16 to 23.
     #[test]
@@ -1274,7 +1381,7 @@ mod tests {
         let floored = super::floored();
         check(&floored);
         assert_eq!(floored.matches("ws_floor(v, p, unlit)").count(), 1);
-        for code in [cut_by_picture(), every_look()] {
+        for code in [cut_by_picture(), cut_where_it_can(), every_look()] {
             check(&halved(&code));
             assert_eq!(check(&code).entry_points.iter().filter(|e| e.name == "fs").count(), 1);
             assert_eq!(code.matches("ws_cut_by_picture(v.ids.y, p)").count(), 1);
@@ -1520,7 +1627,7 @@ mod tests {
     fn every_shader_of_the_engine_becomes_a_pipeline() {
         let all = own();
         let one = all.iter().filter(|o| !o.name.ends_with("pages in two")).count();
-        assert_eq!(one, 122, "a text more or less than before: is every one that the engine makes a module of in `own`?");
+        assert_eq!(one, 123, "a text more or less than before: is every one that the engine makes a module of in `own`?");
         for Own { name, code, given, .. } in all {
             pipeline(&code, given).unwrap_or_else(|e| panic!("{name}: {e}"));
         }

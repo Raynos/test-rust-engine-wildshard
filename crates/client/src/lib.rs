@@ -154,6 +154,7 @@ mod stable;
 mod start;
 #[cfg(any(target_arch = "wasm32", feature = "native"))]
 mod cast;
+pub mod tidy;
 #[cfg(any(target_arch = "wasm32", feature = "native"))]
 mod voices;
 #[cfg(any(target_arch = "wasm32", feature = "native"))]

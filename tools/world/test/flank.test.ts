@@ -9,9 +9,9 @@ import { facets, flankFor, MOST } from '../src/flank.ts';
 import type { Side } from '../src/solid.ts';
 
 const TOP = (a: number): number => Math.max(12, 118 + 22 * Math.sin((a - 250) / 23) - 0.0016 * (a - 250) ** 2);
-const make = (side: Side, shaped: boolean): Bank => {
+const make = (side: Side, shaped: boolean, shell = false): Bank => {
   const wide = side === 'west', at = (s: number): number => (wide ? round(-SIDE, s) : round(s, -SIDE)), edge = Array.from({ length: 251 }, (_, i): [number, number] => [-SIDE + i * 2, 12]);
-  return bankFor(side, edge, { ground: () => null, wall: () => false, below: () => null, flat: true, cliff: (s) => ({ top: TOP(at(s)), back: .02 }), ...(shaped ? { shape: (ups) => flankFor(ups, at, (e) => e < 0, [.67, .55]) } : {}) });
+  return bankFor(side, edge, { ground: () => null, wall: () => false, below: () => null, flat: true, cliff: (s) => ({ top: TOP(at(s)), back: .02 }), shell, ...(shaped ? { shape: (ups) => flankFor(ups, at, (e) => e < 0, [.67, .55]) } : {}) });
 };
 const key = (p: readonly number[], i: number): string => [0, 1, 2].map((k) => p[i * 3 + k]!.toFixed(4)).join(' ');
 /** The points on edges that only one triangle has, by their places. */
@@ -34,4 +34,15 @@ test('a zone says the flank and its pillars itself, and each pillar has its own 
   const worn = wornBy({ pack: { zone: { cliffs: { rock: 'cliff', flank: true, pillars: { wide: 2.5, colour: [.18, .145, .185], at: 'aRk', stone: 2 } } }, materials: [{ name: 'land/cliff' }], instances: [], meshes: [] } } as unknown as OpenPack)!;
   assert.equal(worn.flank, true); assert.equal(wornBy({ pack: { zone: { cliffs: { rock: 'cliff' } }, materials: [{ name: 'cliff' }], instances: [], meshes: [] } } as unknown as OpenPack)!.paint, undefined);
   for (const [a, y, open, red] of [[3.1, 40, 1, .119207], [612.4, -7.5, .3, .167271], [1888, 118, .72, .107234]] as const) { const p = worn.paint!(a, y, open); assert.ok(Math.abs(p.colour[0]! - red) < 1e-6 && Math.abs(p.colour[1]! / p.colour[0]! - .145 / .18) < 1e-9); assert.deepEqual(p.extra, { aRk: [a, y, 2] }); }
+});
+for (const side of ['west', 'north'] as const) test(`${side}: behind the shape of a hollow mountain the line is closed too`, () => {
+  const plain = make(side, true), { cliff } = make(side, true, true), c = side === 'west' ? 0 : 2, on = (i: number): boolean => Math.abs(cliff.pos[i * 3 + c]! + SIDE) < .05;
+  // The shape in front is the same, triangle for triangle, and what comes on top lies on the line and looks out.
+  assert.deepEqual(cliff.tris.slice(0, plain.cliff.tris.length), plain.cliff.tris);
+  const more = cliff.tris.slice(plain.cliff.tris.length); assert.ok(more.every(on));
+  for (let a = -200; a < 200; a += 7.3) {
+    const y = 12 + (TOP(side === 'west' ? round(-SIDE, a) : round(a, -SIDE)) - 12) / 2; let shut = 0;
+    for (let t = 0; t < more.length; t += 3) { const [p, q, r] = [0, 1, 2].map((k) => [cliff.pos[more[t + k]! * 3 + 2 - c]!, cliff.pos[more[t + k]! * 3 + 1]!]) as [number[], number[], number[]], s = (u: number[], v: number[]): number => (v[0]! - u[0]!) * (y - u[1]!) - (v[1]! - u[1]!) * (a - u[0]!), n = [s(p, q), s(q, r), s(r, p)]; if (n.every((v) => v >= 0) || n.every((v) => v <= 0)) shut++; }
+    assert.ok(shut >= 1 || y < 12.5, `open at ${a}`);
+  }
 });

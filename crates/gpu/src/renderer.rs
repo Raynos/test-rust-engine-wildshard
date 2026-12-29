@@ -95,6 +95,8 @@ pub struct DrawList {
     pub variant: Variant,
     /// Nobody has this list just now, so there is nothing on it.
     pub idle: bool,
+    /// The kind of zone whose shaders these are, for its picture of numbers that is always whole. NONE for the engine's own.
+    pub of: u32,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -281,6 +283,8 @@ pub struct Renderer {
     order: Vec<u32>,
     /// The shaders of the skies in `View::skies`.
     skies: [Option<Handle>; SKIES],
+    /// The kinds of zone that they belong to.
+    skies_of: [u32; SKIES],
     /// Only while a zone in view takes its shadows from it.
     sun: Option<SunPicture>,
     /// Pages in the cut, or 0 while somebody else has placed the clusters.
@@ -361,6 +365,7 @@ impl Renderer {
     ) -> Result<Renderer, String> {
         let errors = Rc::new(RefCell::new(ErrorLog::default()));
         let gpu = Gpu::open(&sizes, errors, bloom || grades, setup).await?;
+        let sizes = PoolSizes { pages: gpu.pages, ..sizes };
         let making = Making::new(setup.makers > 0);
         Self::build(canvas, gpu, sizes, size, bloom, making, |gpu, layout| {
             PipelineManager::new(gpu, layout, limits)
@@ -418,6 +423,7 @@ impl Renderer {
         let bloom = !self.engine.glow.is_empty();
         let alpha = self.gpu.light_format == "rgba16float";
         let gpu = Gpu::open(&sizes, errors, alpha, setup).await?;
+        let sizes = PoolSizes { pages: gpu.pages, ..sizes };
         let making = Making::new(false);
         let mut fresh = Self::build(self.canvas, gpu, sizes, size, bloom, making, |gpu, layout| {
             pipelines.change_device(gpu, layout, frame, blame, gently);
@@ -533,6 +539,7 @@ impl Renderer {
             in_order_from: usize::MAX,
             order: Vec::with_capacity(sizes.draw_lists as usize),
             skies: [None; SKIES],
+            skies_of: [NONE; SKIES],
             sun: None,
             entries: 0,
             first_copy: 0,
@@ -703,8 +710,9 @@ impl Renderer {
         }
     }
 
-    pub fn set_skies(&mut self, skies: [Option<Handle>; SKIES]) {
-        self.skies = skies;
+    /// `of`: the kind of zone of each.
+    pub fn set_skies(&mut self, skies: [Option<Handle>; SKIES], of: [u32; SKIES]) {
+        (self.skies, self.skies_of) = (skies, of);
     }
 
     /// Once at the start of each frame, `seconds` after the last: is the card keeping up, and does it still answer?
@@ -883,7 +891,8 @@ impl Renderer {
 
     /// The looks whose codes the spaces have. Write both between the same two frames.
     pub fn write_looks(&self, looks: &Looks) {
-        self.pools.write(&self.engine.looks, 0, &looks.rows);
+        let holds = looks.lens.is_some();
+        looks.pieces(holds).for_each(|(at, numbers)| self.pools.write(&self.engine.looks, at, numbers));
         self.wide.set(looks.wide() > 0.0);
         self.lens.set(looks.lens);
     }
@@ -1494,6 +1503,7 @@ impl Renderer {
         if let Ok(pass) = encoder.begin_render_pass(sun.pass.unchecked_ref()) {
             pass.set_bind_group(0, Some(&*self.pools.world_plain.now()));
             pass.set_index_buffer(&self.pools.indices, GpuIndexFormat::Uint32);
+            let mut worn = 0;
             for (i, l) in self.lists.iter().enumerate().filter(|(_, l)| !l.idle) {
                 let shape = match l.variant.alpha {
                     Alpha::Solid => sun.shapes.get(SOLID),
@@ -1504,6 +1514,7 @@ impl Renderer {
                     Alpha::Blend | Alpha::Add => None,
                 };
                 if let Some(shape) = shape {
+                    Self::wear(&self.pools, &pass, l.of, &mut worn, true);
                     pass.set_pipeline(shape);
                     pass.draw_indexed_indirect_with_u32(&self.pools.args, (i * ARGS) as u32);
                 }
@@ -1532,15 +1543,34 @@ impl Renderer {
         skies
     }
 
+    /// Before something of this kind of zone is drawn: the group with that zone's own picture of numbers. `worn`: the one that is set
+    /// now, 0 for the world's. Only where two zones that have such a picture are near is there anything to do.
+    fn wear(pools: &Pools, pass: &web_sys::GpuRenderPassEncoder, of: u32, worn: &mut usize, plain: bool) {
+        if let Some(group) = pools.group_of(of).filter(|g| g != worn) {
+            pass.set_bind_group(0, Some(&*pools.world_with(group, plain).now()));
+            *worn = group;
+        }
+    }
+
+    /// The world's own group again, for people and all else that belongs to no zone.
+    fn wear_the_worlds(&self, pass: &web_sys::GpuRenderPassEncoder, worn: &mut usize) {
+        if std::mem::take(worn) != 0 {
+            pass.set_bind_group(0, Some(&*self.pools.world.now()));
+        }
+    }
+
     /// The world's one sky, and over it what zones have of their own there. Each covers so much of those before it that in the end
     /// all have their share: `cover_of`.
     fn lay_skies(
-        engine: &Engine,
+        &self,
         pass: &web_sys::GpuRenderPassEncoder,
         skies: &[Option<GpuRenderPipeline>; SKIES],
         view: &View,
+        plain: bool,
     ) {
+        let engine = &self.engine;
         let Some(world) = engine.sky.get() else { return };
+        let mut worn = 0;
         let _ = pass.set_blend_constant_with_gpu_color_dict(&engine.whole);
         pass.set_pipeline(world);
         pass.draw(3);
@@ -1548,8 +1578,12 @@ impl Renderer {
             let Some(sky) = skies[i].as_ref().filter(|_| k != 0.0) else { continue };
             let k = f64::from(k.abs());
             let _ = pass.set_blend_constant_with_gpu_color_dict(&GpuColorDict::new(k, k, k, k));
+            Self::wear(&self.pools, pass, self.skies_of[i], &mut worn, plain);
             pass.set_pipeline(sky);
             pass.draw_with_instance_count_and_first_vertex_and_first_instance(3, 1, 0, i as u32);
+        }
+        if worn != 0 {
+            pass.set_bind_group(0, Some(&*self.pools.world_with(0, plain).now()));
         }
     }
 
@@ -1594,7 +1628,7 @@ impl Renderer {
             return;
         };
         pass.set_bind_group(0, Some(&*self.pools.world_plain.now()));
-        Self::lay_skies(&self.engine, &pass, &skies, view);
+        self.lay_skies(&pass, &skies, view, true);
         pass.end();
     }
 
@@ -1628,20 +1662,20 @@ impl Renderer {
             if people {
                 all.draw_people(&main);
             }
-            match self.engine.small_sky.as_ref().and_then(Later::get).filter(|_| with(part::SKY)).filter(|_| self.targets.sky.is_some()) {
+            match all.engine.small_sky.as_ref().and_then(Later::get).filter(|_| with(part::SKY)).filter(|_| all.targets.sky.is_some()) {
                 Some(small) => {
-                    let _ = main.set_blend_constant_with_gpu_color_dict(&self.engine.whole);
+                    let _ = main.set_blend_constant_with_gpu_color_dict(&all.engine.whole);
                     main.set_pipeline(small);
                     main.draw(3);
                 }
-                None if with(part::SKY) => Self::lay_skies(&self.engine, &main, &skies, view),
+                None if with(part::SKY) => all.lay_skies(&main, &skies, view, false),
                 None => {}
             }
             if people {
                 all.draw_lit_people(&main);
             }
         };
-        let mut sky_done = false;
+        let (mut sky_done, mut worn) = (false, 0);
         let free = 0..self.lists.len().min(self.in_order_from);
         for i in free.chain(self.order.iter().map(|&i| i as usize)) {
             let l = &self.lists[i];
@@ -1650,6 +1684,7 @@ impl Renderer {
                 continue;
             }
             if through && !sky_done {
+                self.wear_the_worlds(&main, &mut worn);
                 draw_skies(self);
                 sky_done = true;
             }
@@ -1676,9 +1711,11 @@ impl Renderer {
             let early = self.engine.early.get(bits).and_then(Later::get);
             let baked = self.engine.baked[bits].get().filter(|_| early.is_none() || with(part::SINGLE));
             let Some(pipeline) = ready.or(baked).or(early) else { continue };
+            Self::wear(&self.pools, &main, l.of, &mut worn, false);
             main.set_pipeline(pipeline);
             main.draw_indexed_indirect_with_u32(&self.pools.args, (i * ARGS) as u32);
         }
+        self.wear_the_worlds(&main, &mut worn);
         if part == Part::First {
             main.end();
             return;
@@ -2260,6 +2297,7 @@ impl Engine {
                 let code = match variant.alpha {
                     Alpha::Solid if low => wgsl::floored(),
                     Alpha::Mask if low => wgsl::cut_by_picture(),
+                    Alpha::Mask => wgsl::cut_where_it_can(),
                     alpha => wgsl::group(&[], alpha),
                 };
                 let m = module(with_halves(has_f16, code.into()));

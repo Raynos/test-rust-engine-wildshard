@@ -3,6 +3,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { Cdp, type Params } from "./cdp.ts";
+import { heldBack, mustBeOpen, stayInside } from "./inside.ts";
 import { temporary } from "./temp.ts";
 
 /** CHROME names another one, such as tools/shaders/soft-chrome.sh, which keeps off the graphics card. Ask the page which adapter it got before drawing without a turn on the card. */
@@ -41,6 +42,8 @@ export class Chrome {
   /** Errors and warnings from the page and its workers. */
   console: ConsoleLine[] = [];
   #workers = new Set<string>();
+  /** Addresses outside that the page or a worker asked for and didn't get, each once. */
+  outside: string[] = [];
   /** Set when the page's or the GPU's process dies. */
   crashed: string | null = null;
 
@@ -56,7 +59,7 @@ export class Chrome {
     // window can't be seen has to show up as such, not be papered over.
     const args = [
       `--user-data-dir=${profile}`, "--remote-debugging-port=0",
-      "--mute-audio", "--use-mock-keychain", "--password-store=basic",
+      "--mute-audio", "--use-mock-keychain", "--password-store=basic", ...stayInside(),
       "--no-first-run", "--no-default-browser-check", "--disable-search-engine-choice-screen",
       "--disable-sync", "--disable-component-update", "--disable-extensions",
       // Without the first, a page that was left stays alive in memory, and its worker goes on drawing.
@@ -113,12 +116,18 @@ export class Chrome {
       keep("exception", p.exceptionDetails.exception?.description ?? p.exceptionDetails.text);
     });
     this.cdp.on("Log.entryAdded", (p) => {
+      const there = heldBack(p.entry);
+      if (there && !this.outside.includes(there)) {
+        this.outside.push(there);
+        console.error(`HELD BACK: the page asked for ${there}, and the browsers of our tools reach only this computer. If it's meant to: MAY_GO_OUT=1`);
+      }
       if (p.entry.level === "error" || p.entry.level === "warning") keep(p.entry.level, `${p.entry.text} ${p.entry.url ?? ""}`);
     });
     this.cdp.on("Target.attachedToTarget", (p) => {
       if (!/worker/.test(p.targetInfo.type)) return;
       this.#workers.add(p.sessionId);
       void this.cdp.send("Runtime.enable", {}, p.sessionId).catch(() => {});
+      void this.cdp.send("Log.enable", {}, p.sessionId).catch(() => {});
     });
     this.cdp.on("Target.detachedFromTarget", (p) => { this.#workers.delete(p.sessionId); });
     this.cdp.on("Inspector.targetCrashed", () => { this.crashed = "the page crashed"; });
@@ -135,6 +144,7 @@ export class Chrome {
   }
 
   async goto(url: string) {
+    mustBeOpen(url);
     const loaded = this.cdp.once("Page.loadEventFired", 60_000);
     loaded.catch(() => {});
     const r = await this.send("Page.navigate", { url });

@@ -36,6 +36,12 @@ fn main() -> Result<(), String> {
         g.hash = hash16(text.as_bytes());
         parts.wgsl.push_str(&text);
     }
+    // The mark that the page reads from the file and not from the text.
+    for f in &mut parts.shader_functions {
+        let name = String::from_utf8_lossy(&f.name).trim_end_matches('\0').to_string();
+        let ends = f.flags & 1 != 0 && format::far::ends_of(&parts.wgsl, &name);
+        f.flags = f.flags & !32 | (ends as u16) << 5;
+    }
     let new = parts.write().map_err(|e| e.to_string())?;
     println!(
         "{large}: {} bytes, {out}: {} bytes{}",

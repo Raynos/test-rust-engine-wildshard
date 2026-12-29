@@ -11,6 +11,8 @@
 // The draw list for a cluster with the baked look, by how it is blended and its sides.
 const CUT_OUT = 8u;
 const ASKS = true;   // what hides it
+// In the table of materials only, `PlacedRow::ENDS`: nothing of it is drawn where its own look has begun to end.
+const ENDS = 0x1000000u;
 const FAR_LOOK = 256u;
 // How rough a cluster's painted look is: `format::far::finish`. Loose leaves only say matt.
 fn ws_finish_of(flags: u32) -> u32 {
@@ -71,24 +73,32 @@ fn cull(@builtin(global_invocation_id) id: vec3u) {
   var baked = c.material == BAKED;
   var far_list = 0u;
   var kept_list = 0u;   // the same for one that still has its own material
+  var ends = false;     // its thing ends where its own look does
   var hazed = false;    // its zone has a haze of its own, so all that is far there is on that list
+  var by_near = false;  // it wears its near shader at any distance: `CellRow::BY_NEAR`
   if (bits == FROM_TABLE) {
     let cell = ws_cell_row(material);
     lamps_at = cell.lamps;
     lamps = cell.lamp_count;
     hazed = (cell.open & 4u) != 0u;
+    let whole = (c.flags & (LOOSE | DOUBLE_SIDED | SEE_THROUGH | CUT_OUT)) == 0u;
+    let listed = (cell.open & 8u) == 0u;
+    let kept = (cell.open >> 8u) - 1u;
+    by_near = !listed && whole && select(c.material == kept, (c.flags & FAR_LOOK) != 0u, baked);
     // The zone's pipeline for this has one side, and no holes.
-    if (baked && ((c.flags | select(0u, FAR_LOOK, hazed)) & (FAR_LOOK | LOOSE | DOUBLE_SIDED | SEE_THROUGH | CUT_OUT)) == FAR_LOOK) { far_list = cell.open >> 8u; }
-    baked = baked || cell.materials == NONE;
-    if ((c.flags & (LOOSE | DOUBLE_SIDED | SEE_THROUGH | CUT_OUT)) == 0u) { kept_list = cell.open >> 8u; }
+    if (listed && baked && ((c.flags | select(0u, FAR_LOOK, hazed)) & (FAR_LOOK | LOOSE | DOUBLE_SIDED | SEE_THROUGH | CUT_OUT)) == FAR_LOOK) { far_list = cell.open >> 8u; }
+    baked = (baked && !by_near) || cell.materials == NONE;
+    if (listed && whole) { kept_list = cell.open >> 8u; }
     if (baked) {
       bits = (ws_baked_list(c.flags) << 4u) | select(0u, 0x800000u, (c.flags & CUT_OUT) != 0u);
       material = 0u;
     } else {
-      material = cell.materials + c.material;
+      material = cell.materials + select(c.material, kept, by_near);
       bits = ws_tables[8u + material];
+      ends = (bits & ENDS) != 0u;
+      bits &= ~ENDS;
       // Past the blend this one goes there too, though its own file has not made it painted yet.
-      if ((bits & KEEPS) != 0u && (c.flags & (LOOSE | DOUBLE_SIDED | SEE_THROUGH | CUT_OUT)) == 0u) { far_list = cell.open >> 8u; }
+      if ((bits & KEEPS) != 0u) { far_list = kept_list; }
     }
   }
 
@@ -103,6 +113,8 @@ fn cull(@builtin(global_invocation_id) id: vec3u) {
   let sy = vec3f(inst.r0.y, inst.r1.y, inst.r2.y);
   let sz = vec3f(inst.r0.z, inst.r1.z, inst.r2.z);
   let grow = sqrt(max(dot(sx, sx), max(dot(sy, sy), dot(sz, sz))));
+  // Its shader has sunk it by then, and the painted look would show it where it was.
+  if (ends && length(at) - c.radius * grow >= ws_frame.blend.x) { return; }
   // Nothing moves past the blend: see `keep` in entry.wgsl.
   let moves = (bits & 8u) != 0u && length(at) - c.radius * grow < ws_frame.blend.y;
   let room = select(0.0, 2.0, moves);
@@ -133,7 +145,7 @@ fn cull(@builtin(global_invocation_id) id: vec3u) {
   // What its shader cuts out by a picture stays there too: the baked one would draw whole squares.
   let beside = all(abs(ws_home(inst) - ws_frame.cam_cell.xy) <= vec2i(1));
   // So does what has two sides in a zone with a haze of its own: the baked one for that knows only the common fog.
-  if (placed.bits == FROM_TABLE && !baked && length(at) - radius > ws_frame.blend.y && (c.flags & CUT_OUT) == 0u
+  if (placed.bits == FROM_TABLE && !baked && !by_near && length(at) - radius > ws_frame.blend.y && (c.flags & CUT_OUT) == 0u
       && !(hazed && (c.flags & DOUBLE_SIDED) != 0u)
       && !(beside && (c.flags & SEE_THROUGH) != 0u)) {
     // A wall so large and flat that its coarser shape waits for long goes on with its picture meanwhile.

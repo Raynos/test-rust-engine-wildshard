@@ -71,6 +71,7 @@ fn view(rotation: Quat) -> View {
         two_passes: false,
         trunks: None,
         sun: None,
+        sun_from: gpu::sun::ABOVE,
         sun_always: false,
         sun_edge: 4096,
         shafts: None,
@@ -165,6 +166,51 @@ fn shoot_all(shots: &[&Shot]) -> Option<Vec<[u8; 4]>> {
 }
 /// `haze`: from another zone, as in `from_a_haze`.
 fn shoot_from(shots: &[&Shot], haze: bool) -> Option<Vec<[u8; 4]>> {
+    shoot_in(shots, haze, None)
+}
+/// The strips of the shadow picture round this view, all of them there.
+fn lie(view: &View, frame: &mut gpu::rows::FrameRow) {
+    let mut strips = gpu::sun::Strips::new(to_sun(), view.sun_edge);
+    (0..gpu::sun::STRIPS as u64).for_each(|f| _ = strips.due(view, 80.0, f, 0, false));
+    strips.lie(view, frame);
+    frame.blend[3] = 80.0;
+}
+/// The picture of shadows: near the sun its depth is 1, and there something keeps the sun from all below.
+fn sun_picture(device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder, casts: Option<bool>) -> (wgpu::TextureView, wgpu::Sampler) {
+    let strips = device.create_texture(&wgpu::TextureDescriptor {
+        label: None,
+        size: wgpu::Extent3d { width: 4, height: 4, depth_or_array_layers: gpu::sun::STRIPS as u32 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: DEPTH,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    });
+    for layer in 0..gpu::sun::STRIPS as u32 {
+        let one = strips.create_view(&wgpu::TextureViewDescriptor {
+            dimension: Some(wgpu::TextureViewDimension::D2),
+            base_array_layer: layer,
+            array_layer_count: Some(1),
+            ..Default::default()
+        });
+        let clear = if casts == Some(false) { 1.0 } else { 0.0 };
+        encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            depth_stencil_attachment: Some(depth(&one, clear)),
+            ..Default::default()
+        });
+    }
+    let past = device.create_sampler(&wgpu::SamplerDescriptor {
+        compare: Some(wgpu::CompareFunction::GreaterEqual),
+        mag_filter: wgpu::FilterMode::Linear,
+        min_filter: wgpu::FilterMode::Linear,
+        ..Default::default()
+    });
+    (strips.create_view(&Default::default()), past)
+}
+/// `casts`: the zone takes its sun from the shadow picture, and all of that lies in the sun, or in the shade of something.
+fn shoot_in(shots: &[&Shot], haze: bool, casts: Option<bool>) -> Option<Vec<[u8; 4]>> {
     let s = shots[0];
     let instance = wgpu::Instance::default();
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
@@ -302,8 +348,14 @@ fn shoot_from(shots: &[&Shot], haze: bool) -> Option<Vec<[u8; 4]>> {
         true => (from_a_haze(view), hazy()),
         false => (view, ZoneRow::default()),
     };
-    let frame = buffer(bytemuck::bytes_of(&view.row(s.size[0], s.size[1])), uniform);
-    let zones = buffer(bytemuck::cast_slice(&[first, s.zone]), storage);
+    let mut frame = view.row(s.size[0], s.size[1]);
+    let mut zone_here = s.zone;
+    if casts.is_some() {
+        lie(&view, &mut frame);
+        zone_here.light[1] = 1.0;
+    }
+    let frame = buffer(bytemuck::bytes_of(&frame), uniform);
+    let zones = buffer(bytemuck::cast_slice(&[first, zone_here]), storage);
     let live = buffer(&[0; 16], storage);
     let lamps = buffer(bytemuck::bytes_of(&LampRow::zeroed()), storage);
     let texture = |[width, height]: [u32; 2], format, usage, samples| {
@@ -351,6 +403,7 @@ fn shoot_from(shots: &[&Shot], haze: bool) -> Option<Vec<[u8; 4]>> {
         ..linear
     });
     let mut encoder = device.create_command_encoder(&Default::default());
+    let (strips, past) = sun_picture(&device, &mut encoder, casts);
     // What each body has of its own, and what is drawn of it: before the sky, and after.
     type Draw<'a> = Box<dyn Fn(&mut wgpu::RenderPass, bool) + 'a>;
     let mut draws: Vec<Draw> = Vec::new();
@@ -419,6 +472,8 @@ fn shoot_from(shots: &[&Shot], haze: bool) -> Option<Vec<[u8; 4]>> {
                         (0, 10) => wgpu::BindingResource::Sampler(&smooth),
                         (0, 12) => wgpu::BindingResource::TextureView(&sky),
                         (0, 14) => lamps.as_entire_binding(),
+                        (0, 15) => wgpu::BindingResource::TextureView(&strips),
+                        (0, 16) => wgpu::BindingResource::Sampler(&past),
                         (1, 0) => row.as_entire_binding(),
                         (1, 1) => kept.as_entire_binding(),
                         (1, 2) => falls_on.as_entire_binding(),
@@ -464,7 +519,7 @@ fn shoot_from(shots: &[&Shot], haze: bool) -> Option<Vec<[u8; 4]>> {
             (under, groups(under, &[&[0, 1, 3, 4], &[0, 2]])),
             (
                 ground,
-                groups(ground, &[&[0, 1, 3, 4, 5, 10, 12], &[0, 2], &[2, 3]]),
+                groups(ground, &[&[0, 1, 3, 4, 5, 10, 12, 15, 16], &[0, 2], &[2, 3]]),
             ),
         ];
         let body: Vec<_> = body(s.hero)
@@ -965,6 +1020,256 @@ fn a_body_stands_where_it_should_and_lays_its_shadow() {
     // The view turns with the body's place, so the post itself must have moved up.
     let top = |p: &[[u8; 4]]| p.iter().position(|p| p[..3] != grey[..3]).unwrap() / 160;
     assert!(top(&shot(1.0, 0.3).unwrap()) < top(&there));
+}
+
+/// Where a tree's live shadow lies on ground that the cook left in the sun, a body's own shadow took that sun away once more, and
+/// the ground went black. There it may take what it would take without any sun, and in the sun it lies as ever.
+#[test]
+fn in_the_shade_of_a_tree_a_body_takes_no_sun_away() {
+    let hero = Hero::read(POST).unwrap();
+    let mut bones = [[[0.0; 4]; 3]; MOST_BONES];
+    Player::new(&hero, 0.0).matrices(&hero, &mut bones);
+    let (stand, turn) = stand(0.0, 1.0);
+    let shot = |sun: [f32; 4], live| {
+        let shot = Shot {
+            zone: ZoneRow { sun_col: sun, ..morning() },
+            hero: &hero,
+            file: POST,
+            picture: (&[255; 16], [2, 2]),
+            bones,
+            stand,
+            size: [160, 120],
+            turn,
+            levels: &[(stand.from_camera.y, 255)],
+            grey: 0.5,
+        };
+        shoot_in(&[&shot], false, live)
+    };
+    let sun = morning().sun_col;
+    let Some(baked) = shot(sun, None) else {
+        return eprintln!("no graphics card here: nothing checked");
+    };
+    let (lit, shaded) = (shot(sun, Some(true)).unwrap(), shot(sun, Some(false)).unwrap());
+    let sunless = shot([0.0, 0.0, 0.0, 1.0], None).unwrap();
+    let grey = baked[0];
+    let dark = |p: &[u8; 4]| p[3] == 255 && p[1] + 25 < grey[1];
+    let many = |of: &[[u8; 4]]| of.iter().filter(|p| dark(p)).count();
+    assert!(many(&baked) > 20, "no shadow at all");
+    let (mut ground, mut worst) = (0, 0);
+    for (n, (s, w)) in shaded.iter().zip(&sunless).enumerate().filter(|(_, (s, w))| s[3] == 255 && w[3] == 255) {
+        ground += 1;
+        worst = worst.max((0..3).map(|k| s[k].abs_diff(w[k])).max().unwrap());
+        // What is left is the mean of what a body leaves of the sun and of the sky, by how much there is of each. In the shade it is
+        // the sky's alone. So with the cook's light, which is some of the sun, it lies between that and what it is in all of the sun.
+        // Right under the feet, where a body keeps off more of the sky than of the sun, more sun makes it lighter.
+        if lit[n][3] == 255 && baked[n][3] == 255 {
+            for k in 0..3 {
+                let (least, most) = (s[k].min(lit[n][k]), s[k].max(lit[n][k]));
+                assert!((least.saturating_sub(1)..=most.saturating_add(1)).contains(&baked[n][k]), "{:?} with the cook's light, {s:?} in the shade, {:?} in the sun", baked[n], lit[n]);
+            }
+        }
+    }
+    assert!(ground > 1000 && worst <= 1, "{ground} pixels of ground, {worst} darker than without any sun");
+    assert!(many(&lit) >= many(&baked) && many(&shaded) < many(&baked), "{} {} {}", many(&lit), many(&shaded), many(&baked));
+}
+
+/// How a zone may say that its shade is lit: `ZoneRow::light`. Its own shaders give a part of the sky back, or nothing dims it, or
+/// the ground's light comes on top.
+const KINDS: [f32; 4] = [0.0, 0.75, 1.0, 2.0];
+/// What level ground has of sky and ground, without any sun, and what the sun adds: as its own pixel reckons both.
+fn lights(z: &ZoneRow, sky: f32) -> [(f32, f32); 3] {
+    let sun = to_sun().y;
+    std::array::from_fn(|k| {
+        let ambient = match z.light[0] {
+            2.0 => z.amb_up[k] * sky + z.amb_down[k] * 0.1 * (0.25 + 0.75 * sky),
+            back => z.amb_up[k] * (sky + (1.0 - sky) * back),
+        };
+        (ambient, z.sun_col[k] * sun)
+    })
+}
+
+/// In the sun a body's shadow leaves the ground as bright as the shade of a tree beside it, however the zone lights its shade. It
+/// was solid black on the sunny patches of a wood: the pass knew nothing of the light that the wood's own shaders give back.
+#[test]
+fn a_body_s_shadow_is_as_bright_as_the_shade_beside_it() {
+    let hero = Hero::read(POST).unwrap();
+    let mut bones = [[[0.0; 4]; 3]; MOST_BONES];
+    Player::new(&hero, 0.0).matrices(&hero, &mut bones);
+    let (stand, turn) = stand(0.0, 1.0);
+    for kind in KINDS {
+        let zone = ZoneRow { light: [kind, 0.0, 0.0, 0.0], ..morning() };
+        let shot = Shot {
+            zone,
+            hero: &hero,
+            file: POST,
+            picture: (&[255; 16], [2, 2]),
+            bones,
+            stand,
+            size: [480, 360],
+            turn,
+            levels: &[(stand.from_camera.y, 51)],
+            grey: 0.5,
+        };
+        let Some(there) = shoot_in(&[&shot], false, Some(true)) else {
+            return eprintln!("no graphics card here: nothing checked");
+        };
+        // The shadow's inside has one colour, and nothing else on the ground has so many pixels but the ground itself.
+        let grey = there[0];
+        let mut greens = [0u32; 256];
+        there.iter().filter(|p| p[3] == 255 && p[1] + 8 < grey[1]).for_each(|p| greens[p[1] as usize] += 1);
+        let (green, many) = greens.iter().enumerate().max_by_key(|g| g.1).unwrap();
+        assert!(*many > 100, "{kind}: only {many} pixels inside the shadow");
+        let inside = there.iter().find(|p| p[3] == 255 && p[1] as usize == green).unwrap();
+        let linear = |v: u8| ((f32::from(v) / 255.0 + 0.055) / 1.055).powf(2.4);
+        for (k, (ambient, sun)) in lights(&zone, 0.2).into_iter().enumerate() {
+            let (is, shade) = (linear(inside[k]) / linear(grey[k]) * (ambient + sun), ambient);
+            assert!((is / shade - 1.0).abs() < 0.06, "kind {kind}, colour {k}: {is} in the body's shadow, {shade} in the shade beside it");
+        }
+    }
+}
+
+/// The same for whoever lives in a zone: what its pass multiplies the ground with, right in the middle of a shadow. In the sun, in
+/// the shade of a tree, and where the cook's light says half: what is left is the same everywhere, so there is no step between.
+#[test]
+fn the_shadow_of_whoever_lives_there_is_as_bright_as_the_shade_beside_it() {
+    for kind in KINDS {
+        let zone = ZoneRow { light: [kind, 0.0, 0.0, 0.0], ..morning() };
+        for (casts, share) in [(Some(true), 1.0), (Some(false), 0.0), (None, 0.5)] {
+            let Some(left) = left_under_a_body(zone, 51, casts) else {
+                return eprintln!("no graphics card here: nothing checked");
+            };
+            for (k, (ambient, sun)) in lights(&zone, 0.2).into_iter().enumerate() {
+                let is = left[k] * (ambient + sun * share);
+                assert!((is / ambient - 1.0).abs() < 0.03, "kind {kind}, {share} of the sun, colour {k}: {is} is left, not {ambient}");
+            }
+        }
+    }
+}
+/// What `fs_living_shade` gives for a point of the ground in the middle of a body's shadow.
+fn left_under_a_body(zone_row: ZoneRow, sky: u8, casts: Option<bool>) -> Option<[f32; 4]> {
+    let instance = wgpu::Instance::default();
+    let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
+    let (device, queue) = pollster::block_on(adapter.request_device(&Default::default())).ok()?;
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: None,
+        source: wgpu::ShaderSource::Wgsl(gpu::bodies::code(gpu::bodies::PLAIN).into()),
+    });
+    const FACTOR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
+    let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: None,
+        layout: None,
+        vertex: wgpu::VertexState { module: &module, entry_point: Some("vs_living_shade"), compilation_options: Default::default(), buffers: &[] },
+        fragment: Some(wgpu::FragmentState {
+            module: &module,
+            entry_point: Some("fs_living_shade"),
+            compilation_options: Default::default(),
+            targets: &[Some(FACTOR.into())],
+        }),
+        primitive: Default::default(),
+        depth_stencil: None,
+        multisample: Default::default(),
+        multiview_mask: None,
+        cache: None,
+    });
+    let buffer = |contents: &[u8], usage| device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents, usage });
+    // The eye looks right at the point, which lies behind the middle of the body as the sun sees it.
+    let point = Vec3::new(0.0, -2.0, -4.0);
+    let feet = point - Vec3::Y + to_sun() / to_sun().y;
+    let view = view(Quat::from_rotation_x(-0.5f32.atan()));
+    let mut frame = view.row(8, 8);
+    let mut row = zone_row;
+    if casts.is_some() {
+        lie(&view, &mut frame);
+        row.light[1] = 1.0;
+    }
+    let mut suns = vec![[0f32; 4]; 1 + 8 + gpu::bodies::SUNS * 2];
+    suns[1][0] = f32::from_bits(1 << 16);
+    suns[9] = feet.extend(1.0).into();
+    suns[9 + gpu::bodies::SUNS] = to_sun().extend(1.0).into();
+    assert_eq!(size_of_val(&suns[..]), size_of::<gpu::bodies::Casts>());
+    // Both triangles of the ground, and the bit of the first body.
+    let corner = |n: u32| 8 << 6 | n;
+    let falls = [6, 1, 0, 0, corner(0), corner(2), corner(1), 1, corner(1), corner(2), corner(3), 1];
+    let [page, _, seen, copy, _] = zone(&device, &[(point.y, sky)], None);
+    let (uniform, storage) = (wgpu::BufferUsages::UNIFORM, wgpu::BufferUsages::STORAGE);
+    let frame = buffer(bytemuck::bytes_of(&frame), uniform);
+    let zones = buffer(bytemuck::cast_slice(&[ZoneRow::default(), row]), storage);
+    let suns = buffer(bytemuck::cast_slice(&suns), uniform);
+    let falls = buffer(bytemuck::cast_slice(&falls), storage);
+    let size = wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 };
+    let texture = |size, format, usage| {
+        device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        })
+    };
+    use wgpu::TextureUsages as U;
+    // It keeps the sun from all of its tile.
+    let cover = texture(size, wgpu::TextureFormat::Rgba8Unorm, U::TEXTURE_BINDING | U::COPY_DST);
+    let lines = wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(4), rows_per_image: None };
+    queue.write_texture(cover.as_image_copy(), &[255; 4], lines, size);
+    let cover = cover.create_view(&Default::default());
+    let smooth = device.create_sampler(&Default::default());
+    let mut encoder = device.create_command_encoder(&Default::default());
+    let (strips, past) = sun_picture(&device, &mut encoder, casts);
+    let entry = |binding, resource| wgpu::BindGroupEntry { binding, resource };
+    let bind = |n: u32, entries: &[wgpu::BindGroupEntry]| {
+        device.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &pipeline.get_bind_group_layout(n), entries })
+    };
+    let ground = bind(0, &[
+        entry(0, frame.as_entire_binding()),
+        entry(1, page.as_entire_binding()),
+        entry(3, seen.as_entire_binding()),
+        entry(4, copy.as_entire_binding()),
+        entry(5, zones.as_entire_binding()),
+        entry(15, wgpu::BindingResource::TextureView(&strips)),
+        entry(16, wgpu::BindingResource::Sampler(&past)),
+    ]);
+    let laid = bind(1, &[
+        entry(11, suns.as_entire_binding()),
+        entry(12, falls.as_entire_binding()),
+        entry(13, wgpu::BindingResource::TextureView(&cover)),
+        entry(14, wgpu::BindingResource::Sampler(&smooth)),
+    ]);
+    let picture = texture(wgpu::Extent3d { width: 8, height: 8, ..size }, FACTOR, U::RENDER_ATTACHMENT | U::COPY_SRC);
+    let seen = picture.create_view(&Default::default());
+    {
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &seen,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store },
+            })],
+            ..Default::default()
+        });
+        pass.set_pipeline(&pipeline);
+        pass.set_bind_group(0, &ground, &[]);
+        pass.set_bind_group(1, &laid, &[]);
+        pass.draw(0..6, 0..1);
+    }
+    let back = device.create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size: 256 * 8,
+        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    let layout = wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(256), rows_per_image: None };
+    encoder.copy_texture_to_buffer(picture.as_image_copy(), wgpu::TexelCopyBufferInfo { buffer: &back, layout }, picture.size());
+    queue.submit([encoder.finish()]);
+    back.slice(..).map_async(wgpu::MapMode::Read, |r| r.unwrap());
+    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    let bytes = back.slice(..).get_mapped_range().unwrap().to_vec();
+    let left: [f32; 4] = bytemuck::pod_read_unaligned(&bytes[256 * 4 + 4 * 16..][..16]);
+    assert_eq!(left[3], 1.0, "nothing is drawn there");
+    Some(left)
 }
 
 /// Past the border of a zone whose haze lies on all that stands there, a body has the colour of the sky behind it and its

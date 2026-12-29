@@ -12,6 +12,7 @@ import { createRequire } from 'node:module';
 import { connect, type AddressInfo } from 'node:net';
 import { dirname, join } from 'node:path';
 import { temporary } from '../flight/src/temp.ts';
+import { noWayOut, stayInside } from '../flight/src/inside.ts';
 
 const [program, only] = process.argv.slice(2);
 if (!program) throw new Error('Usage: try.ts <server program> [chromium|webkit|firefox]');
@@ -76,7 +77,7 @@ const other = hello.split('-').map((n, i) => (i === 2 ? (Number(n) + 1) % 256 : 
 let bad = 0;
 for (const engine of ['chromium', 'webkit', 'firefox'].filter((e) => !only || e === only)) {
   const say = (what: string, is: boolean, more: unknown) => { if (!is) bad++; console.log(`${is ? 'ok   ' : 'WRONG'} ${engine}: ${what}${is ? '' : `: ${JSON.stringify(more)}`}`); };
-  const browser = await pw[engine].launch({ headless: true, ...(engine === 'chromium' ? { args: ['--mute-audio', '--use-mock-keychain', '--password-store=basic'] } : {}) });
+  const browser = await pw[engine].launch({ headless: true, ...(engine === 'chromium' ? { args: ['--mute-audio', '--use-mock-keychain', '--password-store=basic', ...stayInside()] } : noWayOut()) });
   const context = await browser.newContext({ ignoreHTTPSErrors: true });
   const open = async (hello: string, to = live) => { const p = await context.newPage(); await p.goto(`${home}/?hello=${hello}&on=${looksOn}&server=${encodeURIComponent(to)}`); return p; };
   const until = async (p: any, is: (l: any) => boolean, ms = 8000) => { let l; for (const end = Date.now() + ms; Date.now() < end; await sleep(100)) if (is(l = await p.evaluate('window.line()'))) return [true, l]; return [false, l]; };

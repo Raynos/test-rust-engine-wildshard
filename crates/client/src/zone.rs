@@ -191,6 +191,9 @@ pub struct Facts {
     pub shaders: Vec<u32>,
     /// The materials that its ground wears: `stand_on`. The file doesn't say it, the zone's `.traits` do.
     pub grounds: Vec<u32>,
+    /// Its zone asks low graphics for the looks that keep their picture far away. They are the windows of a town's houses: painted,
+    /// a house is a plain box.
+    pub afar_in_low: bool,
     /// The materials that wear their own shader in Low graphics too: `material_flags::NEVER_PAINTED`.
     pub never_painted: Vec<u32>,
     pub materials: Vec<MaterialRow>,
@@ -342,6 +345,7 @@ impl Facts {
             shaders: take(b)?,
             never_painted: take(b)?,
             grounds: Vec::new(),
+            afar_in_low: false,
             materials: take(b)?,
             looks: take(b)?,
             jobs: take(b)?,
@@ -993,8 +997,11 @@ fn looks(shard: &Shard) -> Result<(Facts, Vec<String>), String> {
         if m.shader != NONE {
             let slot;
             (job, slot) = place(m.shader, variant)?;
-            let moves = shard.shader_functions[m.shader as usize].flags & 1;
-            bits = PlacedRow::bits(slot, moves != 0, 0, 0);
+            let flags = shard.shader_functions[m.shader as usize].flags;
+            bits = PlacedRow::bits(slot, flags & 1 != 0, 0, 0);
+            if flags & 1 != 0 && flags & 32 != 0 {
+                bits |= PlacedRow::ENDS;
+            }
         } else if m.kind == 0 {
             let [r, g, b] = m.color;
             let [x, y, z] = m.emissive;
@@ -1163,6 +1170,13 @@ impl Facts {
     /// Whether it has a haze of its own.
     pub fn hazes(&self) -> bool {
         self.jobs.iter().any(|j| j.kind == FAR_HAZED)
+    }
+
+    /// The material that keeps its picture far away and is never painted. With two such looks a far shape doesn't say which of
+    /// them it is, and then it is none.
+    pub fn never_far(&self) -> Option<u32> {
+        let [one] = self.keeps[..] else { return None };
+        self.never_painted.contains(&one).then_some(one)
     }
 
     /// Does this tile hold numbers and not colours?
@@ -1496,6 +1510,12 @@ mod tests {
         let mut out = Vec::new();
         facts.pack(&mut |bytes| out.extend(bytes));
         out
+    }
+
+    #[test]
+    fn only_one_look_that_is_never_painted_stays_far_away() {
+        let of = |keeps: &[u32], never: &[u32]| Facts { keeps: keeps.to_vec(), never_painted: never.to_vec(), ..Default::default() }.never_far();
+        assert_eq!([of(&[4], &[2, 4]), of(&[4], &[2]), of(&[], &[4]), of(&[4, 6], &[4])], [Some(4), None, None, None]);
     }
 
     #[test]

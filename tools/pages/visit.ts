@@ -1,7 +1,7 @@
 // A real first visit: PLAY is pressed at once, waits until all of the world is here, and then the world stands there finished.
 //
 //   PLAYWRIGHT=/path/to/playwright-core node tools/pages/visit.ts <built page> <shard files> [chrome|safari] [options]
-//   PLAYWRIGHT=/path/to/playwright-core node tools/pages/visit.ts --at https://example.org/ [chrome|safari]
+//   MAY_GO_OUT=1 PLAYWRIGHT=/path/to/playwright-core node tools/pages/visit.ts --at https://example.org/ [chrome|safari]
 //
 // Red is: one can't press PLAY, or it doesn't say that it waits; a button that lets one in before; in, and parts of zones
 // still come; never in; a part of the first view that changes its shape in the first seconds, while one stands still; a
@@ -43,6 +43,7 @@ import { temporary } from '../flight/src/temp.ts';
 import { serve, type Site } from './line.ts';
 import { asked, madeOf } from './names.ts';
 import { askerOf, pausesIn, silentIn, wholeOnes } from './pauses.ts';
+import { mustBeOpen, noWayOut, stayInside } from '../flight/src/inside.ts';
 
 const { values: o, positionals } = parseArgs({ allowPositionals: true, options: {
   at: { type: 'string' }, mbit: { type: 'string', default: '200' }, limit: { type: 'string' }, watch: { type: 'string', default: '10' },
@@ -52,6 +53,7 @@ const { values: o, positionals } = parseArgs({ allowPositionals: true, options: 
 const ENGINES = [['chrome', 'chromium'], ['safari', 'webkit']] as const;
 const only = positionals.find((w) => ENGINES.some(([n]) => n === w)), [built, shards] = positionals.filter((w) => w !== only), standIn = o['stand-in'];
 if (o.at ? built || o.break : !built || (!shards && !standIn)) throw new Error('Usage: visit.ts <built page> <shard files> [chrome|safari], or --at <address>; see the top of the file');
+if (o.at) mustBeOpen(o.at);
 if (o.break && !['button', 'early', 'never', 'shape', 'pictures', ...(standIn && o.refuse ? ['twice'] : [])].includes(o.break)) throw new Error('--break is button, early, never, shape or pictures, or twice with --stand-in and --refuse');
 const limit = Number(o.limit ?? (o.refuse ? 420 : 180)), watch = Number(o.watch), [refuseAt, refuseIn] = (o.refuse ?? '').split(':').map(Number) as [number, number];
 /** So many requests may a whole visit take: with a disk, and in a private window. Release 39.1 took 2,921 and 2,861 in
@@ -200,8 +202,8 @@ const fading = (looks: Look[], from: number, to: number) => looks.filter((l) => 
 async function visit(name: 'chrome' | 'safari', engine: string, site: Site | null): Promise<boolean> {
   const phone = name === 'safari', profile = mkdtempSync(join(work, 'profile-')), said: string[] = [], looks: Look[] = [];
   const how = {
-    headless: true, ...(phone ? { ignoreHTTPSErrors: true, viewport: { width: 402, height: 714 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true, userAgent: PHONE }
-      : { channel: process.env.CHANNEL ?? 'chrome', args: ['--mute-audio', '--use-mock-keychain', '--password-store=basic', ...(site ? [site.trust] : []), ...(standIn ? ['--disable-gpu'] : [])], viewport: { width: 1496, height: 752 }, deviceScaleFactor: 2 }),
+    headless: true, ...(phone ? { ...noWayOut(), ignoreHTTPSErrors: true, viewport: { width: 402, height: 714 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true, userAgent: PHONE }
+      : { channel: process.env.CHANNEL ?? 'chrome', args: ['--mute-audio', '--use-mock-keychain', '--password-store=basic', ...stayInside(), ...(site ? [site.trust] : []), ...(standIn ? ['--disable-gpu'] : [])], viewport: { width: 1496, height: 752 }, deviceScaleFactor: 2 }),
   };
   const alone = o.private ? await pw[engine].launch(how) : null, context = alone ? await alone.newContext(how) : await pw[engine].launchPersistentContext(profile, how);
   try {

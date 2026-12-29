@@ -82,7 +82,8 @@
       const said = location.search.slice(1).split("&").map((part) => ({ low: true, "low=1": true, "low=true": true, "low=0": false, "low=false": false })[part]);
       return said.findLast((is) => is !== undefined) ?? graphics.low;
     },
-    sets: { low: { density: 1, sun: false, bloom: true, aa: false }, high: { density: 2, sun: true, bloom: true, aa: true } },
+    // On a phone the size gives way by itself where that is too much, down to 1: `PHONES_HOLD` in params.rs.
+    sets: { low: { density: phone ? 1.5 : 1, sun: false, bloom: true, aa: false }, high: { density: 2, sun: true, bloom: true, aa: true } },
   };
   try {
     graphics.low = { low: true, full: false }[localStorage.getItem("engine2.graphics")] ?? phone;
@@ -94,7 +95,7 @@
     for (const name in graphics.own) if (graphics.own[name] === graphics.sets.low[name]) delete graphics.own[name];
   }
   window.lowGraphics = graphics.low;
-  window.pickedGraphics = Object.entries({ ...(phone && !graphics.low ? { density: 2 } : {}), ...graphics.own })
+  window.pickedGraphics = Object.entries({ ...(phone ? { density: graphics.sets[graphics.low ? "low" : "high"].density } : {}), ...graphics.own })
     .map(([name, value]) => `${name}=${name === "aa" ? (value ? 4 : 1) : Number(value)}`).join("&");
   if (!phone) return;
   // The numbers would cover the whole picture, and once they stand in it the engine doesn't take them away.
