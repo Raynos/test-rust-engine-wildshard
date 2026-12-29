@@ -79,6 +79,13 @@ export function sift(g: BufferGeometry, many: number, held: Set<number>): { stay
   return { stays: stays.length === I.length ? g : stays.length ? only(g, stays) : null, goes: [...goes].map(([k, i]) => ({ g: only(g, i), wide: k.startsWith('wide') })) };
 }
 
+/** A shape's loose pieces in blocks this wide, by their middles. */
+export function blocks(g: BufferGeometry, wide: number): BufferGeometry[] {
+  const { root, pieces } = piecesOf(g), I = g.index!.array, by = new Map<string, number[]>();
+  for (let t = 0; t < I.length; t += 3) { const q = pieces.get(root(I[t]))!, k = `${Math.floor((q.lo.x + q.hi.x) / 2 / wide)} ${Math.floor((q.lo.z + q.hi.z) / 2 / wide)}`; let to = by.get(k); if (!to) by.set(k, (to = [])); to.push(I[t], I[t + 1], I[t + 2]); }
+  return [...by.values()].map((i) => only(g, i));
+}
+
 /** A shape with only these triangles, and only the points they need. */
 function only(g: BufferGeometry, index: number[]): BufferGeometry {
   const out = new BufferGeometry(), to = new Map<number, number>(), from: number[] = [];

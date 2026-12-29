@@ -1,7 +1,7 @@
 // Turns what the room built into what the engine can carry: its packed cells, sorted by paint; its loose parts; its stones, cloth and water.
 import { BufferAttribute, BufferGeometry, ClampToEdgeWrapping, Color, Group, InstancedMesh, Matrix4, Mesh, Object3D, Vector3, type Material, type Texture } from 'three';
 import { around, far, kind, leaves, shareRepeats, solid, surface, type Shader, type Space, type SurfaceMaterial, throwsShade } from '@engine2/sdk';
-import { WIDE, rows, sift, type Goes } from './petty.ts';
+import { WIDE, blocks, rows, sift, type Goes } from './petty.ts';
 import { SQUARES, trimmed } from './firs.ts';
 import { airOf } from './air.ts';
 import * as W from '../shaders/world.ts';
@@ -42,6 +42,8 @@ export const leavesIn = (at: string): typeof INDOORS & { loads?: number } => (at
 class Heap { P: number[] = []; N: number[] = []; U: number[] = []; C: number[] = []; E: number[] = []; I: number[] = []; }
 type Row = readonly [number, number, number];
 
+/** Marks and leaves on the ground outside: in blocks, since a thing's distance counts from its middle. A phone loads a third as far, and shows them up to 170 m too. */
+const MARKS = { block: 40, gone: 240, thin: 192, loads: 640 };
 /** Part of a place the room shows only to those who go in: what of it isn't in there waits, unplaced, at the zone's middle. */
 const indoors = (o: Object3D | null): boolean => !!o && (!!o.userData.indoors || indoors(o.parent));
 
@@ -139,6 +141,16 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>,
         let small: Mesh; if (many) { const set = new InstancedMesh(g, mesh.material, many.count); set.instanceMatrix.copy(many.instanceMatrix); set.instanceColor = many.instanceColor; small = set; }
         else { g.computeBoundingBox(); const mid = g.boundingBox!.getCenter(new Vector3()); small = new Mesh(g.translate(-mid.x, -mid.y, -mid.z), mesh.material); small.position.copy(mid); }
         small.name = `small ${mesh.name}`; far(small, 'none', wide ? { gone: WIDE.gone, thin: WIDE.thin } : undefined); worlds[at].add(small); tell(`${what}, small`, g.index!.count / 3, places.length);
+      }
+      // Painted marks and drifts of fallen leaves are cards with holes, which only their shader can cut, and by 170 m it has faded them out. (The room stops drawing them at 95 m.)
+      // The painted steps of the cook know no holes: there each drift was a full red square. So they are gone before the first of those steps, 250 m.
+      if (at === 'outside' && layer >= 64 && layer < 100 && s !== '1') {
+        const parts = many ? [mesh.geometry] : blocks(mesh.geometry, MARKS.block);
+        for (const g of parts) {
+          let mark: Mesh = mesh; if (!many) { g.computeBoundingBox(); const mid = g.boundingBox!.getCenter(new Vector3()); mark = new Mesh(g.translate(-mid.x, -mid.y, -mid.z), mesh.material); mark.position.copy(mid); mark.name = mesh.name; }
+          worlds[at].add(far(mark, 'none', { gone: MARKS.gone, thin: MARKS.thin, loads: MARKS.loads })); tell(what, g.index!.count / 3, places.length);
+        }
+        continue;
       }
       // A crown is loose cards. The cook drops only what is closed, so without steps of their own every card would stay as far as 16 km.
       if (stays && layer >= 100) { const cards = stays.index!.count / 6; if (cards >= 8) leaves(stays, { each: 2, last: many ? 5 : Math.max(8, Math.round(cards / 40)) }); }
