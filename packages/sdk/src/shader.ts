@@ -36,6 +36,13 @@ export interface WgslOptions {
   /** The farthest `move_` ever moves a point, in metres. */
   maxOffset?: number;
   /**
+   * `'own look'`: its `move_` brings the thing out of sight, say a window front into its wall, before the zone's own look
+   * gives way to the painted one, and past that the engine draws nothing of it. Without this word it comes back there, for
+   * the painted look stands still. `ws_own_look()` says where that is, in metres from the eye: about 160 on a large
+   * screen, 45 in a small window. Be done at nine tenths of it. What stays behind must show the same picture from there on.
+   */
+  ends?: 'own look';
+  /**
    * The engine gives it no highlight, so sun, lamps and sky light it as they light a MeshLambertMaterial. Without this even
    * `rough: 1.0` has a dull sheen towards a low sun. Its `rough` and `metal` then do nothing. It holds for all its materials.
    *
@@ -60,6 +67,8 @@ const BANNED: [RegExp, string][] = [
 
 /** What says in a shader's own text that it is matt, and how its painted look is finished: crates/format/src/far.rs. */
 const mattText = (name: string, finish: number): string => `const ws_matt_${name} = ${finish}u;`;
+/** And that its thing ends where its own look does. */
+const endsText = (name: string): string => `const ws_ends_${name} = 1u;`;
 
 /** Checks a module the way the cook will need it, whoever made it. */
 export function checkModule(module: ShaderModule): void {
@@ -85,7 +94,7 @@ function checkText(module: ShaderModule, low: boolean): void {
   if (module.textures > 16) fail(`it reads ${module.textures} textures, and the most is 16`, 'put several pictures into one');
   if (module.maxOffset > 2) fail(`it moves points ${module.maxOffset} m, and the most is 2 m`, 'make the thing a mover');
   for (const [pattern, fix] of BANNED) { const hit = pattern.exec(code); if (hit) fail(`it uses ${hit[0].trim()}`, fix); }
-  const taken = /\b(?:const|let|var|struct|alias)\s+(ws_\w+)/.exec(code.replace(new RegExp(`\\bconst ws_matt_${module.name} = \\d+u;`), ''));
+  const taken = /\b(?:const|let|var|struct|alias)\s+(ws_\w+)/.exec(code.replace(new RegExp(`\\bconst ws_(matt|ends)_${module.name} = \\d+u;`, 'g'), ''));
   if (taken) fail(`it calls something ${taken[1]}, and names with ws_ belong to the engine`, `call it ${module.name}_${taken[1].slice(3)}`);
   for (const [, fn] of code.matchAll(/\bfn\s+(\w+)/g)) {
     if (fn !== `surface_${module.name}` && fn !== `move_${module.name}` && fn !== `far_${module.name}` && fn !== `haze_${module.name}` && !fn.startsWith(`${module.name}_`)) fail(`its helper ${fn} could clash with another shader's`, `call it ${module.name}_${fn}`);
@@ -164,13 +173,15 @@ export function wgsl(options: WgslOptions): Shader {
     const index = textures.indexOf(name);
     if (index >= 0) return `${index}u`;
     throw new ZoneError(who, `$${name} is neither one of its settings nor one of its textures`, `add ${name} to params or textures`);
-  }).trim() + (options.matt ? `\n// It gets no highlight, and its painted look is finished so: crates/format/src/far.rs.\n${mattText(options.name, finishOf(who, options.matt))}` : '');
+  }).trim() + (options.matt ? `\n// It gets no highlight, and its painted look is finished so: crates/format/src/far.rs.\n${mattText(options.name, finishOf(who, options.matt))}` : '')
+    + (options.ends ? `\n// Nothing of it is drawn past its own look: crates/format/src/far.rs.\n${endsText(options.name)}` : '');
   const plain = strip(code);
   const module: ShaderModule = {
     name: options.name, wgsl: code, hash: createHash('sha256').update(code).digest('hex'),
     nodes: options.nodes ?? steps(near(options.name, plain)),
     textures: textures.length, maxOffset: options.maxOffset ?? 0, usesExtra: [...(options.extra ?? [])], ...(options.kinds?.length ? { kinds: [...options.kinds] } : {}), animated: /\.time\b|\bws_live\b/.test(plain),
   };
+  if (options.ends && !new RegExp(`\\bfn\\s+move_${options.name}\\s*\\(`).test(plain)) throw new ZoneError(who, "it says ends: 'own look' and moves nothing", `write move_${options.name}, which brings the thing out of sight before ws_own_look() metres`);
   const lost = options.kinds?.find((k) => !options.extra?.includes(k));
   if (lost !== undefined) throw new ZoneError(who, `'${lost}' in kinds is no extra point data of its`, 'name only what extra names');
   checkModule(module);

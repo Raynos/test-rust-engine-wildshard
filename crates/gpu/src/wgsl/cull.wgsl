@@ -11,6 +11,8 @@
 // The draw list for a cluster with the baked look, by how it is blended and its sides.
 const CUT_OUT = 8u;
 const ASKS = true;   // what hides it
+// In the table of materials only, `PlacedRow::ENDS`: nothing of it is drawn where its own look has begun to end.
+const ENDS = 0x1000000u;
 const FAR_LOOK = 256u;
 // How rough a cluster's painted look is: `format::far::finish`. Loose leaves only say matt.
 fn ws_finish_of(flags: u32) -> u32 {
@@ -71,6 +73,7 @@ fn cull(@builtin(global_invocation_id) id: vec3u) {
   var baked = c.material == BAKED;
   var far_list = 0u;
   var kept_list = 0u;   // the same for one that still has its own material
+  var ends = false;     // its thing ends where its own look does
   var hazed = false;    // its zone has a haze of its own, so all that is far there is on that list
   var by_near = false;  // it wears its near shader at any distance: `CellRow::BY_NEAR`
   if (bits == FROM_TABLE) {
@@ -92,6 +95,8 @@ fn cull(@builtin(global_invocation_id) id: vec3u) {
     } else {
       material = cell.materials + select(c.material, kept, by_near);
       bits = ws_tables[8u + material];
+      ends = (bits & ENDS) != 0u;
+      bits &= ~ENDS;
       // Past the blend this one goes there too, though its own file has not made it painted yet.
       if ((bits & KEEPS) != 0u) { far_list = kept_list; }
     }
@@ -108,6 +113,8 @@ fn cull(@builtin(global_invocation_id) id: vec3u) {
   let sy = vec3f(inst.r0.y, inst.r1.y, inst.r2.y);
   let sz = vec3f(inst.r0.z, inst.r1.z, inst.r2.z);
   let grow = sqrt(max(dot(sx, sx), max(dot(sy, sy), dot(sz, sz))));
+  // Its shader has sunk it by then, and the painted look would show it where it was.
+  if (ends && length(at) - c.radius * grow >= ws_frame.blend.x) { return; }
   // Nothing moves past the blend: see `keep` in entry.wgsl.
   let moves = (bits & 8u) != 0u && length(at) - c.radius * grow < ws_frame.blend.y;
   let room = select(0.0, 2.0, moves);

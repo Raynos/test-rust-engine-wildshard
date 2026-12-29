@@ -92,3 +92,7 @@ folders. If something is wrong, it says what, and makes nothing. Who lives there
 The 281.25 m hold for every zone. A shader of your own may take 1,200 steps for a pixel, or the cook refuses
 it. A zone that needs up to 1,600 says why in `defineZone`: `budget: { groups: 8, steps: 1600, why: '...' }`. Every loop
 runs a fixed number of times, 16 at most, such as `loop(8, ...)`.
+
+Fine things that should end with distance, such as frames before a wall that has them painted on too, sink into it with a
+`move_` and say `wgsl({ ends: 'own look' })`. Then none of them is drawn past `ws_own_look()` metres, about 160 on a large
+screen and 45 in a small window. Without that word they would come back there. In Low graphics, so on phones, they stay.

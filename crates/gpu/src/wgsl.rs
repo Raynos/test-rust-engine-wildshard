@@ -219,6 +219,23 @@ fn matt(shaders: &[ZoneShader]) -> Vec<usize> {
     shaders.iter().enumerate().filter(|(_, s)| says(s)).map(|(i, _)| i).collect()
 }
 
+/// Which of them say that their thing ends where its own look does.
+fn ending(shaders: &[ZoneShader]) -> Vec<usize> {
+    let says = |s: &ZoneShader| s.moves && shaders.iter().any(|t| format::far::ends_of(&t.wgsl, &s.name));
+    shaders.iter().enumerate().filter(|(_, s)| says(s)).map(|(i, _)| i).collect()
+}
+
+/// How much of a move is left where the own look gives way. What ends there stays where its move has brought it.
+const KEEP_MOVE: &str = "let keep = select(1.0 - smoothstep(ws_frame.blend.x, ws_frame.blend.y, length(v.pos + base)), 0.0, bare);";
+const HOLD_MOVE: &str = "let keep = select(select(1.0 - smoothstep(ws_frame.blend.x, ws_frame.blend.y, length(v.pos + base)), 1.0, held), 0.0, bare);";
+
+/// Only a zone that asks for it has this in its text.
+const OWN_LOOK: &str = "
+// Metres from the eye where the own look of zones begins to give way to the painted one: 160 on a large screen, less on a
+// small one or when detail gives way. What ends with it has to be out of sight by then.
+fn ws_own_look() -> f32 { return ws_frame.blend.x; }
+";
+
 /// The whole module for a group. With no shaders it is the baked look.
 pub fn group(shaders: &[ZoneShader], alpha: Alpha) -> String {
     group_under(None, shaders, alpha)
@@ -261,6 +278,7 @@ fn assemble(
     let mut moves = String::new();
     let mut surfaces = String::new();
     let matt = matt(shaders);
+    let ending = ending(shaders);
     if shaders.is_empty() {
         surfaces.push_str("  let baked = ws_baked(v.baked, v.col.a, unlit, ws_finish(v.ids), p);\n  light = ws_shade(baked, p, z);\n");
         surfaces.push_str("  alpha = baked.alpha;\n");
@@ -296,8 +314,9 @@ fn assemble(
             if s.moves {
                 writeln!(
                     moves,
-                    "      case {i}u: {{ offset = move_{}(v, m, z); }}",
-                    s.name
+                    "      case {i}u: {{ offset = move_{}(v, m, z);{} }}",
+                    s.name,
+                    if ending.contains(&i) { " held = true;" } else { "" }
                 )
                 .unwrap();
             }
@@ -330,6 +349,10 @@ fn assemble(
         .replace("//@LOOK\n", look)
         .replace("//@MIST\n", mist);
     let mut entry = entry;
+    if !ending.is_empty() {
+        debug_assert_eq!(entry.matches(KEEP_MOVE).count(), 1);
+        entry = entry.replacen("    var offset = vec3f(0.0);\n", "    var offset = vec3f(0.0);\n    var held = false;\n", 1).replacen(KEEP_MOVE, HOLD_MOVE, 1);
+    }
     let texts = if text.is_empty() { shaders } else { text };
     if let Some(s) = sky.filter(|_| hazes(sky, texts)) {
         entry = entry.replacen("light = ws_fog(light, p, z);", "light = ws_zone_fog(light, p, z);", 1);
@@ -698,7 +721,7 @@ fn join(shaders: &[ZoneShader], sky: Option<&ZoneShader>, entry: &str) -> String
     out.push_str(SHADE);
     let screen = uses_screen(shaders);
     // A sky's text comes in with its haze, so it counts too.
-    for (name, text) in [("ws_whole", WHOLE), ("ws_once", ONCE)] {
+    for (name, text) in [("ws_whole", WHOLE), ("ws_once", ONCE), ("ws_own_look", OWN_LOOK)] {
         let reads = |s: &ZoneShader| s.wgsl.contains(name);
         if shaders.iter().any(reads) || hazes(sky, shaders) && sky.is_some_and(reads) {
             out.push_str(text);
@@ -1206,6 +1229,31 @@ mod tests {
         let light = &SHADE[SHADE.find("fn ws_light_from(").unwrap()..];
         let ends = light.find("if (s.rough > 50.0) { return strength * ndl * s.color * (1.0 - s.metal) / PI; }").unwrap();
         assert!(ends < light.find("sqrt(").unwrap());
+    }
+
+    /// What ends with its own look stays sunk past it, and a zone without such a shader has the text it always had.
+    #[test]
+    fn what_ends_with_its_own_look_is_held_and_others_keep_their_code() {
+        assert!(ENTRY.contains(KEEP_MOVE));
+        let mut bars = shader("bars", true);
+        bars.wgsl = bars.wgsl.replace("v.time + v.seed", "v.time + v.seed + ws_own_look()") + "\n" + &format::far::ends_text("bars");
+        for alpha in [Alpha::Solid, Alpha::Mask] {
+            let before = group(&[shader("rock", false), shader("leaf", true)], alpha);
+            assert!(!before.contains("held") && !before.contains("ws_own_look") && before.contains(KEEP_MOVE));
+            let code = group(&[shader("leaf", true), bars.clone()], alpha);
+            check(&code);
+            assert!(code.contains("offset = move_leaf(v, m, z); }") && code.contains("offset = move_bars(v, m, z); held = true; }"));
+            assert!(code.contains(HOLD_MOVE) && !code.contains(KEEP_MOVE));
+        }
+        // What nothing moves can't be out of sight, so the word alone does nothing. Nor does a neighbour's.
+        assert_eq!(super::ending(&[ZoneShader { moves: false, ..bars.clone() }, shader("bar", true), bars]), [2]);
+        // The three steps that choose what is drawn read the mark out of the table, and none hands it on.
+        for (name, code) in [("cull", include_str!("wgsl/cull.wgsl")), ("cover", include_str!("wgsl/cover.wgsl")), ("trunks", include_str!("wgsl/trunks.wgsl"))] {
+            assert!(code.contains(&format!("const ENDS = {:#x}u;", PlacedRow::ENDS)), "{name}");
+            assert_eq!(code.matches("bits &= ~ENDS;").count(), (name != "cover") as usize, "{name}");
+        }
+        let others = PlacedRow::bits(7, true, 255, 255) | PlacedRow::NO_FOG | PlacedRow::MIRROR | PlacedRow::STANDARD | PlacedRow::KEEPS[0] | PlacedRow::KEEPS[1];
+        assert_eq!(others & PlacedRow::ENDS, 0);
     }
 
     /// The finish goes from a cluster's flags to its pixels, past all else that goes the same way: the layer of a floor and

@@ -45,6 +45,15 @@ test('a look that keeps its picture far away reaches the pack, and needs its fun
   await assert.rejects(build((z) => { for (const [i, look] of ['red', 'tan', 'grey'].entries()) z.add(box(look, surface(cliff, { ...maps, beds: paint(2, 2, () => [i, 0, 0]) }, { far: { look, turns: { beds: 1 } } }))); }), /3 looks that keep/);
 });
 
+test('what ends with its own look says so in its own text, and has to move', async () => {
+  const code = `${body('sand')}\nfn move_sand(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f { return -v.nrm * smoothstep(0.5, 0.9, distance(v.eye, v.pos) / ws_own_look()); }`;
+  const plain = wgsl({ name: 'sand', code, maxOffset: 1 }), ends = wgsl({ name: 'sand', code, maxOffset: 1, ends: 'own look', matt: true });
+  assert.equal(plain.module.wgsl, code);
+  assert.ok(ends.module.wgsl.endsWith('\nconst ws_ends_sand = 1u;') && ends.module.wgsl.includes('\nconst ws_matt_sand = 31u;'));
+  assert.equal(ends.module.nodes, plain.module.nodes);
+  await refuses(() => { wgsl({ name: 'sand', code: body('sand'), ends: 'own look' }); }, /shader 'sand'/, /moves nothing/);
+});
+
 test('a matt shader says so in its own text, and costs no step more', async () => {
   const code = body('sand'), plain = wgsl({ name: 'sand', code }), matt = wgsl({ name: 'sand', code, matt: true });
   assert.equal(plain.module.wgsl, code);

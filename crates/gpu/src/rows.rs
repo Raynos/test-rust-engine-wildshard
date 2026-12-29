@@ -370,6 +370,9 @@ impl PlacedRow {
     pub const MIRROR: u32 = 1 << 15;
     /// Add this for a material with `fog: false`.
     pub const NO_FOG: u32 = 1 << 14;
+    /// Add this for a material whose thing ends where its own look does, `format::far::ends_text`. Only in the table of
+    /// materials: the steps that choose what is drawn read it and clear it, for what is drawn has other things in this bit.
+    pub const ENDS: u32 = 1 << 24;
     /// Add this for a standard material: `params[0].w` is how rough it is and `params[1].w`
     /// how metallic.
     pub const STANDARD: u32 = 1 << 27;

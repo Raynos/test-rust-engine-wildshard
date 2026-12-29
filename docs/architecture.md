@@ -381,6 +381,9 @@ fn haze_NAME(light: vec3f, p: PixelIn, m: MaterialRow, z: ZoneRow) -> vec3f   //
 - `px` is the pixel's place on screen, for dither patterns. In the far bake it is 0, so a
   shader must look right on average without it.
 - Movement may depend on `eye`, for things that turn to face you, but never past `maxOffset`.
+- A move ends with the zone's own look, and the painted one shows the thing where it stood. For what a move hides with
+  distance, such as window fronts that sink into their wall, say `ends: 'own look'`: past that nothing of it is drawn.
+  `ws_own_look()` is where that begins, in metres from the eye, and the move must be done at nine tenths of it.
 - A live value reaches a shader as a parameter holding its index: `ws_live(u32(param))`.
 - **Less in low graphics:** `/*ws_high*/ this /*ws_low or that*/`, which the kit's `high(this, that)` writes. The page
   cuts one of the two out before the card gets the text, with the marks (`wgsl::for_graphics`). So high graphics have the
