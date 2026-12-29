@@ -2365,7 +2365,7 @@ async fn restart(app: Rc<RefCell<App>>) {
         let filled = match &mut world {
             Some(w) => {
                 w.own_shaders = Shaders::of(taken.own_shaders(), params.painted);
-                w.swift = params.swift_on(taken.share); // the pools may be smaller now
+                (w.swift, w.regain) = (params.swift_on(taken.share), params.regain); // the pools may be smaller now
                 w.refill(&mut r).await
             }
             None => fill(&mut r, &params, &groups).map(|_| ()),
@@ -2511,7 +2511,7 @@ async fn run(
     let world = if let Some(loading) = loading {
         let world = match World::open(&params, &mut renderer, loading, Shaders::of(taken.own_shaders(), params.painted)).await {
             Ok(mut w) => {
-                w.swift = params.swift_on(taken.share);
+                (w.swift, w.regain) = (params.swift_on(taken.share), params.regain);
                 w
             }
             Err(e) => {

@@ -104,8 +104,8 @@ const FLOORS_EVERY: u32 = 8;
 const SWIFT: [f32; 2] = [12.0, 25.0];
 /// Whoever is faster than this, in metres a second, needs all loaders: see `rest`. A horse is slower.
 const HURRY: f32 = 20.0;
-/// Seconds in which detail halves then, and comes back.
-const SWIFT_S: f64 = 6.0;
+/// Seconds in which detail halves then. How soon it comes back says `World::regain`: whoever stops looks at it.
+const SWIFT_S: f32 = 6.0;
 /// When nothing has been on its way for so many seconds although something is missing, it has no
 /// room. Then what is there is all there will be: one can fly, and the view is complete.
 const NO_MORE: [f32; 2] = [1.0, 3.0];
@@ -389,8 +389,11 @@ pub struct World {
     /// Whoever knows the pools sets it.
     pub swift: f32,
     is_swift: bool,
-    /// When detail has slid to where it belongs since that changed. 0: it has.
-    slides_until: f64,
+    /// `Params::regain`.
+    pub regain: f32,
+    /// Detail slides quickly since that changed, until it is where it belongs. Not until some time: with long frames the
+    /// slide takes longer, and what was left of it then came at the usual 3 % a second.
+    slides: bool,
     /// `Params::lead` and `Params::behind`.
     lead: f32,
     behind: f32,
@@ -794,7 +797,8 @@ impl World {
             few_pages: steering::page_limit(&r.pools.sizes, shapes, 0),
             swift: 1.0,
             is_swift: false,
-            slides_until: 0.0,
+            regain: SWIFT_S,
+            slides: false,
             page_part: vec![NO_PART; brain.cfg.page_slots as usize],
             pushed: Pushed::new(brain.cfg.page_slots as usize),
             asked_of: vec![Asked::default(); TICKETS],
@@ -1906,12 +1910,13 @@ impl World {
             let share = if is_swift { self.swift } else { 1.0 };
             set_picture(&mut self.brain, r.size(), self.most_rows, share);
             // Quicker than for another canvas: nobody sees it in such flight, and whoever stops wants to look.
-            self.slides_until = now + SWIFT_S;
+            let seconds = if is_swift { SWIFT_S } else { self.regain };
+            self.slides = true;
             let cfg = &mut self.brain.cfg;
-            let quick = 1.1 * std::f32::consts::LN_2 / SWIFT_S as f32;
+            let quick = 1.1 * std::f32::consts::LN_2 / seconds;
             (cfg.coarser_per_s, cfg.finer_per_s) = (quick, quick);
-        } else if self.slides_until > 0.0 && now > self.slides_until {
-            self.slides_until = 0.0;
+        } else if self.slides && !self.brain.slides() {
+            self.slides = false;
             let usual = Config::laptop();
             (self.brain.cfg.coarser_per_s, self.brain.cfg.finer_per_s) = (usual.coarser_per_s, usual.finer_per_s);
         }

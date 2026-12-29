@@ -174,6 +174,8 @@ pub struct Params {
     /// before anybody could look at it, and loading it takes a hot phone the power that its pictures need. 1 is off.
     /// Where the address says nothing the pools decide: `swift_on`.
     pub swift: Option<f32>,
+    /// Seconds until whoever stops after such flight has all of the detail again.
+    pub regain: f32,
     /// A picture is sent before the streamer works for the next one: `World::update`. For Safari, which begins a worker's next
     /// picture only when the graphics card is done with the last, so that otherwise each of the two waits for the other.
     pub early: bool,
@@ -312,6 +314,7 @@ impl Default for Params {
             behind: 0.0,
             copied: None,
             swift: None,
+            regain: 2.0,
             early: false,
             between: 0,
             worn: 0,
@@ -648,6 +651,7 @@ impl Params {
             "copied" => self.copied = Some(between(value, 64.0, 4096.0)? as u32),
             "behind" => self.behind = between(value, 0.0, 2.0)?,
             "swift" => self.swift = Some(between(value, 0.25, 1.0)?),
+            "regain" => self.regain = between(value, 0.5, 20.0)?,
             "early" => self.early = on()?,
             "between" => self.between = between(value, 0.0, 4.0)? as u32,
             "hide" => self.hide = between(value, 0, 3)?,

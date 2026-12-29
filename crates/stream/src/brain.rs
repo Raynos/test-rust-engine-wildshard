@@ -1379,6 +1379,10 @@ impl Brain {
         self.rows[1] = rows.max(100.0);
         self.cfg.aspect = aspect;
     }
+    /// Is detail still on its way to where [`Self::set_picture`] wants it?
+    pub fn slides(&self) -> bool {
+        self.rows[0] != self.rows[1]
+    }
 
     /// What the graphics card really had on its lists, a few frames ago. `short`: something
     /// was left out, so there would have been more.

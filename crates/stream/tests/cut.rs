@@ -206,6 +206,36 @@ fn detail_follows_the_canvas() {
     }
 }
 
+/// Whoever stops after fast flight has all detail again after about two seconds. With pictures that take longer than a slide
+/// may count it takes longer, but it goes on until it is there.
+#[test]
+fn detail_slides_until_it_is_there() {
+    let world = small_world(1);
+    let at = WorldPos::new(0, 0, [20.0, 40.0, 20.0]);
+    for (step, most_s) in [(1.0 / 60.0, 2.1), (1.0 / 30.0, 2.1), (0.2, 4.2)] {
+        let mut rig = Rig::new(small(), Net::local(), &world, 1);
+        rig.brain.set_picture(558.0, 1.5);
+        rig.settle(at, 60.0);
+        // Until it has arrived detail steps, and an arrival takes two sweeps without a change, or a little flight.
+        for i in 0..240 {
+            rig.frame(at, [if i < 120 { 1.0 } else { 0.0 }, 0.0, 0.0], false, &mut |work| work());
+        }
+        assert!(!rig.brain.slides());
+        rig.brain.cfg.finer_per_s = 1.1 * std::f32::consts::LN_2 / 2.0;
+        rig.brain.set_picture(1116.0, 1.5);
+        rig.step = step;
+        let mut seconds = 0.0;
+        while rig.brain.slides() {
+            rig.frame(at, [0.0; 3], false, &mut |work| work());
+            rig.check().unwrap();
+            seconds += step;
+            assert!(seconds <= most_s, "{step} s a picture: still {} rows after {seconds} s", rig.brain.cfg.rows);
+        }
+        assert!(seconds > 1.5, "{seconds} s");
+        assert_eq!(rig.brain.cfg.rows, 1116.0, "all of it, not only nearly");
+    }
+}
+
 /// What is drawn never changes by more than a few per cent in a second, and not at all while the
 /// camera stands, however much the world before it asks for.
 #[test]
