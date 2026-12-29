@@ -163,8 +163,8 @@ fn surface_pine_lamplit(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   return s;
 }`,
 });
-export interface LamplitOptions { name: string; map: Texture; pictured: boolean; tint: Color; shine: Color; repeat: [number, number]; rough: number; metal: number; double: boolean }
-export const lamplitMaterial = ({ name, pictured, shine, double, ...o }: LamplitOptions): SurfaceMaterial => surface(plain, { ...o, pictured: pictured ? 1 : 0, shine: [shine.r, shine.g, shine.b] }, { name, side: double ? 'double' : 'front' });
+export interface LamplitOptions { /** Has words on it, so it keeps its picture in low graphics too. */ lettered?: boolean; name: string; map: Texture; pictured: boolean; tint: Color; shine: Color; repeat: [number, number]; rough: number; metal: number; double: boolean }
+export const lamplitMaterial = ({ name, pictured, shine, double, lettered, ...o }: LamplitOptions): SurfaceMaterial => surface(plain, { ...o, pictured: pictured ? 1 : 0, shine: [shine.r, shine.g, shine.b] }, { name, side: double ? 'double' : 'front', ...(lettered ? { painted: false } : {}) });
 
 /** What lies behind the rock: nothing. The haze of the halls settles on it like on everything else. */
 const behind: Shader = wgsl({
