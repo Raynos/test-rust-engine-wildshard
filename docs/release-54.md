@@ -25,16 +25,19 @@ Nine Dragon City anew, with railings, on top of [release 53.5](release-53.5.md).
 
 ## Known
 
-- **Only the stair tower's railings and landings were tested before the release.** The rest of the city's railings are being tested now. A first run of that test stood in these notes for
-  some minutes; it was void, because its list of railings lay 250 m too high
+- **Railings, tested after the release:** a program ran straight at them 16,447 times and got through 37 times (0.2 %). With the same list it was 5,077 of 16,250 (31 %) in 53.5's city.
+  About half of the plain city's railings could be tried. All 162 main ways can be walked there and back
+- **Still not solid:** two stairs where the program fell through the drawn floor, 24 and 19 tries (Bird Market to Sparrow Town, Boat Yards to Riverside), as before 54,
+  and things drawn beside the main ways, about 3,800 tries through them, some 10 % fewer than before
 - **The city's riverside costs more:** 64 FPS and 71 before, at 3456 x 2234 on this Mac, 12.7 ms a frame on the card and 10.9 before. The start on the
   Night Market costs the same, 43 to 45 FPS. The new city was loaded twice, the one online once
 - **More jumps that stay: 60 in the new city and 47 in the one before,** on the same flight, filmed on the same Mac with 1 MB a frame. 8 of the 13 come on the approach by air.
   A jump that stays is a shape that changes at once and stays changed. All jumps together are 510, and 521 before. One cause is found: on the approach the window fronts of the plain
   towers come up tile by tile as black squares over their lit windows, in the city before as well. The cure is planned for release 56
-- **On computers with little graphics memory the city has holes.** The browser says it has less than 8 GB, or has lost the graphics card before.
-  At the riverside one house has no front, in Hum Street windows and balconies are missing and black boxes stand there. Seen on 28 December
-  at eight places in High; both gates, the roof and the view from outside look nearly the same. Earlier releases weren't part of this comparison
+- **On many computers the city has holes, not on Macs with an Apple chip and more than 8 GB of memory.** The page picks one of three sizes for its stores of shapes. With the middle
+  size, which most computers without an Apple chip and all that report 8 GB get, and with the small one, for less than 8 GB or after the graphics card was lost once, houses
+  at the riverside, in Hum Street and at a low roof lack fronts, windows and balconies. Seen on 28 December in High, eight places with the small size, four with
+  the middle one, one look each. The start has no missing parts in any size. Earlier releases weren't part of this comparison
 - **On phones the city is the one from before,** so its railings can still be walked through there
 - **On an iPhone 13 the page once climbed from 809 to 1,021 MB inside the city's east gate, and fell back at once.** Seen on 53.5, without a crash; the cause isn't found yet.
   At Driftwood's shore it falls under 30 FPS for some seconds
