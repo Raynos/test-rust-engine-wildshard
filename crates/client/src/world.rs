@@ -45,6 +45,7 @@ use crate::layout::{Layout, Place};
 use crate::loader::{MAP, SOLID, near_out};
 use crate::loaders::{LOADERS, Loaders};
 use crate::looks::{light_of_all, shafts_at, takes_shadows};
+use crate::rests::{self, Line};
 use crate::traits::{Told, Traits};
 use crate::who::Who;
 use crate::maps;
@@ -114,6 +115,9 @@ const LATE_S: f32 = 0.5;
 /// Milliseconds after which one can fly whatever is still missing, once all that was to come is on the
 /// disk: with ground to stand on, and without. On a slow computer detail may arrive for ever.
 const PATIENCE: [f64; 2] = [10_000.0, 30_000.0];
+/// While detail still grows from what is known of a place, the first picture of all waits so many milliseconds more: who plays
+/// already would see each step.
+const RISES_MOST: f64 = 2_000.0;
 /// Whoever has jumped may go on as soon as all is there within so many metres, whatever is missing further off.
 const NEAR_M: f32 = 30.0;
 /// The same behind a still picture, where nobody has to look on while the rest of the street comes.
@@ -316,6 +320,8 @@ pub struct World {
     /// After a jump: whoever is here may go on, as all is there within `NEAR_M`. Not at the start of a visit: that waits
     /// for the whole view, `flown`.
     let_go: bool,
+    /// Since when the first picture of all is good enough to fly: see `RISES_MOST`.
+    good_at: f64,
     /// Something lies over the picture, and all is there within `UNSEEN_M` since the camera was put here.
     unseen: bool,
     street_here: bool,
@@ -394,6 +400,13 @@ pub struct World {
     /// Detail slides quickly since that changed, until it is where it belongs. Not until some time: with long frames the
     /// slide takes longer, and what was left of it then came at the usual 3 % a second.
     slides: bool,
+    /// What held at rest in zones that don't fit: what came with the world, and what this browser remembers, also of other
+    /// sizes of the store. `Params::rested`.
+    rests: [Vec<Line>; 2],
+    keeps_rests: bool,
+    store_pages: u32,
+    /// `Params::made`.
+    made: String,
     /// `Params::lead` and `Params::behind`.
     lead: f32,
     behind: f32,
@@ -554,6 +567,7 @@ impl World {
         let mut names = Vec::new();
         let mut found = Vec::new();
         let mut traits = Told::default();
+        let mut held = Vec::new();
         let odd = "a loader sent something odd";
         // All at once: one that fails must not wait for one that is still loading.
         let all = JsFuture::from(js_sys::Promise::all(&l.first)).await;
@@ -569,6 +583,7 @@ impl World {
             if let Some(text) = get(&first, "traits").as_string() {
                 match Told::read(&text) {
                     Ok(all) => {
+                        held = rests::read(&text);
                         crate::who::meet(&all);
                         traits = all;
                     }
@@ -760,6 +775,7 @@ impl World {
             jumped: false,
             frames_here: 0,
             fit_here: false,
+            good_at: f64::INFINITY,
             let_go: false,
             unseen: false,
             street_here: false,
@@ -801,6 +817,10 @@ impl World {
             is_swift: false,
             regain: SWIFT_S,
             slides: false,
+            rests: if p.remembers { [held, rests::read(&p.rested)] } else { [Vec::new(), Vec::new()] },
+            keeps_rests: p.remembers && p.world.is_some(),
+            store_pages: 0,
+            made: p.made.clone(),
             page_part: vec![NO_PART; brain.cfg.page_slots as usize],
             pushed: Pushed::new(brain.cfg.page_slots as usize),
             asked_of: vec![Asked::default(); TICKETS],
@@ -844,9 +864,41 @@ impl World {
         ];
         gpu::js::step("laid", gpu::js::obj(&laid).into());
         (0..world.kinds.len()).for_each(|k| world.only_read(k));
+        world.knows_rests(r.pools.sizes.pages);
         world.stand_whole();
         world.fill(r).await?;
         Ok(world)
+    }
+
+    /// What the browser calls a zone: the name of its tables, for the release is in it.
+    fn mark_of(&self, name: &str) -> String {
+        crate::params::beside(&self.made, name, "tables").rsplit('/').next().unwrap_or(name).to_owned()
+    }
+
+    /// Tells the streamer where something held. The browser's own come last, and so they count where both know the same place.
+    fn knows_rests(&mut self, pages: u32) {
+        self.store_pages = pages;
+        for (kind, k) in (0..).zip(&self.kinds) {
+            let file = self.mark_of(&k.name);
+            for l in rests::fitting(&self.rests[0], &k.name, pages).chain(rests::fitting(&self.rests[1], &file, pages)) {
+                self.brain.knows_rest(kind, &l.rest);
+            }
+        }
+    }
+
+    /// All that the browser is to remember, whenever there is something new: also what it knew of other sizes of the store.
+    pub fn rested(&mut self) -> Option<String> {
+        if !self.brain.has_rested_anew() || !self.keeps_rests {
+            return None;
+        }
+        let pages = self.store_pages;
+        let names: Vec<_> = self.kinds.iter().map(|k| self.mark_of(&k.name)).collect();
+        let mut all: Vec<_> = self.brain.known_rests().map(|(kind, rest)| Line { zone: names[kind as usize].clone(), pages, rest }).collect();
+        let others = self.rests[1].drain(..).filter(|l| l.pages != pages && names.contains(&l.zone));
+        all.extend(others);
+        all.truncate(rests::MOST);
+        self.rests[1] = all;
+        Some(rests::write(&self.rests[1]))
     }
 
     /// Tells the streamer which pictures of a kind that is open anything reads, where few shaders are made, and else which only
@@ -969,6 +1021,7 @@ impl World {
         self.brain = new_brain(&self.source, r, shapes, self.detail, (self.back, self.view), ahead, self.own_most, self.pieces)?;
         self.first_shape = r.pools.sizes.pages.saturating_sub(shapes);
         self.few_pages = steering::page_limit(&r.pools.sizes, shapes, 0);
+        self.knows_rests(r.pools.sizes.pages);
         shut_out(&mut self.brain, &self.kinds);
         // Whoever flies already has seen it all.
         let mist = if self.fit_here { 0.0 } else { self.mist };
@@ -994,6 +1047,7 @@ impl World {
         self.last_at = None;
         (self.fit_here, self.frames_here, self.idle_for) = (false, 0, 0.0);
         self.let_go = false;
+        self.good_at = f64::INFINITY;
         self.street_here = false;
         self.fill(r).await
     }
@@ -1734,7 +1788,8 @@ impl World {
         let waits = !self.fit_here && waits();
         // Finer detail would only take the line from the zones that one waits for.
         self.brain.wait_for_zones(waits);
-        self.brain.only_to_fly(self.only && !self.fit_here);
+        let was_good = self.good_at < f64::INFINITY;
+        self.brain.only_to_fly(self.only && !self.fit_here && !was_good);
         self.brain.sky_counts(if self.fit_here { 1.0 } else { self.sky });
         if waits {
             return false;
@@ -1742,7 +1797,11 @@ impl World {
         if !r.can_draw() {
             return false;
         }
-        let good = self.brain.fit_to_fly();
+        let mut good = self.brain.fit_to_fly();
+        if good && !self.flown && self.keeps_rests {
+            self.good_at = self.good_at.min(now_ms());
+            good = !self.brain.is_still_low() || now_ms() - self.good_at > RISES_MOST;
+        }
         let came = self.frames_here > 3;
         // Where nearly all is painted, and shaders are made beside the pictures, nothing is missing until then: the
         // sky is a plain one, and leaves are painted too.

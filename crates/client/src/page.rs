@@ -1295,6 +1295,8 @@ const START_MARK: &str = "engine2.starting";
 const ENDS_MARK: &str = "engine2.ended";
 /// Holds the size that a lost card left us with, or that has run well for a while.
 const KNOWN_MARK: &str = "engine2.pools";
+/// Holds how much detail held where the camera stood: `rests.rs`.
+const RESTS_MARK: &str = "engine2.rests";
 /// When this tab loaded itself again, and how often within how many milliseconds is enough.
 const AGAIN_MARK: &str = "engine2.again";
 const MANY_AGAIN: usize = 3;
@@ -1433,6 +1435,7 @@ pub fn start() -> Result<(), JsValue> {
             ("died", died),
             ("ends", (ends as f64).into()),
             ("known", known),
+            ("rested", marks(&window, "getItem", &[RESTS_MARK])),
             ("phone", is_phone(&window).into()),
             ("low", get(&window, "lowGraphics")),
             ("picked", get(&window, "pickedGraphics")),
@@ -1503,6 +1506,9 @@ pub fn start() -> Result<(), JsValue> {
         }
         if let Some(name) = text("known") {
             marks(&p.window, "setItem", &[KNOWN_MARK, &name]);
+        }
+        if let Some(all) = text("rested") {
+            marks(&p.window, "setItem", &[RESTS_MARK, &all]);
         }
         if let Some(name) = text("pools") {
             p.starts.replace(Some(name));

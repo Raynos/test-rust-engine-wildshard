@@ -1526,6 +1526,15 @@ mod native {
                             });
                             let told = told.collect::<Vec<_>>().join(", ");
                             println!("{} {name} {place} {:?} {:.0?}: {told}", if along { "ALONG" } else { "ARRIVES" }, at.cell, at.m);
+                            // For the head of the world's .traits: where people arrive, and what held there.
+                            if !along {
+                                while t.now - from < 90.0 && !t.brain.known_rests().any(|(_, r)| r.at == *at) {
+                                    t.frame(*at, dir(*yaw, 0.0), false);
+                                }
+                                let held = t.brain.known_rests().filter(|(_, r)| r.at == *at);
+                                let held: Vec<_> = held.map(|(_, rest)| client::rests::Line { zone: name.clone(), pages: sizes.pages, rest }).collect();
+                                print!("{}", client::rests::write(&held));
+                            }
                         }
                     }
                     continue;

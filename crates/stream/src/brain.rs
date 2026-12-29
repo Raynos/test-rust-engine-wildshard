@@ -65,6 +65,8 @@ pub enum Sabotage {
     BeginAtFull,
     /// After a jump the sky waits behind all large shapes.
     SkyWaits,
+    /// Load the lamps of the zone one stands in behind all that is only finer, and let one go before they light.
+    LampsWait,
     /// A sweep takes as long as it takes, however little a slow processor leaves it.
     SweepAsItComes,
 }
@@ -1732,6 +1734,7 @@ impl Brain {
         self.snap = i.now < self.snap_until;
         self.count_rest(&i.cam);
         self.cam = i.cam;
+        self.remember_here();
         // How fast the nearest surface is coming, for each metre flown.
         if self.jump || self.moved > 500.0 {
             self.closing = 0.0;

@@ -88,7 +88,7 @@ impl Brain {
     /// Is everything in view good enough to begin a flight?
     pub fn fit_to_fly(&self) -> bool {
         // Something must have come at all, and what it leads to must have been looked at.
-        !self.jump && !self.is_too_low() && self.want_due.len() < 64 && self.good_enough() && self.stands_on_something() && (self.follow.sky <= 1.0 || self.skyline.known())
+        !self.jump && !self.is_too_low() && self.want_due.len() < 64 && self.good_enough() && self.stands_on_something() && self.lamps_light() && (self.follow.sky <= 1.0 || self.skyline.known())
     }
 
     /// Is the zone here there with at least its first group? In the first frames nobody knows yet that

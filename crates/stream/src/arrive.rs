@@ -35,11 +35,26 @@ const HARDLY: f32 = 0.5;
 const LOWER: f32 = 1.0;
 /// Halvings that detail may grow by at once: what lies beyond is only known after that.
 pub(crate) const GROWS: f32 = 0.5;
+/// After so many seconds in which nothing comes any more, what is there holds.
+const HOLDS_S: f32 = 1.0;
+/// The same at a place of the same kind that stands elsewhere in the world: something else stands beside it.
+const ELSEWHERE: f32 = 0.5;
 /// So many rests are remembered. A walk through one zone has more, but one that is near by takes the place of the old one.
 const RESTS: usize = 64;
 /// It is the same place within so many metres, and looks the same way within 50 degrees, as a cosine.
 const NEAR_BY: f32 = 20.0;
 const SAME_WAY: f32 = 0.643;
+
+/// What held at rest somewhere, for another visit or another canvas: `down` is in halvings for a picture of [`ROWS`] rows at
+/// `limit_px` [`PX`]. A store of the same size holds as many pages for the same distances, however fine the picture is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rested {
+    pub at: WorldPos,
+    pub dir: V3,
+    pub down: f32,
+}
+const ROWS: f32 = 1_000.0;
+const PX: f32 = 1.7;
 
 /// Where the camera rested, which way it looked, in which kind, and the halvings that it had then.
 #[derive(Clone, Copy)]
@@ -71,12 +86,18 @@ pub(crate) struct Arrive {
     pub same_since: f64,
     /// When the need itself last decided, between two sweeps.
     pub decided: f64,
+    /// What holds here is remembered already.
+    pub is_told: bool,
+    /// Detail began near what holds here, so it only takes small steps from there: a large one would go too far and come back.
+    pub is_near: bool,
+    /// And nobody outside has asked for it yet.
+    pub is_new: bool,
 }
 
 impl Arrive {
     pub fn new(kinds: usize, page_slots: u32) -> Self {
         let low = Self::low_in(page_slots);
-        Self { low, large: vec![false; kinds], held: Vec::with_capacity(RESTS), oldest: 0, grows: false, goes_on: false, began: 0.0, at: 0.0, needed: 0, same_since: 0.0, decided: 0.0 }
+        Self { low, large: vec![false; kinds], held: Vec::with_capacity(RESTS), oldest: 0, grows: false, goes_on: false, began: 0.0, at: 0.0, needed: 0, same_since: 0.0, decided: 0.0, is_told: false, is_near: false, is_new: false }
     }
 
     fn low_in(whole_pages: u32) -> f32 {
@@ -101,15 +122,24 @@ impl Arrive {
         self.large[new.kind as usize] |= new.down > HARDLY;
     }
 
+    /// The halvings that held at this very place, or a little more than at the same place where that kind stands elsewhere.
+    fn held_here(&self, at: &WorldPos, dir: V3, kind: u32) -> Option<f32> {
+        let same_way = || self.held.iter().filter(|h| h.kind == kind).filter(|h| dot(h.dir, dir) > SAME_WAY);
+        let here = same_way().filter(|h| len(h.at.rel(at)) <= NEAR_BY).map(|h| h.down).reduce(f32::max);
+        // A kind stands in many cells, and in each the same is in the same place.
+        let inside = |h: &&Held| len(std::array::from_fn(|k| h.at.m[k] - at.m[k])) <= NEAR_BY;
+        let elsewhere = || same_way().filter(inside).map(|h| h.down + ELSEWHERE - A_LITTLE).reduce(f32::max);
+        here.or_else(elsewhere)
+    }
+
     /// The halvings to begin at, or `None` in a kind that fits as far as anybody knows.
     fn begins(&self, at: &WorldPos, dir: V3, kind: u32) -> Option<f32> {
         if !self.large[kind as usize] {
             return None;
         }
         let of_kind = || self.held.iter().filter(|h| h.kind == kind);
-        let here = of_kind().filter(|h| len(h.at.rel(at)) <= NEAR_BY && dot(h.dir, dir) > SAME_WAY).map(|h| h.down);
         let lowest = || of_kind().map(|h| h.down).reduce(f32::max).map_or(self.low, |d| (d + LOWER).min(self.low.max(d)));
-        Some(here.reduce(f32::max).map_or_else(lowest, |d| if d > 0.0 { d + A_LITTLE } else { 0.0 }))
+        Some(self.held_here(at, dir, kind).map_or_else(lowest, |d| if d > 0.0 { d + A_LITTLE } else { 0.0 }))
     }
 }
 
@@ -117,6 +147,41 @@ impl Brain {
     /// Say of a kind that all of it at full detail doesn't fit into the pools. Before the first frame, or whenever it changes.
     pub fn is_too_large(&mut self, kind: u32, is: bool) {
         self.arrive.large[kind as usize] = is;
+    }
+
+    /// Something held there on an earlier visit, or when somebody tried it for this world. So nobody begins low there. After
+    /// `is_too_large` and `set_picture`, and with a store of the same size.
+    pub fn knows_rest(&mut self, kind: u32, r: &Rested) {
+        let down = (r.down + self.finer()).max(0.0);
+        if self.arrive.large[kind as usize] {
+            self.arrive.remember(Held { at: r.at, dir: r.dir, kind, down });
+        }
+    }
+
+    /// All that is known, also from this visit, each with its kind.
+    pub fn known_rests(&self) -> impl Iterator<Item = (u32, Rested)> {
+        let finer = self.finer();
+        self.arrive.held.iter().map(move |h| (h.kind, Rested { at: h.at, dir: h.dir, down: h.down - finer }))
+    }
+
+    /// Was a rest remembered since the last time that somebody asked?
+    pub fn has_rested_anew(&mut self) -> bool {
+        std::mem::take(&mut self.arrive.is_new)
+    }
+
+    /// By how many halvings this picture is finer than the one that `Rested` speaks of.
+    fn finer(&self) -> f32 {
+        (self.rows[1] / ROWS * PX / self.cfg.limit_px).log2()
+    }
+
+    /// Whoever closes the page never leaves the place. So it is remembered as soon as nothing has changed there for a while.
+    pub(crate) fn remember_here(&mut self) {
+        let holds = self.rests() && !self.is_still_low() && self.sizes.quiet_s() >= HOLDS_S;
+        if holds && !self.arrive.is_told {
+            self.arrive.is_told = true;
+            self.remember_rest(self.cam);
+        }
+        self.arrive.is_told &= self.moved == 0.0 && !self.jump;
     }
 
     fn kind_at(&self, at: &WorldPos) -> Option<u32> {
@@ -130,6 +195,7 @@ impl Brain {
         }
         if let Some(kind) = self.kind_at(&at) {
             self.arrive.remember(Held { at, dir: self.sizes.rest_dir(), kind, down: self.down.max(self.aims) });
+            self.arrive.is_new |= self.arrive.large[kind as usize];
         }
     }
 
@@ -171,7 +237,9 @@ impl Brain {
     /// The camera has just been put at `at`: with how much detail does it begin there?
     pub(crate) fn begin_low(&mut self, at: &WorldPos) {
         let full = self.cfg.sabotage == crate::Sabotage::BeginAtFull;
-        let down = self.kind_at(at).filter(|_| !full).and_then(|kind| self.arrive.begins(at, self.sizes.dir(), kind));
+        let (kind, dir) = (self.kind_at(at).filter(|_| !full), self.sizes.dir());
+        let down = kind.and_then(|kind| self.arrive.begins(at, dir, kind));
+        self.arrive.is_near = kind.is_some_and(|kind| self.arrive.held_here(at, dir, kind).is_some());
         self.arrive.grows = down.is_some_and(|d| d > 0.0);
         self.arrive.goes_on = self.arrive.grows;
         self.arrive.began = down.unwrap_or(0.0);
@@ -218,6 +286,9 @@ mod tests {
         a.remember(Held { at: at(100.0), dir: ahead, kind: 0, down: 1.0 });
         assert_eq!([0.0, 110.0, 50.0].map(|x| a.begins(&at(x), ahead, 0)), [Some(2.25), Some(1.25), Some(3.0)]);
         assert_eq!(a.begins(&at(100.0), back, 0), Some(3.0), "the other way there is something else to see");
+        let there = WorldPos::new(5, -3, [100.0, 0.0, 0.0]);
+        assert_eq!(a.begins(&there, ahead, 0), Some(1.5), "the same place where that zone stands once more");
+        assert_eq!(a.begins(&there, back, 0), Some(3.0));
         // The newest rest at a place counts, and what never had to give way isn't too large.
         a.remember(Held { at: at(5.0), dir: ahead, kind: 0, down: 0.5 });
         a.remember(Held { at: at(0.0), dir: ahead, kind: 1, down: 0.0 });
