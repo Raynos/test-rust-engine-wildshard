@@ -101,7 +101,7 @@ pub struct Params {
     pub loaders: Option<u32>,
     /// Pieces of docs/memory-1gb-plan.md, all off: `tight`, `thin`, `most`, `shows`, `hidefolk`, `fixed` and `ring` in the address.
     pub trials: gpu::rows::Trials,
-    /// Whether shapes are packed while loading, `trials.tight`. Without a word phones and tablets do, and computers don't: `on_machine`.
+    /// Whether shapes are packed while loading, `trials.tight`. Without a word everybody does: `on_machine`.
     pub tight: Option<bool>,
     /// Millions of bytes that may be on their way at once: answers, downloads and zones that are being opened. 0: as before.
     pub way: u32,
@@ -474,7 +474,7 @@ impl Params {
         self.loaders.get_or_insert(on.loaders);
         self.rests.get_or_insert(on.rests);
         self.gently.get_or_insert(on.gently);
-        self.trials.tight = *self.tight.get_or_insert(phone);
+        self.trials.tight = *self.tight.get_or_insert(true);
         if phone && self.low {
             self.hold.get_or_insert(PHONES_HOLD);
         }
@@ -1026,16 +1026,16 @@ mod tests {
         assert_eq!(of("?fbclid=low", true), low);
     }
 
-    /// One store, one form, for all zones of a visit: phones pack, computers only for who asks, and the address has the last word.
+    /// One store, one form, for all zones of a visit: everybody packs, and the address has the last word.
     #[test]
-    fn phones_pack_their_shapes_and_computers_do_not() {
+    fn everybody_packs_their_shapes_unless_the_address_says_no() {
         let packs = |query: &str, phone: bool| {
             let mut p = Params::on_page(query, phone, "").unwrap();
             p.on_machine("", phone);
             p.sizes(Share::named(if phone { "iphone" } else { "large" }).unwrap()).trials.tight
         };
-        assert_eq!([packs("", true), packs("?low=0", true), packs("", false), packs("?low=1", false)], [true, true, false, false]);
-        assert_eq!([packs("?tight=0", true), packs("?tight=1", false)], [false, true]);
+        assert_eq!([packs("", true), packs("?low=0", true), packs("", false), packs("?low=1", false)], [true; 4]);
+        assert_eq!([packs("?tight=0", true), packs("?tight=0", false)], [false; 2]);
         // A computer's store holds as much as before in five eighths of the room, and a phone's keeps its size.
         let store = |query: &str, name: &str| {
             let s = Params::on_page(query, false, "").unwrap().sizes(Share::named(name).unwrap());
