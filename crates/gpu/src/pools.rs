@@ -1000,6 +1000,11 @@ impl Pools {
         piece >= whole_page(self.first_page()) && piece as u64 * PIECE_BYTES as u64 + bytes as u64 <= self.sizes.pages as u64 * PAGE_BYTES as u64
     }
 
+    /// The card has said no to the pages that come late, or never could take any.
+    pub fn stays_short(&self, gpu: &Gpu) -> bool {
+        gpu.too_narrow || self.late == Late::Refused
+    }
+
     /// Those pages were asked for, and the card hasn't said no.
     pub fn has_grown(&self) -> bool {
         !matches!(self.late, Late::Never | Late::Waits | Late::Refused)

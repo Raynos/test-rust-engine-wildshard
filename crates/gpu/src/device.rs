@@ -224,6 +224,8 @@ pub struct Gpu {
     pub(crate) first_piece: (u32, bool),
     /// So many of the pages asked for does it get: `PoolSizes::on`.
     pub(crate) pages: u32,
+    /// Those are fewer, because it can't take the others later.
+    pub(crate) too_narrow: bool,
     lost: Rc<Cell<bool>>,
     lost_reason: Rc<RefCell<String>>,
     /// The longest the card has kept us waiting for something we sent, in milliseconds.
@@ -380,6 +382,7 @@ impl Gpu {
         let binds = get(&adapter.limits(), "maxStorageBufferBindingSize").as_f64().unwrap_or(0.0);
         let buffers = get(&adapter.limits(), "maxStorageBuffersPerShaderStage").as_f64().unwrap_or(0.0);
         let late = setup.late && !setup.lacks.has("limits");
+        let whole = sizes.pages;
         let sizes = &sizes.on(binds, buffers, late);
         let first_piece = sizes.first_piece(binds, buffers, late);
         let in_two = first_piece.0 > 0;
@@ -525,6 +528,7 @@ impl Gpu {
             setup,
             first_piece,
             pages: sizes.pages,
+            too_narrow: late && sizes.pages < whole,
             lost,
             lost_reason,
             longest_wait: Rc::default(),
