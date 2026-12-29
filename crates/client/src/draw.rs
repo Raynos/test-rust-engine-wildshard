@@ -250,7 +250,7 @@ fn setup_of(p: &Params, taken: &Taken, has_world: bool) -> Setup {
         sunless: p.phone,
         low: p.low,
         two_mips: p.mips > 1,
-        tight: p.tight,
+        tight: p.trials.tight,
         late: p.late > 0 && has_world && taken.may_grow(),
         refuses: p.late > LATE_AT_ONCE,
         makers: p.makers.unwrap_or(0),
