@@ -682,9 +682,31 @@ impl Setup {
 /// Zones whose floors may be on the card at once.
 pub const FLOOR_LAYERS: u32 = 4;
 
+/// What docs/memory-1gb-plan.md builds piece by piece. Each is off until its number stands, and off means that nothing is
+/// drawn, loaded or stored in another way than before.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Trials {
+    /// Shapes lie packed in their pages.
+    pub tight: bool,
+    /// A corner hands on less to its pixels.
+    pub thin: bool,
+    /// Triangles in all, in thousands, that a picture may have before everything gets coarser. 0: as many as it likes.
+    pub most: u32,
+    /// What is hidden isn't loaded: 0 not at all, 1 by what the culling says, 2 by the depth of the picture as well.
+    pub shows: u32,
+    /// People whom nobody sees aren't drawn.
+    pub hides_folk: bool,
+    /// Every store is made once, at full size, before one can fly. Whoever needs more gets coarser.
+    pub fixed: bool,
+    /// Pages and tiles go to the card through a few buffers of our own.
+    pub ring: bool,
+}
+
 /// How many of everything. Taken once at the start, never grown.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PoolSizes {
+    /// Not a size, but whoever makes, fills or reads a store gets the sizes, and has to know.
+    pub trials: Trials,
     pub pages: u32,
     /// So many of them are there from the start, if there are more.
     pub first: u32,
@@ -801,6 +823,7 @@ impl PoolSizes {
 
     /// The numbers in architecture.md section 7.
     pub const LAPTOP: PoolSizes = PoolSizes {
+        trials: Trials { tight: false, thin: false, most: 0, shows: 0, hides_folk: false, fixed: false, ring: false },
         // 1,016 MB. A city of eight storeys of streets wants more than the 49,152 before: its houses were bare from 30 m on. No zone
         // is asked for more detail for it, `client::steering::rows` ends at the same number.
         pages: 62_000,

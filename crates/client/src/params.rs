@@ -99,6 +99,12 @@ pub struct Params {
     pub tiles: Option<u32>,
     /// Workers that load, 1 to 4. Fewer only to measure what they are good for.
     pub loaders: Option<u32>,
+    /// Pieces of docs/memory-1gb-plan.md, all off: `tight`, `thin`, `most`, `shows`, `hidefolk`, `fixed` and `ring` in the address.
+    pub trials: gpu::rows::Trials,
+    /// Millions of bytes that may be on their way at once: answers, downloads and zones that are being opened. 0: as before.
+    pub way: u32,
+    /// Whether shapes that lay on the card stay ready in memory for when one comes back.
+    pub ready: bool,
     /// Whether the loaders' answers give their memory back as soon as they are on the card, and not when the browser tidies up.
     pub gives: bool,
     /// After so many seconds in which nobody asked for anything all loaders but one end: see `rest`. 0: never. `None`: by the
@@ -293,6 +299,9 @@ impl Default for Params {
             tiles: None,
             late: 1,
             loaders: None,
+            trials: gpu::rows::Trials::default(),
+            way: 0,
+            ready: false,
             gives: false,
             rests: None,
             ahead: 4,
@@ -423,7 +432,7 @@ impl Params {
             (true, _) => sizes.pages.min(LOW_PAGES),
             _ => sizes.pages,
         };
-        gpu::rows::PoolSizes { pages: self.pages.unwrap_or(pages), first: self.first.unwrap_or(first), tiles, tiles_first: self.first_tiles.map_or(sizes.tiles_first, |n| n.next_multiple_of(8)), ..sizes }
+        gpu::rows::PoolSizes { trials: self.trials, pages: self.pages.unwrap_or(pages), first: self.first.unwrap_or(first), tiles, tiles_first: self.first_tiles.map_or(sizes.tiles_first, |n| n.next_multiple_of(8)), ..sizes }
     }
 
     /// `swift` with these pools. In low graphics an iPhone's take half: hot and with `between=2`, one had 60 pictures a second in
@@ -616,6 +625,15 @@ impl Params {
             "pieces" => self.pieces = Some(between(value, 0, 2)?),
             "farfirst" => self.far_first = Some(between(value, 0.0, 1.0)?),
             "loaders" => self.loaders = Some(between(value, 1, 4)?),
+            "tight" => self.trials.tight = on()?,
+            "thin" => self.trials.thin = on()?,
+            "most" => self.trials.most = between(value, 0, 20_000)?,
+            "shows" => self.trials.shows = between(value, 0, 2)?,
+            "hidefolk" => self.trials.hides_folk = on()?,
+            "fixed" => self.trials.fixed = on()?,
+            "ring" => self.trials.ring = on()?,
+            "way" => self.way = between(value, 0, 1_000)?,
+            "ready" => self.ready = on()?,
             "gives" => self.gives = on()?,
             "rests" => self.rests = Some(between(value, 0.0, 3_600.0)?),
             "ahead" => self.ahead = between(value, 1, 4)?,
@@ -850,6 +868,8 @@ pub fn with(world: &str, made: &str, ending: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use gpu::rows::{PoolSizes, Trials};
+
     use super::*;
 
     #[test]
@@ -948,6 +968,19 @@ mod tests {
         assert_eq!([of("?painted=0&low=1", false), of("?painted=0", true)], [(true, 0, 60.0); 2]);
         assert_eq!(of("?fps=0", true), (true, 3, 0.0));
         assert!(Params::parse("?low=2").is_err());
+        // The pieces of the 1 GB plan are off everywhere, and whoever asks for one gets that one alone, down to the stores.
+        let plan = |query: &str| {
+            let p = Params::on_page(query, false, "").unwrap();
+            let sizes = p.sizes(Share::named("large").unwrap());
+            assert_eq!((sizes.trials, PoolSizes { trials: Trials::default(), ..sizes }), (p.trials, Params::default().sizes(Share::named("large").unwrap())));
+            (p.trials, p.way, p.ready, p.gives)
+        };
+        let off = Trials::default();
+        assert_eq!(plan(""), (off, 0, false, false));
+        assert_eq!(plan("?tight=1&thin=1"), (Trials { tight: true, thin: true, ..off }, 0, false, false));
+        assert_eq!(plan("?most=2000&shows=2&hidefolk=1"), (Trials { most: 2000, shows: 2, hides_folk: true, ..off }, 0, false, false));
+        assert_eq!(plan("?fixed=1&ring=1&way=60&ready=1&gives=1"), (Trials { fixed: true, ring: true, ..off }, 60, true, true));
+        assert!(Params::parse("?shows=3").is_err());
         // Pictures that nothing reads need no room.
         let tiles = |query: &str, size| Params::on_page(query, false, "").unwrap().sizes(Share::named(size).unwrap()).tiles;
         assert_eq!([tiles("", "large"), tiles("?low=1", "large"), tiles("?low=1&worn=0", "large")], [16_384, 8_192, 16_384]);
