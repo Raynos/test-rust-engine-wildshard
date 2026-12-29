@@ -138,4 +138,36 @@ mod tests {
         assert!((0..60).all(|i| card.at(&mut shafts, true, i as f64) == 0.0));
         assert_eq!(card.made(), [1, 0]);
     }
+
+    /// Dark lines, sunbeams and a zone's eye sleep until a zone asks for them, also on a page that draws the world in two passes
+    /// and so has the depth they need. There's no card in this test, so it reads the lines of the renderer that say so.
+    #[test]
+    fn two_passes_alone_wake_neither_dark_lines_nor_sunbeams_nor_an_eye() {
+        let code = include_str!("renderer.rs");
+        let body = |name: &str| {
+            let from = code.split_once(&format!("\n    fn {name}(")).expect("the renderer has it").1;
+            from.split_once("\n    }\n").expect("it ends").0
+        };
+        // What a zone asks for comes first, and all is made only where that is so.
+        let (lines, beams) = (body("has_contact"), body("has_beams"));
+        assert!(lines.contains("let wanted = view.contact > 0.0 && ") && lines.contains("self.contact.at(wanted, "));
+        assert!(beams.contains("let wanted = view.beams.is_some() && ") && beams.contains("self.beams.at(wanted, "));
+        let before = body("follow").split_once("EyeMeter::new(").expect("it is made there").0;
+        assert!(before.contains("let Some(step) = step else {") && before.contains("\n            return;\n        };"));
+        for made in ["contact::Step::new(", "beams_picture::Steps::new(", "EyeMeter::new("] {
+            assert_eq!(code.matches(made).count(), 1, "{made}: in one place only");
+        }
+        // The depth of all samples is stored for whoever reads it, and for nobody else.
+        assert_eq!(code.matches("self.keep_depth(").count(), 1);
+        assert!(code.contains("self.keep_depth(contact || shafts || beams);"));
+        // And what nobody wants makes no step, no picture and no buffer.
+        let never = || -> Result<(), ()> { panic!("made, and no zone has asked") };
+        let (mut asleep, mut eye) = (Shafts::<(), ()>::default(), crate::eye::Follows::default());
+        for i in 0..100 {
+            let now = i as f64 * 16.0;
+            assert_eq!(asleep.at(false, now, never, |()| true, |()| never()), 0.0);
+            assert!(eye.slowly(None, now).is_none() && eye.at_once(None, now).is_none());
+        }
+        assert!(asleep.steps().is_none() && asleep.pictures().is_none() && !eye.is_on());
+    }
 }
