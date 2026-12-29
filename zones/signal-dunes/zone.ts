@@ -69,7 +69,7 @@ export default defineZone({ slug: 'signal-dunes', name: 'Signal Dunes', seed: 7,
   const height = (x: number, z: number): number => room.terrain.heightAt(x, z);
   // The cook makes solid what is drawn, and at these drops the room holds people with walls that nobody sees: there they stand again.
   const rims = unseenWalls(solidShapes.map((s) => ({ points: s.pos, index: s.idx })), {
-    name: 'walls at deep drops', surface: 'stone', ground: (x, z) => (Math.max(Math.abs(x), Math.abs(z)) > 249 ? [] : height(x, z)), only: DROPS.map(([x, y, z, radius]) => ({ at: [x, y, z], radius })),
+    name: 'walls at deep drops', tall: 2.6, surface: 'stone', ground: (x, z) => (Math.max(Math.abs(x), Math.abs(z)) > 249 ? [] : height(x, z)), only: DROPS.map(([x, y, z, radius]) => ({ at: [x, y, z], radius })),
   });
   zone.add(rims.mesh!); console.log(`signal-dunes: ${rims.metres.toFixed(0)} m of the room's unseen walls at ${rims.places.length} places`);
   zone.spawn([PLAYER_START.x, height(PLAYER_START.x, PLAYER_START.z) + 0.1, PLAYER_START.z], PLAYER_START.yaw);
