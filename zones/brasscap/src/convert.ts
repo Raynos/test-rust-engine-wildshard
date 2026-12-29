@@ -1,6 +1,7 @@
 // Turns what the room built into what the engine can carry: the room's metres become the zone's, the light it kept in
 // volumes and lamp lists goes into the points, and every shape gets the shader that draws its stuff.
-import { BufferAttribute, BufferGeometry, Color, InstancedMesh, Matrix4, Mesh, SRGBColorSpace, Vector3, type Material, type Object3D, type Texture } from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { Box3, BufferAttribute, BufferGeometry, Color, InstancedMesh, Matrix4, Mesh, SRGBColorSpace, Vector3, type Material, type Object3D, type Texture } from 'three';
 import { apart, castsShadow, exact, far, kind, solid, surface, type Shader, type SurfaceMaterial } from '@engine2/sdk';
 import { MIDDLE } from '../shaders/common.ts';
 import * as land from '../shaders/land.ts';
@@ -95,6 +96,16 @@ function faces(g: BufferGeometry, each: (corner: [number, number, number], n: nu
 const SMALL = 1, THIN = .2, WIRE = .03;
 /** Metres a side. Smaller ones thin out more truly, but a zone may only have so many shapes. */
 const BLOCK = 32;
+/**
+ * The things of one contest as one shape instead of one for each block they stand in, as every shape takes pages of its own. The card measures
+ * from a shape's middle: the one shape is gone as many metres sooner as its middle lies from that of the furthest block, so nothing is seen
+ * from further off than before. Where that would be more than a tenth of the way, as with the bottles all along the mine, the blocks stay.
+ */
+export function together(blocks: BufferGeometry[], gone: number): { shape: BufferGeometry; until: number }[] {
+  const boxes = blocks.map((g) => { g.computeBoundingBox(); return g.boundingBox!; }), middle = boxes.reduce((all, b) => all.union(b), new Box3()).getCenter(new Vector3());
+  const less = Math.max(0, ...boxes.map((b) => b.getCenter(new Vector3()).distanceTo(middle)));
+  return blocks.length > 1 && less <= gone / 10 ? [{ shape: mergeGeometries(blocks, false)!, until: gone - less }] : blocks.map((shape) => ({ shape, until: gone }));
+}
 /** The mines where they see no sky, in blocks of so many metres: nobody sees them from outside. */
 const DEEP = 50;
 /** Rock and ground, in squares of so many metres. */
@@ -248,9 +259,11 @@ export function convert(room: Room, world: Object3D, T: Record<string, Texture>)
           return [x - MIDDLE, y - MIDDLE, z - MIDDLE, ...n, C.getX(i) * k, C.getY(i) * k, C.getZ(i) * k, C.itemSize > 3 ? C.getW(i) : 0, ...(grain ?? lay(x, y, z)), Math.max(w, -1) + (grain ? 0 : KEPT) + STONE * Math.max(-w - 1, 0), sky(x, y, z), ...alike(known, `${x} ${y} ${z} ${hue}`, shadeOn(x + n[0], y + n[1], z + n[2]), strength(lit[q])), hue];
         })));
       });
+      const gone = o.userData.gone as number | undefined, stands: BufferGeometry[] = [];
       for (const [id, s] of both) {
-        const [lode, block] = id.split('|'); if (block && lode !== 'soft') continue; const shape = whole(s.clip(SHORT).geometry()); if (lode === 'soft') { if (block) { const m = fading('water and cloth', shape, limp), gone = o.userData.gone as number | undefined; if (m && gone) far(m, 'none', { thin: gone * .7, gone }); } else add('water and cloth', shape, limp); continue; } add(lode ? 'props of the lode' : 'props', shape, painted);
+        const [lode, block] = id.split('|'); if (block && lode !== 'soft') continue; const shape = whole(s.clip(SHORT).geometry()); if (lode === 'soft') { if (!block) add('water and cloth', shape, limp); else if (gone) stands.push(shape); else fading('water and cloth', shape, limp); continue; } add(lode ? 'props of the lode' : 'props', shape, painted);
       }
+      if (gone) for (const { shape, until } of together(stands.filter((g) => g.index!.count), gone)) { const m = fading('water and cloth', shape, limp); if (m) far(m, 'none', { thin: until * .7, gone: until }); }
     } else if (o.name === 'river') river(o);
     else if (g.attributes.uv && u.uTint) {
       const map = o.material.userData.map as Texture, cut = holes(map), [s, torn] = [0, 1].map(() => new Shape([...PLACE, ['color', 4], ['uv', 2], ['aSky', 1], ['aShade', 1], ['aLamp', 1], ['aHue', 1]])), U = g.attributes.uv, whole = g.index ? g : g.clone().setIndex([...Array(P.count).keys()]);

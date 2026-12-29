@@ -24,12 +24,7 @@ export function contests(heightAt: (x: number, z: number) => number, physics: Ph
   };
   const put = (g: BufferGeometry, x: number, y: number, z: number, yaw = 0): BufferGeometry => g.applyMatrix4(new Matrix4().compose(new Vector3(x, y, z), new Quaternion().setFromAxisAngle(UP, yaw), ONE));
   for (const def of ACTIVITIES) {
-    const post = postOf(def), stand = standFor(def, heightAt), small: BufferGeometry[] = [], at = def.targets ?? [];
-    if (stand) {
-      const w = def.kind === 'gallery' ? boothWall(def) : null, n = w && [Math.sin(w.yaw), Math.cos(w.yaw)];
-      // (its planks lie within 15 cm of the wall's own plane, or are its back)
-      add(`contest ${def.id}`, STAND, [stand], w ? (corners) => corners.some(([x, , z]) => { const off = (x - w.x) * n![0] + (z - w.z) * n![1]; return off > .05 || off < -.15; }) : undefined);
-    }
+    const post = postOf(def), stand = standFor(def, heightAt), tall = stand ? [stand] : [], small: BufferGeometry[] = [], at = def.targets ?? [];
     small.push(put(startPostModel(), post.x, def.start.y ?? heightAt(post.x, post.z), post.z, def.start.yaw + Math.PI));
     if (def.kind === 'gallery') {
       // (nobody walks through the painted wall)
@@ -38,10 +33,13 @@ export function contests(heightAt: (x: number, z: number) => number, physics: Ph
     } else if (def.kind === 'bottles') {
       // the fence they stand on, its posts on the ground, and each bottle on the rail between them
       const x0 = Math.min(...at.map((t) => t.x)) - 1.2, x1 = Math.max(...at.map((t) => t.x)) + 1.2, z = at[0].z, m = new MeshBuilder(), posts = Math.max(1, Math.round((x1 - x0) / 2.4)), top = (i: number): number => heightAt(x0 + (x1 - x0) * i / posts, z);
-      fence(m, x0, z, x1, z, heightAt, 0); add(`contest fence ${def.id}`, STAND, [m.geometry()]);
+      fence(m, x0, z, x1, z, heightAt, 0); tall.push(m.geometry());
       at.forEach((t, k) => { const u = (t.x - x0) / (x1 - x0) * posts, i = Math.min(posts - 1, Math.max(0, Math.floor(u))); small.push(put(bottleModel(), t.x, top(i) + (top(i + 1) - top(i)) * (u - i) + 1, t.z, k * 2.4)); });
     } else if (def.kind === 'train_bottles') for (const t of at) { const y = t.y ?? heightAt(t.x, t.z); small.push(put(postModel(1.2), t.x, y, t.z), put(bottleModel(), t.x, y + 1.2, t.z)); }
     else if (def.kind === 'dynamite') at.forEach((t, k) => small.push(put(kegModel(), t.x, t.y ?? heightAt(t.x, t.z), t.z, k * 2.4)));
+    // (the booth's planks lie within 15 cm of the wall's own plane, or are its back)
+    const w = def.kind === 'gallery' ? boothWall(def) : null, n = w && [Math.sin(w.yaw), Math.cos(w.yaw)];
+    add(`contest ${def.id}`, STAND, tall, w ? (corners) => corners.some(([x, , z]) => { const off = (x - w.x) * n![0] + (z - w.z) * n![1]; return off > .05 || off < -.15; }) : undefined);
     add(`contest things ${def.id}`, SMALL, small);
   }
   return all;
