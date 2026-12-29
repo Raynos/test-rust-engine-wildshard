@@ -2476,7 +2476,7 @@ async fn run(
     let died = get(data, "died").as_string();
     let ends = get(data, "ends").as_f64().unwrap_or(0.0) as u32;
     let plainer = match params.pools {
-        Some(share) => share.is_tiny(),
+        Some(share) => share.is_small(),
         None => Taken::takes_plainer(memory, phone, known.as_deref(), died.as_deref(), ends),
     };
     params.made = crate::params::files_for(params.made, params.low, phone, plainer);
