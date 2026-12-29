@@ -185,6 +185,36 @@ fn batch_until(costs: &Costs, group: u32, at: V3) -> f32 {
     all.iter().map(|c| len(sub(c.at, at)) - c.radius - c.gone_at).fold(f32::MAX, f32::min) - f32::from(g.fill)
 }
 
+/// What [`Stands`] takes of a zone's tables, besides its movers and costs. It is far smaller, so the tables needn't stand beside
+/// the costs.
+pub struct Ground {
+    /// By group: its model, whether it is the last one of that, and its ball.
+    model: Vec<u16>,
+    top: Vec<bool>,
+    balls: Vec<[f32; 4]>,
+    /// How many models there are.
+    models: usize,
+    /// Where each mover stands at first.
+    stood: Vec<Rows>,
+}
+
+impl Ground {
+    pub fn of(shard: &Shard<'_>) -> Self {
+        let t = &shard.tables;
+        let mut top = vec![false; t.groups.len()];
+        for m in t.models.iter().skip(1).filter(|m| m.top != NONE) {
+            top[m.top as usize] = true;
+        }
+        Self {
+            model: t.groups.iter().map(|g| g.model).collect(),
+            top,
+            balls: t.groups.iter().map(|g| g.sphere).collect(),
+            models: t.models.len(),
+            stood: crate::costs::stands(shard),
+        }
+    }
+}
+
 impl Stands {
     /// `paths`: where movers are that go by the clock. What rides on another, such as a craft that somebody steers, counts
     /// as near all along its mover's box.
@@ -194,28 +224,27 @@ impl Stands {
 
     /// The same from the lists where they lie, see [`Costs::listed`].
     pub fn of_lists(shard: &Shard<'_>, costs: &Listed<'_>, paths: Paths<'_>) -> Self {
-        let t = &shard.tables;
-        let stood = crate::costs::stands(shard);
-        let model: Vec<u16> = t.groups.iter().map(|g| g.model).collect();
-        let mut top = vec![false; model.len()];
-        for m in t.models.iter().skip(1).filter(|m| m.top != NONE) {
-            top[m.top as usize] = true;
-        }
-        let mut first = vec![0u32; t.models.len() + 1];
+        Self::on(Ground::of(shard), shard.movers, costs, paths)
+    }
+
+    /// The same once the zone's tables are gone.
+    pub fn on(ground: Ground, movers: &[Mover], costs: &Listed<'_>, paths: Paths<'_>) -> Self {
+        let Ground { model, top, models, balls, stood } = ground;
+        let mut first = vec![0u32; models + 1];
         for c in costs.clumps {
             first[c.curve as usize + 1] += 1;
         }
-        for m in 0..t.models.len() {
+        for m in 0..models {
             first[m + 1] += first[m];
         }
         let mut next = first.clone();
         let mut clumps = vec![0; costs.clumps.len()];
         // A clump is counted where it starts, so for one that rides its mover's way counts.
         let (mut ways, mut boxes) = (Vec::new(), Vec::new());
-        let (mut moving, mut moves) = (vec![false; t.models.len()], vec![false; costs.clumps.len()]);
+        let (mut moving, mut moves) = (vec![false; models], vec![false; costs.clumps.len()]);
         for (i, c) in costs.clumps.iter().enumerate() {
-            clumps[next[c.curve as usize] as usize] = ridden(c, shard.movers).map_or(i as u32, |all| {
-                let (mut some, period) = boxes_along(c, shard.movers, &stood, paths).unwrap_or((vec![all], 0.0));
+            clumps[next[c.curve as usize] as usize] = ridden(c, movers).map_or(i as u32, |all| {
+                let (mut some, period) = boxes_along(c, movers, &stood, paths).unwrap_or((vec![all], 0.0));
                 // It is never outside its mover's box either, so it never counts as nearer than by that alone.
                 some.iter_mut().for_each(|b| *b = in_both(*b, all));
                 ways.push(Way { first: boxes.len() as u32, parts: some.len() as u32, period: period as f32 });
@@ -228,14 +257,14 @@ impl Stands {
             next[c.curve as usize] += 1;
         }
         let places = |g: usize| costs.groups.get(g).is_some_and(|g| moves[g.first_clump as usize..][..usize::from(g.clumps)].contains(&true));
-        let wakes = t.groups.iter().enumerate().map(|(i, g)| moving[usize::from(g.model)] || places(i)).collect();
+        let wakes = model.iter().enumerate().map(|(i, &m)| moving[usize::from(m)] || places(i)).collect();
         // A batch is a finer group of the last group of each model that it places, and is asked for by its own box. If that
         // group ever counted as farther off than one of its batches, the batch would wait for it, and all its copies with it.
         let (mut placed, mut batches) = (Vec::<(u32, u32)>::new(), Vec::new());
-        for (i, (g, at)) in (0..).zip(costs.groups.iter().zip(t.groups.iter())).filter(|(_, (g, _))| g.clumps > 0) {
-            let mut bx = crate::real::sphere_box(at.sphere);
+        for (i, (g, at)) in (0..).zip(costs.groups.iter().zip(&balls)).filter(|(_, (g, _))| g.clumps > 0) {
+            let mut bx = crate::real::sphere_box(*at);
             for c in &costs.clumps[g.first_clump as usize..][..usize::from(g.clumps)] {
-                let all = ridden(c, shard.movers).unwrap_or_else(|| ball_box(c));
+                let all = ridden(c, movers).unwrap_or_else(|| ball_box(c));
                 bx = std::array::from_fn(|k| if k < 3 { bx[k].min(all[k]) } else { bx[k].max(all[k]) });
                 placed.push((c.curve, batches.len() as u32));
             }
@@ -246,7 +275,7 @@ impl Stands {
         placed.sort_unstable();
         placed.dedup();
         boxes.shrink_to_fit();
-        let lists_first = (0..=t.models.len() as u32).map(|m| placed.partition_point(|p| p.0 < m) as u32).collect();
+        let lists_first = (0..=models as u32).map(|m| placed.partition_point(|p| p.0 < m) as u32).collect();
         let lists = placed.into_iter().map(|p| p.1).collect();
         let mut all = Self { model, top, first, clumps, ways, boxes, batches, foot: Vec::new(), lists_first, lists, wakes };
         all.foot = (0..all.lists_first.len()).map(|m| all.foot_of(costs, m)).collect();

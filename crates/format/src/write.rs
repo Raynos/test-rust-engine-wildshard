@@ -280,7 +280,7 @@ impl ShardParts {
 
 impl Lists<'_> {
     /// The first [`Root::front_len`] bytes of a file whose segments and solid pages aren't here: `solid_len`
-    /// says how long the latter are. For `today`.
+    /// says how long the latter are. For `today`, which may leave its pages out: see [`Shard::parse_unpaged`].
     pub(crate) fn write_front(&self, solid_len: u64) -> Result<Vec<u32>> {
         let (mut words, mut all) = (Vec::new(), 0);
         self.put_together(solid_len, |len| {
@@ -288,7 +288,11 @@ impl Lists<'_> {
             words = vec![0u32; len.div_ceil(4)];
             &mut cast_slice_mut(&mut words)[..len]
         });
-        Shard::parse_front(&cast_slice(&words)[..all])?;
+        let front = &cast_slice(&words)[..all];
+        match self.pages {
+            [] => Shard::parse_unpaged(front)?,
+            _ => Shard::parse_front(front)?,
+        };
         Ok(words)
     }
     /// `room` is asked once, for as many zeros as the file has bytes.

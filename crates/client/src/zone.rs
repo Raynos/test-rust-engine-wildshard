@@ -24,12 +24,12 @@ use format::{
 use gpu::rows::{LampRow, MaterialRow, ModelRow, PageUse, PartShape, PlacedRow, SKIP, ZoneRow, number_clusters};
 use gpu::wgsl::{self, GROUP_SIZE, Variant, ZoneShader};
 use stream::meta::{MAX_PAGES, MAX_PARENTS, MAX_TEX};
-use stream::nearest::Stands;
+use stream::nearest::{Ground, Stands};
 use stream::{Costs, ZoneInfo};
 
 use crate::breath::breathe;
-use crate::front::Start;
-use crate::links::{Links, kid_from};
+use crate::front::{Start, shard_of};
+use crate::links::{Links, Rest, kid_from};
 use crate::maps::CutMap;
 use crate::packed::{self, Source};
 use crate::pieces::{Ask, Rows, pages_of};
@@ -278,6 +278,13 @@ pub(crate) fn words<T: Pod>(bytes: &[u8]) -> Vec<T> {
 }
 
 impl Facts {
+    /// `Links::dark` of its models and fields.
+    fn darken(&mut self, dark: &[u32]) {
+        let mut dark = dark.iter().copied().chain(std::iter::repeat(0));
+        self.models.iter_mut().zip(&mut dark).for_each(|(m, d)| m.dark = d);
+        self.fields.iter_mut().zip(&mut dark).for_each(|(f, d)| f.reserved[0] = d);
+    }
+
     /// Takes over all that is there of plants, for a zone that was opened without its fields.
     pub fn take_plants(&mut self, from: Facts) {
         self.fields = from.fields;
@@ -408,15 +415,42 @@ impl Zone {
         Zone::from_start(start, body, links)
     }
 
-    /// Opens a file of which the start and the tables are here.
+    /// Opens a file of which the start and all tables are here.
     pub fn from_start(
         start: Start,
         body: Box<dyn Body>,
         mut links: Links,
     ) -> Result<(Zone, Facts, Vec<String>), String> {
-        // Only who steers the streamer asks for them.
-        let costs = std::mem::take(&mut links.costs);
-        Zone::with(start, body, links.into(), costs)
+        let rest = links.take_rest();
+        let (mut zone, mut facts, codes, ground) = Zone::begin(start, body, links)?;
+        zone.finish(&mut facts, ground, rest);
+        Ok((zone, facts, codes))
+    }
+
+    /// The same as far as it goes without the `Rest` of the tables, which `finish` takes. When this returns, the start of the
+    /// file is gone from memory. In a loader that never shrinks, whatever stands side by side is taken for good.
+    pub fn begin(
+        start: Start,
+        body: Box<dyn Body>,
+        links: Links,
+    ) -> Result<(Zone, Facts, Vec<String>, Ground), String> {
+        Zone::with(start, body, links.into())
+    }
+
+    /// Adds to the facts what the `Rest` of the tables says. `ground` is what `begin` returned.
+    pub fn finish(&mut self, facts: &mut Facts, ground: Ground, rest: Rest) {
+        facts.costs = rest.costs;
+        breathe();
+        let paths = |mover: usize, seconds: f64| path(&facts.movers, &facts.keys, mover, seconds);
+        let costs = Costs::listed(&facts.costs);
+        let stands = costs.map(|c| Stands::on(ground, &facts.movers, &c, &paths));
+        facts.stands = stands.map_or(Vec::new(), |s| s.to_words());
+        breathe();
+        facts.darken(&rest.dark);
+        // Nobody else has them yet.
+        if let Some(links) = Rc::get_mut(&mut self.links) {
+            links.dark = rest.dark;
+        }
     }
 
     /// Opens a zone once more, now that more of its front is here. Its facts are the same but for the plants, and lack
@@ -426,7 +460,9 @@ impl Zone {
         body: Box<dyn Body>,
         links: Rc<Links>,
     ) -> Result<(Zone, Facts, Vec<String>), String> {
-        Zone::with(start, body, links, Vec::new())
+        let (zone, mut facts, codes, _) = Zone::with(start, body, links)?;
+        facts.darken(&zone.links.dark);
+        Ok((zone, facts, codes))
     }
 
     /// For `again`.
@@ -438,15 +474,14 @@ impl Zone {
         start: Start,
         body: Box<dyn Body>,
         links: Rc<Links>,
-        costs: Vec<u32>,
-    ) -> Result<(Zone, Facts, Vec<String>), String> {
+    ) -> Result<(Zone, Facts, Vec<String>, Ground), String> {
         let hash = start.hash;
         let (words, front, mut today) = start.into_parts();
         // SAFETY: the words live on the heap, are never changed, and are dropped after `shard`, here and in
         // `Stays`. Nothing with this lifetime is given away: `Stays` shortens it.
         let kept = unsafe { std::slice::from_raw_parts(words.as_ptr(), words.len()) };
         let bytes = &cast_slice::<u32, u8>(kept)[..front];
-        let shard = Shard::parse_front(bytes).map_err(|e| e.to_string())?;
+        let shard = shard_of(bytes, today.as_deref())?;
         let (mut facts, codes) = looks(&shard)?;
         let header = &shard.root.header;
         let groups = shard.tables.groups.len() as u32;
@@ -467,7 +502,7 @@ impl Zone {
                 _ => header.bounds_max[k - 3],
             }),
             ground: header.ground,
-            pages: header.page_count,
+            pages: today.as_ref().map_or(header.page_count, |t| t.page_count()),
             top: links.top,
             far_pages: links.far_pages,
             shader_groups: shard.shader_groups.len() as u32,
@@ -489,23 +524,12 @@ impl Zone {
         facts.keys = shard.clip_keys.to_vec();
         facts.live = shard.live.iter().map(|l| l.value).collect();
         (facts.models, facts.parts) = (models, parts);
-        let dark = |i: usize| links.dark.get(i).copied().unwrap_or(0);
-        let count = facts.models.len();
-        for (i, m) in facts.models.iter_mut().enumerate() {
-            m.dark = dark(i);
-        }
         (facts.textures, facts.mips) = textures(&shard);
         breathe();
         facts.record = record_page(shard.far)?;
         add_fields(&shard, &mut facts)?;
-        for (i, f) in facts.fields.iter_mut().enumerate() {
-            f.reserved[0] = dark(count + i);
-        }
         facts.field_blocks = links.field_blocks.clone();
-        facts.costs = costs;
-        breathe();
-        let costs = Costs::listed(&facts.costs);
-        facts.stands = costs.map_or(Vec::new(), |c| Stands::of_lists(&shard, &c, &|m, s| path(&shard, m, s)).to_words());
+        let ground = Ground::of(&shard);
         breathe();
         let limits = PageLimits {
             groups: shard.tables.groups.len() as u32,
@@ -533,7 +557,7 @@ impl Zone {
             kit: OnceCell::new(),
             first_part,
         };
-        Ok((zone, facts, codes))
+        Ok((zone, facts, codes, ground))
     }
 
     /// It was opened without its fields of plants, which the file has.
@@ -740,9 +764,9 @@ fn add_fields(shard: &Shard, facts: &mut Facts) -> Result<(), String> {
 }
 
 /// Where a mover is in the frame of what carries it, if that goes by the clock alone. A craft goes where somebody steers it.
-pub fn path(shard: &Shard<'_>, mover: usize, seconds: f64) -> Option<stream::nearest::Rows> {
-    let m = shard.movers.get(mover).filter(|m| m.kind == 0)?;
-    let r = crate::mover::pose(&[Mover { parent: -1, ..*m }], shard.clip_keys, 0, seconds).rows();
+pub fn path(movers: &[Mover], keys: &[ClipKey], mover: usize, seconds: f64) -> Option<stream::nearest::Rows> {
+    let m = movers.get(mover).filter(|m| m.kind == 0)?;
+    let r = crate::mover::pose(&[Mover { parent: -1, ..*m }], keys, 0, seconds).rows();
     Some([[r[0], r[1], r[2], r[3]], [r[4], r[5], r[6], r[7]], [r[8], r[9], r[10], r[11]]])
 }
 
@@ -1639,6 +1663,16 @@ mod tests {
         let tables = whole.to_bytes(&root);
         let (again, same, _) = Zone::open(Box::new(file.clone()), Some(&tables)).unwrap();
         assert!(again.links == zone.links && all_bytes(&same) == all_bytes(&facts));
+        // As a loader opens it: from its front, and the end of the tables comes last.
+        let start = Start::of(&file[..front_len(&file).unwrap().unwrap()]).unwrap();
+        let groups = start.groups().unwrap();
+        let (links, later) = Links::begin(&tables[..], &root, groups).unwrap();
+        let (mut parts, mut same, texts, ground) = Zone::begin(start, Box::new(file.clone()), links).unwrap();
+        parts.finish(&mut same, ground, later.end().unwrap());
+        assert!(parts.links == zone.links && texts == codes && all_bytes(&same) == all_bytes(&facts));
+        for group in 0..groups {
+            assert!(parts.plan(&Ask::Group(group)).unwrap() == zone.plan(&Ask::Group(group)).unwrap(), "group {group}");
+        }
         let start = Start::read(&file).unwrap();
         let shard = &start.shard().unwrap();
         let n = shard.tables.groups.len() as u32;
@@ -1920,9 +1954,20 @@ mod tests {
         }
         for s in [Start::of(front), Start::of_cut(&stored)] {
             let s = s.unwrap();
-            assert!(
-                (s.hash, s.size, s.bytes().len()) == (whole.hash, whole.size, whole.bytes().len())
-            );
+            assert!((s.hash, s.size) == (whole.hash, whole.size));
+            match (&s.today, &whole.today) {
+                // A loader does without the long table of pages.
+                (Some(less), Some(all)) => {
+                    assert!(!less.is_paged() && s.bytes().len() < whole.bytes().len());
+                    for page in 0..=all.page_count() {
+                        let long = all.entry(page);
+                        let long = long.map(|e| PageEntry { sphere: [0.0; 4], error: 0.0, segment: 0, ..e });
+                        let [short, long] = [less.entry(page), long].map(|e| e.map(|e| bytemuck::bytes_of(&e).to_vec()));
+                        assert!(short == long, "page {page}");
+                    }
+                }
+                _ => assert_eq!(s.bytes().len(), whole.bytes().len()),
+            }
             assert!(Pieces::of(&s).unwrap() == pieces);
         }
         // Nothing lies on disk twice, and nothing is left out but the room between two packs.
