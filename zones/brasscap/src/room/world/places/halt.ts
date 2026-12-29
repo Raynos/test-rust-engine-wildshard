@@ -17,10 +17,13 @@ import { WOOD, cartWheel, lanternBody, telegraphPole } from '../props/town.ts';
 import type { made } from '../props/town.ts';
 import { trackFrame } from '../rail.ts';
 import { house } from './homestead.ts';
+import { past } from '../../../cuts/soft.ts';
 import { billsOnNail, chalkTally, fireBuckets, tallyBook, wallShelf } from './used.ts';
 
 type Frame = ReturnType<typeof trackFrame>;
 
+/** (ours) The post under the platform's outer side that stands before the stair from the ground to the lift's landing. */
+const STAIR_BAY = 2;
 const DECKING: Col = 0x86664a;
 const FRAME: Col = 0x5a4030;
 const RAIL_WOOD: Col = 0x7c654e;
@@ -169,8 +172,11 @@ export function platform(m: MeshBuilder, f: Frame, s0: number, groundAt: (x: num
         // an X in every bay of the side that is seen from the Long Drop
         const zb = zAt(iz + 1);
         const yb = foot(x, zb);
-        baulk(m, [x - 0.13, Y - 0.5, z], [x - 0.13, yb + 0.55, zb], 0.06, 0.15, shade(RAIL_WOOD, 0.86), { seed: iz + 71, caps: 0 });
-        baulk(m, [x - 0.19, y + 0.55, z], [x - 0.19, Y - 0.5, zb], 0.06, 0.15, RAIL_WOOD, { seed: iz + 77, caps: 0 });
+        const cross = (): void => {
+          baulk(m, [x - 0.13, Y - 0.5, z], [x - 0.13, yb + 0.55, zb], 0.06, 0.15, shade(RAIL_WOOD, 0.86), { seed: iz + 71, caps: 0 });
+          baulk(m, [x - 0.19, y + 0.55, z], [x - 0.19, Y - 0.5, zb], 0.06, 0.15, RAIL_WOOD, { seed: iz + 77, caps: 0 });
+        };
+        if (iz === STAIR_BAY || iz === STAIR_BAY - 1) past(m, cross); else cross();   // (ours: they run across the foot of the stair up to the lift's landing)
         plate(m, [x - 0.225, (Y - 0.5 + (y + yb) / 2 + 0.55) / 2, (z + zb) / 2], [-1, 0, 0], [0, 0, 1], 0.18, 0.18, 1);
       }
     }

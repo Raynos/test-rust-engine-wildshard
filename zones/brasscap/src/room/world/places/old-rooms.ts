@@ -9,6 +9,7 @@ import type { Dresser } from '../dress.ts';
 import { flowerBox } from '../props/bunting.ts';
 import { baulk, slab } from '../props/joinery.ts';
 import { WOOD } from '../props/town.ts';
+import { past } from '../../../cuts/soft.ts';
 import { put } from './furniture.ts';
 import { FLAGS, blownIn, lot, paintPot, shavings, streamer } from './held-rooms.ts';
 import { ROOMS, THICK, curtains, flip, settleLight } from './rooms.ts';
@@ -87,7 +88,10 @@ export function oldRoom(d: Dresser, s: HollowSpec, glows: readonly Glow[]): void
         for (const k of [-0.2, 0.2]) baulk(m, [k, 0, 0.05], [k * 0.9, 2.5, 0], 0.045, 0.06, WOOD.raw, { caps: 2, seed: 3 });
         for (let i = 0; i < 8; i++) slab(m, 0, 0.25 + i * 0.29, 0.05 - 0.05 * (i / 8), 0.38, 0.03, 0.035, WOOD.tan, 'yYzZ');
       });
-    } else if (stage === 4) for (const [y, fz] of look.flags) streamer(m, [-c.hx, y, fz], [s.kind === 'sheriff' ? 2.3 : c.hx, y, fz], 0.28, FLAGS);
+    } else if (stage === 4) for (const [y, fz] of look.flags) {
+      const hang = (): void => streamer(m, [-c.hx, y, fz], [s.kind === 'sheriff' ? 2.3 : c.hx, y, fz], 0.28, FLAGS);
+      if (s.kind === 'saloon' && y > 4) past(m, hang); else hang();   // (ours: it hangs at head height over the stair, and nobody came up)
+    }
     settleLight(m, { ...c, m } as unknown as RoomCtx, glows, days, ROOMS[s.kind]);
   }), 'none');
 }

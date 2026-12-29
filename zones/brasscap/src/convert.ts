@@ -262,7 +262,7 @@ export function convert(room: Room, world: Object3D, T: Record<string, Texture>)
       });
       const gone = o.userData.gone as number | undefined, stands: BufferGeometry[] = [];
       for (const [id, s] of both) {
-        const [lode, block] = id.split('|'); if (block && lode !== 'soft') continue; const shape = whole(s.clip(SHORT).geometry()); if (lode === 'soft') { if (!block) add('water and cloth', shape, limp); else if (gone) stands.push(shape); else fading('water and cloth', shape, limp); continue; } add(lode ? 'props of the lode' : 'props', shape, painted);
+        const [lode, block] = id.split('|'); if (block && lode !== 'soft') continue; const shape = whole(s.clip(SHORT).geometry()); if (lode === 'soft') { if (!block) add('water and cloth', shape, limp); else if (gone) stands.push(shape); else { const m = fading('water and cloth', shape, limp), sight = o.userData.sight as number | undefined; if (m && sight) far(m, 'none', { thin: sight + 20, gone: sight + 45 }); } continue; } add(lode ? 'props of the lode' : 'props', shape, painted);
       }
       if (gone) for (const { shape, until } of together(stands.filter((g) => g.index!.count), gone)) { const m = fading('water and cloth', shape, limp); if (m) far(m, 'none', { thin: until * .7, gone: until }); }
     } else if (o.name === 'river') river(o);
