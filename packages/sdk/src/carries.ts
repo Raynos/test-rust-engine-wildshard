@@ -8,7 +8,7 @@ import type { OpenPack } from './read.ts';
 
 /** What of a mover is solid. */
 export interface Carry {
-  /** `solid`: what the zone marked with `solid()`. `drawn`: all that is seen of it. Boxes alone if left out. */
+  /** `solid`: what the zone marked with `solid()`. `drawn`: all that is seen of it, and unseen shapes that are solid `always`. Boxes alone if left out. */
   from?: 'solid' | 'drawn';
   /** Meshes whose name has one of these words in it are air. */
   without?: readonly string[];
@@ -109,6 +109,8 @@ function skins(open: OpenPack, mover: number, carry: Carry): Skin[] {
   if (carry.from === 'drawn') for (const s of pack.instances) if (s.mover === mover && !air(pack.meshes[s.mesh]!.name)) {
     add(carry.surface ?? 'other', pack.materials[s.material]!.side === 'double', placed(open, s.mesh, open.f32(s.xf, 12)));
   }
+  // What holds people whatever is drawn there, `solid()` with `always`, is there too, though nobody sees it. Not what holds only whoever is on foot: this file can't say so.
+  if (carry.from === 'drawn') for (const c of pack.colliders) if (c.always && !c.onFoot && c.mover === mover && !air(pack.meshes[c.mesh]!.name)) add(carry.surface ?? c.surface, false, placed(open, c.mesh, null));
   if (carry.least) for (const s of out) s.tris = large(s.tris, carry.least);
   if (carry.coarse) for (const s of out) s.tris = coarser(s.tris, carry.coarse, s.both);
   if (carry.boxed) for (const s of out) { s.tris = boxed(s.tris); s.both = false; }

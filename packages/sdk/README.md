@@ -393,8 +393,8 @@ export const carries: CarryList = {
 };
 ```
 
-`from: 'solid'` takes what is marked with `solid()`, `'drawn'` all that is seen, and `boxes` adds your
-own. `boxed` turns each loose piece into a box, which is right for planks and bars and far cheaper;
+`from: 'solid'` takes what is marked with `solid()`, `'drawn'` all that is seen and unseen shapes that are
+`solid(…, { always: true })`, and `boxes` adds your own. `boxed` turns each loose piece into a box, which is right for planks and bars and far cheaper;
 `least` leaves out pieces shorter than that many metres; `coarse: [.5, .15]` joins corners that lie that
 near to each other, sideways and in height, for ships and beasts. `wshard carries <pack>` writes the shapes to
 `name.carries` beside the pack without a cook, and `build` does it too.
