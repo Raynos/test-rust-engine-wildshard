@@ -1,6 +1,6 @@
 # Release 60.3
 
-Built and checked on 29 December 2026, not yet online.
+Online since 29 December 2026, 14:29.
 
 The city's night market runs faster on computers, the residents find their way better, and nobody stays in a pit, on top of [release 60.2](release-60.2.md).
 
