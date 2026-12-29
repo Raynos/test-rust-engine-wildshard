@@ -435,6 +435,9 @@ impl Params {
             (true, _) => sizes.pages.min(LOW_PAGES),
             _ => sizes.pages,
         };
+        // Packed, a computer's store holds as much in five eighths of the room. What the address asks for counts as it is.
+        let ours = gpu::rows::PoolSizes { pages, first, ..sizes };
+        let gpu::rows::PoolSizes { pages, first, .. } = if self.trials.tight { ours.packed() } else { ours };
         gpu::rows::PoolSizes { trials: self.trials, pages: self.pages.unwrap_or(pages), first: self.first.unwrap_or(first), tiles, tiles_first: self.first_tiles.map_or(sizes.tiles_first, |n| n.next_multiple_of(8)), ..sizes }
     }
 
@@ -979,7 +982,10 @@ mod tests {
         let plan = |query: &str| {
             let p = Params::on_page(query, false, "").unwrap();
             let sizes = p.sizes(Share::named("large").unwrap());
-            assert_eq!((sizes.trials, PoolSizes { trials: Trials::default(), ..sizes }), (p.trials, Params::default().sizes(Share::named("large").unwrap())));
+            let plain = Params::default().sizes(Share::named("large").unwrap());
+            // Packed shapes need less room, and that is all they change here.
+            let as_big = if p.trials.tight { plain.packed() } else { plain };
+            assert_eq!((sizes.trials, PoolSizes { trials: Trials::default(), ..sizes }), (p.trials, as_big));
             (p.trials, p.way, p.ready, p.gives)
         };
         let off = Trials::default();
@@ -1030,6 +1036,16 @@ mod tests {
         };
         assert_eq!([packs("", true), packs("?low=0", true), packs("", false), packs("?low=1", false)], [true, true, false, false]);
         assert_eq!([packs("?tight=0", true), packs("?tight=1", false)], [false, true]);
+        // A computer's store holds as much as before in five eighths of the room, and a phone's keeps its size.
+        let store = |query: &str, name: &str| {
+            let s = Params::on_page(query, false, "").unwrap().sizes(Share::named(name).unwrap());
+            (s.pages, s.first, s.rows())
+        };
+        assert_eq!([store("", "large"), store("?tight=1", "large")], [(62_000, 39_500, 2_480.0), (38_750, 24_685, 2_480.0)]);
+        assert_eq!(store("?tight=1&pages=24000&first=24000", "large").0, 24_000);
+        for name in ["small", "iphone", "tiny"] {
+            assert_eq!(store("?tight=1", name), store("", name));
+        }
     }
 
     #[test]

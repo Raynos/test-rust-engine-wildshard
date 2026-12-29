@@ -1671,7 +1671,7 @@ mod tests {
         parts.finish(&mut same, ground, later.end().unwrap());
         assert!(parts.links == zone.links && texts == codes && all_bytes(&same) == all_bytes(&facts));
         for group in 0..groups {
-            assert!(parts.plan(&Ask::Group(group)).unwrap() == zone.plan(&Ask::Group(group)).unwrap(), "group {group}");
+            assert!(parts.plan(&Ask::Group(group, false)).unwrap() == zone.plan(&Ask::Group(group, false)).unwrap(), "group {group}");
         }
         let start = Start::read(&file).unwrap();
         let shard = &start.shard().unwrap();

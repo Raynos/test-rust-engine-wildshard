@@ -933,7 +933,19 @@ impl PoolSizes {
     /// detail for all of them the land would fall to a few percent, which looks like lumps.
     pub fn rows(&self) -> f32 {
         // What may only come late counts for nothing here. The large pools' late pages do.
-        (if self.only_late { self.pages.min(self.first) } else { self.pages }) as f32 / 25.0
+        self.as_plain(if self.only_late { self.pages.min(self.first) } else { self.pages }) as f32 / 25.0
+    }
+
+    /// So many plain pages hold what these do. Packed ones take five eighths of the room at most: 8.8 KiB in the mean where plain ones take
+    /// 13.4, in a village, a wood and a city. The stores of phones and small computers keep their size, and what they aim for: there it only gets finer.
+    pub fn as_plain(&self, pages: u32) -> u32 {
+        if self.trials.tight && self.pages > Self::SMALL.pages { pages / 5 * 8 } else { pages }
+    }
+
+    /// These with as much in them, packed: a computer's store gets smaller by that, all others stay as they are.
+    pub fn packed(self) -> PoolSizes {
+        let five_eighths = |n: u32| if self.pages > Self::SMALL.pages { n / 8 * 5 } else { n };
+        PoolSizes { pages: five_eighths(self.pages), first: five_eighths(self.first), ..self }
     }
 
     /// Rows of the instances that zones, blocks and the poses of movers may take at most. What is left is for copies and plants.

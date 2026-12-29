@@ -2926,7 +2926,7 @@ impl Kind {
 
 /// How many bytes of zones all loaders together keep open. The smaller sizes are for phones.
 fn keep_open(r: &Renderer) -> u32 {
-    ROOM[(r.pools.sizes.pages >= gpu::rows::PoolSizes::MIDDLE.pages) as usize]
+    ROOM[(r.pools.sizes.as_plain(r.pools.sizes.pages) >= gpu::rows::PoolSizes::MIDDLE.pages) as usize]
 }
 
 /// The scheduler's name for a shader group.
@@ -2991,7 +2991,7 @@ fn new_brain(
     config.budgets = needs::budgets(own, &sizes);
     let rooms = [config.page_slots, config.page_limit];
     if pieces {
-        config.page_slots = steering::numbers(rooms[0]);
+        config.page_slots = steering::numbers(rooms[0], sizes.trials.tight);
         // What isn't there yet is closed by its place, in `place_pages`.
         (config.page_limit, config.pages_closed) = (config.page_slots, 0);
     }

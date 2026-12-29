@@ -474,7 +474,7 @@ mod native {
             config.least_pace = tries.least_pace.unwrap_or(config.least_pace);
             let (limit, rooms, round) = (config.page_limit, config.page_slots, config.whole_round);
             if tries.pieces {
-                (config.page_slots, config.pages_closed) = (steering::numbers(rooms), 0);
+                (config.page_slots, config.pages_closed) = (steering::numbers(rooms, sizes.trials.tight), 0);
                 config.page_limit = config.page_slots;
             }
             let mut brain = Brain::new(config, world)?;
@@ -1386,7 +1386,8 @@ mod native {
             let given = text(name).map(|t| t.parse::<f64>());
             given.unwrap_or(Ok(or)).map_err(|e| format!("{name}: {e}"))
         };
-        let small = Share::asked(text("--pools").map_or("small", String::as_str))?.sizes();
+        let (small, tight) = (Share::asked(text("--pools").map_or("small", String::as_str))?.sizes(), args.iter().any(|a| a == "--tight"));
+        let small = if tight { PoolSizes { trials: gpu::rows::Trials { tight, ..small.trials }, ..small }.packed() } else { small };
         let sizes = PoolSizes {
             pages: num("--pages", f64::from(small.pages))? as u32,
             first: num("--first", f64::from(small.first))? as u32,
@@ -1434,6 +1435,7 @@ mod native {
                     if share == "iphone" {
                         p.on_machine("Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Mobile/15E148 Safari/604.1", true);
                     }
+                    p.trials.tight = tight;
                     let sizes = p.sizes(Share::named(share).ok_or("no such share")?);
                     let tries = Tries { lead: Some(p.lead), worn: p.worn, apart: p.apart, behind_in_flight: p.behind, swift: 1.0, pieces: p.in_pieces() > 0, round: tries.round, copies: Some(p.copies()), ..Tries::default() };
                     (sizes, tries, [steering::rows(shape[0], sizes.rows()), shape[1]])
@@ -1443,7 +1445,7 @@ mod native {
             let (t, shapes) = (Try::new(&world, &sizes, [rows, aspect], mb_s, tries)?, world.shapes());
             let (c, closed) = (&t.brain.cfg, sizes.first_piece(f64::MAX, f64::MAX, true).0);
             println!("SETTINGS streamer: rows {} aspect {:.3}, numbers {}, closed {}, whole round {}, copies {}, pieces {}, tiles {}", c.rows, c.aspect, c.page_slots, c.pages_closed, c.whole_round, c.frame_bytes, t.pieces, c.tile_slots);
-            println!("SETTINGS page: rows {}, numbers {}, rooms {}, at first {}, closed {closed}, needed at once {} at first and {} with all, shapes that stay {shapes}", steering::rows(shape[0], sizes.rows()), steering::numbers(sizes.pages - shapes), sizes.pages, sizes.pages - closed, steering::page_limit(&sizes, shapes, closed), steering::page_limit(&sizes, shapes, 0));
+            println!("SETTINGS page: rows {}, numbers {}, rooms {}, at first {}, closed {closed}, needed at once {} at first and {} with all, shapes that stay {shapes}", steering::rows(shape[0], sizes.rows()), steering::numbers(sizes.pages - shapes, sizes.trials.tight), sizes.pages, sizes.pages - closed, steering::page_limit(&sizes, shapes, closed), steering::page_limit(&sizes, shapes, 0));
             if args.iter().any(|a| a == "--border") {
                 return border(&world, &sizes, [rows, aspect], mb_s, tries);
             }
