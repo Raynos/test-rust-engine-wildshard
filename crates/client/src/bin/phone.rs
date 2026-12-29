@@ -126,7 +126,7 @@ mod native {
         packed: std::collections::HashMap<(u32, u32), u8>,
     }
 
-    /// What each page takes packed: those of shapes as `format::tight` packs them for each group, near ones reckoned, in blocks of 32 points.
+    /// What each page takes packed: as `format::tight` does it, those of shapes for each group.
     fn pack(body: &[u8], takes: &mut [(u8, u32)]) -> Result<std::collections::HashMap<(u32, u32), u8>, String> {
         use format::zone::today::{PAGE_WORDS, Today};
         let mut read = |at: u64, to: &mut [u8]| {
@@ -142,16 +142,7 @@ mod native {
             zone.page(i as u32, &mut read, &mut page).map_err(|e| e.to_string())?;
             let head = *format::Page::header(bytemuck::cast_slice(&page[..])).map_err(|e| format!("{e:?}"))?;
             if *kind == format::page_kind::NEAR {
-                let list = format::Page::parse_near(bytemuck::cast_slice(&page[..])).map_err(|e| format!("{e:?}"))?;
-                let block = |b: &[format::NearPoint]| {
-                    let wide = |k: usize| {
-                        let v = b.iter().map(|p| if k < 4 { p.color[k] } else { p.extra[k - 4] });
-                        let (low, high) = v.fold((u16::MAX, 0), |(l, h), v| (l.min(v), h.max(v)));
-                        16 - (high - low).leading_zeros() as usize
-                    };
-                    6 * 32 + b.len() * (0..8).map(wide).sum::<usize>()
-                };
-                takes[i].0 = kib(64 + list.chunks(32).map(block).sum::<usize>().div_ceil(8));
+                takes[i].0 = kib(packer.near(&mut page).map_err(|e| format!("{e:?}"))? * 4);
                 continue;
             }
             for group in head.first_group..head.first_group + u32::from(head.group_count) {
