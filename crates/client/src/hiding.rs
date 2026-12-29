@@ -63,7 +63,7 @@ pub struct Trial {
     /// While on, a single frame in so many goes without. 0: none does, and `hides` says when it leaves.
     leaves: u64,
     /// With so many clusters in the newest frame that had it, none goes without, as if it paid. That one frame would have the most
-    /// corners of all, and the driver never gives back the room it took for them: in Pine Hollow's wood up to 250 MB for one frame.
+    /// corners of all, and the driver never gives back the room it took for them: in a dense wood up to 250 MB for one frame.
     heavy: u32,
     /// Clusters of the newest frame with it.
     with: u32,
@@ -201,7 +201,7 @@ mod tests {
             }
             on
         };
-        // Pine Hollow's wood, Driftwood's camp, and the wood again.
+        // A dense wood, a camp on a beach, and the wood again.
         assert_eq!(stand(&mut t, 1..1201, 180_000, 138_600), 1200, "no frame of a heavy place goes without");
         t.jumped();
         assert!(stand(&mut t, 1201..2401, 19_444, 19_390) < 620);
@@ -229,7 +229,7 @@ mod tests {
             }
             on
         };
-        // Brasscap's street, Pine Hollow's wood, the canyon, and the street again.
+        // A street, a dense wood, a canyon, and the street again.
         assert_eq!(stand(1..1201, 8_459, 7_460), 0);
         assert!(stand(1801..3001, 141_000, 42_150) > 1130);
         assert_eq!(stand(3001..4201, 167_000, 78_700), 1200, "no frame of a heavy place goes without");

@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::ops::{AddAssign, Range};
 
 /// What a zone's shader may cost by this count, all in one place. What stands behind a number is the most that any of ours takes.
-/// Nine Dragon City isn't in it yet, and neither is any haze: `examples/steps.rs` counts them.
+/// The city isn't in it yet, and neither is any haze: `examples/steps.rs` counts them.
 struct Most {
     pixel: Cost,
     corner: Cost,
