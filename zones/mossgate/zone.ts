@@ -68,17 +68,24 @@ export default defineZone({ slug: 'mossgate', name: 'Mossgate', seed: 2026, sour
 
   /** What the room's people stand on and walk into, as hidden shapes: boxes, posts and slopes. */
   function solids(): void {
-    const pos: number[] = [], index: number[] = [], m = new Matrix4(), turn = new Matrix4();
+    const pos: number[] = [], index: number[] = [], m = new Matrix4(), turn = new Matrix4(), slopes: BufferGeometry[] = [];
     const put = (g: BufferGeometry): void => { const base = pos.length / 3, p = g.attributes.position; for (let i = 0; i < p.count; i++) pos.push(p.getX(i), p.getY(i) - UP, p.getZ(i)); for (const i of g.index!.array) index.push(base + i); };
     for (const c of room.world.colliders) {
       const [x, y, z] = c.type === 'ramp' ? [(c.ax + c.bx) / 2, (c.ay + c.by) / 2, (c.az + c.bz) / 2] : [c.x, c.y, c.z];
       if (Math.max(Math.abs(x), Math.abs(z)) > 250) continue;
       if (c.type === 'box') put(new BoxGeometry(c.hx * 2, c.hy * 2, c.hz * 2).applyMatrix4(m.makeTranslation(x, y, z).multiply(turn.makeRotationY(c.ry))));
       else if (c.type === 'cyl') put(new CylinderGeometry(c.r, c.r, c.hh * 2, 8).translate(x, y, z));
-      else { const dx = c.bx - c.ax, dy = c.by - c.ay, dz = c.bz - c.az, run = Math.hypot(dx, dz) || .01, long = Math.hypot(run, dy); put(new BoxGeometry(c.hw * 2, c.thick, long).translate(0, -c.thick / 2, 0).applyMatrix4(m.makeTranslation(x, y, z).multiply(turn.makeRotationY(Math.atan2(dx, dz))).multiply(new Matrix4().makeRotationX(-Math.atan2(dy, run))))); }
+      else {
+        const dx = c.bx - c.ax, dy = c.by - c.ay, dz = c.bz - c.az, run = Math.hypot(dx, dz) || .01, long = Math.hypot(run, dy);
+        const slab = new BoxGeometry(c.hw * 2, c.thick, long).translate(0, -c.thick / 2, 0).applyMatrix4(m.makeTranslation(x, y, z).multiply(turn.makeRotationY(Math.atan2(dx, dz))).multiply(new Matrix4().makeRotationX(-Math.atan2(dy, run))));
+        put(slab); if (c.holds) slopes.push(slab.clone().translate(0, -UP, 0));
+      }
     }
     for (const t of room.world.trunks) if (Math.max(Math.abs(t.x), Math.abs(t.z)) < 250) put(new CylinderGeometry(t.r, t.r, t.h, 6).translate(t.x, t.y + t.h / 2, t.z));
     const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(Float32Array.from(pos), 3)); g.setIndex(index); g.computeVertexNormals();
     const mesh = solid(new Mesh(g), { surface: 'stone' }); mesh.name = 'solid things'; mesh.visible = false; zone.add(mesh);
+    // The cook makes solid what is drawn, and of a ladder those are only its rungs. Its slope holds whatever is drawn there.
+    for (const slope of slopes) { const held = solid(new Mesh(slope), { surface: 'wood', always: true }); held.name = 'slope of a ladder'; held.visible = false; zone.add(held); }
+    console.log(`mossgate: ${slopes.length} slope of a ladder holds people`);
   }
 });

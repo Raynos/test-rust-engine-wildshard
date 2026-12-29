@@ -20,8 +20,8 @@ function shadeHex(c: number, k: number): number {
 export type Collider =
   | { type: 'box'; x: number; y: number; z: number; hx: number; hy: number; hz: number; ry: number }
   | { type: 'cyl'; x: number; y: number; z: number; r: number; hh: number }
-  /** a walkable slab: its top face runs from A to B along the centre line, `hw` to each side, `thick` deep */
-  | { type: 'ramp'; ax: number; ay: number; az: number; bx: number; by: number; bz: number; hw: number; thick: number };
+  /** a walkable slab: its top face runs from A to B along the centre line, `hw` to each side, `thick` deep. `holds`: ours too holds people on it, where nothing drawn does (zone.ts) */
+  | { type: 'ramp'; ax: number; ay: number; az: number; bx: number; by: number; bz: number; hw: number; thick: number; holds?: true };
 
 export interface Spot { x: number; y: number; z: number; ry: number; }
 
@@ -82,9 +82,9 @@ export class PropSet {
     this.colliders.push({ type: 'cyl', x: p.x, y: p.y, z: p.z, r: r * s, hh: hh * s });
   }
   /** A sloping (or level) walkway collider from A to B: stairs, ramps, gangplanks, bridges. */
-  ramp(ax: number, ay: number, az: number, bx: number, by: number, bz: number, hw: number, thick = 0.3): void {
+  ramp(ax: number, ay: number, az: number, bx: number, by: number, bz: number, hw: number, thick = 0.3, holds?: true): void {
     const a = this.world(ax, ay, az), b = this.world(bx, by, bz), s = this.scaleNow();
-    this.colliders.push({ type: 'ramp', ax: a.x, ay: a.y, az: a.z, bx: b.x, by: b.y, bz: b.z, hw: hw * s, thick: thick * s });
+    this.colliders.push({ type: 'ramp', ax: a.x, ay: a.y, az: a.z, bx: b.x, by: b.y, bz: b.z, hw: hw * s, thick: thick * s, ...(holds && { holds }) });
   }
   spot(name: string, x: number, y: number, z: number, ry = 0): void {
     const p = this.world(x, y, z);

@@ -125,7 +125,7 @@ export function walkway(ps: PropSet, a: V3, b: V3, hw: number, o: WalkOpts = {})
   }
 }
 
-/** A ladder (a steep ramp) from foot A to top B: rails, rungs and a walkable slope collider. */
+/** A ladder (a steep ramp) from foot A to top B: rails, rungs and a walkable slope collider. The slope holds people and they go through the rungs, as in the room: on rungs 0.29 m apart nobody got up. */
 export function ladder(ps: PropSet, a: V3, b: V3, hw = 0.55): void {
   const W = ps.wood;
   const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
@@ -136,9 +136,9 @@ export function ladder(ps: PropSet, a: V3, b: V3, hw = 0.55): void {
   for (let i = 1; i < n; i++) {
     const t = i / n;
     const x = a[0] + dx * t, y = a[1] + dy * t, z = a[2] + dz * t;
-    W.limb(x - sx * hw, y, z - sz * hw, x + sx * hw, y, z + sz * hw, 0.04, 0.04, 4, { color: i % 2 ? C.plankLight : C.plank });
+    ps.stays.limb(x - sx * hw, y, z - sz * hw, x + sx * hw, y, z + sz * hw, 0.04, 0.04, 4, { color: i % 2 ? C.plankLight : C.plank });
   }
-  ps.ramp(a[0], a[1], a[2], b[0], b[1], b[2], hw, 0.35);
+  ps.ramp(a[0], a[1], a[2], b[0], b[1], b[2], hw, 0.35, true);
 }
 
 /** A rope net slung from A (foot) to B (top): a criss-cross of ropes over a slatted ramp. */
