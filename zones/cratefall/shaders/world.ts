@@ -264,12 +264,12 @@ export const paving = layer('paving', `
   }`, { matt: true, textures: ['story', 'track'], params: { ruts: 0 }, uses: ['daylight'], code: STORY, wet: true, sun: 'select(p.sun, @daylight(p.pos), $stray > 0.0)' });
 
 /** Painted marks, cut from one sheet, and drifts of fallen leaves. */
-// The room stops drawing marks 95 m away. Here they thin out from 80 to 170 m, before their picture blurs into one full rectangle.
+// The room stops drawing marks 95 m away. Here they thin out from 70 to 95 m. Small phones let go of them at 107 m, and by then nothing may be left to see.
 const marks = (name: string, picture: string) => shader({
   name, uses: ['clouds', 'lit', 'end'], textures: ['base', 'noise'], extra: ['aGlow', 'aFoot', 'aEave', 'aKind'], params: { glow: .95 },
   code: `
 fn surface_@me(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
-  let far = smoothstep(80.0, 170.0, p.dist);
+  let far = smoothstep(70.0, 95.0, p.dist);
 ${picture}
   let alb = p.col.rgb * t.rgb;
   let c = @lit(alb, p.nrm, .88, 0.0, 1.0, p.sun * @clouds(p, m, z), p, z);

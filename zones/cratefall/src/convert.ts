@@ -42,7 +42,7 @@ export const leavesIn = (at: string): typeof INDOORS & { loads?: number } => (at
 class Heap { P: number[] = []; N: number[] = []; U: number[] = []; C: number[] = []; E: number[] = []; I: number[] = []; }
 type Row = readonly [number, number, number];
 
-/** Marks and leaves on the ground outside: in blocks, since a thing's distance counts from its middle. A phone loads a third as far, and shows them up to 170 m too. */
+/** Marks and leaves on the ground outside: in blocks, since a thing's distance counts from its middle. A small phone loads a sixth as far, 107 m, and their shader has faded them out by 95 m. */
 const MARKS = { block: 40, gone: 240, thin: 192, loads: 640 };
 /** Part of a place the room shows only to those who go in: what of it isn't in there waits, unplaced, at the zone's middle. */
 const indoors = (o: Object3D | null): boolean => !!o && (!!o.userData.indoors || indoors(o.parent));
@@ -142,7 +142,7 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>,
         else { g.computeBoundingBox(); const mid = g.boundingBox!.getCenter(new Vector3()); small = new Mesh(g.translate(-mid.x, -mid.y, -mid.z), mesh.material); small.position.copy(mid); }
         small.name = `small ${mesh.name}`; far(small, 'none', wide ? { gone: WIDE.gone, thin: WIDE.thin } : undefined); worlds[at].add(small); tell(`${what}, small`, g.index!.count / 3, places.length);
       }
-      // Painted marks and drifts of fallen leaves are cards with holes, which only their shader can cut, and by 170 m it has faded them out. (The room stops drawing them at 95 m.)
+      // Painted marks and drifts of fallen leaves are cards with holes, which only their shader can cut, and by 95 m it has faded them out, where the room stops drawing them.
       // The painted steps of the cook know no holes: there each drift was a full red square. So they are gone before the first of those steps, 250 m.
       if (at === 'outside' && layer >= 64 && layer < 100 && s !== '1') {
         const parts = many ? [mesh.geometry] : blocks(mesh.geometry, MARKS.block);
