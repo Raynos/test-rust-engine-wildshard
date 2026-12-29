@@ -23,14 +23,15 @@ export function finds(ground: (x: number, z: number) => number): Find[] {
     if (kind === 'lamb' || LEFT_OUT.has(id)) return;
     const variant = kind === 'ribbon' ? n % 4 : kind === 'wall' ? n % 3 : 0, key = `${kind} ${variant}`;
     let find = all.get(key);
-    if (!find) all.set(key, (find = { kind, paint: kind === 'ribbon' ? 'cloth' : kind === 'feather' || kind === 'snow_lotus' ? 'thin' : 'solid', shape: HERBS.has(kind) ? faceted(pickupGeometry(kind, variant)) : pickupGeometry(kind, variant), at: [] }));
+    if (!find) all.set(key, (find = { kind, paint: kind === 'ribbon' ? 'cloth' : kind === 'feather' || kind === 'snow_lotus' ? 'thin' : 'solid', shape: FLAT.has(kind) ? faceted(pickupGeometry(kind, variant)) : pickupGeometry(kind, variant), at: [] }));
     find.at.push(new THREE.Matrix4().compose(new THREE.Vector3(x, ground(x, z), z), new THREE.Quaternion().setFromAxisAngle(up, (n * 2.399) % (Math.PI * 2)), new THREE.Vector3().setScalar(BIG[kind] ?? 1)));
   });
   return [...all.values()];
 }
 
-/** What one picks. Hundreds of leaves and berries of 20 flat faces each. */
-const HERBS = new Set(['wormwood', 'thyme', 'buckthorn', 'currant']);
+/** What is made of flat faces but for a stem, a hoop or a shaft. Not the pot, the cup, the flute's stone, the scratched stones and the ribbons:
+ *  they are round or bent, one would see their faces, and they have few points to spare. */
+const FLAT = new Set(['wormwood', 'thyme', 'buckthorn', 'currant', 'snow_lotus', 'cache', 'feather']);
 /** Every point looks the way its face does. The cook joins the points of a shape that is flat all over and lets the shader find each face's
  *  direction, but one round stem was enough to keep three points for every face: 18,924 for a currant with 3,816 corners. The leaves were flat
  *  already; what changes are the stems, a few centimetres thick, and the domes under the thyme's blossoms. */

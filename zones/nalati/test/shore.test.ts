@@ -26,9 +26,9 @@ test('every find that the room shows at this hour stands on its ground, once', (
   assert.equal(triangles, 17686);
 });
 
-test('the herbs are flat all over, so the cook joins their points', () => {
+test('herbs, lotus, chests and feathers are flat all over, so the cook joins their points', () => {
   const [a, b, c, n, face] = Array.from({ length: 5 }, () => new Vector3());
-  for (const { kind, shape } of finds(ground).filter((f) => ['wormwood', 'thyme', 'buckthorn', 'currant'].includes(f.kind))) {
+  for (const { kind, shape } of finds(ground).filter((f) => ['wormwood', 'thyme', 'buckthorn', 'currant', 'snow_lotus', 'cache', 'feather'].includes(f.kind))) {
     const p = shape.getAttribute('position'), normal = shape.getAttribute('normal'), I = shape.index!, places = new Set<string>(); let least = 1;
     for (let t = 0; t < I.count; t += 3) {
       const at = [0, 1, 2].map((k) => I.getX(t + k)); [a, b, c].forEach((v, k) => v.fromBufferAttribute(p, at[k]!));
