@@ -44,6 +44,8 @@ pub use browser::{Message, message_of, to_message};
 
 #[cfg(any(target_arch = "wasm32", feature = "native"))]
 mod browser {
+    use std::rc::Rc;
+
     use js_sys::Uint8Array;
 
     use super::Source;
@@ -80,9 +82,9 @@ mod browser {
             Message { bytes, at: 0 }
         }
 
-        /// To be read from its start, however often.
-        pub fn reader(&self) -> impl std::io::BufRead + '_ {
-            std::io::BufReader::with_capacity(64 << 10, Reading { from: self, at: 0 })
+        /// To be read from its start, however often. It lives as long as somebody reads it.
+        pub fn reader(self: &Rc<Self>) -> impl std::io::BufRead + use<> {
+            std::io::BufReader::with_capacity(64 << 10, Reading { from: self.clone(), at: 0 })
         }
     }
 
@@ -100,12 +102,12 @@ mod browser {
         }
     }
 
-    struct Reading<'a> {
-        from: &'a Message,
+    struct Reading {
+        from: Rc<Message>,
         at: u32,
     }
 
-    impl std::io::Read for Reading<'_> {
+    impl std::io::Read for Reading {
         fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
             let bytes = &self.from.bytes;
             let n = out.len().min((bytes.length() - self.at) as usize);

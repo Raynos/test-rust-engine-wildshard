@@ -18,7 +18,7 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::RefCell;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::time::Instant;
 
@@ -36,7 +36,7 @@ use client::pushed;
 use client::reads::OwnSky;
 use client::steeds;
 use client::traits::{Told, Traits};
-use client::zone::{Body, Head, Zone, check_all};
+use client::zone::{Body, Zone, check_all};
 use format::Shard;
 use format::field::{FieldRow, Fields};
 use format::solid::{SHAPES, Solid, SolidPage};
@@ -47,11 +47,6 @@ use ruzstd::encoding::CompressionLevel;
 const MOST_OPENING: usize = 32_000_000;
 /// What stays there for as long as the zone is open.
 const MOST_KEPT: usize = 10_000_000;
-
-/// So much a zone may take, to open and for good, if a plainer file of it lies beside it, with the usual limits: phones and low graphics
-/// never get the other then, by `client::params::files_for`. One loader opens it, that of its kind, but what that took for a moment
-/// stays with it. The exception goes once a front is read in parts.
-const HEAVY: [usize; 2] = [64_000_000, 16_000_000];
 
 /// Metres round a player in which a page keeps solid pages, as `AROUND` in `feet.rs`, and how many a zone may have there. The page has room
 /// for 1,696 in all, a neighbour's too. With more it would load the same ones again and again.
@@ -96,32 +91,6 @@ fn check_solid(name: &str, bytes: &[u8]) -> Result<(), String> {
         return Err(format!("too many solid shapes: {most} pages within {SOLID_ROUND} m of {x}, {y}, {z}, and {MOST_SOLID} are the most"));
     }
     Ok(())
-}
-
-/// The plainer file of the zone in this file.
-fn plainer(path: &Path) -> PathBuf {
-    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default();
-    path.with_file_name(format!("lean_{name}"))
-}
-
-/// The most that the zone in this file may take to open, and what may stay. A plainer file only counts if it opens, and if it is of the
-/// same zone: `head_of` for both.
-fn limits(path: &Path, head_of: impl Fn(&Path) -> Option<Head>) -> [usize; 2] {
-    let is_same = |a: Head, b: Head| {
-        let [a, b] = [a, b].map(|h| [h.ground, h.spawn[0], h.spawn[1], h.spawn[2]]);
-        a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1.0)
-    };
-    let its_own = plainer(path).exists().then(|| Some(is_same(head_of(&plainer(path))?, head_of(path)?))).flatten();
-    if its_own == Some(true) { HEAVY } else { [MOST_OPENING, MOST_KEPT] }
-}
-
-/// What a page knows of the zone in this file once it is open, or nothing if it doesn't open.
-fn head_of(path: &Path) -> Option<Head> {
-    let file = File::open(path).ok()?;
-    let size = file.metadata().ok()?.len();
-    let tables = std::fs::read(path.with_extension("tables")).ok();
-    let (_, facts, _) = Zone::open(Box::new(OnDisk(RefCell::new(file), size)), tables.as_deref()).ok()?;
-    Some(facts.head)
 }
 
 /// Counts the bytes in use.
@@ -200,14 +169,16 @@ fn check_memory(name: &str, taken: &mut Vec<[usize; 2]>) -> Result<u32, String> 
     let start = Start::of_cut(&bytes)?;
     let pieces = Pieces::cut(&start, PACKS)?;
     drop(bytes);
-    let came = tables.clone();
-    let links = Links::for_start(&came[..], &start)?;
-    drop(came);
-    let (zone, facts, codes) = Zone::from_start(start, body, links)?;
+    // Those lie in the browser's memory, not in the loader's.
+    let (links, later) = Links::begin(&tables[..], &start.hash, start.groups()?)?;
+    let (mut zone, mut facts, codes, ground) = Zone::begin(start, body, links)?;
+    drop(codes);
+    let end = later.end().ok_or("its tables end too early")?;
+    zone.finish(&mut facts, ground, end);
     let mut sent = 0;
     facts.pack(&mut |bytes| sent += bytes.len());
     let numbers = (0..facts.head.tiles).filter(|&t| facts.holds_numbers(t)).count() as u32;
-    drop((facts, codes));
+    drop(facts);
     let most = MOST.load(Relaxed) - before;
     let kept = NOW.load(Relaxed) - before;
     let known = zone.bytes() as usize + size_of_val(&pieces.list[..]);
@@ -229,18 +200,9 @@ fn check_memory(name: &str, taken: &mut Vec<[usize; 2]>) -> Result<u32, String> 
     println!("{name}: {:.2} MB of lists go to the loaders that help", mb(kit));
     board::takes(kit)?;
     check_solid(name, &solid)?;
-    let [opening, keeps] = limits(path, head_of);
-    if most > opening || kept > keeps {
-        let mut why = format!(
-            "too much of a loader's memory: {:.0} MB to open and {:.0} to keep are the most",
-            mb(opening),
-            mb(keeps)
-        );
-        if opening < HEAVY[0] && most <= HEAVY[0] && kept <= HEAVY[1] {
-            let plainer = plainer(path);
-            why += &format!(". With a plainer file for phones beside it, {}, it may take that: docs/low.md", plainer.display());
-        }
-        return Err(why);
+    if most > MOST_OPENING || kept > MOST_KEPT {
+        let [opening, keeps] = [MOST_OPENING, MOST_KEPT].map(mb);
+        return Err(format!("too much of a loader's memory: {opening:.0} MB to open and {keeps:.0} to keep are the most"));
     }
     Ok(numbers)
 }
@@ -776,31 +738,5 @@ mod tests {
         let of = |text: &str| speaks_for_another(text).is_some();
         assert!(of("winds 1\nblast x 1 2 3 4 5 6 7 8\nzone mill\nwinds 1\n") && of("map 1\n\tzone  mill"));
         assert!(!of("winds 1\nblast zone 1 2 3 4 5 6 7 8\nzones 3\n") && !of(""));
-    }
-
-    #[test]
-    fn a_zone_may_take_more_only_beside_its_plainer_file() {
-        let folder = std::env::temp_dir().join(format!("tables-{}", std::process::id()));
-        std::fs::create_dir_all(&folder).unwrap();
-        // A stand-in for the zone files: the first letter is where the zone begins, and no letter is no zone.
-        let head = |path: &Path| {
-            let first = f32::from(*std::fs::read(path).ok()?.first()?);
-            Some(Head { spawn: [first, 0.0, 0.0], ..Default::default() })
-        };
-        let of = |name: &str| limits(&folder.join(name), head);
-        for name in ["town.wshard", "town-quarter.wshard", "old-town.wshard"] {
-            std::fs::write(folder.join(name), "town").unwrap();
-        }
-        let usual = [MOST_OPENING, MOST_KEPT];
-        assert_eq!([of("town.wshard"), of("lean_town.wshard"), of("town-quarter.wshard")], [usual; 3]);
-        let plainer = folder.join("lean_town.wshard");
-        std::fs::write(&plainer, "").unwrap();
-        assert_eq!(of("town.wshard"), usual, "an empty file is none");
-        std::fs::write(&plainer, "mill").unwrap();
-        assert_eq!(of("town.wshard"), usual, "the plainer file of another zone");
-        std::fs::write(&plainer, "town, but plainer").unwrap();
-        assert_eq!(of("town.wshard"), [64_000_000, 16_000_000]);
-        assert_eq!([of("lean_town.wshard"), of("town-quarter.wshard"), of("old-town.wshard")], [usual; 3]);
-        std::fs::remove_dir_all(folder).unwrap();
     }
 }

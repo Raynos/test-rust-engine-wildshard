@@ -93,6 +93,7 @@ pub mod shown;
 pub mod rest;
 pub mod heaven;
 pub mod skies;
+pub mod slim;
 pub mod spots;
 pub mod steeds;
 #[cfg(target_arch = "wasm32")]
