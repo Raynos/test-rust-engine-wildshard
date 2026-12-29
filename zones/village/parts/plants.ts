@@ -129,7 +129,7 @@ export function plants(zone: Zone): void {
     return t.mesh(`${name} ${k}`, stalk);
   });
   // The trailer's own: five petals of 14 mm on a plant about 57 cm tall, 110 heads to a square metre. Three of them stand together, or it would be three times as many plants.
-  add('flax', flower('flax', 3, 0.0246, 0.0105, 5, [0.16, 0.24, 0.7], [0.34, 0.45, 0.95], [0.6, 0.6, 0.3]), { perM2: 36.7, reach: 170, density: (x, z) => smooth(0.4, 0.8, map('wear', 0, x, z)), ...span(0.5, 0.64, (x, z) => 0.5 + 0.14 * noise(x * 0.6, z * 0.6)) });
+  add('flax', flower('flax', 3, 0.0246, 0.0105, 5, [0.16, 0.24, 0.7], [0.34, 0.45, 0.95], [0.6, 0.6, 0.3]), { perM2: 36.7, reach: 90, density: (x, z) => smooth(0.4, 0.8, map('wear', 0, x, z)), ...span(0.5, 0.64, (x, z) => 0.5 + 0.14 * noise(x * 0.6, z * 0.6)) });
   // The trailer's petals, their length and how far they rise, are metres, and here a plant's own size: over the mean height that each kind stands at, 0.38, 0.3, 0.38 and 0.32 m.
   const wild: [string, number, number, C, C, C, number, number, number, (x: number, z: number) => number][] = [
     ['poppy', 1.6, 0.36, [0.75, 0.06, 0.02], [0.95, 0.16, 0.05], [0.03, 0.02, 0.03], 5, 0.0686, 0.053, (x, z) => smooth(0.56, 0.72, noise(x * 0.11 + 21, z * 0.11 + 21))],

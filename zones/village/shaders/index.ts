@@ -21,7 +21,7 @@ const AIR_CODE = `smoothstep(${AIR.from.toFixed(1)}, ${AIR.to.toFixed(1)}, p.dis
 
 /** What a field's colour is multiplied by from 40 to 80 m on, measured against the trailer's own pictures in the light of the scene: `level` along the land, `down` from
  * above, where the trailer's blades show their dark feet. `stored` is for the picture that the cook takes from 400 m away. On Low that one is seen near by too, so it holds no haze and gets no darker. */
-const GRASS = { level: [0.95, 0.91, 1.2], down: [0.7, 0.715, 1.2], stored: [1.02, 1.05, 2.4] }, CORN = { level: [1, 1, 1], down: [0.76, 0.76, 0.78], stored: [0.86, 0.88, 1.15] };
+const GRASS = { level: [0.95, 0.91, 1.2], down: [0.7, 0.715, 1.2], stored: [1.02, 1.05, 1.5] }, CORN = { level: [1, 1, 1], down: [0.76, 0.76, 0.78], stored: [0.86, 0.88, 1.15] };
 const FROM_ABOVE = 'smoothstep(0.08, 0.2, p.view.y)', by_view = (c: { level: readonly number[]; down: readonly number[]; stored: readonly number[] }): string => `mix(mix(${vec(c.level)}, ${vec(c.down)}, ${FROM_ABOVE}), ${vec(c.stored)}, step(300.0, p.dist))`;
 const afar = (c: typeof GRASS): string => `mix(vec3f(1.0), ${by_view(c)}, smoothstep(40.0, 80.0, p.dist))`;
 
@@ -29,7 +29,7 @@ const afar = (c: typeof GRASS): string => `mix(vec3f(1.0), ${by_view(c)}, smooth
 const BEDS = (FIELDS as unknown as { kind: string; at: number[]; half: number[]; c: number; s: number }[]).filter((f) => f.kind === 'veg' || f.kind === 'green'), n1 = (v: number): string => v.toFixed(4);
 const FLAX = (FIELDS as unknown as { kind: string; at: number[]; half: number[]; c: number; s: number }[]).filter((f) => f.kind === 'flax');
 /** A field of flax from afar. The trailer thins its petals out to a seventh there, so it is hardly bluer than the meadow. */
-const FLAX_AFAR = { level: [0.165, 0.195, 0.16], down: [0.11, 0.15, 0.08], stored: [0.155, 0.215, 0.24] };
+const FLAX_AFAR = { level: [0.165, 0.195, 0.16], down: [0.11, 0.15, 0.08], stored: [0.15, 0.21, 0.15] };
 const FIELDS_FROM_AFAR = `  if (k.a > 0.25 && p.dist > 30.0) {
     let corn = smoothstep(0.6, 0.9, k.a); let bed = smoothstep(0.3, 0.45, k.a) * (1.0 - corn) * (1.0 - smoothstep(0.2, 0.6, grown)) * smoothstep(45.0, 110.0, p.dist);
     let pixel = max(length(p.ddx_pos), length(p.ddy_pos));
