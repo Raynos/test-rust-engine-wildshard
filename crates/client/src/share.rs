@@ -137,6 +137,11 @@ impl Taken {
         Taken::begin(Machine { memory, phone, card: None }, false, known, died, ends).0.has_few()
     }
 
+    /// Whether a visit with packed shapes has room for a large city in full, that is on every computer.
+    pub fn holds_a_city_packed(memory: Option<f64>, phone: bool, known: Option<&str>, died: Option<&str>, ends: u32) -> bool {
+        Taken::begin(Machine { memory, phone, card: None }, false, known, died, ends).0.share.holds_a_city_packed()
+    }
+
     /// Too few pages for a large city in full.
     fn has_few(self) -> bool {
         self.share.is_small() || !self.may_grow()
@@ -293,6 +298,7 @@ impl Taken {
             sunless: false,
             low: false,
             two_mips: false,
+            tight: false,
             late: false,
             refuses: false,
         }
@@ -405,6 +411,11 @@ impl Share {
         self.size >= SMALL
     }
 
+    /// The largest city needs 27,387 plain pages. Packed, 24,000 hold as much as 38,400 of those. A phone's sizes don't.
+    pub fn holds_a_city_packed(self) -> bool {
+        self.sizes().pages >= PoolSizes::SMALL.pages
+    }
+
     pub fn sizes(self) -> PoolSizes {
         SIZES[self.size].1
     }
@@ -459,6 +470,15 @@ mod tests {
             }
         }
         assert_eq!([Some(4.0), Some(8.0), None].map(|gb| Taken::takes_plainer(gb, false, None, None, 0)), [true, false, false]);
+    }
+
+    #[test]
+    fn packed_every_computer_has_a_large_city_in_full_and_no_phone() {
+        let holds = |gb, phone, known| Taken::holds_a_city_packed(gb, phone, known, None, 0);
+        assert_eq!([Some(2.0), Some(4.0), Some(8.0), None].map(|gb| holds(gb, false, None)), [true; 4]);
+        assert_eq!([Some(4.0), None].map(|gb| holds(gb, true, None)), [false; 2]);
+        assert_eq!(["small", "phone", "iphone", "tiny"].map(|name| Share::named(name).unwrap().holds_a_city_packed()), [true, false, false, false]);
+        assert!(!holds(Some(4.0), false, Some("iphone")), "a computer that was lost with more");
     }
 
     /// Once lost, the card isn't asked for the late pages again, and never a large city in full with the few that are left.

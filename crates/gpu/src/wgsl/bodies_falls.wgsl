@@ -36,7 +36,7 @@ fn living_falls(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_inde
   if (near == 0u) { return; }
   let weight = f32(seen.material >> 16u) / 65535.0;
   for (var t = 0u; t < min(c.triangles, 96u); t++) {
-    let tri = ws_pages[c.triangles_at + t];
+    let tri = ws_tri(c, t);
     let p = hero_corner(c, tri & 63u, weight, inst, base);
     let q = hero_corner(c, (tri >> 8u) & 63u, weight, inst, base);
     let r = hero_corner(c, (tri >> 16u) & 63u, weight, inst, base);

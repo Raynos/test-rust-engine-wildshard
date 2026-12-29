@@ -32,10 +32,10 @@ const WITH_FRONT: u64 = 4 << 20;
 /// What the drawing worker wants of a zone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ask {
-    /// All of a group: `Zone::answer`.
-    Group(u32),
+    /// All of a group: `Zone::answer`. Its shapes packed or not: `format::tight`.
+    Group(u32, bool),
     /// Near pages of a group, a bit for each: `Zone::near_pages`.
-    Near(u32, u32),
+    Near(u32, u32, bool),
     /// So many texture tiles from this one on, in the blocks that the card reads: `Zone::tiles`.
     Tiles(u32, u32, Blocks),
     /// `Zone::solid`.
@@ -253,14 +253,14 @@ impl Pieces {
             }
         };
         match *ask {
-            Ask::Group(group) => {
+            Ask::Group(group, _) => {
                 let g = t.groups.get(group).ok_or("no such group")?;
                 for i in 0..g.page_count as u32 {
                     let page = t.pages.get(g.first_page + i).ok_or("no such page")?;
                     add(page.segment as usize);
                 }
             }
-            Ask::Near(group, which) => {
+            Ask::Near(group, which, _) => {
                 let g = t.groups.get(group).ok_or("no such group")?;
                 for i in (0..32).filter(|i| which >> i & 1 == 1) {
                     let owner = (i < g.page_count as u32).then(|| t.pages.get(g.first_page + i));
@@ -385,8 +385,8 @@ impl Rows<'_> {
 /// The numbers of the pages that answer a question.
 pub fn pages_of(rows: Rows, ask: &Ask) -> Result<Vec<u32>, String> {
     let (group, which) = match *ask {
-        Ask::Group(group) => (group, None),
-        Ask::Near(group, which) => (group, Some(which)),
+        Ask::Group(group, _) => (group, None),
+        Ask::Near(group, which, _) => (group, Some(which)),
         _ => return Ok(Vec::new()),
     };
     let own = rows.of_group(group).ok_or("no such group")?;
@@ -517,14 +517,14 @@ mod tests {
             };
             let t = &shard.tables;
             for g in 0..t.groups.len() as u32 {
-                ask(Ask::Group(g));
+                ask(Ask::Group(g, false));
                 let group = t.groups.get(g).unwrap();
                 let near = |p: &u32| t.pages.get(group.first_page + p).unwrap().near_page != NONE;
                 let which = (0..group.page_count as u32).filter(near);
                 match which.fold(0, |w, p| w | 1 << p) {
                     0 => {}
                     which => {
-                        ask(Ask::Near(g, which));
+                        ask(Ask::Near(g, which, false));
                     }
                 }
             }

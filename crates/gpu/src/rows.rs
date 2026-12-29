@@ -537,6 +537,7 @@ pub fn number_clusters(page: &mut [u32]) {
 /// place of any copy.
 pub fn page_kib(head: &PageHeader) -> u8 {
     let end = match head.kind {
+        page_kind::GEOMETRY | page_kind::NEAR if head.version == format::tight::VERSION => head.reserved0 as usize * 4,
         page_kind::GEOMETRY => head.triangle_offset as usize + head.triangle_count as usize * 4,
         page_kind::NEAR => head.point_offset as usize + head.point_count as usize * size_of::<NearPoint>(),
         _ => PAGE_BYTES as usize,
@@ -635,6 +636,8 @@ pub struct Setup {
     pub low: bool,
     /// To compare: low graphics mix two mips, as high ones always do.
     pub two_mips: bool,
+    /// Pages of shapes lie packed on the card, and all shaders read them so: `format::tight`, `wgsl::tight`.
+    pub tight: bool,
     /// What a pool has beyond `PoolSizes::first` comes only when somebody needs it: `late.rs`.
     pub late: bool,
     /// For a test: the card says then that it has no room.
@@ -684,9 +687,31 @@ impl Setup {
 /// Zones whose floors may be on the card at once.
 pub const FLOOR_LAYERS: u32 = 4;
 
+/// What docs/memory-1gb-plan.md builds piece by piece. Each is off until its number stands, and off means that nothing is
+/// drawn, loaded or stored in another way than before.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Trials {
+    /// Shapes lie packed in their pages.
+    pub tight: bool,
+    /// A corner hands on less to its pixels.
+    pub thin: bool,
+    /// Triangles in all, in thousands, that a picture may have before everything gets coarser. 0: as many as it likes.
+    pub most: u32,
+    /// What is hidden isn't loaded: 0 not at all, 1 by what the culling says, 2 by the depth of the picture as well.
+    pub shows: u32,
+    /// People whom nobody sees aren't drawn.
+    pub hides_folk: bool,
+    /// Every store is made once, at full size, before one can fly. Whoever needs more gets coarser.
+    pub fixed: bool,
+    /// Pages and tiles go to the card through a few buffers of our own.
+    pub ring: bool,
+}
+
 /// How many of everything. Taken once at the start, never grown.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PoolSizes {
+    /// Not a size, but whoever makes, fills or reads a store gets the sizes, and has to know.
+    pub trials: Trials,
     pub pages: u32,
     /// So many of them are there from the start, if there are more.
     pub first: u32,
@@ -803,6 +828,7 @@ impl PoolSizes {
 
     /// The numbers in architecture.md section 7.
     pub const LAPTOP: PoolSizes = PoolSizes {
+        trials: Trials { tight: false, thin: false, most: 0, shows: 0, hides_folk: false, fixed: false, ring: false },
         // 1,016 MB. A city of eight storeys of streets wants more than the 49,152 before: its houses were bare from 30 m on. No zone
         // is asked for more detail for it, `client::steering::rows` ends at the same number.
         pages: 62_000,
@@ -907,7 +933,19 @@ impl PoolSizes {
     /// detail for all of them the land would fall to a few percent, which looks like lumps.
     pub fn rows(&self) -> f32 {
         // What may only come late counts for nothing here. The large pools' late pages do.
-        (if self.only_late { self.pages.min(self.first) } else { self.pages }) as f32 / 25.0
+        self.as_plain(if self.only_late { self.pages.min(self.first) } else { self.pages }) as f32 / 25.0
+    }
+
+    /// So many plain pages hold what these do. Packed ones take five eighths of the room at most: 8.8 KiB in the mean where plain ones take
+    /// 13.4, in a village, a wood and a city. The stores of phones and small computers keep their size, and what they aim for: there it only gets finer.
+    pub fn as_plain(&self, pages: u32) -> u32 {
+        if self.trials.tight && self.pages > Self::SMALL.pages { pages / 5 * 8 } else { pages }
+    }
+
+    /// These with as much in them, packed: a computer's store gets smaller by that, all others stay as they are.
+    pub fn packed(self) -> PoolSizes {
+        let five_eighths = |n: u32| if self.pages > Self::SMALL.pages { n / 8 * 5 } else { n };
+        PoolSizes { pages: five_eighths(self.pages), first: five_eighths(self.first), ..self }
     }
 
     /// Rows of the instances that zones, blocks and the poses of movers may take at most. What is left is for copies and plants.
@@ -1817,7 +1855,7 @@ pub(crate) mod tests {
             assert_eq!(at - 16 - (w >> 22) as usize * 16, 0);
             assert_eq!((w & 1023, w >> 10 & 4095), (i as u32 * 4, 4095 - i as u32));
         }
-        let text = include_str!("wgsl/world.wgsl");
+        let text = crate::wgsl::WORLD;
         for part in ["at - 16u - (w11 >> 22u) * 16u", "w11 & 1023u", "((w11 >> 10u) & 4095u)", "at - 16u - (ws_pages[at + 11u] >> 22u) * 16u"] {
             assert!(text.contains(part), "{part}");
         }

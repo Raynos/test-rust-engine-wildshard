@@ -50,7 +50,7 @@ fn sea_of(shard: &Shard, zone: &Zone, facts: &Facts) -> Sea {
         if middle.with_y(0.0).length() - group.sphere[3] > 260.0 {
             continue;
         }
-        let answer = zone.answer(bench, &Ask::Group(g)).unwrap();
+        let answer = zone.answer(bench, &Ask::Group(g, false)).unwrap();
         for (p, page) in answer[PAGES_AT..]
             .as_chunks::<PAGE_SIZE>()
             .0
@@ -102,7 +102,7 @@ fn sea_of(shard: &Shard, zone: &Zone, facts: &Facts) -> Sea {
             sea.near.push(NONE);
             let of = tables.pages.get(group.first_page + p as u32).unwrap();
             if of.near_page != NONE {
-                let near = zone.answer(bench, &Ask::Near(g, 1 << p)).unwrap();
+                let near = zone.answer(bench, &Ask::Near(g, 1 << p, false)).unwrap();
                 *sea.near.last_mut().unwrap() = (sea.pages.len() / PAGE) as u32;
                 sea.pages
                     .extend(words::<u32>(&near[PAGES_AT..][..PAGE_SIZE]));

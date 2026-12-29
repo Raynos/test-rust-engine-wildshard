@@ -28,6 +28,7 @@ const DEEP: f32 = 9.0;
 pub fn steps_code() -> String {
     [
         include_str!("wgsl/world.wgsl"),
+        include_str!("wgsl/points.wgsl"),
         crate::wgsl::FILL_ROW,
         include_str!("wgsl/hero_row.wgsl"),
         include_str!("wgsl/hero_crowd_row.wgsl"),
@@ -39,6 +40,7 @@ pub fn steps_code() -> String {
 pub fn code() -> String {
     [
         include_str!("wgsl/world.wgsl"),
+        include_str!("wgsl/points.wgsl"),
         include_str!("../../../packages/shader/prelude/helpers.wgsl"),
         include_str!("wgsl/shade.wgsl"),
         &crate::wgsl::sun_read(),

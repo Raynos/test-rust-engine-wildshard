@@ -99,6 +99,14 @@ pub struct Params {
     pub tiles: Option<u32>,
     /// Workers that load, 1 to 4. Fewer only to measure what they are good for.
     pub loaders: Option<u32>,
+    /// Pieces of docs/memory-1gb-plan.md, all off: `tight`, `thin`, `most`, `shows`, `hidefolk`, `fixed` and `ring` in the address.
+    pub trials: gpu::rows::Trials,
+    /// Whether shapes are packed while loading, `trials.tight`. Without a word everybody does: `on_machine`.
+    pub tight: Option<bool>,
+    /// Millions of bytes that may be on their way at once: answers, downloads and zones that are being opened. 0: as before.
+    pub way: u32,
+    /// Whether shapes that lay on the card stay ready in memory for when one comes back.
+    pub ready: bool,
     /// Whether the loaders' answers give their memory back as soon as they are on the card, and not when the browser tidies up.
     /// `gives=0`: the old way.
     pub gives: bool,
@@ -294,6 +302,10 @@ impl Default for Params {
             tiles: None,
             late: 1,
             loaders: None,
+            trials: gpu::rows::Trials::default(),
+            tight: None,
+            way: 0,
+            ready: false,
             gives: true,
             rests: None,
             ahead: 4,
@@ -424,7 +436,10 @@ impl Params {
             (true, _) => sizes.pages.min(LOW_PAGES),
             _ => sizes.pages,
         };
-        gpu::rows::PoolSizes { pages: self.pages.unwrap_or(pages), first: self.first.unwrap_or(first), tiles, tiles_first: self.first_tiles.map_or(sizes.tiles_first, |n| n.next_multiple_of(8)), ..sizes }
+        // Packed, a computer's store holds as much in five eighths of the room. What the address asks for counts as it is.
+        let ours = gpu::rows::PoolSizes { pages, first, ..sizes };
+        let gpu::rows::PoolSizes { pages, first, .. } = if self.trials.tight { ours.packed() } else { ours };
+        gpu::rows::PoolSizes { trials: self.trials, pages: self.pages.unwrap_or(pages), first: self.first.unwrap_or(first), tiles, tiles_first: self.first_tiles.map_or(sizes.tiles_first, |n| n.next_multiple_of(8)), ..sizes }
     }
 
     /// `swift` with these pools. In low graphics an iPhone's take half: hot and with `between=2`, one had 60 pictures a second in
@@ -460,6 +475,7 @@ impl Params {
         self.loaders.get_or_insert(on.loaders);
         self.rests.get_or_insert(on.rests);
         self.gently.get_or_insert(on.gently);
+        self.trials.tight = *self.tight.get_or_insert(true);
         if phone && self.low {
             self.hold.get_or_insert(PHONES_HOLD);
         }
@@ -617,6 +633,18 @@ impl Params {
             "pieces" => self.pieces = Some(between(value, 0, 2)?),
             "farfirst" => self.far_first = Some(between(value, 0.0, 1.0)?),
             "loaders" => self.loaders = Some(between(value, 1, 4)?),
+            "tight" => {
+                self.trials.tight = on()?;
+                self.tight = Some(self.trials.tight);
+            }
+            "thin" => self.trials.thin = on()?,
+            "most" => self.trials.most = between(value, 0, 20_000)?,
+            "shows" => self.trials.shows = between(value, 0, 2)?,
+            "hidefolk" => self.trials.hides_folk = on()?,
+            "fixed" => self.trials.fixed = on()?,
+            "ring" => self.trials.ring = on()?,
+            "way" => self.way = between(value, 0, 1_000)?,
+            "ready" => self.ready = on()?,
             "gives" => self.gives = on()?,
             "rests" => self.rests = Some(between(value, 0.0, 3_600.0)?),
             "ahead" => self.ahead = between(value, 1, 4)?,
@@ -851,6 +879,8 @@ pub fn with(world: &str, made: &str, ending: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use gpu::rows::{PoolSizes, Trials};
+
     use super::*;
 
     #[test]
@@ -949,6 +979,22 @@ mod tests {
         assert_eq!([of("?painted=0&low=1", false), of("?painted=0", true)], [(true, 0, 60.0); 2]);
         assert_eq!(of("?fps=0", true), (true, 3, 0.0));
         assert!(Params::parse("?low=2").is_err());
+        // But for `gives` the pieces of the 1 GB plan are off everywhere, and whoever asks for one gets that one alone, down to the stores.
+        let plan = |query: &str| {
+            let p = Params::on_page(query, false, "").unwrap();
+            let sizes = p.sizes(Share::named("large").unwrap());
+            let plain = Params::default().sizes(Share::named("large").unwrap());
+            // Packed shapes need less room, and that is all they change here.
+            let as_big = if p.trials.tight { plain.packed() } else { plain };
+            assert_eq!((sizes.trials, PoolSizes { trials: Trials::default(), ..sizes }), (p.trials, as_big));
+            (p.trials, p.way, p.ready, p.gives)
+        };
+        let off = Trials::default();
+        assert_eq!(plan(""), (off, 0, false, true));
+        assert_eq!(plan("?tight=1&thin=1"), (Trials { tight: true, thin: true, ..off }, 0, false, true));
+        assert_eq!(plan("?most=2000&shows=2&hidefolk=1"), (Trials { most: 2000, shows: 2, hides_folk: true, ..off }, 0, false, true));
+        assert_eq!(plan("?fixed=1&ring=1&way=60&ready=1&gives=0"), (Trials { fixed: true, ring: true, ..off }, 60, true, false));
+        assert!(Params::parse("?shows=3").is_err());
         // Pictures that nothing reads need no room.
         let tiles = |query: &str, size| Params::on_page(query, false, "").unwrap().sizes(Share::named(size).unwrap()).tiles;
         assert_eq!([tiles("", "large"), tiles("?low=1", "large"), tiles("?low=1&worn=0", "large")], [16_384, 8_192, 16_384]);
@@ -979,6 +1025,28 @@ mod tests {
         assert_eq!([swift("?low=1&swift=1", "iphone"), swift("?swift=.7", "phone")], [1.0, 0.7]);
         // Somebody else's options aren't ours, and take nothing away.
         assert_eq!(of("?fbclid=low", true), low);
+    }
+
+    /// One store, one form, for all zones of a visit: everybody packs, and the address has the last word.
+    #[test]
+    fn everybody_packs_their_shapes_unless_the_address_says_no() {
+        let packs = |query: &str, phone: bool| {
+            let mut p = Params::on_page(query, phone, "").unwrap();
+            p.on_machine("", phone);
+            p.sizes(Share::named(if phone { "iphone" } else { "large" }).unwrap()).trials.tight
+        };
+        assert_eq!([packs("", true), packs("?low=0", true), packs("", false), packs("?low=1", false)], [true; 4]);
+        assert_eq!([packs("?tight=0", true), packs("?tight=0", false)], [false; 2]);
+        // A computer's store holds as much as before in five eighths of the room, and a phone's keeps its size.
+        let store = |query: &str, name: &str| {
+            let s = Params::on_page(query, false, "").unwrap().sizes(Share::named(name).unwrap());
+            (s.pages, s.first, s.rows())
+        };
+        assert_eq!([store("", "large"), store("?tight=1", "large")], [(62_000, 39_500, 2_480.0), (38_750, 24_685, 2_480.0)]);
+        assert_eq!(store("?tight=1&pages=24000&first=24000", "large").0, 24_000);
+        for name in ["small", "iphone", "tiny"] {
+            assert_eq!(store("?tight=1", name), store("", name));
+        }
     }
 
     #[test]
@@ -1077,10 +1145,10 @@ mod tests {
             assert_eq!(of(browser, touch_points, true, true, ""), (("iphone", 8_192, 4_352, 1), gentle));
             assert_eq!(of(browser, touch_points, true, true, "density=2&sun=1&aa=4"), (("iphone", 8_192, 4_352, 1), gentle));
         }
-        // All others have what they had.
+        // All others hold as much as they did, packed into five eighths of the pages.
         let full = (Some(4), Some(false), Some(0));
-        assert_eq!(of(&mac, 0, true, false, ""), (("large", 62_000, 16_384, 4), full));
-        assert_eq!(of(&mac, 0, true, true, ""), (("large", 54_000, 8_192, 1), (Some(1), Some(true), Some(0))));
+        assert_eq!(of(&mac, 0, true, false, ""), (("large", 38_750, 16_384, 4), full));
+        assert_eq!(of(&mac, 0, true, true, ""), (("large", 33_750, 8_192, 1), (Some(1), Some(true), Some(0))));
         assert_eq!(of(android, 5, false, false, high), (("phone", 16_384, 6_144, 1), full));
         assert_eq!(of(android, 5, false, true, ""), (("phone", 16_384, 4_352, 1), full));
         // Nor do more of the zones' own shaders stay than a few: only there, and not in low graphics, which make hardly any.

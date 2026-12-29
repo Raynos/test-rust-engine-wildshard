@@ -50,7 +50,7 @@ impl Blocks {
     /// The same with places, for a card on which `fixed` whole pages lie before all others. Before them lie the `closed` ones.
     pub(crate) fn with_places(slots: usize, [rooms, needed]: [u32; 2], fixed: u32, closed: u32) -> Self {
         let at = (0..slots as u32).map(|s| if s < fixed { (closed + s) * PIECES } else { NONE }).collect();
-        let lie = Lie { pieces: Pieces::new(rooms, closed + fixed), at, fixed, tight: false, waits: 0 };
+        let lie = Lie { pieces: Pieces::new(rooms, closed + fixed, closed), at, fixed, tight: false, waits: 0 };
         Self { lie: Some(lie), limit: (needed - fixed) * FULL, ..Self::new(slots, (rooms - closed - fixed) * FULL) }
     }
     /// The closed ones are there. From now on so many may be needed at once.

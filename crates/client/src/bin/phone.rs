@@ -40,6 +40,8 @@
 //! `--still 1 --border`, with `--on`: over the line beside a very large kind and back, on foot and riding, and to and fro on it, as today and with
 //! `Config::whole_round`: what changes in view in each second.
 //!
+//! `--tight`, with `--pieces`: every page takes what it would packed, see `format::tight`.
+//!
 //! `--round`, in every mode: `Config::whole_round`, if not as the page has it for these pools.
 //!
 //! `--spread [--zones A,B] [--up METRES]` stands 25 m over each kind's start and counts the pages needed there by distance and by error.
@@ -120,6 +122,41 @@ mod native {
         /// For `--pieces`: by group its first page, and by page what it takes in KiB and its near page.
         firsts: Vec<u32>,
         takes: Vec<(u8, u32)>,
+        /// For `--tight`: what a page takes packed for one of its groups. Near pages lie in `takes`.
+        packed: std::collections::HashMap<(u32, u32), u8>,
+    }
+
+    /// What each page takes packed: as `format::tight` does it, those of shapes for each group.
+    fn pack(body: &[u8], takes: &mut [(u8, u32)]) -> Result<std::collections::HashMap<(u32, u32), u8>, String> {
+        use format::zone::today::{PAGE_WORDS, Today};
+        let mut read = |at: u64, to: &mut [u8]| {
+            to.copy_from_slice(&body[at as usize..][..to.len()]);
+            Ok(())
+        };
+        let (_, mut zone) = Today::open(&mut read, body.len() as u64).map_err(|e| e.to_string())?;
+        let kinds: Vec<u8> = zone.pages().iter().map(|p| p.kind).collect();
+        let (mut out, mut packer) = (std::collections::HashMap::new(), format::tight::Packer::default());
+        let mut page = Box::new([0u32; PAGE_WORDS]);
+        let kib = |bytes: usize| bytes.div_ceil(1024).clamp(1, 16) as u8;
+        for (i, kind) in kinds.iter().enumerate().filter(|k| *k.1 != format::page_kind::INSTANCES) {
+            zone.page(i as u32, &mut read, &mut page).map_err(|e| e.to_string())?;
+            let head = *format::Page::header(bytemuck::cast_slice(&page[..])).map_err(|e| format!("{e:?}"))?;
+            if *kind == format::page_kind::NEAR {
+                takes[i].0 = kib(packer.near(&mut page).map_err(|e| format!("{e:?}"))? * 4);
+                continue;
+            }
+            for group in head.first_group..head.first_group + u32::from(head.group_count) {
+                let mut one = page.clone();
+                for c in one[16..16 + usize::from(head.cluster_count) * 16].as_chunks_mut::<16>().0 {
+                    if c[13] != group {
+                        c[12] &= !0xff00;
+                    }
+                }
+                gpu::rows::number_clusters(&mut one[..]);
+                out.insert((group, i as u32), kib(packer.shape(&mut one).map_err(|e| format!("{e:?}"))? * 4));
+            }
+        }
+        Ok(out)
     }
 
     /// As `gpu::rows::page_kib` says it on the page.
@@ -187,7 +224,9 @@ mod native {
                 let (mut riders, mut movers, mut keys) = (Vec::new(), Vec::new(), Vec::new());
                 let mut read = [Vec::new(), Vec::new()];
                 let (mut firsts, mut taken) = (Vec::new(), Vec::new());
+                let mut packed = Default::default();
                 if let Ok(body) = std::fs::read(folder.join(format!("{name}.wshard"))) {
+                    let whole = std::env::args().any(|a| a == "--tight").then(|| body.clone());
                     let start = client::front::Start::read(&body)?;
                     let (_, facts, _) = Zone::open(Box::new(body), Some(&tables))?;
                     costs = Costs::from_words(&facts.costs).ok_or("no costs")?;
@@ -210,6 +249,9 @@ mod native {
                     }
                     firsts = shard.tables.groups.iter().map(|g| g.first_page).collect();
                     taken = shard.tables.pages.iter().map(takes).collect();
+                    if let Some(body) = whole {
+                        packed = pack(&body, &mut taken)?;
+                    }
                     riders = shard.tables.groups.iter().map(|g| by_model[usize::from(g.model)].clone()).collect();
                     read = [client::needs::Shaders::Few, client::needs::Shaders::All].map(|s| s.tiles_read(&facts, client::reads::OwnSky::of(&facts, false)));
                 }
@@ -226,6 +268,7 @@ mod native {
                     read,
                     firsts,
                     takes: taken,
+                    packed,
                 });
             }
             let place = |p: &layout::Place| Placement {
@@ -431,7 +474,7 @@ mod native {
             config.least_pace = tries.least_pace.unwrap_or(config.least_pace);
             let (limit, rooms, round) = (config.page_limit, config.page_slots, config.whole_round);
             if tries.pieces {
-                (config.page_slots, config.pages_closed) = (steering::numbers(rooms), 0);
+                (config.page_slots, config.pages_closed) = (steering::numbers(rooms, sizes.trials.tight), 0);
                 config.page_limit = config.page_slots;
             }
             let mut brain = Brain::new(config, world)?;
@@ -550,7 +593,7 @@ mod native {
                     tex: &tex,
                 };
                 if self.pieces {
-                    let sizes: Vec<u8> = (first..first + usize::from(a.pages)).map(kib).collect();
+                    let sizes: Vec<u8> = (first..first + usize::from(a.pages)).map(|p| z.packed.get(&(a.what, p as u32)).copied().unwrap_or_else(|| kib(p))).collect();
                     assert!(self.brain.arrived_sized(a.ticket, Some(record), &ups, &sizes));
                 } else {
                     self.brain.arrived_with(a.ticket, Some(record), &ups);
@@ -1343,7 +1386,8 @@ mod native {
             let given = text(name).map(|t| t.parse::<f64>());
             given.unwrap_or(Ok(or)).map_err(|e| format!("{name}: {e}"))
         };
-        let small = Share::asked(text("--pools").map_or("small", String::as_str))?.sizes();
+        let (small, tight) = (Share::asked(text("--pools").map_or("small", String::as_str))?.sizes(), args.iter().any(|a| a == "--tight"));
+        let small = if tight { PoolSizes { trials: gpu::rows::Trials { tight, ..small.trials }, ..small }.packed() } else { small };
         let sizes = PoolSizes {
             pages: num("--pages", f64::from(small.pages))? as u32,
             first: num("--first", f64::from(small.first))? as u32,
@@ -1391,6 +1435,7 @@ mod native {
                     if share == "iphone" {
                         p.on_machine("Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Mobile/15E148 Safari/604.1", true);
                     }
+                    p.trials.tight = tight;
                     let sizes = p.sizes(Share::named(share).ok_or("no such share")?);
                     let tries = Tries { lead: Some(p.lead), worn: p.worn, apart: p.apart, behind_in_flight: p.behind, swift: 1.0, pieces: p.in_pieces() > 0, round: tries.round, copies: Some(p.copies()), ..Tries::default() };
                     (sizes, tries, [steering::rows(shape[0], sizes.rows()), shape[1]])
@@ -1400,7 +1445,7 @@ mod native {
             let (t, shapes) = (Try::new(&world, &sizes, [rows, aspect], mb_s, tries)?, world.shapes());
             let (c, closed) = (&t.brain.cfg, sizes.first_piece(f64::MAX, f64::MAX, true).0);
             println!("SETTINGS streamer: rows {} aspect {:.3}, numbers {}, closed {}, whole round {}, copies {}, pieces {}, tiles {}", c.rows, c.aspect, c.page_slots, c.pages_closed, c.whole_round, c.frame_bytes, t.pieces, c.tile_slots);
-            println!("SETTINGS page: rows {}, numbers {}, rooms {}, at first {}, closed {closed}, needed at once {} at first and {} with all, shapes that stay {shapes}", steering::rows(shape[0], sizes.rows()), steering::numbers(sizes.pages - shapes), sizes.pages, sizes.pages - closed, steering::page_limit(&sizes, shapes, closed), steering::page_limit(&sizes, shapes, 0));
+            println!("SETTINGS page: rows {}, numbers {}, rooms {}, at first {}, closed {closed}, needed at once {} at first and {} with all, shapes that stay {shapes}", steering::rows(shape[0], sizes.rows()), steering::numbers(sizes.pages - shapes, sizes.trials.tight), sizes.pages, sizes.pages - closed, steering::page_limit(&sizes, shapes, closed), steering::page_limit(&sizes, shapes, 0));
             if args.iter().any(|a| a == "--border") {
                 return border(&world, &sizes, [rows, aspect], mb_s, tries);
             }

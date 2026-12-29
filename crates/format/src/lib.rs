@@ -23,6 +23,7 @@ pub mod places;
 pub mod point;
 pub mod read;
 pub mod solid;
+pub mod tight;
 pub mod types;
 pub mod world;
 pub mod write;

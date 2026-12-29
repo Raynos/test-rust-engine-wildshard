@@ -19,7 +19,8 @@ pub fn page_limit(sizes: &PoolSizes, shapes: u32, closed: u32) -> u32 {
     // to a few percent. And of 45,504 even 8 % are more than what may be on its way, 2,048, and what is kept free, 256, together.
     let share = match sizes.pages {
         n if n <= PoolSizes::SMALL.pages => 0.95,
-        n if n >= 45_504 => 0.92,
+        // Of packed ones as many are on their way, and they take less.
+        n if n >= 45_504 || sizes.trials.tight => 0.92,
         _ => 0.85,
     };
     (sizes.pages.saturating_sub(shapes + closed) as f32 * share) as u32
@@ -27,8 +28,9 @@ pub fn page_limit(sizes: &PoolSizes, shapes: u32, closed: u32) -> u32 {
 
 /// So many pages may have a number where each takes only the pieces it needs, 9 to 13 KiB in the mean: more than ever fit into
 /// this many whole ones. But each number costs the page's own memory some 300 bytes, so a large store has only a third more.
-pub fn numbers(rooms: u32) -> u32 {
-    (rooms * 2).min(rooms.max(48_000) / 3 * 4)
+pub fn numbers(rooms: u32, tight: bool) -> u32 {
+    // Packed ones take 7 to 9 KiB.
+    if tight { (rooms / 2 * 5).min(80_000) } else { (rooms * 2).min(rooms.max(48_000) / 3 * 4) }
 }
 
 /// The same for tiles of pictures. `closed`: so many aren't there yet, `Pools::tiles_room`.
@@ -87,7 +89,7 @@ pub fn config(sizes: &PoolSizes, shapes: u32, detail: f32, (back, view): (f32, b
     let page_slots = sizes.pages.saturating_sub(shapes);
     let usual = Config::laptop();
     // The streamer's own lists shrink with the pages, as what fills them does, down to a quarter for phones.
-    let list = |n: u32| (n as u64 * sizes.pages.clamp(USUAL_PAGES / 4, USUAL_PAGES) as u64 / USUAL_PAGES as u64) as u32;
+    let list = |n: u32| (n as u64 * sizes.as_plain(sizes.pages).clamp(USUAL_PAGES / 4, USUAL_PAGES) as u64 / USUAL_PAGES as u64) as u32;
     Config {
         page_slots,
         page_limit: page_limit(sizes, shapes, 0),

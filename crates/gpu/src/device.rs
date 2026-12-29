@@ -255,6 +255,7 @@ pub(crate) struct Texts {
     sunless: bool,
     low: bool,
     one_mip: bool,
+    tight: bool,
 }
 
 /// `wgsl::for_graphics` with the page's own strings.
@@ -272,6 +273,7 @@ pub(crate) fn world_module(device: &GpuDevice, texts: Texts, code: JsValue) -> G
     let less = |code: JsString, lines: &[(&str, &str)]| lines.iter().fold(code, |code, (from, to)| code.replace(from, to));
     let code = match code.dyn_into::<JsString>() {
         Ok(code) => {
+            let code = if texts.tight { less(code, &[(crate::wgsl::POINTS[0], crate::wgsl::POINTS[1])]) } else { code };
             let code = if texts.sunless { less(code, &SUN_READ) } else { code };
             let code = if texts.low { less(code, &HAZE_READ) } else { code };
             let code = if texts.one_mip { less(code, &[TEX_READ]) } else { code };
@@ -306,7 +308,7 @@ impl Card {
 impl Gpu {
     /// What `world_module` needs to know. Whoever makes shaders later keeps it.
     pub(crate) fn texts(&self) -> Texts {
-        Texts { first_piece: self.first_piece.0, sunless: self.setup.sunless, low: self.setup.low, one_mip: self.setup.one_mip() }
+        Texts { first_piece: self.first_piece.0, sunless: self.setup.sunless, low: self.setup.low, one_mip: self.setup.one_mip(), tight: self.setup.tight }
     }
 
     /// With `alpha` the light target can carry `ZoneRow::look` in its alpha. Tries for some

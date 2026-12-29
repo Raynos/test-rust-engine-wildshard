@@ -8,7 +8,10 @@ use std::ops::Range;
 
 use crate::layouts::Painter;
 
-const WORLD: &str = include_str!("wgsl/world.wgsl");
+/// What every text about the world begins with: its records, and how points lie in a page.
+pub const WORLD: &str = concat!(include_str!("wgsl/world.wgsl"), include_str!("wgsl/points.wgsl"));
+/// How points and triangles lie in a page, plain and as `format::tight` packs them: the only text that differs.
+pub const POINTS: [&str; 2] = [include_str!("wgsl/points.wgsl"), include_str!("wgsl/points_tight.wgsl")];
 const SHADE: &str = include_str!("wgsl/shade.wgsl");
 const SCREEN: &str = include_str!("wgsl/screen.wgsl");
 const WHOLE: &str = include_str!("wgsl/whole.wgsl");
@@ -208,9 +211,9 @@ pub fn far_under(sky: Option<&ZoneShader>, looks: &[ZoneShader]) -> String {
 
 /// How much a point is of each look. It slides as all else does, but each by itself.
 const KEPT: &str = "  if (c.material == BAKED && (c.flags & HAS_UV) == 0u) {
-    var kept = ws_kept(ws_pages[at + 4u] >> 16u);
+    var kept = ws_kept(raw.uv >> 16u);
     if (weight != 65535u) {
-      kept = mix(kept, ws_kept(ws_pages[c.page_points + (ws_pages[at + 1u] >> 22u) * 5u + 4u] >> 16u), 1.0 - f32(weight) / 65535.0);
+      kept = mix(kept, ws_kept(ws_raw(c, raw.end).uv >> 16u), 1.0 - f32(weight) / 65535.0);
     }
     o.extra.y = kept.x; o.extra.z = kept.y;
   } else if (c.material != BAKED) {   // it still has its own material, and that says it for all its points
@@ -759,6 +762,11 @@ fn join(shaders: &[ZoneShader], sky: Option<&ZoneShader>, entry: &str) -> String
     out
 }
 
+/// The same shader for packed pages of shapes. Before `in_two`, which changes how it reads. Doing it twice does no harm.
+pub fn tight(code: &str) -> String {
+    code.replacen(POINTS[0], POINTS[1], 1)
+}
+
 /// Where a shader finds the second of two buffers with pages: `PoolSizes::first_piece`.
 pub const PAGES_ON: u32 = 18;
 
@@ -1215,7 +1223,7 @@ mod tests {
         assert!(cut.contains("case 0u: { ws_wear(far_rock(") && cut.find("ws_wear(far_rock(") < cut.find("let baked = ws_baked("));
         assert!(!group(&[shader("leaf", false)], Alpha::Solid).contains("ws_wear(far_"));
         let plain = group(&[], Alpha::Solid);
-        assert!(!plain.contains("//@") && !plain.contains("ws_wear(far_") && !plain.contains("ws_kept(ws_pages"));
+        assert!(!plain.contains("//@") && !plain.contains("ws_wear(far_") && !plain.contains("ws_kept(raw"));
     }
 
     /// A matt shader's highlight is off near, and no other zone's own shader changes.
@@ -1334,10 +1342,30 @@ mod tests {
             check(&two);
             assert!(!two.contains("ws_pages[") && !two.contains("ws_pages:"));
             assert_eq!(in_two(&two, 12_848), two);
-            assert_eq!(two == code, !code.contains("ws_pages"));
+            assert_eq!(two == code, !code.contains("ws_pages["));
             read += two.matches("ws_page_word(").count();
         }
         assert!(read > 100, "{read}");
+    }
+
+    /// Every text of the engine that reads points has them from one place, and it also works for packed pages, in one buffer and in two.
+    #[test]
+    fn points_may_be_packed() {
+        let heave = crate::hero::heave_code(&group(&[shader("sea", true)], Alpha::Solid));
+        let zone = [shader("rock", false), shader("leaf", true)];
+        let all = own().into_iter().filter(|o| !o.name.ends_with("pages in two")).map(|o| o.code);
+        let mut read = 0;
+        for code in all.chain([heave, group(&zone, Alpha::Mask), super::far(&[])]) {
+            let packed = tight(&code);
+            assert_eq!(packed != code, code.contains("fn ws_cluster("));
+            let others = code.replacen(POINTS[0], "", 1);
+            assert!(!others.contains(".points_at") && !others.contains(".triangles_at"), "somebody reads points by himself");
+            assert_eq!(tight(&packed), packed);
+            check(&packed);
+            check(&in_two(&packed, 12_848));
+            read += usize::from(packed != code);
+        }
+        assert!(read > 40, "{read}");
     }
 
     /// As `js::with_halves` does it.
@@ -1760,7 +1788,7 @@ mod tests {
                 .find(guard)
                 .expect("only the others read the near page");
             assert!(own < near);
-            let reads = |text: &str| text.matches("= near + 16u").count();
+            let reads = |text: &str| text.matches("= ws_near_point(near, ").count();
             let (before, after) = code.split_at(near);
             let inside = &after[..after.find("\n  }").unwrap()];
             assert_eq!((reads(before), reads(inside), reads(after)), (0, 1, 1));
