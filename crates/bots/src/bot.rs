@@ -385,6 +385,11 @@ impl Bot {
             self.began = None;
         }
         match (what, answer) {
+            // Where no way leads for who rides, as out of deep water or into it, one goes on foot.
+            (
+                Some(Todo::Way(goal, Pace::Rides(_), most)),
+                Answer::Way(Found::Shut(_) | Found::Nothing),
+            ) => self.script.insert(i, Todo::Way(goal, Pace::Runs, most)),
             (Some(Todo::Way(goal, pace, _)), Answer::Way(found)) => {
                 self.found(i, found, pace, goal, now)
             }
@@ -684,10 +689,12 @@ impl Bot {
         (!back.is_empty()).then_some(Todo::Along(back, Pace::Walks(0.9)))
     }
 
-    /// There is no way on from here: it leaves, as if it had been stuck for long.
+    /// There is no way on from here: it leaves, as if it had been stuck for long. As long as somebody sees it, it goes to
+    /// and fro rather than stand there.
     pub(crate) fn goes_away(&mut self) {
         self.wants_out = true;
-        self.script.push_back(Todo::Wait(1.0, None));
+        let next = self.way_back().unwrap_or(Todo::Wait(1.0, None));
+        self.script.push_back(next);
     }
 
     /// For how long it stands, whatever for, whether it gets anywhere, and what its last steps were.
@@ -1322,6 +1329,56 @@ mod tests {
                 bot.tally
             );
         }
+    }
+
+    #[test]
+    fn out_of_deep_water_and_into_it_goes_on_foot_who_wants_to_ride() {
+        let mut play = Play::new(made::ponds("horse"));
+        let horse = play.world.kinds[0].steed().expect("a horse");
+        let (dry, pond) = (Vec3::new(0.0, 0.0, 40.0), Vec3::new(10.0, 0.15, 0.0));
+        for (from, to) in [(pond, dry), (dry, pond)] {
+            for mount in [horse, &BOARD] {
+                let mut bot = at(&play.world, from.x, from.y + 0.1, from.z);
+                let goal = Goal {
+                    at: to,
+                    near: 1.0,
+                    level: true,
+                };
+                let way = Todo::Way(goal, Pace::Rides(mount), 40_000);
+                bot.script.push_back(way);
+                let mut ticks = 0;
+                while bot.body.feet().distance(to) > 2.5 {
+                    play.go(&mut bot);
+                    ticks += 1;
+                    let at = bot.body.feet();
+                    assert!(ticks < 1200, "to {to}: {at:?} {:?}", play.log);
+                    let deep = (at.x - 10.0).abs() < 4.0 && at.z.abs() < 19.0;
+                    assert!(!deep || !bot.body.rides(), "to {to}: {at:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn who_finds_no_way_on_and_is_seen_goes_to_and_fro() {
+        let mut play = Play::new(made::world(&made::floor()));
+        let mut bot = at(&play.world, 0.0, 0.1, 0.0);
+        // Nobody gets to the next cell, and it came from the south.
+        bot.day.to = [1, 0];
+        bot.trail = (0..6)
+            .map(|i| Vec3::new(0.0, 0.0, i as f32 - 6.0))
+            .collect();
+        play.people = vec![WorldPos::new([0, 0], Vec3::new(30.0, 0.0, 0.0))];
+        for turn in 0..3 {
+            let (mut low, mut high) = (f32::MAX, f32::MIN);
+            for _ in 0..20 * 20 {
+                play.go(&mut bot);
+                let z = bot.body.feet().z;
+                (low, high) = (low.min(z), high.max(z));
+            }
+            assert!(high - low > 2.0, "{turn}: {low} {high} {:?}", play.log);
+        }
+        assert_eq!(bot.tally.left, 0, "{:?}", play.log);
     }
 
     #[test]

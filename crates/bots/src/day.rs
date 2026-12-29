@@ -446,6 +446,8 @@ impl Bot {
         // Through a gate that it doesn't get to there may be no way: then round about.
         let any = self.day.tries > 3;
         if self.day.tries > 8 {
+            // From a few steps back there may be one.
+            self.day.tries = 3;
             return self.goes_away();
         }
         let open: Vec<[i32; 2]> = SIDES
