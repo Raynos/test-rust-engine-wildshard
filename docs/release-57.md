@@ -2,12 +2,11 @@
 
 Online since 29 December 2026, 03:24.
 
-The lamps are lit when a jump by the menu ends, Mossgate's rope bridges can be crossed, and Brasscap has its evening sun again, on top of [release 56.1](release-56.1.md).
+Mossgate's rope bridges can be crossed, Brasscap has its evening sun again, and nobody gets stuck any more at one place between the Village's rocks, on top of [release 56.1](release-56.1.md).
 
 ## New for players
 
-- **After a jump by the menu the lamps are lit** when one may walk. In Nine Dragon City the paving had been dark for a moment, and then its light came on in view
-- **The market of Nine Dragon City is sharper at once on the second visit:** the browser remembers how much detail this computer could hold there
+- **After a jump by the menu nobody is let go before the lamps are lit.** In one film the paving of Nine Dragon City had been dark at first; on a quick line this was hardly ever seen
 - **At one place between the Village's rocks people no longer get stuck.** Of the same 400 walks there 26 got stuck before, and none do now
 - **At a border the hard shadows change softly** and no longer in one single picture
 - **Brasscap has its evening sun again**
