@@ -86,7 +86,7 @@ impl Traits {
     /// - `shade n`: how things in the shade are lit, `Look::shade`
     /// - `back share`, `crowns share`, `wide strength`, `outside share`, `shafts strength`, `contact strength`, `frame dark from`: the numbers of `Look`
     /// - `shadows 1`, `even 1`, `tall 1`: `Look::shadows`, `Look::even` and `Look::tall`
-    /// - `shadows_from metres`: `Look::shadows_from`
+    /// - `shadows_from metres`, `lamp_fade power`: `Look::shadows_from` and `Look::lamp_fade`
     /// - `glow_from brightness`, `lens exposure key share most`: `Look::glow_from` and `Look::lens`
     /// - `beams strength red green blue reach from to`: `Look::beams`, or `beams 0`
     /// - `eye above top to below top to up down`, `eye_halls above top to below top to`: `Look::eye`, or `eye 0` for none in a trial

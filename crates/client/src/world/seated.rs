@@ -490,7 +490,9 @@ impl World {
         let tiles = mips + f.mips.len() as u32 * 4;
         k.lamps.clear();
         k.moved_at = f64::NAN; // its movers carry some of them
+        let slower = k.traits.looks.lamps_slower();
         k.lamps.extend(f.lamps.iter().map(|l| LampRow {
+            slower,
             live: if l.live < 0 {
                 -1
             } else {

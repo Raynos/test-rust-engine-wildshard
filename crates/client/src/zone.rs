@@ -959,7 +959,7 @@ fn lamps(shard: &Shard) -> (Vec<LampRow>, Vec<i32>) {
         } else {
             0.0
         },
-        spare: 0.0,
+        slower: 0.0,
     };
     let lamps = shard.lights;
     (
