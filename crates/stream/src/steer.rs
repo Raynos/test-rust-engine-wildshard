@@ -2188,13 +2188,16 @@ impl Brain {
         let slots = &self.pages.slots;
         let fixed = self.far_shape_pages();
         let blocks = slots.blocks.as_ref().map_or(0.0, |b| b.pressure(self.pages.needed - fixed, self.pages_loaded(), self.pages.promised));
+        // Spare pages keep their lists, up to seven eighths of these, and go as soon as those run short. So only the share of the needed ones
+        // counts, as in `fill_pools`. Else a store with many spare ones seems full for ever, and no detail that once gave way comes back.
+        let asked = self.pages.needed as f32 / (self.pages.needed + self.pages.spare).max(1) as f32;
         self.stats.full = [
             part(self.pages.needed, c.page_limit).max(blocks),
             part(self.tiles.needed, c.tile_limit),
             part(c.nodes - self.free_nodes.len() as u32, c.nodes - c.nodes / 32),
             part(c.entries - self.free_entries.len() as u32, c.entries - c.entries / 32),
-            part(c.kid_chunks - self.kid_lists.left() as u32, c.kid_chunks - c.kid_chunks / 32),
-            part(c.tex_chunks - self.tex_lists.left() as u32, c.tex_chunks - c.tex_chunks / 32),
+            asked * part(c.kid_chunks - self.kid_lists.left() as u32, c.kid_chunks - c.kid_chunks / 32),
+            asked * part(c.tex_chunks - self.tex_lists.left() as u32, c.tex_chunks - c.tex_chunks / 32),
             self.sizes.full_now,
         ];
         let pools = self.fullest(6);
