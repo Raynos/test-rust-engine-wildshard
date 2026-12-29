@@ -167,7 +167,8 @@ export function platform(m: MeshBuilder, f: Frame, s0: number, groundAt: (x: num
     for (let iz = 0; iz < 6; iz++) {
       const z = zAt(iz);
       const y = foot(x, z);
-      baulk(m, [x, y, z], [x, Y - 0.39, z], 0.22, 0.22, shade(FRAME, 0.9 + 0.2 * hash1(ix * 3 + iz)), { seed: ix * 9 + iz, k0: 0.6, k1: 1.05, caps: 0, arris: outer });
+      const post = (): void => baulk(m, [x, y, z], [x, Y - 0.39, z], 0.22, 0.22, shade(FRAME, 0.9 + 0.2 * hash1(ix * 3 + iz)), { seed: ix * 9 + iz, k0: 0.6, k1: 1.05, caps: 0, arris: outer });
+      if (outer && iz === STAIR_BAY) past(m, post); else post();   // (ours: it stands in the mouth of that stair, and the room lets people through it)
       if (outer && iz < 5) {
         // an X in every bay of the side that is seen from the Long Drop
         const zb = zAt(iz + 1);
