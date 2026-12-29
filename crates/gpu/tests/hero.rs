@@ -168,8 +168,8 @@ fn shoot_all(shots: &[&Shot]) -> Option<Vec<[u8; 4]>> {
 fn shoot_from(shots: &[&Shot], haze: bool) -> Option<Vec<[u8; 4]>> {
     shoot_in(shots, haze, None)
 }
-/// `live`: the zone takes its sun from the shadow picture, and all of that lies in the sun, or in the shade of something.
-fn shoot_in(shots: &[&Shot], haze: bool, live: Option<bool>) -> Option<Vec<[u8; 4]>> {
+/// `casts`: the zone takes its sun from the shadow picture, and all of that lies in the sun, or in the shade of something.
+fn shoot_in(shots: &[&Shot], haze: bool, casts: Option<bool>) -> Option<Vec<[u8; 4]>> {
     let s = shots[0];
     let instance = wgpu::Instance::default();
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
@@ -309,7 +309,7 @@ fn shoot_in(shots: &[&Shot], haze: bool, live: Option<bool>) -> Option<Vec<[u8; 
     };
     let mut frame = view.row(s.size[0], s.size[1]);
     let mut zone_here = s.zone;
-    if live.is_some() {
+    if casts.is_some() {
         let mut strips = gpu::sun::Strips::new(to_sun(), view.sun_edge);
         (0..gpu::sun::STRIPS as u64).for_each(|f| _ = strips.due(&view, 80.0, f, 0, false));
         strips.lie(&view, &mut frame);
@@ -384,7 +384,7 @@ fn shoot_in(shots: &[&Shot], haze: bool, live: Option<bool>) -> Option<Vec<[u8; 
             array_layer_count: Some(1),
             ..Default::default()
         });
-        let clear = if live == Some(false) { 1.0 } else { 0.0 };
+        let clear = if casts == Some(false) { 1.0 } else { 0.0 };
         encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             depth_stencil_attachment: Some(depth(&one, clear)),
             ..Default::default()
