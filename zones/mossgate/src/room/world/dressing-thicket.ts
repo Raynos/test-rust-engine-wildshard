@@ -309,9 +309,9 @@ export function buildCanopyWalk(ps: PropSet, H: Heights): void {
     // overlap the decks a little so there is no seam
     const A: V3 = [ax - ux * 0.25, a.top, az - uz * 0.25], B: V3 = [bx + ux * 0.25, b.top, bz + uz * 0.25];
     walkway(ps, A, B, 0.8, { rails: 'rope', railWalls: true, sag: steep < 0.18 ? 0.55 : 0.12, seed: 40 + i });
-    // ropes from the trunks out to the middle of each bridge, like stays
+    // ropes from the trunks out to the middle of each bridge, like stays. They come down to 1 m over the deck, and the room gives them no collider
     const mx = (A[0] + B[0]) / 2, my = (A[1] + B[1]) / 2, mz = (A[2] + B[2]) / 2;
-    for (const d of [a, b]) ps.wood.limb(d.tx, d.top + 4.5, d.tz, mx, my + 1.0, mz, 0.025, 0.025, 3, { color: C.rope });
+    for (const d of [a, b]) ps.stays.limb(d.tx, d.top + 4.5, d.tz, mx, my + 1.0, mz, 0.025, 0.025, 3, { color: C.rope });
   }
   // down to the ground at the end: a rope net
   {
