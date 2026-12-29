@@ -1343,6 +1343,13 @@ impl Brain {
         }
     }
 
+    /// The pools got larger. What didn't fit at this rest may fit now, so detail looks once more, however long somebody has stood still.
+    pub(crate) fn has_more_room(&mut self) {
+        let z = &mut self.sizes;
+        (z.quiet_s, z.too_fine, z.fitted) = (0.0, None, None);
+        (z.rest_rises, z.patience, z.barred) = (0, 0.0, 0.0);
+    }
+
     /// Picks the margin and the quality from the last sweep.
     fn choose(&mut self) {
         // The pools gave up what is shown, though it still stands there. So they tell what the goal needs, and that

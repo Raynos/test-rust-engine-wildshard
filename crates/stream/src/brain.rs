@@ -1271,6 +1271,7 @@ impl Brain {
             }
         }
         self.cfg.pages_closed = 0;
+        self.has_more_room();
     }
 
     /// From now on the far parts give way so much before the near ones: [`Config::far_first`].
