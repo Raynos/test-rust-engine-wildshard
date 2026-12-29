@@ -429,6 +429,8 @@ pub(crate) struct Starving {
     pub down: f32,
     /// For so many seconds something has waited in vain.
     waits_s: f32,
+    /// So many pages had been copied by the last frame.
+    copied: u32,
     /// It gave way here, so nothing comes back before the camera moves.
     gave: bool,
     /// After a jump: the distances still grow, and detail waits for that.
@@ -1424,7 +1426,7 @@ impl Brain {
         // Shapes that haven't come yet bring more, and how much is anybody's guess: in the city, at the lowest detail there is,
         // 9,154 pages of them brought 10,800. So detail grows once only a few are left, and as if each brought four.
         // An old sweep doesn't know what has come since. Then all that still waits in line counts.
-        let missing = if by_need || self.cfg.begins_least { (self.queued.len() as u32 + self.stats.in_flight) as f32 } else { at(&self.sizes.blind, halvings) };
+        let missing = if by_need || self.cfg.begins_least { self.still_waits() } else { at(&self.sizes.blind, halvings) };
         let unseen = missing / (self.pages.needed as f32).max(1.0);
         let fills_to = if by_need { FILLS_BY_NEED } else { ARRIVES_TO } / (1.0 + ARRIVAL_BRINGS * unseen);
         let (over, to) = match (self.settling, self.cfg.back_px_per_s > 0.0) {
@@ -1751,6 +1753,12 @@ impl Brain {
         self.stats.seen_px[0] * land.max(models) <= self.cfg.limit_px * 1.02
     }
 
+    /// How much waits, without what can't be had, such as textures that don't fit even at their least sharp.
+    fn still_waits(&self) -> f32 {
+        let s = &self.stats;
+        (self.queued.len() as u32 + s.in_flight).saturating_sub(s.lost_queued + s.lost_pages + s.no_room) as f32
+    }
+
     /// While something waits in vain because the pools are too small for all that is needed, everything gives way, step by step. And it
     /// comes back only as far as that surely fits. Only with `Config::begins_least`: a roomier store has levels enough.
     fn starve(&mut self) {
@@ -1763,18 +1771,23 @@ impl Brain {
         // At rest what was let go comes back only below the mark, see `gaps.rs`. The levels of detail go there by themselves if they can.
         let ends = self.rests() && self.now - self.sizes.changed_at > f64::from(STARVES_S[1]);
         let most = if ends { MARK + MARK_IS_HELD } else { FULL };
-        let waits = self.queued.len() as f32 + self.stats.in_flight as f32 > needed * FEW_WAIT;
+        let waits = self.still_waits() > needed * FEW_WAIT;
+        // Pages are here and find no place, though the store isn't quite full: what is free lies in pieces too small for them. Nothing
+        // is spare then, so only less detail makes room, and all else that has come waits behind them.
+        let copied = self.stats.copied_pages;
+        let stuck = copied == self.sizes.starving.copied && self.pages.spare == 0 && self.held.iter().any(|h| h & crate::load::TILE == 0);
+        self.sizes.starving.copied = copied;
         let begins = self.settles_yet();
         let s = &mut self.sizes.starving;
         if self.jump {
             let least = if self.arrive.grows { STARVES_FIRST } else { 0.0 };
-            *s = Starving { down: least, feeds: least > 0.0, brings: FEED_BRINGS[1], ..Starving::default() };
+            *s = Starving { down: least, feeds: least > 0.0, brings: FEED_BRINGS[1], copied, ..Starving::default() };
             return;
         }
         if self.moved > 0.0 {
             (s.gave, s.feeds) = (false, false);
         }
-        if full > most {
+        if full > most || stuck {
             s.same_s = 0.0;
             if heard {
                 s.waits_s += self.dt;
