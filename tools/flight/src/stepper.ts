@@ -79,6 +79,15 @@ export const HOOK = `(() => {
     for (const a of s.asks.filter((a) => a.e)) { s.asks.splice(s.asks.indexOf(a), 1); s.hand(a.e); }
     kick();
   };
+  // Of the picture only one part, grey, and another as a small file: much less to hand over than all of it.
+  s.cut = async ({ grey: [x, y, w, h], film }) => {
+    const c = s.canvas, one = s.greys ??= new OffscreenCanvas(w, h), two = one.getContext("2d", { willReadFrequently: true }); two.drawImage(c, x, y, w, h, 0, 0, w, h);
+    let shown = null; if (film) { shown = s.shown ??= new OffscreenCanvas(film[2], film[3]); shown.getContext("2d").drawImage(c, ...film, 0, 0, film[2], film[3]); }
+    const p = two.getImageData(0, 0, w, h).data, all = new Uint8Array(w * h);
+    for (let o = 0, a = 0; o < all.length; o++, a += 4) all[o] = (p[a] * 54 + p[a + 1] * 183 + p[a + 2] * 19) >> 8;
+    const file = shown ? new Uint8Array(await (await shown.convertToBlob({ type: "image/jpeg", quality: 0.95 })).arrayBuffer()).toBase64() : "";
+    return c.width + " " + c.height + " " + all.toBase64() + " " + file;
+  };
   s.step = async (ms, picture, part) => { await s.deliver(s.clock + ms); return s.draw(ms, picture, part); };
   s.draw = (ms, picture, part = 1) => new Promise((done, fail) => real(() => {
     try {
@@ -87,6 +96,7 @@ export const HOOK = `(() => {
       s.app = null; s.clock += ms;
       f(s.clock);
       if (!picture) return done("");
+      if (picture !== true) return s.cut(picture).then(done, fail);
       const c = s.canvas, w = c.width / part | 0, h = c.height / part | 0;
       if (s.copy?.width !== w || s.copy.height !== h) { s.copy = new OffscreenCanvas(w, h); s.two = null; }
       const copy = s.copy;
@@ -155,6 +165,11 @@ export class Stepper {
     await run(this.#chrome, this.#worker, `(async () => { for (const p of ${JSON.stringify(poses)}) { self.onmessage(new MessageEvent("message", { data: { id: 4e9, poses: new Float64Array(p) } })); await self.__steps.step(${ms}, false); } return ""; })()`);
   }
 
+  /** One step and one frame, of which only `grey` comes back (x, y, width, height; a byte a dot), and `film` as a JPEG. */
+  async cut(ms: number, grey: number[], film: number[] | null): Promise<{ width: number; height: number; grey: Buffer; film: Buffer }> {
+    const [w, h, a, b] = (await run<string>(this.#chrome, this.#worker, `self.__steps.step(${ms}, ${JSON.stringify({ grey, film })})`)).split(" ") as [string, string, string, string];
+    return { width: +w, height: +h, grey: Buffer.from(a, "base64"), film: Buffer.from(b, "base64") };
+  }
   /** One step of the clock and one frame. */
   /** `part` 2: the picture at half its width and height, for a quarter of the copying. */
   async step(ms: number, picture: true, part?: number): Promise<Picture>;

@@ -59,6 +59,7 @@ fn ws_key(at: u32, inst: InstanceRow) -> u32 {
 
 @compute @workgroup_size(64)
 fn cull(@builtin(global_invocation_id) id: vec3u) {
+  //@begin
   if (id.x >= min(ws_clusters_done[3], arrayLength(&ws_placed))) { return; }
   let placed = ws_placed[id.x];
   let c = ws_cluster(placed.cluster);

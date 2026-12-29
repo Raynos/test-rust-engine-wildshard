@@ -403,7 +403,9 @@ pub const SHEETS_IN_ORDER: u32 = 2048;
 /// With `Setup::passes` three tables of names of so many words lie behind the lists, and then two counts: passes.wgsl.
 pub const NAME_WORDS: u32 = 131_072;
 /// `Lists` in wgsl/cut.wgsl, in words.
-pub const LIST_WORDS: u32 = 262 + 64 + 4 * SHEETS + LIST_STEPS;
+pub const LIST_WORDS: u32 = 263 + 64 + 4 * SHEETS + LIST_STEPS;
+/// Where `seen` lies in it.
+pub const SEEN_AT: u32 = 256;
 /// Buckets in which the clusters of a list get their order: wgsl/order.wgsl. Two words for each and one for each
 /// 32 are empty at the start of a frame. After them comes a word for each cluster in view.
 pub const BUCKETS: u32 = 65_536;
@@ -1527,7 +1529,7 @@ pub(crate) mod tests {
             format!("const BUCKETS = {BUCKETS}u;"),
             format!(
                 "const RINGS = {}u;",
-                LIST_WORDS - 262 - 4 * SHEETS - LIST_STEPS
+                LIST_WORDS - 263 - 4 * SHEETS - LIST_STEPS
             ),
         ] {
             assert!(code.contains(&line), "{line}");

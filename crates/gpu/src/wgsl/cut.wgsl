@@ -73,6 +73,7 @@ struct Sheet { far: f32, name: u32, list: u32, start: u32 }
 struct Lists {
   rows: array<atomic<u32>, 256>, seen: atomic<u32>, lost: atomic<u32>, hidden: array<atomic<u32>, 2>,
   sheets: atomic<u32>, rings_in_order: u32,
+  already: u32,   // so many of `seen`, the first ones, the world's first pass has drawn: passes.wgsl
   rings: array<atomic<u32>, RINGS>,
   sheet: array<Sheet, SHEETS>,
   steps: array<atomic<u32>, 1024>,

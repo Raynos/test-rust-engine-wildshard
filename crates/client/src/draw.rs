@@ -568,7 +568,11 @@ impl App {
             self.part = n("size").filter(|&s| s > 0.0).map(|s| s as f32);
             self.between = n("between").map_or(self.params.between, |b| b.clamp(0.0, 4.0) as u32);
             // The same: a place in one pass and in two, beside each other.
-            self.passes = n("passes").map_or(self.params.passes, |p| p as u32);
+            let passes = n("passes").map_or(self.params.passes, |p| p as u32);
+            if std::mem::replace(&mut self.passes, passes) != passes {
+                // What was counted while they were forced says nothing about where they pay.
+                self.two = Trial::of_passes();
+            }
             self.early = n("early").map_or(self.params.early, |e| e != 0.0);
             self.writes = n("writes").map_or(0, |n| n.clamp(0.0, 5000.0) as u32);
             if let Some(w) = &mut self.world {
@@ -1814,7 +1818,7 @@ impl App {
         let hiding = self.params.hiding && self.taken.hiding() && !self.show_hidden && pays;
         // Those come and go also while the time stands, or a price taken then wouldn't be what a player pays.
         let trunks = self.trunks.now(r.frame_number() + 1);
-        let two = r.has_two_passes() && self.two.now(r.frame_number() + 1);
+        let two = r.has_two_passes() && (self.passes == 2 || self.passes == 1 && self.two.now(r.frame_number() + 1));
         let small = !r.pools.sizes.is_large();
         let view = View {
             cell: here.cell,
@@ -1840,7 +1844,7 @@ impl App {
             copies_to: self.thin.now(next),
             whole_to: world.as_deref().map_or(0.0, |w| w.whole_to),
             hiding,
-            two_passes: self.passes == 2 || self.passes == 1 && two,
+            two_passes: two,
             trunks: (self.params.trunks > 0 && trunks).then_some(self.params.trunks as f32 / 1000.0),
             // Not on phones, until its price is known there.
             sun: world.as_deref().and_then(World::sun).filter(|_| self.sun > 0 && !self.phone),
@@ -1967,8 +1971,11 @@ impl App {
             self.hiding
                 .counted(s.frame, s.hidden + s.hidden_in_cull, s.hidden_copies, full);
             // In two passes trunks don't hide anything of their own.
-            self.trunks.counted(s.frame, s.seen, s.hidden > 0 && !(r.has_two_passes() && self.two.was_on(s.frame)));
-            self.two.counted(s.frame, s.seen, s.hidden > 0);
+            self.trunks.counted(s.frame, s.seen, s.hidden > 0 && !(r.has_two_passes() && (self.passes == 2 || self.passes == 1 && self.two.was_on(s.frame))));
+            if self.passes == 1 {
+                self.two.counted(s.frame, s.seen, s.hidden > 0);
+                self.two.hides(s.frame, s.seen, s.hidden);
+            }
             let settling = self.still || world.is_some_and(World::settles);
             let counts = thin::Counts { portions: s.portions, copies_looked_at: s.copies_looked_at, full };
             let load = thin::load(counts, &r.pools.sizes, r.first_copy(), copies);

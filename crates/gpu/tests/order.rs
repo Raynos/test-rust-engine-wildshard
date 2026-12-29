@@ -14,7 +14,7 @@ const WARM: usize = 8;
 /// As in wgsl/cut.wgsl: the words of `Lists`, and the bit of a key.
 const SEEN_AT: usize = 256;
 const SHEET_COUNT_AT: usize = 260;
-const RINGS_AT: usize = 262;
+const RINGS_AT: usize = 263;
 const SHEETS_AT: usize = RINGS_AT + 64;
 const STEPS_AT: usize = SHEETS_AT + 4 * SHEETS as usize;
 const KEYED: u32 = 0x80_0000;

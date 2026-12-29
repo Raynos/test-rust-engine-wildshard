@@ -55,6 +55,11 @@ goes elsewhere: the picture has to be the same as the one drawn whole.
 lies on the card. 22 bits of it are a place in a table of bits, 0.5 MB for each of three tables. Two clusters with one
 place only cost.
 
+**The second list stands behind the first.** People, their shadows, one's own hero, the lamps on them and the waves look
+up the ground they stand on in the list of what was drawn (`ws_seen`). At first the second `cull` wrote its list over the
+first one's, and whoever stood on ground from the first half had no shadow. Now it goes on behind: `ws_lists.already` says
+where, and only ids from there on are put in order and drawn again.
+
 **The table belongs to a world and not to a picture**, since on phones a world is shown more than once.
 
 ## What it brought, on 27 December
@@ -74,14 +79,33 @@ Pine Hollow, the view over the wood, as above. Middle of the runs, one pass and 
 - The kept targets can't share their room with those of the glow or the last step: WebGPU can't lay two textures into one
   place, and those have one sample. Nor can the depth be smaller than the colour it is drawn with.
 
+On 28 December once more, release 54's world, 3456 x 2234, whole picture, by turns in one load, the middle of three calm rounds:
+
+| Pine Hollow's wood  | Card's time | Frames a second | Triangles |
+|---------------------|------------:|----------------:|----------:|
+| One pass            |     11.5 ms |              64 |     6.9 M |
+| Two passes          |      9.8 ms |              74 |     1.9 M |
+
+**Tried and dropped:** leaves and all else that is cut out in two steps, first their holes and depth, then their look once for each
+dot that stayed. The wood went from 11.7 to 13.8 ms in one pass and from 9.8 to 11.2 in two: the corners cost more than the looks.
+
 ## Where it is on
 
-- Nowhere by itself yet: `Params::passes` is 0. 1 turns it on where it pays, 2 everywhere, for tests. The change is one line in
-  params.rs, and `?passes=1` does the same for one page.
-- Also with 1 or 2 only where the large pools are. Low takes one sample and phones have pools of their own, so neither has it.
-- **Where it pays** (`hiding::Trial`): what the card has to keep costs the same everywhere, so a place has to save something. One
-  world in 120 is drawn in one pass, or three in 60 in two, and the two counts say what two passes save. They come from 30,000
-  clusters on and leave below 20,000. The picture is the same either way, so nobody sees them come or go.
+- On computers with the large pools, where it pays: `Params::passes` is 1. 0 turns it off, 2 has it everywhere, for tests, and
+  `?passes=` does the same for one page.
+- Low takes one sample and phones have pools of their own, so neither has it.
+- **Its memory is only taken where it pays.** What is kept between the passes is made for the first world in two passes and
+  goes 240 pictures after the last one (`Renderer::keep_second`). Elsewhere the samples stay in the chip as before.
+  The depth of all samples has a place of its own (`Targets::deep`): shafts of sun, sunbeams and dark lines read it too, so it
+  is also there while a zone in view has one of those.
+- **To turn it off without a new build,** one line in the head of `index.html`, before all other scripts, puts `passes=0` into the
+  page's own address with `history.replaceState`.
+- **Where it pays** (`hiding::Trial`): what the card has to keep costs the same everywhere, so a place has to save something. Three
+  worlds are drawn in two passes, and they stay if those saved 30,000 clusters against one. They leave once the second hides fewer
+  than 20,000. While they are on, no world is drawn in one for a trial: the driver's store of corners never shrinks, and one such
+  picture in the wood took 80 to 250 MB for good. The picture is the same either way, so nobody sees them come or go.
+- A place with fewer than 45,000 clusters is never tried. Elsewhere three worlds are drawn in two, and after each try that saved
+  too little the next waits twice as long, from 60 to 7,680 pictures: a try has to make what is kept.
 
 ## Open
 
@@ -93,7 +117,5 @@ Pine Hollow, the view over the wood, as above. Middle of the runs, one pass and 
 - [ ] What the whole process weighs in the end, with fewer corners: see [memory.md](memory.md).
 - [ ] With 4 bytes of colour the kept targets would take 157 MB in place of 235. But the alpha says which zone's look a
       pixel has, and that would need a byte a sample of its own: 176 MB in all, and every pipeline another target.
-- [ ] Flights picture by picture: `tools/passes/fly.ts`. A fast turn in the wood had no fault in 46 places, at most 7 pixels
-      off, as between two whole pictures. That was before the rebase onto release 49 and has to be done again.
-- [ ] **Not tested: jumps between zones.** The try was no good, because plants still loaded between the pictures it compared.
-      What stands in for it are the 15 views above, where the first half only knew the names of another place.
+- [x] Flights picture by picture, `tools/passes/fly.ts`: 81 places in ten zones with people, water and lamps, one's own hero on
+      foot and swimming, and eight jumps between zones. At most 11 pixels off, as between two pictures in one pass.

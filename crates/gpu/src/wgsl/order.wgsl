@@ -17,7 +17,7 @@ struct Order {
 
 @compute @workgroup_size(64)
 fn order(@builtin(global_invocation_id) id: vec3u) {
-  if (id.x >= min(atomicLoad(&ws_lists.seen), SEEN - WARM_CLUSTERS)) { return; }
+  if (id.x < ws_lists.already || id.x >= min(atomicLoad(&ws_lists.seen), SEEN - WARM_CLUSTERS)) { return; }
   let mine = id.x + WARM_CLUSTERS;
   let seen = ws_seen[mine];
   let triangles = min(ws_cluster(seen.cluster).triangles, 96u);
