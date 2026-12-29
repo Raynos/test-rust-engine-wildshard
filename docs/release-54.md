@@ -34,7 +34,7 @@ Nine Dragon City anew, with railings, on top of [release 53.5](release-53.5.md).
   towers come up tile by tile as black squares over their lit windows, in the city before as well. The cure is planned for release 56
 - **On computers with little graphics memory the city has holes.** The browser says it has less than 8 GB, or has lost the graphics card before.
   At the riverside one house has no front, in Hum Street windows and balconies are missing and black boxes stand there. Seen on 28 December
-  at eight places in High; both gates, the roof and the view from outside look nearly the same. It wasn't looked at in earlier releases
+  at eight places in High; both gates, the roof and the view from outside look nearly the same. Earlier releases weren't part of this comparison
 - **On phones the city is the one from before,** so its railings can still be walked through there
 - **On an iPhone 13 the page once climbed from 809 to 1,021 MB inside the city's east gate, and fell back at once.** Seen on 53.5, without a crash; the cause isn't found yet.
   At Driftwood's shore it falls under 30 FPS for some seconds
