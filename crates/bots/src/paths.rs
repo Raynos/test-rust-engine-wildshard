@@ -134,7 +134,7 @@ impl Feeler<'_> {
     /// Whether a wind takes who isn't on the ground there.
     fn is_blown(&self, at: Vec3) -> bool {
         let spots = &self.world.kinds[self.near[0].zone as usize].spots;
-        spots.streams.iter().any(|s| s.takes(at))
+        spots.is_blown(at)
     }
     fn swims(&self, at: Vec3) -> bool {
         let deep = self.touch.under_water(&self.near, at + Vec3::Y * 0.1);
@@ -203,9 +203,8 @@ impl Feeler<'_> {
             }
             // There it wouldn't get on on foot.
             let spots = &self.world.kinds[self.near[0].zone as usize].spots;
-            let blown = !spots.streams.is_empty()
-                && (spots.blows(here.at, by.normalize_or_zero()).is_some()
-                    || self.is_blown(here.at) && self.swims(here.at));
+            let blown = spots.blows(here.at, by.normalize_or_zero()).is_some()
+                || self.is_blown(here.at) && self.swims(here.at);
             if blown {
                 return None;
             }

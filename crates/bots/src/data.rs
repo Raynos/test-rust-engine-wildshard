@@ -9,6 +9,7 @@ use format::worldfile::{WORLD_MAJOR, WorldFront};
 use format::zone::{SOLIDS, Unpacker, ZONE_MAJOR, ZoneFile};
 use format::{ClipKey, Mover};
 use glam::Vec3;
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Mutex;
 use touch::mover::Pose;
@@ -18,6 +19,8 @@ use touch::{Ask, AtHome, Carries, Loose, Mount, Near, OnWater, Pages, Touch, Wat
 pub const PITCH: f32 = format::GROUND_CELL;
 /// So near to a cell's end, what is solid in the next one matters.
 const EDGE: f32 = 60.0;
+/// Metres of a square in which winds are looked up.
+const SQUARE: f32 = 8.0;
 /// A lift waits at least so many seconds, or nobody gets on.
 const WAITS: f64 = 3.0;
 /// Seconds between two looks at where a lift is.
@@ -72,6 +75,10 @@ impl Lift {
     }
 }
 
+fn square(at: Vec3) -> [i32; 2] {
+    [at.x, at.z].map(|v| (v / SQUARE).floor() as i32)
+}
+
 /// What there is in a zone, in its own metres.
 #[derive(Clone, Debug, Default)]
 pub struct Spots {
@@ -81,7 +88,9 @@ pub struct Spots {
     /// Places, and how far round each and how high over it nobody goes: what throws people, and ground without a way on.
     pub shun: Vec<(Vec3, f32, f32)>,
     /// Winds that go along a line, piece by piece.
-    pub streams: Vec<Stream>,
+    streams: Vec<Stream>,
+    /// Which of those may matter in each square of `SQUARE` metres, whatever the height.
+    blown: HashMap<[i32; 2], Vec<u32>>,
 }
 
 /// A piece of a wind's line, as the physics has it (`wind.rs`). It takes whoever has no ground under them, and so also who
@@ -128,16 +137,39 @@ impl Stream {
     }
 }
 impl Spots {
+    fn adds(&mut self, piece: Stream) {
+        let [a, b] = piece.ends;
+        let room = Vec3::splat(piece.round + 2.0);
+        let (low, high) = (square(a.min(b) - room), square(a.max(b) + room));
+        for x in low[0]..=high[0] {
+            for z in low[1]..=high[1] {
+                let all = self.blown.entry([x, z]).or_default();
+                all.push(self.streams.len() as u32);
+            }
+        }
+        self.streams.push(piece);
+    }
+
+    fn by(&self, at: Vec3) -> impl Iterator<Item = &Stream> {
+        let all = self.blown.get(&square(at)).into_iter().flatten();
+        all.map(|i| &self.streams[*i as usize])
+    }
+
+    /// Whether a wind takes who isn't on the ground there.
+    pub fn is_blown(&self, at: Vec3) -> bool {
+        self.by(at).any(|s| s.takes(at))
+    }
+
     /// Whether there may be a wind's mouth a step from there.
     pub fn is_by_mouth(&self, at: Vec3) -> bool {
         let near = |s: &Stream| s.gone <= MOUTH && s.at(at).0 < s.round + 2.0;
-        self.streams.iter().any(near)
+        self.by(at).any(near)
     }
 
     /// Where the wind puts somebody down who stands at a place and goes this way, if one takes them for sure.
     pub fn blows(&self, at: Vec3, way: Vec3) -> Option<Vec3> {
         let sure = |s: &Stream| Some((s.lifts(at, way)?, s.lands));
-        let all = self.streams.iter().filter_map(sure);
+        let all = self.by(at).filter_map(sure);
         all.max_by(|a, b| a.0.total_cmp(&b.0)).map(|s| s.1)
     }
 }
@@ -410,7 +442,7 @@ fn read_winds(text: &str, spots: &mut Spots) {
                 let long = ends().map(|[a, b]| a.distance(b)).sum();
                 let mut gone = 0.0;
                 for ends in ends() {
-                    spots.streams.push(Stream {
+                    spots.adds(Stream {
                         ends,
                         round: n[0],
                         gone,
@@ -926,7 +958,10 @@ mod tests {
         // Who has no ground is taken all along.
         let takes = |x, z| {
             let at = Vec3::new(x, 0.0, z);
-            spots.streams.iter().any(|s| s.takes(at))
+            // The squares leave out nothing that all of them would say.
+            let all = spots.streams.iter().any(|s| s.takes(at));
+            assert_eq!(spots.is_blown(at), all, "{at}");
+            all
         };
         assert!(takes(0.0, 0.0) && takes(40.0, 3.0) && !takes(40.0, 4.5) && !takes(65.0, 0.0));
     }
