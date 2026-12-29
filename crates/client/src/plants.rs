@@ -122,7 +122,10 @@ const STEPS: usize = 2;
 pub fn stand_whole(needs: &[(u32, Needs)], small: bool, fields: &mut [FieldRow]) {
     for f in fields {
         let own = needs.iter().find(|n| n.0 == f.seed).map_or(Needs::default(), |n| n.1);
-        let far = if small { Needs { whole: own.phone_whole, ..Needs::default() } } else { own };
+        // A flower that has only its finest step keeps it on phones: the next one was petals without a stalk. Grass draws its
+        // coarser steps there, as it's still grass.
+        let shapes = if own.shapes == 1 { 1 } else { 0 };
+        let far = if small { Needs { whole: own.phone_whole, shapes, ..own } } else { own };
         match own.phone_reach.filter(|_| small) {
             Some(0.0) => f.per_m2 = 0.0,
             Some(metres) => f.reach = f.reach.min(metres),
@@ -328,13 +331,14 @@ mod tests {
         assert_eq!(now, was);
         assert!(now.iter().all(|f| further(f) == 1.0));
         stand_whole(&NEEDS, true, &mut moss);
-        assert!(moss.iter().all(|f| further(f) == 1.0 && f.reserved[STEPS] == 0));
+        assert!(moss.iter().all(|f| further(f) == 1.0));
+        assert_eq!(moss.iter().map(|f| f.reserved[STEPS]).collect::<Vec<_>>(), [0, 1, 0, 1], "no petals without a stalk");
         for (f, was) in moss.iter_mut().zip(&phone) {
             assert_ne!(f.reserved[DARK], 0, "bright in shade");
-            f.reserved[DARK] = 0;
+            (f.reserved[DARK], f.reserved[STEPS]) = (0, 0);
             assert_eq!(f, was);
         }
-        // Phones draw the steps they always did; what the zone's tables say goes first.
+        // What the zone's tables say goes first.
         moss[0].reserved[DARK] = 7;
         stand_whole(&NEEDS, false, &mut moss);
         assert_eq!(moss[0].reserved[DARK], 7);
