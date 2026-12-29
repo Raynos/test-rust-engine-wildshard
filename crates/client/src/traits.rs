@@ -149,8 +149,8 @@ impl Traits {
                     all.coarse_on_phones = true;
                     continue;
                 }
-                ("steepest", [degrees]) => {
-                    let own = degrees.parse().ok().filter(|d| STEEPEST.contains(d));
+                ("steepest", said) => {
+                    let own = numbers::<1>(said).map(|[d]| d).filter(|d| STEEPEST.contains(d));
                     all.steepest = Some(own.ok_or_else(|| format!("odd line: {line}"))?);
                     continue;
                 }
