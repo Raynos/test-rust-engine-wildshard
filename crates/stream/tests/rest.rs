@@ -148,8 +148,8 @@ fn too_few_tiles_keep_nobody_busy() {
     assert!(busy.is_empty(), "limit, yaw, asks, changes and frames with more than 64 to look at in 30 s of rest: {busy:?}");
 }
 
-/// Where even the least sharp textures find no room, many of them wait for as long as somebody stands there. The arrival
-/// ends all the same, and what counts the rest says 0: a page waits for that before it calls the picture sharp.
+/// Where not all textures find room, the sharpest give way for everybody, so hardly any wait for as long as somebody stands there. The
+/// arrival ends, and what counts the rest says 0: a page waits for that before it calls the picture sharp.
 #[test]
 fn an_arrival_ends_though_textures_find_no_room() {
     let world = world();
@@ -194,6 +194,6 @@ fn an_arrival_ends_though_textures_find_no_room() {
         }
     }
     println!("{many} of {all} had 32 or more in the queue at the end; faults: {}", faults.len());
-    assert!(4 * many >= all, "only {many} of {all} had so many: the test says nothing");
+    assert_eq!(many, 0, "of {all} so many wait for room that never comes");
     assert!(faults.is_empty(), "slots, yaw, queue, last load, arrived, nothing left, later loads: {faults:?}");
 }

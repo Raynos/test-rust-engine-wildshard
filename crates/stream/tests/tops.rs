@@ -155,7 +155,7 @@ fn no_last_group_counts_as_farther_than_what_waits_for_it() {
         let same = Stands::from_words(&stands.to_words()).expect("good words");
         assert!(all.iter().all(|h| same.away(&costs, h.top, middle(&world), 0.0, reaches[1]) == stands.away(&costs, h.top, middle(&world), 0.0, reaches[1])));
 
-        // Broken on purpose: one box after another is lost. From the middle of each batch it has to show, unless another batch
+        // Broken on purpose: one box after another is lost. From a copy in each batch it has to show, unless another batch
         // of the same model stands right there.
         let (mut lost, mut found) = (0, 0);
         for n in 0..40 {
@@ -163,7 +163,7 @@ fn no_last_group_counts_as_farther_than_what_waits_for_it() {
             stands.lose(n);
             if stands != kept {
                 lost += 1;
-                found += usize::from(all.iter().zip(&copies).any(|(h, c)| too_far(&stands, &costs, h, middle(&h.own), c, reaches[0]) > 2.0e-3));
+                found += usize::from(all.iter().zip(&copies).any(|(h, c)| too_far(&stands, &costs, h, c.first().map_or(middle(&h.own), |c| c.0), c, reaches[0]) > 2.0e-3));
             }
             stands = kept;
         }
@@ -255,6 +255,7 @@ fn who_flies_up_to_it_sees_what_who_jumps_there_sees() {
 #[test]
 #[ignore = "reads whole shards"]
 fn nothing_waits_for_near_pages_that_nobody_asks_for() {
+    let reach = Config::laptop().reach();
     let mut before = 0;
     for (path, file) in files() {
         let shard = format::Shard::parse(file.bytes()).expect("a shard; a published file has to go through `cook back` first");
@@ -272,8 +273,8 @@ fn nothing_waits_for_near_pages_that_nobody_asks_for() {
             }
             let copies: Vec<&Clump> = all.iter().filter(|o| o.top == h.top).flat_map(|o| &costs.clumps[o.clumps.clone()]).collect();
             let at = (0..200).map(|_| -> V3 { std::array::from_fn(|k| dice.roll(h.own[k] - 14.0, h.own[k + 3] + 14.0)) }).find(|&at| {
-                let (top, copy) = (stands.away(&costs, h.top, at, 0.0), copies.iter().map(|c| len(sub(c.at, at)) - c.radius).fold(f32::MAX, f32::min));
-                box_dist(at, &h.wide).max(top.near) == 0.0 && top.until < 0.0 && (36.0..41.0).contains(&copy)
+                let (top, copy) = (stands.away(&costs, h.top, at, 0.0, reach), copies.iter().map(|c| len(sub(c.at, at)) - c.radius).fold(f32::MAX, f32::min));
+                box_dist(at, &h.wide).max(top.near) + 5.0 < copy && top.until < 0.0 && (36.0..41.0).contains(&copy)
             });
             tops.extend(at.map(|at| (h.top, at)));
         }

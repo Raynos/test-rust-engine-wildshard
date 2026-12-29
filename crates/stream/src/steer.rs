@@ -45,6 +45,9 @@ const TILES_FULL: f32 = 1.0;
 /// On the way they get sharper again while the tiles fill no more than this, however many more that takes. Whoever rests gets them
 /// as sharp as fits: that is counted.
 const SHARPENS_TO: f32 = 0.95;
+/// Whole steps of sharpness come and go for everybody at once, so one that comes back on the way may take three times the tiles. Where that
+/// has burst the pool nobody tries it again for so many metres, or it would come and go every few seconds.
+const AGAIN_M: f32 = 30.0;
 /// It is counted no more often than this, in seconds, and only if something has changed.
 const COUNTS_S: f64 = 1.0;
 /// So many steps to a halving are tried then.
@@ -2096,13 +2099,20 @@ impl Brain {
         let step = if too_full { halvings(POOLS_GOAL) } else { back };
         let most = if self.settling { 1.0 } else if full > POOL_BRIM[1] { HURRIES * waited } else { self.cfg.coarser_per_s * waited };
         let was = self.blur;
-        self.blur = (was + step.clamp(-most, most)).clamp(0.0, COARSEST);
+        if too_full && std::mem::take(&mut self.gave_back) {
+            self.burst = Some((was, self.cam));
+        }
+        self.burst = self.burst.filter(|b| len(self.cam.rel(&b.1)) < AGAIN_M);
+        // Two steps short of where it burst.
+        let least = self.burst.map_or(0.0, |b| b.0 + 0.04);
+        self.blur = if too_full { was + step.min(most) } else { (was + step.max(-most)).max(least.min(was)) }.clamp(0.0, COARSEST);
         self.blur_at = self.now;
         // Where even the least sharp textures don't fit, nothing changes any more. To wake everything all the same would
         // never let whoever stands there come to rest.
         if self.blur == was {
             return;
         }
+        self.gave_back = self.blur < was;
         self.stats.sharp = (-self.blur).exp2();
         self.stats.sharp_min = self.stats.sharp_min.min(self.stats.sharp);
         self.wake(false, true);
