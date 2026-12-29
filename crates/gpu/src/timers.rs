@@ -225,7 +225,9 @@ impl Timers {
 
     /// These single passes are gone.
     pub(crate) fn forget_these(&self, passes: &[&Object]) {
-        self.timed.borrow_mut().retain(|t| !passes.iter().any(|p| Object::is(p, &t.pass)));
+        // Two of them are equal only if they are the same one, in the browser as in `stand`.
+        let same = |a: &JsValue, b: &JsValue| a == b;
+        self.timed.borrow_mut().retain(|t| !passes.iter().any(|p| same(p.as_ref(), t.pass.as_ref())));
     }
 
     /// Starts or stops the card's clock. Some Macs lose the card when passes are timed, so it
