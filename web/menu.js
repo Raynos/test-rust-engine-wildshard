@@ -11,7 +11,7 @@
     .find((n) => n.startsWith(`${name}-`) && n.endsWith(`.${ending}`) && !n.slice(name.length + 1).includes("-")) ?? name + "." + ending;
   /** The one world, `data/world.wsworld`, which the engine opens by itself. */
   const WORLD = "world";
-  const POLL_MS = 200, SWAP_MS = 450, STEERS_MOST_MS = 30_000;
+  const POLL_MS = 200, SWAP_MS = 450, COVERED_MS = 700, STEERS_MOST_MS = 30_000;
   /** The picture of a journey stays no longer than this if there is ground to stand on. Without that no longer than the second after the last of it came. */
   const TRIP_MOST_MS = 10_000, LAST_MS = 30_000;
   /** So near by one goes without a picture in between: all of it is here already. That way takes no longer than the second number. */
@@ -439,12 +439,15 @@
   }
 
   /** Sends the camera to a place and waits until what stands there within 100 m is sharp, which the engine says: `World::has_street`. `near`: never long,
-   *  since somebody looks on. */
-  async function stand(pose, near = false) {
+   *  since somebody looks on. `covered`: false while the still picture only begins to come. Then the engine goes there at once and loads,
+   *  and the canvas keeps the old place until nobody sees it any more. */
+  async function stand(pose, near = false, covered = true) {
     atStart = false;
     const mine = turn, loading = window.loadingScreen, began = performance.now();
     let was = -1, news = began, most = 0;
-    if (!near) engine().unseen?.(true);
+    let stands = false;
+    if (!near) engine().unseen?.(true, !covered);
+    if (!covered) void sleep(COVERED_MS).then(() => { if (mine === turn && !stands) engine()?.unseen?.(true); });
     const settled = engine().pose(pose).then(() => true, () => true);
     while (mine === turn && mode !== "gone") {
       if (await Promise.race([settled, sleep(50)])) break;
@@ -457,6 +460,7 @@
       tripFill.style.transform = `scaleX(${most ? 1 - left / most : 0})`;
       set(tripLeft, left ? `${Math.max(1, Math.round(left / 1e6))} MB to come` : "");
     }
+    stands = true;
     // Whoever has gone elsewhere meanwhile has a picture of their own up.
     if (mine === turn) engine().unseen?.(false);
   }
@@ -579,14 +583,17 @@
       if (mine === turn) fly();
       return;
     }
+    // Out in the world the still picture is hidden, and what comes out of hiding has nothing to fade from: it would be there at once, and
+    // dark before it is painted. So it begins as clear as glass, and asking for its style once makes that count.
+    if (mode !== "title" && mode !== "arriving") root.classList.add("live");
     setMode("arriving");
     await still(kind);
+    void getComputedStyle(art).opacity;
     root.classList.remove("live");
-    await fade();
     await untilItSteers();
     if (mine !== turn) return;
     engine().stop();
-    await stand(pose);
+    await stand(pose, false, false);
     if (mine !== turn) return;
     root.classList.add("live");
     await fade();

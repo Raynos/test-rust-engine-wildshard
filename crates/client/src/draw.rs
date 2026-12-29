@@ -46,7 +46,7 @@ use crate::params::{Asked, Choice, LATE_AT_ONCE, Params};
 use crate::people::Me;
 use crate::report::{Now, Parts, flag, frame, job, part, pass};
 use crate::share::{Machine, Share, Taken};
-use crate::shared::{In, Shared};
+use crate::shared::{In, Shared, UNDER_WAY};
 use crate::shown::Shown;
 use crate::source::Recipe;
 use crate::steeds::{Spot, Steed};
@@ -716,7 +716,11 @@ impl App {
 
     fn fly(&mut self, raf: f64, dt: f32) {
         let input = self.shared.take_input();
-        let unseen = self.shared.load(In::Unseen) == 1;
+        let over = self.shared.load(In::Unseen);
+        let unseen = over != 0;
+        if let Some(r) = &mut self.renderer {
+            r.keeps_picture = over == UNDER_WAY;
+        }
         if let Some(w) = &mut self.world {
             w.is_unseen(unseen);
         }
