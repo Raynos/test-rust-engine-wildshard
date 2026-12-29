@@ -1059,8 +1059,15 @@ fn in_the_shade_of_a_tree_a_body_takes_no_sun_away() {
     for (n, (s, w)) in shaded.iter().zip(&sunless).enumerate().filter(|(_, (s, w))| s[3] == 255 && w[3] == 255) {
         ground += 1;
         worst = worst.max((0..3).map(|k| s[k].abs_diff(w[k])).max().unwrap());
-        // The cook's light is no more than the sun itself here, so in the sun nothing gets lighter.
-        assert!(!dark(&baked[n]) || lit[n][3] != 255 || lit[n][1] <= baked[n][1] + 1, "{:?} in the sun, {:?} before", lit[n], baked[n]);
+        // What is left is the mean of what a body leaves of the sun and of the sky, by how much there is of each. In the shade it is
+        // the sky's alone. So with the cook's light, which is some of the sun, it lies between that and what it is in all of the sun.
+        // Right under the feet, where a body keeps off more of the sky than of the sun, more sun makes it lighter.
+        if lit[n][3] == 255 && baked[n][3] == 255 {
+            for k in 0..3 {
+                let (least, most) = (s[k].min(lit[n][k]), s[k].max(lit[n][k]));
+                assert!((least.saturating_sub(1)..=most.saturating_add(1)).contains(&baked[n][k]), "{:?} with the cook's light, {s:?} in the shade, {:?} in the sun", baked[n], lit[n]);
+            }
+        }
     }
     assert!(ground > 1000 && worst <= 1, "{ground} pixels of ground, {worst} darker than without any sun");
     assert!(many(&lit) >= many(&baked) && many(&shaded) < many(&baked), "{} {} {}", many(&lit), many(&shaded), many(&baked));
