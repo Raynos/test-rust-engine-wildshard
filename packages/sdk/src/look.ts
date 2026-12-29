@@ -88,7 +88,7 @@ export const addressOf = (served: string, { slug }: Shown, traits: string, more 
 /** What to know of the zone's own hero before one looks: that they aren't made yet, or what they can do only online. */
 export function heroSays({ out, folder }: Pick<Shown, 'out' | 'folder'>, traits: string): string | undefined {
   const name = /^hero ([\w-]+)/m.exec(traits)?.[1]; if (!name) return undefined;
-  const file = [out, folder].map((f) => join(f, 'heroes', `${name}.wshero`)).find((f) => existsSync(f));
+  const file = heroPlaces(name, out, folder).find((f) => existsSync(f));
   if (!file) return `NOT SEEN: ${name}.wshero isn't there yet. Make it with \`npx wshard hero ${basename(folder)}/heroes/${name}.ts\``;
   try {
     const { lent } = lacks(decodeHero(readFileSync(file)));
