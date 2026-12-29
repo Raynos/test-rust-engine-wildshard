@@ -12,7 +12,7 @@
 
 use crate::brain::{Brain, FIXED, NO_CAP, ON, PAGE_BYTES, USED, key};
 use crate::load::LADDER_PX;
-use crate::meta::{BAND, MODEL, SKY};
+use crate::meta::{BAND, COPIES, MODEL, SKY};
 use crate::pool::State;
 use crate::pos::{Box3, PITCH, V3, WorldPos, box_dist, dot, len};
 use crate::runs::Walk;
@@ -393,7 +393,8 @@ impl Brain {
                     continue;
                 }
                 let bx = k.bounds();
-                let wrong = px(self.reach_of(&k, n.reach, n.cap).0, if model { nearest } else { box_dist(at, &bx) });
+                let away = if k.tier & COPIES != 0 { box_dist(at, &bx).max(self.nearest(at, n.cell, k.group, false).near) } else { box_dist(at, &bx) };
+                let wrong = px(self.reach_of(&k, n.reach, n.cap).0, if model { nearest } else { away });
                 if wrong > worst && (model || self.skyline.is_behind(at, &bx)) {
                     worst = wrong;
                 }
@@ -456,7 +457,10 @@ impl Brain {
             let area = self.area(at, &bx) / f32::from(k.parents.max(1));
             let (reach, cap) = self.reach_of(&k, n.reach, n.cap);
             let far = self.soften(&self.soft, self.whole(reach), cap).min(self.seats.held(content, Needing::of(&k), tighter(n.tight)));
-            let rough = blurred || box_dist(at, &bx) < far && self.kid_seen(n, sure, bit as u32, n.cell, &bx);
+            let near = box_dist(at, &bx) < far;
+            // A list of copies is due by its nearest clump, as in loading, or it would count as missing where none of them stand.
+            let near = near && (k.tier & COPIES == 0 || self.nearest(at, n.cell, k.group, false).from(box_dist(at, &bx), far) < far);
+            let rough = blurred || near && self.kid_seen(n, sure, bit as u32, n.cell, &bx);
             sum = [sum[0] + if rough { area } else { 0.0 }, sum[1] + area];
         }
         sum
