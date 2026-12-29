@@ -133,7 +133,7 @@ const YARD = 60;
 const TILE_ACROSS = 62.5;
 /** The Deep's ground lies in tiles, and a tile loads the less far the fewer lines a screen has and the lower its detail is: gone at 500 m, it came only from 93 m on in the
  * iPhone form, at a detail of .55, and a rock spire with the ground behind it was missing. So those that close the view, by rising so many metres, load further. */
-const GROUND_LOADS = 900, CLOSES = 25;
+const GROUND_LOADS = 650, CLOSES = 70;
 const closing = (g: BufferGeometry): Partial<Leaving> => { g.computeBoundingBox(); return g.boundingBox!.max.y - g.boundingBox!.min.y > CLOSES ? { gone: 500, thin: 400, loads: GROUND_LOADS } : {}; };
 /** How far the grounds nobody sees from afar may move where points go, in metres. */
 const SLIM = .08;
