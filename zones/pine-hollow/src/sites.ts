@@ -77,7 +77,9 @@ export async function sites(zone: Zone): Promise<{ triangles: number; pieces: nu
   convert(kept);
   const group = new Group(); group.name = 'sites';
   const inside: Mesh[] = [], outside: Mesh[] = [];
-  for (const m of kept) { const [a, b] = parted(m, indoors); if (a) inside.push(a); if (b) outside.push(b); }
+  // A house's own slates and boards are no furniture, though they lie under its top: the lodge stood without its roof 57 m away on phones, and from 152 m on everywhere.
+  // What is 2 m wide of them stays for good, as outside.
+  for (const m of kept) { if (/^(roof_slate|wood_planks)/.test((m.material as Material).name)) { outside.push(m); continue; } const [a, b] = parted(m, indoors); if (a) inside.push(a); if (b) outside.push(b); }
   group.add(...split(outside, { cell: 60, fine: FINE, name: 'sites' }), ...split(inside, { cell: 60, fine: ROOM, name: 'sites indoors' }));
   for (const m of group.children as Mesh[]) solid(m, { surface: sound((m.material as Material).name) });
   zone.add(group);
