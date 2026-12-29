@@ -400,16 +400,22 @@ fn head(world: &Path, zones: &[&str], grid: &str) -> Result<String, String> {
     }
     // What lives in the zones, and what they ride: a name, the zone, and whether it is a mount.
     let mut lives: Vec<(String, &str, bool)> = Vec::new();
+    let mut heroes: Vec<(String, String)> = Vec::new();
     let mut called: Vec<(String, &str)> = Vec::new();
     for zone in zones {
         let text = |end: &str| std::fs::read_to_string(world.with_file_name(format!("{zone}.{end}"))).ok();
         // What is wrong with them is said where all of them is read.
         let own = text("traits").and_then(|t| Traits::read(&t).ok()).unwrap_or_default();
-        let hero = own.hero.map(|h| (h.name, false));
-        for (name, rides) in hero.into_iter().chain(own.mounts.into_iter().map(|m| (m.name, true))) {
+        // One hero may live in several zones, if all of them call that hero the same: then it is one body and one file.
+        let hero = own.hero.map(|h| (h.name.clone(), false, Some(h.text)));
+        for (name, rides, text) in hero.into_iter().chain(own.mounts.into_iter().map(|m| (m.name, true, None))) {
+            if text.is_some() && heroes.iter().any(|h| h.0 == name && Some(&h.1) == text.as_ref()) {
+                continue;
+            }
             if let Some((_, other, _)) = lives.iter().find(|l| l.0 == name) {
                 return Err(format!("{zone} and {other} both bring {name}.wshero: give one of them another name"));
             }
+            heroes.extend(text.map(|t| (name.clone(), t)));
             lives.push((name, zone, rides));
         }
         let winds = text("winds").and_then(|t| touch::Winds::read(&t).ok());
@@ -780,6 +786,11 @@ mod tests {
         put("shore.traits", "traits 1\nmount dragon like boat\n");
         assert!(head().unwrap_err().contains("both bring dragon.wshero"));
         put("shore.traits", "traits 1\nmount miller like boat\n");
+        assert!(head().unwrap_err().contains("both bring miller.wshero"));
+        // One hero may live in several zones, and then the head has them once. Called something else they aren't the same.
+        put("shore.traits", "traits 1\nhero miller Miller\nmount zebra like horse\n");
+        assert_eq!(head().unwrap(), "world 1\nhome mill\nhero spirit\nhero miller\nmount zebra\nmount dragon\ngrid 1f\n");
+        put("shore.traits", "traits 1\nhero miller Baker\n");
         assert!(head().unwrap_err().contains("both bring miller.wshero"));
         put("world.head", "world 1\nhome mill\nhero spirit\nmount horse\n");
         assert!(head().is_err());
