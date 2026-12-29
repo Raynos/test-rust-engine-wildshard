@@ -1,6 +1,6 @@
 // Signal Dunes: a desert crossroads at the hour of src/hour.ts, with an old town at its well, red mesas, a salt lake and a mountain that sleeps.
 import './src/cuts/browser.ts';
-import { BufferAttribute, BufferGeometry, Color, Matrix4, Mesh, type Texture } from 'three';
+import { BufferAttribute, BufferGeometry, Color, Matrix4, Mesh, type Material, type Texture } from 'three';
 import { castsShadow, defineZone, far, solid, surface, type Space, type Zone } from '@engine2/sdk';
 import source from './source.json' with { type: 'json' };
 import { AMB_GROUND, AMB_SKY, FOG, HORIZON, MOOD, SUN, SUN_DIR, ZENITH } from './shaders/common.ts';
@@ -60,11 +60,11 @@ export default defineZone({ slug: 'signal-dunes', name: 'Signal Dunes', seed: 7,
   // The salt flats wear their part of the sand's shader under a name of their own, so Low has their plates there and ripples on the sand.
   const kinds = t.splatA.image as { width: number; data: Uint8Array }, last = kinds.width - 1;
   split(survey, (x, z) => { const [i, j] = [x, z].map((v) => Math.min(last, Math.max(0, Math.round((v / 500 + 0.5) * last)))) as [number, number]; return kinds.data[(j * kinds.width + i) * 4 + 1]! / 255; });
-  const sand = new Mesh(survey, [groundMaterial(paints, fires), groundMaterial(paints, fires, true)]);
+  const loose = groundMaterial(paints, fires), sand = new Mesh(survey, [loose, groundMaterial(paints, fires, true)]);
   sand.name = 'sand'; zone.add(solid(sand, { surface: 'sand' }));
   const cuts: Record<Side, Cut[]> = { west: [], east: [], north: [], south: [] }; cutAt(sand.geometry, new Matrix4(), cuts, true);
   const later: ((space: Space) => void)[] = [], past: Mesh[] = [], told = convert(room, maps, (m) => zone.add(m), cuts, later, past);
-  told['cut edges'] = edges(zone, cuts, maps);
+  told['cut edges'] = edges(zone, cuts, maps, loose);
   solids(zone);
   const height = (x: number, z: number): number => room.terrain.heightAt(x, z);
   zone.spawn([PLAYER_START.x, height(PLAYER_START.x, PLAYER_START.z) + 0.1, PLAYER_START.z], PLAYER_START.yaw);
@@ -98,13 +98,13 @@ export default defineZone({ slug: 'signal-dunes', name: 'Signal Dunes', seed: 7,
 });
 
 /** Sandstone where the square cuts dunes and mesas open: red by the canyon, pale elsewhere. */
-function edges(zone: Zone, cuts: Record<Side, Cut[]>, maps: { noise: Texture; beds: Texture }): { meshes: number; triangles: number } {
+function edges(zone: Zone, cuts: Record<Side, Cut[]>, maps: { noise: Texture; beds: Texture }, sand: Material): { meshes: number; triangles: number } {
   const look = (p: { dark: Color; light: Color; dust: Color; strata: number; dustAmount: number }, name: string) => rockMaterial(name, { ...p, facet: 0.22 }, maps, false), red = look(palette('red'), 'cut red'), tan = look(palette('tan'), 'cut tan'); let meshes = 0, triangles = 0;
   for (const side of SIDES) for (const w of walls(side, cuts[side])) {
     const g = new BufferGeometry(), n = w.points.length / 3; g.setAttribute('position', new BufferAttribute(Float32Array.from(w.points), 3)); g.setIndex(w.index); g.computeVertexNormals();
-    // All of it below the salt's shore: the foot of the road's bank there, which is sand, and so this lies under dust.
-    const foot = w.points.every((v, i) => i % 3 !== 1 || v < -10); g.setAttribute('aDust', new BufferAttribute(new Float32Array(n).fill(foot ? 1 : 0), 1)); g.setAttribute('aHollow', new BufferAttribute(new Float32Array(n * 2), 2));
-    const m = new Mesh(g, side === 'east' && w.points[2] < 115 && !foot ? red : tan); m.name = `${side} edge`; zone.add(solid(m, { surface: 'stone' })); meshes++; triangles += w.index.length / 3;
+    // All of it below the salt's shore: the foot of the road's bank there, which is sand, and so this is too.
+    const foot = w.points.every((v, i) => i % 3 !== 1 || v < -10); g.setAttribute('aDust', new BufferAttribute(new Float32Array(n), 1)); g.setAttribute('aHollow', new BufferAttribute(new Float32Array(n * 2), 2));
+    const m = new Mesh(g, foot ? sand : side === 'east' && w.points[2] < 115 ? red : tan); m.name = `${side} edge`; zone.add(solid(m, { surface: 'stone' })); meshes++; triangles += w.index.length / 3;
   }
   return { meshes, triangles };
 }
