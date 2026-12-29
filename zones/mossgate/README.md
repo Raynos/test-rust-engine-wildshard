@@ -37,8 +37,9 @@ Ways in, in the zone's own metres (x, y, z), all open:
 - **The barrow's mouth**: x -182, z 174, down stone steps to the King's Hall at x -140, y 8, z 120.
 - **Three shafts** to fall or fly down: x -170, z -28 into the Root Halls; x 146, z 186 into the Drowned Steps; and
   x -36.5, z 5.5, in the village, into the Lantern Market.
-- **The root lift** goes up and down that last shaft by itself, 10 s each way with 7 s at each end
-  (`src/ways.ts`). An engine that can't carry a walker on a mover yet lets you fall past it instead.
+- **The root lift** goes up and down that last shaft by itself, 9.5 s each way, with 21 s at the top and 5 s
+  below (`src/ways.ts`): with the deck away the shaft up there is an open hole of 86 m. An engine that
+  can't carry a walker on a mover yet lets you fall past it instead.
 
 Tunnels join the Root Halls, the market, the Glowworm Caves and the Drowned Steps with each other. All of
 it can be walked both ways, but the shafts only downwards. Two pitches of 53 degrees, which the room's hero

@@ -349,7 +349,11 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
     // The rail runs straight from post to post, so between two posts up to 0.35 m of deck lay outside it. Whoever got onto that strip was wiped off by the shaft. This fills it, unseen: as high as
     // the rail beside the rail, and too steep outwards to stand on. The gap one steps on by stays open.
     const fill = new Mesh(railFill(), new MeshBasicMaterial()); fill.name = 'root lift rail'; fill.visible = false; solid(fill, { surface: 'wood', always: true }); deck.add(fill);
-    deck.position.set(x, bottom - HALF, z); zone.mover('root lift', deck, { seconds: 34, path: [[x, bottom - HALF, z], [x, top - HALF, z]], wait: 7, back: true });
+    deck.position.set(x, bottom - HALF, z);
+    // In the room it stands at the top until somebody calls it, and nobody calls a mover. Its shaft has no rail there: with the deck away one falls 86 m. So it waits longest at the top, 21 of 45 s, and
+    // who comes to the market's end just as it leaves still rides within 40 s. 9.5 s for the way, as in the room.
+    const low = [x, bottom - HALF, z] as const, high = [x, top - HALF, z] as const, ride = 9.5, below = 5, above = 21, loop = below + above + ride * 2;
+    zone.mover('root lift', deck, { seconds: loop, keys: [{ at: 0, position: low }, { at: below / loop, position: low }, { at: (below + ride) / loop, position: high }, { at: 1 - ride / loop, position: high }, { at: 1, position: low }] });
     glowworms();
 
     /** What stands in the caves: gone by 220 m: no cave is that long. Copies are lit where the brightest of them stands, and each is dimmed to its own place. */
