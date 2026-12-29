@@ -49,7 +49,7 @@ Nine Dragon City keeps more of its large houses from afar, on top of [release 58
 
 As Jake wished on 28 December: five minutes before the release, the rest is mended forward.
 
-- **The page's memory at rest,** one visit of 3.4 minutes in the Village on a Mac: nothing more for loading after the first 30 seconds, 7.3 MB with 58. A visit of 20 minutes hasn't been made yet, so whether anything still grows is open
+- **The page's memory at rest,** 20 minutes each in the Village and at the Night Market on a Mac, one visit each on 59's page: the page's process stood at 444.1 MB after 20 minutes and at 444.2 after two in the Village, at 542.9 and 549.7 in the market, each right after a clean-up. Between two clean-ups it climbs by 50 to 70 MB and then stays level
 - **The city's 162 main ways** were walked on its solid shapes: nobody gets stuck. All 784 people and things of its streets stand where they stood, by a count at 57,135 places
 - The city's border is shut but for its two road gates, as before
 - 735 tests of page, graphics, physics and riders on the final sources
