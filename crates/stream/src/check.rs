@@ -904,6 +904,18 @@ pub fn off(b: &Brain, px: f32) -> (u32, f32) {
     (count, most)
 }
 
+/// How many groups in view should be drawn at this detail and aren't there at all. One that blends in by its distance is there.
+pub fn holes_in_view(b: &Brain) -> u32 {
+    let mut count = 0;
+    for n in b.nodes.iter().filter(|n| n.is(USED) && !n.is(FIXED) && !n.is(ON)) {
+        let at = b.local(n.cell);
+        let far = b.far(&b.soft, [n.reach, n.cap], true).min(b.held(n)) * 0.9;
+        count += u32::from(b.sees(n.cell, &n.bx) && b.nearest(at, n.cell, n.group, false).from(box_dist(at, &n.bx), far) < far);
+    }
+    gaps(b, |_, _| count += 1);
+    count
+}
+
 /// The same for what moves by itself, by where it really is: `away` gives the metres from a place in a zone of a kind to the
 /// nearest copy of the model that a group is a part of, if it moves. What [`off`] says rests on the streamer's own guess.
 pub fn riders_off(b: &Brain, px: f32, away: &dyn Fn(u32, u32, crate::pos::V3) -> Option<f32>) -> (u32, f32) {

@@ -191,6 +191,9 @@ pub struct Config {
     /// What moves by the clock counts as near as it ever comes, all the time. Else it goes by where it is, needs fewer pages
     /// while it is far off, and changes its shapes before somebody who only stands there.
     pub whole_round: bool,
+    /// Where a kind doesn't fit, all distances begin so small that it surely does, and grow only as far as that stays so. For a store
+    /// that is too small even at the least detail: what is there first would else be anything, and the ground might not.
+    pub begins_least: bool,
     pub sabotage: Sabotage,
 }
 
@@ -253,6 +256,7 @@ impl Config {
             behind: crate::winners::BEHIND,
             behind_in_flight: 0.0,
             whole_round: false,
+            begins_least: false,
             sabotage: Sabotage::None,
         }
     }
