@@ -956,7 +956,7 @@ impl Line {
         let too_many = !self.is_urgent() && unseen >= most_unseen;
         let is_full = may_wait && (coming >= self.enough() || too_many);
         let enough = match self.somebody_waits() {
-            true => self.fills(),
+            true => self.fills_now(),
             false => (self.rate * (self.first_byte * AHEAD[1]).max(AHEAD[0])) as u64,
         };
         let is_short = !wanted && !self.gently && self.under_way(false) < enough;
@@ -1180,11 +1180,19 @@ impl Line {
     /// Whether so much is under way that nothing is loaded ahead beside what is wanted.
     fn is_filled(&self) -> bool {
         let along: u64 = self.coming.iter().map(|c| c.rides).sum();
-        self.under_way(true) + self.under_way(false) + along >= self.fills()
+        self.under_way(true) + self.under_way(false) + along >= self.fills_now()
     }
 
     fn fills(&self) -> u64 {
-        ((self.rate * self.first_byte * if self.sharpens { FILLS_AT_FIRST } else { FILLS }) as u64).max(LEAST)
+        ((self.rate * self.first_byte * FILLS) as u64).max(LEAST)
+    }
+
+    /// So much may be under way in all. At first that is more, in more requests and not in larger ones.
+    fn fills_now(&self) -> u64 {
+        match self.sharpens {
+            true => (self.fills() as f64 * FILLS_AT_FIRST) as u64,
+            false => self.fills(),
+        }
     }
 
     /// For the first view, or for anything else that the streamer has asked for: near things, in view or behind one.
@@ -2984,6 +2992,19 @@ mod tests {
             let all = std::iter::from_fn(|| l.next(0.0)).take_while(|f| f.wanted);
             assert_eq!(all.count(), most);
         }
+    }
+
+    #[test]
+    fn until_the_picture_is_sharp_more_is_under_way_in_requests_as_small() {
+        let mut l = alike(1_000, false);
+        l.aim([0.0; 3], 100.0);
+        l.is_like(6.25e6, 0.1);
+        l.sharpens(true);
+        let all: Vec<Fetch> = std::iter::from_fn(|| l.next(0.0)).collect();
+        let largest = all.iter().map(|f| f.bytes.end - f.bytes.start).max().unwrap();
+        assert!(largest <= l.fills(), "{largest} bytes in one");
+        let (all, usual) = (l.under_way(false), l.fills());
+        assert!((2 * usual..=3 * usual).contains(&all), "{all} bytes under way, {usual} are usual");
     }
 
     #[test]
