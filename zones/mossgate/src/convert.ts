@@ -409,7 +409,8 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
       // (the kit takes a copy of a field's shape, and a copy isn't known as leaves any more: so it gets this one)
       if (k === 0) { leaves(g2, { each: 1, last: 4 }); g2.clone = () => g2; }
       const what = ['daisies', 'umbels', 'spikes'][k];
-      zone.field(what, name(new Mesh(g2, material(plants.flower, { close: k === 2 ? 0 : .28 }, { side: 'double' })), what), {
+      // (Low paints most things at their points and moves none: there the swollen bells stayed swollen, three times too large in front of your feet, and all one pale blue)
+      zone.field(what, name(new Mesh(g2, material(plants.flower, { close: k === 2 ? 0 : .28 }, { side: 'double', painted: false })), what), {
         // Of the coarser shapes the cook left the daisies and umbels a stalk without petals and the bells petals without a stalk.
         whole: 45, shapes: 1, onPhones: { shapes: 1 }, inShade: { sunny: [.682, .627, .518], turned: 1 },
         // (without `whole` the engine keeps every plant up to an eighth of the reach: 20 m, about where the room starts to fade them)
