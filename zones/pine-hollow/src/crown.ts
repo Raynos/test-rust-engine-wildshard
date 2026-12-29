@@ -5,6 +5,7 @@ import { heartwoodMaterial, sapMaterial } from '../shaders/heartwood.ts';
 import { askedOf, pending, texPair } from './cuts/gfx.ts';
 import { Physics } from './cuts/solids.ts';
 import { buildHeartwood, heartwoodMaterial as asked } from './room/world/heartwood.ts';
+import { rails } from './rails.ts';
 import { slimmer } from './split.ts';
 
 /** The room's wood kind (0 wood, 1 bark, 2 sap-stained, 3 fungus, 4 cut floor), shade and lamp light, packed the way the shader reads them. */
@@ -37,6 +38,6 @@ export async function crown(zone: Zone): Promise<number> {
   }
   const loose = slimmer([...floor.children, ...group.children] as Mesh[], 'crown floor'); group.clear();
   for (const m of loose) group.add(m.material === (heart as unknown) ? solid(m, { surface: 'wood' }) : m);
-  zone.add(group);
+  zone.add(group); zone.add(rails(physics, 'the crown').mesh);
   return triangles;
 }

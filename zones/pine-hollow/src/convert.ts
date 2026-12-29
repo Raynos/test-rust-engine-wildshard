@@ -52,7 +52,7 @@ function to(m: MeshStandardMaterial): Material | SurfaceMaterial | null {
   // The engine paints a plain material on the points, its picture as well. A sign has ten points, and a painted page four: they need a shader that reads the picture. Cloth and rope
   // take it too, for in shade the engine leaves a plain material hardly any light.
   if (m.map && (!asked || /^kit(rope|cloth|sign)/.test(key)) && !asked?.fragmentPars && !asked?.fragmentColor && !asked?.fragmentEnd && !Object.hasOwn(m, 'onBeforeCompile'))
-    return lamplitMaterial({ name: key ? `${key} ${m.color.getHexString()}` : `page '${m.map.name}'`, map: m.map, pictured: true, tint: m.color, shine: m.emissive, repeat: [m.map.repeat.x, m.map.repeat.y], rough: m.roughness, metal: m.metalness, double: m.side === 2 });
+    return lamplitMaterial({ name: key ? `${key} ${m.color.getHexString()}` : `page '${m.map.name}'`, map: m.map, pictured: true, tint: m.color, shine: m.emissive, repeat: [m.map.repeat.x, m.map.repeat.y], rough: m.roughness, metal: m.metalness, double: m.side === 2, lettered: key.startsWith('kitsign') });
   // A plain colour, lit or shining, needs no shader of ours.
   if (!m.map && !asked?.fragmentPars && !asked?.fragmentColor && !asked?.fragmentEnd && !Object.hasOwn(m, 'onBeforeCompile')) return m;
   return null;

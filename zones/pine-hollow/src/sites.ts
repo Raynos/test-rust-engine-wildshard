@@ -26,6 +26,7 @@ import { SWING } from './room/world/swing.ts';
 import { trackSketch } from './room/world/warden.ts';
 import { WorldWorks } from './room/world/works.ts';
 import { split, type Fineness } from './split.ts';
+import { slopeOf, stair } from './stair.ts';
 import { lampsOf } from './lamps.ts';
 import { meshesIn } from './town.ts';
 import { CRAG_HOLES, cutHoles, lineHoles } from './ways.ts';
@@ -76,10 +77,15 @@ export async function sites(zone: Zone): Promise<{ triangles: number; pieces: nu
   for (const m of kept) if (m.name.endsWith(':glass')) outward(m.geometry);
   convert(kept);
   const group = new Group(); group.name = 'sites';
-  const inside: Mesh[] = [], outside: Mesh[] = [];
-  for (const m of kept) { const [a, b] = parted(m, indoors); if (a) inside.push(a); if (b) outside.push(b); }
+  const inside: Mesh[] = [], outside: Mesh[] = [], steps: Mesh[] = [], { ramp, tread } = stair(slopeOf((physics as Physics).solids, 'mill'));
+  // A house's own slates and boards are no furniture, though they lie under its top: the lodge stood without its roof 57 m away on phones, and from 152 m on everywhere.
+  // What is 2 m wide of them stays for good, as outside.
+  for (const m of kept) { if (/^(roof_slate|wood_planks)/.test((m.material as Material).name)) { const [a, b] = parted(m, tread); if (a) steps.push(a); if (b) outside.push(b); continue; } const [a, b] = parted(m, indoors); if (a) inside.push(a); if (b) outside.push(b); }
   group.add(...split(outside, { cell: 60, fine: FINE, name: 'sites' }), ...split(inside, { cell: 60, fine: ROOM, name: 'sites indoors' }));
   for (const m of group.children as Mesh[]) solid(m, { surface: sound((m.material as Material).name) });
+  if (!steps.length) throw new Error('the stair in the mill has no treads');
+  for (const m of split(steps, { cell: 60, fine: FINE, name: 'mill stair' })) group.add(solid(m, false));
+  ramp.name = 'slope of the mill stair'; group.add(solid(ramp, { surface: 'wood', always: true }));
   zone.add(group);
 
   // The mill: its wheel, the water that spills off it, and chips from the saw that ride the river.

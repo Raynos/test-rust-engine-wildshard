@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { BoxGeometry, Mesh, MeshStandardMaterial, Vector3 } from 'three';
 import { marksOf } from '../../../packages/sdk/src/author.ts';
 import { split } from '../src/split.ts';
+import { stays } from '../src/town.ts';
 
 test('every piece has its origin in its own middle, and stays where it was', () => {
   const material = new MeshStandardMaterial(), thin = new Mesh(new BoxGeometry(0.1, 3, 0.1).translate(58, -54, -14), material), wide = new Mesh(new BoxGeometry(4, 4, 4).translate(70, -50, -30), material);
@@ -27,4 +28,12 @@ test('a heap begins to shrink so far from its outermost piece, and is no higher 
     const box = m.geometry.boundingBox ?? (m.geometry.computeBoundingBox(), m.geometry.boundingBox!), reach = box.max.length(), { gone, thin } = marksOf(m).leaving as { gone: number; thin: number };
     assert.ok(thin >= 70 + reach - 0.1 && gone >= 100 + reach - 0.1 && thin <= gone * 0.8 + 1, `${m.name} reaches ${reach.toFixed(1)} m and leaves from ${thin} to ${gone} m`);
   }
+});
+
+test('what a phone lacked from the plaza and the pond stays longer, and only that', () => {
+  const at = (name: string, x: number, z: number, fits: number): number => stays(name, new Vector3(x - 1, 134, z - 1), new Vector3(x + 1, 136, z + 1), fits);
+  assert.equal(at('wood_pale in all tints', 90, 30, 1), 2); assert.equal(at('wood_pale in all tints', -80, -30, 1), 2); assert.equal(at('wood_pale in all tints', -30, -90, 1), 2);
+  assert.equal(at('wood_pale in all tints', 30, -30, 1), 0); assert.equal(at('wood_pale in all tints', 90, 30, 0), 0); assert.equal(at('wood_pale in all tints', 90, 30, 3), 0);
+  assert.equal(at('wood_pale in all tints', -50, -50, 3), 4); assert.equal(at('wood_pale in all tints', 80, 80, 0), 2);
+  assert.equal(at('kitrope 80705c', 30, -90, 1), 2); assert.equal(at('spar in all tints', -90, 30, 1), 4); assert.equal(at('kitrope 80705c', 30, -90, 0), 0); assert.equal(at('metal_plate in all tints', 90, 30, 1), 0);
 });

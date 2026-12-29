@@ -8,6 +8,7 @@ import { heartMaterials, pack } from './crown.ts';
 import { askedOf, pending } from './cuts/gfx.ts';
 import { Physics } from './cuts/solids.ts';
 import { buildHeartwood } from './room/world/heartwood.ts';
+import { rails } from './rails.ts';
 import { slim } from './slim.ts';
 import type { Lamp } from './room/world/kit.ts';
 import { lampsOf } from './lamps.ts';
@@ -23,7 +24,7 @@ export async function hollow(zone: Zone): Promise<{ triangles: number; pieces: n
   inside.ambient(light(0.4, 0.3, 0.2), light(0.3, 0.18, 0.09), 1.7); inside.fog({ colour: light(0.05, 0.03, 0.015), density: 0.004 });
 
   // Its lamps shine as real ones as well as from the wood they are baked on, as in the mines.
-  const lamps: Lamp[] = [], made = await buildHeartwood(new Physics() as never, { add: (l: Lamp[]) => lamps.push(...l) } as never, undefined, 'inner'), { heart, sap } = await heartMaterials(); await Promise.all(pending);
+  const physics = new Physics(), lamps: Lamp[] = [], made = await buildHeartwood(physics as never, { add: (l: Lamp[]) => lamps.push(...l) } as never, undefined, 'inner'), { heart, sap } = await heartMaterials(); await Promise.all(pending);
   lampsOf(inside as never, lamps, { join: 6, least: 12 });
   const inner = made.getObjectByName('heartwood:inner')!, group = new Group(), loose: Mesh[] = []; group.name = 'hollow'; let triangles = 0;
   const count = (g: BufferGeometry): number => (g.index ? g.index.count : g.getAttribute('position').count) / 3;
@@ -40,6 +41,6 @@ export async function hollow(zone: Zone): Promise<{ triangles: number; pieces: n
     else throw new Error(`the hollow has a mesh of '${key}' that nothing here draws`);
   }
   const pieces = split(loose, { cell: 40, fine: FINE, name: 'hollow' }); for (const m of pieces) triangles += count(m.geometry);
-  group.add(...pieces); inside.add(solid(group, { surface: 'wood' }));
+  group.add(...pieces); inside.add(solid(group, { surface: 'wood' })); inside.add(rails(physics, 'the hollow').mesh);
   return { triangles, pieces: group.children.length };
 }
