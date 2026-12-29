@@ -278,7 +278,7 @@ fn fill(r: &mut Renderer, p: &Params, groups: &[Option<Handle>]) -> Result<u32, 
 struct App {
     scope: DedicatedWorkerGlobalScope,
     taken: Taken,
-    /// What the next visit begins with, if that is less than this one has: `Taken::after_late_pages`.
+    /// What the next visit begins with, if that is less than this one has: `Taken::too_short`.
     next: Option<Taken>,
     /// The device was given back only to open it with or without its clock.
     switching: bool,
@@ -1216,6 +1216,10 @@ impl App {
         let Some(settled) = self.settled_at else {
             return;
         };
+        if self.next.is_none() && self.renderer.as_ref().is_some_and(|r| r.pools.stays_short(&r.gpu)) {
+            self.next = self.taken.too_short();
+            self.next.iter().for_each(|n| tell(&self.scope, "known", &n.to_remember()));
+        }
         if !self.proven && now - settled.max(self.opened_at) > WELL_MS {
             self.proven = true;
             self.taken = self.taken.proven();
@@ -2324,7 +2328,7 @@ async fn restart(app: Rc<RefCell<App>>) {
             tell(&a.scope, "lost", &reason);
         }
         if let Some(less) = less {
-            let next = a.next.or_else(|| a.taken.after_late_pages().filter(|_| old.pools.has_grown()));
+            let next = a.next.or_else(|| a.taken.too_short().filter(|_| old.pools.has_grown()));
             a.next = next.filter(|n| n.share.is_below(less.share));
             a.taken = less;
             a.most_pixels = a.most_pixels.min(less.share.pixels());
@@ -2441,7 +2445,11 @@ async fn run(
     let known = get(data, "known").as_string();
     let died = get(data, "died").as_string();
     let ends = get(data, "ends").as_f64().unwrap_or(0.0) as u32;
-    params.made = crate::params::files_for(params.made, params.low, phone);
+    let plainer = match params.pools {
+        Some(share) => share.is_small(),
+        None => Taken::takes_plainer(memory, phone, known.as_deref(), died.as_deref(), ends),
+    };
+    params.made = crate::params::files_for(params.made, params.low, phone, plainer);
     crate::looks::try_out(&params);
     if params.real() {
         params.pipelines = 0;

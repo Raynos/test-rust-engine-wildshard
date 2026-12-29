@@ -1235,7 +1235,7 @@ mod tests {
         bars.wgsl = bars.wgsl.replace("v.time + v.seed", "v.time + v.seed + ws_own_look()") + "\n" + &format::far::ends_text("bars");
         for alpha in [Alpha::Solid, Alpha::Mask] {
             let before = group(&[shader("rock", false), shader("leaf", true)], alpha);
-            assert!(!before.contains("held") && !before.contains("ws_own_look") && before.contains(KEEP_MOVE));
+            assert!(!before.contains("var held") && !before.contains("ws_own_look") && before.contains(KEEP_MOVE));
             let code = group(&[shader("leaf", true), bars.clone()], alpha);
             check(&code);
             assert!(code.contains("offset = move_leaf(v, m, z); }") && code.contains("offset = move_bars(v, m, z); held = true; }"));

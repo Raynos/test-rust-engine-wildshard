@@ -8,7 +8,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { test } from "node:test";
-import { Chrome } from "../src/chrome.ts";
+import { Chrome, sleep } from "../src/chrome.ts";
 import { mustBeOpen, noWayOut, RULE, stayInside } from "../src/inside.ts";
 
 const ROOT = join(import.meta.dirname, "../../.."), CHROME = process.env.CHROME || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
@@ -33,7 +33,7 @@ test("the rule is one argument, and goes away with the switch", async () => {
   });
 });
 
-test("a page asks for a name outside: nothing goes there by default, and with the switch it does", { skip: existsSync(CHROME) ? false : "there is no Chrome here" }, async () => {
+test("a page asks for a name outside: nothing goes there by default and the address is named, and with the switch it does", { skip: existsSync(CHROME) ? false : "there is no Chrome here" }, async () => {
   const came: string[] = [], [server, other] = [0, 1].map(() => createServer((q, r) => {
     came.push(q.url!);
     r.writeHead(200, { "access-control-allow-origin": "*", "content-type": "text/html" }).end("<!doctype html><title>here</title>");
@@ -55,12 +55,14 @@ test("a page asks for a name outside: nothing goes there by default, and with th
         await line;
         return [await of("http://localhost:${port}/near"), await of("http://some.localhost:${port}/near"), await of("http://[::1]:${port}/far"), await byWorker];
       })()`);
-      return { heard, outside: came.filter((c) => /far|line|worker/.test(c)).sort() };
+      // The log's lines come on their own way, at times after the page's answer.
+      for (let i = 0; i < 40 && !process.env.MAY_GO_OUT && chrome.outside.length < 2; i++) await sleep(50);
+      return { heard, outside: came.filter((c) => /far|line|worker/.test(c)).sort(), said: chrome.outside.sort() };
     } finally { await chrome.close(); }
   };
   try {
-    assert.deepEqual(await set(false, ask), { heard: ["came", "came", "nothing", "nothing"], outside: [] });
-    assert.deepEqual(await set(true, ask), { heard: ["came", "came", "came", "came"], outside: ["/far", "/line", "/worker"] });
+    assert.deepEqual(await set(false, ask), { heard: ["came", "came", "nothing", "nothing"], outside: [], said: [`http://[::1]:${port}`, `ws://[::1]:${port}`] });
+    assert.deepEqual(await set(true, ask), { heard: ["came", "came", "came", "came"], outside: ["/far", "/line", "/worker"], said: [] });
   } finally { server.close(); other.close(); }
 });
 

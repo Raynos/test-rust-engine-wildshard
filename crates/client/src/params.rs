@@ -372,7 +372,7 @@ impl Params {
         !self.low && self.shafts.unwrap_or(!self.phone)
     }
 
-    /// See `pieces`. Phones too: in the same 8,192 pages Sky Reach, a night market and a wood of pines come out much finer.
+    /// See `pieces`. Phones too: in the same 8,192 pages floating islands, a night market and a wood of pines come out much finer.
     pub fn in_pieces(&self) -> u32 {
         self.pieces.unwrap_or(1)
     }
@@ -773,7 +773,7 @@ pub fn beside(made: &str, name: &str, ending: &str) -> String {
     }
 }
 
-/// Before the name of a file that stands in for another one on phones, and in low graphics anywhere: a zone that is too much for a phone has a
+/// Before the name of a file that stands in for another one on phones, on computers with little graphics memory, and in low graphics anywhere: a zone that is too much for a phone has a
 /// plainer file of its own, with tables of its own, and with it goes a world file that knows it. All else is the same for everybody.
 /// The zone keeps its name wherever one is said.
 const LEAN: &str = "lean_";
@@ -787,9 +787,10 @@ pub fn leaner(made: String) -> String {
 }
 
 /// The names that a page goes by. Low graphics take the plainer files, and a phone always does: it has no room for the others with
-/// high graphics either. This is the only place that decides it, so neither the menu nor the map nor the address can ask for another.
-pub fn files_for(made: String, low: bool, phone: bool) -> String {
-    if low || phone { leaner(made) } else { made }
+/// high graphics either. `share`: what the page begins with. With a small one a computer takes them too: in 24,000 pages the whole of a large city
+/// never came to rest, and houses 40 m off had no fronts. Nothing else decides it, so neither the menu nor the map can ask for another.
+pub fn files_for(made: String, low: bool, phone: bool, plainer: bool) -> String {
+    if low || phone || plainer { leaner(made) } else { made }
 }
 
 /// Whether a page that goes by these names takes a plainer file for this zone. It is there if its tables are.
@@ -865,13 +866,15 @@ mod tests {
     #[test]
     fn a_phone_never_gets_the_file_that_has_a_plainer_one() {
         let made = "world-11.wsworld lean_world-22.wsworld city-66.tables lean_city-77.tables sky-99.tables";
-        let file = |query: &str, low: bool, picked: &str, phone: bool| {
+        let share = |name| Share::named(name).unwrap();
+        let on = |query: &str, low: bool, picked: &str, phone: bool, share: Share| {
             let p = Params::on_page(query, low, picked).unwrap();
-            let made = files_for(made.into(), p.low, phone);
+            let made = files_for(made.into(), p.low, phone, p.pools.unwrap_or(share).is_small());
             let tables = beside(&made, "city", "tables");
             assert_eq!(tables.contains("lean_"), zone(&made, "city").contains("lean_"), "never one with the other's tables");
             zone(&made, "city")
         };
+        let file = |query: &str, low, picked: &str, phone| on(query, low, picked, phone, share("large"));
         let (plainer, whole) = ("./data/lean_city.wshard", "./data/city.wshard");
         for query in ["", "?zone=city", "?world=world", "?low=0", "?zone=city&low=0", "?low=0&pools=large", "?pools=large&pages=62000", "?density=2&sun=1&aa=4"] {
             for (low, picked) in [(true, ""), (false, ""), (false, "density=2")] {
@@ -880,6 +883,9 @@ mod tests {
         }
         assert_eq!([file("", true, "", false), file("?low=1", false, "", false)], [plainer; 2], "low graphics on a computer");
         assert_eq!([file("", false, "", false), file("?zone=city&low=0", true, "", false)], [whole; 2]);
+        // A computer with little graphics memory, in high graphics too, and the address may say which size it plays.
+        assert_eq!(["large", "middle", "small", "tiny"].map(|n| on("", false, "", false, share(n))), [whole, whole, plainer, plainer]);
+        assert_eq!([on("?pools=small", false, "", false, share("large")), on("?pools=large", false, "", false, share("small"))], [plainer, whole]);
     }
 
     #[test]

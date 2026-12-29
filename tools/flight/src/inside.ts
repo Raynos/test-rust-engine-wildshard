@@ -23,3 +23,11 @@ export function mustBeOpen(url: string) {
   if (/^(https?|wss?):$/.test(protocol) && !/^127\.0\.0\.1$|^(.+\.)?localhost$/.test(hostname) && !mayGoOut())
     throw new Error(`${hostname} isn't this computer, and the browsers of our tools reach nothing else. If this run is meant to look at a page online: MAY_GO_OUT=1`);
 }
+
+/** The address outside that a line of Chrome's log is about, when it was the rule that held it back; without this a page waits for an answer and nobody knows why. */
+export function heldBack({ text, url = "" }: { text: string; url?: string }): string | null {
+  if (mayGoOut() || !text.includes("ERR_NAME_NOT_RESOLVED")) return null;
+  // A line of its own (ws, wss) stands in the text, and `url` is the script that opened it.
+  const at = /WebSocket connection to '([^']+)'/.exec(text)?.[1] ?? url;
+  return URL.canParse(at) ? `${new URL(at).protocol}//${new URL(at).host}` : at || "an address it doesn't name";
+}
