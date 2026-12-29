@@ -2246,6 +2246,34 @@ mod tests {
         }
     }
 
+    /// Pages that nobody needs any more keep their lists, as long as there is room for those. That is no want of room: whoever comes
+    /// back to where all fitted sees all of it again.
+    #[test]
+    fn the_lists_of_spare_pages_hold_no_detail_down() {
+        let world = crate::sim::model::World::nine_kinds(1, 1, false, 650);
+        let net = crate::sim::host::Net::local();
+        let used = |b: &Brain| b.cfg.kid_chunks - b.kid_lists.left() as u32;
+        let cfg = Config { back_px_per_s: 0.8, view_first: true, ..Config::laptop() };
+        let home = WorldPos::new(0, 0, [0.0, 30.0, 0.0]);
+        let mut rig = crate::sim::flight::Rig::new(cfg, net, &world, 1);
+        rig.settle(home, 60.0);
+        // Room for what this place needs, and half as much again.
+        let few = Config { kid_chunks: used(&rig.brain) / 2 * 3, ..cfg };
+        let mut rig = crate::sim::flight::Rig::new(few, net, &world, 1);
+        rig.settle(home, 60.0);
+        for x in [-1, 1] {
+            for z in [-1, 1, 0] {
+                rig.settle(WorldPos::new(x, z, [0.0, 30.0, 0.0]), 20.0);
+            }
+        }
+        rig.settle(home, 60.0);
+        let (b, full) = (&rig.brain, rig.brain.stats.full[4]);
+        let held = used(b) as f32 / (b.cfg.kid_chunks - b.cfg.kid_chunks / 32) as f32;
+        assert!(held > ROOMY && b.pages.spare > 0, "spare pages have to fill the lists for this: {held}, {} spare", b.pages.spare);
+        assert!(full < ROOMY, "the lists count as {full} full, and {} of {} pages are spare", b.pages.spare, b.pages.spare + b.pages.needed);
+        assert_eq!(b.stats.quality, 1.0, "with room for all of it");
+    }
+
     #[test]
     fn sharing_steps_matches_three_independent_distances() {
         let world = crate::sim::model::World::nine_kinds(1, 1, true, 650);
