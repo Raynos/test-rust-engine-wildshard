@@ -1,7 +1,7 @@
 // Signal Dunes: a desert crossroads at the hour of src/hour.ts, with an old town at its well, red mesas, a salt lake and a mountain that sleeps.
 import './src/cuts/browser.ts';
 import { BufferAttribute, BufferGeometry, Color, Matrix4, Mesh, type Material, type Texture } from 'three';
-import { castsShadow, defineZone, far, solid, type Space, type Zone } from '@engine2/sdk';
+import { castsShadow, defineZone, far, solid, unseenWalls, type Space, type Zone } from '@engine2/sdk';
 import source from './source.json' with { type: 'json' };
 import { AMB_GROUND, AMB_SKY, FOG, HORIZON, MOOD, SUN, SUN_DIR, ZENITH } from './shaders/common.ts';
 import { fireMaterial, flames } from './shaders/fire.ts';
@@ -30,6 +30,8 @@ import { doors, undercroft } from './src/undercroft.ts';
 
 /** The bloom, by the room's own share for the hour. */
 const GLOW = +(0.1 * MOOD.bloom).toFixed(4);
+/** Where people got past the room's walls at a deep drop, 18 to 48 m, seen on release 56: a place on the floor, and how far round it. */
+const DROPS = [[176.5, 26.7, -12.3, 3.2], [157.2, 30.4, 84.7, 2.7], [110.2, 7.4, -61.5, 2.2], [175.1, 35.6, -19.3, 1.8], [203.6, 28.5, -13.6, 1.8], [176.4, 43.2, 33.8, 1.6], [180.4, 43.2, 28.6, 0.9], [180.8, 25.1, 23, 0.9]] as const;
 /** Linear light, not a screen colour. */
 const light = (c: readonly number[], k = 1): Color => new Color(c[0] * k, c[1] * k, c[2] * k);
 
@@ -65,6 +67,11 @@ export default defineZone({ slug: 'signal-dunes', name: 'Signal Dunes', seed: 7,
   told['cut edges'] = edges(zone, cuts, maps, loose);
   solids(zone);
   const height = (x: number, z: number): number => room.terrain.heightAt(x, z);
+  // The cook makes solid what is drawn, and at these drops the room holds people with walls that nobody sees: there they stand again.
+  const rims = unseenWalls(solidShapes.map((s) => ({ points: s.pos, index: s.idx })), {
+    name: 'walls at deep drops', surface: 'stone', ground: (x, z) => (Math.max(Math.abs(x), Math.abs(z)) > 249 ? [] : height(x, z)), only: DROPS.map(([x, y, z, radius]) => ({ at: [x, y, z], radius })),
+  });
+  zone.add(rims.mesh!); console.log(`signal-dunes: ${rims.metres.toFixed(0)} m of the room's unseen walls at ${rims.places.length} places`);
   zone.spawn([PLAYER_START.x, height(PLAYER_START.x, PLAYER_START.z) + 0.1, PLAYER_START.z], PLAYER_START.yaw);
   // One by the start, one beside the room's road near each other border, and one north of the town. [name, x, z, facing, seed]
   camels(zone, noise, height, [['south', PLAYER_START.x + 3.5, PLAYER_START.z - 4, PLAYER_START.yaw, 1], ['north', 0.5, -230, Math.PI, 3], ['east', 229, 2.5, Math.PI / 2, 2], ['west', -230, -2, -Math.PI / 2, 5], ['crossing', -8, -46, -2.2, 7]]);
