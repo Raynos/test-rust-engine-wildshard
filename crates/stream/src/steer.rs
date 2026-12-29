@@ -2365,12 +2365,12 @@ mod tests {
 
     /// Whoever stands still for a while gets no other quality any more, and that would have woken everybody. Shared out
     /// otherwise, the same quality still means another reach for each part. Whoever has slept through it does something new
-    /// when all are woken once more.
+    /// when all are woken once more. Pages that come let detail look again, and that wakes everybody too: so once without them.
     #[test]
     fn nobody_sleeps_on_when_detail_is_shared_anew() {
         let world = heavy();
         // Two pools that are too small for all of it.
-        for limit in [2_300, 2_550] {
+        for (limit, opens) in [(2_300, false), (2_550, false), (2_300, true), (2_550, true)] {
             let mut rig = visit(&world, limit);
             let rest = |rig: &mut crate::sim::flight::Rig, seconds: u32| {
                 for _ in 0..seconds * 120 {
@@ -2383,13 +2383,17 @@ mod tests {
             };
             let was = rest(&mut rig, 30);
             rig.brain.gives_way(0.0);
-            rig.brain.open_pages(limit);
+            if opens {
+                rig.brain.open_pages(limit);
+            }
             let now = rest(&mut rig, 20);
             rig.brain.wake(true, true);
             let woken = rest(&mut rig, 20);
             let all = format!("{limit} pages: {was:?}, then {now:?}, and all woken {woken:?}");
-            println!("LATE {all}");
-            assert!(was.0 < 1.0 && now.1 != was.1, "nothing is shared otherwise, so this shows nothing: {all}");
+            println!("LATE {opens} {all}");
+            // Where detail looks again, it fills the pool to the same mark as before: as many pages, and other ones.
+            let is_other = if opens { now != was } else { now.0 == was.0 && now.1 != was.1 };
+            assert!(was.0 < 1.0 && is_other, "nothing is shared otherwise, so this shows nothing: {all}");
             assert_eq!(now, woken, "some sleep on: {all}");
         }
     }
