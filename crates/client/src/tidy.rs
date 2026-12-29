@@ -5,9 +5,8 @@
 //! count, and there these hardly count: with a page that only draws, its graphics process went from 243 to 291 MB in 40 s and
 //! no end was seen. With this one it fell to 233 within 10 s and stayed there.
 
-use wasm_bindgen::JsValue;
-
 /// Memory of a size that counts, let go of at once. Nobody touches it, so it takes no room itself.
+#[cfg(target_arch = "wasm32")]
 const PAGES: u32 = 2_048;
 
 /// When the browser was last given a reason.
@@ -27,16 +26,24 @@ impl Tidy {
     }
 
     pub fn go(&mut self, now: f64, every: f64) {
-        // The app has no browser around it.
-        if self.is_due(now, every) && cfg!(target_arch = "wasm32") {
-            let size = js_sys::Object::new();
-            for of in ["initial", "maximum"] {
-                let _ = js_sys::Reflect::set(&size, &of.into(), &JsValue::from(PAGES));
-            }
-            // Where there is no room for it, there is nothing to do.
-            let _ = js_sys::WebAssembly::Memory::new(&size);
+        if self.is_due(now, every) {
+            tidy_up();
         }
     }
+}
+
+/// The app has no browser around it.
+#[cfg(not(target_arch = "wasm32"))]
+fn tidy_up() {}
+
+#[cfg(target_arch = "wasm32")]
+fn tidy_up() {
+    let size = js_sys::Object::new();
+    for of in ["initial", "maximum"] {
+        let _ = js_sys::Reflect::set(&size, &of.into(), &PAGES.into());
+    }
+    // Where there is no room for it, there is nothing to do.
+    let _ = js_sys::WebAssembly::Memory::new(&size);
 }
 
 #[cfg(test)]
