@@ -28,7 +28,8 @@ export function comes(line: Line, chance: () => number = Math.random): (now: num
 export async function homeOf(line: Line, to: number): Promise<{ port: number; close: () => void }> {
   const open = new Set<Socket>();
   const oneWay = (from: Socket, into: Socket): void => {
-    const when = comes(line), later = (what: () => void): void => { const now = performance.now(); setTimeout(what, when(now) - now); };
+    // Two timers for nearly the same moment may ring in the wrong order. So each only lets out who has waited longest.
+    const when = comes(line), waits: (() => void)[] = [], later = (what: () => void): void => { waits.push(what); const now = performance.now(); setTimeout(() => waits.shift()!(), when(now) - now); };
     from.on('data', (b) => later(() => { if (into.writable) into.write(b); }));
     from.on('end', () => later(() => into.end()));
     from.on('close', () => { open.delete(from); later(() => into.destroy()); }); from.on('error', () => {});

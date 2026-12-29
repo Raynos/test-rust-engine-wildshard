@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import { connect, createServer, type AddressInfo } from 'node:net';
 import { test } from 'node:test';
 import { comes, homeOf, HOMES } from './lines.ts';
@@ -22,3 +23,17 @@ test('what goes through a home comes whole, in order and late, both ways', async
 });
 
 test('each home says a whole line', () => { for (const [name, l] of Object.entries(HOMES)) assert.ok(l.way > 0 && l.more >= 0 && l.lost >= 0 && l.lost < 10, name); });
+
+test('a large file comes over a line as it was sent, byte for byte', async () => {
+  const sent = randomBytes(24 << 20), server = createServer((s) => { s.end(sent); });
+  await new Promise<void>((up) => server.listen(0, '127.0.0.1', up));
+  try {
+    for (const home of ['wifi', 'mobile']) {
+      const line = await homeOf(HOMES[home]!, (server.address() as AddressInfo).port);
+      try {
+        const got = await new Promise<Buffer>((done, no) => { const all: Buffer[] = []; connect(line.port, '127.0.0.1').on('data', (b) => all.push(b)).on('end', () => done(Buffer.concat(all))).on('error', no); });
+        assert.ok(got.equals(sent), `${home}: ${got.length} of ${sent.length} bytes came, and not in the order they were sent`);
+      } finally { line.close(); }
+    }
+  } finally { server.close(); }
+});
