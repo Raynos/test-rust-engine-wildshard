@@ -99,6 +99,8 @@ pub struct Params {
     pub tiles: Option<u32>,
     /// Workers that load, 1 to 4. Fewer only to measure what they are good for.
     pub loaders: Option<u32>,
+    /// Whether the loaders' answers give their memory back as soon as they are on the card, and not when the browser tidies up.
+    pub gives: bool,
     /// After so many seconds in which nobody asked for anything all loaders but one end: see `rest`. 0: never. `None`: by the
     /// browser, `OnBrowser::rests`.
     pub rests: Option<f64>,
@@ -291,6 +293,7 @@ impl Default for Params {
             tiles: None,
             late: 1,
             loaders: None,
+            gives: false,
             rests: None,
             ahead: 4,
             fps: 0.0,
@@ -613,6 +616,7 @@ impl Params {
             "pieces" => self.pieces = Some(between(value, 0, 2)?),
             "farfirst" => self.far_first = Some(between(value, 0.0, 1.0)?),
             "loaders" => self.loaders = Some(between(value, 1, 4)?),
+            "gives" => self.gives = on()?,
             "rests" => self.rests = Some(between(value, 0.0, 3_600.0)?),
             "ahead" => self.ahead = between(value, 1, 4)?,
             "hold" => self.hold = Some(between(value, 0.0, 240.0)?),
