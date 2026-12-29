@@ -439,6 +439,8 @@ pub struct World {
     sky_views: [SkyView; SKIES],
     /// The sun of the zone in `skies` that has most of the sky, of those in `SHADOWS`.
     to_sun: Option<glam::Vec3>,
+    /// `View::sun_from`, of the same zone.
+    sun_from: f32,
     stands_high: bool,
     sun_share: f32,
     /// `View::shafts`.
@@ -719,6 +721,7 @@ impl World {
             floors: Floors::new(p),
             sky_views: Default::default(),
             to_sun: None,
+            sun_from: gpu::sun::ABOVE,
             stands_high: false,
             sun_share: 0.0,
             shafts: None,
@@ -1500,6 +1503,7 @@ impl World {
                 let [x, y, z, _] = row.sun_dir;
                 (self.to_sun, self.sun_share) = (Some([x, y, z].into()), s.share);
                 self.stands_high = k.traits.looks.stands_high();
+                self.sun_from = k.traits.looks.shadows_from();
             }
             let strength = shafts_at(k.traits.looks.shafts(), s.share) * self.open;
             if strength > 0.0 {
@@ -1535,6 +1539,11 @@ impl World {
     /// To the sun of the zone in view that takes its shadows from the shadow picture: `View::sun`.
     pub fn sun(&self) -> Option<glam::Vec3> {
         self.to_sun
+    }
+
+    /// From how far things throw a shadow in that zone.
+    pub fn sun_from(&self) -> f32 {
+        self.sun_from
     }
 
     /// Shafts of sun where the camera is: `View::shafts`.

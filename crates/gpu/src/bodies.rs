@@ -463,9 +463,8 @@ mod card {
         cover: GpuTexture,
         pass: Object,
         falls_on: GpuBuffer,
-        /// Whose shadows, for the steps; the ground, and what the drawing wants to know.
+        /// Whose shadows, for the steps, and what the drawing wants to know. The ground is `Pools::shade_world`.
         steps: GpuBindGroup,
-        land: Grounded,
         laid: GpuBindGroup,
         none: GpuComputePipeline,
         falls: GpuComputePipeline,
@@ -502,9 +501,10 @@ mod card {
         shown: Shown,
         moves: Moves<Vec<u8>>,
         world: [GpuBuffer; 5],
-        zones: GpuBuffer,
         /// `Pools::crowd_layout`: they read the same of the world as a crowd.
         drawn_in: GpuBindGroupLayout,
+        /// `Pools::shade_layout`: what their shadows lie on.
+        shade_in: GpuBindGroupLayout,
         pages_on: Option<GpuBuffer>,
         ground: Ground,
         own: [GpuBuffer; OWN],
@@ -563,8 +563,8 @@ mod card {
                 lists,
                 full: before,
                 world: pools.for_a_crowd(),
-                zones: pools.zones.clone(),
                 drawn_in: pools.crowd_layout.clone(),
+                shade_in: pools.shade_layout.clone(),
                 pages_on: pools.pages_on.clone(),
                 ground: pools.ground.clone(),
                 own,
@@ -663,8 +663,8 @@ mod card {
                 lists,
                 full,
                 world,
-                zones,
                 drawn_in,
+                shade_in,
                 pages_on,
                 ground,
                 own,
@@ -812,8 +812,6 @@ mod card {
             ];
             let sunny = falls_on.map(|falls| {
                 let steps = group(Painter::BodiesFalls, "living_falls", 1, &[&falls, casts])?;
-                let land: Vec<_> = [frame, pages, seen, instances, &zones].into_iter().chain(&pages_on).collect();
-                let land = grounded(Painter::BodiesShade, "", &land)?;
                 let d = obj(&[
                     ("label", "bodies in the sun".into()),
                     ("size", list(&[&COVER[0].into(), &COVER[1].into()])),
@@ -831,10 +829,10 @@ mod card {
                 let pass = obj(&[("colorAttachments", list(&[&color]))]);
                 let what = Painter::BodiesShade.group("", on, 1);
                 let laid = t.tied(&what, &[whole(casts), whole(&falls), view, t.sampler(&[])])?;
-                Ok::<_, String>((falls, steps, land, laid, cover, pass))
+                Ok::<_, String>((falls, steps, laid, cover, pass))
             });
             let sunny = sunny.transpose()?;
-            if let Some((_, steps, land, laid, ..)) = &sunny {
+            if let Some((_, steps, laid, ..)) = &sunny {
                 for name in ["living_none", "living_falls"] {
                     let (t, layouts) = (&t, t.layouts(&[&scene.0, &steps.0]));
                     jobs.push(Order::new(name, move || {
@@ -845,7 +843,7 @@ mod card {
                         (p.unchecked_into(), m)
                     }));
                 }
-                let ground = [&land.0, &laid.0];
+                let ground = [&shade_in, &laid.0];
                 let nothing = obj(&[("format", t.light.into()), ("writeMask", 0.into())]);
                 let depth = |write, compare| Some(depth_state(write, compare));
                 jobs.extend([
@@ -863,12 +861,11 @@ mod card {
             let works = [any(), any(), any()].map(JsCast::unchecked_into);
             let (solid, spot) = (any().unchecked_into(), any().unchecked_into());
             let halve: GpuRenderPipeline = any().unchecked_into();
-            let sun = sunny.map(|(falls_on, steps, land, laid, cover, pass)| Sun {
+            let sun = sunny.map(|(falls_on, steps, laid, cover, pass)| Sun {
                 cover,
                 pass,
                 falls_on,
                 steps: steps.1,
-                land: land.1,
                 laid: laid.1,
                 none: any().unchecked_into(),
                 falls: any().unchecked_into(),
@@ -1022,7 +1019,7 @@ mod card {
                 return;
             }
             if let Some(sun) = self.sun().filter(|_| shadows) {
-                main.set_bind_group(0, Some(&*sun.land.now()));
+                main.set_bind_group(0, Some(&*pools.shade_world.now()));
                 main.set_bind_group(1, Some(&sun.laid));
                 for pipeline in [&sun.under, &sun.shade] {
                     main.set_pipeline(pipeline);

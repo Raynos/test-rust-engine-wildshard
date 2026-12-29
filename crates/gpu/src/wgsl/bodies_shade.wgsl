@@ -67,6 +67,9 @@ fn living_covers(k: u32, at: vec2f, soft: f32) -> f32 {
   let n = normalize(v.nrm);
   let light = max(v.light, vec2f(0.0));
   var stays = vec3f(1.0);
+  // The sun that is there, as in `fs_fallen`. All of them stand in one zone, so the first asks for the others too.
+  var there = light.x;
+  var asked = 0xffffffffu;
   for (var left = v.whose; left != 0u; left &= left - 1u) {
     let k = firstTrailingBit(left);
     let s = living_in_sun(k, v.pos);
@@ -74,10 +77,15 @@ fn living_covers(k: u32, at: vec2f, soft: f32) -> f32 {
     // The tile knows no depth, and a large triangle reaches from behind somebody to far before them, where the sun shines.
     let before = SUN_BEFORE * living_suns.to[k].w;
     if (side >= 1.0 || s.z <= -before) { continue; }
-    let z = ws_zones[living_who(k) >> 16u];
+    let space = living_who(k) >> 16u;
+    if (space != asked) {
+      asked = space;
+      there = ws_sun(light.x, v.pos, n, space, 0u);
+    }
+    let z = ws_zones[space];
     let level = dot(living_suns.to[k].xyz, n);
-    let sun = z.sun_col.rgb * max(level, 0.0) * light.x;
-    let sky = mix(z.amb_down.rgb, z.amb_up.rgb, n.y * 0.5 + 0.5) * select(light.y, 1.0, z.light.x == 1.0);
+    let sun = z.sun_col.rgb * max(level, 0.0) * there;
+    let sky = ws_ground_sky(n.y, light.y, z);
     let gone = (1.0 - smoothstep(0.5 * HERO_LONG, HERO_LONG, s.z)) * smoothstep(0.0, 0.1, level) * (1.0 - smoothstep(0.85, 1.0, side))
       * smoothstep(-before, -0.6 * before, s.z);
     // The farther behind the body, the softer.
