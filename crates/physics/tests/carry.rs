@@ -1050,3 +1050,31 @@ fn column(up: bool) {
     });
     assert_eq!(w.counts.rescued + w.counts.freed, 0, "up {up}: {w:?}");
 }
+
+#[test]
+fn a_shuttle_passes_a_post_beside_its_way_without_losing_who_is_at_its_edge() {
+    let keys = way(Vec3::new(-10., 0.3, 0.), Vec3::new(10., 1.3, 0.));
+    let mut world = floor(-5.0);
+    // 5 cm beside the deck.
+    world.extend(block(Vec3::new(-0.1, -5., 2.05), Vec3::new(0.1, 6., 2.3)));
+    for (how, wide) in [("stands", 0.0), ("walks", 0.5), ("runs", 1.0)] {
+        let mut t = zone(&world, mover(&keys), &keys, false);
+        let mut w = on(Vec3::new(-10., 0.4, 1.85));
+        let mut now = 0.0;
+        while now < 40.0 {
+            now += DT as f64;
+            t.set_time(now);
+            let s = now as f32 * 3.0;
+            let to = place(&keys, now) + Vec3::new(s.sin(), 0.0, s.cos()) * wide + Vec3::Z * (1.85 - wide);
+            let way = ((to - w.feet()) * 3.0).with_y(0.0).clamp_length_max(1.0);
+            let wish = Wish {
+                run: how == "runs",
+                ..walks(if how == "stands" { Vec3::ZERO } else { way })
+            };
+            w.go(&t, &HERE, wish, DT);
+            let high = w.eyes().y - EYES - place(&keys, now).y;
+            assert!(now < 0.5 || w.rides_along() && high.abs() < 0.4, "{how}: {high} at {now}: {w:?}");
+        }
+        assert!(w.counts.rescued + w.counts.freed == 0, "{how}: {w:?}");
+    }
+}
