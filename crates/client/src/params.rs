@@ -721,7 +721,7 @@ impl OnBrowser {
     }
 }
 
-/// A phone in low graphics draws as many pixels as let it have so many pictures a second, from one for each of the page's own up to
+/// A phone in low graphics draws as many pixels as let it have so many pictures a second, from 0.8 each way for one of the page's own up to
 /// what `density` says, 1.5 without a pick. One alone was a ninth of an iPhone's screen: no sign in a town could be read.
 const PHONES_HOLD: f64 = 36.0;
 

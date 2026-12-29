@@ -135,7 +135,7 @@ repeats what they say.
 |                 |          | where that saves time                          |
 | `hold`          | 0        | so many pictures a second to hold: it takes    |
 |                 |          | the largest picture that can, at least half of |
-|                 |          | the screen each way, and never under one dot   |
+|                 |          | the screen each way, and never under 0.8 dots  |
 |                 |          | where `density` is 1 or more. 0: `ms` decides. |
 |                 |          | Phones in low graphics have 36                 |
 | `fps`           | 0        | so many pictures a second are enough; 0: as    |

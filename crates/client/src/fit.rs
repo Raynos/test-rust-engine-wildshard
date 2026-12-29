@@ -38,6 +38,9 @@ const FRAMES: u32 = 60;
 /// and the fewest frames that are judged together. A phone starts in the middle, for a whole picture may take it 140 ms.
 const HELD_SMALLEST: f32 = 0.5;
 const HELD_FIRST: f32 = 0.7;
+/// Dots for each of the page's own, each way, that a sharper picture keeps in the slowest place. With 1.0 a town of lit windows had
+/// 27 pictures a second in its worst second on an iPhone 13.
+const HELD_DOTS: f32 = 0.8;
 const HELD_SMALLER: f32 = 0.1;
 const HELD_FRAMES: u32 = 8;
 /// This part of the time between two pictures is the card's. The rest is for a frame that takes longer than the others.
@@ -118,8 +121,8 @@ impl Pace {
     /// the page's own in a whole picture. It never gets fewer than one for each, and begins there: more is sharper and no more than that.
     pub fn held(fps: f64, density: f32) -> Self {
         let sharp = density >= 1.0;
-        let least = if sharp { (1.0 / density).max(HELD_SMALLEST) } else { HELD_SMALLEST };
-        let first = if sharp { least } else { HELD_FIRST };
+        let least = if sharp { (HELD_DOTS / density).max(HELD_SMALLEST) } else { HELD_SMALLEST };
+        let first = if sharp { (1.0 / density).max(HELD_SMALLEST) } else { HELD_FIRST };
         Pace {
             part: first,
             smallest: first,
@@ -385,15 +388,15 @@ mod tests {
     }
 
     #[test]
-    fn a_sharper_picture_never_gets_fewer_dots_than_one_for_each_of_the_pages_own() {
+    fn a_sharper_picture_gives_way_to_a_few_dots_less_than_the_pages_own() {
         let mut pace = Pace::held(36.0, 1.5);
         assert_eq!(pace.part, 1.0 / 1.5, "it begins as it always was");
-        // The slowest place of a town stays there, and one with room gets all of it.
-        assert_eq!(on_a_phone(&mut pace, 25.0, 15.0, 20.0).0, 1.0 / 1.5);
+        // The slowest place of a town falls a little under that, and one with room gets all of it.
+        assert_eq!(on_a_phone(&mut pace, 25.0, 15.0, 20.0).0, HELD_DOTS / 1.5);
         assert_eq!(on_a_phone(&mut Pace::held(36.0, 1.5), 8.0, 7.0, 40.0).0, 1.0);
         // Coming into the slow one with a whole picture it gives way at once.
         let mut pace = Pace { part: 1.0, ..Pace::held(36.0, 1.5) };
-        assert_eq!(on_a_phone(&mut pace, 25.0, 15.0, 6.0).0, 1.0 / 1.5);
+        assert_eq!(on_a_phone(&mut pace, 25.0, 15.0, 6.0).0, HELD_DOTS / 1.5);
         assert_eq!(Pace::held(36.0, 4.0).smallest, HELD_SMALLEST);
         assert_eq!([Pace::held(36.0, 1.0).part, Pace::held(36.0, 0.0).part], [1.0, HELD_FIRST]);
     }
