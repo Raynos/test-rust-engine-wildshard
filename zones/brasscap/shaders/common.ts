@@ -6,10 +6,6 @@ import { wgsl, type WgslOptions } from '@engine2/sdk';
 /** The room is 0 to 500 on every axis, with its mesa tops and its four gates near 250. The zone's middle is there. */
 /** Up to so many metres over the ground before it the rock's beds lie calm, and from so many on they have their full colour. */
 export const CALM = [5, 9] as const;
-/** Metres from the eye between which the calm goes: beyond the second all beds are loud. A few metres of wall are a few pixels there, and the cook, which looks from 400 m, gets one rule for all land: with the calm in the far colours, shapes that meet at the zone's edge came apart there. */
-export const CALM_ENDS = [150, 300] as const;
-/** The two pictures of the ground (src/light.ts, `groundPictures`), in the room's metres: where they begin, metres and number of their steps, the lowest height they know, and what one step of each is worth. */
-export const GROUND = { from: -111, step: 2, wide: 360, lowest: -512, coarse: 4, fine: 1 / 64 } as const;
 export const MIDDLE = 250;
 const len = Math.hypot(-.8, .235, .45);
 /** What lights the room. The sun's gold is pulled a third of the way to grey, as the room does for surfaces. */

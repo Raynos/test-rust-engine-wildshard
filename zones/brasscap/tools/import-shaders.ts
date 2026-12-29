@@ -78,7 +78,7 @@ T.pictures.set('strata', { name: 'strata', size: 2048 }); T.pictures.set('roads'
 
 type Made = ReturnType<typeof T.write>;
 const LINE = 1e9, UNIT: T.Range = [-1, 1], dx = input('p.ddx_pos', 3), dy = input('p.ddy_pos', 3), sun = light.sunColour();
-/** `@loud` (shaders/land.ts): how high the pixel stands over the ground seven metres before its wall, from CALM's one end to the other: the lowest metres of a cliff are held calm. */
+/** `uv.y`: how high the point stands over the ground seven metres before its wall, from CALM's one end to the other (src/convert.ts): the lowest metres of a cliff are held calm. */
 /** `extra`: tone of the block, what it sees of the west (or how much of it is packed earth), sky seen, shade of a far cliff. The point's colour is the light of the lamps and what bounces, and how open it stands. */
 function ground(p: Place): Made {
   (globalThis as any).place = p;
@@ -87,7 +87,7 @@ function ground(p: Place): Made {
     bind(T.positionWorld, wp); bind(T.normalWorldGeometry, input('ng', 3, { range: [UNIT, p.steep, UNIT] })); bind(T.cameraPosition, input('eye', 3)); bind(T.positionViewDirection, input('p.view', 3));
     const put = (name: string, n: T.N): void => bind(attributes.get(name) ?? T.attribute(name, ['float', 'float', 'vec2', 'vec3', 'vec4'][n.size]), n), extra = (i: number, range: T.Range = [0, 1]): T.N => input(`p.extra.${'xyzw'[i]}`, 1, { range });
     const tone = extra(0), sky = extra(2, p.sky), shade = extra(3);
-    put('away', input('p.dist', 1, { range: [0, LINE] })); put('loud', T.smoothstep(0, 1, input('@loud(m, wp, sn, p.dist)', 1, { range: [0, 1] })).mul(.75).add(.25)); put('sky seen', sky); put('bounced', constant(0, 0, 0));
+    put('away', input('p.dist', 1, { range: [0, LINE] })); put('loud', T.smoothstep(0, 1, input('p.uv.y', 1, { range: [0, 1] })).mul(.75).add(.25)); put('sky seen', sky); put('bounced', constant(0, 0, 0));
     put('att', T.vec4(input('p.col.a', 1, { range: [0, 1] }), .3, p.mat[0] === p.mat[1] ? constant(p.mat[0] / 255) : input('p.uv.x', 1, { range: p.mat }).mul(1 / 255), tone)); put('sn', T.vec4(sn, extra(1)));
     const m = mat.terrainNode(), alb = m.colorNode.xyz.mul(T.oneMinus(m.metalnessNode)), n = w.keep(m.normalNode); bind(T.normalWorld, n);
     const context = { irradiance: T.vec3(0).toVar(), radiance: T.vec3(0).toVar() }; new light.MesaAmbientNode().setup({ material: m, context });

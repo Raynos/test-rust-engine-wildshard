@@ -14,7 +14,7 @@ import { isSoft } from './cuts/soft.ts';
 import { SIDES, cutsOf, walls, type Cut, type Side } from './edge.ts';
 import { KEPT, STONE, way, whole } from './grain.ts';
 import { hueOf, strength } from './hues.ts';
-import { airPicture, cliffShade, groundPictures, lampLight, skyAt, table, thrownBack, thrownOnto, thrownPicture } from './light.ts';
+import { airPicture, cliffShade, lampLight, overGround, skyAt, table, thrownBack, thrownOnto, thrownPicture } from './light.ts';
 import { LAYER_SHADOW_FAR, LAYER_SHADOW_NEAR } from './room/render/shadows.ts';
 import { cloudTexture, detailTexture } from './room/base/detail.ts';
 import { noiseTexture } from './room/render/noiseTex.ts';
@@ -165,13 +165,13 @@ function roadPictures(roads: Texture): { roads: Texture; roadHeight: Texture; ro
 /** The room's own tint of all that is built (world/dress.ts). */
 const TINT = new Color(0xe5e5e5).r;
 const near = (v: number, by = 1000): number => Math.round(v * by);
-/** `uv.y` says nothing any more and is 1 on all rock: how loud the beds are the shader works out by place. A value at the points made the cook group the land in another way, and the south rim stood open at 195 m by up to 3.5 m. Set after the cut, which mixes what a new point says. */
+/** All land says of its beds what the walls outside say (`uv.y` 1, loud), as the shaders had it for all rock before. How high a point stands over the ground before it (light.ts, `overGround`) would say it better, but wherever that value ran from calm to loud the cook made the land simpler in other groups, and the south rim stood open at 195 m by up to 3.5 m; one value everywhere is shut. Said after the cut, which mixes what a new point says. */
 const atLine = (s: Shape): Shape => { for (let i = 0; i < s.row.length; i += s.width) s.row[i + 11] = 1; return s; };
 
 export function convert(room: Room, world: Object3D, T: Record<string, Texture>): { report: Report; rock: Mesh[] } {
   const rock: Mesh[] = [];
-  const { terrain, scene } = room, report: Report = {}, sky = skyAt(), shade = cliffShade(room), under = buried(room), shed = lampLight(room), light = [0, 0, 0];
-  const thrown = thrownOnto(); T.air = airPicture(room, sky, shade, shed); T.thrown = thrownPicture(); Object.assign(T, groundPictures(), roadPictures(terrain.material.uniforms.tRoads.value));
+  const { terrain, scene } = room, report: Report = {}, sky = skyAt(), shade = cliffShade(room), over = overGround(), under = buried(room), shed = lampLight(room), light = [0, 0, 0];
+  const thrown = thrownOnto(); T.air = airPicture(room, sky, shade, shed); T.thrown = thrownPicture(); Object.assign(T, roadPictures(terrain.material.uniforms.tRoads.value));
   const made = new Map<string, SurfaceMaterial>();
   const material = (s: Shader, settings: Record<string, any> = {}, look: object = {}): SurfaceMaterial => {
     const key = `${s.module.name} ${JSON.stringify(settings, (_k, v) => (v?.isTexture ? v.uuid : v))} ${JSON.stringify(look)}`; let m = made.get(key);
@@ -203,7 +203,7 @@ export function convert(room: Room, world: Object3D, T: Record<string, Texture>)
       s.index.push(...at.map(([x, y, z], k) => { const i = I[t + k]; return s.point(`${nth} ${i}`, () => {
         const n = [N.getX(i), N.getY(i), N.getZ(i)], l = Math.hypot(...n) || 1; for (let q = 0; q < 3; q++) n[q] /= l;
         shed(x, y, z, n[0], n[1], n[2], light); const back = thrownBack(y, n, A.getY(i), A.getX(i)), stuff = Math.round(A.getZ(i) * 255);
-        return [x - MIDDLE, y - MIDDLE, z - MIDDLE, ...n, light[0] + back[0], light[1] + back[1], light[2] + back[2], A.getX(i), stuff === 7 ? 0 : stuff, 1, A.getW(i), N.getW(i), sky(x, y, z), shade(x + n[0], y + n[1], z + n[2])];
+        return [x - MIDDLE, y - MIDDLE, z - MIDDLE, ...n, light[0] + back[0], light[1] + back[1], light[2] + back[2], A.getX(i), stuff === 7 ? 0 : stuff, over(x, y, z, n), A.getW(i), N.getW(i), sky(x, y, z), shade(x + n[0], y + n[1], z + n[2])];
       }); }));
     }
   }
