@@ -25,8 +25,8 @@ Nine Dragon City anew, with railings, on top of [release 53.5](release-53.5.md).
 
 ## Known
 
-- **Not every railing of the new city holds.** At one tall tower a program got through railings in 24 of 95 straight tries, and through parapets in 27 of 40. Most of the
-  others weren't tried yet: the program found no floor beside them, and that test is being mended. The cure is planned for release 56
+- **Only the stair tower's railings and landings were tested before the release.** The rest of the city's railings are being tested now. A first run of that test stood in these notes for
+  some minutes; it was void, because its list of railings lay 250 m too high
 - **The city's riverside costs more:** 64 FPS and 71 before, at 3456 x 2234 on this Mac, 12.7 ms a frame on the card and 10.9 before. The start on the
   Night Market costs the same, 43 to 45 FPS. The new city was loaded twice, the one online once
 - **More jumps that stay: 60 in the new city and 47 in the one before,** on the same flight, filmed on the same Mac with 1 MB a frame. 8 of the 13 come on the approach by air.
