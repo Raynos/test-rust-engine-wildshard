@@ -131,8 +131,8 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
   // has the plain one throw them, at every distance.)
   const SWAPS: Record<string, [number, number, number]> = { oak: [78, 80, 102], woodlandOak: [84, 86, 110], villagePollard: [90, 92, 118], birch: [78, 80, 100], willow: [78, 80, 100], apple: [78, 80, 100], bankOak: [78, 80, 100] }, LOW_SWAP: [number, number, number] = [21, 22, 42];
   // A phone has the list of a crown only as far off as a sixth of its metres, in low graphics a ninth. With `gone` alone the old pollards' list went at 13 to 20 m, and their plain crown comes at 90: between the two
-  // the trees stood bare. So these say `loads`: far enough that the one is there until the other is. That draws no more on a computer. The other trees' lists lie so that it is seldom seen.
-  const LOADS: Record<string, number> = { villagePollard: 900, woodlandOak: 800 };
+  // the trees stood bare. So these say `loads`: far enough that the one is there until the other is. That draws no more on a computer.
+  const LOADS: Record<string, number> = { villagePollard: 700, woodlandOak: 800, oak: 800, birch: 800, willow: 800, apple: 800, bankOak: 800 };
   interface Planted { name: string; shape: BufferGeometry; plain?: { shape: BufferGeometry; from: number }; paint: ReturnType<typeof paintOf>; at: Matrix4[]; tint: Color[]; leaves: boolean }
   const kinds = new Map<string, Planted>(), feet = new Group(); feet.name = 'bank roots';
   for (const c of w.flora.field.cells) {
@@ -336,8 +336,8 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
       }
       const bank = 'APERTURE_BANK' in (s.material as ShaderMaterial).defines, made = plain(g, new Color(1, 1, 1), { aPaving: 1 }), shell = bake(bank ? faceted(made) : made, !bank);
       const mesh = add(bank ? 'shaft' : 'cave', shell, material(things.rock, {}, bank ? { ...DARK, side: 'double' } : DARK)); solid(mesh, { surface: 'stone' });
-      // (from the air one sees only what lies under an opening)
-      shell.computeBoundingBox(); const b = shell.boundingBox!; if (!bank && !open.some(([x, z]) => x > b.min.x - 14 && x < b.max.x + 14 && z > b.min.z - 14 && z < b.max.z + 14)) leave(mesh, { gone: 300, thin: 200 });
+      // (from the air one sees only what lies under an opening. A phone had a piece only from 50 m on, 33 m in low graphics, and behind a piece of rock there is nothing: so it says `loads`)
+      shell.computeBoundingBox(); const b = shell.boundingBox!; if (!bank && !open.some(([x, z]) => x > b.min.x - 14 && x < b.max.x + 14 && z > b.min.z - 14 && z < b.max.z + 14)) leave(mesh, { gone: 300, thin: 200, loads: 650 });
     }
     for (const set of scene.children as any[]) {
       if (!/^under(:|fires)/.test(set.name)) continue;
