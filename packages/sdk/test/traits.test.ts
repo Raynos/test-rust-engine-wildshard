@@ -100,6 +100,8 @@ test('a zone says what its ground wears, where it looks good and how long its mu
   assert.throws(() => z.underfoot('Meadow Ground'), /names of shaders/);
   const town = zone(); town.keepsAfar(); assert.equal(town.traits.text(), 'traits 1\nafar low\n'); assert.throws(() => town.keepsAfar(), /said twice/); const wet = zone(); wet.keepsGround(); assert.equal(wet.traits.text(), 'traits 1\nground low\n');
   const wood = zone(); wood.coarseOnPhones(); assert.equal(wood.traits.text(), 'traits 1\nland coarse\n');
+  const cliffs = zone(); cliffs.steepest(38.5); assert.equal(cliffs.traits.text(), 'traits 1\nsteepest 38.5\n');
+  for (const odd of [29, 71, NaN]) assert.throws(() => zone().steepest(odd), /30 to 70/);
   assert.throws(() => z.music(0)); assert.throws(() => zone().music(301), /300 at most/); assert.throws(() => zone().inside(' '));
 });
 

@@ -1014,6 +1014,9 @@ impl App {
         {
             web_sys::console::warn_1(&e.into());
         }
+        if !feet.idle() {
+            w.steepest().for_each(|(zone, degrees)| feet.put_steepest(zone, degrees));
+        }
         feet.knows_water(self.water.is_over());
         feet.set_time(self.clock);
         feet.load(w.places(), at, self.camera.velocity(), calm, dt, &mut |a, waits| {

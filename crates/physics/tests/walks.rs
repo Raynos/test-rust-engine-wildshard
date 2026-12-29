@@ -278,6 +278,29 @@ fn holds_on_slopes_and_slides_off_steep_ones() {
 }
 
 #[test]
+fn a_zone_says_how_steep_one_walks_there() {
+    // Said for another zone it changes nothing here.
+    for (degrees, zone, says, holds) in [
+        (40.0, HERE[0].zone, 35.0, false),
+        (40.0, HERE[0].zone, 45.0, true),
+        (60.0, HERE[0].zone, 65.0, true),
+        (60.0, HERE[0].zone, 55.0, false),
+        (40.0, HERE[0].zone + 1, 35.0, true),
+        (60.0, HERE[0].zone + 1, 65.0, false),
+    ] {
+        let mut t = land(&[slope(degrees), floor(-0.01)].concat(), false);
+        t.put_steepest(zone, says);
+        let up = degrees.to_radians().tan();
+        let mut w = on(Vec3::new(4.0, 4.0 * up + 0.3, 0.0));
+        go(&t, &mut w, Wish::default(), 1.0);
+        let before = w.feet();
+        go(&t, &mut w, walk(Vec3::X), 1.0);
+        let climbs = w.feet().y > before.y + 2.0;
+        assert_eq!(climbs, holds, "{degrees}, said {says} for {zone}: {before} {w:?}");
+    }
+}
+
+#[test]
 fn stays_on_the_ground_down_a_slope() {
     let t = land(&[slope(40.0), floor(-0.01)].concat(), false);
     let mut w = on(Vec3::new(20.0, 20.0 * 40f32.to_radians().tan() + 0.1, 0.0));

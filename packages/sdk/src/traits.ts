@@ -167,6 +167,11 @@ export class Traits {
   keepsGround(): void { this.once('zone.keepsGround()', 'ground', 'low'); }
   /** See `Zone.coarseOnPhones`. */
   coarseOnPhones(): void { this.once('zone.coarseOnPhones()', 'land', 'coarse'); }
+  /** See `Zone.steepest`. */
+  steepest(degrees: number): void {
+    if (!(degrees >= 30 && degrees <= 70)) throw new ZoneError('zone.steepest()', `it is ${degrees}`, 'give 30 to 70 degrees; 50 holds where a zone says nothing');
+    this.once('zone.steepest()', 'steepest', String(degrees));
+  }
   private readonly must = new Set<Needed>();
   /** See `Zone.mustHave`. */
   mustHave(...what: Needed[]): void {

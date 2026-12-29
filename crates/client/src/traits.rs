@@ -7,6 +7,9 @@ use crate::looks::Looks;
 use crate::plants::Needs;
 use crate::steeds::Own;
 
+/// Degrees that a zone may say for `Traits::steepest`. Below that its own stairs and ramps would hold nobody, and above it a wall is a way.
+pub const STEEPEST: std::ops::RangeInclusive<f32> = 30.0..=70.0;
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Traits {
     /// What people call it.
@@ -24,6 +27,8 @@ pub struct Traits {
     pub ground_in_low: bool,
     /// Phones draw no more of it than before their pages lay in pieces: finer land takes time where a wood stands on it.
     pub coarse_on_phones: bool,
+    /// The steepest ground that one walks on there, in degrees. `None`: 50, as everywhere.
+    pub steepest: Option<f32>,
     /// What its files must hold, since without it nothing on the screen would say what is wrong. Only tools ask.
     pub must: Vec<String>,
     /// The mounts that it brings.
@@ -102,6 +107,7 @@ impl Traits {
     /// - `afar low`: see `afar_in_low`
     /// - `ground low`: see `ground_in_low`
     /// - `land coarse`: see `coarse_on_phones`
+    /// - `steepest degrees`: see `steepest`
     /// - `must shade hides`: see `must`
     /// - `mount name like horse`, and then `mount name word numbers` for what is different: see `Own::hears`
     /// - `trial ...`: one of these that shows only with `?looks=1`
@@ -141,6 +147,11 @@ impl Traits {
                 }
                 ("land", ["coarse"]) => {
                     all.coarse_on_phones = true;
+                    continue;
+                }
+                ("steepest", [degrees]) => {
+                    let own = degrees.parse().ok().filter(|d| STEEPEST.contains(d));
+                    all.steepest = Some(own.ok_or_else(|| format!("odd line: {line}"))?);
                     continue;
                 }
                 ("must", what) => {
@@ -248,6 +259,10 @@ mod tests {
         assert_eq!(said.underfoot, ["mill_ground", "bog"]);
         assert!(!said.afar_in_low && Traits::read("traits 1\nafar low\n").unwrap().afar_in_low);
         assert!(!said.coarse_on_phones && Traits::read("traits 1\nland coarse\n").unwrap().coarse_on_phones);
+        assert_eq!((said.steepest, Traits::read("traits 1\nsteepest 38.5\n").unwrap().steepest), (None, Some(38.5)));
+        for odd in ["29", "71", "x", "NaN", "", "40 50"] {
+            assert!(Traits::read(&format!("traits 1\nsteepest {odd}\n")).is_err(), "{odd}");
+        }
         assert!(!said.ground_in_low && Traits::read("traits 1\nground low\n").unwrap().ground_in_low);
         // What only menus and maps ask for changes nothing else, and an odd one there spoils nothing.
         let card = Card { view: Some([1.0, 2.0, 3.0, 0.5, -0.1]), inside: Some("in the mill".into()), music: Some(120.0), menu: None };

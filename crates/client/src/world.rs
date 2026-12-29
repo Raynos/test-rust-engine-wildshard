@@ -521,6 +521,11 @@ impl World {
         names.join("\n")
     }
 
+    /// The kinds of zone that say how steep one walks there, each by its number and with its degrees.
+    pub fn steepest(&self) -> impl Iterator<Item = (u32, f32)> {
+        self.kinds.iter().enumerate().filter_map(|(i, k)| Some((i as u32, k.traits.steepest?)))
+    }
+
     /// The number of a kind of zone, its movers and their keys, once its file is open. No name: the only one.
     pub fn movers_of(&self, name: &str) -> Option<(u32, &[Mover], &[ClipKey])> {
         let i = self

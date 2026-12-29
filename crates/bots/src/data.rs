@@ -93,8 +93,9 @@ pub struct Kind {
     asks: bool,
     /// The first half of its file's `root_hash`.
     pub root: Option<[u8; 16]>,
-    /// Who lives there: `World::meet`.
+    /// Who lives there, and how steep one walks there: `World::meet`.
     pub hero: Option<Who>,
+    pub steepest: Option<f32>,
 }
 
 /// What is solid, as somebody may ask for it.
@@ -158,6 +159,7 @@ impl Kind {
             asks: false,
             root: None,
             hero: None,
+            steepest: None,
         }
     }
 
@@ -517,8 +519,9 @@ impl World {
         });
         client::who::meet(&told);
         for k in &mut self.kinds {
-            let own = told.zones.iter().find(|z| z.0 == k.name).and_then(|z| z.1.hero.as_ref());
-            k.hero = own.and_then(|h| Who::named(&h.name));
+            let own = told.zones.iter().find(|z| z.0 == k.name).map(|z| &z.1);
+            k.hero = own.and_then(|o| Who::named(&o.hero.as_ref()?.name));
+            k.steepest = own.and_then(|o| o.steepest);
         }
         self.home = told.home;
     }
@@ -546,6 +549,9 @@ impl World {
     /// Of one kind of zone all but what is solid.
     pub fn tell(&self, touch: &mut Touch, kind: usize, moves: bool) {
         let (k, zone) = (&self.kinds[kind], kind as u32);
+        if let Some(degrees) = k.steepest {
+            touch.put_steepest(zone, degrees);
+        }
         if let Some(w) = &k.winds {
             touch.put_winds(zone, w.clone());
         }

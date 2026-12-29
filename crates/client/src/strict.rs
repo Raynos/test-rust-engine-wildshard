@@ -31,13 +31,13 @@ fn may(what: &str) -> Option<May> {
 }
 
 /// Those from `shade` on are `Look::WORDS`.
-const TRAITS: [&str; 34] = [
-    "called", "hero", "mount", "field", "underfoot", "afar", "ground", "land", "must", "view", "music", "inside", "menu", "phones", "trial", "shade", "back",
+const TRAITS: [&str; 35] = [
+    "called", "hero", "mount", "field", "underfoot", "afar", "ground", "land", "steepest", "must", "view", "music", "inside", "menu", "phones", "trial", "shade", "back",
     "crowns", "wide", "frame", "shadows", "shadows_from", "even", "tall", "glow_from", "lens", "outside", "shafts", "below", "evening", "eye", "eye_halls", "contact",
     "beams",
 ];
 /// The page takes the first such line of a zone and the engine the last, so there may be no two.
-const ONCE: [&str; 7] = ["called", "hero", "view", "music", "inside", "menu", "phones"];
+const ONCE: [&str; 8] = ["steepest", "called", "hero", "view", "music", "inside", "menu", "phones"];
 /// What `Needs::read` knows of a field.
 const FIELD: [&str; 6] = ["whole", "phone_reach", "phone_whole", "shapes", "phone_shapes", "dark"];
 
@@ -186,6 +186,7 @@ fn is_trait(word: &str, rest: &[&str]) -> bool {
         ("trial", []) => false,
         ("afar" | "ground", _) => rest == ["low"],
         ("land", _) => rest == ["coarse"],
+        ("steepest", _) => numbers.len() == 1 && rest.len() == 1 && crate::traits::STEEPEST.contains(&numbers[0]),
         _ => true,
     }
 }
