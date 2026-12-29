@@ -44,6 +44,17 @@ pub(crate) const TILE: u32 = 1 << 31;
 const TILE_WAITS: f64 = 0.1;
 /// How long to ignore something that nothing but a wake-up can change.
 const LONG: f32 = 4096.0;
+/// Whoever stands inside something is 0 m from it, and would want all its textures at their sharpest, however little of their distances
+/// they keep. In a city groups at 0 m ask for 9,000 of the 9,400 tiles that it needs at the least, and three quarters are whole pictures of
+/// 2,048 texels and more that are meant for kilometres. So where textures give way, the sharpest steps go for everybody, and the next coarser
+/// one stands in: at half of the distances what is seen within 30 m, at a quarter within 150, at the least within 40 km.
+const CLOSE: f32 = 10.0;
+
+/// Is this sharpness, seen within `reach` metres, more than anybody gets where textures keep `blur` of their distances?
+/// The last one of a texture is seen at any distance, and is never too sharp.
+pub(crate) fn is_too_sharp(reach: f32, blur: f32) -> bool {
+    reach < CLOSE * ((blur * blur).recip() - 1.0)
+}
 /// A finer group so many metres further off than it could matter isn't looked at more closely.
 const FAR_OFF: f32 = 30.0;
 /// Nothing counts as nearer to the eye than this, in metres.
@@ -664,6 +675,9 @@ impl Brain {
             } else {
                 (false, 30.0)
             };
+        }
+        if is_too_sharp(t.reach, sharp / self.line_share) {
+            return (false, LONG); // another blur wakes it
         }
         let reach = (t.reach * sharp).min(n.reach);
         // Where a zone's own shader draws, what is late is missing.
@@ -1579,5 +1593,21 @@ mod tests {
         }
         let b = Brain::new(Config { winners: true, ..Config::laptop() }, &world).unwrap();
         assert!(b.round_leads().is_none(), "the card says what it saw");
+    }
+
+    /// With all the sharpness that is asked for nobody goes without, nor ever without the last one, which is seen at any distance. In between
+    /// the sharpest go first, and none that has gone comes back with less.
+    #[test]
+    fn only_where_textures_give_way_is_anything_too_sharp() {
+        let reaches = [0.001, 0.1, 1.0, 10.0, 100.0, 1000.0, f32::MAX];
+        let gone = |blur: f32| reaches.map(|r| is_too_sharp(r, blur));
+        assert_eq!(gone(1.0), [false; 7]);
+        let mut before = gone(1.0);
+        for step in 1..=6 * 32 {
+            let now = gone((-(step as f32) / 32.0).exp2());
+            assert!(now.is_sorted_by(|a, b| a >= b) && now.iter().zip(before).all(|(n, b)| *n || !b) && !now[6], "{step}: {before:?}, then {now:?}");
+            before = now;
+        }
+        assert!(before[3], "at the least sharpness only what is seen from far is left: {before:?}");
     }
 }

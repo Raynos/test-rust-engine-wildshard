@@ -439,7 +439,7 @@ impl Brain {
         let blurred = (0..a.tex_n).any(|_| {
             let t = self.tex_lists.next_block(&mut tex);
             let worn = t.tiles & crate::load::OWN == 0 || away < self.live[0];
-            let due = !t.is_near() && t.tiles & SKY == 0 && worn && away < (t.reach * self.stats.sharp).min(self.whole(n.reach));
+            let due = !t.is_near() && t.tiles & SKY == 0 && worn && !crate::load::is_too_sharp(t.reach, self.stats.sharp) && away < (t.reach * self.stats.sharp).min(self.whole(n.reach));
             due && self.tiles.table.get(key(content, t.block)).is_none_or(|h| self.tiles.assets[h as usize].state != State::Live)
         });
         let (mut kid, count) = (a.kids, usize::from(a.kids_n));
