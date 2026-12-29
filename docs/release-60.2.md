@@ -1,6 +1,6 @@
 # Release 60.2
 
-Built and checked on 29 December 2026, not yet online.
+Online since 29 December 2026, 13:23.
 
 Solid railings in Cratefall and in Nine Dragon City, and new files of Signal Dunes and the Village, on top of [release 60.1](release-60.1.md).
 
