@@ -1,6 +1,6 @@
 // 1,153 trees of 12 shapes. Crowns are loose leaves that grow bigger and fewer with distance; the wood is a mesh of its own.
 import { BufferAttribute, CylinderGeometry, Group, Mesh, MeshBasicMaterial, Vector3, type BufferGeometry } from 'three';
-import { leaves, type Zone } from '@engine2/sdk';
+import { leaves, solid, type Zone } from '@engine2/sdk';
 import { plan } from '../trailer/plan.js';
 import { tree } from '../trailer/shapes.js';
 import { matterMaterial, plantMaterial } from '../shaders/index.ts';
@@ -37,7 +37,9 @@ export function trees(zone: Zone): void {
   for (const [id, list] of kinds) {
     const made = tree(list[0].kind, 'tree-' + id, 0, MANY[list[0].kind]) as { wood: BufferGeometry; leaf: BufferGeometry }, one = new Group();
     made.wood.deleteAttribute('extra'); made.wood.name = `${id} wood`; made.leaf.name = `${id} leaves`;
-    one.add(new Mesh(made.wood, bark), new Mesh(leaves(swing(outward(made.leaf), (_x, y) => Math.min(0.45, y * 0.045)), { each: 2, last: 24 }), leaf));
+    // A bush is seven bare stalks from one foot, 1.3 m from the next in a hedge: people walked in between them and hung there. They go through, as through its leaves.
+    const wood = new Mesh(made.wood, bark); if (list[0].kind === 'bush') solid(wood, false);
+    one.add(wood, new Mesh(leaves(swing(outward(made.leaf), (_x, y) => Math.min(0.45, y * 0.045)), { each: 2, last: 24 }), leaf));
     zone.scatter(id, one, list.length, (at, i) => stand(at, list[i]), { kind: 'tree' });
   }
   // What people bump into: a plain post inside each trunk.
