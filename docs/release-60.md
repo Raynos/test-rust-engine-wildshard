@@ -1,6 +1,6 @@
 # Release 60
 
-Built and checked on 29 December 2026, not yet online.
+Online since 29 December 2026, 11:35.
 
 Seventeen small zones join the ten large ones, and the world is laid out anew, on top of [release 59.1](release-59.1.md).
 
