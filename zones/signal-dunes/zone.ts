@@ -1,12 +1,12 @@
 // Signal Dunes: a desert crossroads at the hour of src/hour.ts, with an old town at its well, red mesas, a salt lake and a mountain that sleeps.
 import './src/cuts/browser.ts';
 import { BufferAttribute, BufferGeometry, Color, Matrix4, Mesh, type Material, type Texture } from 'three';
-import { castsShadow, defineZone, far, solid, surface, type Space, type Zone } from '@engine2/sdk';
+import { castsShadow, defineZone, far, solid, type Space, type Zone } from '@engine2/sdk';
 import source from './source.json' with { type: 'json' };
 import { AMB_GROUND, AMB_SKY, FOG, HORIZON, MOOD, SUN, SUN_DIR, ZENITH } from './shaders/common.ts';
 import { fireMaterial, flames } from './shaders/fire.ts';
 import { groundMaterial } from './shaders/ground.ts';
-import { grade, sky } from './shaders/sky.ts';
+import { grade } from './shaders/grade.ts';
 import { buildRoom } from './src/build-room.ts';
 import { convert, cutAt } from './src/convert.ts';
 import { clip, SIDES, walls, type Cut, type Side } from './src/edge.ts';
@@ -23,7 +23,6 @@ import { GRID_N } from './src/room/world/height.ts';
 import { ROCK_PALETTES } from './src/room/world/rocks.ts';
 import { PLAYER_START } from './src/room/world/zone.ts';
 import { solidShapes } from './src/room/core/physics.ts';
-import { beyond } from './src/beyond.ts';
 import { camels } from './src/camels.ts';
 import { haze, MOST } from './src/haze.ts';
 import { HOUR, MOOD_NAME } from './src/hour.ts';
@@ -39,7 +38,6 @@ export default defineZone({ slug: 'signal-dunes', name: 'Signal Dunes', seed: 7,
   // The room's own shaders multiply a colour by its light as it is; the engine divides by pi first.
   zone.sun({ towards: SUN_DIR, colour: light(SUN), intensity: Math.PI });
   zone.ambient(light(AMB_SKY), light(AMB_GROUND), Math.PI);
-  const clouds = makeNoiseTexture(512, true);
   zone.sky({ zenith: light(ZENITH), horizon: light(HORIZON), ground: light(FOG) });
   const air = haze(); console.log(`hour ${HOUR}, ${MOOD_NAME}; haze ${JSON.stringify(air)}`);
   zone.fog({ colour: light(air.colour), density: air.density, low: air.low, most: MOST, sun: { colour: light(air.sun.colour), power: air.sun.power }, beyond: 1 });
@@ -63,7 +61,7 @@ export default defineZone({ slug: 'signal-dunes', name: 'Signal Dunes', seed: 7,
   const loose = groundMaterial(paints, fires), sand = new Mesh(survey, [loose, groundMaterial(paints, fires, true)]);
   sand.name = 'sand'; zone.add(solid(sand, { surface: 'sand' }));
   const cuts: Record<Side, Cut[]> = { west: [], east: [], north: [], south: [] }; cutAt(sand.geometry, new Matrix4(), cuts, true);
-  const later: ((space: Space) => void)[] = [], past: Mesh[] = [], told = convert(room, maps, (m) => zone.add(m), cuts, later, past);
+  const later: ((space: Space) => void)[] = [], told = convert(room, maps, (m) => zone.add(m), cuts, later);
   told['cut edges'] = edges(zone, cuts, maps, loose);
   solids(zone);
   const height = (x: number, z: number): number => room.terrain.heightAt(x, z);
@@ -81,12 +79,11 @@ export default defineZone({ slug: 'signal-dunes', name: 'Signal Dunes', seed: 7,
   } fires.forEach(([x, y, z], i) => { const m = new Mesh(flame, hot); m.name = `flames ${i + 1}`; m.position.set(x, y, z); castsShadow(m, false); zone.add(far(m, 'none', { gone: 85, thin: 60 })); });
   kites(zone, height);
   zone.mount('camel', { where: ['land'] });
-  // Last, for they show what stands: the pools with their banks, and the sky with the country past the square.
+  // Last, for they show what stands: the pools with their banks.
   for (const make of later) make(zone);
-  const { near, far: behind } = beyond(zone, room, past); zone.sky({ zenith: light(ZENITH), horizon: light(HORIZON), ground: light(FOG), shader: surface(sky, { cloud: clouds, country: near.picture, wall: near.wall, tall: near.tall, behind: behind.picture, wall2: behind.wall, tall2: behind.tall }) });
   console.log(`${fires.length} fires`);
   for (const lost of [
-    'far mountains and dunes beyond the square as solid land: they are a picture of that land in the sky',
+    'the mountains, islands and dunes beyond the square: other zones stand there, and the one sky shows no land',
     'the Undercroft\'s single grains of dust, its chests, its counterweight\'s and doors\' movement, and the lantern one carries there', `sandstorms and the room\'s day: it is always ${HOUR} o\'clock, ${MOOD_NAME}`,
     'people, animals and raiders; the camels stand still', 'light shafts, contact shadows, the dark frame, grain and sharpening',
     'footprints and the wind\'s streaming sand', 'shadows the room paints on the ground under its market', 'the pools mirror their bank as it stands still, and nobody who comes by',

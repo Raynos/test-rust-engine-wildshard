@@ -35,8 +35,7 @@ a door (E, or the button on a phone; `zone.winds.door`). The ropes at the landin
 - In the Undercroft: single grains of dust, chests, the counterweight's and the doors' movement, and one's lantern.
 - Light shafts, contact shadows, footprints, blowing sand, smoke, and the painted market ground.
 - The town's pool mirrors its palms and houses from a picture that the build paints, so people and camels don't show in it.
-- The far rampart, the outer islands and the dunes past the square are a picture round the sky (`src/beyond.ts`): one can't go there.
-- Those far pictures make the build slow: 258 s with them, 33 s before (27 December 2026). They are painted anew at every build, though they only
-  change with the hour, the room's commit, `src/beyond.ts`, `src/haze.ts` and `around` in the kit. The kit keeps nothing between builds yet.
+- The far rampart, the outer islands and the dunes past the square aren't here: other zones stand there, and the world has one sky
+  without land in it (docs/architecture.md).
 - The notice board is drawn with this machine's fonts: another machine may give other bytes.
 - Sand and rock lie within 50 cm of each other in three places of 500 to 1,300 square metres.
