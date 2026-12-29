@@ -2469,12 +2469,13 @@ mod tests {
                 .map(|f| f.wanted)
                 .collect();
             let wanted = all.iter().filter(|&&w| w).count();
+            assert!(all[..wanted].iter().all(|&w| w), "what is wanted goes first: {all:?}");
             (wanted, all.len() - wanted)
         };
-        // 0.6 MB comes before an answer begins. That much is under way, and what is wanted counts first.
+        // 0.6 MB comes before an answer begins. Twice that is under way, and a request ahead brings just under 0.6.
         assert_eq!(kinds(&mut line(14), 1.0), (14, 0), "all of the line");
-        assert_eq!(kinds(&mut line(4), 1.0), (4, 1), "they leave it empty");
-        assert_eq!(kinds(&mut line(0), 1.0), (0, 2), "nobody asks");
+        assert_eq!(kinds(&mut line(4), 1.0), (4, 2), "they leave it empty");
+        assert_eq!(kinds(&mut line(0), 1.0), (0, 3), "nobody asks");
         let mut l = line(4);
         l.sharpens(false);
         assert!(kinds(&mut l, 30.0).1 > 0, "never for longer");
