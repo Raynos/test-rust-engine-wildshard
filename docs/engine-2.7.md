@@ -136,6 +136,29 @@ own copy of this repository, under `refs/kept/<name>`, so `git log refs/kept/<na
       waiting. *Done when* the cause is known and measured on the page of the day (`stands` in `fetcher.rs`, `enough` in `web/loading.js`).
 - [ ] **The city's far windows on phones:** `far-looks-531` costs 7 and 9 ms on an iPhone 13 at two places. *Done when* it is cheap enough or dropped.
 
+- [ ] **Flying: things pop in badly.** `flying` and `flying-nearest`, not finished: what holds up a fast flight, picture by picture, and the nearest
+      first. *Done when* a fast flight over all zones shows no jump beside today's film.
+- [ ] **A wrong shade on the ground at Signal Dunes' arrival:** `own-sun`. A neighbour's towers throw their shadow into a picture made for another sun.
+      Tests are green, nobody has seen it. *Done when* the shade goes without the neighbour's shadow lines, and a gate or tree at a border still has its
+      shadow from both sides. Team zones has it.
+- [ ] **Thin parts from afar:** `slim-parts`. Cratefall's mast stands with it, but the file gets 7.1 MB larger and phones need 24 % more pages. *Done when*
+      the mast stands within 1 MB (first try: the mast as a thing of its own), and a zone without the word comes out byte for byte the same.
+- [ ] **Holes in the other zones:** Pine Hollow, the city and Sky Reach are counted, the others aren't. *Done when* each is, against the file before.
+- [ ] **The cook joins small things into blocks** and so parts a fine form from its stand-in. *Done when* a thing with a stand-in stays out of blocks.
+- [ ] **Light and air, written and never seen:** `eye-halls` (the eye in halls), `beams-small-depth` (sunbeams without more memory), `small-pictures`,
+      `no-stand-in`, `smoke-look`, `near-shade`; and `soft-rim` (shadows over a border), green on 57. *Done when* each has its pair, or is dropped.
+
+**Memory: 1.5 GB is not in sight** (29 December; the start in the Village, 59, one visit: 3,129 MB). If every idea known today holds, about 2,240 to
+2,340 MB are left. A floor of about 350 is Chrome and the driver.
+
+- [ ] **Music in parts on computers:** `music-parts`, ready for the page release after 60, 19 to 26 MB less by reckoning. *Done when* it is online and heard
+      at the start and after a border.
+- [ ] **The store of shapes in steps:** `shapes-in-steps`. It grows without an error and without a jump, but the arrival or the first second of a
+      flight already makes it grow, and twice as many pictures came late. *Done when* it stays small for somebody who walks, or it is dropped.
+- [ ] **Small stores by need, lists by use:** `small-stores`, `lists-by-use`, about 60 MB by reckoning, never compiled. *Done when* measured, or dropped.
+- [ ] **What falls by 350 to 470 MB** in the graphics process half a minute after the start? *Done when* it has a name and doesn't come at all.
+- [ ] **The two passes of 59.1 take about 900 MB more in the city,** not 400 (one or two visits). *Done when* measured by turns and only near where they pay.
+
 **On foot**
 
 - [ ] **Railings on phones and in the other zones.** Phones draw 232 of the city's 9,601 rails, so they have to be drawn before they are solid.
@@ -146,9 +169,11 @@ own copy of this repository, under `refs/kept/<name>`, so `git log refs/kept/<na
       where the page draws them, and all 162 main ways are still open.
 - [ ] **Horse, camel and elk stop before stairs of 31 degrees and more.** Cause not known. *Done when* they climb what a walker climbs.
 - [ ] **Driftwood: 134 of 314 walks along its own ways don't get to the end.** Cause not known. *Done when* it is, and they do.
-- [ ] **Ladders on which one hangs:** 319 of 72,902 tries, 264 of them at Nalati's `eyrie-3`, 44 in Brasscap, where solid washing lines hang over the
-      ladder. *Done when* none of the same tries hangs. The film of every ladder, `film-climbs`, was never run.
-- [ ] **Lifts:** 10 wrong rides in Cratefall and 3 in Mossgate. *Done when* the count of rides has none.
+- [ ] **Ladders on which one hangs:** `ladders-60`, ready for the page release after 60. With it 6 of 72,424 tries on 28 ladders and walls hang, all
+      at Brasscap's `front_roof`, behind solid washing. Proven with the same starts: the rail at `walk_5` (2 of 2,196, now 0) and Nalati's `eyrie-3`
+      on the way down (5 of 55, now 0). Not proven: that one hung at `eyrie-3` in the air without it. *Done when* it is online, and `front_roof`
+      and the tower are counted on Brasscap's new file with none hanging.
+- [ ] **Lifts:** 10 wrong rides in Cratefall and 3 in Mossgate. `ladders-60` brings the program that counts them. *Done when* the count has none.
 - [ ] **A corner under the city's quay** at (-63.9, -240, 80.2): 2 of 9 starts there didn't walk out before the way out was in. *Done when* they do.
 
 **Checks that were put off until 2.7 is done,** by the rule that a release gets five minutes of them
