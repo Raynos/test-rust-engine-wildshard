@@ -14,7 +14,7 @@ echo "$out"
 run_replay() {
   /usr/bin/time -l "$1" --counters --layout "$WORLD" \
     --ride tools/flight/scenarios/corner-dive.json --fps 120 --count 4 \
-    --rows 2234 --aspect 1.547 --picture 1.547 --seats 640,24,16,96,24 \
+    --rows 2234 --aspect 1.547 --picture 1.547 --seats 640,24,16,96,24,24,24 \
     --slots 49152 --pages 41779 --view-tris 33973862 --seen-tris 12200000 \
     --entries 172032 --tex-chunks 131072 --back 0.8
 }

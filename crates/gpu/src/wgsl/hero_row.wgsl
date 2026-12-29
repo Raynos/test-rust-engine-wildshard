@@ -23,7 +23,7 @@ struct HeroRow {
 // The light that the zone baked into the ground under them, as hero_light.wgsl keeps it.
 struct HeroLight {
   light: vec4f,     // baked sun and sky, then 1 for each of them that is known
-  lamps: vec4u,     // as in SeenRow: two words, then the first lamp; w = whose they are
+  lamps: vec4u,     // as in SeenRow: `ws_lamp_put`; w = whose they are
   water: vec4f,     // x = the height of the water that they stand in; far down: none; y = 1 + its list, if it moves
 }
 

@@ -3,8 +3,8 @@
 //! number of seats, and the nearest kinds sit in them: "One seat for each kind of zone" in
 //! docs/architecture.md.
 //!
-//! There are five rungs, each with its own line, seats and budgets. A kind can sit on some and not
-//! on others. A seat belongs to a kind, not to a place: a hundred copies of a zone share one. How
+//! There are seven rungs, each with its own seats, and all but the last three with a line and budgets of
+//! their own. A kind can sit on some and not on others. A seat belongs to a kind, not to a place: a hundred copies of a zone share one. How
 //! near a kind is goes by the nearest of its places, seen from all of the next few seconds' way.
 //!
 //! The farthest kinds that still have a seat are drawn less and less far out, until nothing of them
@@ -16,6 +16,7 @@ use crate::nearest::Stands;
 use crate::meta::{self, ChildRef};
 use crate::pool::{Slots, State};
 use crate::pos::{PITCH, path_dist, scale};
+use crate::shaders::LIVE_AT;
 
 /// The kind's file is open: its groups can be asked for, and its ground's picture.
 pub const FILE: usize = 0;
@@ -26,9 +27,17 @@ pub const TABLES: usize = 1;
 pub const PLANTS: usize = 2;
 /// Models and their parts, for copies near and far.
 pub const MODELS: usize = 3;
-/// The kind's own shaders, within [`STAY_WITHIN`] metres if one stays there.
+/// Those of the kind's own shaders that draw at any distance, within [`STAY_WITHIN`] metres if one stays there. The next two
+/// share a line and a budget with them.
 pub const SHADERS: usize = 4;
-pub const RUNGS: usize = 5;
+/// Those for what one sees through, which draw only in the 3 x 3 cells round the camera.
+pub const THROUGH: usize = 5;
+/// The solid rest, which draws nothing past [`LIVE_AT`].
+pub const PLAIN: usize = 6;
+pub const RUNGS: usize = 7;
+
+/// Rungs that share a budget.
+const SHARES: [&[usize]; 5] = [&[FILE], &[TABLES], &[PLANTS], &[MODELS], &[SHADERS, THROUGH, PLAIN]];
 
 /// How much of each table a kind takes, by rung. What the numbers stand for is up to the page;
 /// 0 is nothing.
@@ -44,7 +53,7 @@ const STAY_S: f64 = 3.0;
 const SITS: f32 = 0.9;
 
 /// Tables that may be on their way at once.
-const COMING: [u32; RUNGS] = [16, 4, 4, 8, 4];
+const COMING: [u32; RUNGS] = [16, 4, 4, 8, 4, 4, 4];
 /// A sweep over all places takes so many frames.
 const SWEEP: usize = 4;
 /// The place where seats run out comes nearer by at most so many metres for each metre flown, or so many a second.
@@ -65,7 +74,7 @@ const LOOK_AGAIN: f32 = 0.03;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Seat {
     pub content: u32,
-    /// [`FILE`] to [`SHADERS`].
+    /// [`FILE`] to [`PLAIN`].
     pub rung: u8,
     pub seat: u32,
     /// Another one each time a seat is given, so that a late answer can't be taken for a new one.
@@ -135,7 +144,7 @@ struct Sitter {
 struct Rung {
     slots: Slots,
     budget: [u32; 8],
-    /// What the kinds with a seat take, and those that the card hasn't finished with.
+    /// What the kinds with a seat take, and those that the card hasn't finished with. Of a shared budget each rung counts its own.
     used: [u32; 8],
     leaving: Vec<(u32, u32)>,
     of: Vec<Sitter>,
@@ -147,14 +156,6 @@ struct Rung {
 }
 
 impl Rung {
-    fn fits(&self, needs: &[u32; 8]) -> bool {
-        (0..8).all(|k| self.budget[k] == 0 || self.used[k] + needs[k] <= self.budget[k])
-    }
-    /// Will this fit as soon as the card is through with all who have gone? Until then nothing of theirs is given away.
-    fn will_fit(&self, needs: &[u32; 8], all: &[Needs], rung: usize) -> bool {
-        let back = |k: usize| self.leaving.iter().map(|l| all[l.1 as usize][rung][k]).sum::<u32>();
-        self.slots.free() + self.slots.waiting() > 0 && (0..8).all(|k| self.budget[k] == 0 || self.used[k] - back(k) + needs[k] <= self.budget[k])
-    }
     fn take(&mut self, needs: &[u32; 8]) {
         (0..8).for_each(|k| self.used[k] += needs[k]);
     }
@@ -177,6 +178,8 @@ pub(crate) struct Seats {
     /// Room for putting the kinds in line.
     key: Vec<f32>,
     order: Vec<u32>,
+    /// The line for shaders: where one stands in it, on which rung, and which kind.
+    line: Vec<(f32, usize, usize)>,
     at: usize,
     turn: u32,
     pub asks: Vec<Seat>,
@@ -219,6 +222,7 @@ impl Seats {
             next: vec![AWAY; kinds],
             key: vec![0.0; kinds],
             order: (0..kinds as u32).collect(),
+            line: Vec::with_capacity(kinds * 3),
             at: 0,
             turn: 0,
             asks: Vec::with_capacity(most),
@@ -268,22 +272,12 @@ impl Seats {
     fn choose(&mut self, now: f64, speed: f32, jump: bool) {
         let nearer = if jump { f32::MAX } else { (speed * EDGE_COMES).max(EDGE_LEAST) * (now - self.chose) as f32 };
         self.chose = now;
-        for (rung, r) in self.rungs.iter_mut().enumerate() {
+        self.choose_shaders(now, speed);
+        for (rung, r) in self.rungs[..SHADERS].iter_mut().enumerate() {
             let Some(r) = r else { continue };
             for (c, (key, near)) in self.key.iter_mut().zip(&self.near).enumerate() {
-                let s = &mut r.of[c];
-                let away = if rung == PLANTS { near[1] } else { near[0] };
-                *key = match rung {
-                    SHADERS if away > STAY_WITHIN => {
-                        s.since = f64::MAX;
-                        f32::MAX
-                    }
-                    SHADERS => {
-                        s.since = s.since.min(now);
-                        if s.is != Is::Out || speed < STAY_SPEED || now - s.since >= STAY_S { away } else { f32::MAX }
-                    }
-                    _ => away,
-                };
+                let s = &r.of[c];
+                *key = if rung == PLANTS { near[1] } else { near[0] };
                 if s.is != Is::Out && *key < f32::MAX {
                     *key *= SITS;
                 }
@@ -325,54 +319,139 @@ impl Seats {
         self.unlimited = [FILE, TABLES, MODELS].into_iter().all(|k| self.rungs[k].as_ref().is_none_or(|r| r.edge == f32::MAX));
     }
 
+    /// Who should have a seat for shaders. First in line is what draws something from here, the nearest first, and then what soon
+    /// would. The first that breaks the budget gets no seat, nor does anyone behind it.
+    fn choose_shaders(&mut self, now: f64, speed: f32) {
+        self.line.clear();
+        for rung in [SHADERS, THROUGH, PLAIN] {
+            let Some(r) = &mut self.rungs[rung] else { continue };
+            (r.edge, r.missing) = (f32::MAX, 0);
+            for (c, (s, near)) in r.of.iter_mut().zip(&self.near).enumerate() {
+                (s.chosen, s.held) = (false, f32::MAX);
+                if near[0] > STAY_WITHIN {
+                    s.since = f64::MAX;
+                    continue;
+                }
+                s.since = s.since.min(now);
+                let sits = s.is != Is::Out;
+                if sits || speed < STAY_SPEED || now - s.since >= STAY_S {
+                    let away = near[0] * if sits { SITS } else { 1.0 };
+                    self.line.push((in_line(rung, [away, near[1]]), rung, c));
+                }
+            }
+        }
+        self.line.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then((a.1, a.2).cmp(&(b.1, b.2))));
+        let (mut sum, mut seats, mut is_full) = ([0u32; 8], [0; RUNGS], false);
+        for &(_, rung, c) in &self.line {
+            let Some(r) = &mut self.rungs[rung] else { continue };
+            (0..8).for_each(|k| sum[k] += self.needs[c][rung][k]);
+            seats[rung] += 1;
+            is_full = is_full || seats[rung] > most_of(r.slots.all() as u32) || (0..8).any(|k| r.budget[k] > 0 && sum[k] > most_of(r.budget[k]));
+            if is_full {
+                r.edge = r.edge.min(self.near[c][0]);
+            } else {
+                r.of[c].chosen = true;
+                r.missing += u32::from(r.of[c].is == Is::Out);
+            }
+        }
+    }
+
+    /// What all kinds on these rungs take together.
+    fn used(&self, share: &[usize]) -> [u32; 8] {
+        let mut used = [0; 8];
+        for r in share.iter().filter_map(|&rung| self.rungs[rung].as_ref()) {
+            (0..8).for_each(|k| used[k] += r.used[k]);
+        }
+        used
+    }
+
+    fn fits(&self, rung: usize, needs: &[u32; 8]) -> bool {
+        let (used, budget) = (self.used(shares(rung)), self.rungs[rung].as_ref().map_or([0; 8], |r| r.budget));
+        (0..8).all(|k| budget[k] == 0 || used[k] + needs[k] <= budget[k])
+    }
+
+    /// Will this fit as soon as the card is through with all who have gone? Until then nothing of theirs is given away.
+    fn will_fit(&self, rung: usize, needs: &[u32; 8]) -> bool {
+        let Some(r) = &self.rungs[rung] else { return false };
+        let used = self.used(shares(rung));
+        let back = |k: usize| {
+            let of = |&on: &usize| self.rungs[on].iter().flat_map(|r| &r.leaving).map(|l| self.needs[l.1 as usize][on][k]).sum::<u32>();
+            shares(rung).iter().map(of).sum::<u32>()
+        };
+        r.slots.free() + r.slots.waiting() > 0 && (0..8).all(|k| r.budget[k] == 0 || used[k] - back(k) + needs[k] <= r.budget[k])
+    }
+
     /// Gives seats to kinds that should have one, the nearest first.
     fn give(&mut self, now: f64, frame: u32, careless: bool) {
         for (rung, r) in self.rungs.iter_mut().enumerate() {
-            let Some(r) = r else { continue };
-            if r.coming > 0 {
-                for content in 0..r.of.len() {
-                    let s = r.of[content];
-                    if s.is == Is::Coming && !s.chosen {
-                        r.of[content].is = Is::Out;
-                        r.coming -= 1;
-                        // Nothing was ever drawn from it.
-                        r.slots.give_now(s.seat);
-                        r.free(&self.needs[content][rung]);
-                        self.gone.push(Seat { content: content as u32, rung: rung as u8, seat: s.seat, turn: s.turn });
-                    }
+            let Some(r) = r.as_mut().filter(|r| r.coming > 0) else { continue };
+            for content in 0..r.of.len() {
+                let s = r.of[content];
+                if s.is == Is::Coming && !s.chosen {
+                    r.of[content].is = Is::Out;
+                    r.coming -= 1;
+                    // Nothing was ever drawn from it.
+                    r.slots.give_now(s.seat);
+                    r.free(&self.needs[content][rung]);
+                    self.gone.push(Seat { content: content as u32, rung: rung as u8, seat: s.seat, turn: s.turn });
                 }
             }
-            let near = &self.near;
-            while r.missing > 0 && r.coming < COMING[rung] {
-                let waits = r.of.iter().enumerate().filter(|(_, s)| s.chosen && s.is == Is::Out && s.not_before <= now);
-                let Some((content, _)) = waits.min_by(|a, b| near[a.0][0].total_cmp(&near[b.0][0])) else { break };
-                let needs = &self.needs[content][rung];
-                let Some(seat) = r.fits(needs).then(|| r.slots.take()).flatten() else {
+        }
+        for share in SHARES {
+            while let Some((rung, content)) = self.next_of(share, now) {
+                let needs = self.needs[content][rung];
+                let fits = self.fits(rung, &needs);
+                let seat = self.rungs[rung].as_mut().filter(|_| fits).and_then(|r| r.slots.take());
+                let Some(seat) = seat else {
                     // Whoever has just gone makes room once the card is through with it. If that will do, nobody else goes.
-                    if r.will_fit(needs, &self.needs, rung) {
-                        break;
-                    }
-                    let idle = r.of.iter().enumerate().filter(|(_, s)| s.is == Is::In && !s.chosen && (s.on == 0 || careless));
-                    let idle = idle.max_by(|a, b| near[a.0][0].total_cmp(&near[b.0][0]));
-                    if let Some((content, _)) = idle.filter(|_| r.slots.waiting() < COMING[rung] as usize) {
-                        let s = &mut r.of[content];
-                        s.is = Is::Out;
-                        let s = *s;
-                        // What stands in the zone was drawn until the last frame.
-                        r.slots.give(s.seat, frame - 1);
-                        r.leaving.push((frame - 1, content as u32));
-                        self.gone.push(Seat { content: content as u32, rung: rung as u8, seat: s.seat, turn: s.turn });
+                    if !self.will_fit(rung, &needs) {
+                        // For want of a seat only somebody on the same rung can help.
+                        let same = [rung];
+                        self.send_away(if fits { &same } else { share }, frame, careless);
                     }
                     break;
                 };
-                r.take(needs);
                 self.turn += 1;
+                let Some(r) = &mut self.rungs[rung] else { break };
+                r.take(&needs);
                 let s = &mut r.of[content];
                 (s.is, s.seat, s.turn) = (Is::Coming, seat, self.turn);
                 (r.coming, r.missing) = (r.coming + 1, r.missing - 1);
                 self.asks.push(Seat { content: content as u32, rung: rung as u8, seat, turn: self.turn });
             }
         }
+    }
+
+    /// The rung and the kind that is the next to get a seat on one of these.
+    fn next_of(&self, share: &[usize], now: f64) -> Option<(usize, usize)> {
+        let all = share.iter().filter_map(|&rung| Some((rung, self.rungs[rung].as_ref()?)));
+        let waits = all.filter(|(rung, r)| r.missing > 0 && r.coming < COMING[*rung]).flat_map(|(rung, r)| {
+            let of = r.of.iter().enumerate().filter(move |(_, s)| s.chosen && s.is == Is::Out && s.not_before <= now);
+            of.map(move |(c, _)| (rung, c))
+        });
+        waits.min_by(|&a, &b| self.place(a).total_cmp(&self.place(b)))
+    }
+
+    /// The last in line who sits on one of these rungs and shouldn't goes, unless many are going already.
+    fn send_away(&mut self, share: &[usize], frame: u32, careless: bool) {
+        let all = share.iter().filter_map(|&rung| Some((rung, self.rungs[rung].as_ref()?)));
+        let idle = all.flat_map(|(rung, r)| {
+            let of = r.of.iter().enumerate().filter(move |(_, s)| s.is == Is::In && !s.chosen && (s.on == 0 || careless));
+            of.map(move |(c, _)| (rung, c))
+        });
+        let Some((rung, content)) = idle.max_by(|&a, &b| self.place(a).total_cmp(&self.place(b))) else { return };
+        let Some(r) = self.rungs[rung].as_mut().filter(|r| r.slots.waiting() < COMING[rung] as usize) else { return };
+        r.of[content].is = Is::Out;
+        let s = r.of[content];
+        // What stands in the zone was drawn until the last frame.
+        r.slots.give(s.seat, frame - 1);
+        r.leaving.push((frame - 1, content as u32));
+        self.gone.push(Seat { content: content as u32, rung: rung as u8, seat: s.seat, turn: s.turn });
+    }
+
+    /// Where a kind stands in the line for this rung.
+    fn place(&self, (rung, content): (usize, usize)) -> f32 {
+        in_line(rung, self.near[content])
     }
 
     fn reclaim(&mut self, gpu_done: u32) {
@@ -388,7 +467,7 @@ impl Seats {
 
     pub fn bytes(&self) -> usize {
         let of: usize = self.rungs.iter().flatten().map(|r| r.of.len() * size_of::<Sitter>() + r.slots.all() * 18).sum();
-        of + self.near.len() * (2 * size_of::<[f32; 2]>() + 8 + size_of::<Needs>())
+        of + self.near.len() * (2 * size_of::<[f32; 2]>() + 8 + size_of::<Needs>()) + self.line.capacity() * size_of::<(f32, usize, usize)>()
     }
 
     /// For each rung: kinds with a seat, how near the nearest without one is, and the fullest
@@ -396,7 +475,8 @@ impl Seats {
     pub fn state(&self) -> [(u32, f32, f32); RUNGS] {
         std::array::from_fn(|k| {
             let Some(r) = &self.rungs[k] else { return (0, f32::MAX, 0.0) };
-            let full = (0..8).filter(|&b| r.budget[b] > 0).map(|b| r.used[b] as f32 / r.budget[b] as f32).fold(0.0, f32::max);
+            let used = self.used(shares(k));
+            let full = (0..8).filter(|&b| r.budget[b] > 0).map(|b| used[b] as f32 / r.budget[b] as f32).fold(0.0, f32::max);
             (r.of.iter().filter(|s| s.is == Is::In).count() as u32, r.edge, full)
         })
     }
@@ -425,7 +505,8 @@ impl Seats {
                     }
                 }
             }
-            if used != r.used || (0..8).any(|k| r.budget[k] > 0 && used[k] > r.budget[k]) {
+            let all = self.used(shares(rung));
+            if used != r.used || (0..8).any(|k| r.budget[k] > 0 && all[k] > r.budget[k]) {
                 return Err(format!("rung {rung} takes {used:?}, counts {:?}, may take {:?}", r.used, r.budget));
             }
             // A seat and what its kind took come back with the same frame, so nobody waits for more than the card.
@@ -439,6 +520,24 @@ impl Seats {
         }
         Ok(())
     }
+}
+
+/// All rungs that share this one's budget.
+fn shares(rung: usize) -> &'static [usize] {
+    SHARES.into_iter().find(|s| s.contains(&rung)).unwrap_or(&[])
+}
+
+/// Where somebody stands in the line for this rung, by [`Seats::near`]. What draws nothing from so far away comes behind all
+/// that does, by how many metres are missing: it is nobody's loss yet.
+fn in_line(rung: usize, [away, beside]: [f32; 2]) -> f32 {
+    let until = match rung {
+        // Whoever stands beside the camera's cell counts as beside, however small the zone is in its own.
+        THROUGH if beside < f32::MAX => return away,
+        THROUGH => PITCH,
+        PLAIN => LIVE_AT,
+        _ => return away,
+    };
+    if away > until { STAY_WITHIN + away - until } else { away }
 }
 
 /// How tightly the finer groups of something so tightly held are held.
@@ -597,7 +696,7 @@ impl Brain {
         for k in 0..self.seats.filled.len() {
             let Seat { content, rung, .. } = self.seats.filled[k];
             let rung = usize::from(rung);
-            if rung == PLANTS || rung == SHADERS {
+            if matches!(rung, PLANTS | SHADERS | THROUGH | PLAIN) {
                 continue; // nothing here waits for them
             }
             for id in 0..self.nodes.len() {

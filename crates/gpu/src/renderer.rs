@@ -23,6 +23,8 @@ use crate::gently::{LOT, Later, Making, Order, PICTURE, SOON, SPARE, When};
 use crate::heaves::Heaves;
 use crate::hero::{HeroPainter, SEATS};
 use crate::js::{FrameQueue, callback, get, list, message, now_ms, obj, set, with_halves};
+use crate::eye::{Eye, Follows, Step};
+use crate::eye_meter::EyeMeter;
 use crate::lens::Meter;
 use crate::layouts::{self, Painter};
 use crate::pipelines::{PipelineManager, Work, WorldDescriptor, blend_add};
@@ -31,7 +33,9 @@ use crate::reports::{KEPT, Reports, Silence};
 use crate::rows::*;
 use crate::scheduler::{Blame, Handle, Limits, State};
 use crate::timers::{GpuSample, NOTES, Pass, Ran, Timers};
+use crate::contact;
 use crate::shafts::{Shafts, come_in};
+use crate::beams_picture;
 use crate::shafts_picture::{Pictures, Steps};
 use crate::sun_picture::{self, HOLES, SOLID, SunPicture};
 use crate::wgsl::{self, Alpha, Variant};
@@ -296,11 +300,19 @@ pub struct Renderer {
     wide: Cell<bool>,
     /// The camera is where zones have a lens. What measures for it isn't made before.
     lens: Cell<Option<Lens>>,
+    /// The same for an eye, and how it follows.
+    eye: Cell<Option<Eye>>,
+    follows: Follows,
+    eye_meter: Option<EyeMeter>,
     meter: Option<Meter>,
     /// Made only once the camera is where a zone has shafts of sun.
     shafts: Shafts<Steps, Pictures>,
+    /// The same for sunbeams in the air.
+    beams: Shafts<beams_picture::Steps, beams_picture::Pictures>,
     // Reused every frame.
     cover: Cover,
+    /// As with the shafts, for dark lines where things meet: the last step with them, and what it reads.
+    contact: Shafts<contact::Step, GpuBindGroup>,
     /// Not on phones: it takes 10 MB, and nobody knows its price there.
     trunks: Option<Trunks>,
     cull_pass: Object,
@@ -546,9 +558,14 @@ impl Renderer {
             jobs: Vec::with_capacity(sizes.jobs as usize),
             wide: Cell::new(false),
             lens: Cell::new(None),
+            eye: Cell::new(None),
+            follows: Follows::default(),
+            eye_meter: None,
             meter: None,
             shafts: Shafts::default(),
+            beams: Shafts::default(),
             cover,
+            contact: Shafts::default(),
             trunks,
             cull_pass,
             cull_last,
@@ -613,6 +630,9 @@ impl Renderer {
             height,
         )?;
         self.drop_sky_picture();
+        if let Some(meter) = &mut self.eye_meter {
+            meter.forget();
+        }
         if let Some(meter) = &mut self.meter {
             meter.forget();
         }
@@ -630,9 +650,13 @@ impl Renderer {
         for t in old.glow_textures {
             t.destroy();
         }
+        if let Some(pictures) = self.beams.forget() {
+            pictures.destroy();
+        }
         if let Some(pictures) = self.shafts.forget() {
             pictures.destroy();
         }
+        self.contact.forget();
         self.canvas.set_width(width);
         self.canvas.set_height(height);
         Ok(())
@@ -836,6 +860,7 @@ impl Renderer {
             self.engine.panel = texture(&self.gpu, "panel", PANEL_FORMAT, w, h, usage)?;
             let t = &mut self.targets;
             t.tone_bind = tone_bind(&self.gpu, &self.engine, &t.light, t.glow_textures.first())?;
+            self.contact.forget();
         }
         let from = obj(&[("source", picture.clone())]);
         let to = obj(&[
@@ -885,16 +910,22 @@ impl Renderer {
         self.lists.len()
     }
 
+    /// The sun that the shadow picture is drawn for, once it is read. Past a border it takes some pictures until the next one is.
+    pub fn sun_read(&self) -> Option<glam::Vec3> {
+        self.sun.as_ref().and_then(SunPicture::reads)
+    }
+
     pub fn frame_number(&self) -> u64 {
         self.frame
     }
 
     /// The looks whose codes the spaces have. Write both between the same two frames.
     pub fn write_looks(&self, looks: &Looks) {
-        let holds = looks.lens.is_some();
+        let holds = looks.lens.is_some() || looks.eye.is_some() || self.follows.is_on();
         looks.pieces(holds).for_each(|(at, numbers)| self.pools.write(&self.engine.looks, at, numbers));
         self.wide.set(looks.wide() > 0.0);
         self.lens.set(looks.lens);
+        self.eye.set(looks.eye);
     }
 
     /// Puts a space's table of final colours into a place, counted from 1. [`Looks`] says
@@ -973,7 +1004,8 @@ impl Renderer {
         let kept = if self.targets.second.is_some() { (light + 4) * self.gpu.setup.samples as u64 } else { 0 };
         let screen = self.targets.width as u64 * self.targets.height as u64;
         let shafts = self.shafts.pictures().into_iter().flat_map(|p| &p.textures);
-        let glow = self.targets.glow_textures.iter().chain(shafts);
+        let beams = self.beams.pictures().map(|p| &p.marched);
+        let glow = self.targets.glow_textures.iter().chain(shafts).chain(beams);
         let glow: u64 = glow.map(|t| t.width() as u64 * t.height() as u64 * 4).sum();
         screen * (light + 4 + kept) + glow
     }
@@ -1101,8 +1133,10 @@ impl Renderer {
         }
         self.pools.write(&self.pools.frame, 0, &[row]);
         self.write_test(view, number);
+        let contact = self.has_contact(view);
         let shafts = glow && self.has_shafts(view);
-        self.keep_depth(shafts);
+        let beams = glow && self.has_beams(view, &row);
+        self.keep_depth(contact || shafts || beams);
 
         let encoder = self.gpu.device.create_command_encoder();
         if let Some(sun) = sun {
@@ -1127,12 +1161,12 @@ impl Renderer {
         let part = if two { Part::Second } else { Part::Whole };
         self.draw_world(&encoder, view, frame, apart, part, &mut report);
         if glow {
-            self.draw_glow(&encoder, shafts);
+            self.draw_glow(&encoder, shafts, beams);
         }
         self.measure(&encoder, view.settle, false);
         self.last = apart.then_some(*view);
         if !apart {
-            self.draw_tone(&encoder, &self.targets.tone_bind);
+            self.draw_tone(&encoder, &self.targets.tone_bind, contact);
         } else if !ahead {
             self.show(&encoder, view, people);
         }
@@ -1208,7 +1242,7 @@ impl Renderer {
             names.draw(&pass);
         }
         pass.end();
-        self.draw_tone(encoder, &to.tone_bind);
+        self.draw_tone(encoder, &to.tone_bind, false);
     }
 
     /// What the shaders know of the view, and of the picture that they paint.
@@ -1461,6 +1495,10 @@ impl Renderer {
             self.timers.forget(&[Pass::Sun]);
             self.pools.show_sun(None);
             old.destroy();
+            // They read the old one.
+            if let Some(pictures) = self.beams.forget() {
+                pictures.destroy();
+            }
         }
         let to_sun = to_sun?;
         if self.sun.is_none() {
@@ -1774,6 +1812,21 @@ impl Renderer {
         self.near_people().for_each(|n| n.draw_light(pass, &self.pools));
     }
 
+    /// Whether this picture has dark lines where things meet: `View::contact`. Never where the depth of a picture isn't
+    /// kept, as on phones: that of all samples would take 47 MB at 2532 x 1170.
+    fn has_contact(&mut self, view: &View) -> bool {
+        let wanted = view.contact > 0.0 && self.gpu.setup.two_passes() && self.engine.tone.is_there();
+        let (gpu, t, e) = (&self.gpu, &self.targets, &self.engine);
+        let picture = |step: &contact::Step| {
+            let depth = t.passing.last().ok_or("no depth")?;
+            step.bind(gpu, &tone_parts(e, &t.light, t.glow_textures.first())?, depth)
+        };
+        let share = self.contact.at(wanted, now_ms(), || contact::Step::new(gpu), contact::Step::is_there, picture);
+        let Some(step) = self.contact.steps().filter(|_| share > 0.0) else { return false };
+        self.pools.write(&step.row, 0, &[view.contact_row(share, self.picture()[1])]);
+        true
+    }
+
     /// Whether this picture has shafts of sun: `View::shafts`. What they need is made where the camera first is in a zone that has
     /// them, also with the sun behind it, and nothing waits for it.
     fn has_shafts(&mut self, view: &View) -> bool {
@@ -1795,7 +1848,25 @@ impl Renderer {
         true
     }
 
-    /// Storing the depth of all samples costs time, so it is only done while `lay` of shafts.wgsl reads it.
+    /// The same for sunbeams: `View::beams`. `row`: this picture's record, which knows by now where the shadow picture lies. They
+    /// need the world's depth, so there are none where that isn't kept.
+    fn has_beams(&mut self, view: &View, row: &FrameRow) -> bool {
+        let (gpu, t) = (&self.gpu, &self.targets);
+        let depth = t.passing.last().filter(|_| gpu.setup.two_passes());
+        let both = depth.zip(self.sun.as_ref().map(|s| &s.view));
+        let wanted = view.beams.is_some() && both.is_some() && !t.glow.is_empty() && self.engine.glows();
+        let pictures = |steps: &beams_picture::Steps| {
+            let (depth, sun) = both.ok_or("no depth or no shadow picture")?;
+            beams_picture::Pictures::new(gpu, steps, depth, sun, &t.glow_textures[0], [t.width, t.height])
+        };
+        let share = self.beams.at(wanted, now_ms(), || beams_picture::Steps::new(gpu), beams_picture::Steps::are_there, pictures);
+        let own = view.beams.and_then(|b| b.row(row, self.picture(), share));
+        let Some((own, pictures)) = own.zip(self.beams.pictures()) else { return false };
+        self.pools.write(&pictures.row, 0, &[own]);
+        true
+    }
+
+    /// Storing the depth of all samples costs time, so it is only done while `lay` of shafts.wgsl or beams.wgsl reads it.
     fn keep_depth(&self, on: bool) {
         let t = &self.targets;
         if !self.gpu.setup.two_passes() || t.keeps.replace(on) == on {
@@ -1807,13 +1878,14 @@ impl Renderer {
         }
     }
 
-    fn draw_glow(&self, encoder: &web_sys::GpuCommandEncoder, shafts: bool) {
+    fn draw_glow(&self, encoder: &web_sys::GpuCommandEncoder, shafts: bool, beams: bool) {
         if !self.engine.glows() {
             return;
         }
         let (down, up) = self.targets.glow.split_at((GLOW_SIZES + WIDE_SIZES).min(self.targets.glow.len()));
         let shafts = self.shafts.pictures().filter(|_| shafts).map_or(&[][..], |p| &p.passes[..]);
-        for g in down.iter().chain(shafts).chain(up).filter(|g| !g.wide || self.wide.get()) {
+        let beams = self.beams.pictures().filter(|_| beams).map_or(&[][..], |p| &p.passes[..]);
+        for g in down.iter().chain(shafts).chain(beams).chain(up).filter(|g| !g.wide || self.wide.get()) {
             let Ok(pass) = encoder.begin_render_pass(g.pass.unchecked_ref()) else {
                 return;
             };
@@ -1828,6 +1900,32 @@ impl Renderer {
         }
     }
 
+    /// `measure` for a zone with an eye. Where no zone has one, nothing is made and nothing done.
+    fn follow(&mut self, encoder: &web_sys::GpuCommandEncoder, settle: bool, at_end: bool) {
+        if settle == at_end {
+            return;
+        }
+        let (was_on, eye, now) = (self.follows.is_on(), self.eye.get(), now_ms());
+        let step = if settle { self.follows.at_once(eye, now) } else { self.follows.slowly(eye, now) };
+        let Some(step) = step else {
+            if was_on {
+                self.pools.write(&self.engine.looks, OPENING as u32, &[0.0f32]);
+                self.eye_meter.iter_mut().for_each(EyeMeter::stop);
+            }
+            return;
+        };
+        if self.eye_meter.is_none() {
+            self.eye_meter = EyeMeter::new(&self.gpu).ok();
+        }
+        let [_, _, x, y] = self.scaled;
+        let Some(meter) = &mut self.eye_meter else { return };
+        let (light, e) = (&self.targets.light, &self.engine);
+        let done = meter.run(&self.gpu, &self.pools, encoder, &step, light, [x, y], &e.smooth, &e.looks, None);
+        if let Err(e) = done {
+            self.gpu.errors.borrow_mut().add(e);
+        }
+    }
+
     /// How bright the picture is, for zones with a lens, before it is shown or at its end. It has no place of its own in
     /// the timers.
     fn measure(&mut self, encoder: &web_sys::GpuCommandEncoder, settle: bool, at_end: bool) {
@@ -1836,27 +1934,40 @@ impl Renderer {
             if let Some(meter) = &mut self.meter {
                 meter.anew();
             }
-            return;
+            return self.follow(encoder, settle, at_end);
         };
         if self.meter.is_none() {
             self.meter = Meter::new(&self.gpu).ok();
         }
         let [_, _, x, y] = self.scaled;
         let Some(meter) = &mut self.meter else { return };
+        let (light, e) = (&self.targets.light, &self.engine);
+        // Out of a zone with an eye the lens goes on from where that is.
+        if let Some((last, eye)) = self.follows.stop().zip(self.eye_meter.as_mut()) {
+            if !settle {
+                let to = Some((lens.share, meter.goes_on()));
+                let step = Step { eye: last, rates: [0.0; 2], measures: false };
+                let done = eye.run(&self.gpu, &self.pools, encoder, &step, light, [x, y], &e.smooth, &e.looks, to);
+                if let Err(e) = done {
+                    self.gpu.errors.borrow_mut().add(e);
+                }
+            }
+            eye.stop();
+        }
         if settle {
             meter.anew();
         }
         if !meter.is_due(at_end) {
             return;
         }
-        let (light, e) = (&self.targets.light, &self.engine);
         let done = meter.measure(&self.gpu, &self.pools, encoder, lens, light, [x, y], &e.smooth, &e.looks);
         if let Err(e) = done {
             self.gpu.errors.borrow_mut().add(e);
         }
     }
 
-    fn draw_tone(&self, encoder: &web_sys::GpuCommandEncoder, bind: &GpuBindGroup) {
+    /// `contact`: with dark lines where things meet, `has_contact`.
+    fn draw_tone(&self, encoder: &web_sys::GpuCommandEncoder, bind: &GpuBindGroup, contact: bool) {
         let Ok(screen) = self.context.get_current_texture() else {
             return;
         };
@@ -1867,7 +1978,11 @@ impl Renderer {
         let Ok(tone) = encoder.begin_render_pass(self.tone_pass.unchecked_ref()) else {
             return;
         };
-        if self.skip & part::TONE == 0 {
+        let with = self.contact.steps().zip(self.contact.pictures()).filter(|_| contact);
+        if self.skip & part::TONE != 0 {
+        } else if let Some((step, bind)) = with {
+            step.draw(&tone, bind);
+        } else {
             let first = || self.engine.first_tone.as_ref()?.get();
             if let Some(pipeline) = self.engine.tone.get().or_else(first) {
                 tone.set_pipeline(pipeline);
@@ -2038,10 +2153,15 @@ fn tone_bind(
     light: &GpuTexture,
     glow: Option<&GpuTexture>,
 ) -> Result<GpuBindGroup, String> {
+    Ok(bind(gpu, &engine.tone_layout, &tone_parts(engine, light, glow)?))
+}
+
+/// What the last step reads.
+fn tone_parts(engine: &Engine, light: &GpuTexture, glow: Option<&GpuTexture>) -> Result<[JsValue; 7], String> {
     let view = |t: &GpuTexture| -> Result<JsValue, String> {
         Ok(t.create_view().map_err(|e| message(&e))?.into())
     };
-    let parts = [
+    Ok([
         view(light)?,
         view(glow.unwrap_or(&engine.black))?,
         (&engine.smooth).into(),
@@ -2049,8 +2169,7 @@ fn tone_bind(
         view(&engine.panel)?,
         view(&engine.grades)?,
         looks_of(engine),
-    ];
-    Ok(bind(gpu, &engine.tone_layout, &parts))
+    ])
 }
 
 impl SkyPicture {
@@ -2451,7 +2570,7 @@ impl Engine {
                 gpu,
                 "looks",
                 16 * (LOOKS + SKIES + 1) as u64,
-                UNIFORM | COPY_DST,
+                UNIFORM | COPY_DST | 0x4, // COPY_SRC
             )?,
             panel: texture(gpu, "panel", PANEL_FORMAT, 1, 1, TEXTURE_BINDING)?,
             black,

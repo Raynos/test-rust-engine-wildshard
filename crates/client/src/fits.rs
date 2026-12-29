@@ -270,8 +270,8 @@ pub struct Corners {
 /// shaders and way of drawing in it.
 pub fn corners(layout: &Layout, needs: &[Needs], names: &[&str]) -> Corners {
     let kinds: BTreeMap<[i32; 2], u32> = layout.places.iter().map(|p| (p.cell, p.kind)).collect();
-    let own = |k: u32| needs[k as usize][SHADERS][0];
-    let on_phones = |k: u32| needs::on_phone(needs[k as usize])[SHADERS][0];
+    let own = |k: u32| needs::shaders(&needs[k as usize]);
+    let on_phones = |k: u32| needs::shaders(&needs::on_phone(needs[k as usize]));
     let list = |of: &[u32], need: &dyn Fn(u32) -> u32| {
         let each = of.iter().map(|&k| format!("{} {}", names[k as usize], need(k)));
         each.collect::<Vec<_>>().join(", ")
@@ -341,7 +341,7 @@ pub fn corners(layout: &Layout, needs: &[Needs], names: &[&str]) -> Corners {
 }
 
 fn near_only(rung: usize) -> bool {
-    matches!(rung, PLANTS | SHADERS)
+    rung == PLANTS || needs::OWN.contains(&rung)
 }
 
 /// Where the card holds the most blocks of the plants' maps, for it holds only those round the camera.

@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use stream::layout::mix;
 use stream::meta::Placement;
 use stream::pos::WorldPos;
-use stream::seats::SHADERS;
+use stream::seats::{PLAIN, SHADERS, THROUGH};
 use stream::sim::flight::Rig;
 use stream::sim::host::Net;
 use stream::sim::model::{Kind, LIGHT, World, Zone};
@@ -32,9 +32,14 @@ const KINDS: [[u32; 7]; 10] = [
 ];
 
 fn world() -> World {
+    world_with(|own| [own, 0, 0])
+}
+
+/// `split`: of so many shaders, those that draw at any distance, those one sees through and the plain ones.
+fn world_with(split: impl Fn(u32) -> [u32; 3]) -> World {
     let zones = OWN.iter().enumerate().map(|(c, &own)| {
         let mut kind = Kind { near: false, ..LIGHT[1] };
-        kind.needs[SHADERS][0] = own;
+        [kind.needs[SHADERS][0], kind.needs[THROUGH][0], kind.needs[PLAIN][0]] = split(own);
         Zone::exact(kind, mix(c as u64), [60, 40, 30, 20, 16, 12, 8, 4, 2, 1], 1, 650)
     });
     let places = KINDS.iter().zip(-4..).flat_map(|(row, z)| row.iter().zip(-3..).map(move |(&content, x)| Placement { origin: WorldPos::new(x, z, [0.0; 3]), content }));
@@ -76,6 +81,37 @@ fn sit(world: &World, way: &[WorldPos], behind: u32) -> Vec<BTreeSet<u32>> {
 
 fn shaders(who: &BTreeSet<u32>) -> u32 {
     who.iter().map(|&c| OWN[c as usize]).sum()
+}
+
+/// All shaders within reach are far more than have room. Yet whatever draws something from here has its seat: what is cut out at any
+/// distance, what one sees through in the 3 x 3 cells round the camera, and the plain rest up to 240 m.
+#[test]
+fn nothing_that_can_be_seen_goes_without_for_what_cannot() {
+    // At these places 58 to 71 of up to 125 draw something, and 74 fit.
+    let lacking = |world: &World| {
+        let mut lacks = Vec::new();
+        for at in [START, HERE, NEAR, AWAY, TWO] {
+            let mut cfg = Config { page_slots: 12_000, page_limit: 11_000, tile_slots: 6000, tile_limit: 5500, nodes: 30_000, kid_chunks: 30_000, tex_chunks: 12_000, ..Config::laptop() };
+            cfg.seats = [0; RUNGS];
+            for rung in [SHADERS, THROUGH, PLAIN] {
+                (cfg.seats[rung], cfg.budgets[rung][0]) = (24, MAY);
+            }
+            let mut rig = Rig::new(cfg, Net { gpu_delay: 3, ..Net::local() }, world, 1);
+            rest(&mut rig, at);
+            let seat_of = &rig.host.gpu.seat_of;
+            let taken: u32 = seat_of.keys().map(|&(c, rung)| world.zones[c as usize].kind.needs[usize::from(rung)][0]).sum();
+            assert!(taken <= MAY, "{taken} shaders in one budget of {MAY}");
+            // How near the nearest one is that goes without.
+            let edge = |rung: usize| rig.brain.seated()[rung].1;
+            let beside = world.places.iter().filter(|p| (0..2).all(|k| (p.origin.cell[k] - at.cell[k]).abs() <= 1));
+            let mut dry = beside.filter(|p| !seat_of.contains_key(&(p.content, THROUGH as u8)));
+            lacks.push([edge(SHADERS) < f32::MAX, dry.next().is_some(), edge(PLAIN) <= 240.0]);
+        }
+        lacks
+    };
+    let split = |own: u32| [own / 4, own / 4, own - own / 4 * 2];
+    assert_eq!(lacking(&world_with(split)), [[false; 3]; 5]);
+    assert!(lacking(&world()).iter().all(|l| l[0]), "with one seat for all of them somebody goes without everywhere");
 }
 
 /// One place, seen on arrival, after a look at something close by, and after visits elsewhere. What is drawn there may go by

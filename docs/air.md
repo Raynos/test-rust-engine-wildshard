@@ -1,6 +1,10 @@
 # Air: shafts of sun and mist that lies low
 
-A design, not built. Pine Hollow's room draws its mood with it: sun that falls through the crowns
+**The sun's half is built another way:** `zone.look({ sunShadows: true, beams: ... })`, `crates/gpu/src/beams.rs`. When this was
+written the engine had no live shadows. Now they say how far the sun gets, so there is no picture `open` to
+bake, load or keep. The mist is still only this design.
+
+A design. Pine Hollow's room draws its mood with it: sun that falls through the crowns
 in shafts, and cold mist in the hollows. It is a pass over the picture, not planes in the scene, so
 a zone's materials can't do it.
 

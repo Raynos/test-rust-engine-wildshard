@@ -5,6 +5,8 @@ use bytemuck::{Pod, Zeroable};
 use format::{NearPoint, PageHeader, page_kind};
 use glam::{Mat4, Quat, Vec3, Vec4};
 
+use crate::beams::Beams;
+use crate::eye::Eye;
 use crate::sun::STRIPS;
 
 /// Metres from one cell's centre to the next.
@@ -201,6 +203,8 @@ pub struct Looks {
     used: usize,
     /// Of the zones the camera sees. How far it is open only the card knows, in the last row but one.
     pub lens: Option<Lens>,
+    /// The eye of the zone that the camera is in: `eye.rs`. Not both at once.
+    pub eye: Option<Eye>,
 }
 
 impl Default for Looks {
@@ -211,6 +215,7 @@ impl Default for Looks {
             rows,
             used: 0,
             lens: None,
+            eye: None,
         }
     }
 }
@@ -282,6 +287,11 @@ impl Looks {
     pub fn set_lens(&mut self, lenses: [(Option<Lens>, f32); SKIES]) -> bool {
         let lens = Lens::mix(lenses);
         std::mem::replace(&mut self.lens, lens) != lens
+    }
+
+    /// Gives whether it is another than before.
+    pub fn set_eye(&mut self, eye: Option<Eye>) -> bool {
+        std::mem::replace(&mut self.eye, eye) != eye
     }
 
     /// The rows as the card gets them: pieces, each with the number it starts at. `holds`: somebody's lens or eye is at work, and how
@@ -561,6 +571,11 @@ pub struct LampRow {
     pub pulse_rate: f32,
     pub spare: f32,
 }
+
+/// A lamp shines on a cluster only if it's at most so many rows behind the first that reaches it: `ws_lamp_put` in
+/// wgsl/world.wgsl, which also has 14 bits for the row of the first one.
+pub const LAMPS_AHEAD: u32 = 1023;
+const _: () = assert!(PoolSizes::LAPTOP.lamps < 1 << 14);
 
 impl LampRow {
     pub const NO_CONE: [f32; 2] = [-1.5, -2.0];
@@ -1125,12 +1140,19 @@ pub struct View {
     pub sun: Option<Vec3>,
     /// From how many metres towards that sun things still throw a shadow: `sun::ABOVE`, or less where that zone says so.
     pub sun_from: f32,
+    /// How much that picture counts beside the baked sun, from 0 to 1. It is drawn for one zone's sun, so past a border it goes
+    /// over to the next zone's in a single picture, and nobody sees that while it counts for nothing.
+    pub sun_there: f32,
     /// For test tools: draw that picture anew each time.
     pub sun_always: bool,
     /// Pixels each way of the shadow picture.
     pub sun_edge: u32,
+    /// How strong the dark lines are where things meet, 1 is plain. 0: none, and the picture is as without them.
+    pub contact: f32,
     /// Where the camera is has shafts of sun: the way to that sun, and how strong they are. Needs bloom.
     pub shafts: Option<(Vec3, f32)>,
+    /// Where the camera is has sunbeams in the air. Needs bloom, and `sun`.
+    pub beams: Option<Beams>,
     /// Metres from the camera down to the ground, more or less, and 0 for whoever is on foot: from high up that
     /// picture is of less use.
     pub high: f32,
@@ -1294,6 +1316,11 @@ impl View {
         Some([[x, y, strength, width / height], [width, height, self.near, 0.0]])
     }
 
+    /// `ws_contact_row` of contact.wgsl for a picture so many pixels high, `share` of which has come in.
+    pub fn contact_row(&self, share: f32, height: u32) -> [f32; 4] {
+        [self.contact * share, self.near, height as f32 / (2.0 * (self.fov_y * 0.5).tan()), 0.0]
+    }
+
     /// Can the haze of a zone in view hide what stands past its border so well that the sky shows there? `ws_beyond` lets it in
     /// where less than 0.015 is left. A zone whose haze always leaves more never reads the sky's picture.
     pub fn may_show_sky(&self) -> bool {
@@ -1361,9 +1388,12 @@ pub(crate) mod tests {
             trunks: None,
             sun: None,
             sun_from: crate::sun::ABOVE,
+            sun_there: 1.0,
             sun_always: false,
             sun_edge: 4096,
+            contact: 0.0,
             shafts: None,
+            beams: None,
             high: 0.0,
             settle: false,
         }
@@ -1742,7 +1772,7 @@ pub(crate) mod tests {
         "hero corners", "hero indexes", "kind of a crowd", "crowd", "moments of a crowd", "bones of a crowd",
         "where the pages go", "pages that came later", "ground under a crowd", "light of a crowd", "whose light", "order of a crowd",
         "shafts", "bodies", "corners of bodies", "indexes of bodies", "moments of bodies", "bones of bodies", "order of bodies",
-        "light of bodies", "whose light, of bodies", "shadows of bodies", "under the shadows of bodies", "lens", "eye",
+        "light of bodies", "whose light, of bodies", "shadows of bodies", "under the shadows of bodies", "lens", "dark lines", "beams", "now of the eye", "eye",
     ];
 
     /// So that nobody makes a buffer that no budget knows of.

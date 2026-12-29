@@ -36,7 +36,7 @@ fn small_pool_reversals() {
             tile_limit: 6963,
             seen_tris: 4286054.0,
             // So few that kinds lose their seats and get them back.
-            seats: [10, 6, 4, 3, 4],
+            seats: [10, 6, 4, 3, 4, 4, 4],
             ..Config::laptop()
         };
         let mut rig = Rig::new(

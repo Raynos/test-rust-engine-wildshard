@@ -249,7 +249,8 @@ fn ws_sun(stored: f32, rel: vec3f, nrm: vec3f, space: u32, flags: u32) -> f32 {
                  ws_frame.sun[2].y - (dot(ws_frame.sun[1].xyz, at.xyz) + strip.x) / to_sun.w);
   let size = vec2f(textureDimensions(ws_sun_picture));
   let depth = dot(to_sun.xyz, at.xyz) * ws_frame.sun[2].z + strip.y;
-  let part = smoothstep(0.7, 1.0, aside / reach);
+  // Where the camera goes over to a zone with another sun, all of it fades into the baked one: `View::sun_there`.
+  let part = max(smoothstep(0.7, 1.0, aside / reach), 1.0 - strip.w);
   // Blades and leaves are thinner than the soft edge of a shadow, and many lie in front of each other. One look does.
   if ((flags & TWO_SIDED) != 0u) {
     return mix(textureSampleCompareLevel(ws_sun_picture, ws_sun_nearer, to / size, layer, depth), baked, part);

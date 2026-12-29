@@ -62,6 +62,10 @@ impl<S, P> Shafts<S, P> {
         come_in(*self.since.get_or_insert(now), now)
     }
 
+    pub fn steps(&self) -> Option<&S> {
+        self.steps.as_ref()
+    }
+
     pub fn pictures(&self) -> Option<&P> {
         self.pictures.as_ref()
     }

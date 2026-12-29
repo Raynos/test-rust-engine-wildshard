@@ -6,6 +6,7 @@
 //! What a zone shows there itself comes in only once it is whole: its shader and its coarse pictures. Until then the neighbour's stays,
 //! and then it goes over softly. All other zones are whole at once.
 
+use glam::Vec3;
 use gpu::rows::CELL_METRES;
 
 /// Metres from a zone's centre to where the blend starts. It ends as far inside the next one.
@@ -13,6 +14,8 @@ const STARTS: f32 = 250.0;
 /// A zone's lens, and how far the eye is open for who looks in from outside, change the light of the whole picture. On the narrow strip
 /// of the road one would see that as a step, so they come on evenly, from so many metres before the border to so many past it.
 pub const LENS_WAY: [f32; 2] = [250.0, 150.0];
+/// A zone's eye: nothing at its border, so that no neighbour's picture is touched, and all of it so many metres inside.
+pub const EYE_WAY: [f32; 2] = [0.0, 60.0];
 /// Seconds a sky needs to come or go at the least, for jumps and very fast flight.
 const LEAST: f32 = 0.3;
 /// The same for one that comes late, before everybody's eyes.
@@ -96,6 +99,72 @@ fn wanted(cell: [i32; 2], at: [f32; 2], starts: f32, is_zone: impl Fn([i32; 2]) 
         }
     }
     whole(out)
+}
+
+/// The sun of a zone that takes its shadows from the live picture, and what that zone says about them.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Sun {
+    pub to: Vec3,
+    /// `World::stands_high`.
+    pub high: bool,
+    /// `View::sun_from`.
+    pub from: f32,
+}
+
+/// So much more of the sky the next sun has to have before the live picture goes over to it: some 2 m past a border. Whoever stands on
+/// the line, or steps to and fro there, keeps the one they came with.
+const SLACK: f32 = 0.1;
+/// Seconds in which live shadows go: they lie mostly behind the camera by then.
+const GOES: f32 = 1.0;
+/// And in which those of the next sun come. That takes longer, for they lie ahead, and may turn a whole landscape from sunlit to dark.
+const COMES: f32 = 2.5;
+/// The most of that in one picture, in seconds: where pictures take long the shadows take longer, and still don't jump.
+const MOST: f32 = 0.05;
+
+/// For whose sun the live shadow picture is drawn, and how much it counts beside the baked sun. There is one picture for one sun, and
+/// only land with that sun reads it. So on the way to a border nothing changes. Past it the shadows of the zone behind fade into its
+/// baked sun, then the picture changes its sun while it counts for nothing, and the next zone's come.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct LiveSun {
+    pub of: Option<Sun>,
+    /// `View::sun_there`.
+    pub there: f32,
+}
+
+impl LiveSun {
+    /// `suns`: the share of the sky, 0 if it takes no shadows from there, and the sun of each zone in view. Zones with the same sun count as
+    /// one. `drawn`: the sun of the picture that is read already; a new one takes some pictures to be drawn, and would come all at once.
+    /// `dt`: None for a still picture and after a jump, which take what belongs to the place.
+    pub fn step(&mut self, suns: &[(f32, Sun)], drawn: Option<Vec3>, dt: Option<f32>) {
+        // As near as `ws_sun` in entry.wgsl takes two suns for the same.
+        let shown = || suns.iter().filter(|s| s.0 > 0.0);
+        let same = |to: Vec3| shown().filter(move |s| s.1.to.distance(to) <= 1e-4);
+        let all = |to: Vec3| same(to).map(|s| s.0).sum::<f32>();
+        // Of the same sun the zone that has most of the sky, and of two that are the same in that too the first.
+        let most = |a: &&(f32, Sun), b: &&(f32, Sun)| b.0.total_cmp(&a.0);
+        let best = shown().min_by(|a, b| all(b.1.to).total_cmp(&all(a.1.to)).then(most(a, b))).map(|s| s.1);
+        let Some(dt) = dt else {
+            *self = LiveSun { of: best, there: best.is_some() as u32 as f32 };
+            return;
+        };
+        let dt = dt.clamp(0.0, MOST);
+        if let Some(now) = &mut self.of {
+            let has = all(now.to);
+            if has > 0.0 && best.is_none_or(|b| all(b.to) <= has + SLACK) {
+                if let Some((_, zone)) = same(now.to).min_by(most) {
+                    (now.high, now.from) = (zone.high, zone.from);
+                }
+                if drawn == Some(now.to) {
+                    self.there = (self.there + dt / COMES).min(1.0);
+                }
+                return;
+            }
+            self.there = (self.there - dt / GOES).max(0.0);
+        }
+        if self.there == 0.0 {
+            self.of = best;
+        }
+    }
 }
 
 fn whole(mut skies: [Sky; 4]) -> [Sky; 4] {
@@ -370,6 +439,144 @@ mod tests {
             let inside = come([0, 0], [m as f32 - CELL_METRES * 0.5, 40.0], LENS_WAY);
             assert!((to(m as f32) - inside).abs() < 1e-3);
         }
+    }
+
+    const SUNS: [[Vec3; 4]; 4] = [
+        [Vec3::X, Vec3::Y, Vec3::Z, Vec3::NEG_X],
+        [Vec3::X, Vec3::Y, Vec3::Y, Vec3::X],
+        [Vec3::X, Vec3::Y, Vec3::X, Vec3::X],
+        [Vec3::X; 4],
+    ];
+
+    /// What four zones round a corner have to say so many metres from the first one's middle.
+    fn suns(of: [Vec3; 4], x: f32, z: f32) -> [(f32, Sun); 4] {
+        let cell = [x, z].map(|v| (v / CELL_METRES).round() as i32);
+        let s = at(cell, x - cell[0] as f32 * CELL_METRES, z - cell[1] as f32 * CELL_METRES);
+        s.shown.map(|s| {
+            let zone = s.cell[0].clamp(0, 1) + 2 * s.cell[1].clamp(0, 1);
+            (s.share, Sun { to: of[zone as usize], high: zone == 1, from: 100.0 * zone as f32 })
+        })
+    }
+
+    /// Goes a way of so many metres to a picture, `dt` seconds each, and stands for a while at its end. No picture may show a jump. As
+    /// on the card a picture for a new sun is read from the twelfth on. What comes back is how often the sun changed.
+    fn goes(live: &mut LiveSun, of: [Vec3; 4], way: &[[f32; 2]], dt: f32) -> u32 {
+        let (mut changed, mut drawn) = (0, 12);
+        let stands = std::iter::repeat_n(way.last().unwrap(), (5.0 / dt.min(MOST)) as usize);
+        for [x, z] in way.iter().chain(stands) {
+            let was = *live;
+            let read = live.of.filter(|_| drawn >= 12).map(|s| s.to);
+            live.step(&suns(of, *x, *z), read, Some(dt));
+            let step = live.there - was.there;
+            assert!((-MOST / GOES - 1e-6..=MOST / COMES + 1e-6).contains(&step), "a jump at {x}, {z}: {was:?}, {live:?}");
+            drawn += 1;
+            if live.of.map(|s| s.to) != was.of.map(|s| s.to) {
+                assert_eq!(live.there, 0.0, "seen to change at {x}, {z}: {was:?}, {live:?}");
+                (changed, drawn) = (changed + 1, 0);
+            }
+            assert!(drawn >= 12 || live.there == 0.0, "it counts before it is drawn");
+        }
+        changed
+    }
+
+    fn line(from: [f32; 2], to: [f32; 2], step: f32) -> Vec<[f32; 2]> {
+        let n = ((to[0] - from[0]).hypot(to[1] - from[1]) / step).ceil();
+        (0..=n as u32).map(|i| [0, 1].map(|a| from[a] + (to[a] - from[a]) * i as f32 / n)).collect()
+    }
+
+    fn still(of: [Vec3; 4], [x, z]: [f32; 2]) -> LiveSun {
+        let mut live = LiveSun::default();
+        live.step(&suns(of, x, z), None, None);
+        live
+    }
+
+    /// On foot, at a gallop and in flight, with fast pictures and slow ones.
+    #[test]
+    fn live_shadows_go_and_come_past_a_border_and_out_and_back_all_is_as_before() {
+        for of in SUNS {
+            for speed in [1.5, 15.0, 60.0] {
+                for dt in [1.0 / 120.0, 1.0 / 30.0, 0.1] {
+                    let (from, to) = ([EDGE - 60.0, 0.0], [EDGE + 60.0, 0.0]);
+                    let mut live = still(of, from);
+                    let begun = (live.of, live.there);
+                    let changes = (of[0] != of[1]) as u32;
+                    assert_eq!(goes(&mut live, of, &line(from, to, speed * dt), dt), changes);
+                    assert_eq!((live.of, live.there), (still(of, to).of, 1.0), "all of the next zone's");
+                    assert_eq!(goes(&mut live, of, &line(to, from, speed * dt), dt), changes);
+                    assert_eq!((live.of, live.there), begun, "out and back");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn up_to_a_border_live_shadows_stay_whole() {
+        let mut live = still(SUNS[0], [0.0, 0.0]);
+        for [x, z] in line([0.0, 0.0], [EDGE + 1.5, 0.0], 0.25) {
+            live.step(&suns(SUNS[0], x, z), Some(Vec3::X), Some(1.0 / 60.0));
+            assert_eq!((live.of.map(|s| s.to), live.there), (Some(Vec3::X), 1.0), "at {x}");
+        }
+    }
+
+    #[test]
+    fn who_steps_to_and_fro_on_a_border_sees_no_live_shadow_jump() {
+        let mut live = still(SUNS[0], [EDGE - 5.0, 0.0]);
+        for (wide, most) in [(1.5, 0), (3.0, 80), (12.0, 80)] {
+            for step in [0.05, 0.4, 1.0] {
+                let turns = (0..40).map(|i| [EDGE + if i % 2 == 0 { wide } else { -wide }, 0.0]).collect::<Vec<_>>();
+                let way = turns.windows(2).flat_map(|w| line(w[0], w[1], step)).collect::<Vec<_>>();
+                assert!(goes(&mut live, SUNS[0], &way, 1.0 / 60.0) <= most, "{wide} m to both sides");
+            }
+        }
+    }
+
+    /// Wherever that is: while the old ones go, before the next are there, and while they come.
+    #[test]
+    fn who_turns_round_past_a_border_sees_live_shadows_go_on_from_where_they_are() {
+        for speed in [1.5, 5.0, 15.0] {
+            for past in (0..=60).map(|m| m as f32) {
+                let (from, turn) = ([EDGE - 10.0, 0.0], [EDGE + past, 0.0]);
+                let mut live = still(SUNS[0], from);
+                let begun = (live.of, live.there);
+                let step = speed / 60.0;
+                let way = [line(from, turn, step), line(turn, from, step)].concat();
+                assert!(goes(&mut live, SUNS[0], &way, 1.0 / 60.0) <= 2);
+                assert_eq!((live.of, live.there), begun, "turned {past} m past it, at {speed} m/s");
+            }
+        }
+    }
+
+    #[test]
+    fn at_a_corner_of_four_zones_live_shadows_never_jump() {
+        for of in SUNS {
+            for dt in [1.0 / 120.0, 0.05] {
+                // Straight over it, round it in circles, and to and fro on it.
+                let over = line([EDGE - 50.0; 2], [EDGE + 50.0; 2], 15.0 * dt);
+                let round = |wide: f32| (0..2000).map(move |i| (i as f32 * 0.01).sin_cos()).map(move |(a, b)| [EDGE + wide * a, EDGE + wide * b]);
+                let way = over.into_iter().chain(round(0.5)).chain(round(4.0)).chain(round(40.0)).chain([[EDGE + 50.0; 2]]).collect::<Vec<_>>();
+                let mut live = still(of, way[0]);
+                let changed = goes(&mut live, of, &way, dt);
+                assert_eq!((live.of, live.there), (still(of, [EDGE + 50.0; 2]).of, 1.0));
+                assert!(of != [Vec3::X; 4] || changed == 0, "all have the same sun");
+            }
+        }
+    }
+
+    #[test]
+    fn a_still_picture_has_the_live_shadows_of_its_place_whatever_was_before() {
+        for of in SUNS {
+            for place in [[0.0, 0.0], [EDGE - 0.1, 0.0], [EDGE + 0.1, 0.0], [EDGE + 0.1, EDGE - 0.1], [EDGE; 2]] {
+                for before in [LiveSun::default(), still(of, [EDGE * 2.0; 2]), LiveSun { there: 0.3, ..still(of, [EDGE * 2.0, 0.0]) }] {
+                    let mut live = before;
+                    live.step(&suns(of, place[0], place[1]), None, None);
+                    let alone = still(of, place);
+                    assert_eq!((live.of, live.there), (alone.of, 1.0), "at {place:?}");
+                }
+            }
+        }
+        let mut live = still(SUNS[0], [0.0; 2]);
+        live.step(&[], None, None);
+        assert_eq!((live.of, live.there), (None, 0.0), "no zone in view takes its shadows from there");
     }
 
     #[test]

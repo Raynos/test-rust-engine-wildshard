@@ -54,7 +54,7 @@ impl Meter {
         Ok(Meter {
             layout,
             now: buffer(gpu, "lens", size_of::<[[f32; 4]; 2]>() as u64, UNIFORM | COPY_DST)?,
-            eye: buffer(gpu, "eye", 8, STORAGE | 0x4)?, // COPY_SRC
+            eye: buffer(gpu, "eye", 8, STORAGE | COPY_DST | 0x4)?, // COPY_SRC
             pipeline,
             bind: None,
             last: None,
@@ -71,6 +71,12 @@ impl Meter {
     /// The next reading is taken whole, and before the picture is shown.
     pub fn anew(&mut self) {
         self.last = None;
+    }
+
+    /// It goes on from what is written into the buffer that comes back, how far it is open: `eye.x` in lens.wgsl.
+    pub fn goes_on(&mut self) -> &GpuBuffer {
+        (self.last, self.since) = (Some(now_ms()), EVERY);
+        &self.eye
     }
 
     /// Whether this picture is measured: before it is shown, and at its end.

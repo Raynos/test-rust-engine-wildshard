@@ -429,8 +429,14 @@ struct App {
     sun_edge: Option<u32>,
     /// `Params::frame`, or what `testMode` says instead.
     frames: bool,
+    /// What a test wants of the dark lines where things meet: `Params::contact`.
+    contact: Option<f32>,
     /// Shafts of sun where a zone has them: `Params::has_shafts`.
     shafts: bool,
+    /// The same for sunbeams in the air.
+    beams: bool,
+    /// An eye where a zone asks for one: `Params::has_eye`.
+    eyes: bool,
     names: bool,
     /// Colours that a zone's own shader lacks: `View::show_missing` and `View::lose_near`.
     show_missing: bool,
@@ -554,8 +560,11 @@ impl App {
             self.sun = n("sun").map_or(self.params.sun, |s| s as u32);
             self.sun_edge = n("sunEdge").map(|e| e as u32).filter(|e| [1024, 2048, 4096].contains(e));
             self.frames = n("frame").map_or(self.params.frame, |f| f != 0.0);
+            self.contact = n("contact").map(|c| c as f32).or(self.params.contact);
             // The same page with and without them, to find out what they cost. Where `Params::has_shafts` says no there are none.
             self.shafts = self.params.has_shafts() && n("shafts").is_none_or(|s| s != 0.0);
+            self.beams = self.params.has_beams() && n("beams").is_none_or(|b| b != 0.0);
+            self.eyes = n("eye").map_or(self.params.has_eye(), |e| e != 0.0);
             self.part = n("size").filter(|&s| s > 0.0).map(|s| s as f32);
             self.between = n("between").map_or(self.params.between, |b| b.clamp(0.0, 4.0) as u32);
             // The same: a place in one pass and in two, beside each other.
@@ -1587,6 +1596,7 @@ impl App {
             let wrong = world.and_then(|w| {
                 company.go(
                     r,
+                    self.hero.files(),
                     seated,
                     others,
                     sight,
@@ -1716,6 +1726,7 @@ impl App {
         {
             w.still = self.still;
             w.frames = self.frames;
+            w.eyes = self.eyes;
             w.look(turn * Vec3::NEG_Z);
             // If its file fails, nobody comes, and the one that stands there stays.
             let wants = self.horses && self.walking && self.hero.have_horse(self.steed) != GONE;
@@ -1831,11 +1842,14 @@ impl App {
             // Not on phones, until its price is known there.
             sun: world.as_deref().and_then(World::sun).filter(|_| self.sun > 0 && !self.phone),
             sun_from: world.as_deref().map_or(gpu::sun::ABOVE, World::sun_from),
+            sun_there: world.as_deref().map_or(0.0, World::sun_there),
             sun_always: self.sun == 2,
             settle: self.still || world.as_deref().is_some_and(World::arrives),
             // 32 MB, or 8 for a card that has less room.
             sun_edge: self.sun_edge.unwrap_or(if small { 2048 } else { 4096 }),
+            contact: if self.params.low { 0.0 } else { self.contact.unwrap_or_else(|| world.as_deref().map_or(0.0, World::contact)) },
             shafts: world.as_deref().and_then(World::shafts).filter(|_| self.shafts),
+            beams: world.as_deref().and_then(World::beams).filter(|_| self.beams),
             high: (world.as_deref())
                 .filter(|w| !self.walking && !w.stands_high())
                 .map_or(0.0, |w| w.surface(self.camera.at)),
@@ -2210,7 +2224,8 @@ impl App {
             (Now::SeatsTables, seats[1] as f64),
             (Now::SeatsPlants, seats[2] as f64),
             (Now::SeatsModels, seats[3] as f64),
-            (Now::SeatsShaders, seats[4] as f64),
+            // Kinds with shaders of any sort: three rungs, one line.
+            (Now::SeatsShaders, seats[4..].iter().copied().max().unwrap_or(0) as f64),
             (Now::SeatsFilled, w.seats_filled as f64),
             (Now::RowsVisited, w.visited() as f64),
             (Now::ModelRooms, w.rooms_used() as f64),
@@ -2684,7 +2699,10 @@ async fn run(
         sun: params.sun,
         sun_edge: None,
         frames: params.frame,
+        contact: params.contact,
         shafts: params.has_shafts(),
+        beams: params.has_beams(),
+        eyes: params.has_eye(),
         names: false,
         show_missing: false,
         lose_near: false,

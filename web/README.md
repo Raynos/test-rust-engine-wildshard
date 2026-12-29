@@ -71,6 +71,14 @@ repeats what they say.
 |                 |          | zone that says so has; 0 on phones, where 1    |
 |                 |          | switches them on. Never in the low graphics,   |
 |                 |          | and none without `bloom`                       |
+| `beams`         | 1        | 0 leaves out the sunbeams in the air, which    |
+|                 |          | only a zone that says so has; 0 on phones,     |
+|                 |          | where 1 switches them on. Never in the low     |
+|                 |          | graphics, and none without `bloom`             |
+| `eye`           | 1        | 0: no eye gets used to dark and bright, which  |
+|                 |          | only a zone that says so has; 0 on phones,     |
+|                 |          | where 1 switches it on. Never in the low       |
+|                 |          | graphics                                       |
 | `mips`          | 1        | 2: the low graphics mix two mips of a texture, |
 |                 |          | as the full ones always do, to compare         |
 | `detail`        | 1        | share of the full distance at which every step |
@@ -641,6 +649,8 @@ This page adds:
 ```ts
 state(): "loading" | "running" | "done" | "error" | "restarting"
 // `testMode` also takes `hide` and `within`, as in the address, `shafts`: 0 for none of the sun,
+// `beams`: 0 for no sunbeams in the air,
+// `eye`: 0 for none that gets used to dark and bright,
 // `bare`: no plants, and
 // `still`: wind, water, light and the steering of detail stand still, for comparing pictures.
 // `showHidden` draws also what near ground and buildings hide; the picture must stay the same.

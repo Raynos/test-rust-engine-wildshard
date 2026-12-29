@@ -3,7 +3,7 @@
 //! what each rung holds, and what stands in for a kind without it.
 
 use stream::nearest::Stands;
-use stream::seats::{MODELS, RUNGS, Seat, TABLES};
+use stream::seats::{MODELS, Seat};
 
 use super::*;
 use crate::came::Later;
@@ -26,7 +26,7 @@ const PICTURE_ROW: u32 = PICTURE_TILES.next_multiple_of(4);
 const PICTURE_WORDS: u32 = PICTURE_ROW + 4;
 /// Draw lists for zones' own shaders: for solid things, and for see-through materials. Of those nearly
 /// each has its own.
-const OWN_LISTS: [u32; 2] = [BUDGETS[SHADERS][0] + FAR_LISTS, 141];
+const OWN_LISTS: [u32; 2] = [BUDGETS[SHADERS][0] + FAR_LISTS, 139];
 /// So many of the first sort are for looks from afar, one for each zone that sits. They come last, behind what is near.
 const FAR_LISTS: u32 = SEATS[TABLES];
 /// The first of the lists for see-through materials. The baked ones stand before all own ones of their sort.
@@ -43,7 +43,7 @@ const SKY_FIRST: f64 = 0.5;
 const QUIET: u32 = 8;
 
 /// What filling a seat is called where somebody measures it, for each rung.
-const NAMES: [&str; RUNGS] = ["picture", "tables", "plants", "models", "shaders"];
+const NAMES: [&str; RUNGS] = ["picture", "tables", "plants", "models", "shaders", "see-through shaders", "plain shaders"];
 
 /// The rows of all tables, and who has them.
 pub(super) struct Tables {
@@ -113,8 +113,8 @@ pub(super) struct At {
     tables: Option<InTables>,
     plants: Option<Plants>,
     pub models: Option<[Rows; 2]>,
-    /// It has its own shaders, or they are being made.
-    pub shaders: bool,
+    /// It has its own shaders, or they are being made, for each of `needs::OWN`.
+    pub shaders: [bool; 3],
 }
 
 #[derive(Clone, Copy)]
@@ -421,7 +421,7 @@ impl World {
             TABLES => at.tables.is_some(),
             PLANTS => at.plants.is_some(),
             MODELS => at.models.is_some(),
-            _ => at.shaders,
+            rung => at.shaders[rung - SHADERS],
         }
     }
 
@@ -446,7 +446,7 @@ impl World {
                 self.kinds[n].at.models = Some(rows);
                 self.tables.change(s.content, false);
             }
-            _ => self.open_shaders(r, n)?,
+            rung => self.open_shaders(r, n, rung)?,
         }
         Some(true)
     }
@@ -699,20 +699,20 @@ impl World {
         }
     }
 
-    fn open_shaders(&mut self, r: &mut Renderer, n: usize) -> Option<()> {
+    fn open_shaders(&mut self, r: &mut Renderer, n: usize, rung: usize) -> Option<()> {
         let away = self.kind_away(n as u32);
         let k = &mut self.kinds[n];
         let through = |kind: u32| !solid(Variant::from_bits(kind as u8)) as usize;
         let mut count = [0; 2];
-        let own = k.facts.jobs.iter().filter(|j| needs::rung_of(j) == SHADERS);
-        own.for_each(|j| count[through(j.kind)] += 1);
+        let own = k.facts.jobs.iter().enumerate().filter(|j| needs::rung_of(&k.facts, j.0) == rung);
+        own.for_each(|(_, j)| count[through(j.kind)] += 1);
         let lists = &mut self.tables.lists;
         if (0..2).any(|i| lists[i].len() < count[i]) {
             return None;
         }
-        k.request(r, k.shaders(self.own_shaders), SHADERS, away);
+        k.request(r, k.shaders(self.own_shaders), rung, away);
         let sheets = k.facts.looks.iter().enumerate();
-        let sheets = sheets.filter(|(_, l)| through(l.variant) == 1);
+        let sheets = sheets.filter(|(_, l)| rung == THROUGH && through(l.variant) == 1);
         // When there are too few for that, those with one shader share a list.
         let each = sheets.clone().count() <= lists[1].len();
         for (i, look) in sheets.filter(|_| each) {
@@ -727,7 +727,7 @@ impl World {
             r.set_list(k.through[i], list);
         }
         for (i, job) in k.facts.jobs.iter().enumerate() {
-            if needs::rung_of(job) != SHADERS || each && through(job.kind) == 1 {
+            if needs::rung_of(&k.facts, i) != rung || each && through(job.kind) == 1 {
                 continue;
             }
             let variant = Variant::from_bits(job.kind as u8);
@@ -740,8 +740,8 @@ impl World {
             };
             r.set_list(k.lists[i], list);
         }
-        k.at.shaders = true;
-        if k.far_with_near {
+        k.at.shaders[rung - SHADERS] = true;
+        if k.far_with_near && rung == SHADERS {
             k.show_far(r, n as u32, &mut self.tables.far);
             self.tables.change(n as u32, false);
         }
@@ -765,7 +765,7 @@ impl World {
         near.sort_unstable();
         // A kind that stands here more than once goes by its nearest zone.
         let steps = |kind: u32| near.iter().find(|n| n.1 == kind).map_or(3, |n| n.0);
-        let sits = &self.tables.sits[SHADERS];
+        let sits = &self.tables.sits[THROUGH];
         let lists = (0..4).rev().flat_map(|far| {
             let kinds = sits.iter().filter(move |&&k| steps(k) == far);
             kinds.flat_map(|&k| {
@@ -823,15 +823,14 @@ impl World {
                     }
                 }
             }
-            _ => {
-                k.at.shaders = false;
-                if k.far_with_near {
+            rung => {
+                k.at.shaders[rung - SHADERS] = false;
+                if k.far_with_near && rung == SHADERS {
                     k.hide_far(r, &mut self.tables.far);
                     self.tables.change(n as u32, false);
                 }
-                k.write_bits(r, &self.tables.baked);
-                let own = k.lists.iter_mut().zip(&k.facts.jobs);
-                for (list, job) in own.filter(|(_, job)| needs::rung_of(job) == SHADERS) {
+                let own = k.lists.iter_mut().zip(&k.facts.jobs).enumerate();
+                for (_, (list, job)) in own.filter(|j| needs::rung_of(&k.facts, j.0) == rung) {
                     let list = std::mem::replace(list, NONE);
                     if list == NONE {
                         continue;
@@ -848,7 +847,7 @@ impl World {
                     );
                     self.tables.lists[!solid(variant) as usize].push(list);
                 }
-                for (list, look) in k.through.iter_mut().zip(&k.facts.looks) {
+                for (list, look) in k.through.iter_mut().zip(&k.facts.looks).filter(|_| rung == THROUGH) {
                     let list = std::mem::replace(list, NONE);
                     if list != NONE {
                         let list_of_none = DrawList {
@@ -861,7 +860,8 @@ impl World {
                         self.tables.lists[1].push(list);
                     }
                 }
-                self.forget_shaders(r, n, SHADERS);
+                k.write_bits(r, &self.tables.baked);
+                self.forget_shaders(r, n, rung);
             }
         }
     }
@@ -1057,8 +1057,7 @@ impl Kind {
 
     /// With which seat this one of its shaders comes.
     fn rung_of(&self, job: usize) -> usize {
-        let job = &self.facts.jobs[job];
-        if self.far_with_near && job.kind & FAR != 0 { SHADERS } else { needs::rung_of(job) }
+        if self.far_with_near && self.facts.jobs[job].kind & FAR != 0 { SHADERS } else { needs::rung_of(&self.facts, job) }
     }
 
     fn far_job(&self) -> Option<usize> {
@@ -1138,10 +1137,7 @@ impl Kind {
         let Some(tables) = self.at.tables else {
             return;
         };
-        let own = |list: Option<&u32>| {
-            let list = list.copied().filter(|&l| l != NONE);
-            list.filter(|_| self.at.shaders)
-        };
+        let own = |list: Option<&u32>| list.copied().filter(|&l| l != NONE);
         let bits = self
             .facts
             .looks
