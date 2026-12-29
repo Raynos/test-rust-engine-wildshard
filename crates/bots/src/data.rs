@@ -26,6 +26,8 @@ const LOOKS: f64 = 0.25;
 const BOBS: f32 = 0.12;
 /// Metres round a place that throws people into the air which nobody walks over by chance.
 const THROWS: f32 = 3.0;
+/// Metres of a wind's line in which it takes somebody who stands: a metre more than the physics has.
+const MOUTH: f32 = 13.0;
 
 /// Something to climb hand over hand.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -75,6 +77,27 @@ pub struct Spots {
     pub crates: Vec<Vec3>,
     /// Places, and how far round each and how high over it nobody goes: what throws people, and ground without a way on.
     pub shun: Vec<(Vec3, f32, f32)>,
+    /// Winds that go along a line, piece by piece.
+    pub streams: Vec<Stream>,
+}
+
+/// A piece of a wind's line. It takes whoever stands under it only at its mouth, and who rides everywhere, since
+/// they leave the ground at every hump.
+#[derive(Clone, Copy, Debug)]
+pub struct Stream {
+    pub ends: [Vec3; 2],
+    pub round: f32,
+    /// Metres of the line before it.
+    pub gone: f32,
+}
+impl Stream {
+    pub fn takes(&self, at: Vec3, rides: bool) -> bool {
+        let [a, b] = self.ends;
+        let way = b - a;
+        let part = ((at - a).dot(way) / way.length_squared().max(1e-6)).clamp(0.0, 1.0);
+        let is_mouth = self.gone + part * way.length() < MOUTH;
+        (rides || is_mouth) && at.distance(a + way * part) < self.round
+    }
 }
 
 pub struct Kind {
@@ -340,15 +363,16 @@ fn read_winds(text: &str, spots: &mut Spots) {
                 .shun
                 .push((at(0) - Vec3::Y, n[4] + 1.0, n[3] - n[1] + 2.0)),
             ("stream", 12..) => {
-                let places = n[6..].as_chunks::<3>().0;
-                let one = |p: &[f32; 3]| {
-                    (
-                        Vec3::from(*p) - Vec3::Y * (n[0] + 1.0),
-                        n[0] + 0.5,
-                        2.0 * n[0] + 1.0,
-                    )
-                };
-                spots.shun.extend(places.iter().map(one));
+                let mut gone = 0.0;
+                for p in n[6..].as_chunks::<3>().0.windows(2) {
+                    let ends = [Vec3::from(p[0]), Vec3::from(p[1])];
+                    spots.streams.push(Stream {
+                        ends,
+                        round: n[0] + 0.5,
+                        gone,
+                    });
+                    gone += ends[0].distance(ends[1]);
+                }
             }
             ("lost" | "hard", 5) => spots.shun.push((at(0), n[3], n[4])),
             _ => {}
@@ -755,6 +779,16 @@ pub mod made {
         world
     }
 
+    /// The floor with a wind 3 m over it along X = 0, from z = -20 to 40, that reaches 4.5 m.
+    pub fn windy() -> World {
+        let winds = "zone made\nwinds 1\nstream s 4.5 20 8 0 0 0 0 3 -20 0 3 40\n";
+        let mut world = world(&floor());
+        let mut notes = Vec::new();
+        world.kinds[0].hear([winds, "", ""], &mut notes);
+        assert!(notes.is_empty(), "{notes:?}");
+        world
+    }
+
     /// A wall across the floor at z = 10 with a door of 1.2 m at x = 20, and steps up to a terrace behind it.
     pub fn yard() -> World {
         let mut all = floor();
@@ -828,6 +862,23 @@ mod tests {
         read_winds(part(text, "b").unwrap(), &mut spots);
         assert_eq!(spots.shun.len(), 1);
         assert!(part(text, "c").is_none());
+    }
+
+    #[test]
+    fn a_wind_takes_who_stands_at_its_mouth_and_who_rides_everywhere() {
+        let mut spots = Spots::default();
+        // 5 m wide to each side with the half metre, 3 m over the ground, 60 m long.
+        let text = "winds 1\nstream s 4.5 20 8 0 0 0 0 3 0 20 3 0 60 3 0";
+        read_winds(text, &mut spots);
+        let takes = |x, z, rides| {
+            let at = Vec3::new(x, 0.0, z);
+            spots.streams.iter().any(|s| s.takes(at, rides))
+        };
+        assert!(takes(5.0, 0.0, false) && takes(12.0, 0.0, false));
+        assert!(!takes(14.0, 0.0, false) && !takes(40.0, 0.0, false));
+        assert!(takes(14.0, 0.0, true) && takes(40.0, 3.0, true));
+        // Beside it and past its end there is no wind.
+        assert!(!takes(5.0, 4.5, false) && !takes(40.0, 4.5, true) && !takes(65.0, 0.0, true));
     }
 
     #[test]

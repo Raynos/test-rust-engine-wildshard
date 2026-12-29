@@ -60,6 +60,12 @@ pub struct Ground {
     pub moves: bool,
 }
 
+/// Somebody who rides, and how deep their mount wades. None: it goes over water.
+#[derive(Clone, Copy)]
+struct Rider {
+    wades: Option<f32>,
+}
+
 impl Feeler<'_> {
     pub fn fetch(&mut self, at: Vec3) {
         let wide = Vec3::new(2.5, 3.0, 2.5);
@@ -108,14 +114,19 @@ impl Feeler<'_> {
         })
     }
 
-    /// Whether the water there is deeper than a mount wades.
-    fn is_deep(&self, at: Vec3, wades: Option<f32>) -> bool {
+    /// Whether nobody rides there: in water deeper than the mount wades, or in a wind.
+    fn is_shut(&self, at: Vec3, rider: Option<Rider>) -> bool {
         const OVER: f32 = 0.1;
         let deep = |w| {
             let deep = self.touch.under_water(&self.near, at + Vec3::Y * OVER);
             deep.is_some_and(|d| d + OVER > w)
         };
-        wades.is_some_and(deep)
+        rider.is_some_and(|r| r.wades.is_some_and(deep) || self.is_blown(at, true))
+    }
+
+    fn is_blown(&self, at: Vec3, rides: bool) -> bool {
+        let spots = &self.world.kinds[self.near[0].zone as usize].spots;
+        spots.streams.iter().any(|s| s.takes(at, rides))
     }
 
     /// One part of a step, half a metre at most: up, on, and down again.
@@ -139,8 +150,8 @@ impl Feeler<'_> {
         self.goes(from, to, None)
     }
 
-    /// The same for a mount that wades so deep.
-    fn goes(&self, from: Vec3, to: Vec2, wades: Option<f32>) -> Option<Ground> {
+    /// The same for somebody who may ride.
+    fn goes(&self, from: Vec3, to: Vec2, rider: Option<Rider>) -> Option<Ground> {
         let by = to - Vec2::new(from.x, from.z);
         let count = (by.length() / PART).ceil().max(1.0);
         let by = Vec3::new(by.x, 0.0, by.y) / count;
@@ -150,7 +161,7 @@ impl Feeler<'_> {
         };
         for _ in 0..count as u32 {
             here = self.part(here.at, by)?;
-            if self.is_shunned(here.at) || self.is_deep(here.at, wades) {
+            if self.is_shunned(here.at) || self.is_shut(here.at, rider) {
                 return None;
             }
         }
@@ -161,6 +172,7 @@ impl Feeler<'_> {
         let spots = &self.world.kinds[self.near[0].zone as usize].spots;
         let (out, aside) = (at.x.abs().max(at.z.abs()), at.x.abs().min(at.z.abs()));
         out > END + if aside < GATE { 0.8 } else { 0.0 }
+            || self.is_blown(at, false)
             || spots.shun.iter().any(|(p, round, high)| {
                 let by = at - *p;
                 (0.0..*high).contains(&by.y) && by.x.hypot(by.z) < *round
@@ -212,7 +224,7 @@ pub enum Found {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Need {
     /// Room for somebody who rides: a way beside walls costs so much more that it's only taken if there is no other. And
-    /// it leads through no water that is too deep for the zone's own mount.
+    /// it leads through no water that is too deep for the zone's own mount, and through no wind.
     pub rides: bool,
     /// So many places are looked at.
     pub most: usize,
@@ -340,12 +352,12 @@ impl Net {
             return Found::Way(vec![from]);
         }
         let own = &f.world.kinds[f.near[0].zone as usize];
-        let wades = own.wades().filter(|_| need.rides);
+        let rider = need.rides.then(|| Rider { wades: own.wades() });
         f.fetch(goal.at);
         let end = f.ground(goal.at + Vec3::Y * 0.3, 0.9);
-        let wet = |at| f.is_deep(at, wades);
+        let shut = |at| f.is_shut(at, rider);
         // From there and to there nobody rides. That is known at once, without a look at all the ground around.
-        if goal.level && end.is_some_and(|g| wet(g.at)) || wet(from) {
+        if goal.level && end.is_some_and(|g| shut(g.at)) || shut(from) {
             return Found::Nothing;
         }
         /// More than 1: it goes for the goal rather than to look at everything.
@@ -394,7 +406,7 @@ impl Net {
             let dear = 1.0 + tight * if need.rides { 1.5 } else { 0.12 };
             for to in next.into_iter().flatten() {
                 let there = self.nodes[to as usize].at;
-                if f.is_deep(there, wades) {
+                if f.is_shut(there, rider) {
                     continue;
                 }
                 // Swimming is slow.
@@ -470,7 +482,7 @@ fn is_free(f: &mut Feeler, from: Vec3, to: Vec3, rides: bool) -> bool {
     let aside = Vec3::new(by.z, 0.0, -by.x).normalize_or_zero();
     let lines: &[f32] = if rides { &[0.0, 0.8, -0.8] } else { &[0.0] };
     let own = &f.world.kinds[f.near[0].zone as usize];
-    let wades = own.wades().filter(|_| rides);
+    let rider = rides.then(|| Rider { wades: own.wades() });
     lines.iter().all(|s| {
         let (a, b) = (from + aside * *s, to + aside * *s);
         let a = if *s == 0.0 {
@@ -478,7 +490,7 @@ fn is_free(f: &mut Feeler, from: Vec3, to: Vec3, rides: bool) -> bool {
         } else {
             f.go(from, flat(a)).map(|g| g.at)
         };
-        let end = a.and_then(|a| f.goes(a, flat(b), wades));
+        let end = a.and_then(|a| f.goes(a, flat(b), rider));
         end.is_some_and(|g| (g.at.y - to.y).abs() < 0.5 && !g.moves)
     })
 }
@@ -700,6 +712,27 @@ mod tests {
                 },
             ));
         }
+    }
+
+    #[test]
+    fn under_a_wind_one_walks_but_does_not_ride_and_its_mouth_is_gone_round() {
+        let ask = |z: f32, rides: bool| {
+            let world = made::windy();
+            let need = Need {
+                rides,
+                most: 40_000,
+            };
+            let (from, goal) = (Vec3::new(-20.0, 0.0, z), to(20.0, 0.0, z));
+            let found = feel(&world, |f| Net::default().way(f, from, goal, need));
+            let Found::Way(p) = found else {
+                panic!("{found:?}")
+            };
+            p.windows(2).map(|p| p[0].distance(p[1])).sum::<f32>()
+        };
+        let (mouth, middle) = (-15.0, 10.0);
+        assert!(ask(middle, false) < 41.0);
+        assert!(ask(middle, true) > 55.0);
+        assert!(ask(mouth, false) > 41.5);
     }
 
     #[test]
