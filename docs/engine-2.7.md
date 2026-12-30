@@ -11,7 +11,31 @@
 the releases. What moves here is what 2.6 only listed as "after that". After it comes Engine 2.8: every zone's character moves as in its
 clean room, with its ladders, lifts, ziplines, gliders, mounts and Driftwood's diving bell.
 
-**How far:** only finished things count: 3 of 42 with release 53, 7%.
+**How far, 30 December 2026, afternoon:** 27 of 44 rows are done, 61%. Only finished things count. Engine 2.6 goes first: [NEXT.md](../NEXT.md).
+
+## The rows that are open
+
+| Row                                   | State                          |
+|---------------------------------------|--------------------------------|
+| All the voices                        | 442 lines to record, Jake: yes |
+| What the people cost                  | four times the limit, measure  |
+| Every zone beside its clean room      | compared, not all cured        |
+| Sunbeams for any zone                 | written, never looked at       |
+| An eye for dark and bright            | written, never looked at       |
+| Dark lines at the ground              | dropped, 124 MB                |
+| Other faults one can see              | some cured, some left          |
+| Smaller downloads                     | 41 of 454 MB, not proven       |
+| The own look of all ten zones at once | not started                    |
+| Memory                                | see Engine 2.6                 |
+| No jumps, no holes, no flicker        | fast flight still pops in      |
+| 120 FPS over the whole world          | after 2.6                      |
+| Lifts that keep everybody             | two shuttles still don't       |
+| A phone start one second shorter      | built, takes too much memory   |
+| The Mac app                           | doesn't start at the moment    |
+| Two people in two homes               | not started                    |
+| 48 hours without a new error          | after the last release         |
+
+The tables further down are of 27 and 28 December.
 
 ## The milestones, in this order
 
@@ -38,7 +62,7 @@ The plan with its rules and budgets: [npc-plan.md](npc-plan.md). Friendly people
 |--------------------------------------------------|-------------------|
 | Seven zones, on computers and phones             | online since 52   |
 | Nine Dragon City: 690 people, 67 of them talk    | online with 53    |
-| Sky Reach: 26 people                             | built             |
+| Sky Reach: 26 people                             | online since 53.4 |
 | The city's people on the iPhone 13               | 6 of 690          |
 | Voices: Brasscap 35, Driftwood 74                | online since 52   |
 | Voices: Pine Hollow 62 and more, the city        | in work           |
@@ -51,7 +75,7 @@ The plan with its rules and budgets: [npc-plan.md](npc-plan.md). Friendly people
 
 | What                                             | State             |
 |--------------------------------------------------|-------------------|
-| Sky Reach's original                             | in work           |
+| Sky Reach's original                             | online, 61.2      |
 | Sunbeams through the air, for any zone           | built, in 53.1    |
 | An eye that gets used to dark and bright         | planned           |
 | Dark lines where things meet the ground          | dropped: 124 MB   |
@@ -85,8 +109,8 @@ The plan with its rules and budgets: [npc-plan.md](npc-plan.md). Friendly people
 
 | What                                             | State             |
 |--------------------------------------------------|-------------------|
-| The MMO's 17 small zones                         | carried over      |
-| The new grid                                     | planned           |
+| The MMO's 17 small zones                         | online            |
+| The new grid                                     | online            |
 
 - The village stands once, in the middle. Each of the nine zones comes three times as often as each of the 17 small ones: about 447
   cells and 149. None beside a copy of itself. Glowfen leaves the map with 53.1. The test zone never goes on it.
