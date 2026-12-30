@@ -266,7 +266,7 @@ impl Cast {
                     return Ok(read);
                 }
                 let file = crate::hero::fetch(&url, false).await?;
-                crate::ready::aside(move || if phone { Read::lite(&file) } else { Read::new(&file) }).await
+                crate::ready::crowd(move || if phone { Read::lite(&file) } else { Read::new(&file) }).await
             });
             self.comes = Some((zone.to_owned(), Stage::Fetched(read)));
         }
