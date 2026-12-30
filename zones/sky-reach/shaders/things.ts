@@ -8,7 +8,8 @@ import { shader } from './common.ts';
 
 // Timber, plain paint, linen and cut quarry stone.
 const WOOD = /* wgsl */ `
-fn surface_@me(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
+fn surface_@me(raw: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
+  let p = @across(raw);
   let finish = $finish;
   let ao = p.col.a;
   let sss = $through;
@@ -61,18 +62,19 @@ fn surface_@me(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   }
   return @end(col, 1.0, n, p, z);
 }`;
-export const wood = shader({ name: 'wood', uses: ['air', 'toon', 'gloss'], textures: ['plate'], params: { finish: 0, through: 0 }, code: WOOD });
+export const wood = shader({ name: 'wood', uses: ['across', 'air', 'toon', 'gloss'], textures: ['plate'], params: { finish: 0, through: 0 }, code: WOOD });
 /** The same, where it moves: washing, banners, hanging roots. */
 export const cloth = shader({
-  name: 'cloth', uses: ['air', 'toon', 'gloss', 'sway'], textures: ['plate'], params: { finish: 0, through: 0 }, extra: ['sway'], maxOffset: 1.5,
+  name: 'cloth', uses: ['across', 'air', 'toon', 'gloss', 'sway'], textures: ['plate'], params: { finish: 0, through: 0 }, extra: ['sway'], maxOffset: 1.5,
   code: `fn move_cloth(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f { return @sway(v.pos, v.extra.x, v.time); }${WOOD}`,
 });
 
 // Laid stone, boulders and paving. Beds are counted along uv.y, which is height on any wall.
 export const stone = shader({
-  name: 'stone', uses: ['air', 'toon', 'gloss', 'facet'], textures: ['plate'], params: { paved: 0 },
+  name: 'stone', uses: ['across', 'air', 'toon', 'gloss', 'facet'], textures: ['plate'], params: { paved: 0 },
   code: /* wgsl */ `
-fn surface_stone(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
+fn surface_stone(raw: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
+  let p = @across(raw);
   let ao = p.col.a;
   let n = normalize(mix(p.nrm, @facet(p), .38));
   var albedo = p.col.rgb;
@@ -111,10 +113,11 @@ fn surface_stone(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 
 // Bushes, moss, vines and hedges made of solid leaves.
 export const foliage = shader({
-  name: 'foliage', uses: ['air', 'toon', 'sway'], params: { through: 0 }, extra: ['sway'], maxOffset: 1.5,
+  name: 'foliage', uses: ['across', 'air', 'toon', 'sway'], params: { through: 0 }, extra: ['sway'], maxOffset: 1.5,
   code: /* wgsl */ `
 fn move_foliage(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f { return @sway(v.pos, v.extra.x, v.time); }
-fn surface_foliage(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
+fn surface_foliage(raw: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
+  let p = @across(raw);
   var albedo = p.col.rgb * (.82 + .36 * ws_noise2(p.uv * 1.9));
   albedo = mix(albedo, albedo * vec3f(1.22, 1.1, .72), smoothstep(.55, .85, ws_noise2(p.uv * .6 + 7.0)) * .45);
   return @end(@toon(albedo, p.nrm, p.col.a, $through, p.sun, p, z), 1.0, p.nrm, p, z);
@@ -123,9 +126,10 @@ fn surface_foliage(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 
 // Metal: bronze, brass and iron.
 export const metal = shader({
-  name: 'metal', uses: ['air', 'toon', 'gloss'], textures: ['plate'],
+  name: 'metal', uses: ['across', 'air', 'toon', 'gloss'], textures: ['plate'],
   code: /* wgsl */ `
-fn surface_metal(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
+fn surface_metal(raw: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
+  let p = @across(raw);
   let near = 1.0 - smoothstep(16.0, 54.0, p.dist);
   let d = ws_tex(m, $plate, p.uv * .37, p.ddx_uv * .37, p.ddy_uv * .37);
   let worn = smoothstep(.45, .82, d.g + d.r * .21) * near;
@@ -137,10 +141,11 @@ fn surface_metal(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 
 // Anything that glows: lanterns, runes, embers, gills. extra = sway, light given off.
 export const lamp = shader({
-  name: 'lamp', uses: ['air', 'toon', 'sway'], params: { fire: 0 }, extra: ['aLamp'], maxOffset: 1.5,
+  name: 'lamp', uses: ['across', 'air', 'toon', 'sway'], params: { fire: 0 }, extra: ['aLamp'], maxOffset: 1.5,
   code: /* wgsl */ `
 fn move_lamp(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f { return @sway(v.pos, v.extra.x, v.time); }
-fn surface_lamp(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
+fn surface_lamp(raw: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
+  let p = @across(raw);
   let q = dot(p.uv, vec2f(2.14, 4.65));
   let flicker = mix(1.0, .98 + .18 * sin(q + p.time * 12.7) + .24 * sin(q * 2.11 - p.time * 17.35), $fire);
   let near = 1.0 - smoothstep(16.0, 54.0, p.dist);
@@ -151,9 +156,10 @@ fn surface_lamp(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 
 // Coats, feathers, skin and nacre: the animals, the storm dragon and the carved beasts.
 export const hide = shader({
-  name: 'hide', uses: ['air', 'toon', 'gloss'], textures: ['plate'], params: { finish: 0, through: 0 },
+  name: 'hide', uses: ['across', 'air', 'toon', 'gloss'], textures: ['plate'], params: { finish: 0, through: 0 },
   code: /* wgsl */ `
-fn surface_hide(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
+fn surface_hide(raw: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
+  let p = @across(raw);
   let f = $finish;
   let ao = p.col.a;
   let near = 1.0 - smoothstep(16.0, 54.0, p.dist);

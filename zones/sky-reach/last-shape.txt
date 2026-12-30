@@ -1,0 +1,12 @@
+# Islands that Sky Reach keeps in its last shape, the 156 points that all zones far away see of it. The cook's word for it is
+# islands=<this file>. It keeps as many of the largest islands as there is room for, and these first: they are too small
+# to be sure of a place among them, but the shape before showed them well, and nobody should miss an island that was
+# there yesterday.
+# The middle of each island in metres, x y z. The cook stops if no island has its middle within 10 m of a place.
+145 -135 175  # the lower one of Sunken Belfry, 56 m
+224 -186 75   # the lowest one in the east, 48 m
+184 170 102   # beside Heights Dock, 36 m
+208 134 206   # Aerie, 64 m: only just among the largest
+-208 111 -196 # Skyfold, 67 m: the same
+-204 164 195  # Crow's Perch, 64 m: number 25 by size, the next two are for tight days too
+205 150 -200  # Galespine, 63 m: number 22

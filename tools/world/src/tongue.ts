@@ -1,17 +1,18 @@
 // The way in on foot, where a zone's own bridge hangs out of its gate and is barred: a tongue of the gate's own land that lies beside the bridge, from
 // the road's bank to the border and not a step further. Behind the land's edge the zone stays as it is. Where that edge comes out over the border, the
-// tongue ends in it; where it doesn't, the tongue ends at the border, a little higher than the edge, and a running jump leads over.
+// tongue ends in it; where it doesn't, the tongue ends at the border, a little higher than the edge, and widens there, so that whoever comes over the gap at a slant lands on it too.
 //
 // It wears what the gate's land wears: the same material, and at each point what the land has at a point that looks the same way.
 import type { OpenPack } from '../../../packages/sdk/src/read.ts';
 import { PITCH, SIDE } from '../../../zones/roads/bend.ts';
-import { UNDER } from './underpass.ts';
 
 /** Metres. `s`: its middle beside the bridge's; `half`: half its width; `road`: where it leaves the road's level ground. `over`: how much higher than the
  * land's edge it ends where one has to jump. `fall`: the steepest that it dips on its way; */
 export const TONGUE = { s: -5, half: 1.3, road: PITCH / 2 - 9.4, over: .15, fall: .37, thin: .9 } as const;
-/** The stairs' foot and head, in metres out, and between which places along they stand. */
-export const STAIRS = { from: 253.8, to: 258, along: [1.75, UNDER.half] } as const;
+/** Where the land ends before the border: between which places along it reaches there, the right one beside the bridge. It keeps its right side out to `stays`,
+ * where the bridge is barred, and is as narrow as elsewhere from `until` on, left and right. */
+export const FAN = { left: -10.2, right: -1.62, stays: 252.6, until: [258.5, 256.2] } as const;
+const ease = (a: number, b: number, v: number): number => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 type Three = [number, number, number];
 /** Where the land at a gate ends beside the bridge, in metres out, its height there, and whether one has to jump to it. */
 export interface Rim { u: number; y: number; jump: boolean }
@@ -42,7 +43,8 @@ export function wearOf(open: OpenPack, instance: number, out: (x: number, z: num
 
 /** The tongue at one gate. `bank`: the verge's height; `at`: from metres out, along and up to the zone's metres. */
 export function tongue(rim: Rim, bank: (u: number, s: number) => number, wear: ReturnType<typeof wearOf>, names: readonly { name: string; size: number }[], at: (u: number, s: number, y: number) => Three, seed: number): Tongue {
-  const from = rim.jump ? SIDE + .04 : Math.max(SIDE + .04, rim.u - .7), first = rim.jump ? rim.y + TONGUE.over : rim.y - .03, start = rim.jump ? from : rim.u, long = TONGUE.road - start, dip = TONGUE.fall * long / Math.PI;
+  // Where one has to jump, it begins at the border, straight across: each step that it stands back makes the jump longer.
+  const from = rim.jump ? SIDE + .01 : Math.max(SIDE + .04, rim.u - .7), first = rim.jump ? rim.y + TONGUE.over : rim.y - .03, start = rim.jump ? from : rim.u, long = TONGUE.road - start, dip = TONGUE.fall * long / Math.PI;
   const height = (u: number): number => { const t = Math.min(1, Math.max(0, (u - start) / long)); return first * (1 - t) - dip * Math.sin(Math.PI * t) ** 2 - (u < start ? (start - u) * .45 : 0); };
   const pos: number[] = [], up: number[] = [], down: number[] = [], uv: number[] = [], col: number[] = [], extra = names.map((n): Attribute => ({ ...n, data: [] }));
   const put = (u: number, s: number, y: number, way: 0 | 1 | 2, like: [number, number] = [2 * start - u, s]): number => { const w = wear(way ? Math.min(u, rim.u) : Math.max(SIDE - 13, like[0]), like[1], way ? y : rim.y, way); pos.push(...at(u, s, y)); uv.push(...w.uv); col.push(...w.col); w.extra.forEach((e, k) => extra[k]!.data.push(...e)); return pos.length / 3 - 1; };
@@ -51,11 +53,12 @@ export function tongue(rim: Rim, bank: (u: number, s: number) => number, wear: R
     const u = from + (TONGUE.road + .9 - from) * i / n, y = height(u), end = i === 0 && rim.jump, d = (k: number): number => dice(seed * 131 + i, k), b = Math.min(bank(u, TONGUE.s - TONGUE.half), bank(u, TONGUE.s + TONGUE.half));
     // The brink is broken: it goes in and out, and sags. On the bridge's side it keeps clear of the cutting's wall.
     const l = -TONGUE.half - .1 + d(1) * .55, r = TONGUE.half - .06 + d(2) * .2, sag = .07 + (d(3) + .5) * .1, thick = Math.max(TONGUE.thin + (d(4) + .5) * .5 + 4.5 * ((u - SIDE) / 21) ** 1.6, 0), keel = Math.max(y - thick, Math.min(b, y) - 1), deep = y - keel, mid = d(5) * .5;
-    const back = (k: number): number => (end ? .25 + (d(k) + .5) * .35 : 0);
-    const S = (k: number): number => TONGUE.s + k;
+    const wide = rim.u < SIDE + 1, L = wide ? FAN.left + (TONGUE.s - TONGUE.half - FAN.left) * ease(SIDE + .3, FAN.until[0], u) : TONGUE.s - TONGUE.half, R = wide ? FAN.right + (TONGUE.s + TONGUE.half - FAN.right) * ease(FAN.stays, FAN.until[1], u) : TONGUE.s + TONGUE.half;
+    // `k`: metres from the middle of a tongue that isn't wider; from the brinks the same few centimetres, between them in proportion.
+    const S = (k: number): number => { const t = Math.min(1, Math.max(0, (k + TONGUE.half) / (2 * TONGUE.half))); return L + (R - L) * t + (k - (t * 2 - 1) * TONGUE.half); };
     rows.push({
-      top: [put(u + back(6), S(l), y - sag, 0), put(u + back(7) * .4, S(-.62), y - .01, 0), put(u, S(d(8) * .3), y - .03, 0, [2 * start - u, d(9) * 1.2]), put(u + back(10) * .4, S(.62), y - .01, 0), put(u + back(11), S(r), y - sag, 0)],
-      under: [put(u + back(6), S(l), y - sag, 1), put(u + back(12) + .1, S(l - .12 + d(13) * .3), y - deep * (.4 + d(14) * .2), 1), put(u + (end ? .55 : 0), S(mid), keel, 2), put(u + back(15) + .1, S(r - .02 - (d(16) + .5) * .3), y - deep * (.4 + d(17) * .2), 1), put(u + back(11), S(r), y - sag, 1)],
+      top: [put(u, S(l), y - sag, 0), put(u, S(-.62), y - .01, 0), put(u, S(d(8) * .3), y - .03, 0, [2 * start - u, d(9) * 1.2]), put(u, S(.62), y - .01, 0), put(u, S(r), y - sag, 0)],
+      under: [put(u, S(l), y - sag, 1), put(u + (end ? .25 : .1), S(l - .12 + d(13) * .3), y - deep * (.4 + d(14) * .2), 1), put(u + (end ? .55 : 0), S(mid), keel, 2), put(u + (end ? .25 : .1), S(r - .02 - (d(16) + .5) * .3), y - deep * (.4 + d(17) * .2), 1), put(u, S(r), y - sag, 1)],
     });
   }
   // Which way a triangle faces hangs on how `at` turns the gate; one look at it settles all.
@@ -66,17 +69,6 @@ export function tongue(rim: Rim, bank: (u: number, s: number) => number, wear: R
   const { top, under } = rows[0]!, tip = [1, 2, 3].map((k) => { const [x, , z] = [pos[top[k]! * 3]!, 0, pos[top[k]! * 3 + 2]!], i = put(0, 0, height(from), 1); pos.splice(i * 3, 3, x, pos[top[k]! * 3 + 1]!, z); return i; }), brink = [under[0]!, ...tip, under[4]!];
   for (let k = 1; k < 5; k++) tri(down, brink[k - 1]!, brink[k]!, under[2]!); tri(down, under[0]!, under[2]!, under[1]!); tri(down, under[4]!, under[3]!, under[2]!);
   return { pos, top: up, under: down, uv, col, extra, rim, height };
-}
-
-/**
- * The stairs out of the passage. Its floor falls away from under the road, with the bridge low over it and room for a head on both sides alone; further out one
- * can go about under the bridge. There, on the side away from the tongue, they lead up over the cutting's wall onto the bank, and that is walked up to the road.
- * Boxes: metres out from and to, along from and to, height from and to.
- */
-export function stairs(bank: (u: number) => number): [number, number, number, number, number, number][] {
-  const { from, to, along: [a, b] } = STAIRS, first = bank(SIDE), floor = (u: number): number => Math.min(bank(u), first + (UNDER.floor - first) * (u - SIDE) / (UNDER.mouth - SIDE)), top = Math.max(bank(to), bank(to + 1.2)) + UNDER.over + .03, foot = floor(from), n = Math.ceil((top - foot) / .29), out: ReturnType<typeof stairs> = [[to, to + 1.2, a, UNDER.half + UNDER.wall + .1, floor(to) - .3, top]];
-  for (let i = 1; i < n; i++) { const u = from + (to - from) * (i - 1) / (n - 1); out.push([u, u + (to - from) / (n - 1), a, b, floor(u) - .3, foot + (top - foot) * i / n]); }
-  return out;
 }
 
 /** The piece of the zone that is the ground at a place on its gate's land: the instance whose surface lies there. */

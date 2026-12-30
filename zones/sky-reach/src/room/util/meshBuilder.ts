@@ -9,7 +9,7 @@
  */
 import { BoxGeometry, BufferAttribute, BufferGeometry, Color, ConeGeometry, CylinderGeometry, IcosahedronGeometry, LatheGeometry, Matrix3, OctahedronGeometry, Matrix4, Quaternion, SphereGeometry, TorusGeometry, Vector2, Vector3 } from 'three';
 import { noise3 } from './noise.ts';
-import { blobDetail, openEnds, sides } from '../../slim.ts';
+import { blobDetail, chance, flatLids, openEnds, sides, turns } from '../../slim.ts';
 
 /** Surface kinds understood by the world shader. */
 export const KIND = {
@@ -73,6 +73,11 @@ function grainCode(g: Paint['grain'], matrix: Matrix4): number {
 }
 
 const geoCache = new Map<string, BufferGeometry>();
+function drum(top: number, seg: number, open: boolean): BufferGeometry {
+  const g = new CylinderGeometry(top, 1, 1, seg, 1, open);
+  if (!open) flatLids(g, seg);
+  return g;
+}
 function cached(key: string, make: () => BufferGeometry): BufferGeometry {
   let g = geoCache.get(key);
   if (!g) {
@@ -228,7 +233,7 @@ export class MeshBuilder {
       this.pos.push(_v.x, _v.y, _v.z);
       this.nor.push(_n.x, _n.y, _n.z);
       let j = 1;
-      if (jit) j = 1 + (hash(i * 7.31 + seed * 13.7) - 0.5) * 2 * jit;
+      if (jit) j = 1 + chance((hash(i * 7.31 + seed * 13.7) - 0.5) * 2) * jit;
       this.col.push(
         clamp255((c0[0] + (c1[0] - c0[0]) * t) * j),
         clamp255((c0[1] + (c1[1] - c0[1]) * t) * j),
@@ -260,7 +265,7 @@ export class MeshBuilder {
   cyl(rTop: number, rBot: number, h: number, seg: number, paint: Paint, x = 0, y = 0, z = 0, open = false): this {
     seg = sides(seg, Math.max(rTop, rBot) * this.size);
     const key = `cyl:${(rTop / Math.max(rBot, 1e-4)).toFixed(3)}:${seg}:${open}`;
-    const g = cached(key, () => new CylinderGeometry(rTop / Math.max(rBot, 1e-4), 1, 1, seg, 1, open));
+    const g = cached(key, () => drum(rTop / Math.max(rBot, 1e-4), seg, open));
     const rb = Math.max(rBot, 1e-4);
     return this.add(g, paint, _m3.makeScale(rb, h, rb).setPosition(x, y + h / 2, z));
   }
@@ -281,6 +286,7 @@ export class MeshBuilder {
   }
   torus(r: number, tube: number, rseg: number, tseg: number, paint: Paint, x = 0, y = 0, z = 0, arc = Math.PI * 2): this {
     rseg = sides(rseg, tube * this.size);
+    tseg = turns(tseg, (r + tube) * this.size, arc);
     const g = cached(`tor:${(tube / r).toFixed(3)}:${rseg}:${tseg}:${arc.toFixed(3)}`, () => new TorusGeometry(1, tube / r, rseg, tseg, arc));
     return this.add(g, paint, _m3.makeScale(r, r, r).setPosition(x, y, z));
   }
@@ -292,6 +298,7 @@ export class MeshBuilder {
   }
   /** Surface of revolution from [radius, y] pairs. */
   lathe(profile: [number, number][], seg: number, paint: Paint, x = 0, y = 0, z = 0): this {
+    seg = turns(seg, Math.max(...profile.map(([r]) => r)) * this.size);
     const g = new LatheGeometry(
       profile.map(([r, yy]) => new Vector2(r, yy)),
       seg,
@@ -319,7 +326,7 @@ export class MeshBuilder {
     const thick = Math.max(r, rEnd) * this.size, open = openEnds(thick);
     seg = sides(seg, thick);
     const key = `cyl:${(rEnd / r).toFixed(3)}:${seg}:${open}`;
-    const g = cached(key, () => new CylinderGeometry(rEnd / r, 1, 1, seg, 1, open));
+    const g = cached(key, () => drum(rEnd / r, seg, open));
     _m3.compose(_v3.addVectors(a, b).multiplyScalar(0.5), _q, _v4.set(r, len, r));
     return this.add(g, paint, _m3);
   }

@@ -51,8 +51,6 @@ The order stands in `tools/packs.sh comp|phones FOLDER`, which does every step u
 Southgate), `lean.ts` for phones, `cells.ts` and `floors.ts` for both. Build each pack from one commit with nothing changed beside it, and write down its sum. Of 28 December: 94,320,592 bytes, and 84,054,771 for phones.
 
 Release 61.2 (30 December): the computers' file is cooked with `COOK_ALONE=1` and `rounded shut`. The list `last-shape.txt` isn't used by it.
-The files of 61.2 were made from newer source than what lies here: the release's commit has only the marks, the map and the picture from above. The rest of the
-source, with the tools named above and the tongue of land as it is described, comes to main right after the release.
 
 ## How it stands (2026-12-27)
 

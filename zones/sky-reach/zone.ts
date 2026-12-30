@@ -11,12 +11,18 @@ import type { TrunkCollider } from './src/room/world/flora.ts';
 import type { Zone as RoomZone } from './src/room/world/zone.ts';
 import { applyMotions, type Loop, type Motions } from './src/motion.ts';
 import { cutAcross, endBehindWalls } from './src/edge.ts';
+import { shutBelow } from './src/shut.ts';
 import * as air from './shaders/air.ts';
 import { mistFloor, mistWalls } from './src/mist.ts';
+import { lightenMovers } from './src/aboard.ts';
 import { gatherMoving, gatherSmall } from './src/leave.ts';
+import { pairUp } from './src/pairs.ts';
+import { keepPosts } from './src/posts.ts';
 import { lookFromAfar, partByDistance } from './src/tiers.ts';
-import { coarser, land } from './src/slim.ts';
+import { coarser, ground } from './src/slim.ts';
 import { boats } from './src/boats.ts';
+import { southLip } from './src/lip.ts';
+import { returnCage } from './src/cage.ts';
 import { winds } from './src/winds.ts';
 import { ROAD, roomGrade } from './shaders/common.ts';
 import { sky } from './shaders/sky.ts';
@@ -31,21 +37,25 @@ export default defineZone({ slug: 'sky-reach', name: 'Sky Reach', seed: 4177, so
   applyMotions(room.scene, motions as unknown as Motions, (name, object, loop) => { loops.set(object, loop); zone.mover(name, moves(object), {
     seconds: loop.seconds, keys: loop.keys.map(([at, x, y, z, ...q]) => ({ at, position: [x, y, z] as const, rotation: new Quaternion(...q).normalize() })), ...(loop.spin ? { spin: loop.spin } : {}),
   }); });
+  returnCage(zone, room.scene, room.zone, moves, loops);
   const parted = partByDistance(room.scene, afar); if (process.env.SKY_REACH_TELL) console.log('the room\'s own distances, in triangles', parted);
+  // Southgate's lip is drawn here and taken out of the finished pack again (tools outside this folder). Its solid never goes in: the ring lays its path, its cliff and its
+  // tongue of land against the solid ground it finds at the gate, so with the lip in, they would be made for ground that no pack has.
+  southLip(room.scene, room.world.islands);      // (not before: the lines above find things by their place in the room's scene)
   world.name = 'world';
   world.position.y = -ROAD;      // the room's roads run at y 250; the engine's run at 0
   world.add(...room.scene.children);
   zone.add(world);
   rides(zone, room.zone);
   const report = convert(zone.scene, zone);
-  const ended = endBehindWalls(world), small = gatherSmall(world), moving = gatherMoving(world); if (process.env.SKY_REACH_TELL) console.log('behind the walls of the passages', ended, 'small things that leave', small, 'and on what moves', moving);
+  const ended = endBehindWalls(world), pairs = pairUp(world), posts = keepPosts(world), small = gatherSmall(world), moving = gatherMoving(world), aboard = lightenMovers(world, loops, ROAD); if (process.env.SKY_REACH_TELL) console.log('behind the walls of the passages', ended, 'pairs of a fine and a plain shape', pairs, 'posts kept from afar', posts, 'small things that leave', small, 'and on what moves', moving, 'the whale and the ship', aboard);
   // A trial, off: seen from outside, the walls of mist have straight edges against the clouds. Until a shape can keep
   // its shader at every distance, and so show only what it should from there, they stay out. SKY_REACH_MIST=walls or outside shows them.
   if (process.env.SKY_REACH_MIST) {
     const outside = process.env.SKY_REACH_MIST === 'outside', mist = surface(air.mist, { outside: outside ? 1 : 0 }, outside ? { alpha: 'mask', cutoff: .5 } : {});
     zone.add(mistWalls(mist)); if (outside) zone.add(mistFloor(mist));
   }
-  solids(room.solids, world);
+  solids(room.solids, world); pierRails(room.solids, world); shutBelow(world, ROAD);
   zone.mount('ship', { where: ['land', 'air'] });
   winds(zone.winds, room);
   caps(room.world.trunkColliders, world);
@@ -60,7 +70,8 @@ export default defineZone({ slug: 'sky-reach', name: 'Sky Reach', seed: 4177, so
   zone.cliffs({ clouds: 'ground' });
   zone.underfoot('ground');
   zone.hero('windrider'); zone.tryLook({ frame: { dark: .118, from: .3 } });
-  zone.look({ sunShadows: true, below: true });   // The sea of cloud under the islands is its own.
+  zone.look({ sunShadows: true, below: true, evenGlow: true });   // The sea of cloud under the islands is its own.
+  // evenGlow: its ground hands over finished light. Without it Low mixed colour and strength apart where the floor picture ends, and a line far too bright ran round every lawn.
   // The room's own air, fitted.
   zone.fog({ colour: new Color(.476, .335, .53), density: .000242, low: { density: .0014, height: 325 }, most: .913, beyond: 1 });
   zone.halo('#ffb070');
@@ -96,6 +107,23 @@ function caps(trunks: readonly TrunkCollider[], world: Object3D): void {
   if (!all.children.length) throw new Error('no caps of mushrooms found: what are they called now?');
 }
 
+/**
+ * The landing piers have ropes for railings, and the room holds people there with a box along each side (`pier` in room/world/windfall/pier.ts).
+ * The cook makes solid what is drawn, and ropes are too thin for that: people ran through them and fell. So these boxes stand here once more,
+ * for whoever is on foot. Boats, gliders and the camera pass.
+ */
+function pierRails(from: Physics, world: Object3D): void {
+  const verts: number[] = [], index: number[] = [];
+  for (const s of from.solids) {
+    if (s.gone || s.mover || s.box?.h[0] !== .08 || s.box.h[1] !== .6) continue;
+    const base = verts.length / 3; verts.push(...s.verts); for (const i of s.index) index.push(base + i);
+  }
+  // Five piers with two sides each: the ferries' at Kitewick, Anchorhold and Eastgate, the fishers' wharf, and the dock in the Heights.
+  if (verts.length !== 10 * 24) throw new Error(`${verts.length / 24} railings of piers found, not 10: how large are they now?`);
+  const geometry = new BufferGeometry(); geometry.setAttribute('position', new BufferAttribute(Float32Array.from(verts), 3)); geometry.setIndex(index); geometry.computeVertexNormals();
+  const mesh = solid(new Mesh(geometry), { surface: 'wood', onFoot: true }); mesh.name = 'solid pier rails'; mesh.visible = false; world.add(mesh);
+}
+
 /** What the room's own physics stood on, as hidden shapes: one for each surface, and one for each deck that moves. */
 function solids(from: Physics, world: Object3D): void {
   const groups = new Map<string, { surface: string; on: Object3D; verts: number[]; index: number[] }>();
@@ -104,7 +132,7 @@ function solids(from: Physics, world: Object3D): void {
     if (s.gone) continue;
     const key = `${s.surface} ${s.mover ?? ''}`; let g = groups.get(key);
     if (!g) groups.set(key, (g = { surface: s.surface, on: s.mover ? from.platforms.get(s.mover)!.object : world, verts: [], index: [] }));
-    const lawn = s.kind === 'mesh' && s.surface === 'grass', { verts, index } = s.kind !== 'mesh' ? s : lawn ? { verts: s.verts, index: land(s.verts, s.index, .1, .9) } : coarser(s.verts, s.index, .02);
+    const lawn = s.kind === 'mesh' && s.surface === 'grass', { verts, index } = s.kind !== 'mesh' ? s : lawn ? { verts: s.verts, index: ground(s.verts, s.index) } : coarser(s.verts, s.index, .02);
     // The barred bridges end behind the walls of the passages, what is solid of them as well. (the room's heights are 250 m over the zone's)
     const base = g.verts.length / 3, at = [...verts], over = s.mover ? null : cutAcross(at.map((v, i) => (i % 3 === 1 ? v - ROAD : v)), index, (a, b, t) => { for (let k = 0; k < 3; k++) at.push(at[a * 3 + k]! + (at[b * 3 + k]! - at[a * 3 + k]!) * t); });
     for (const v of at) g.verts.push(v); for (const i of over?.index ?? index) g.index.push(base + i);

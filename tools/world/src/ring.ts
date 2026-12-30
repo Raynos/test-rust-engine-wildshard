@@ -7,7 +7,7 @@ import { facets, flankFor, type Upright } from './flank.ts';
 import { Room } from './faults.ts';
 import { underpass, UNDER } from './underpass.ts';
 import { bare, drop, green, veil } from './drop.ts';
-import { landAt, plainWear, rimOf, stairs, tongue, TONGUE, wearOf } from './tongue.ts';
+import { landAt, plainWear, rimOf, tongue, TONGUE, wearOf } from './tongue.ts';
 import { PackData, type Pack, type Ref, type Vec3 } from '../../../packages/sdk/src/pack.ts';
 import type { OpenPack } from '../../../packages/sdk/src/read.ts';
 import { ashore, cornerOf, edgeAt, GAP, hollowed, needsCliff, PITCH, SIDE, slope, STEP, vergeAt, VOID, type Edge } from '../../../zones/roads/bend.ts';
@@ -318,17 +318,13 @@ export function addRing(zone: OpenPack, pieces: Pieces, land: Land, colours: Col
       const m = add(`${name}, ${s}`, sheet.pos, sheet.uv, sheet.tris, Float32Array.from(sheet.nrm)), i = pack.instances.push({ mesh: m, material, space: 0, xf: data.add(whole, 12), tint: data.add(Float32Array.of(...tint, 1), 4), kind: verge.kind }) - 1;
       pack.colliders.push({ mesh: m, instances: i, surface });
     }
-    // And because it is barred, a tongue of the gate's own land leads in beside it, with stairs up to it out of the passage.
+    // And because it is barred, a tongue of the gate's own land leads in beside it. Out of the passage leads nothing: the zone says in its winds that nobody stays there.
     const at = (u: number, a: number, y: number): [number, number, number] => (wide ? [sign * u, y, a] : [a, y, sign * u]), out = (x: number, z: number): number => sign * (wide ? x : z), along = (x: number, z: number): number => (wide ? z : x);
     const rim = rimOf((u, a) => { const [x, , z] = at(u, a, 0); return land.isle(x, z); }), from = landAt(zone, at(rim.u, TONGUE.s, rim.y)), wears = zone.pack.instances[from]!, like = zone.pack.meshes[wears.mesh]!, bank = (u: number, a: number): number => { const [x, , z] = at(u, a, 0); return lift(land, x, z); };
     const t = tongue(rim, bank, wearOf(zone, from, out, along), (like.extra ?? []).map(({ name, size }) => ({ name, size })), at, SIDES.indexOf(s) + 1), pos = Float32Array.from(t.pos), [over, under] = [normals(pos, t.top), normals(pos, t.under)], tops = new Set(t.top);
     const body = pack.meshes.push({ name: `tongue, ${s}`, pos: data.add(pos, 3), idx: data.add(Uint32Array.from([...t.top, ...t.under]), 1), nrm: data.add(over.map((v, i) => (tops.has(Math.floor(i / 3)) ? v : under[i]!)), 3), uv: data.add(Float32Array.from(t.uv), 2), ...(like.col && { col: data.add(Float32Array.from(t.col), 4) }), ...(like.extra && { extra: t.extra.map((e) => ({ name: e.name, size: e.size as 1, data: data.add(Float32Array.from(e.data), e.size) })) }) }) - 1;
     pack.colliders.push({ mesh: body, instances: pack.instances.push({ mesh: body, material: wears.material, space: 0, xf: data.add(whole, 12), kind: wears.kind }) - 1, surface: 'grass' });
-    const sheet = { pos: [] as number[], uv: [] as number[], tris: [] as number[] }, face = (q: [number, number, number][]): void => { const b = sheet.pos.length / 3; for (const [u, a, y] of q) { sheet.pos.push(...at(u, a, y)); sheet.uv.push(u + a, y); } sheet.tris.push(...(wide === (sign > 0) ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]).map((k) => b + k)); };
-    for (const [u0, u1, a0, a1, y0, y1] of stairs((u) => bank(u, 0))) { face([[u0, a0, y1], [u0, a1, y1], [u1, a1, y1], [u1, a0, y1]]); face([[u0, a0, y0], [u0, a0, y1], [u1, a0, y1], [u1, a0, y0]]); face([[u1, a1, y0], [u1, a1, y1], [u0, a1, y1], [u0, a1, y0]]); face([[u1, a0, y0], [u1, a0, y1], [u1, a1, y1], [u1, a1, y0]]); face([[u0, a1, y0], [u0, a1, y1], [u0, a0, y1], [u0, a0, y0]]); }
-    const flat = new Float32Array(sheet.pos.length); for (let i = 0; i < sheet.pos.length; i += 12) { const p = sheet.pos, [a, b, c] = sheet.tris.slice(i / 2, i / 2 + 3).map((k) => p.slice(k * 3, k * 3 + 3)), u = b!.map((v, k) => v - a![k]!), v = c!.map((w, k) => w - a![k]!), n = [u[1]! * v[2]! - u[2]! * v[1]!, u[2]! * v[0]! - u[0]! * v[2]!, u[0]! * v[1]! - u[1]! * v[0]!], l = Math.hypot(...n); for (let k = 0; k < 12; k++) flat[i + k] = n[k % 3]! / l; }
-    const step = add(`stairs under the bridge, ${s}`, sheet.pos, sheet.uv, sheet.tris, flat); pack.colliders.push({ mesh: step, instances: pack.instances.push({ mesh: step, material: rock, space: 0, xf: data.add(whole, 12), tint: data.add(Float32Array.of(...colours[s], 1), 4), kind: verge.kind }) - 1, surface: 'rock' });
-    for (let i = 1; i < sheet.pos.length; i += 3) see(sheet.pos[i]!); for (let i = 1; i < t.pos.length; i += 3) see(t.pos[i]!);
+    for (let i = 1; i < t.pos.length; i += 3) see(t.pos[i]!);
     notes.push(`${s[0]!.toUpperCase()}${s.slice(1)}: a tongue of its land beside the bridge, ${rim.jump ? `up to the border; the land ends at ${rim.u.toFixed(2)} m and ${rim.y.toFixed(2)} m high, and one jumps` : `into the land's edge at ${rim.u.toFixed(2)} m`}.`);
   }
   // Round a zone of islands the bank breaks off behind the road, and rock falls from there to the clouds.
@@ -354,7 +350,7 @@ export function addRing(zone: OpenPack, pieces: Pieces, land: Land, colours: Col
     })) as Record<Side, { own: Pack['instances'][number]; like: Pack['meshes'][number]; wear: ReturnType<typeof plainWear> }>;
     const cloudy = (material: number): boolean => { const f = pack.materials[material]!.surface, s = f && pack.shaders[f.shader]!; return !!s && s.name === zone.pack.zone.cliffs?.clouds; };
     for (const g of pack.instances.slice(first)) {
-      const m = pack.meshes[g.mesh]!, stone = /^(cliff|under the road|stairs|dark under the road)/.test(m.name); if (!stone && !/^(verge|lip)/.test(m.name) || g.xf.n !== 1) continue;
+      const m = pack.meshes[g.mesh]!, stone = /^(cliff|under the road|dark under the road)/.test(m.name); if (!stone && !/^(verge|lip)/.test(m.name) || g.xf.n !== 1) continue;
       const p = shapes.get(g.mesh), uv: number[] = [], col: number[] = []; if (!p) continue;
       const { own, like, wear } = wears[SIDES.find((s) => m.name.endsWith(`, ${s}`)) ?? sideAt(p[0]!, p[2]!)], extra: number[][] = (like.extra ?? []).map(() => []), clouds = cloudy(own.material), dark = m.name.startsWith('dark'); if (dark && !clouds) continue;
       const passage = dark || m.name.startsWith('under the road'), down = deep.get(g.mesh);
