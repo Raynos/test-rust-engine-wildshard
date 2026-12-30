@@ -147,6 +147,7 @@ test('which zones are too much is read from the traits', () => {
 test('a plainer file is opened under its zone\'s name, as on a phone', () => {
   assert.deepEqual(visited(['town.wshard', 'lean_town.wshard', 'field.wshard', 'town-1.tables']), [
     { zone: 'field', name: 'field', phone: false, query: '' }, { zone: 'town', name: 'lean_town', phone: true, query: AS_PHONE }, { zone: 'town', name: 'town', phone: false, query: '' }]);
+  assert.deepEqual(visited(['town.wshard', 'lean_town.wshard', 'phone_town.wshard']).map((v) => `${v.zone} ${v.name}`), ['town lean_town', 'town town'], 'a file for phones that pack their shapes is no zone of its own');
   assert.deepEqual(visited(['town.wshard', 'lean_town.wshard', 'field.wshard'], ['town']).map((v) => v.name), ['lean_town', 'town']);
   // The engine has to know both words, or a page would open as on a computer.
   const params = readFileSync(join(crates, 'client/src/params.rs'), 'utf8'), share = readFileSync(join(crates, 'client/src/share.rs'), 'utf8');

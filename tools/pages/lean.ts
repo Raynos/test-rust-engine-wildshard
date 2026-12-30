@@ -41,9 +41,10 @@ export const zoneOnPhone = (made: string, zone: string, row = [LEAN]): string =>
 /** The zones of a folder as `alone.ts` opens them. A plainer file is no zone of its own: it is opened under its zone's name, in the way of a phone. */
 export function visited(files: string[], only: string[] = []): { zone: string; name: string; phone: boolean; query: string }[] {
   return files.filter((n) => n.endsWith('.wshard')).map((n) => n.slice(0, -'.wshard'.length)).sort().map((name) => {
-    const phone = name.startsWith(LEAN), zone = phone ? name.slice(LEAN.length) : name;
-    return { zone, name, phone, query: phone ? AS_PHONE : '' };
-  }).filter((v) => !only.length || only.includes(v.zone) || only.includes(v.name));
+    const version = versionOf(name), phone = version !== '';
+    return { zone: name.slice(version.length), name, phone, query: phone ? AS_PHONE : '' };
+    // (a computer that stands in for a phone never takes a file of `phone_`, see `files_for` in params.rs: it would be one of a zone that nobody has)
+  }).filter((v) => !v.name.startsWith('phone_')).filter((v) => !only.length || only.includes(v.zone) || only.includes(v.name));
 }
 /** Behind the address of a page: the files, the graphics and the pools of a phone, on any computer. */
 export const AS_PHONE = '&low=1&pools=iphone';
