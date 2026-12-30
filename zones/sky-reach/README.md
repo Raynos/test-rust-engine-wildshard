@@ -45,7 +45,8 @@ Floating islands over a sea of clouds, from the clean room at the commit in `sou
 At the four gates bars are drawn across the bridge, as in the room. They aren't solid in the finished files, so one walks in over the bridge, or over the tongue of land beside it (`tools/world/src/tongue.ts`). Southgate's island ends 1.1 to 1.4 m before the
 border, and nothing of the ring may lie inside a zone's square: so there the tongue ends straight across, 1 cm before it, and one has to jump. It is widest there, and nothing lies under its end: whoever misses it falls clear
 and is put back. `src/winds.ts` marks where nobody can stay: the ditch under the bridge, what lies under the square's rim at each gate, ten small ledges
-there and three hollows elsewhere from which hardly any way leads out, and the undersides of the road islands. The bridges themselves are free.
+there and three hollows elsewhere from which hardly any way leads out, the undersides of the road islands, and the flanks of Anchorhold and Kitewick
+below the square. The bridges themselves are free. Whoever has no place of their own yet starts before the rope bridge near the south gate (`zone.view`).
 
 The order stands in `tools/packs.sh comp|phones FOLDER`, which does every step up to the cook: pack, `world.ts ring`, `placed.ts`, `leaveout.py` (without the drawn lip of
 Southgate), `lean.ts` for phones, `cells.ts` and `floors.ts` for both. `floors.ts` gives large things no end on phones: they only get coarser. On computers, whose file has no room for all of that, they end where one sees them 1.5 dots wide, 667 to 3,000 m away and more. Build each pack from one commit with nothing changed beside it, and write down its sum. Of 28 December: 94,320,592 bytes, and 84,054,771 for phones.
@@ -64,6 +65,8 @@ A later cook holds only those there that `pieces=` names as well, so it makes an
 |------------------|-----------|------------|-------------|
 | phones           | 562aa26e… | 83,346,943 | 743d76492e… |
 | computers        | 724c31b5… | 93,871,247 | 117f61f23b… |
+
+The marks beside them (`sky-reach.winds`) have the sum 3fb9395bc3…, what the zone says of itself (`sky-reach.traits`, the start too) 19fa8bb36a….
 
 Bytes and sums are those of the files that go out. After the cook both get other solids put in (`swapsolid`, crates/cook/examples): the zone's own, with the fences of the
 four bridges open and a ramp from the road down onto each deck, as wide as the cutting. The ramp is only solid, nobody sees it. `openbridge` makes them:
