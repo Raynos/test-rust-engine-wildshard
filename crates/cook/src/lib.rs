@@ -3,6 +3,7 @@
 pub mod across;
 pub mod astc;
 pub mod back;
+pub mod bodies;
 pub mod book;
 pub mod browsers;
 pub mod bvh;

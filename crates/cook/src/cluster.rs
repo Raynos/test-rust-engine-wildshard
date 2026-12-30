@@ -290,7 +290,7 @@ pub const GROUP_BYTES: usize = 12 * format::PAGE_SIZE;
 
 /// How many more groups may take a part of each group's coarser form. The streamer has room
 /// for a few, and parts of one form can end up in groups made at different steps.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Spread(FxHashMap<(u32, bool), usize>);
 
 impl Spread {

@@ -82,7 +82,23 @@ fn @facet(p: PixelIn) -> vec3f {
   let c = cross(p.ddx_pos, p.ddy_pos);
   return normalize(c) * select(-1.0, 1.0, dot(c, p.view) >= 0.0);
 }`;
-const PIECES = { facet: FACET, haze: HAZE, air: HAZE + END, amb: AMBIENT, toon: TOON, gloss: GLOSS, sway: SWAY };
+/** A pixel with its metres across the face. Where a thing stands still they aren't stored: uv.y is 4096 (tools/placed.ts) and uv.x says which two of its three directions the face lies in. */
+const ACROSS = /* wgsl */ `
+fn @two(v: vec3f, f: f32) -> vec2f {
+  let a = select(select(v.xy, v.zy, f < 1.5), v.xz, f < .5);
+  let b = select(select(v.zx, v.yz, f < 4.5), v.yx, f < 3.5);
+  return select(b, a, f < 2.5);
+}
+fn @across(q: PixelIn) -> PixelIn {
+  var p = q;
+  if (q.uv.y > 4000.0) {
+    p.uv = @two(q.pos, q.uv.x);
+    p.ddx_uv = @two(q.ddx_pos, q.uv.x);
+    p.ddy_uv = @two(q.ddy_pos, q.uv.x);
+  }
+  return p;
+}`;
+const PIECES = { across: ACROSS, facet: FACET, haze: HAZE, air: HAZE + END, amb: AMBIENT, toon: TOON, gloss: GLOSS, sway: SWAY };
 export type Piece = keyof typeof PIECES;
 
 /** A shader whose code may use `@` for its own prefix, and any of the shared pieces. */

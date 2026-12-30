@@ -1,6 +1,6 @@
 // Round a zone of islands the road runs along a brink. Close behind its kerb the land breaks off, steep, in the zone's own rock, down to its sea of cloud, and
 // between that wall and the islands there is nothing but air. Only where a bridge hangs out of a gate a spur of the bank stays, for the passage
-// under the road, its stairs and the way in on foot; under it the rock draws back to the wall, as an island's underside does.
+// under the road and the way in on foot; under it the rock draws back to the wall, as an island's underside does.
 //
 // The bank is laid as everywhere and then cut along the brink, so what is left of it and the wall share every point there. Seen from the islands that brink
 // must not run like a ruler: it goes in and out, gullies come up to the road, the green sags towards it and is bare in places, and here and there a crag stands
@@ -37,7 +37,7 @@ export function stays(x: number, z: number): number {
 
 /** Metres along from the nearest gate's middle, and out from the middle of the road. */
 const beside = (x: number, z: number): [s: number, road: number] => { const ax = Math.abs(x), az = Math.abs(z); return [Math.min(ax, az), HALF - Math.max(ax, az)]; };
-/** How far the green sags towards the brink. Beside the road and round the way in it doesn't, for lamps, stairs and the path stand on it. */
+/** How far the green sags towards the brink. Beside the road and round the way in it doesn't, for lamps and the path stand on it. */
 export function sag(x: number, z: number): number { const [s, road] = beside(x, z), out = Math.min(road, s > SIDE ? Math.hypot(HALF - Math.abs(x), HALF - Math.abs(z)) - 1.5 : road); return smooth(9.4, 13.2, out) * smooth(11, 19, s) * 3.1 * smooth(.2, .75, noise(x / 17 + 3, z / 17 + 88)); }
 /** Metres from where the lands of two gates meet: on the line from the zone's middle over a corner. */
 const seam = (x: number, z: number): number => Math.abs(Math.abs(x) - Math.abs(z)) * Math.SQRT1_2;

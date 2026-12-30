@@ -7,6 +7,7 @@ import { checkPack, openPack, readPack, type OpenPack } from '../../../packages/
 import { PITCH, SIDE } from '../../../zones/roads/bend.ts';
 import { addRing, landOf, type Colours, type Pieces } from '../src/ring.ts';
 import { SIDES } from '../src/solid.ts';
+import { FAN, TONGUE } from '../src/tongue.ts';
 
 const OUT = resolve(import.meta.dirname, '../../../out'), built = ['road-strip.wspack', 'road-round.wspack', 'road-cliff.wspack'].every((f) => existsSync(join(OUT, f))), skip = built ? false : 'build zones/roads/strip, round and cliff first';
 const pieces = (): Pieces => ({ strip: readPack(join(OUT, 'road-strip.wspack')), round: readPack(join(OUT, 'road-round.wspack')), cliff: readPack(join(OUT, 'road-cliff.wspack')) }), colours = Object.fromEntries(SIDES.map((s) => [s, [.1, .2, .05]])) as unknown as Colours;
@@ -43,9 +44,12 @@ test('where bridges hang out of the gates, a tongue of the land leads in beside 
     assert.ok(top > 100, `${top}`);
     // It ends in the land where that comes over the border, and else at the border, at most a step above the land's edge.
     const near = Math.min(...Array.from(kind, (_, k) => out(k))), ends = Array.from(kind, (_, k) => k).filter((k) => kind[k] === 0 && out(k) < near + .45), high = Math.max(...ends.map((k) => p[k * 3 + 1]!));
-    if (ENDS[s] > SIDE + .3) assert.ok(near < ENDS[s] - .1, `${s}: ${near}`); else { assert.ok(near < SIDE + .06, `${s}: ${near}`); assert.ok(high > -.6 && high < -.1, `${s}: ${high}`); }
+    if (ENDS[s] > SIDE + .3) assert.ok(near < ENDS[s] - .1, `${s}: ${near}`); else { assert.ok(near < SIDE + .02, `${s}: ${near}`); assert.ok(high > -.6 && high < -.1, `${s}: ${high}`); }
   }
-  assert.equal(open.pack.meshes.filter((m) => m.name.startsWith('stairs')).length, 4);
+  // Where one has to jump to the land the tongue is wide at the border, and elsewhere as narrow as further out: there its broken brinks go up to .42 m past it.
+  const wide = (s: 'south' | 'west', u: number): number => { const m = open.pack.meshes.find((o) => o.name === `tongue, ${s}`)!, p = open.f32(m.pos, 3), kind = open.f32(m.extra![0]!.data, 1), row = Array.from(kind, (_, k) => k).filter((k) => kind[k] === 0 && Math.abs(Math.abs(p[k * 3 + (s === 'south' ? 2 : 0)]!) - u) < .3).map((k) => p[k * 3 + (s === 'south' ? 0 : 2)]!); return Math.max(...row) - Math.min(...row); };
+  assert.ok(wide('south', SIDE + .2) > (FAN.right - FAN.left) * .9, `${wide('south', SIDE + .2)}`); for (const s of ['south', 'west'] as const) assert.ok(wide(s, 262) < TONGUE.half * 2 + .42, `${s} ${wide(s, 262)}`);
+  assert.equal(open.pack.meshes.filter((m) => m.name.startsWith('stairs')).length, 0);
 });
 test('round a zone of islands the bank breaks off behind the road, and one wall without a ledge falls from its brink to the clouds', { skip }, () => {
   const land = islands(ENDS), open = reopen(addRing(land, pieces(), landOf(land, undefined, HANGS), colours)), of = (name: RegExp): { m: Pack['meshes'][number]; i: number }[] => open.pack.meshes.flatMap((m, i) => (name.test(m.name) ? [{ m, i }] : [])), walls = of(/^cliff, round the zone/), crags = of(/^cliff, crags/); assert.equal(walls.length, 4); assert.ok(crags.length);

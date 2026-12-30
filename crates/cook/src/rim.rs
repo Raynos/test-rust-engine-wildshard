@@ -7,7 +7,7 @@
 //! place that is held changes the groups round it, and a gap would open at the next one. It costs 5% more triangles at 2 m
 //! of error and 40% at 8 m, so a zone whose lines are shut from the start pays nothing.
 
-use crate::mesh::{Mesh, pos_key};
+use crate::mesh::{Mesh, key_pos, pos_key};
 use crate::prove::Gap;
 use crate::simplify::Squares;
 use rustc_hash::FxHashMap;
@@ -307,6 +307,65 @@ impl Shore {
         out
     }
 }
+/// The inner corners of what runs all the way round inside the cell with open air in its middle: the edge that only one
+/// triangle has, of every such ring the place nearest to each corner of the cell.
+///
+/// The last shape has so few points that a ring's inner edge may shrink to one of them, since on flat ground no step of
+/// that costs anything. Then its triangles span the whole cell like a lid. With a place held near each corner they can't.
+/// Land that reaches the ring leaves no such edge, and there is nothing to hold.
+pub fn ring(shape: &[[[u32; 3]; 3]], square: [[u32; 2]; 2]) -> Vec<u64> {
+    let [x, z] = square;
+    let mut out = BTreeSet::new();
+    for part in all_round(shape, square) {
+        for (cx, cz) in [(x[0], z[0]), (x[0], z[1]), (x[1], z[0]), (x[1], z[1])] {
+            let off = |p: &[u32; 3]| (p[0] as i64 - cx as i64).pow(2) + (p[2] as i64 - cz as i64).pow(2);
+            out.extend(part.iter().min_by_key(|p| (off(p), **p)).map(|p| pos_key(*p)));
+        }
+    }
+    out.into_iter().collect()
+}
+/// The places of every open edge that runs all the way round, but for those on the cell's border: `Goal::squares` holds them.
+pub fn all_round(shape: &[[[u32; 3]; 3]], square: [[u32; 2]; 2]) -> Vec<Vec<[u32; 3]>> {
+    let [x, z] = square;
+    let on_line = |p: [u32; 3]| x.contains(&p[0]) || z.contains(&p[2]);
+    let mut edges: BTreeMap<(u64, u64), u32> = BTreeMap::new();
+    for t in shape {
+        let k = t.map(pos_key);
+        for i in 0..3 {
+            let (a, b) = (k[i], k[(i + 1) % 3]);
+            if a != b {
+                *edges.entry((a.min(b), a.max(b))).or_default() += 1;
+            }
+        }
+    }
+    // Which open edges hang together. An edge along the border itself belongs to none.
+    let open: Vec<(u64, u64)> = edges.into_iter().filter(|&((a, b), n)| n == 1 && !(on_line(key_pos(a)) && on_line(key_pos(b)))).map(|e| e.0).collect();
+    let mut root: BTreeMap<u64, u64> = open.iter().flat_map(|&(a, b)| [(a, a), (b, b)]).collect();
+    fn find(root: &mut BTreeMap<u64, u64>, mut k: u64) -> u64 {
+        while root[&k] != k {
+            let up = root[&root[&k]];
+            root.insert(k, up);
+            k = up;
+        }
+        k
+    }
+    for (a, b) in open {
+        let (a, b) = (find(&mut root, a), find(&mut root, b));
+        root.insert(a.max(b), a.min(b));
+    }
+    let mut parts: BTreeMap<u64, Vec<[u32; 3]>> = BTreeMap::new();
+    for k in root.keys().copied().collect::<Vec<_>>() {
+        parts.entry(find(&mut root, k)).or_default().push(key_pos(k));
+    }
+    let wide = |part: &[[u32; 3]], axis: usize, side: [u32; 2]| {
+        let (lo, hi) = part.iter().fold((u32::MAX, 0), |(lo, hi), p| (lo.min(p[axis]), hi.max(p[axis])));
+        hi.saturating_sub(lo) as f64 >= ALL_ROUND * (side[1] - side[0]) as f64
+    };
+    parts.into_values().filter(|p| wide(p, 0, x) && wide(p, 2, z)).map(|p| p.into_iter().filter(|p| !on_line(*p)).collect()).collect()
+}
+/// How much of the cell's width an open edge has to span both ways to run all the way round.
+const ALL_ROUND: f64 = 0.8;
+
 /// Metres that one side of a line may be off the finest outline at a step of `error` metres. The proof lets the two
 /// sides together be a sixteenth of the error apart, or 5 cm if that is more. The groups drawn at a distance may be
 /// from the next step already.

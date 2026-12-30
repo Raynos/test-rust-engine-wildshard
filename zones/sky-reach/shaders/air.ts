@@ -74,7 +74,12 @@ fn surface_water(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 });
 
 // Ribbons of wind. The normal is the ribbon's own sideways direction.
-// uv = metres along, -1 to 1 across. aRun = phase, whole length.
+// uv = metres along, and -BROAD to BROAD across. aRun = phase, whole length.
+// The cook weighs a step in uv like a step in metres. From -1 to 1 it cost next to nothing to draw a ribbon's two edges into one
+// point. So wide, it leaves out points along the ribbon.
+// From 240 m on the engine paints with the light at the points, and all of them lie on the two rims, where there is none: only
+// points that the cook had drawn together shone, as a chain of dashes. So out there a ribbon has its mean light all over.
+export const BROAD = 256;
 export const wind = shader({
   name: 'wind', extra: ['aRun'], maxOffset: .65, params: { colour: [.5, 1.9, 2.3], speed: 1, spire: 0 },
   code: /* wgsl */ `
@@ -83,10 +88,10 @@ fn move_wind(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
 }
 fn surface_wind(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let u = p.uv.x;
-  let x = p.uv.y;
+  let x = p.uv.y / ${BROAD}.0;
   let f = fract(u / 46.0 - p.time * $speed / 46.0 + p.extra.x);
   let s = smoothstep(0.0, .5, f) * (1.0 - smoothstep(.62, 1.0, f));
-  var a = s * s * (1.0 - x * x) * smoothstep(0.0, 14.0, u) * smoothstep(0.0, 14.0, p.extra.y - u) * smoothstep(1.5, 9.0, p.dist) * .55;
+  var a = mix(s * s * (1.0 - x * x), .298, smoothstep(150.0, 240.0, p.dist)) * smoothstep(0.0, 14.0, u) * smoothstep(0.0, 14.0, p.extra.y - u) * smoothstep(1.5, 9.0, p.dist) * .55;
   var hue = $colour;
   if ($spire > 0.0) {
     let across = length(p.view.xz) * p.dist;
@@ -143,7 +148,7 @@ fn surface_glow(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 });
 
 // Living flame. The points already stand in the flame's mean shape; the shader makes it lick.
-// uv = angle, heat. extra = height 0 to 1, seed, size in metres, spark's rise (0 for flame).
+// uv = angle, heat. extra = height 0 to 1, seed, size in metres, and a spark's rise or, below nothing, a flame's radius.
 export const flame = shader({
   name: 'flame', uses: ['air'], extra: ['aFlame'], maxOffset: 1.9,
   code: /* wgsl */ `
@@ -155,9 +160,16 @@ fn move_flame(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
     let life = fract(seed * 4.163 + v.time * (.428 + .11 * sin(seed)));
     return vec3f(size * .4 * sin(seed + life * 2.6) + size * life * life * .5, v.extra.w * (life - .5), size * .4 * cos(seed + life * 2.6));
   }
-  let beat = v.time * 7.8 - 10.02 * h + seed;
-  let k = size * (.12 + .4 * h * h);
-  return vec3f(sin(beat * .86) * k, size * h * (.22 * sin(v.time * 6.7 + seed) + .1 * sin(v.time * 8.3 + h * 9.0)), cos(beat * .805 + 2.366) * k);
+  // The room's own numbers (world/hearth.ts): a tongue curls, pinches and lifts by the fire's radius, which stands in w, below nothing.
+  let radius = -v.extra.w;
+  let t = v.time * clamp(1.12 - .108 * size, .63, 1.12);
+  let speed = t * 7.8 - 10.02 * h + seed;
+  let f = t * 6.7 + seed;
+  let around = v.uv.x;
+  let pinch = .433 * pow(max(.0005, 1.0 - h), .72) * (.783 + .318 * sin(h * 4.34 + .176)) * (.195 * sin(speed) + .116 * cos(1.688 * speed + 2.0 * around));
+  let k = radius * (.049 + .226 * h * h);
+  let lift = .544 * (.138 * sin(f) + .119 * cos(1.432 * f + 1.5)) + .062 * sin(t * 8.3 + h * 9.0 + seed);
+  return vec3f(sin(speed * .86) * k + cos(around) * pinch * radius, size * h * .8 * lift, cos(speed * .805 + 2.366) * k + sin(around) * pinch * radius);
 }
 fn surface_flame(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let spark = step(.001, p.extra.w);

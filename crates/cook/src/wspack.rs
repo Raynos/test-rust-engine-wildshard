@@ -685,8 +685,8 @@ impl Pack {
                     return bad("`loads` has to be `gone` or further");
                 }
             }
-            if s.rounder.is_some_and(|r| ![2, 4, 8].contains(&r) || s.gone.is_none()) {
-                return Err(format!("{what} ({}): `rounder` has to be 2, 4 or 8, and needs `gone`", j.meshes[s.mesh].name));
+            if s.rounder.is_some_and(|r| ![2, 4, 8, 16].contains(&r) || s.gone.is_none()) {
+                return Err(format!("{what} ({}): `rounder` has to be 2, 4, 8 or 16, and needs `gone`", j.meshes[s.mesh].name));
             }
             for (k, x) in self.vectors::<12>(s.xf, &format!("{what}.xf"))?.iter().enumerate() {
                 if glam::Mat3::from_cols_array(&[
