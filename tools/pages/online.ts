@@ -75,6 +75,12 @@ export function online(dist: string, data: string): Record<string, string> {
   const html = readFileSync(join(dist, 'index.html'), 'utf8'), js = read('isolate.js'), none = 'const BEGIN = [];', empty = 'const WAIT = "";', upright = 'const TALL = ""', tall = 'loading-tall.webp';
   // A page inside a script, so nothing in it may end that script.
   const wait = `const WAIT = ${JSON.stringify(read('wait.html')).replaceAll('</', '<\\/').replaceAll('<!--', '<\\!--')};`, opens = read('first.html');
+  // Before all else in both pages: is this the window of another app?
+  const app = '<script>/* inside.js */</script>', nameless = 'const BUILD = ""', inside = read('inside.js'), build = /<meta name="build" content="([^"]*)"/.exec(html)?.[1] ?? '';
+  const asks = `<script>\n${inside.replace(nameless, () => `const BUILD = ${JSON.stringify(build)}`)}</script>`;
+  if (/<\/script|<!--/i.test(inside)) throw new Error('inside.js would end its own script');
+  once(inside, nameless, 'inside.js');
+  once(opens, app, 'first.html');
   once(js, empty, 'isolate.js');
   once(opens, empty, 'first.html');
   once(html, START, 'index.html');
@@ -83,7 +89,7 @@ export function online(dist: string, data: string): Record<string, string> {
   const begin = readdirSync(data).filter((n) => /^begin\..*\.bin$/.test(n)).map((n) => `data/${n}`);
   if (begin.length > 1) throw new Error(`${data} has ${begin.length} begin files, and only one can be the right one: ${begin.join(' ')}`);
   // The page knows the file by its name before it asks, so it can see on its disk whether it has it already.
-  const heads = `${CHARSET}\n<meta name="made" content="${names(data)}">${begin.length ? `\n<meta name="begin" content="${begin[0]}">` : ''}\n<meta name="host" content="${HOST}">${OTHERS ? `\n<meta name="others" content="${OTHERS}">` : ''}`;
+  const heads = `${CHARSET}\n${asks}\n<meta name="made" content="${names(data)}">${begin.length ? `\n<meta name="begin" content="${begin[0]}">` : ''}\n<meta name="host" content="${HOST}">${OTHERS ? `\n<meta name="others" content="${OTHERS}">` : ''}`;
   once(html, CHARSET, 'index.html');
   const all = today(data), named = (n: string) => all.get(n) ?? n;
   const world = lying(data, 'world.wsworld'), zones = existsSync(world) ? zonesOf(readFileSync(world), data) : null;
@@ -100,7 +106,7 @@ export function online(dist: string, data: string): Record<string, string> {
   const list = zones ? `\n<script type="application/json" id="zones">${JSON.stringify(zones).replaceAll('<', '\\u003c')}</script>` : '';
   const first = [...FIRST.filter((n) => n === 'page.html' || existsSync(join(dist, n))).map(address), ...(begin.length ? begin : (ofWorld.length ? ofWorld : ['world.wsworld']).map((n) => `data/${named(n)}`))];
   return {
-    'index.html': opens.replace(empty, () => wait),
+    'index.html': opens.replace(empty, () => wait).replace(app, () => asks),
     // Without shared memory the engine can't run, and the loading screen says so.
     'page.html': html.replace(/"\.\/([\w/-]+\.\w+)"/g, (_, name) => `"./${address(name)}"`).replace(CHARSET, () => heads + files + list).replace(START, `${START}\n  if (!crossOriginIsolated) await new Promise(() => {});`),
     'isolate.js': js.replace(none, `const BEGIN = ${JSON.stringify(first)};`).replace(upright, `const TALL = ${JSON.stringify(own[tall] ? address(tall) : '')}`).replace(empty, () => wait),
