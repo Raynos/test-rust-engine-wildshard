@@ -22,7 +22,7 @@ in the table below are estimates of each objective, half-done work included, so 
 | 2 | Faster first download           | 100%  | 49              |
 | 3 | 120 FPS                         | 70%   | 50              |
 | 4 | Windows and the Intel Mac       | 100%  | 47              |
-| 5 | Less memory: 1 GB + 1 GB        | open  | 60.1 and on     |
+| 5 | Less memory: 1 GB + 1.45 GB     | open  | 60.1 and on     |
 | 6 | A real iPhone 13                | 90%   | 50              |
 | 7 | Everything from the code review | 2%    | after 53.1      |
 | 8 | Nine Dragon City, from outside  | 90%   | 53, then better |
@@ -53,13 +53,13 @@ in the table below are estimates of each objective, half-done work included, so 
 
 ### 5. Less memory
 
-- **Done when:** on a computer the page never takes more than 1 GB of RAM and 1 GB of graphics memory, at any moment: loading, arriving, a far jump, fast
-  flight, the market, an hour of play. And the picture looks better than on 29 December 2026, not plainer (Jake). The iPhone's page stays under 700 MB.
+- **Done when:** on a computer the page never takes more than 1 GB of RAM and 1.45 GB of graphics memory, at any moment: loading, arriving, a far jump,
+  fast flight, the market, an hour of play. (Jake on 30 December 2026: "ok well 1.3 to 1.45gb on paper is fine". Before that it was 1 GB.) And the picture looks better than on 29 December 2026, not plainer (Jake). The iPhone's page stays under 700 MB.
 - **The plan:** [the 1 GB plan](memory-1gb-plan.md), fourteen pieces with files, tests, the order of commits, who owns which file, and when to stop. What was
   measured: [memory.md](memory.md). The plan before, [from 5 GB to 1.5](memory-plan.md), is replaced.
 - **Measured on 29 December** at the highest moment, on the flight into Nine Dragon: up to 1,256 MB of RAM and 5,111 MB of graphics memory.
-- **Now:** waves 1 and 2, which change no picture. They end at about 1,300 to 1,450 MB of graphics memory, reckoned. Wave 3 has to find the rest and make the
-  picture better at once; it is being thought out anew.
+- **Now:** waves 1 and 2, which change no picture. The road from 30 December on is one trial with everything together, in Nine Dragon City first: a fixed budget,
+  and the content made for it.
 
 ### 6. A real iPhone 13
 

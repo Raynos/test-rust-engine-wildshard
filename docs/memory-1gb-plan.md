@@ -14,7 +14,7 @@ Jake, 29 December, word for word:
 - "obvousily on phones its completely different."
 - On 1.3 to 1.45 GB of video memory: "breath of the wild was done iwht 1GB make it look even better then it looks today on 1GB"
 
-**So 1,000 MB of video memory stays, and the picture has to get better than today, not plainer.**
+**The picture has to get better than today, not plainer. Since 30 December the limit for video memory is 1,450 MB: chapter 1a.**
 
 ## How to use this file
 
@@ -38,6 +38,42 @@ Jake, 29 December, word for word:
 - **Phones have their own limit,** 850 MB in all on an iPhone 13 (chapter 8).
 - **Done when:** ten places, a jump between all of them, a flight across three borders and one hour of play stay under both limits in
   three visits each, and Jake has seen the picture and said yes.
+
+## 1a. The limit since 30 December 2026: 1,450 MB of graphics memory
+
+Jake, 30 December, on the 1.3 to 1.45 GB these pieces were reckoned to end at: "ok well 1.3 to 1.45gb on paper is fine", "thats a good enough progress".
+
+- **Graphics memory: at most 1,450 MB** at the highest moment, measured from outside and not reckoned. RAM stays at 1,000 MB. The picture stays at least as good
+  as today, and gets better where light and air can do it. Phones keep their own limits.
+- **It replaces the 1,000 MB of graphics memory** wherever this file still names them. Nobody has to look for the 300 to 450 MB that had no name.
+- **The first trial is Nine Dragon City,** everything together and off by default: the cap from the first frame on, stores made once, packed shapes, a coarse form
+  that never leaves the card. The full city has to run on a computer with 8 GB too.
+
+**Fixed shares, MB, first version.** A store may use its share and no more. Whoever needs more names the store that gives it.
+
+| Store                             | Share | Today, seen     |
+|-----------------------------------|------:|-----------------|
+| Driver's working blocks           |   340 | 436 to 524      |
+| Chrome's graphics process         |   140 | 137 to 148      |
+| Driver, mapped                    |    70 | 62 to 74        |
+| Window pictures                   |   160 | 192 to 220      |
+| Scene, history, glow, clouds      |    95 | 134, two passes |
+|                                   |       | 533             |
+| Sun's shadow                      |    38 | 38              |
+| Corners, cap .6 M a pass, .85 M   |   105 | 339 to 1,021    |
+| in all                            |       |                 |
+| Triangle list                     |    16 | 147             |
+| Fine shapes, packed               |   160 | 404 to 635      |
+| Coarse form, always there         |    20 | 0               |
+| Picture tiles                     |   110 | 168 to 268      |
+| Small stores and people           |   130 | 156 to 221      |
+| Upload                            |    20 | in others       |
+| Reserve, never lent               |    46 | 0               |
+| **Sum**                           | 1,450 |                 |
+
+- **Not ours to hold:** the first four rows, 710 MB, are Chrome's and the driver's. The blocks have never been seen under 294, and the real page stands about
+  100 over its share. If they stay there, the reserve is gone and 50 to 140 are missing.
+- **Ours by construction:** the other 694, and the reserve.
 
 ## 2. What is known since this morning
 
