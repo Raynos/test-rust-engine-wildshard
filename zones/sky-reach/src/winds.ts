@@ -33,6 +33,12 @@ const NOOKS = { high: 0.9, at: [
   [-246.2, -9.6, -2, 0.8], [-245.9, -9, 6, 0.8], [249.9, -6.3, -10.9, 0.8], [250.2, -6.8, -6.8, 1.5], [266.2, -2, -12, 1.1],
   [116.9, 96.2, 183, 0.9], [-206.5, 13.7, 125, 0.8], [98.6, 6.9, -219.4, 0.9],
 ] } as const;
+/** The ledges on Anchorhold's flank towards the square. Whoever runs on over the square's far edge comes down there, and from most of them nothing leads up.
+ * No mark of the island's own is there, since a recovery wind begins under it. x, z and how wide, in drums that end 3 m below the island's edge and keep off that wind. */
+const FALLS = { at: [[-19, 20, 12], [-31, 38, 14], [-11, 9, 9.5]], y: -19.5, high: 14 } as const;
+/** The ledges on Kitewick's flank, the island of the square: whoever goes over its edge on the board comes to rest there, down to 86 m below the square. The island's own
+ * mark is missing, since ways begin and end on Fisher Cove below it. In one drum that ends above that island. */
+const FLANK_OF_THE_SQUARE = { at: [-110, -55.5, 20], radius: 60, high: 45.5 } as const;
 /** The room lets nobody lower than this above its clouds. */
 const DEEP = 1.5;
 /** Hard ground with a rope way over it, in drums: how wide, and how high over the island's middle. The planks from Eastwatch to Eastgate hang 3.1 m over
@@ -96,6 +102,8 @@ export function winds(to: Winds, { flows, zone, world, solids }: ReturnType<type
     DITCH.drums.forEach(([out, radius, y, high], i) => marks.lost(i ? `ditch-${name}-${i}` : `ditch-${name}`, { at: [x * out, y, z * out], radius, high }));
     RIM.drums.forEach(([out, side, radius], i) => marks.lost(`under-${name}-${i}`, { at: [x * out + z * side, RIM.y, z * out + x * side], radius, high: RIM.high }));
   }
+  marks.lost('below-kitewick', { at: [...FLANK_OF_THE_SQUARE.at], radius: FLANK_OF_THE_SQUARE.radius, high: FLANK_OF_THE_SQUARE.high });
+  FALLS.at.forEach(([x, z, radius], i) => marks.lost(`fall-${i}`, { at: [x, FALLS.y, z], radius, high: FALLS.high }));
   NOOKS.at.forEach(([x, y, z, radius], i) => marks.lost(`nook-${i}`, { at: [x, y, z], radius, high: NOOKS.high }));
   HOLLOWS.at.forEach((at, i) => marks.lost(`hollow-${i}`, { at: [...at], radius: HOLLOWS.radius, high: HOLLOWS.high }));
   marks.done();
