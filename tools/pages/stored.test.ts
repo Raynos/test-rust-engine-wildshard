@@ -15,9 +15,10 @@ const WEB = join(import.meta.dirname, '../../web'), TYPES: Record<string, string
 const PHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Mobile/15E148 Safari/604.1';
 /** Twelve kinds of zone of 40 MB each. The start needs ten of them. Each has 18 shaders, but a phone asks only for 16 of all those. */
 const NAMES = Array.from({ length: 12 }, (_, i) => `made-up-${i + 1}`), NEEDED = 10, SIZE = 40e6, FRONT = 3.25e6, ALL = NEEDED * SIZE, SHADERS = 18, ASKED = 16;
-const LIST = `<script type="application/json" id="zones">${JSON.stringify({ names: NAMES, sizes: NAMES.map(() => SIZE) })}</script>`;
-/** All other files of such a release: 1 MB of tables inside each zone's file or beside it, 8 MB that every visit needs, and music, which nobody waits for. */
-const WEIGHTS = `<script type="application/json" id="weights">${JSON.stringify({ ...Object.fromEntries(NAMES.flatMap((n) => [[`data/${n}.wshard`, SIZE], [`data/${n}-123456789.tables`, 0.5e6]])), 'client_bg.wasm': 7e6, 'data/world-123456789.wsworld': 1e6, 'data/music-made-up-1.m4a': 10e6 })}</script>`;
+const LIST = `<script type="application/json" id="zones">${JSON.stringify({ names: NAMES, sizes: NAMES.map(() => SIZE), traits: 'home made-up-1\nzone made-up-11\ncalled The Far Field\nzone made-up-12\nview 0 0 0 0 0 0' })}</script>`;
+/** All other files of such a release: 1 MB of tables inside each zone's file or beside it, 8 MB that every visit needs, and music, which nobody waits
+ *  for. The 4 MB with which a page moves the residents by itself are in no number: this page has a people's server and never asks for them. */
+const WEIGHTS = `<script type="application/json" id="weights">${JSON.stringify({ ...Object.fromEntries(NAMES.flatMap((n) => [[`data/${n}.wshard`, SIZE], [`data/${n}-123456789.tables`, 0.5e6]])), 'client_bg.wasm': 7e6, 'data/world-123456789.wsworld': 1e6, 'data/music-made-up-1.m4a': 10e6, 'folk.js': 0.1e6, 'life_bg.wasm': 2.9e6, 'data/world-123456789.ways': 0.5e6, 'data/lean_world-123456789.ways': 0.5e6 })}</script>`;
 /** In place of the page's 30 s in which nothing gets further. */
 const LONG = 1500, STANDS = 'SHARP_MS = 30_000';
 /** Reports come here instead of to our collector. */
@@ -168,7 +169,7 @@ test('the menu says what the page waits for', async (t) => {
       assert.equal(await says('bytes'), '223 of 425 MB');
       assert.match(await text(), /^\d+% · 223 of 425 MB/, 'the menu says the same');
       assert.equal(await says('whole'), 'The whole world is 504 MB. 218 MB of it are on this phone. 86.0 MB come only when you go there.');
-      assert.equal(await ask('document.querySelector("#loading .away p").textContent'), 'Made Up 11 38.0\u00a0MB, Made Up 12 38.0\u00a0MB, People, voices, music 10.0\u00a0MB.');
+      assert.equal(await ask('document.querySelector("#loading .away p").textContent'), 'The Far Field 38.0\u00a0MB, Made Up 12 38.0\u00a0MB, People, voices, music 10.0\u00a0MB.');
       await picture('all-of-it');
     });
     // 61 in Safari's engine, 200 Mbit/s: at 10.8 s 115.2 of 425 MB were here, 20 MB/s came, five of nine zones had nothing for 4 s and more, and it read

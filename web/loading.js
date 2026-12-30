@@ -66,8 +66,18 @@
     b.addEventListener("click", () => run(b));
     return b;
   };
-  /** `all-old-mill` is Old Mill, and so is `old-mill-v2`. */
-  const title = (file) => file.replace(/^all-/, "").replace(/\.travel$|-v\d+$/, "").split("-").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
+  /** What the zones call themselves, by the names of their files. Online the page says it, and the menu reads the same. */
+  const called = new Map();
+  try {
+    let zone = "";
+    for (const line of (JSON.parse(document.getElementById("zones")?.textContent ?? "{}").traits ?? "").split("\n")) {
+      const [what, ...words] = line.trim().split(/\s+/);
+      if (what === "zone") zone = words[0];
+      else if (what === "called" && zone) called.set(zone, words.join(" "));
+    }
+  } catch { /* not ours: then the file's name has to do */ }
+  /** `all-old-mill` is Old Mill, and so is `old-mill-v2`, unless the zone calls itself something else. */
+  const title = (file) => called.get(file) ?? file.replace(/^all-/, "").replace(/\.travel$|-v\d+$/, "").split("-").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
 
   // The first visit to the online page loads it twice, for shared memory. It counts as one start.
   let earlier = 0;
@@ -414,8 +424,11 @@
   const ofZone = (zone, what) => weigh([zone, what].join("."));
   if (plainer) for (const name of lengths.keys()) lengths.set(name, ofZone(name, "wshard") || lengths.get(name));
   /** Files that every visit loads before one can fly, beside the zones: the page, the engine, and the lists of the world. Which heroes and
-   *  pictures of the menu come as well depends on the player, so they count as soon as they are here. */
-  const ALWAYS = /^((?!maker|fresh)[\w-]+\.(js|css|wasm)|loading\.webp|world\.(wsworld|kinds|traits|map|ways|winds|water|carries))$/;
+   *  pictures of the menu come as well depends on the player, so they count as soon as they are here, and so do the winds and the water. */
+  const ALWAYS = /^((?!maker|fresh|folk|life_)[\w-]+\.(js|css|wasm)|loading\.webp|world\.(wsworld|kinds|traits|map))$/;
+  /** Only a page without the people's server loads these, to move the residents by itself: `web/life/folk.js`. Until they are here they are in
+   *  no number. With 61.3 an iPhone at the people's address stopped at 486 of 490 MB, because it never asked for them. */
+  const ALONE = /^(folk\.js|life_bg\.wasm|(lean_)?world\.ways)$/;
   /** This device never asks for it. */
   const never = (name) => (name.startsWith("lean_") ? !plainer : plainer && weights.has(`lean_${name}`)) || name.endsWith(phone ? ".wslife" : ".wslite") || (!phone && /\.(floor|grain)$/.test(name));
   const others = [...weights.keys()].filter((name) => !/\.(wshard|tables)$/.test(name) && !never(name));
@@ -457,10 +470,11 @@
     const has = (name) => (lies?.size ? lies.has(name) : always.has(name)), bytes = (list) => list.reduce((all, name) => all + weights.get(name), 0);
     const now = others.filter((name) => always.has(name) || (has(name) && hadBefore && !hadBefore.has(name)));
     sum.other = [bytes(now.filter(has)), bytes(now)];
-    sum.after = bytes(others.filter((name) => !now.includes(name) && !has(name)));
+    const counted = others.filter((name) => !ALONE.test(name) || has(name));
+    sum.after = bytes(counted.filter((name) => !now.includes(name) && !has(name)));
     sum.got += sum.other[0];
     sum.all += sum.other[1];
-    sum.world += bytes(others);
+    sum.world += bytes(counted);
     sum.here += bytes(others.filter(has));
     return sum;
   }
