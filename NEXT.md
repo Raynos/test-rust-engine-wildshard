@@ -131,6 +131,11 @@ A new file for iPhones only. The first try was held back: bare walls where there
 In this order: the seven islands that lose rock from about 750 m on, on phones; the deep islands; a bridge that reaches the road, a lighter
 land in the west. The cook can keep the islands' rock (off, named with `bodies=`). On a phone the file may grow by at most 1 MB.
 
+- **Ready for it:** the script, its pack and its program are kept outside this repository, with sums. It has never run in full.
+- **Goes in with this cook if it is built by then:** small pieces push no island out of the last step. Written, kept as a patch, not on `main`.
+- **Done when** each of the seven islands keeps 60 % of its outline, with a picture beside the old one, and somebody has walked it on the final file.
+- **After any cook, of any zone:** look at the far land again. The cook works in a chain, so a small change near by can change the land far away.
+
 ### 2.9 The next cook of the city on computers
 
 The way buildings appear out of nothing gets better with 20 bundles and longer distances for 20 kinds of things. Both are on `main`.
@@ -230,6 +235,9 @@ what is online.
 11. **The 17 small zones** have no residents and no voices yet.
 12. **Roads** have no painted lines on phones. Written; one test is red.
 
+The smaller things that go along with each zone's next cook stand in the zones' own list, `next-cooks.md`. It is kept outside this repository
+with the zones' hand-over, their patches and the last built packs of the large zones.
+
 **Tried and out for good:** near things first with a second look at every step (things went missing on foot), a smaller canvas (plainer), every second
 picture drawn anew (jumps), far things painted into pictures of their own nearer than 40 m, and more memory for the store of corners by steps.
 
@@ -237,3 +245,7 @@ picture drawn anew (jumps), far things painted into pictures of their own nearer
 
 1. Light worked out beforehand at the Night Market, and a smaller picture there: section 2.10.
 2. The phones' city, once it is proven: section 2.7.
+3. May the zones' old copies of the project and their old measuring files on the Mac go, about 9.5 GB? What was finished in them is on `main`.
+   Listed by name in the zones' hand-over. Until a yes they stay. *Done when* answered, and then cleared.
+4. May Sky Reach's south bridge be lifted by 12 cm, against the original?
+5. May the big voice model run on the Mac although the memory check says no? About 440 lines for the zones' residents wait for it.
