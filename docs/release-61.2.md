@@ -1,6 +1,6 @@
 # Release 61.2
 
-Built and checked on 30 December 2026, not yet online.
+Online since 30 December 2026, 15:06.
 
 The sky over Sky Reach looks different now, from the Village too: its islands stand where the original game has them. The version before was an older layout. And the hollow columns in two ruins are closed but for one.
 
