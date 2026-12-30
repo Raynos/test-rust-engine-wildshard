@@ -6,7 +6,7 @@ import { castsShadow, far, foliage, stems, throwsShade, type LeafRow, type StemR
 import { Bin, WIDE } from './bin.ts';
 import { bunches, bySize, sorted } from './little.ts';
 import { gates } from './gates.ts';
-import { LARGE_OF, largeGoes, largeOf } from './large.ts';
+import { copyStays, LARGE_OF, largeGoes, largeOf } from './large.ts';
 import { blockGoes, GOODS, goneFor, NARROW, NEAR, thinGoes } from './leaves.ts';
 import { isOpen, type Dressed, type Piece } from './dressed.ts';
 import { forms, rowOf, stemOf } from './foliage.ts';
@@ -244,7 +244,7 @@ export function convert(from: Dressed, into: Group, materials: Record<Stuff, Mat
       // (and nothing goes while somebody may still stand at it: 30 m past its own reach, as `wshard check` asks)
       const wide = Math.max(...copies.map((_, i) => { mesh.getMatrixAt(i, move); const e = move.elements; return [size.x * Math.hypot(e[0]!, e[1]!, e[2]!), size.y * Math.hypot(e[4]!, e[5]!, e[6]!), size.z * Math.hypot(e[8]!, e[9]!, e[10]!)].sort((a, b) => a - b)[1]!; }));
       const [starts, least] = p.leaves ? [Math.max(NEAR[0], p.leaves[0]), Math.max(NEAR[1], p.leaves[1])] : [LEAVES.copy[0], thinGoes(wide) ?? LEAVES.copy[1]], gone = Math.max(least, Math.ceil(long * .87) + 31), thin = Math.min(starts, Math.floor(gone * .8)); if (long < 20 || p.leaves) far(mesh, 'none', { thin, gone, ...(isPlain(g.index!.count / 3, copies.length) ? { rounder: 4 as const } : ROUNDER[stuff]) }); else far(mesh, 'none', { thin: Math.round(thin + long / 2), gone: Math.round((thin + long / 2) * 1.27) }); if (long < 1.2) { throwsShade(mesh, false); castsShadow(mesh, false); }
-      mesh.name = `thing ${n} ${stuff}`; into.add(mesh); tell(`copies of ${stuff}`, g.index!.count / 3, copies.length);
+      mesh.name = `thing ${n} ${stuff}`; if (!stays) copyStays(mesh); into.add(mesh); tell(`copies of ${stuff}`, g.index!.count / 3, copies.length);
     }
   }
   plants(from, into, materials.leaf, leaves, tell);

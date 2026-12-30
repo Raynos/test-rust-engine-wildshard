@@ -1,10 +1,11 @@
 // The large pieces of a bundle don't leave with its stools. Run with: pnpm test
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Group, Mesh, MeshBasicMaterial, type BufferGeometry } from 'three';
+import { BoxGeometry, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, type BufferGeometry } from 'three';
+import { far } from '@engine2/sdk';
 import { convert, LEAVES } from '../src/convert.ts';
 import { dress } from '../src/dressed.ts';
-import { LARGE, LARGE_OF, largeGoes, noticed } from '../src/large.ts';
+import { COPIES_OF, copyStays, LARGE, LARGE_OF, largeGoes, noticed } from '../src/large.ts';
 import { leafPicture } from '../src/leaf-picture.ts';
 import { bySide } from '../src/little.ts';
 
@@ -27,4 +28,10 @@ const TWO = ['night-market', 'red-door'];
 
 test('the end goes by the widest piece, and no further than across the city', () => {
   assert.deepEqual(largeGoes(2, 10), { thin: 280, gone: 351 }); assert.equal(largeGoes(40, 30).gone, LARGE.last + 30);
+});
+
+test('copies on the list stay until the largest of them is too small to miss, and the others leave as before', () => {
+  const make = (name: string, wide: number, scale = 1): InstancedMesh => { const o = new InstancedMesh(new BoxGeometry(wide * 2, wide, .1), new MeshBasicMaterial(), 2); o.name = name; o.setMatrixAt(0, new Matrix4()); o.setMatrixAt(1, new Matrix4().makeScale(scale, scale, scale)); far(o, 'none', { thin: 137, gone: 176, rounder: 4 }); copyStays(o); return o; };
+  const [one] = [...COPIES_OF] as [string], end = (o: InstancedMesh): object => marksOf(o).leaving!;
+  assert.deepEqual(end(make(one, 1.5, 1.2)), { thin: 245, gone: 307, rounder: 4 }); assert.deepEqual(end(make(one, .5)), { thin: 137, gone: 176, rounder: 4 }); assert.deepEqual(end(make('thing 47 stuff', 3.4)), { thin: 137, gone: 176, rounder: 4 }); assert.equal((end(make(one, 30)) as { gone: number }).gone, LARGE.last);
 });

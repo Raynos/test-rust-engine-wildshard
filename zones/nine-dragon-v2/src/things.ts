@@ -2,6 +2,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { castsShadow, far } from '@engine2/sdk';
 import { BufferAttribute, BufferGeometry, InstancedMesh, Matrix4, Vector3, type Group, type Material } from 'three';
+import { copyStays } from './large.ts';
 import { stands, type Stood } from './whole.ts';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 
@@ -47,7 +48,7 @@ export async function things(into: Group, material: Material, /** the same, seen
     ['aRough', 'aMetal', 'aEdge', 'aOpen'].forEach((name, i) => g.setAttribute(name, new BufferAttribute(of[i]!, 1))); const thin = sheets(place, index), m = new Matrix4();
     for (const [name, shape, by] of [['', part(g, index, (t) => !thin[t]), material], [' sheets', part(g, index, (t) => !!thin[t]), both]] as const) {
       if (!shape) continue; const mesh = new InstancedMesh(shape, by, at.length); at.forEach(([, ...q], i) => { mesh.setMatrixAt(i, m.fromArray(q as number[])); });
-      mesh.name = `set out ${k.name}${name}`; far(mesh, 'none', leaves(k.reach)); castsShadow(mesh, k.reach > .5); into.add(mesh);
+      mesh.name = `set out ${k.name}${name}`; far(mesh, 'none', leaves(k.reach)); copyStays(mesh); castsShadow(mesh, k.reach > .5); into.add(mesh);
     }
     told.kinds++; told.things += at.length; told.stored += k.triangles; told.placed += k.triangles * at.length;
   }
