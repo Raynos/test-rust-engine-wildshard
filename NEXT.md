@@ -36,6 +36,8 @@ goes there. In a first visit with an empty store it said 526.4 MB on a computer 
   that only a page without the people's server loads; and the list had shorter names than the menu. It goes out with the next page. Then one more look
   on the iPhone: the number has to reach its end.
 - **Where:** `web/loading.js`, `crates/client/src/order.rs`, `crates/client/src/tally.rs`.
+- **Found on 30 December, open:** in a run of all page tests at once, one test of `tools/pages/inside.test.ts` (Reddit on Android) ran into its 63 s, and then the file never
+  ended, so the whole run stood still. Alone it is green, 49 of 49. Done when a test that runs out of time closes its browser and the file ends red.
 
 ### 2.2 A zone that isn't loaded yet is beamed into the world
 
@@ -197,7 +199,7 @@ The world's files aren't in git. `get-world.ts` takes what is online out of this
    before it: it lets in only pages with the same `crates/net` and `crates/physics` ([docs/people.md](docs/people.md)).
 6. Put what is online now into a release of its own, `online-NN`. Without that copy there is no quick way back.
 
-**The way back:** `tools/pages/go-back.sh online-61.1 --try`, then without `--try`. **For the smoke test from now on:** keep the text of every report whole,
+**The way back:** `tools/pages/go-back.sh online-61.2 --try`, then without `--try`. **For the smoke test from now on:** keep the text of every report whole,
 and start our own address's page with its own world.
 
 ## 4. Rules that hold
