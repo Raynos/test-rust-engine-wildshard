@@ -263,7 +263,7 @@ fn run(args: &[String]) -> Result<(), String> {
             println!("{}", world.report);
             Ok(())
         }
-        [input, output, how @ ..] if how.iter().all(|h| h == "rounded" || h == "shut" || h == "outside" || h == "cliffs" || h == "ring" || h == "pieces" || h.starts_with("pieces=") || h.starts_with("piece=") || h.starts_with("sooner=") || h.starts_with("near=") || h.starts_with("shut=") || h.starts_with("held=") || h.starts_with("light=") || h.starts_with("lists=") || h.starts_with("merged=") || h.starts_with("calm=")) => {
+        [input, output, how @ ..] if how.iter().all(|h| h == "rounded" || h == "shut" || h == "outside" || h == "cliffs" || h == "ring" || h.starts_with("bodies=") || h == "pieces" || h.starts_with("pieces=") || h.starts_with("piece=") || h.starts_with("sooner=") || h.starts_with("near=") || h.starts_with("shut=") || h.starts_with("held=") || h.starts_with("light=") || h.starts_with("lists=") || h.starts_with("merged=") || h.starts_with("calm=")) => {
             let light = how.iter().find_map(|h| h.strip_prefix("light=")).map(read).transpose()?.map(std::sync::Arc::new);
             let pack = read(input)?;
             // Before anything else reads them: `shut` looks at the pack's border even before the cook begins.
@@ -273,6 +273,9 @@ fn run(args: &[String]) -> Result<(), String> {
                 light.iter().try_for_each(|l| cook::room::may_cook(l).map_err(|e| format!("light=: {e}")))?;
             }
             let mut options = cook::Options { progress: true, rounded: how.iter().any(|h| h == "rounded"), light, lists: lists(how)?, merged: merged(how)?, cliffs: how.iter().any(|h| h == "cliffs"), ring: how.iter().any(|h| h == "ring"), pieces: pieces(how)?, ..Default::default() };
+            if let Some(path) = how.iter().find_map(|h| h.strip_prefix("bodies=")) {
+                options.bodies = named(path)?;
+            }
             if let Some(path) = how.iter().find_map(|h| h.strip_prefix("sooner=")) {
                 options.sooner = named(path)?;
             }
@@ -298,7 +301,7 @@ fn run(args: &[String]) -> Result<(), String> {
             println!("{report}");
             Ok(())
         }
-        _ => Err("usage: cook <in.wspack> <out.wshard> [rounded] [shut or shut=<the file it made before>] [held=<open borders>] [near=x,z,metres for a trial] [ring: holds the inner corners of the road ring in the zone's last shape, for land that doesn't reach it] [pieces or pieces=<a file with x y z and metres a line>: loose pieces of 8 m and more stay in the last ordinary step as far as there is room, those of the file first, then the longest] [sooner=<a file like it>: these stay in the steps before that, seen from 500 m on] [lists=0.75,1.3: how wide lists of copies are] [merged=60000,20000: with how few triangles together copies join the zone's shape, far off and at once] [calm=<how names of shapes begin>:<metres>[:<below this height>], shapes whose edges are cut from there on and not from 3 m] [cliffs: a cliff on the line where the road ring begins closes it in the zone's last shape, for zones with mountains] [outside: for a pack from somebody one doesn't know] | cook check <file.wshard> | cook border <file.wshard> | cook holes <in.wspack>... \
+        _ => Err("usage: cook <in.wspack> <out.wshard> [rounded] [shut or shut=<the file it made before>] [held=<open borders>] [near=x,z,metres for a trial] [ring: holds the inner corners of the road ring in the zone's last shape, for land that doesn't reach it] [pieces or pieces=<a file with x y z and metres a line>: loose pieces of 8 m and more stay in the last ordinary step as far as there is room, those of the file first, then the longest] [bodies=<a file like it>: these keep their outline from all sides there, by a plain body if need be, or nothing is cooked] [sooner=<a file like it>: these stay in the steps before that, seen from 500 m on] [lists=0.75,1.3: how wide lists of copies are] [merged=60000,20000: with how few triangles together copies join the zone's shape, far off and at once] [calm=<how names of shapes begin>:<metres>[:<below this height>], shapes whose edges are cut from there on and not from 3 m] [cliffs: a cliff on the line where the road ring begins closes it in the zone's last shape, for zones with mountains] [outside: for a pack from somebody one doesn't know] | cook check <file.wshard> | cook border <file.wshard> | cook holes <in.wspack>... \
                   | cook compare <old.wshard> <new.wshard> [anyway] \
                   | cook world <layout.json> <out.wsworld> | cook pieces <in.wspack> \
                   | cook repack <in.wshard> <out.wshard> [alone] | cook renew <in.wshard> <out.wshard> [its pack, for smaller pictures] [--near-first] \

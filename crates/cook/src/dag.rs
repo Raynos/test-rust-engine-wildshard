@@ -15,7 +15,7 @@ use crate::ground::Ground;
 use format::{BAKED, NEVER, NONE, PAGE_SIZE};
 use glam::DVec3;
 use rayon::prelude::*;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 /// Room for clusters in a page.
 pub const PAGE_ROOM: usize = PAGE_SIZE - size_of::<format::PageHeader>();
@@ -150,6 +150,10 @@ pub struct Options {
     pub sooner: Vec<[f32; 4]>,
     /// What stays by `pieces` or `sooner` gets simpler until it's wrong by its longest side through this. 3: some ten triangles are left of an island.
     pub piece: f64,
+    /// Loose pieces named as in `pieces`, which come before those and are judged by their outline from all sides, apart from the crowns
+    /// of trees on them. Where less than `bodies::LEAST` of one is left in the last ordinary step it gets a plain body of a few of its
+    /// own points, and a zone that loses one all the same isn't cooked. For a rock whose trees stay while it goes.
+    pub bodies: Vec<[f32; 4]>,
 }
 /// Shapes that keep long edges where their look changes along them. The points that such a cut makes are only for the
 /// painted look, which begins far off, but they lie in the finest step, which is drawn close by. A wall that falls away
@@ -182,7 +186,7 @@ impl Calm {
 
 impl Default for Options {
     fn default() -> Self {
-        Self { source_error: 0.002, color_tolerance: 0.12, progress: false, rounded: false, open: vec![], light: None, near: None, places: false, crowded: false, lists: [0.75, 1.3], merged: [crate::cook::MERGED_TRIANGLES, crate::cook::LIGHT_COPIES], calm: vec![], cliffs: false, ring: false, pieces: None, sooner: vec![], piece: 3.0 }
+        Self { source_error: 0.002, color_tolerance: 0.12, progress: false, rounded: false, open: vec![], light: None, near: None, places: false, crowded: false, lists: [0.75, 1.3], merged: [crate::cook::MERGED_TRIANGLES, crate::cook::LIGHT_COPIES], calm: vec![], cliffs: false, ring: false, pieces: None, sooner: vec![], piece: 3.0, bodies: vec![] }
     }
 }
 
@@ -513,6 +517,8 @@ struct Step<'a> {
     whole: bool,
     /// Points of loose pieces that may not go, sorted: see `simplify`.
     keeps: &'a [u64],
+    /// The same of those that get a plain body where too little of them is left, and how much that shows: see `bodies`.
+    bodies: (&'a [u64], f64),
 }
 
 /// A piece that hangs together with nothing else: its longest side and its middle in metres, and its points.
@@ -610,6 +616,7 @@ impl Builder<'_> {
             squares: None,
             whole: false,
             keeps: &[],
+            bodies: (&[], 0.0),
         };
         let mut pending = clusters;
         for _ in 0..2 {
@@ -699,12 +706,18 @@ impl Builder<'_> {
                 squares: None,
                 whole: false,
                 keeps: &[],
+                bodies: (&[], 0.0),
             };
-            if let Some(asked) = self.options.pieces.as_ref().filter(|_| far_record && step + 1 == LAST_TIER) {
-                pending = self.with_pieces(pending, &mut groups, &this, &mut open, asked, &|p, o| {
+            let bodies = &self.options.bodies;
+            if (self.options.pieces.is_some() || !bodies.is_empty()) && far_record && step + 1 == LAST_TIER {
+                // Those that get a body come first, and nobody is named twice.
+                let at = |p: &[f32; 4]| glam::Vec3::new(p[0], p[1], p[2]);
+                let twice = |p: &&[f32; 4]| bodies.iter().any(|b| at(b).distance(at(p)) <= b[3].min(p[3]) / 4.0);
+                let asked: Vec<[f32; 4]> = bodies.iter().chain(self.options.pieces.iter().flatten().filter(|p| !twice(p))).copied().collect();
+                pending = self.with_pieces(pending, &mut groups, &this, &mut open, &asked, &|p, o| {
                     let (from, bytes) = room(p, o);
                     (from as f64 / most as f64).max(bytes as f64 / GROUP_BYTES as f64)
-                });
+                })?;
             } else if !self.options.sooner.is_empty() && far_record && step + 1 >= SOONER && step + 1 < LAST_TIER {
                 pending = self.with_sooner(pending, &mut groups, &this, &mut open);
             } else {
@@ -745,6 +758,7 @@ impl Builder<'_> {
                 squares: None,
                 whole: false,
                 keeps: &[],
+                bodies: (&[], 0.0),
             }, &mut open);
         }
         let Open { orphans, .. } = open;
@@ -800,30 +814,51 @@ impl Builder<'_> {
         open: &mut Open,
         asked: &[[f32; 4]],
         full: &dyn Fn(&[Cluster], &Open) -> f64,
-    ) -> Vec<Cluster> {
+    ) -> Result<Vec<Cluster>, String> {
         let error = f64::from(step.error * self.scale);
         let (pieces, first) = self.loose_pieces(&all, asked, error);
         let had = groups.len();
         let mut tries = 0;
-        let mut with = |n: usize| {
+        let sorted = |n: usize| {
+            let mut keys: Vec<u64> = pieces[..n].iter().flat_map(|p| p.keys.iter().copied()).collect();
+            keys.sort_unstable();
+            keys.dedup();
+            keys
+        };
+        // They come first in what is asked for, so if all of them are found they come first here as well.
+        let own = self.options.bodies.len();
+        if own > 0 {
+            let found = self.loose_pieces(&all, &asked[..own], error).1;
+            if found < own {
+                return Err(format!("{} of {own} pieces that shall keep a body aren't there in the step before the last ordinary one, so nobody can say what is left of them", own - found));
+            }
+        }
+        let bodies = sorted(own);
+        let mut with = |n: usize, good: f64| {
             tries += 1;
-            let mut keeps: Vec<u64> = pieces[..n].iter().flat_map(|p| p.keys.iter().copied()).collect();
-            keeps.sort_unstable();
-            keeps.dedup();
+            let keeps = sorted(n);
             let (mut made, mut left) = (groups[..had].to_vec(), open.clone());
-            let coarse = self.step(all.clone(), &mut made, &Step { keeps: &keeps, ..*step }, &mut left);
+            let coarse = self.step(all.clone(), &mut made, &Step { keeps: &keeps, bodies: (&bodies, good), ..*step }, &mut left);
             let is = full(&coarse, &left);
             (n, is, coarse, made, left)
         };
         // All that are asked for, or as many of them as there is room for.
-        let (mut best, mut most) = (with(first), pieces.len());
+        let mut good = crate::bodies::GOOD;
+        let (mut best, mut most) = (with(first, good), pieces.len());
+        if best.1 > 1.0 && !bodies.is_empty() {
+            good = crate::bodies::LEAST;
+            best = with(first, good);
+        }
         let mut limit = FILL as f64 / 100.0;
         if best.1 > 1.0 {
             (limit, most) = (1.0, first);
-            best = with(0);
+            best = with(own, good);
+            if own > 0 && best.1 > 1.0 {
+                return Err(format!("{own} pieces with a body each don't fit into the zone's last group: it would be {:.1}% full. Name fewer", best.1 * 100.0));
+            }
         }
         while most > best.0 {
-            let next = with((best.0 + most).div_ceil(2));
+            let next = with((best.0 + most).div_ceil(2), good);
             if next.1 <= limit { best = next } else { most = next.0 - 1 }
         }
         let (n, is, coarse, made, left) = best;
@@ -839,8 +874,114 @@ impl Builder<'_> {
                 first, asked.len(), n.min(first), n - n.min(first), pieces.len() - n, error, pieces[..n].iter().filter(there).count(), count(&coarse), is * 100.0
             );
         }
+        if own > 0 {
+            self.judge(&pieces[..own], &all, &coarse, good)?;
+        }
         (*groups, *open) = (made, left);
-        coarse
+        Ok(coarse)
+    }
+
+    /// Whether enough is left of each named piece, by its own triangles alone: a crown that stands where a rock was is no rock.
+    fn judge(&self, pieces: &[Loose], all: &[Cluster], coarse: &[Cluster], good: f64) -> Result<(), String> {
+        use crate::bodies::{LEAST, bounds, left, outline};
+        let tris = |list: &[Cluster]| -> Vec<([u64; 3], [DVec3; 3])> {
+            let of = |c: &Cluster, t: &[u8; 3]| t.map(|v| c.verts[v as usize].pos);
+            let list = list.iter().filter(|c| !c.crown).flat_map(|c| c.tris.iter().map(move |t| of(c, t)));
+            list.map(|t| (t.map(crate::mesh::pos_key), t.map(|p| self.grid.decode(p)))).collect()
+        };
+        let (was, is) = (tris(all), tris(coarse));
+        let mut gone = Vec::new();
+        let (mut least, mut triangles) = (1.0f64, 0);
+        for p in pieces {
+            let own: FxHashSet<u64> = p.keys.iter().copied().collect();
+            let of = |l: &[([u64; 3], [DVec3; 3])]| -> Vec<[DVec3; 3]> { l.iter().filter(|t| t.0.iter().all(|k| own.contains(k))).map(|t| t.1).collect() };
+            let (was, is) = (of(&was), of(&is));
+            if was.is_empty() {
+                continue;
+            }
+            let share = left(&outline(&was, bounds(&was)), &outline(&is, bounds(&was))).0;
+            (least, triangles) = (least.min(share), triangles + is.len());
+            if std::env::var_os("COOK_TRACE").is_some() || share < LEAST {
+                eprintln!("cook: the loose piece of {:.0} m at {:.0} {:.0} {:.0} shows {:.0}% of its outline from its worst side, with {} triangles of {}", p.long, p.middle.x, p.middle.y, p.middle.z, share * 100.0, is.len(), was.len());
+            }
+            if share < LEAST {
+                gone.push(format!("{:.0} {:.0} {:.0}", p.middle.x, p.middle.y, p.middle.z));
+            }
+        }
+        if self.options.progress {
+            eprintln!("cook: {} pieces were judged by their outline: {} show less than {:.0}%, the least {:.0}%; bodies were made for {:.0}%; {triangles} triangles", pieces.len(), gone.len(), LEAST * 100.0, least * 100.0, good * 100.0);
+        }
+        if gone.is_empty() { Ok(()) } else { Err(format!("{} pieces show less than {:.0}% of their outline in the last ordinary step, at {}", gone.len(), LEAST * 100.0, gone.join(", "))) }
+    }
+
+    /// Gives each loose piece of which too little is left a plain body of a few of its own points.
+    fn embody(&self, mesh: &Mesh, locked: &[u64], (named, good): (&[u64], f64), s: &mut crate::simplify::Simplified) {
+        use crate::bodies::{LEAST, bounds, left, outline, stand_in};
+        let keys: Vec<[u64; 3]> = mesh.tris.iter().map(|t| t.map(|v| pos_key(mesh.verts[v as usize].pos))).collect();
+        let mut news = false;
+        for piece in crate::mesh::hanging(&keys) {
+            if !piece.iter().all(|&t| keys[t].iter().all(|k| named.binary_search(k).is_ok())) {
+                continue;
+            }
+            // Its places, and which of them each point of the mesh is at.
+            let mut ids: FxHashMap<u64, u32> = FxHashMap::default();
+            let (mut points, mut fixed, mut at) = (Vec::new(), Vec::new(), Vec::<Vec<u32>>::new());
+            let mut verts: Vec<u32> = piece.iter().flat_map(|&t| mesh.tris[t]).collect();
+            verts.sort_unstable();
+            verts.dedup();
+            for &v in &verts {
+                let key = pos_key(mesh.verts[v as usize].pos);
+                let id = *ids.entry(key).or_insert_with(|| {
+                    points.push(grid_vec(mesh.verts[v as usize].pos));
+                    fixed.push(locked.binary_search(&key).is_ok());
+                    at.push(Vec::new());
+                    points.len() as u32 - 1
+                });
+                at[id as usize].push(v);
+            }
+            let tris: Vec<[u32; 3]> = piece.iter().map(|&t| keys[t].map(|k| ids[&k])).collect();
+            let was: Vec<[DVec3; 3]> = tris.iter().map(|t| t.map(|p| points[p as usize])).collect();
+            let own = |t: &[u32; 3]| t.iter().all(|v| verts.binary_search(v).is_ok());
+            let is: Vec<[DVec3; 3]> = s.tris.iter().filter(|t| own(t)).map(|t| t.map(|v| grid_vec(s.pos[v as usize]))).collect();
+            if left(&outline(&was, bounds(&was)), &outline(&is, bounds(&was))).0 >= LEAST {
+                continue;
+            }
+            let Some(to) = stand_in(&points, &tris, &fixed, good) else { continue };
+            // Onto a point that looks alike, where there is one.
+            for (from, &end) in at.iter().zip(&to) {
+                for &v in from {
+                    let alike = |b: &&u32| mesh.verts[**b as usize].surface == mesh.verts[v as usize].surface;
+                    let there = &at[end as usize];
+                    s.to[v as usize] = if there.contains(&v) { v } else { *there.iter().find(alike).unwrap_or(&there[0]) };
+                    s.pos[v as usize] = mesh.verts[v as usize].pos;
+                }
+            }
+            s.tris.retain(|t| !own(t));
+            let mut seen = FxHashSet::default();
+            for (&t, ends) in piece.iter().zip(&tris) {
+                let ends = ends.map(|p| to[p as usize]);
+                let first = (0..3).min_by_key(|&k| ends[k]).unwrap_or(0);
+                if ends[0] != ends[1] && ends[1] != ends[2] && ends[2] != ends[0] && seen.insert([0, 1, 2].map(|k| ends[(first + k) % 3])) {
+                    s.tris.push(mesh.tris[t].map(|v| s.to[v as usize]));
+                }
+            }
+            let far = points.iter().zip(&to).map(|(p, &q)| p.distance(points[q as usize])).fold(0.0, f64::max);
+            s.error = s.error.max(far);
+            news = true;
+        }
+        if news {
+            // What had slid onto such a piece before goes on to where that place went.
+            for v in 0..s.to.len() {
+                s.to[v] = s.to[s.to[v] as usize];
+            }
+            for t in &mut s.tris {
+                *t = t.map(|v| s.to[v as usize]);
+            }
+            s.tris.retain(|t| {
+                let [a, b, c] = t.map(|v| s.pos[v as usize]);
+                a != b && b != c && c != a
+            });
+        }
     }
 
     /// A far step before the last ordinary one, with the loose pieces that `Options::sooner` names.
@@ -915,6 +1056,7 @@ impl Builder<'_> {
             squares: None,
             whole: false,
             keeps: &[],
+            bodies: (&[], 0.0),
         };
         // Leaves and the rest get simpler apart, and stay together where they touch.
         let joined: Vec<Cluster> = parts.iter().flatten().cloned().collect();
@@ -1043,6 +1185,7 @@ impl Builder<'_> {
             squares: None,
             whole: false,
             keeps: &[],
+            bodies: (&[], 0.0),
         };
         let all: Vec<&Cluster> = pending.iter().collect();
         let size = |r: &Result_| {
@@ -2967,6 +3110,9 @@ impl Builder<'_> {
         if goal.tells && bare(&s) > step.error {
             (goal.tells, goal.parts, goal.near, goal.stays, goal.faint) = (false, true, false, wide == 0.0, seen);
             s = simplify_kept(&mesh, &self.surfaces.list, &is_locked, &is_held, &keeps, goal)?;
+        }
+        if !step.bodies.0.is_empty() && !members.iter().any(|c| c.crown) {
+            self.embody(&mesh, locked, step.bodies, &mut s);
         }
         drop(span);
         let mut verts = mesh.verts.clone();

@@ -227,3 +227,45 @@ fn a_named_rock_stays_one_step_sooner_and_nothing_else_changes_without_it() {
     }
     assert!(stays(&asked) < asked.len());
 }
+
+/// How much each island shows of what it showed in the step before the last ordinary one, from its worst side. Only of those that stood alone there.
+fn shown(file: &[u8], named: &[[f32; 4]]) -> Vec<([f32; 4], f64)> {
+    use ::cook::bodies::{bounds, left, outline};
+    let steps: Vec<_> = levels::read(file).unwrap().0.into_iter().filter(|l| l.model == 0).collect();
+    let last = steps.iter().map(|l| l.from).fold(0.0, f32::max);
+    let was = steps.iter().map(|l| l.from).filter(|f| *f < last / 1.01).fold(0.0, f32::max);
+    let of = |at: f32, [x, y, z, long]: [f32; 4]| -> Vec<[glam::DVec3; 3]> {
+        let inside = |p: &glam::Vec3| p.distance(glam::vec3(x, y, z)) <= long * 0.75;
+        steps.iter().filter(|l| l.from <= at && at < l.to).flat_map(|l| &l.tris).filter(|t| t.iter().all(inside)).map(|t| t.map(|p| p.as_dvec3())).collect()
+    };
+    let one = |a: &[f32; 4]| {
+        let (before, now) = (of(was * 1.01, *a), of(last * 1.01, *a));
+        let (lo, hi) = bounds(&before);
+        let alone = !before.is_empty() && (hi - lo).max_element() > 0.8 * f64::from(a[3]);
+        alone.then(|| (*a, left(&outline(&before, (lo, hi)), &outline(&now, (lo, hi))).0))
+    };
+    named.iter().filter_map(one).collect()
+}
+
+/// A name alone holds a few triangles, which may be flakes. With `bodies` a named island is one from every side.
+#[test]
+fn a_named_island_keeps_its_outline_with_bodies() {
+    let islands: Vec<_> = all().into_iter().step_by(5).collect();
+    let pack = zone(&islands);
+    let named: Vec<[f32; 4]> = islands.iter().filter(|i| i.1 > 14.0 && i.1 < 24.0).map(|&([x, y, z], s, [up, down])| [x, y + s * (up - down) / 2.0, z, 2.0 * s]).collect();
+    let cooked = |pieces: &[[f32; 4]], bodies: bool| cook(&pack, &Options { ring: true, pieces: Some(pieces.to_vec()), bodies: if bodies { pieces.to_vec() } else { vec![] }, piece: 1.5, progress: true, ..Default::default() });
+    // Some have grown together with a neighbour before: those can't be named.
+    let named: Vec<[f32; 4]> = shown(&cooked(&named, false).unwrap().file, &named).into_iter().map(|s| s.0).collect();
+    let [without, with] = [false, true].map(|bodies| {
+        let made = cooked(&named, bodies).unwrap();
+        assert!(!made.report.text.contains("TOO MUCH"));
+        let shown: Vec<f64> = shown(&made.file, &named).into_iter().map(|s| s.1).collect();
+        println!("LOOK bodies {bodies}: of {} named {} stood alone, {} show less than 0.6, the least {:.2}", named.len(), shown.len(), shown.iter().filter(|s| **s < 0.6).count(), shown.iter().copied().fold(1.0, f64::min));
+        shown
+    });
+    assert!(with.len() > 8 && without.iter().any(|s| *s < 0.6));
+    assert!(with.iter().all(|s| *s >= 0.55));
+    // One that isn't there can't be judged, and then nothing is cooked.
+    let nowhere = [named.clone(), vec![[0.0, 150.0, 0.0, 30.0]]].concat();
+    assert!(cooked(&nowhere, true).err().unwrap().to_string().contains("1 of"));
+}
