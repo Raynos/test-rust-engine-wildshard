@@ -1,7 +1,7 @@
 // A real first visit: PLAY is pressed at once, waits until all of the world is here, and then the world stands there finished.
 //
-//   PLAYWRIGHT=/path/to/playwright-core node tools/pages/visit.ts <built page> <shard files> [chrome|safari] [options]
-//   MAY_GO_OUT=1 PLAYWRIGHT=/path/to/playwright-core node tools/pages/visit.ts --at https://example.org/ [chrome|safari]
+//   PLAYWRIGHT=/path/to/playwright-core node tools/pages/visit.ts <built page> <shard files> [chrome|safari|mac] [options]
+//   MAY_GO_OUT=1 PLAYWRIGHT=/path/to/playwright-core node tools/pages/visit.ts --at https://example.org/ [chrome|safari|mac]
 //
 // Red is: one can't press PLAY, or it doesn't say that it waits; a button that lets one in before; in, and parts of zones
 // still come; never in; a part of the first view that changes its shape in the first seconds, while one stands still; a
@@ -26,10 +26,12 @@
 //   --stand-in           a stand-in for the engine and the world, without a card: tries this check, not the page.
 //                        <built page> is web/ then, and there are no shard files
 //
-// One visit in each engine: Chrome on a computer, and Safari's engine in the size of an iPhone. Each has a new
+// One visit each: Chrome on a computer (chrome), Safari's engine in the size of an iPhone (safari), and the same engine in
+// the size of a Mac with a mouse and no touch (mac), which gets the computers' picture. All without a window. Each has a new
 // profile and an address of its own, since Safari's engine keeps files by address beside the profile. The page is
 // served as GitHub Pages does it (`line.ts`), or is the one that is online. When something is red the page's own words
-// stand below it, and a picture is in out/visit.
+// stand below it. In out/visit: a picture of the world, up to four of the loading screen (`-loading-1.png`), and all that
+// the loading screen said with its seconds (`-said.txt`). The stand-in's go into out/visit-stand-in.
 //
 // It needs the real graphics card, so it stands in the shared line (out/flight/running).
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -38,6 +40,7 @@ import { cpus, loadavg } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { decodePng } from '../flight/src/picture.ts';
 import { takeTurn } from '../flight/src/steps.ts';
 import { temporary } from '../flight/src/temp.ts';
 import { serve, type Site } from './line.ts';
@@ -50,9 +53,9 @@ const { values: o, positionals } = parseArgs({ allowPositionals: true, options: 
   requests: { type: 'string' }, refuse: { type: 'string' }, private: { type: 'boolean', default: false },
   break: { type: 'string' }, turn: { type: 'string' }, 'stand-in': { type: 'boolean', default: false },
 } });
-const ENGINES = [['chrome', 'chromium'], ['safari', 'webkit']] as const;
+const ENGINES = [['chrome', 'chromium'], ['safari', 'webkit'], ['mac', 'webkit']] as const;
 const only = positionals.find((w) => ENGINES.some(([n]) => n === w)), [built, shards] = positionals.filter((w) => w !== only), standIn = o['stand-in'];
-if (o.at ? built || o.break : !built || (!shards && !standIn)) throw new Error('Usage: visit.ts <built page> <shard files> [chrome|safari], or --at <address>; see the top of the file');
+if (o.at ? built || o.break : !built || (!shards && !standIn)) throw new Error('Usage: visit.ts <built page> <shard files> [chrome|safari|mac], or --at <address>; see the top of the file');
 if (o.at) mustBeOpen(o.at);
 if (o.break && !['button', 'early', 'never', 'shape', 'pictures', ...(standIn && o.refuse ? ['twice'] : [])].includes(o.break)) throw new Error('--break is button, early, never, shape or pictures, or twice with --stand-in and --refuse');
 const limit = Number(o.limit ?? (o.refuse ? 420 : 180)), watch = Number(o.watch), [refuseAt, refuseIn] = (o.refuse ?? '').split(':').map(Number) as [number, number];
@@ -67,9 +70,9 @@ const limit = Number(o.limit ?? (o.refuse ? 420 : 180)), watch = Number(o.watch)
  * Until a zone is asked for in fewer and larger parts, which is written but not measured yet, 5,000 in Chrome with a disk: the zones of
  * release 52 are 486 MB and not 416, in more and smaller parts, and its visits took 4,711, 4,765 and 4,660, all of it in half a minute at
  * 200 Mbit/s. That is below the 6,200 that GitHub Pages refused, and a page that is refused waits and asks again. Then it goes back to 3,200. */
-const REQUESTS: Record<string, [number, number]> = { chrome: [5000, 3150], safari: [3469, 1900] };
+const REQUESTS: Record<string, [number, number]> = { chrome: [5000, 3150], safari: [3469, 1900], mac: [5000, 3150] };   // mac: as Chrome's, since it asks for the same files; its own limit isn't measured
 const pw = createRequire(import.meta.url)(process.env.PLAYWRIGHT ?? 'playwright-core'), sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const root = join(dirname(fileURLToPath(import.meta.url)), '../..'), out = join(root, 'out/visit'), work = temporary('visit-');
+const root = join(dirname(fileURLToPath(import.meta.url)), '../..'), out = join(root, standIn ? 'out/visit-stand-in' : 'out/visit'), work = temporary('visit-');
 mkdirSync(out, { recursive: true });
 const PHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Mobile/15E148 Safari/604.1';
 
@@ -166,10 +169,11 @@ const WATCH = `(() => {
   setInterval(() => {
     const how = ask(() => window.loadingScreen?.progress?.()) ?? {}, mode = document.getElementById("menu")?.dataset.mode ?? "no menu", stream = mode === "flying" ? ask(() => window.engine2.results(true).stream) : null, play = document.querySelector("#menu .play");
     looks.push({ at: Date.now(), mode, play: seen(play) && !play.disabled, before: way(mode), share: how.share ?? 0, frames: ask(() => window.engine2.progress().frames) ?? 0, easing: stream?.brain.easing ?? null, detail: stream?.detail ?? null,
-      state: ask(() => window.engine2.state()) ?? "no engine", fault: text("#loading .fault"), says: text(mode === "waiting" ? "#loading" : "[role=alert], [role=status], #menu .come, #menu-note, #paused"), isolated: self.crossOriginIsolated });
+      state: ask(() => window.engine2.state()) ?? "no engine", fault: text("#loading .fault"), says: text(mode === "waiting" ? "#loading" : "[role=alert], [role=status], #menu .come, #menu-note, #paused"), isolated: self.crossOriginIsolated,
+      line: mode === "waiting" ? [text("#loading .share"), text('#loading [data-el="bytes"]'), text('#loading [data-el="now"]')].join("  ") : "" });
   }, 100);
 })()`;
-interface Look { at: number; mode: string; play: boolean; before: string; share: number; frames: number; easing: number | null; detail: number | null; state: string; fault: string; says: string; isolated: boolean }
+interface Look { at: number; mode: string; play: boolean; before: string; share: number; frames: number; easing: number | null; detail: number | null; state: string; fault: string; says: string; isolated: boolean; line: string }
 
 /** What is wrong with a visit in which one stood still for `watch` seconds after one was in, or "". `asked`: when a part of a zone was asked for. */
 function judge(looks: Look[], pressed: number, asked: number[], watch: number): string {
@@ -199,10 +203,41 @@ function judge(looks: Look[], pressed: number, asked: number[], watch: number): 
 const FEW = 60;
 const fading = (looks: Look[], from: number, to: number) => looks.filter((l) => l.at >= from && l.at <= to && l.easing! > 0);
 
-async function visit(name: 'chrome' | 'safari', engine: string, site: Site | null): Promise<boolean> {
+/** The world stands in the middle of a picture. What is empty has one colour there, or a few. `lit`: how much of all of it isn't black. */
+function drawn(png: Buffer, scale: number): { stands: boolean; lit: number } {
+  const { width, height, rgba } = decodePng(png), half = 100 * scale, colours = new Set<number>();
+  for (let y = (height >> 1) - half; y < (height >> 1) + half; y += 3) for (let x = (width >> 1) - half; x < (width >> 1) + half; x += 3) {
+    const at = (y * width + x) * 4;
+    colours.add((rgba[at]! >> 3 << 10) | (rgba[at + 1]! >> 3 << 5) | (rgba[at + 2]! >> 3));
+  }
+  let lit = 0;
+  for (let at = 0; at < rgba.length; at += 4) if (Math.max(rgba[at]!, rgba[at + 1]!, rgba[at + 2]!) > 16) lit++;
+  return { stands: colours.size > 40, lit: lit / (width * height) };
+}
+
+/** The page's own word: its canvas, drawn from inside the page straight after one of its pictures. The other pictures come from the browser. */
+const OWN = `new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => {
+  const view = document.getElementById("view"), to = document.createElement("canvas");
+  to.width = view.width; to.height = view.height;
+  try { to.getContext("2d").drawImage(view, 0, 0); done(to.toDataURL("image/png")); } catch (e) { done("not: " + e); }
+})))`;
+
+/** What the loading screen counted, without its clock, which always runs: how much, how many MB, and the line that says what it does. Each
+ *  once, with the seconds since the visit began, and how long the same stood at most. */
+function wordsOf(looks: Look[], began: number): { lines: string[]; longest: number } {
+  const lines: string[] = [], waits = looks.filter((l) => l.mode === 'waiting' && l.line.trim());
+  let from = 0, longest = 0;
+  waits.forEach((l, i) => {
+    if (!i || l.line !== waits[i - 1]!.line) { lines.push(`${((l.at - began) / 1000).toFixed(1)} s  ${l.line}`); from = l.at; }
+    longest = Math.max(longest, l.at - from);
+  });
+  return { lines, longest };
+}
+
+async function visit(name: (typeof ENGINES)[number][0], engine: string, site: Site | null): Promise<boolean> {
   const phone = name === 'safari', profile = mkdtempSync(join(work, 'profile-')), said: string[] = [], looks: Look[] = [];
   const how = {
-    headless: true, ...(phone ? { ...noWayOut(), ignoreHTTPSErrors: true, viewport: { width: 402, height: 714 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true, userAgent: PHONE }
+    headless: true, ...(name === 'mac' ? { ...noWayOut(), ignoreHTTPSErrors: true, viewport: { width: 1600, height: 1000 }, deviceScaleFactor: 2 } : phone ? { ...noWayOut(), ignoreHTTPSErrors: true, viewport: { width: 402, height: 714 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true, userAgent: PHONE }
       : { channel: process.env.CHANNEL ?? 'chrome', args: ['--mute-audio', '--use-mock-keychain', '--password-store=basic', ...stayInside(), ...(site ? [site.trust] : []), ...(standIn ? ['--disable-gpu'] : [])], viewport: { width: 1496, height: 752 }, deviceScaleFactor: 2 }),
   };
   const alone = o.private ? await pw[engine].launch(how) : null, context = alone ? await alone.newContext(how) : await pw[engine].launchPersistentContext(profile, how);
@@ -214,7 +249,7 @@ async function visit(name: 'chrome' | 'safari', engine: string, site: Site | nul
     p.on('crash', () => said.push('the page crashed'));
     /** Everything that the page saw since the last question. One that hangs doesn't answer. */
     const look = () => Promise.race([p.evaluate('window.looks?.splice(0) ?? []').then((now: Look[]) => { looks.push(...now); return true; }, () => false), sleep(3000).then(() => false)]);
-    const until = async (seconds: number, done: (l: Look) => boolean) => { for (const end = Date.now() + seconds * 1000; Date.now() < end; await sleep(100)) { const from = looks.length; await look(); if (looks.slice(from).some((l) => l.fault || done(l)) || said.includes('the page crashed')) break; } return looks.find(done); };
+    const until = async (seconds: number, done: (l: Look) => boolean, each = async (_: Look) => {}) => { for (const end = Date.now() + seconds * 1000; Date.now() < end; await sleep(100)) { const from = looks.length; await look(); if (looks.slice(from).some((l) => l.fault || done(l)) || said.includes('the page crashed')) break; if (looks.length > from) await each(looks.at(-1)!); } return looks.find(done); };
     const red = async (what: string) => {
       const file = join(out, `${name}.png`), answers = await look(), l = looks.at(-1), taken = await p.screenshot({ path: file, timeout: 5000 }).then(() => true, () => false);
       console.log(`WRONG ${name}: ${what}`);
@@ -233,22 +268,45 @@ async function visit(name: 'chrome' | 'safari', engine: string, site: Site | nul
     if (wrong) return await red(`PLAY was there after ${since()} s, but can't be pressed: ${wrong}`);
     // GitHub Pages gives a file another mark (ETag) every few minutes, with the same bytes. Here it happens all the time.
     const marks = standIn ? 0 : setInterval(() => site?.another(), 3000);
-    const begins = await until(limit, (l) => l.mode === 'flying');
+    // Two pictures of the loading screen while files come, and two while it gets ready. More would hold up what is timed here.
+    const taken = { files: 0, ready: 0 };
+    let takenAt = 0;
+    const begins = await until(limit, (l) => l.mode === 'flying', async (l) => {
+      const what = /the graphics,|getting ready/i.test(l.line) ? 'ready' : 'files';
+      if (l.mode !== 'waiting' || !l.line.trim() || taken[what] > 1 || (what === 'files' && (l.share < 0.3 || l.at - takenAt < 3000))) return;
+      takenAt = l.at;
+      taken[what]++;
+      await p.screenshot({ path: join(out, `${name}-loading-${taken.files + taken.ready}.png`), timeout: 5000 }).catch(() => {});
+    });
     clearInterval(marks);
+    const { lines, longest } = wordsOf(looks, began);
+    writeFileSync(join(out, `${name}-said.txt`), lines.join('\n') + '\n');
+    console.log(`      the loading screen changed ${Math.max(0, lines.length - 1)} times and stood still for ${(longest / 1000).toFixed(1)} s at most; the last: "${lines.at(-1) ?? ''}"`);
     if (begins && o.break === 'pictures' && !standIn) await p.evaluate('new BroadcastChannel("visit.ts").postMessage("end")');
     if (begins) for (const end = begins.at + watch * 1000 + 500; Date.now() < end; await sleep(500)) if (!(await look())) break;
     if (site) writeFileSync(join(out, `${name}-asked.json`), JSON.stringify({ began, in: begins?.at, asked: site.asked }));
     const zones = (site?.asked ?? []).filter((a) => a.name.endsWith('.wshard')), why = judge(looks, pressed, !standIn && o.break === 'shape' ? [] : zones.map((a) => a.at), watch) || (site ? counted(name, site, looks) : '');
     if (why) return await red(`${why}${begins ? '' : `, ${limit} s`}`);
-    const size = p.viewportSize()!, middle = { x: size.width / 2 - 100, y: size.height / 2 - 100, width: 200, height: 200 };
-    const shot: Buffer = await p.screenshot({ path: join(out, `${name}.png`), timeout: 10_000 }).then(() => p.screenshot({ clip: middle, timeout: 10_000 }));
-    // A picture of one colour packs into next to nothing.
-    if (shot.length < 12_000) return await red(`it counts pictures, but the middle of the screen is empty (${shot.length} bytes)`);
+    // What the browser itself gives of the page, as somebody sees it: the first one that Safari's engine gives of a canvas may be empty (away.ts). A picture without the world is kept (`-empty-1.png`) and told, and one more taken.
+    const file = join(out, `${name}.png`), scale = phone ? 3 : 2, tries: string[] = [];
+    for (let stands = false; !stands;) {
+      const png: Buffer = await p.screenshot({ path: file, timeout: 10_000 }), is = drawn(png, scale);
+      stands = is.stands;
+      tries.push(`${Math.round(is.lit * 100)}%`);
+      if (!stands) writeFileSync(join(out, `${name}-empty-${tries.length}.png`), png);
+      if (!stands && tries.length === 5) break;
+      if (!stands) await sleep(500);
+    }
+    const own: string = await Promise.race([p.evaluate(OWN), sleep(5000).then(() => 'not: no answer')]).catch((e: Error) => `not: ${e.message.slice(0, 200)}`);
+    if (own.startsWith('data:')) writeFileSync(join(out, `${name}-own.png`), Buffer.from(own.slice(own.indexOf(',') + 1), 'base64'));
+    const ownLit = own.startsWith('data:') ? `${Math.round(drawn(Buffer.from(own.slice(own.indexOf(',') + 1), 'base64'), 1).lit * 100)}%` : own;
+    console.log(`      not black in the browser's pictures: ${tries.join(', ')}; in the page's own: ${ownLit}`);
+    if (tries.length === 5) return await red('it counts pictures, but the middle of the screen is empty in five pictures one after the other');
     if (said.some((s) => s.startsWith('error') || s.startsWith('the page crashed'))) return await red('one is in, but not without errors');
     const whole = site ? wholeOnes(zones, site.has) : [];
     if (whole.length || said.some((s) => /not a part|can't be had/.test(s))) return await red(`the server's files got another mark on the way, and then ${whole.length} of ${zones.length} parts of zones came as whole files`);
     const still = looks.filter((l) => l.at >= begins!.at);
-    console.log(`ok    ${name}: PLAY pressed after ${since(pressed)} s, in after ${since(begins!.at)} s, then ${watch} s with ${fading(looks, begins!.at, begins!.at + watch * 1000).length || 'no'} looks in which a few shapes still faded over, and ${Math.round((still.at(-1)!.frames - still[0]!.frames) / ((still.at(-1)!.at - still[0]!.at) / 1000))} pictures a second. ${join(out, `${name}.png`)}`);
+    console.log(`ok    ${name}: PLAY pressed after ${since(pressed)} s, in after ${since(begins!.at)} s, then ${watch} s with ${fading(looks, begins!.at, begins!.at + watch * 1000).length || 'no'} looks in which a few shapes still faded over, and ${Math.round((still.at(-1)!.frames - still[0]!.frames) / ((still.at(-1)!.at - still[0]!.at) / 1000))} pictures a second. ${file}`);
     return true;
   } catch (e) {
     console.log(`WRONG ${name}: broke off: ${String((e as Error).message).replace(/\s+/g, ' ').slice(0, 500)}`);
