@@ -27,7 +27,7 @@ The sky over Sky Reach looks different now, from the Village too: its islands st
 
 ## Going online
 
-- The world changes, and in the page only the sentence above, PLAY's spot, the start and Sky Reach's menu pictures. The people's server is started anew with it, so whoever plays is out for a moment
+- The world changes, and in the page only the sentence above, PLAY's spot, the start and Sky Reach's menu pictures. The people's server is started anew with it and lets only the new page in: whoever has 61.1 open reads that there is a new version and presses Reload. They come back to the place they had. Whoever stood at Sky Reach's old start falls for about 5 s, as with 61.1, and lands on an island at -20, -163, 150
 - The way back is 61.1 with its world
 
 ## Known
