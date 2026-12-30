@@ -25,11 +25,16 @@ const WATCHES = `
   window.seen = []; window.made = [];
   window.tells = (step, value, zone) => loadingScreen.port.postMessage({ step, value, zone });
   loadingScreen.jobs = (from) => made.slice(from);
-  loadingScreen.counts = () => ({ frames: 9, lists: 1, width: 9, height: 9, making: 0, pages: window.pagesNow ?? 900, coming: 0, tiles: 9, failed: 0,
+  loadingScreen.counts = () => ({ frames: 9, lists: 1, width: 9, height: 9, making: 0, pages: window.pagesNow ?? 900, coming: window.comingNow ?? 0, tiles: 9, failed: 0,
     shaders: made.length, compiling: +(made.length < shadersNow), waiting: Math.max(0, shadersNow - made.length - 1), warming: 0 });
   window.shadersNow = 0;
   window.says = () => document.querySelector("#menu .come span").textContent;
-  setInterval(() => seen.push([loadingScreen.progress().share, says()]), 100);
+  window.wide = [];
+  setInterval(() => {
+    const s = document.querySelector("#menu .come span");
+    seen.push([loadingScreen.progress().share, says()]);
+    if (s.scrollWidth > s.clientWidth && !wide.includes(says())) wide.push(says());
+  }, 100);
   0`;
 
 test('the menu says what the page waits for', async (t) => {
@@ -83,7 +88,22 @@ test('the menu says what the page waits for', async (t) => {
   const rest = (missing: number, rate: number) => tell('rest', { missing, total: ALL, rate, zones: [], further: 0, stands: true });
   /** So many shaders, each of which takes so long. */
   const shaders = (n: number, ms: number) => ask(`new Promise((done) => { let left = ${n}; const next = () => { if (!left--) return done(0); made.push([made.length, ${ms}, true]); setTimeout(next, ${ms}); }; setTimeout(next, ${ms}); })`);
+  /** What stands on the screen behind the menu, which a page without a menu shows. */
+  const says = (name: string) => ask<string>(`document.querySelector('#loading [data-el=${name}]').textContent`);
+  /** A world of nine kinds, as online, and all of them open. */
+  const nine = async () => {
+    await chrome.goto('about:blank');
+    await chrome.goto(`http://demo.localhost:${(server.address() as AddressInfo).port}/?menu=1`);
+    assert.ok(await chrome.waitFor('!!(window.loadingScreen?.port && document.querySelector("#menu .come span"))', 8_000));
+    await ask(WATCHES);
+    await tell('parts', true);
+    await tell('kinds', NAMES.slice(0, 9));
+    await tell('first', Array.from({ length: 9 }, (_, i) => i));
+    for (let i = 0; i < 9; i++) await tell('fetched', { bytes: 1e6, size: 47e6, cached: false }, i).then(() => tell('opened', { shaders: ['one'] }, i));
+  };
   const bar = async () => (await ask<[number, string][]>('seen')).map(([share]) => share);
+  /** All that was said has room on a phone held upright, 390 wide. */
+  const fits = async () => assert.deepEqual(await ask<string[]>('wide'), [], 'cut off on a phone held upright');
   const neverBack = (all: number[]) => assert.ok(all.every((v, i) => !i || v >= all[i - 1]!), 'the bar went back');
   const biggest = (all: number[]) => Math.max(...all.map((v, i) => (i ? v - all[i - 1]! : 0)));
   try {
@@ -98,7 +118,7 @@ test('the menu says what the page waits for', async (t) => {
       await rest(0, 0);
       await shaders(9, 50);
       await sleep(300);
-      assert.equal(await text(), `Preparing the graphics, 9 of ${ASKED}`);
+      assert.equal(await text(), `Setting up the graphics, 9 of ${ASKED}`);
       const all = await ask<[number, string][]>('seen');
       assert.deepEqual(all.filter(([, said]) => /MB| left/.test(said)), [], 'something about a download was said');
       neverBack(all.map(([share]) => share));
@@ -106,11 +126,12 @@ test('the menu says what the page waits for', async (t) => {
     await t.test('nothing is stored: what came over the line, and a time once the speed has stayed', async () => {
       await opens();
       await zones(0, 4, false, 1300);
-      assert.equal(await text(), `Getting ready, 4 of ${NEEDED} zones, 13.0 MB downloaded`);
+      assert.equal(await text(), `Getting ready, 4 of ${NEEDED} zones, 13.0 MB`);
       await zones(4, NEEDED, false, 100);
       await rest(ALL - NEEDED * FRONT, 5e6);
       await sleep(300);
       assert.match(await text(), /^\d+% · 33 of 400 MB$/, 'no time before there is one');
+      await fits();
       let missing = ALL - NEEDED * FRONT;
       for (let i = 0; i < 14; i++) { await rest(missing -= 2.5e6, 5e6); await sleep(500); }
       await picture('nothing-stored');
@@ -130,6 +151,139 @@ test('the menu says what the page waits for', async (t) => {
       assert.ok(Number(share) >= 45 && Number(seconds) > 30 && Number(seconds) < 38, await text());
       neverBack(await bar());
     });
+    // 61 in Safari's engine, 200 Mbit/s: at 10.8 s 115.2 of 425 MB were here, 20 MB/s came, five of nine zones had nothing for 4 s and more, and it read
+    // "Time left –" and "All in place, 9 loading".
+    await t.test('the line gets faster and some zones are quiet: there is a time, it goes down without a leap, and the words are true', async () => {
+      const MB = [23.3, 64.5, 66.1, 43.6, 48, 26.9, 43.7, 39.9, 69.2], here = [10.9, 16.6, 1, 2, 3, 1, 3.7, 2, 4], comes = [2, 3, 4, 5], of = 425e6;
+      await nine();
+      await ask('shadersNow = 9, 0');
+      await shaders(9, 10);
+      /** All bytes that came, and how fast. Only four zones get any. */
+      let came = 44.2e6;
+      const sends = (rate: number) => tell('rest', { missing: of - came, total: of, rate, zones: MB.flatMap((m, i) => [(m - here[i]!) * 1e6, m * 1e6]), further: 0, stands: true });
+      const lefts: [at: number, seconds: number | null][] = [], began = Date.now(), STEP = 250;
+      const runs = async (seconds: number, rate: (at: number) => number) => {
+        for (let i = 0; i < seconds * 1000 / STEP; i++) {
+          const now = rate((Date.now() - began) / 1000), bytes = now * STEP / 1000;
+          came += bytes;
+          for (const z of comes) here[z]! += bytes / 4e6;
+          await sends(now);
+          await sleep(STEP);
+          const said = await says('left');
+          lefts.push([(Date.now() - began) / 1000, said === '–' ? null : Number(/^about (\d+) s$/.exec(said)?.[1])]);
+        }
+      };
+      // From 3 to 20 MB/s in 7 s.
+      const faster = (at: number) => Math.min(20e6, 3e6 + at * 2.5e6);
+      await runs(9, faster);
+      await picture('faster');
+      const told = JSON.stringify(lefts), missing = (of - came) / 20e6, now = lefts.at(-1)![1];
+      assert.ok(now !== null && now > missing * 0.8 && now < missing * 1.6, `${missing.toFixed(0)} s are left, and it says ${now}: ${told}`);
+      assert.ok(lefts.some(([at, s]) => at < 7.5 && s !== null) && lefts.every(([at, s]) => at > 3.5 || s === null), `a time once it no longer gets much faster, and none before 4 s: ${told}`);
+      const leaps = lefts.filter(([, s], i) => i && s !== null && lefts[i - 1]![1] !== null && (s > lefts[i - 1]![1]! + 1 || s < lefts[i - 1]![1]! * 0.85 - 1));
+      assert.deepEqual(leaps, [], `it leaps: ${told}`);
+      assert.equal(await says('now'), '9 of 10 files loading');
+      assert.match(await text(), /^\d+% · \d+ of 425 MB · ~\d+ s left$/);
+      // Nothing comes any more: no time. It comes again: a time, once that has lasted.
+      await sleep(5600);
+      assert.equal(await says('left'), '–', 'the line broke off, and there is still a time');
+      lefts.length = 0;
+      await runs(6, () => 20e6);
+      assert.ok(lefts.slice(-3).every(([, s]) => s !== null), `it comes again, and there is no time: ${JSON.stringify(lefts)}`);
+      neverBack(await bar());
+    });
+    // 61 in Safari's engine on a Mac: at 11.8 s 48 of 91 shaders were made, 3.6 a second, and 96 of 425 MB were here, 14 a second. The files took longer.
+    await t.test('shaders and files at once: the words are for whichever takes longer', async () => {
+      await nine();
+      const of = 425e6; let here = 60e6;
+      const sends = (bytes: number, rate: number) => tell('rest', { missing: of - (here = bytes), total: of, rate, zones: Array.from({ length: 9 }, () => [(of - bytes) / 9, 47e6]).flat(), further: 0, stands: true });
+      await ask('shadersNow = 91, 0');
+      await sends(here, 14e6);
+      await shaders(36, 5);
+      const some = shaders(14, 280), files: string[] = [];
+      for (let i = 0; i < 14; i++) { await sends(here + 3.5e6, 14e6); await sleep(250); files.push(await says('now')); }
+      await some;
+      assert.deepEqual([...new Set(files.slice(4))], ['9 of 10 files loading'], 'the files are what it waits for');
+      assert.match(await text(), /^\d+% · \d+ of 425 MB/);
+      // Now the files are nearly here, and each of the 41 shaders takes 0.8 s.
+      const slow = shaders(6, 800), words: string[] = [];
+      here = 380e6;
+      for (let i = 0; i < 19; i++) { await sends(here + 1e6, 4e6); await sleep(250); words.push(`${await says('now')} | ${await says('left')}`); }
+      await slow;
+      await picture('shaders-longer');
+      for (const w of words.slice(-6)) assert.match(w, /^Setting up the graphics, \d+ of 91 \| –$/, `files still come, and the shaders are what it waits for: ${JSON.stringify(words)}`);
+      assert.match(await text(), /^Setting up the graphics, \d+ of 91$/);
+      neverBack(await bar());
+    });
+    // The iPhone's 40 s after an update.
+    await t.test('all is stored and all shaders are new: their words from the first ones on, also while the last zone opens, until all are made', async () => {
+      await opens();
+      await zones(0, NEEDED - 1, true, 60);
+      const makes = shaders(ASKED, 700);
+      await sleep(3000);
+      assert.match(await text(), /^Setting up the graphics, [1-9] of 16$/, 'one zone is still to open, and the shaders take far longer');
+      await zones(NEEDED - 1, NEEDED, true, 10);
+      await rest(0, 0);
+      const from = await ask<number>('seen.length');
+      await picture('all-new');
+      await sleep(5000);
+      const said = (await ask<[number, string][]>('seen')).slice(from).map(([, s]) => s);
+      assert.deepEqual(said.filter((s) => !/^Setting up the graphics, \d+ of 16$/.test(s)), [], 'something else was said meanwhile');
+      await makes;
+      neverBack(await bar());
+    });
+    // 61 on an iPhone 13 in a private tab: 97% for 7 s, with all shaders made. What was still to come was the first view's detail.
+    await t.test('nothing can be kept and all shaders are made: it counts what the first view still lacks', async () => {
+      await opens();
+      await ask('window.comingNow = 5672, 0');
+      await zones(0, NEEDED, false, 60);
+      await rest(0, 0).then(() => tell('rest', { missing: 0, total: 0, rate: 0, zones: [], further: 0, stands: true }));
+      await shaders(ASKED, 20);
+      await ask('loadingScreen({ ready: true }), 0');
+      await sleep(300);
+      assert.equal(await text(), 'Sharpening the view, 5,672 parts to come');
+      await picture('sharpening');
+      await ask('window.comingNow = 38, window.pagesNow = 1200, 0');
+      await sleep(300);
+      assert.equal(await text(), 'Sharpening the view, 38 parts to come');
+      await ask('window.comingNow = 0, 0');
+      await sleep(300);
+      assert.match(await text(), /^Getting ready, \d+%$/);
+      await fits();
+      neverBack(await bar());
+    });
+    // Without a disk nothing is loaded ahead, so "once everything is here" was not true there. It is so in a private tab, on a full disk, and where
+    // another tab holds the store.
+    await t.test('where nothing can be stored the button says that the world loads as one plays, and nowhere else', async () => {
+      const button = () => ask<string>('document.querySelector("#menu .play small").textContent'), LINE = "Can't save here: the world loads as you play", state = (is: string) => ask(`window.engine2 = { ...window.engine2, state: () => ${JSON.stringify(is)}, canFly: () => true, overlay() {}, stop() {}, play: async () => {}, pose: async () => {} }, 0`);
+      for (const saves of [true, false]) {
+        await opens();
+        assert.equal(await button(), 'Starts once everything is here');
+        if (!saves) await tell('not_kept', 'the disk is full');
+        await zones(0, NEEDED, false, 50);
+        await tell('rest', { missing: 0, total: saves ? ALL : 0, rate: 0, zones: [], further: 0, stands: true });
+        await sleep(400);
+        assert.equal(await button(), saves ? 'Starts once everything is here' : LINE);
+        const [is, room] = await ask<[number, number]>('(() => { const s = document.querySelector("#menu .play small"), r = document.createRange(); r.selectNodeContents(s); const p = s.closest(".play"), css = getComputedStyle(p); return [r.getBoundingClientRect().width, p.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight), r.getClientRects().length]; })()');
+        assert.ok(is <= room, `it is ${is} wide and has room for ${room}`);
+        await picture(saves ? 'saves' : 'saves-nothing');
+        await state('running');
+        await shaders(ASKED, 10);
+        await ask('loadingScreen({ ready: true }), loadingScreen({ sharp: true }), 0');
+        assert.ok(await chrome.waitFor('document.querySelector("#menu").hasAttribute("data-ready")', 5000), `it isn't ready: ${await text()}`);
+        assert.equal(await text(), saves ? 'Ready to fly' : 'Ready to fly. The world loads as you play.');
+        await sleep(300);
+        await fits();
+      }
+    });
+    // An uneven line never keeps one speed.
+    await t.test('a line that goes up and down has a time after 8 s at the latest', async () => {
+      await opens();
+      await zones(0, NEEDED, false, 50);
+      let missing = ALL - NEEDED * FRONT;
+      for (let i = 0; i < 18; i++) { const rate = i % 4 < 2 ? 2e6 : 9e6; await rest(missing -= rate / 2, rate); await sleep(500); }
+      assert.match(await text(), / · ~\d+ (s|min) left$/);
+    });
     for (const [name, ms, slow] of [['new to this browser', 600, true], ['known to it', 100, false]] as const) {
       await t.test(`only shaders are left, ${name}: they are counted, and the bar goes with the time`, async () => {
         await opens();
@@ -138,7 +292,7 @@ test('the menu says what the page waits for', async (t) => {
         const makes = shaders(ASKED, ms);
         await sleep(ASKED * ms / 2);
         await picture(`only-shaders-${slow ? 'new' : 'known'}`);
-        assert.match(await text(), slow ? /^One-time setup of the graphics, \d+ of 16$/ : /^Preparing the graphics, \d+ of 16$/);
+        assert.match(await text(), /^Setting up the graphics, \d+ of 16$/);
         const half = (await bar()).at(-1)!;
         await makes;
         await sleep(1500);

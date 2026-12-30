@@ -126,6 +126,9 @@
   let entered = false;
   /** All of the world is here, and the first view is sharp. PLAY waits for that, on every device. Without a loading screen the engine says it. */
   const allHere = () => !!engine() && (window.loadingScreen?.progress?.().ready ?? steers());
+  /** Nothing can be stored, so the world comes piece by piece as one plays, and PLAY waits only for the zones around and the first view. */
+  const noDisk = () => !!window.loadingScreen?.progress?.().noDisk;
+  const readyText = () => (noDisk() ? "Ready to fly. The world loads as you play." : "Ready to fly");
   /** The download has stopped, and one can fly with what is here. A place away from the start only if the engine takes a camera already. */
   const early = () => !!engine() && !!window.loadingScreen?.progress?.().early && !allHere() && (isHome(chosen) || steers());
   const canFly = () => entered || allHere();
@@ -426,7 +429,7 @@
   }
 
   /** What PLAY does, under its name. */
-  const startFact = () => (isShut(chosen) ? needsMore(chosen) : window.held ? (refused ? "Starts with what is saved" : "Loads the world again") : allHere() ? (kinds.size > 1 || isHome(chosen) ? `Start ${inside(chosen)}` : "") : "Starts once everything is here");
+  const startFact = () => (isShut(chosen) ? needsMore(chosen) : window.held ? (refused ? "Starts with what is saved" : "Loads the world again") : allHere() ? (kinds.size > 1 || isHome(chosen) ? `Start ${inside(chosen)}` : "") : noDisk() ? "Can't save here: the world loads as you play" : "Starts once everything is here");
   /** PLAY is off for other reasons too, and those stay. */
   function shutPlay(on) {
     if (on === play.hasAttribute("data-shut")) return;
@@ -1172,6 +1175,7 @@
     const s = Math.round(now.left ?? -1), time = s < 0 ? "" : s < 2 ? " · a moment left" : s < 100 ? ` · ~${s} s left` : ` · ~${Math.round(s / 60)} min left`;
     set(comeText, now.trouble || now.moving || now.prepares || `${Math.floor(now.share * 100)}%${now.total ? ` · ${count(now.got / 1e6)} of ${count(now.total / 1e6)} MB${time}` : " is here"}`);
     fill.style.transform = `scaleX(${now.share.toFixed(4)})`;
+    if (now.noDisk && !window.held) set(playFact, startFact());   // the loader finds out only after the menu stands
   }
   async function start() {
     const loading = window.loadingScreen;
@@ -1220,13 +1224,13 @@
     // Asked now, before the title sends the camera anywhere: from then on `canFly` speaks of that place.
     steers();
     root.dataset.flies = "";
-    set(comeText, whole() ? "Ready to fly" : "Ready to fly. Detail is coming.");
+    set(comeText, whole() || noDisk() ? readyText() : "Ready to fly. Detail is coming.");
     if (mode === "title") showStart();
     // Until all of the world is there, nothing may fade: see `menu.css`.
     void (async () => {
       while (!whole() && mode !== "gone") await sleep(POLL_MS);
       root.dataset.ready = "";
-      set(comeText, "Ready to fly");
+      set(comeText, readyText());
     })();
     if (entered) return;                                     // flying already with what there was, or in the pause
     enter();
