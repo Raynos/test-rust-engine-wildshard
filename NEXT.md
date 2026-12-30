@@ -74,7 +74,7 @@ Jake on 30 December, after going there on a phone: "when i went there on the pho
 
 ### 2.4 The next small release: whoever hangs on the hoverboard gets free
 
-With 61.2 one can hang beside Sky Reach's floating rocks, on the board and on foot. The map (M) gets one out. The cure is a change of the engine and a
+With 61.2 one can hang beside Sky Reach's floating rocks, on the board and on foot. The map (M) gets one out. The cure is on `main`: a change of the engine and a
 longer list of marks. Counted 20 s after the last key: of 352 rides 4 still stay down, before it was 86; of 352 people on foot 20, before 68.
 It needs a page and a server, and no cook; the longer list also needs the world's file `sky-reach.winds` anew.
 
