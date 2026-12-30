@@ -58,8 +58,7 @@ A cook with other land needs new lists, and the last step takes only so many: wi
     COOK_ALONE=1 cook phones.wspack sky-reach.wshard rounded shut "calm=cliff, round the zone:1000:-12" pieces=zones/sky-reach/keep-phones.txt sooner=zones/sky-reach/sooner-phones.txt
     COOK_ALONE=1 cook comp.wspack sky-reach.wshard rounded shut pieces=zones/sky-reach/keep-computers.txt
 
-Release 61.2 (30 December) was made that way. The phones' file was cooked while `sooner=` still held all its names in the 4 km step.
-A later cook holds only those there that `pieces=` names as well, so it makes another file of the same lists. `last-shape.txt` isn't used by it.
+Release 61.2 (30 December) was made that way. `sooner=` holds all its names in the 4 km step too. `last-shape.txt` isn't used by it.
 
 | File             | Pack      | Bytes      | Sum         |
 |------------------|-----------|------------|-------------|
