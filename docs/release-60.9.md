@@ -50,7 +50,7 @@ A small one: the hoverboard in Cratefall, and brighter lamps in Pine Hollow.
 - **Nine Dragon City's houses still come late from afar,** as in 60.4; its better outlines are being checked
 - **Two of Brasscap's ways end at the shooting booth's painted wall,** which is solid in the original too; one gets round both ends
 - On two lifts in Sky Reach the hoverboard can still slide off.
-- On Cratefall's second rope bridge the hoverboard often slides up onto the side ropes when you get on it and stand still. Any key gets you off.
+- On Cratefall's two rope bridges the hoverboard no longer gets flung into the air. If you get on facing the side ropes and stand still, it now ends up lying across them more often, about one time in five. Any key gets you off.
 - In Mosslight Ruins you can get stuck inside a fallen column. Press F to fly out.
 - On phones, big things can be missing from about 100 m away, such as two sections of the tower on Driftwood's island and trees in Nalati. The cause is found, the cure comes next.
 
@@ -58,14 +58,17 @@ A small one: the hoverboard in Cratefall, and brighter lamps in Pine Hollow.
 
 As Jake wished on 28 December: five minutes before the release, the rest is mended forward.
 
-- **The hoverboard:** 640 counted rides on Cratefall's circling platforms, 9 went wrong with 60.8's rider and none with this one. On foot 3,477 rides end at the same millimetre as before. On all 61 lifts, 3,195 rides with each rider: 15 falls with 60.8's, 7 with this one, all 7 on the two lifts in Sky Reach and there with 60.8 as well. On Cratefall's second rope bridge the board ends on the side ropes in 146 of 557 rides, with 60.8 in 134; every one of them gets free with any key. On still ground nothing changed in 26 zones; the city wasn't counted, nothing there carries anybody
+- **The hoverboard:** 640 counted rides on Cratefall's circling platforms, 9 went wrong with 60.8's rider and none with this one. On foot 3,477 rides end at the same millimetre as before. On all 61 lifts, 3,195 rides with each rider: 15 falls with 60.8's, 7 with this one, all 7 on the two lifts in Sky Reach and there with 60.8 as well. On Cratefall's two rope bridges, facing the side ropes, 807 rides with each: 60.8's rider was flung more than 3 m up in 67, this one in none; the board ended across the ropes in 73 with 60.8's and in 165 with this one. Every one gets free with any key; with the back key the longest took 0.13 s more than with 60.8. The other lifts were counted facing one way only. On still ground nothing changed in 26 zones; the city wasn't counted, nothing there carries anybody
 - **Pine Hollow's lamps:** in the pit the picture had 0.71 to 0.81 of the room's brightness and has 0.92 to 1.07 now. A picture takes as long as before: 6.07 ms at the market, 6.28 at the floor, five rounds by turns
 - **Walking:** on foot, 100 chance walks in each of the 27 zones with this walker on this world. In 26 nobody stays stuck, Cratefall and Pine Hollow among them. In Mosslight Ruins one does, at the fallen column, exactly as with 60.8
+- **Smoke** with the very page, server and world that go online. By the menu into the game in Chrome (in after 28.8 s, 60 pictures a second) and in Safari (25.2 s, 58), without an error; two players see each other and one is alone again when the other goes; music plays at the start and after a border
+- **Pictures** of thirteen places in high graphics beside those of 60.8: the same. Two places in Pine Hollow's pit, taken with both releases: the market 29 % and the floor 30 % brighter on average, nothing else differs to the eye
 - **Tests:** the physics' on this very change, 294 passed, none failed. No other line of the engine is new since 60.8
 
 ## Not run before the release
 
 - **This page on a real phone** at all
 - All other Rust tests and the TypeScript tests on this code
+- **What Safari draws:** the test's picture there shows the buttons and the map, the game behind them stays black in it, as in the tests of the releases before. Only its speed, its loading and that no error came are checked
 - Memory beside 60.8, long walks, the page in every browser and size, the Mac app
 - Whether low graphics on a phone show Pine Hollow's brighter lamps as well
