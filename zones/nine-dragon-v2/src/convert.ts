@@ -6,6 +6,7 @@ import { castsShadow, far, foliage, stems, throwsShade, type LeafRow, type StemR
 import { Bin, WIDE } from './bin.ts';
 import { bunches, bySize, sorted } from './little.ts';
 import { gates } from './gates.ts';
+import { LARGE_OF, largeGoes, largeOf } from './large.ts';
 import { blockGoes, GOODS, goneFor, NARROW, NEAR, thinGoes } from './leaves.ts';
 import { isOpen, type Dressed, type Piece } from './dressed.ts';
 import { forms, rowOf, stemOf } from './foliage.ts';
@@ -290,11 +291,14 @@ export function convert(from: Dressed, into: Group, materials: Record<Stuff, Mat
         for (const [cell, part] of cells) { little(`thin ${n} ${id}${cell && ` ${cell}`}`, [part], materials.stuff, into, goneFor(NARROW[n]!.wide)); tell(`thin, under ${NARROW[n]!.wide} m`, part.index!.count / 3, 1); }
       }
     }
-    for (const [name, parts] of [[`once ${id}`, large], [`little ${id}`, small]] as const) {
+    // What is large in one of the worst bundles stays longer (src/large.ts)
+    const stay: BufferGeometry[] = []; let widest = 0;
+    if (!stays && LARGE_OF.has(`once ${id}`)) for (const g of large.splice(0)) { const q = largeOf(g, LEAVES.block[1]); if (q.large) stay.push(q.large); if (q.rest) large.push(q.rest); widest = Math.max(widest, q.widest); }
+    for (const [name, parts] of [[`once ${id}`, large], [`once large ${id}`, stay], [`little ${id}`, small]] as const) {
       if (!parts.length) continue; const mesh = new Mesh(parts.length > 1 ? mergeGeometries(parts) : parts[0]!, materials[id.includes(LINED) ? 'paved' : stuff]); mesh.name = stays ? `always ${name}` : name; into.add(mesh); if (stuff === 'rock') mesh.geometry = gates(mesh.geometry);
       // (the rock is ground: people stand on it, and it is there at every distance)
       // (its origin is its own middle, set by hand: `stuff` reads the origin, but only for a bar that is a copy, and those lie round theirs)
-      if (stuff !== 'rock' && !stays) { const g = mesh.geometry; g.computeBoundingBox(); const mid = g.boundingBox!.getCenter(new Vector3()), { thin, gone } = blockGoes(g.boundingBox!.getSize(new Vector3()).length() / 2, LEAVES.block); g.translate(-mid.x, -mid.y, -mid.z); mesh.position.copy(mid); far(mesh, 'none', { thin, gone, ...(small === parts ? ROUNDER[stuff] : {}) }); } if (small === parts) { throwsShade(mesh, false); castsShadow(mesh, false); }
+      if (stuff !== 'rock' && !stays) { const g = mesh.geometry; g.computeBoundingBox(); const mid = g.boundingBox!.getCenter(new Vector3()), reach = g.boundingBox!.getSize(new Vector3()).length() / 2, { thin, gone } = parts === stay ? largeGoes(widest, reach) : blockGoes(reach, LEAVES.block); g.translate(-mid.x, -mid.y, -mid.z); mesh.position.copy(mid); far(mesh, 'none', { thin, gone, ...(small === parts ? ROUNDER[stuff] : {}) }); } if (small === parts) { throwsShade(mesh, false); castsShadow(mesh, false); }
     }
   }
   void m3; return told;
