@@ -256,15 +256,17 @@ fn drops_in_zones() {
         let zone = read(path);
         println!("{path}: {} pages", zone.pages.len());
         let known = hangs_in(path);
-        let mut hung = 0;
+        let mut hung = vec![0; known.len()];
         let mut note = |case: &Case, at: Vec3, fall: &Fall| {
             let Some(why) = fall.fault(case) else { return };
             let is_here = |&([x, z], high): &([f32; 2], f32)| {
                 high == case.high && Vec3::new(at.x - x, 0.0, at.z - z).length() < 0.1
             };
-            if (fall.lands.is_none() || fall.put_back > 0) && known.iter().any(is_here) {
-                hung += 1;
-                return;
+            if fall.lands.is_none() || fall.put_back > 0 {
+                if let Some(i) = known.iter().position(is_here) {
+                    hung[i] += 1;
+                    return;
+                }
             }
             let Case { high, name, .. } = case;
             let fault = format!("{path}: over {at:.1}, {high} m high, {name}: {why}");
@@ -273,12 +275,14 @@ fn drops_in_zones() {
         };
         how_long(&zone, &mut note);
         all_over(&zone, &mut note);
-        match (known.len(), hung) {
-            (0, _) => {}
-            (_, 0) => println!("  KNOWN: nobody hangs here any more, take it out of zones/hangs.txt"),
-            _ => println!(
-                "  KNOWN: {hung} falls hang in the air or are taken out of there, see zones/hangs.txt"
-            ),
+        for (([x, z], high), hung) in known.into_iter().zip(hung) {
+            if hung > 0 {
+                println!("  KNOWN: over {x} {z}, {high} m high, {hung} falls hang in the air or are taken out of there, see zones/hangs.txt");
+                continue;
+            }
+            let fault = format!("{path}: over {x} {z}, {high} m high: nobody hangs there any more, take it out of zones/hangs.txt");
+            println!("  FAULT {fault}");
+            faults.push(fault);
         }
     }
     assert!(faults.is_empty(), "{} faults: {faults:#?}", faults.len());
