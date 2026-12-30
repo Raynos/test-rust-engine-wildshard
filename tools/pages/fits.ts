@@ -41,10 +41,10 @@ export function leanOf(data: string, world = 'world', folder = 'lean'): string[]
   if (existsSync(join(data, `${world}.ways`))) files.push(`${world}.ways`);
   const missing = files.filter((n) => !all.includes(n));
   if (!zones.length || missing.length) throw new Error(`${at} lacks ${missing.join(' ') || 'a zone'}: low graphics would get files that don't fit together`);
-  // All other zones have to be the ones that everybody gets.
+  // All other zones have to be the ones that everybody gets, and for `phone` the plainer ones where there are any: whoever takes `phone_` takes `lean_` next.
   const said = sums(readFileSync(join(at, `${world}.wsworld`)));
   for (const [zone, sum] of said) {
-    const file = zones.includes(`${zone}.wshard`) ? join(at, `${zone}.wshard`) : join(data, `${zone}.wshard`), is = existsSync(file) ? own(file) : null;
+    const file = [at, ...(folder === 'phone' ? [join(data, 'lean')] : []), data].map((d) => join(d, `${zone}.wshard`)).find((f) => existsSync(f)), is = file ? own(file) : null;
     if (is && !is.equals(sum)) throw new Error(`${file} is ${is.toString('hex', 0, 4)}, and ${folder}/${world}.wsworld was made with ${sum.toString('hex', 0, 4)}`);
   }
   const strange = zones.filter((n) => !said.has(n.replace('.wshard', '')));
@@ -54,10 +54,11 @@ export function leanOf(data: string, world = 'world', folder = 'lean'): string[]
 /** What a name can begin with that isn't for everybody, as in params.rs (`lean.test.ts` compares them): for phones and low
  *  graphics, and for phones that pack their shapes. */
 export const VERSIONS = ['lean_', 'phone_'];
-/** A zone's file as a world names it: that of a plainer version names its own files where there are any. */
+/** A zone's file as a world names it: that of a plainer version names its own files where there are any, and `phone_` the plainer ones after them, as
+ *  `ON_A_PHONE_PACKED` in params.rs. */
 const fileOf = (data: string, world: string, zone: string): string => {
-  const mine = join(data, `${VERSIONS.find((v) => world.startsWith(v)) ?? ''}${zone}.wshard`);
-  return existsSync(mine) ? mine : join(data, `${zone}.wshard`);
+  const version = VERSIONS.find((v) => world.startsWith(v)), row = version === 'phone_' ? ['phone_', 'lean_'] : version ? [version] : [];
+  return row.map((v) => join(data, `${v}${zone}.wshard`)).find((f) => existsSync(f)) ?? join(data, `${zone}.wshard`);
 };
 
 /** What a page would refuse. `made` is what it says of its names, `madeOf`. A zone that isn't there is another matter. */
