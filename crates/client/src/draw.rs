@@ -2524,7 +2524,7 @@ async fn run(
     if plainer && !phone && asked.is_none() {
         params.trials.tight = false;
     }
-    params.made = crate::params::files_for(params.made, params.low, phone, plainer);
+    params.made = crate::params::files_for(params.made, params.low, phone, params.trials.tight, plainer);
     crate::looks::try_out(&params);
     if params.real() {
         params.pipelines = 0;

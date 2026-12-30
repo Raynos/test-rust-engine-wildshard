@@ -87,6 +87,8 @@ const NAMES: Record<string, (k: Known) => string[]> = {
   // In `folk.js`, for a page that doesn't tell each file's name.
   'data/*.*': (k) => ['wsworld', 'ways', 'traits', 'winds', 'water', 'carries'].map((e) => `data/${k.world}.${e}`),
   'data/*.wshard': (k) => k.zones.map((z) => `data/${z}.wshard`),
+  // (a version's word stands before the name, or nothing: `zone` in params.rs)
+  'data/**.wshard': (k) => k.zones.map((z) => `data/${z}.wshard`),
   'data/**.tables': (k) => k.zones.map((z) => `data/${z}.tables`),
   'data/**.folk': (k) => (k.folk?.length ? [`data/${k.world}.folk`] : []),
   'data/**.wslife': (k) => (k.folk ?? []).map((z) => `data/${z}.wslife`),
@@ -179,7 +181,7 @@ export async function lives(page: string, data: string, world: string): Promise<
       }
       return folk;
     };
-    if (existsSync(lying(data, `lean_${world}.wsworld`))) opened('lean_', ' on phones');
+    for (const [before, whose] of [['lean_', ' on phones'], ['phone_', ' on phones that pack their shapes']] as const) if (existsSync(lying(data, `${before}${world}.wsworld`))) opened(before, whose);
     const folk = opened('', '');
     folk.should_be(20);
     // Half a minute, in steps of 50 ms. What is solid can't be had here, so they only stand and walk on their ways.

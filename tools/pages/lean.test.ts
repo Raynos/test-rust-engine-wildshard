@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { zstdCompressSync } from 'node:zlib';
 import { inCode } from './fits.ts';
-import { AS_PHONE, LEAN, askedWrongly, onPhone, unphoned, visited, wrongOnPhones, zoneOnPhone } from './lean.ts';
+import { AS_PHONE, LEAN, ROWS, askedWrongly, onPhone, taken, unphoned, visited, wrongOnPhones, zoneOnPhone } from './lean.ts';
 import { plain } from './plain.ts';
 
 const work = mkdtempSync(join(tmpdir(), 'lean-')), crates = join(import.meta.dirname, '../../crates');
@@ -64,6 +64,45 @@ test('a release without the plainer files is found', () => {
   // Laid beside the zone and not in the folder `lean`, so that nothing lists it.
   assert.match(laid({ ...silent, 'lean_town.wshard': zone(2) })().join('\n'), /a phone would get the whole town\.wshard/);
   assert.match(laid({ 'lean_town.wshard': null })().join('\n'), /lean_town\.wshard is missing/);
+});
+
+/** A version of the town for some: its world, kinds, tables and file, all of one sum. */
+const versionFor = (v: string, sum: number): Record<string, Buffer> => ({
+  [`${v}world-00000001${sum}.wsworld`]: zstdCompressSync(world({ town: sum, field: 7 })), [`${v}world-00000002${sum}.kinds`]: made(CODE, sum, 7),
+  [`${v}town-00000003${sum}.tables`]: zstdCompressSync(made(CODE, sum)), [`${v}town.wshard`]: zone(sum),
+});
+
+test('a phone that packs its shapes may have a file of its own, and it is held to the same', () => {
+  const right = versionFor('phone_', 4);
+  assert.deepEqual(laid(right)(), []);
+  for (const [other, says] of [
+    [{ 'phone_town.wshard': zone(5) }, /phone_town\.wshard isn't the one that phone_world-000000014\.wsworld was made with, so a phone that packs its shapes/],
+    [{ 'phone_town.wshard': null }, /a phone that packs its shapes would ask for phone_town\.wshard and .*, and one is missing/],
+    [{ 'phone_town-000000034.tables': zstdCompressSync(made(CODE, 9)) }, /phone_town-000000034\.tables is of another file than phone_town\.wshard/],
+    [{ 'phone_world-000000024.kinds': made(OTHER, 4, 7) }, /phone_world-000000024\.kinds was made by other code/],
+    [{ 'phone_world-000000024.kinds': null }, /a phone that packs its shapes would get phone_world-000000014\.wsworld with lean_world-000000004\.kinds, of another version/],
+  ] as [Record<string, Buffer | null>, RegExp][]) assert.match(laid({ ...right, ...other })().join('\n'), says);
+  const ways = (...of: number[]) => Buffer.concat([Buffer.from('ways'), ...of.map((s) => Buffer.alloc(16, s))]), lived = { ...right, 'world-000000009.ways': ways(1, 7), 'lean_world-000000010.ways': ways(2, 7) };
+  assert.deepEqual(laid({ ...lived, 'phone_world-000000011.ways': ways(4, 7) })(), []);
+  assert.match(laid(lived)().join('\n'), /lean_world-000000010\.ways has none for town as a phone that packs its shapes gets it/);
+  // The ground's pattern has a row for each file. One without is told of only if another file of its zone has one.
+  const grain = (...of: number[]) => {
+    const head = Buffer.alloc(16); head.writeUInt32LE(1, 4); head.writeUInt32LE(of.length, 8);
+    return { 'world-000000012.grain': Buffer.concat([head, ...of.map((s) => Buffer.concat([Buffer.alloc(32, s), Buffer.alloc(8)]))]) };
+  };
+  for (const fine of [grain(2, 4, 7), grain(7)]) assert.deepEqual(laid({ ...right, ...fine })(), []);
+  assert.match(laid({ ...right, ...grain(2, 7) })().join('\n'), /world-000000012\.grain has no row for phone_town\.wshard, so the ground would have no pattern/);
+});
+
+test('who takes which version is written alike here and in the engine', () => {
+  const params = readFileSync(join(crates, 'client/src/params.rs'), 'utf8'), of = { LEAN: 'lean_', PHONE: 'phone_' };
+  for (const [name, v] of Object.entries(of)) assert.ok(params.includes(`const ${name}: &str = "${v}";`), name);
+  for (const [name, row] of [['ON_A_PHONE', ROWS['a phone']], ['ON_A_PHONE_PACKED', ROWS['a phone that packs its shapes']], ['ON_A_COMPUTER', ROWS['a computer in low graphics']]] as const) {
+    const said = params.match(new RegExp(`const ${name}: .* = \\[(.*)\\];`))?.[1]?.split(', ').map((n) => of[n as keyof typeof of]);
+    assert.deepEqual(said, row, name);
+  }
+  // A version without a world file of its own counts for nobody.
+  assert.deepEqual(taken('world-1.wsworld lean_world-2.wsworld phone_town-3.tables', ROWS['a phone that packs its shapes']), ['lean_']);
 });
 
 test('an emptied file is found, whichever it is', () => {

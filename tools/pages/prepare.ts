@@ -89,15 +89,19 @@ for (const n of names.filter((n) => n.endsWith('.tables'))) if (!kinds.includes(
 names.push(list);
 // A zone that is too much for a phone has a plainer file in the folder `lean`, with its tables, its floor, and a world file and
 // kinds that know it. Low graphics take those, and for them all else is the same: `beside` and `zone` in crates/client/src/params.rs.
-const lean = leanOf(data, world), of = new Map(lean.map((n) => [`lean_${n}`, join(data, 'lean', n)]));
-for (const n of lean) {
-  const own = readFileSync(join(data, 'lean', n));
-  if (/\.(tables|kinds)$/.test(n) && !wasm.includes(inCode(own.readBigUInt64LE(8)))) throw new Error(`lean/${n} was made by other code than this page's: make it again with this build's program tables`);
-  if (n.endsWith('.floor') && !own.subarray(16, 32).equals(rootOf(join(data, 'lean', n.replace('.floor', '.wshard'))))) throw new Error(`lean/${n} was made for another file: make it again with \`cook floor\``);
-}
-if (lean.includes(`${world}.ways`)) {
-  const own = readFileSync(join(data, 'lean', `${world}.ways`)), without = lean.filter((n) => n.endsWith('.wshard') && !own.includes(rootOf(join(data, 'lean', n))));
-  if (without.length) throw new Error(`lean/${world}.ways has none for ${without.join(' ')}: nobody would live there on phones. \`ways\` in crates/bots makes them, last of all`);
+// It may have one more, laid out alike: `phone`, for a phone that packs its shapes.
+const of = new Map<string, string>();
+for (const [version, whose] of [['lean', 'on phones'], ['phone', 'on phones that pack their shapes']] as const) {
+  const at = join(data, version), files = leanOf(data, world, version);
+  for (const n of files) {
+    const own = readFileSync(join(at, n));
+    if (/\.(tables|kinds)$/.test(n) && !wasm.includes(inCode(own.readBigUInt64LE(8)))) throw new Error(`${version}/${n} was made by other code than this page's: make it again with this build's program tables`);
+    if (n.endsWith('.floor') && !own.subarray(16, 32).equals(rootOf(join(at, n.replace('.floor', '.wshard'))))) throw new Error(`${version}/${n} was made for another file: make it again with \`cook floor\``);
+    of.set(`${version}_${n}`, join(at, n));
+  }
+  if (!files.includes(`${world}.ways`)) continue;
+  const own = readFileSync(join(at, `${world}.ways`)), without = files.filter((n) => n.endsWith('.wshard') && !own.includes(rootOf(join(at, n))));
+  if (without.length) throw new Error(`${version}/${world}.ways has none for ${without.join(' ')}: nobody would live there ${whose}. \`ways\` in crates/bots makes them, last of all`);
 }
 names.push(...of.keys());
 // Air that carries whoever gets into it: `wshard winds` writes a zone's, and `tables` puts them together. A world may do without.
