@@ -136,6 +136,10 @@ The way buildings appear out of nothing gets better with 20 bundles and longer d
   show as a lump. They need finer cells, or have to come off the list.
 - **DON'T cook the city from `main` yet.** The far shapes that are online now came from work that is not on `main`. A cook from here would lose
   them. First that work has to be joined by hand, in nine files of the city (section 5).
+- **Look there first:** the branch `in59-city`, kept outside this repository, holds the city as it was cooked for release 59, with plain far shapes
+  of its houses. It may be part of the missing work; nobody has compared it with what is online.
+- **Goes in with this cook:** paint and metal look up only the scans that they show (`shaders/things.ts`). Written, kept outside this repository.
+  At the market about 0.25 of 17.9 ms, and no dot of the picture changed.
 - **Then count** the 977 street places again, for what vanishes against what is online.
 
 ### 2.10 120 FPS at the Night Market

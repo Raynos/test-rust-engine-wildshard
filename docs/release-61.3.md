@@ -88,7 +88,7 @@ As Jake wished on 30 December: one smoke test before it goes online, the rest is
 
 - **Smoke** on these very files: a first visit in Chrome, and in Safari's engine as an iPhone and as a Mac, was in after about 24 s without a finding. Two players saw each other on both layouts, GitHub's and our own address's, without an error
 - **Pictures** 12 from GitHub's layout and 11 from our own address's, all looked at as small pictures side by side, nothing missing or broken. At our address the city's market wasn't quite at rest yet when its picture was taken
-- **Walking:** the usual walks through the new world aren't through yet. The 352 rides and 352 people on foot were counted before, with the same list of marks
+- **Walking:** 100 walks in each of the 27 zones, on both layouts, and nobody was trapped for good. In Sky Reach people fell out of the world 111 times, as often as with 61.2. The 352 rides and 352 people on foot were counted before, with the same list of marks
 - **Tests of the code:** 1,923 Rust tests pass, and more than 1,240 TypeScript tests. A few of those were red in the big run, because a browser came too late or a package was missing on this Mac, and passed when run again. One Rust test was red at first, over a zone's name in a comment, and passes since that was mended
 - **The hoverboard:** 352 rides over the real rock, and the engine's tests of movement with the board, horse, camel, boar and elk
 
