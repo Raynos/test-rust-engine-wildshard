@@ -2839,12 +2839,14 @@ mod tests {
         sum
     }
 
-    /// The numbers have to come from a run on 1963c9e1, before models had places and neighbours rode along: the function above
-    /// uses nothing that isn't there.
+    /// The first number, for whoever loads gently, is that of fbf9bbdc6, from before models had places and neighbours rode along. The test was meant for
+    /// 1963c9e1, which wasn't found in our clones; fbf9bbdc6 is the join of it, with this file as it was to the byte where 1963c9e1 began.
+    /// The second is another one since 57, acee2d6d7, on purpose: until the picture is sharp twice as much is under way. In these 300 visits that is
+    /// 1,236,763,201 bytes instead of 1,236,204,699, in 37,132 requests instead of 38,296, and 1,024 MB instead of 985 MB of them in the first 30 s.
+    /// With `FILLS_AT_FIRST` at 1 it is still 18094372872896622991, as on fbf9bbdc6 (30 December).
     #[test]
-    #[ignore = "the two numbers aren't there yet"]
     fn a_phone_asks_for_the_same_to_the_byte() {
-        const BEFORE: [u64; 2] = [0, 0];
+        const BEFORE: [u64; 2] = [8008078036728007771, 1543857095592044647];
         assert_eq!([true, false].map(a_phones_visits), BEFORE);
     }
 
