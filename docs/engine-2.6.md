@@ -94,9 +94,10 @@ built yet there is no ground, only the open drop with clouds below, and one stan
 Our proposal is 2 with 1 on top: the zone already comes in square pieces, so each landing piece is a true part of the download, and the builders make every zone its own. To find out: corners first, as above.
 
 The whole plan, with an audit of everything that loads: [barrier-plan.md](barrier-plan.md). Its chapters on the look (B4, B5) are out of
-date. **Jake has answered three of the five questions in its chapter B10 (30 December 2026):** none of
+date. **Jake has answered all five questions in its chapter B10 (30 December 2026):** none of
 the three looks, "we need more ideas"; phones load no other zone by themselves, the city neither, so one waits at the barrier for all of it; and no "Go in as it is" button, the page keeps trying by itself
-and says so. **Open are:** which zones are fractured pieces of the original world (until then only the Village), and where a jump lands (until then on the road before the gate). **Nothing is built
+and says so. Only the Village is a fractured piece of the original world for now, until Jake names more. A jump by
+the map lands on the road in front of the zone, where one watches it being built. **Nothing is built
 before Jake has picked from new pictures.**
 
 ## The nine objectives

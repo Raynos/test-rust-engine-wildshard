@@ -45,7 +45,8 @@ proposal beside them, stand in [docs/engine-2.6.md](docs/engine-2.6.md), "The ba
 - **Nobody gets into a zone that isn't completely downloaded and loaded.** A full barrier stands at its edge, on foot, on the board and flying.
 - **Behind it the zone is beamed into the world, from 0 to 100 %,** on the zone's cheap far view. It must be magical, never an error or a grey box.
 - **The plan is written:** [docs/barrier-plan.md](docs/barrier-plan.md), eight steps and before them an audit of all that loads. Jake has
-  answered three of its five questions (chapter B10): none of the looks; phones load nothing ahead, the city neither; no "Go in as it is" button, it keeps trying by itself and says so.
+  answered all five questions (chapter B10): none of the looks; phones load nothing ahead, the city neither; no "Go in as it is" button, it keeps trying by itself and says so;
+  only the Village is a fractured original for now; a jump lands on the road in front of the zone.
 - **Three findings of the audit, read in the code, that hurt today:** a jump by the map lets go after 10 s once the nearest 30 m stand; the city only starts to load
   1.1 km before it; and "N MB to come" counts all the zones around, and its bar can jump back.
 - **The first three looks are refused.** Jake saw them on 30 December, a model of light, broken panes of glass and a curtain of light: "all three are bad". Don't build

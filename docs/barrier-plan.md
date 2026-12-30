@@ -16,7 +16,8 @@ How sure each number is:
 > B5, steps 0, 4, 5 and 8, decision 1) don't get built as they stand here. What Jake wants instead stands in [engine-2.6.md](engine-2.6.md): the zone is built from its four corners
 > to its centre. The audit (part A), when a zone counts as loaded (B1), the solid part (B6), the failures (B7) and loading ahead (B8) still hold.
 >
-> **State on 30 December 2026: a plan. Nothing of it is built.** Jake has answered three of the five decisions in B10: none of the three looks, phones load nothing ahead, and no "Go in as it is" button.
+> **State on 30 December 2026: a plan. Nothing of it is built.** Jake has answered all five decisions in B10: none of the three looks, phones load nothing ahead, no "Go in as it is" button,
+> only the Village is fractured for now, and a jump lands on the road in front of the zone.
 > Where a chapter below still has that button or loads the city ahead on phones, B10 counts. In [engine-2.6.md](engine-2.6.md) stand Jake's own words.
 
 # One page
@@ -834,14 +835,14 @@ the zone is real, above it still light. A thin wall of light stands around it. A
 
 ## B10. Decisions for the owner
 
-Jake answered three of the five on 30 December 2026. The answers count, also where other chapters here still say something else.
+Jake answered all five on 30 December 2026. The answers count, also where other chapters here still say something else.
 
 1. **Which look?** Answered: none of the three. "all the barriers look bad, we need more ideas". See [engine-2.6.md](engine-2.6.md).
-2. **Which zones are fractured pieces of the original world?** Open. The words name only the village, so until Jake names more: the Village is one, all others are the mad gods'. It is one word in
+2. **Which zones are fractured pieces of the original world?** Answered: **only the Village for now**, until Jake names more. All others are the mad gods'. It is one word in
    each zone's file.
 3. **May a phone fetch the rest by itself, also on mobile data?** Answered: **nothing by itself.** On a phone no other zone loads ahead, the city neither. A zone loads when one goes there, and one waits at the
    barrier for all of it. Computers weren't in the question; there loading ahead stays as planned (B8).
-4. **Where does a jump land?** Open. Until Jake says otherwise: on the road before the gate, looking in, and then on to the place picked.
+4. **Where does a jump land?** Answered: **on the road in front of it.** One stands at the edge, watches the zone being built, and goes in once it is ready.
 5. **"Go in as it is" when nothing has moved for 60 s?** Answered: **no button.** The page keeps trying by itself and says so. On a dead line one stays outside.
 
 ## What the brief had otherwise
