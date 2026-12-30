@@ -3,6 +3,7 @@ import { BufferAttribute, BufferGeometry, Color, Group, InstancedMesh, Matrix4, 
 import { defineZone, far, image, shareRepeats, solid, surface, throwsShade, tone, type Zone, type ZoneDefinition } from '@engine2/sdk';
 import { pinOf, plotFolder, readPlot, type Corners, type Plot, type Rgb } from './read.ts';
 import { openUnder } from './sheets.ts';
+import { outwards } from './outwards.ts';
 import { placed, type Placed } from './parts.ts';
 import * as look from './shaders.ts';
 
@@ -118,7 +119,7 @@ function build(zone: Zone, plot: Placed, o: PlotOptions): void {
   const placed = new Map<string, InstancedMesh[]>();
   const things = (part: string, name: string, material: Material, more: (m: Mesh) => void): void => {
     for (const [i, t] of plot.things.filter((q) => q.part === part).entries()) {
-      const m = new InstancedMesh(shape(t.shape, painted), material, t.places.length); m.name = `${name} ${i}`; more(m);
+      const m = new InstancedMesh(shape(part === 'Kit' ? outwards(t.shape) : t.shape, painted), material, t.places.length); m.name = `${name} ${i}`; more(m);
       t.places.forEach((p, k) => { m.setMatrixAt(k, p.matrix); if (t.places.some((q) => q.tint.some((v) => v < 0.98))) m.setColorAt(k, new Color(...p.tint)); }); zone.add(m);
       const where = [m.count, ...[0, m.count - 1].flatMap((k) => t.places[k].matrix.elements.slice(12, 15).map((v) => v.toFixed(3)))].join(); placed.set(where, [...(placed.get(where) ?? []), m]);
     }
@@ -127,7 +128,8 @@ function build(zone: Zone, plot: Placed, o: PlotOptions): void {
   const paving = Object.fromEntries((['flag', 'row', 'joint', 'spread', 'jointShade', 'wear'] as const).map((k) => [k, plot.setting('Paving', k)]).filter(([, v]) => v !== undefined)) as Record<string, number>;
   add('ring', take('Paving'), surface(look.floor, { ...SLABS, ...paving }), painted, (m) => solid(m, { surface: 'stone' }));
 
-  const kit = take('Kit');
+  // Of the kit alone: a landmark stands where nobody gets in, and is drawn as its shard draws it.
+  const taken = take('Kit'), kit = taken && outwards(taken);
   if (kit) {
     const flat = (i: number): boolean => [0, 1, 2].every((k) => kit.nrm[(i + k) * 3 + 1] > 0.99 && kit.pos[(i + k) * 3 + 1] < UNDER);
     const kinds = sorted(kit, (i) => { const band = KINDS[Math.floor((kit.uv[i * 2] + kit.uv[i * 2 + 2] + kit.uv[i * 2 + 4]) / 3 / BAND)] ?? 'plain'; return band !== 'awning' && flat(i) ? 'lanes' : band; }, (u) => u - Math.floor(u / BAND) * BAND);
