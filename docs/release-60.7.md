@@ -1,6 +1,6 @@
 # Release 60.7
 
-Built and checked on 29 December 2026, not yet online.
+Online since 29 December 2026, 22:05.
 
 Whoever is stuck gets free, and the Village runs as fast again as before [release 60.6](release-60.6.md).
 
