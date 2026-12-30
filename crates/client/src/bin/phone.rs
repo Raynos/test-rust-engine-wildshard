@@ -12,10 +12,10 @@
 //! `--holds` also prints, for each place, what kinds of model and which models hold the pages: a hash of the name, as in the
 //! file, kind (0 the zone's own shape, 1 fixed things, 2 plants, 3 trees, 4 rocks), shapes in view, shapes around, near pages.
 //!
-//! `--rests [--card PART] [--zones A,B]` does something else: at each kind's start it comes to rest in seven ways, and prints the
-//! detail and what is missing 10 s later. The card's count is then PART of what the streamer reckons with, 0.25 if not said.
+//! `--rests [--on MACHINE] [--card PART] [--zones A,B]` does something else: at each kind's start, looking the way one arrives there, it comes to rest in
+//! seven ways, and prints the detail and what is missing 10 s later. The card's count is then PART of what the streamer reckons with, `CARD` if not said.
 //!
-//! `--arrives [--zones A,B] [--more ...]`: jumps from far off to each kind's start and to the places of `--more`, as in `--rests`, and prints the detail
+//! `--arrives [--on MACHINE] [--zones A,B] [--more ...]`: jumps from far off to each kind's start and to the places of `--more`, as in `--rests`, and prints the detail
 //! 1 to 30 s after that, and how full the page store is. Then it jumps along the places of `--more`, 3 s at each.
 //!
 //! `--pace [--fps N] [--slice US] [--slow TIMES] [--rows R] [--zones A,B] [--trace]` flies: at each kind's start it settles, flies
@@ -33,14 +33,20 @@
 //! that, and how far off, how many pages were copied while walking and while flying, and how many groups came late for want of
 //! pages or behind others. `--ways`: so many directions, one after the other.
 //!
-//! `--still SECONDS [--on large|low|iphone] [--turns N] [--card PART] [--round 0|1] [--zones A,B]` stands at each kind's start and in its corner and looks N ways, while everything
+//! `--still SECONDS [--on MACHINE] [--turns N] [--card PART] [--round 0|1] [--zones A,B]` stands at each kind's start and in its corner and looks N ways, while everything
 //! that moves goes its way. For each it prints the slides from one shape to the next that began in view, on what moves and on what stands, the
 //! most that a shape changed in one picture, the pages and triangles, and how long the choice of pages took. Nobody should see any of it.
-//! It also says when the late pages came (`Pools::grow`), and why. `--on`: with all that the page has by itself on a computer, in high graphics or low, or on an iPhone.
+//! It also says when the late pages came (`Pools::grow`), and why.
 //! `--still 1 --border`, with `--on`: over the line beside a very large kind and back, on foot and riding, and to and fro on it, as today and with
 //! `Config::whole_round`: what changes in view in each second.
 //!
-//! `--tight`, with `--pieces`: every page takes what it would packed, see `format::tight`.
+//! `--tight`, with `--pieces`: every page takes what it would packed, see `format::tight`. `--on` does so by itself where the page does.
+//!
+//! `--on large|middle|small|android|iphone`: with all that the page has by itself there, computers in high graphics and phones in low, and with the plainer
+//! files from the folder `lean` for whoever gets them. A number of one's own beside it stops the count, and so does any switch that nobody reads.
+//! `--on iphone`: an iPhone 13 as it is played, held sideways, 1266 x 585, and beside it the same phone upright. Each line says
+//! at its end which of them it is, and the worse one counts. `--shape sideways|upright`: only that one. Without `--on` the picture is `--rows` and
+//! `--aspect`, or `--shape`. Who says none of them gets no count.
 //!
 //! `--round`, in every mode: `Config::whole_round`, if not as the page has it for these pools.
 //!
@@ -90,6 +96,7 @@ mod native {
     use client::params::Params;
     use client::share::Share;
     use client::steering;
+    use client::traits::Traits;
     use client::ups::Ups;
     use client::zone::Zone;
     use gpu::rows::PoolSizes;
@@ -176,6 +183,8 @@ mod native {
         zones: Vec<Kind>,
         layout: Layout,
         places: Vec<Placement>,
+        /// What each zone's .traits say of a good place to be.
+        views: Vec<Option<[f32; 5]>>,
     }
 
     impl WorldSource for World {
@@ -194,21 +203,29 @@ mod native {
     }
 
     impl World {
-        pub fn read(at: &Path) -> Result<World, String> {
+        pub fn read(at: &Path, tight: bool, lean: bool) -> Result<World, String> {
             let is_file = at.extension().is_some_and(|e| e == "wsworld");
             let folder = if is_file { at.parent().ok_or("no folder")? } else { at };
             let name = at.file_stem().filter(|_| is_file).map_or("world".into(), |n| n.to_string_lossy());
-            let file = |name: &str| {
-                let bytes = std::fs::read(folder.join(name));
-                bytes.map_err(|e| format!("{name}: {e}"))
-            };
+            // As the page does it: whoever gets the plainer files gets each that is there, `client::params::files_for`.
+            let picked = |name: &str| Some(folder.join("lean").join(name)).filter(|own| lean && own.exists()).unwrap_or(folder.join(name));
+            let file = |name: &str| std::fs::read(picked(name)).map_err(|e| format!("{name}: {e}"));
+            if lean {
+                let own = |e: std::io::Result<std::fs::DirEntry>| e.ok()?.file_name().into_string().ok().filter(|n| n.ends_with(".wshard"));
+                let mut plainer: Vec<String> = std::fs::read_dir(folder.join("lean")).map_or(Vec::new(), |d| d.filter_map(own).collect());
+                plainer.sort();
+                match &plainer[..] {
+                    [] => println!("FILES no folder with plainer ones beside them, so these count as the phone's own"),
+                    all => println!("FILES the plainer ones of {}", all.join(" ")),
+                }
+            }
             let bytes = file(&format!("{name}.wsworld"))?;
             let mut words = vec![0u32; bytes.len().div_ceil(4)];
             bytemuck::cast_slice_mut::<u32, u8>(&mut words)[..bytes.len()].copy_from_slice(&bytes);
             let (kinds, layout) = layout::from_world(&bytemuck::cast_slice(&words)[..bytes.len()])?;
             let briefs = brief::read(&file(&format!("{name}.kinds"))?)
                 .ok_or("world.kinds was made by other code: run `tables` first")?;
-            let (mut names, mut zones) = (Vec::new(), Vec::new());
+            let (mut names, mut zones, mut views) = (Vec::new(), Vec::new(), Vec::new());
             for (k, b) in kinds.iter().zip(&briefs) {
                 let name = format::world::zone_name(&k.name).to_string();
                 let tables = file(&format!("{name}.tables"))?;
@@ -225,8 +242,8 @@ mod native {
                 let mut read = [Vec::new(), Vec::new()];
                 let (mut firsts, mut taken) = (Vec::new(), Vec::new());
                 let mut packed = Default::default();
-                if let Ok(body) = std::fs::read(folder.join(format!("{name}.wshard"))) {
-                    let whole = std::env::args().any(|a| a == "--tight").then(|| body.clone());
+                if let Ok(body) = std::fs::read(picked(&format!("{name}.wshard"))) {
+                    let whole = tight.then(|| body.clone());
                     let start = client::front::Start::read(&body)?;
                     let (_, facts, _) = Zone::open(Box::new(body), Some(&tables))?;
                     costs = Costs::from_words(&facts.costs).ok_or("no costs")?;
@@ -256,6 +273,8 @@ mod native {
                     read = [client::needs::Shaders::Few, client::needs::Shaders::All].map(|s| s.tiles_read(&facts, client::reads::OwnSky::of(&facts, false)));
                 }
                 let ups = Ups::of(&links, groups);
+                let traits = file(&format!("{name}.traits")).ok().and_then(|t| Traits::read(&String::from_utf8_lossy(&t)).ok());
+                views.push(traits.and_then(|t| t.card.view).map(|v| v.map(|n| n as f32)));
                 names.push(name);
                 zones.push(Kind {
                     links,
@@ -285,7 +304,15 @@ mod native {
                 zones,
                 layout,
                 places,
+                views,
             })
+        }
+
+        /// Where somebody is put down who picks this kind in the menu or taps it on the map, and the way one looks there, to the side and up.
+        fn start(&self, kind: usize) -> Option<(WorldPos, f32, f32)> {
+            let (h, cell) = (&self.briefs[kind].head, *self.cells(kind).first()?);
+            let [x, y, z, yaw, pitch] = self.views[kind].unwrap_or([h.spawn[0], h.spawn[1] + 1.7, h.spawn[2], h.facing, 0.0]);
+            Some((WorldPos { cell, m: [x, y, z] }, yaw, pitch))
         }
 
         /// Pages that never leave: `world::shape_slots`.
@@ -950,9 +977,8 @@ mod native {
 
     /// `--tiles-fit`: see above. What one kind needs of the pools of one screen: a line to print, and the least part of a texture's
     /// distance at which it was still as sharp as asked for, and the share of the pool that was needed.
-    fn tiles_fit(world: &World, name: &str, query: &str, [rows, aspect]: [f32; 2], kind: usize) -> Result<(String, f32, f32), String> {
-        let params = Params::on_page(query, false, "")?;
-        let share = Share::named(name).ok_or("no such share")?;
+    fn tiles_fit(world: &World, machine: &Machine, also: &str, [rows, aspect]: [f32; 2], kind: usize) -> Result<(String, f32, f32), String> {
+        let (name, params, share) = (machine.name, machine.page(also)?, machine.share()?);
         let (sizes, swift) = (params.sizes(share), params.swift_on(share));
         let rows = steering::rows(rows, sizes.rows());
         let tries = Tries { lead: Some(params.lead), worn: params.worn, apart: params.apart, behind_in_flight: params.behind, swift: 1.0, ..Tries::default() };
@@ -1012,10 +1038,9 @@ mod native {
     /// they are, how sharp textures are in the end with the room there is, and after how many seconds they are whole. Then the
     /// same after each of three quarter turns. A line for each place, and one for the zone.
     #[allow(clippy::too_many_arguments)]
-    fn tiles_rest(world: &World, name: &str, query: &str, [rows, aspect]: [f32; 2], kind: usize, beside: Option<usize>, [stays, skips]: [f64; 2], without: [bool; 2]) -> Result<(), String> {
-        let params = Params::on_page(query, false, "")?;
-        let share = Share::named(name).ok_or("no such share")?;
-        let sizes = params.sizes(share);
+    fn tiles_rest(world: &World, machine: &Machine, also: &str, Screen { shape: [rows, aspect], said }: Screen, kind: usize, beside: Option<usize>, [stays, skips]: [f64; 2], without: [bool; 2]) -> Result<(), String> {
+        let (name, params) = (machine.name, machine.page(also)?);
+        let sizes = params.sizes(machine.share()?);
         let rows = steering::rows(rows, sizes.rows());
         let tries = Tries { lead: Some(params.lead), worn: params.worn, apart: params.apart, behind_in_flight: params.behind, swift: 1.0, without, ..Tries::default() };
         let h = &world.briefs[kind].head;
@@ -1065,7 +1090,7 @@ mod native {
                 let count = check::tiles_at(&real.brain, 1.0);
                 let took = from.elapsed().as_secs_f64() * 1000.0;
                 println!(
-                    "REST {} | {},{} | {:.0} {:.0} {:.0} | wants {want} of {allowed} | own {own} | beside {next} | others {} | sharp {} | whole after {whole:.1} s | detail {:.3} | counted {count} in {took:.1} ms | room {}",
+                    "REST {} | {},{} | {:.0} {:.0} {:.0} | wants {want} of {allowed} | own {own} | beside {next} | others {} | sharp {} | whole after {whole:.1} s | detail {:.3} | counted {count} in {took:.1} ms | room {}{said}",
                     world.names[kind], cell[0], cell[1], m[0], m[1], m[2], want - own - next,
                     ends.iter().map(|e| format!("{e:.2}")).collect::<Vec<_>>().join(" "), real.brain.stats.quality,
                     if check::tight(&real.brain) { "tight" } else { "enough" },
@@ -1078,16 +1103,16 @@ mod native {
                 }
             }
         }
-        println!("ZONE {name} {} | wants at most {most} of {allowed} | {blurred} of {n} places blur | least sharp {least:.2} | the others whole within {slowest:.1} s", world.names[kind]);
+        println!("ZONE {name} {} | wants at most {most} of {allowed} | {blurred} of {n} places blur | least sharp {least:.2} | the others whole within {slowest:.1} s{said}", world.names[kind]);
         Ok(())
     }
 
     /// `--own-in-flight`: on foot, riding and flying from the first cell of a kind through its neighbours. Of the blocks of tiles that a
     /// zone's own shader reads where it draws: how many there were, summed over all looks, how many of those nobody had asked for, and
     /// how many weren't there yet.
-    fn own_in_flight(world: &World, query: &str, [rows, aspect]: [f32; 2], kind: usize, without: [bool; 2]) -> Result<(), String> {
-        let params = Params::on_page(query, false, "")?;
-        let sizes = params.sizes(Share::named("large").ok_or("no such share")?);
+    fn own_in_flight(world: &World, machine: &Machine, also: &str, Screen { shape: [rows, aspect], said }: Screen, kind: usize, without: [bool; 2]) -> Result<(), String> {
+        let params = machine.page(also)?;
+        let sizes = params.sizes(machine.share()?);
         let tries = Tries { lead: Some(params.lead), worn: params.worn, apart: params.apart, behind_in_flight: params.behind, swift: 1.0, without, ..Tries::default() };
         let h = &world.briefs[kind].head;
         let cell = *world.cells(kind).last().ok_or("a kind without a place")?;
@@ -1119,26 +1144,160 @@ mod native {
                         }
                     }
                 }
-                println!("OWN {} | {speed} m/s to {x},{z} | {all} blocks in {} looks | {unasked} not asked for | {late} not there ({:.2} %), at most {:.1} % at {:.0} m with {:.2} of the room | sharp {:.2} at least",
+                println!("OWN {} | {speed} m/s to {x},{z} | {all} blocks in {} looks | {unasked} not asked for | {late} not there ({:.2} %), at most {:.1} % at {:.0} m with {:.2} of the room | sharp {:.2} at least{said}",
                     world.names[kind], looks / 3, 100.0 * late as f32 / all.max(1) as f32, 100.0 * worst[0], worst[1], worst[2], t.brain.stats.sharp_min);
             }
         }
         Ok(())
     }
 
-    /// The same for all these kinds on both screens or on one, four at a time.
-    fn all_fit(world: &World, kinds: &[usize], on: Option<&str>, also: &str) -> Result<(), String> {
-        let screens = [("large", format!("?{also}"), [2234.0, 3456.0 / 2234.0]), ("iphone", format!("?low=1&{also}"), [720.0, 390.0 / 720.0])];
-        let jobs: Vec<_> = screens.iter().filter(|s| on.is_none_or(|o| o == s.0)).flat_map(|s| kinds.iter().map(move |&k| (s, k))).collect();
+    /// One picture that is counted for: rows and width over height, and what stands at the end of its lines.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    struct Screen {
+        shape: [f32; 2],
+        said: &'static str,
+    }
+    const LARGE: Screen = Screen { shape: [2234.0, 3456.0 / 2234.0], said: "" };
+    /// 844 x 390 points, of which low graphics draw 1.5 dots each. Both ask for the same detail, as the store holds fewer rows than either has, but not for
+    /// the same pages: sideways one sees three times as far to the sides.
+    const IPHONE: [Screen; 2] = [
+        Screen { shape: [585.0, 1266.0 / 585.0], said: " | sideways, 1266 x 585" },
+        Screen { shape: [1266.0, 585.0 / 1266.0], said: " | upright, 585 x 1266" },
+    ];
+    /// 915 x 412 points, as many Android phones have.
+    const ANDROID: [Screen; 2] = [
+        Screen { shape: [618.0, 1372.0 / 618.0], said: " | sideways, 1372 x 618" },
+        Screen { shape: [1372.0, 618.0 / 1372.0], said: " | upright, 618 x 1372" },
+    ];
+
+    /// A machine that `--on` names, as the page finds it: its pools, its graphics, its browser and its pictures.
+    #[derive(Debug, PartialEq)]
+    struct Machine {
+        name: &'static str,
+        pools: &'static str,
+        low: bool,
+        phone: bool,
+        browser: &'static str,
+        screens: &'static [Screen],
+    }
+    const MACHINES: [Machine; 5] = [
+        Machine { name: "large", pools: "large", low: false, phone: false, browser: "", screens: &[LARGE] },
+        Machine { name: "middle", pools: "middle", low: false, phone: false, browser: "", screens: &[LARGE] },
+        Machine { name: "small", pools: "small", low: false, phone: false, browser: "", screens: &[LARGE] },
+        Machine { name: "android", pools: "phone", low: true, phone: true, browser: "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Mobile Safari/537.36", screens: &ANDROID },
+        Machine { name: "iphone", pools: "iphone", low: true, phone: true, browser: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Mobile/15E148 Safari/604.1", screens: &IPHONE },
+    ];
+
+    impl Machine {
+        fn named(name: &str) -> Result<&'static Machine, String> {
+            MACHINES.iter().find(|m| m.name == name).ok_or_else(|| format!("--on {name}: nobody knows that machine, only {}", MACHINES.map(|m| m.name).join(", ")))
+        }
+
+        /// Everything the page settles by itself there. `also`: more for its address.
+        fn page(&self, also: &str) -> Result<Params, String> {
+            let mut p = Params::on_page(&format!("?{}{also}", if self.low { "low=1&" } else { "" }), self.phone, "")?;
+            p.on_machine(self.browser, self.phone);
+            Ok(p)
+        }
+
+        fn share(&self) -> Result<Share, String> {
+            Share::asked(self.pools)
+        }
+
+        /// Whether it gets the plainer file of a zone that has one: `client::params::files_for`.
+        fn lean(&self) -> bool {
+            self.low || self.phone || self.pools == "small"
+        }
+
+        /// Its pictures, or the one that `--shape` names.
+        fn screens(&self, only: Option<&str>) -> Result<Vec<Screen>, String> {
+            match only {
+                None => Ok(self.screens.to_vec()),
+                Some(o) => {
+                    let one = self.screens.iter().find(|s| s.said.starts_with(&format!(" | {o},")));
+                    one.map(|s| vec![*s]).ok_or(format!("--shape {o}: only for a phone, and it is sideways or upright"))
+                }
+            }
+        }
+
+        /// Its store, and what the page tells the streamer.
+        fn given(&self) -> Result<(PoolSizes, Tries), String> {
+            let p = self.page("")?;
+            let tries = Tries { lead: Some(p.lead), worn: p.worn, apart: p.apart, behind_in_flight: p.behind, swift: 1.0, pieces: p.in_pieces() > 0, copies: Some(p.copies()), ..Tries::default() };
+            Ok((p.sizes(self.share()?), tries))
+        }
+    }
+
+    /// `--on` is a whole machine. What it would pass over, or a mode that doesn't ask for it, stops the count.
+    fn only_with(args: &[String], on: bool) -> Result<(), String> {
+        let has = |names: &[&'static str]| names.iter().copied().find(|n| args.iter().any(|a| a == n));
+        let own = ["--pools", "--pages", "--first", "--tiles", "--rows", "--aspect", "--lead", "--worn", "--apart", "--behind", "--behind-most", "--behind-in-flight",
+            "--swift", "--fill", "--far-first", "--clock", "--least-pace", "--finest", "--alone"];
+        match (on, has(&own), has(&["--still", "--rests", "--arrives", "--tiles-fit", "--tiles-rest", "--own-in-flight"])) {
+            (true, Some(o), _) => Err(format!("--on brings the machine's own numbers, {o} beside it would be passed over")),
+            (true, None, None) => Err("--on is for --still, --rests, --arrives, --tiles-fit, --tiles-rest and --own-in-flight".into()),
+            _ => Ok(()),
+        }
+    }
+
+    /// Switches that stand alone, and those with a value behind them. `--rounds` may have one.
+    const ALONE: &[&str] = &[
+        "--arrives", "--border", "--holds", "--own-in-flight", "--pace", "--pieces", "--quick", "--rests", "--skies-in-time", "--spread", "--starts",
+        "--tight", "--tiles-fit", "--tiles-rest", "--trace",
+    ];
+    const WITH: &[&str] = &[
+        "--alone", "--also", "--apart", "--aspect", "--behind", "--behind-in-flight", "--behind-most", "--beside", "--card", "--clock", "--crossings",
+        "--far-first", "--fill", "--finest", "--first", "--fps", "--lead", "--least-pace", "--mb-s", "--more", "--on", "--pages", "--pools", "--radius",
+        "--rides", "--round", "--rounds", "--rows", "--shape", "--skip", "--slice", "--slow", "--speed", "--stays", "--still", "--swift", "--tiles", "--turn",
+        "--turns", "--up", "--ways", "--without", "--worn", "--zones",
+    ];
+
+    /// A word that nothing here reads stops the count: passed over, it would give an answer to another question.
+    fn knows(args: &[String]) -> Result<(), String> {
+        let mut left = args.iter().map(String::as_str).peekable();
+        while let Some(a) = left.next() {
+            if WITH.contains(&a) {
+                if left.next_if(|v| !v.starts_with("--")).is_none() && a != "--rounds" {
+                    return Err(format!("{a} needs a value behind it"));
+                }
+            } else if !ALONE.contains(&a) {
+                return Err(format!("phone doesn't know {a}"));
+            }
+        }
+        Ok(())
+    }
+
+    /// For who doesn't say it.
+    const WHICH: &str = "which picture? Say --on large or --on iphone, or --aspect or --shape with --rows, which the textures' counts and --own-in-flight don't take";
+
+    /// Width over height for a mode that isn't told a machine: `--aspect`, or a phone's by its name. Nobody gets an upright phone without asking for it.
+    fn shape_said(by_machine: bool, aspect: Option<f32>, named: Option<&str>) -> Result<f32, String> {
+        match (aspect, named) {
+            (Some(a), _) => Ok(a),
+            (None, Some(_)) if !by_machine => Machine::named("iphone")?.screens(named).map(|s| s[0].shape[1]),
+            (None, _) if by_machine => Ok(IPHONE[0].shape[1]), // each of its pictures brings its own
+            _ => Err(WHICH.into()),
+        }
+    }
+
+    /// Lines, each with which picture they are for at its end.
+    fn signed(lines: &str, said: &str) -> String {
+        lines.lines().map(|l| format!("{l}{said}\n")).collect()
+    }
+
+    /// The same for all these kinds on this machine's pictures, four at a time.
+    fn all_fit(world: &World, kinds: &[usize], machine: &Machine, only: Option<&str>, also: &str) -> Result<(), String> {
+        let screens = machine.screens(only)?;
+        let jobs: Vec<_> = kinds.iter().flat_map(|&k| screens.iter().map(move |&s| (s, k))).collect();
         if jobs.is_empty() {
-            return Err("nothing to look at: --on is large or iphone, --zones are names of this world".into());
+            return Err("nothing to look at: --zones are names of this world".into());
         }
         let (next, blurs, tight) = (AtomicUsize::new(0), AtomicUsize::new(0), AtomicUsize::new(0));
         std::thread::scope(|scope| {
             let work = || -> Result<(), String> {
-                while let Some(&((name, query, shape), kind)) = jobs.get(next.fetch_add(1, Relaxed)) {
-                    let (line, sharp, share) = tiles_fit(world, name, query, *shape, kind)?;
-                    println!("{line}");
+                while let Some(&(screen, kind)) = jobs.get(next.fetch_add(1, Relaxed)) {
+                    let (line, sharp, share) = tiles_fit(world, machine, also, screen.shape, kind)?;
+                    println!("{line}{}", screen.said);
                     blurs.fetch_add(usize::from(sharp < SHARP), Relaxed);
                     tight.fetch_add(usize::from(sharp >= SHARP && share > TIGHT), Relaxed);
                 }
@@ -1245,6 +1404,8 @@ mod native {
     /// What one stands still for: how long, and how many ways one looks.
     #[derive(Clone, Copy)]
     struct Rest { seconds: f64, turns: u32, card: f32 }
+    /// What a card draws of the triangles that the streamer reckons in view. A GUESS until somebody holds it against a real machine.
+    const CARD: f64 = 0.25;
 
     /// `--border`: see the top. Metres from the line on, positive outside, and what changed in view in each second of the way.
     fn border(world: &World, sizes: &PoolSizes, shape: [f32; 2], mb_s: f64, tries: Tries) -> Result<(), String> {
@@ -1308,16 +1469,17 @@ mod native {
     /// `--still`: see the top.
     fn still(world: &World, sizes: &PoolSizes, shape: [f32; 2], mb_s: f64, tries: Tries, kind: usize, rest: Rest) -> Result<String, String> {
         let h = &world.briefs[kind].head;
-        let cell = *world.cells(kind).first().ok_or("a kind without a place")?;
+        let (start, first, up) = world.start(kind).ok_or("a kind without a place")?;
+        let cell = start.cell;
         let mut told = String::new();
-        for (place, m) in [("start", [h.spawn[0], h.spawn[1] + 1.7, h.spawn[2]]), ("corner", [240.0, h.ground + 3.0, 240.0])] {
+        for (place, m, first, up) in [("start", start.m, first, up), ("corner", [240.0, h.ground + 3.0, 240.0], 0.8, 0.0)] {
             for turn in 0..rest.turns {
-                let yaw = 0.8 + turn as f32 / rest.turns as f32 * std::f32::consts::TAU;
+                let yaw = first + turn as f32 / rest.turns as f32 * std::f32::consts::TAU;
                 let mut t = Try::new(world, sizes, shape, mb_s, tries)?;
                 t.card = Some(rest.card);
                 let (at, came) = (WorldPos { cell, m }, t.now);
                 let mut needs = [f64::MAX, 0.0, 0.0];
-                t.settle(at, dir(yaw, 0.0), 40.0, true);
+                t.settle(at, dir(yaw, up), 40.0, true);
                 let frames = (rest.seconds / FRAME) as u32;
                 let mut was = std::collections::HashMap::<u32, (u32, f32, bool)>::new();
                 // By content and whether it moves: slides that began in view, the most pixels, and the shapes that changed at all.
@@ -1325,7 +1487,7 @@ mod native {
                 let mut worst = std::collections::BTreeMap::<(u32, u32), (u32, f32)>::new();
                 let (mut looks, mut most, mut pages, mut tris, mut took, mut longest, mut quality) = (0u32, 0u32, [u32::MAX, 0, 0], [f64::MAX, 0.0, 0.0], 0u64, 0u64, [1.0f32, 0.0]);
                 for k in 0..frames {
-                    t.frame(at, dir(yaw, 0.0), false);
+                    t.frame(at, dir(yaw, up), false);
                     let s = t.brain.stats;
                     let closed = if t.late.is_some() { sizes.first_piece(f64::MAX, f64::MAX, true).0 } else { 0 };
                     let mb = f64::from(s.full[0]) * f64::from(steering::page_limit(sizes, world.shapes(), closed)) * f64::from(gpu::rows::PAGE_BYTES) / 1e6;
@@ -1355,8 +1517,8 @@ mod native {
                     pages = [pages[0].min(s.pages_needed), pages[1].max(s.pages_needed), pages[2] + s.pages_needed / 60];
                     tris = [tris[0].min(all), tris[1].max(all), tris[2] + all / f64::from(frames)];
                 }
-                told += &format!("STILL {} {place} {turn}: slides in {looks} of {frames} pictures, {most} at once; pages {} to {} mean {}; Mtris in view {:.3} to {:.3} mean {:.3}; detail {:.3} to {:.3}; {:.1} us a picture, longest {:.0}\n",
-                    world.names[kind], pages[0], pages[1], pages[2] * 60 / frames.max(1), tris[0] / 1e6, tris[1] / 1e6, tris[2] / 1e6, quality[0], quality[1], took as f64 / f64::from(frames) / 1e3, longest as f64 / 1e3);
+                told += &format!("STILL {} {place} {turn}: slides in {looks} of {frames} pictures, {most} at once; pages {} to {} mean {}; Mtris in view {:.3} to {:.3} mean {:.3}; detail {:.3} to {:.3}; store {:.3} full; reckons {:.3} M in view, {:.3} M in the worst; {:.1} us a picture, longest {:.0}\n",
+                    world.names[kind], pages[0], pages[1], pages[2] * 60 / frames.max(1), tris[0] / 1e6, tris[1] / 1e6, tris[2] / 1e6, quality[0], quality[1], t.brain.stats.full[0], check::reckons(&t.brain)[1] / 1e6, t.brain.stats.view_tris / 1e6, took as f64 / f64::from(frames) / 1e3, longest as f64 / 1e3);
                 let late = match t.asked_late {
                     None => "never".to_string(),
                     Some((when, short)) => format!("after {:.1} s, {}", when - came, if short { "for want of pages" } else { "for a large kind near" }),
@@ -1379,6 +1541,7 @@ mod native {
     pub fn run() -> Result<(), String> {
         let args: Vec<String> = std::env::args().skip(1).collect();
         let folder = args.first().ok_or("phone <folder> [--pages N] …")?;
+        knows(&args[1..])?;
         let text = |name: &str| {
             let at = args.iter().position(|a| a == name)?;
             args.get(at + 1)
@@ -1387,7 +1550,12 @@ mod native {
             let given = text(name).map(|t| t.parse::<f64>());
             given.unwrap_or(Ok(or)).map_err(|e| format!("{name}: {e}"))
         };
-        let (small, tight) = (Share::asked(text("--pools").map_or("small", String::as_str))?.sizes(), args.iter().any(|a| a == "--tight"));
+        let machine = text("--on").map(|on| Machine::named(on)).transpose()?;
+        only_with(&args, machine.is_some())?;
+        // As the page itself has it, see `tiles_rest`. It packs its shapes on computers and iPhones without being asked.
+        let page = machine.map(|m| m.page("")).transpose()?;
+        let tight = args.iter().any(|a| a == "--tight") || page.as_ref().is_some_and(|p| p.trials.tight);
+        let small = Share::asked(text("--pools").map_or("small", String::as_str))?.sizes();
         let small = if tight { PoolSizes { trials: gpu::rows::Trials { tight, ..small.trials }, ..small }.packed() } else { small };
         let sizes = PoolSizes {
             pages: num("--pages", f64::from(small.pages))? as u32,
@@ -1395,8 +1563,9 @@ mod native {
             tiles: num("--tiles", f64::from(small.tiles))? as u32,
             ..small
         };
+        let wide = text("--aspect").map(|_| num("--aspect", 0.0)).transpose()?.map(|a| a as f32);
+        let aspect = shape_said(machine.is_some(), wide, text("--shape").map(String::as_str))?;
         let rows = num("--rows", 960.0)? as f32;
-        let aspect = num("--aspect", 402.0 / 874.0)? as f32;
         let (turn, mb_s) = (num("--turn", 0.5)?, num("--mb-s", 60.0)?);
         let given = |name: &str| -> Result<Option<f32>, String> {
             let n = text(name).map(|_| num(name, 0.0)).transpose()?;
@@ -1422,68 +1591,67 @@ mod native {
             pieces: args.iter().any(|a| a == "--pieces"),
         };
         let quick = args.iter().any(|a| a == "--quick");
-        let world = World::read(Path::new(folder))?;
+        let world = World::read(Path::new(folder), tight, machine.is_some_and(Machine::lean))?;
+        // For the modes that take a whole machine: its store, what the streamer is told, and its pictures.
+        let (own_sizes, own_tries, pictures) = match machine {
+            None => (sizes, tries, vec![Screen { shape: [rows, aspect], said: "" }]),
+            Some(m) => {
+                let (sizes, own) = m.given()?;
+                let screens = m.screens(text("--shape").map(String::as_str))?;
+                let seen = screens.iter().map(|s| Screen { shape: [steering::rows(s.shape[0], sizes.rows()), s.shape[1]], said: s.said });
+                (sizes, Tries { round: tries.round, ..own }, seen.collect())
+            }
+        };
         if let Some(seconds) = given("--still")? {
             let only = text("--zones");
             let kinds: Vec<usize> = (0..world.names.len()).filter(|&k| only.is_none_or(|o| o.split(',').any(|z| z == world.names[k]))).collect();
-            // As the page itself has it, see `tiles_rest`.
-            let on = text("--on").map(String::as_str);
-            let page = on.map(|on| Params::on_page(if on == "large" { "" } else { "?low=1" }, false, "")).transpose()?;
-            let (share, shape) = if on == Some("iphone") { ("iphone", [720.0, 390.0 / 720.0]) } else { ("large", [2234.0, 3456.0 / 2234.0]) };
-            let (sizes, tries, [rows, aspect]) = match page {
-                None => (sizes, tries, [rows, aspect]),
-                Some(mut p) => {
-                    if share == "iphone" {
-                        p.on_machine("Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Mobile/15E148 Safari/604.1", true);
-                    }
-                    p.trials.tight = tight;
-                    let sizes = p.sizes(Share::named(share).ok_or("no such share")?);
-                    let tries = Tries { lead: Some(p.lead), worn: p.worn, apart: p.apart, behind_in_flight: p.behind, swift: 1.0, pieces: p.in_pieces() > 0, round: tries.round, copies: Some(p.copies()), ..Tries::default() };
-                    (sizes, tries, [steering::rows(shape[0], sizes.rows()), shape[1]])
-                }
-            };
+            let (sizes, tries) = (own_sizes, own_tries);
             // What the streamer was given, beside what `world::new_brain` works out for these pools.
-            let (t, shapes) = (Try::new(&world, &sizes, [rows, aspect], mb_s, tries)?, world.shapes());
-            let (c, closed) = (&t.brain.cfg, sizes.first_piece(f64::MAX, f64::MAX, true).0);
-            println!("SETTINGS streamer: rows {} aspect {:.3}, numbers {}, closed {}, whole round {}, copies {}, pieces {}, tiles {}", c.rows, c.aspect, c.page_slots, c.pages_closed, c.whole_round, c.frame_bytes, t.pieces, c.tile_slots);
-            println!("SETTINGS page: rows {}, numbers {}, rooms {}, at first {}, closed {closed}, needed at once {} at first and {} with all, shapes that stay {shapes}", steering::rows(shape[0], sizes.rows()), steering::numbers(sizes.pages - shapes, sizes.trials.tight), sizes.pages, sizes.pages - closed, steering::page_limit(&sizes, shapes, closed), steering::page_limit(&sizes, shapes, 0));
-            if args.iter().any(|a| a == "--border") {
-                return border(&world, &sizes, [rows, aspect], mb_s, tries);
+            let rest = Rest { seconds: f64::from(seconds), turns: num("--turns", 4.0)? as u32, card: num("--card", CARD)? as f32 };
+            for Screen { shape: seen, said } in pictures {
+                let (t, shapes) = (Try::new(&world, &sizes, seen, mb_s, tries)?, world.shapes());
+                let (c, closed) = (&t.brain.cfg, sizes.first_piece(f64::MAX, f64::MAX, true).0);
+                println!("SETTINGS streamer: rows {} aspect {:.3}, numbers {}, closed {}, whole round {}, copies {}, pieces {}, tiles {}{said}", c.rows, c.aspect, c.page_slots, c.pages_closed, c.whole_round, c.frame_bytes, t.pieces, c.tile_slots);
+                println!("SETTINGS page: rows {}, numbers {}, rooms {}, at first {}, closed {closed}, needed at once {} at first and {} with all, shapes that stay {shapes}{said}", seen[0], steering::numbers(sizes.pages - shapes, sizes.trials.tight), sizes.pages, sizes.pages - closed, steering::page_limit(&sizes, shapes, closed), steering::page_limit(&sizes, shapes, 0));
+                if args.iter().any(|a| a == "--border") {
+                    border(&world, &sizes, seen, mb_s, tries)?;
+                    continue;
+                }
+                let next = AtomicUsize::new(0);
+                std::thread::scope(|scope| {
+                    let work = || -> Result<(), String> {
+                        while let Some(&kind) = kinds.get(next.fetch_add(1, Relaxed)) {
+                            print!("{}", signed(&still(&world, &sizes, seen, mb_s, tries, kind, rest)?, said));
+                        }
+                        Ok(())
+                    };
+                    let all: Vec<_> = (0..4).map(|_| scope.spawn(work)).collect();
+                    all.into_iter().try_for_each(|w| w.join().map_err(|_| "a thread broke off".to_string())?)
+                })?;
             }
-            let rest = Rest { seconds: f64::from(seconds), turns: num("--turns", 4.0)? as u32, card: num("--card", 0.25)? as f32 };
-            let next = AtomicUsize::new(0);
-            return std::thread::scope(|scope| {
-                let work = || -> Result<(), String> {
-                    while let Some(&kind) = kinds.get(next.fetch_add(1, Relaxed)) {
-                        print!("{}", still(&world, &sizes, [rows, aspect], mb_s, tries, kind, rest)?);
-                    }
-                    Ok(())
-                };
-                let all: Vec<_> = (0..4).map(|_| scope.spawn(work)).collect();
-                all.into_iter().try_for_each(|w| w.join().map_err(|_| "a thread broke off".to_string())?)
-            });
+            return Ok(());
         }
         if args.iter().any(|a| a == "--tiles-fit") {
             let only = text("--zones");
             let kinds: Vec<usize> = (0..world.names.len()).filter(|&k| only.is_none_or(|o| o.split(',').any(|z| z == world.names[k]))).collect();
-            return all_fit(&world, &kinds, text("--on").map(String::as_str), text("--also").map_or("", String::as_str));
+            return all_fit(&world, &kinds, machine.ok_or(WHICH)?, text("--shape").map(String::as_str), text("--also").map_or("", String::as_str));
         }
         if args.iter().any(|a| a == "--tiles-rest" || a == "--own-in-flight") {
             let only = text("--zones");
             let kinds: Vec<usize> = (0..world.names.len()).filter(|&k| only.is_none_or(|o| o.split(',').any(|z| z == world.names[k]))).collect();
             let beside = text("--beside").and_then(|b| world.names.iter().position(|n| n == b));
-            let phone = text("--on").is_some_and(|o| o == "iphone");
-            let also = text("--also").map_or("", String::as_str);
-            let (name, query, shape) = if phone { ("iphone", format!("?low=1&{also}"), [720.0, 390.0 / 720.0]) } else { ("large", format!("?{also}"), [2234.0, 3456.0 / 2234.0]) };
+            let (on, also) = (machine.ok_or(WHICH)?, text("--also").map_or("", String::as_str));
+            let screens = on.screens(text("--shape").map(String::as_str))?;
+            let jobs: Vec<_> = kinds.iter().flat_map(|&k| screens.iter().map(move |&s| (s, k))).collect();
             let (next, stays) = (AtomicUsize::new(0), [num("--stays", 40.0)?, num("--skip", 0.0)?]);
             let without = ["own", "sky"].map(|w| text("--without").is_some_and(|o| o.split(',').any(|x| x == w)));
             return std::thread::scope(|scope| {
                 let work = || -> Result<(), String> {
-                    while let Some(&kind) = kinds.get(next.fetch_add(1, Relaxed)) {
+                    while let Some(&(screen, kind)) = jobs.get(next.fetch_add(1, Relaxed)) {
                         if args.iter().any(|a| a == "--own-in-flight") {
-                            own_in_flight(&world, &query, shape, kind, without)?;
+                            own_in_flight(&world, on, also, screen, kind, without)?;
                         } else {
-                            tiles_rest(&world, name, &query, shape, kind, beside, stays, without)?;
+                            tiles_rest(&world, on, also, screen, kind, beside, stays, without)?;
                         }
                     }
                     Ok(())
@@ -1533,49 +1701,49 @@ mod native {
             "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|"
         );
         if args.iter().any(|a| a == "--rests" || a == "--arrives") {
-            let (card, only) = (num("--card", 0.25)? as f32, text("--zones"));
-            for kind in 0..world.names.len() {
+            let (card, only) = (num("--card", CARD)? as f32, text("--zones"));
+            let (sizes, tries) = (own_sizes, own_tries);
+            for (Screen { shape: seen, said }, kind) in pictures.iter().flat_map(|&s| (0..world.names.len()).map(move |k| (s, k))) {
                 let name = &world.names[kind];
                 if only.is_some_and(|o| !o.split(',').any(|z| z == name)) {
                     continue;
                 }
-                let h = &world.briefs[kind].head;
-                let cell = *world.cells(kind).first().ok_or("a kind without a place")?;
-                let mut places = vec![("start".to_string(), WorldPos { cell, m: [h.spawn[0], h.spawn[1] + 1.7, h.spawn[2]] }, 0.8f32)];
+                let (at, yaw, pitch) = world.start(kind).ok_or("a kind without a place")?;
+                let mut places = vec![("start".to_string(), at, [yaw, pitch])];
                 // `--more "zone,cellx,cellz,x,y,z,yaw;…"`: places where the card's list is what is full.
                 for more in text("--more").map_or("", |t| t.as_str()).split(';').filter(|m| !m.is_empty()) {
                     let (zone, at) = more.split_once(',').ok_or("--more has a zone and seven numbers")?;
                     let n: Vec<f64> = at.split(',').filter_map(|n| n.parse().ok()).collect();
                     let [cx, cz, x, y, z, yaw] = n[..] else { return Err("--more has a zone, a cell, a place and a turn".into()) };
                     if zone == name {
-                        places.push(("more".into(), WorldPos { cell: [cx as i32, cz as i32], m: [x as f32, y as f32, z as f32] }, yaw as f32));
+                        places.push(("more".into(), WorldPos { cell: [cx as i32, cz as i32], m: [x as f32, y as f32, z as f32] }, [yaw as f32, 0.0]));
                     }
                 }
                 if args.iter().any(|a| a == "--arrives") {
-                    let mut t = Try::new(&world, &sizes, [rows, aspect], mb_s, tries)?;
+                    let mut t = Try::new(&world, &sizes, seen, mb_s, tries)?;
                     let away = WorldPos { cell: [1, 1], m: [-62.0, 4.5, 122.0] };
                     // Each place from far off, and then one after the other.
                     for (along, stays) in [(false, vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 15.0, 20.0, 30.0]), (true, vec![1.0, 2.0, 3.0])] {
-                        for (place, at, yaw) in &places {
+                        for (place, at, [yaw, pitch]) in &places {
                             if !along {
-                                t = Try::new(&world, &sizes, [rows, aspect], mb_s, tries)?;
+                                t = Try::new(&world, &sizes, seen, mb_s, tries)?;
                                 t.settle(away, dir(0.49, -0.015), 30.0, true);
                             }
-                            t.frame(*at, dir(*yaw, 0.0), true);
+                            t.frame(*at, dir(*yaw, *pitch), true);
                             let from = t.now;
                             let told = stays.iter().map(|&s| {
                                 while t.now - from < s {
-                                    t.frame(*at, dir(*yaw, 0.0), false);
+                                    t.frame(*at, dir(*yaw, *pitch), false);
                                 }
                                 let (off, px) = check::off(&t.brain, WRONG_PX);
                                 format!("{s} s {:.3} ({:.2}; {off} off, {px:.0} px)", t.brain.stats.quality, t.brain.stats.full[0])
                             });
                             let told = told.collect::<Vec<_>>().join(", ");
-                            println!("{} {name} {place} {:?} {:.0?}: {told}", if along { "ALONG" } else { "ARRIVES" }, at.cell, at.m);
+                            println!("{} {name} {place} {:?} {:.0?}: {told}{said}", if along { "ALONG" } else { "ARRIVES" }, at.cell, at.m);
                             // For the head of the world's .traits: where people arrive, and what held there.
                             if !along {
                                 while t.now - from < 90.0 && !t.brain.known_rests().any(|(_, r)| r.at == *at) {
-                                    t.frame(*at, dir(*yaw, 0.0), false);
+                                    t.frame(*at, dir(*yaw, *pitch), false);
                                 }
                                 let held = t.brain.known_rests().filter(|(_, r)| r.at == *at);
                                 let held: Vec<_> = held.map(|(_, rest)| client::rests::Line { zone: name.clone(), pages: sizes.pages, rest }).collect();
@@ -1585,26 +1753,26 @@ mod native {
                     }
                     continue;
                 }
-                for (place, at, yaw) in places {
-                    println!("PLACE {name} {place} {:?} {:?} {yaw}", at.cell, at.m);
+                for (place, at, [yaw, pitch]) in places {
+                    println!("PLACE {name} {place} {:?} {:?} looks {yaw} to the side and {pitch} up{said}", at.cell, at.m);
                     for way in WAYS {
                         let speed = if way == "slow line" { 10.0 } else { mb_s };
-                        let mut t = Try::new(&world, &sizes, [rows, aspect], speed, tries)?;
+                        let mut t = Try::new(&world, &sizes, seen, speed, tries)?;
                         t.card = Some(card);
                         t.take(way, at, yaw, WorldPos { cell: [1, 1], m: [-62.0, 4.5, 122.0] });
                         // Whatever is on its way comes first.
-                        let long = t.settle(at, dir(yaw, 0.0), 60.0, false).unwrap_or(60.0);
+                        let long = t.settle(at, dir(yaw, pitch), 60.0, false).unwrap_or(60.0);
                         // The detail right after, then 10 s of rest, in which nothing may get coarser.
                         let after = t.brain.stats.quality;
                         let (mut least, mut last) = (0.0f32, after);
                         for _k in 0..600 {
-                            t.frame(at, dir(yaw, 0.0), false);
+                            t.frame(at, dir(yaw, pitch), false);
                             least = least.max(last - t.brain.stats.quality);
                             last = t.brain.stats.quality;
                         }
                         let (s, gone) = (t.brain.stats, check::absent(&t.brain));
-                        println!("REST {name} {place} {}: land {:.4} models {:.4} pool {:.3} tiles {:.3} list {:.3}; after {after:.3}, coarser at rest by {least:.4}; missing {} by {:.1} px; left {}, still after {long:.1} s",
-                            way.replace(' ', "-"), s.quality, s.models, s.full[0], s.full[1], s.full[6], gone.0, gone.1, s.queued + s.in_flight);
+                        println!("REST {name} {place} {}: land {:.4} models {:.4} pool {:.3} tiles {:.3} list {:.3}; after {after:.3}, coarser at rest by {least:.4}; missing {} by {:.1} px; left {}, still after {long:.1} s; pages {}, reckons {:.2} M triangles in view, {:.2} M in the worst{said}",
+                            way.replace(' ', "-"), s.quality, s.models, s.full[0], s.full[1], s.full[6], gone.0, gone.1, s.queued + s.in_flight, s.pages_needed, check::reckons(&t.brain)[1] / 1e6, s.view_tris / 1e6);
                     }
                 }
             }
@@ -1774,5 +1942,86 @@ mod native {
             );
         }
         Ok(())
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use stream::Config;
+        use stream::sim::flight::Rig;
+        use stream::sim::host::Net;
+
+        use super::*;
+
+        /// What is held against a real iPhone 13: `pages` and `full` of its own report, 30 December 2026.
+        #[test]
+        fn a_machine_gets_what_the_page_gives_it() {
+            let of = |name: &str| {
+                let m = Machine::named(name).unwrap();
+                let (sizes, tries) = m.given().unwrap();
+                (sizes.pages, sizes.rows(), sizes.trials.tight, tries.pieces, m.lean())
+            };
+            assert_eq!(of("iphone"), (8_192, 327.68, true, true, true));
+            assert_eq!(of("android"), (16_384, 655.36, false, true, true));
+            assert_eq!((of("small").0, of("small").2, of("small").4), (24_000, true, true));
+            assert!(of("large").1 > 960.0 && of("large").2 && !of("large").4 && of("middle").0 < of("large").0);
+            assert!(Machine::named("low").is_err() && Machine::named("phone").is_err(), "was counted as a large computer");
+            let line = |l: &str| l.split(' ').map(String::from).collect::<Vec<_>>();
+            assert!(only_with(&line("--rests --tight --zones village"), true).is_ok() && only_with(&line("--pace --rows 720"), false).is_ok());
+            assert!(only_with(&line("--rests --rows 720"), true).is_err() && only_with(&line("--pace"), true).is_err());
+        }
+
+        #[test]
+        fn a_switch_nobody_reads_stops_the_count() {
+            let said = |line: &str| knows(&line.split(' ').map(String::from).collect::<Vec<_>>());
+            assert_eq!(said("--still 1 --on iphone --shape upright --tight --rounds --zones village,sky-reach --lead -2"), Ok(()));
+            let odd = ["--", "spots"].concat();
+            assert_eq!(said(&format!("--still 1 {odd} places.txt")), Err(format!("phone doesn't know {odd}")));
+            assert!(said("--still 1 village").is_err() && said("--on --tight").is_err() && said("--still 1 --rows").is_err());
+            // The lists are what the program reads: no switch in its text is missing there, none stands there for nothing.
+            let text = include_str!("phone.rs");
+            let (lists, rest) = (text.find("const ALONE").unwrap()..text.find("fn knows").unwrap(), text.find("mod tests {").unwrap());
+            let named = |t: &str| -> std::collections::BTreeSet<String> {
+                t.split('"').filter(|w| w.starts_with("--") && w.len() > 2 && w[2..].chars().all(|c| c == '-' || c.is_ascii_lowercase())).map(String::from).collect()
+            };
+            let read = &named(&text[..lists.start]) | &named(&text[lists.end..rest]);
+            assert_eq!(named(&text[lists]), read);
+        }
+
+        /// A phone has two pictures, sideways first, and a computer one. A name that isn't there is no upright phone by accident.
+        #[test]
+        fn a_phone_is_counted_sideways_and_upright() {
+            let screens = |on: &str, only: Option<&str>| Machine::named(on)?.screens(only);
+            assert_eq!(screens("iphone", None), Ok(IPHONE.to_vec()));
+            assert_eq!(screens("android", Some("sideways")), Ok(vec![ANDROID[0]]));
+            assert_eq!(IPHONE[0].shape, [585.0, 1266.0 / 585.0]);
+            assert_eq!(IPHONE[1].shape, [1266.0, 585.0 / 1266.0]);
+            assert_eq!(screens("iphone", Some("upright")), Ok(vec![IPHONE[1]]));
+            assert_eq!(screens("large", None), Ok(vec![LARGE]));
+            assert!(screens("iphone", Some("across")).is_err() && screens("large", Some("upright")).is_err());
+            let said = |on, wide, named| shape_said(on, wide, named);
+            assert!(said(false, None, None).unwrap_err().starts_with("which picture?"), "nobody said a shape, and it was counted");
+            assert_eq!([said(false, Some(2.0), None), said(false, None, Some("upright")), said(false, None, Some("sideways"))], [Ok(2.0), Ok(585.0 / 1266.0), Ok(1266.0 / 585.0)]);
+            assert!(said(false, None, Some("across")).is_err() && said(true, None, None).is_ok());
+            assert_eq!(signed("a\nb\n", IPHONE[0].said), "a | sideways, 1266 x 585\nb | sideways, 1266 x 585\n");
+        }
+
+        /// Both ask for the same detail, so what differs is only how much of the world lies in view. If a mode of this program forgot the shape on its way
+        /// to the streamer, these two would be the same.
+        #[test]
+        fn the_two_shapes_need_different_pages() {
+            let most = PoolSizes { pages: 8192, ..Params::default().sizes(Share::named("iphone").unwrap()) }.rows();
+            assert_eq!(steering::rows(IPHONE[0].shape[0], most), steering::rows(IPHONE[1].shape[0], most));
+            let world = stream::sim::model::World::nine_kinds(1, 7, true, 650);
+            let needs = IPHONE.map(|s| {
+                let cfg = Config { page_slots: 24_000, page_limit: 23_000, tile_slots: 6000, tile_limit: 5500, nodes: 30_000, kid_chunks: 80_000, tex_chunks: 90_000, view_first: true, ..Config::laptop() };
+                let mut rig = Rig::new(cfg, Net::local(), &world, 5);
+                rig.brain.set_picture(steering::rows(s.shape[0], most), s.shape[1]);
+                rig.brain.look(dir(0.8, 0.0));
+                rig.settle(WorldPos::new(0, 0, [10.0, 40.0, 10.0]), 60.0);
+                check::books(&rig.brain).unwrap();
+                rig.brain.stats.pages_needed
+            });
+            assert!(needs[0] > needs[1] + needs[1] / 50, "sideways {} pages, upright {}", needs[0], needs[1]);
+        }
     }
 }
