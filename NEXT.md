@@ -53,7 +53,7 @@ proposal beside them, stand in [docs/engine-2.6.md](docs/engine-2.6.md), "The ba
   them and don't polish them.
 - **What Jake wants instead:** an animation that builds the zone, from its four corners to its centre, with a hologram or a loading animation in the centre until the
   real zone gets there. All of Jake's words stand in [docs/engine-2.6.md](docs/engine-2.6.md).
-- **First step, when Jake wants to go on:** interactive three.js prototypes in which the loading animation runs on far-view data of a zone, Brasscap first. No more pictures, Jake
+- **First step, when Jake wants to go on:** interactive three.js prototypes, clean room, in which a whole zone is beamed into existence from one far-view file under 1 MB, Brasscap first. No more pictures, Jake
   called them slop. Jake tries the prototypes and picks, then it is built into the engine. Besides that, the jump into the city on a real iPhone with nothing stored (2.3).
 - **Look first at:** `crates/client/src/order.rs` (what is still to come of the zones around), the ground that is still loading in the walker, the
   map's jump, and how a zone is drawn from afar.

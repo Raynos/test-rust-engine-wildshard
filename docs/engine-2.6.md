@@ -83,6 +83,14 @@ What we take from it, for whoever goes on:
   loaded ahead, phones load nothing ahead; the zone is built from its corners; the opening; sound; shaders on phones.
 - **Costs:** to be reckoned anew for the new look. The numbers in the plan belong to the refused one.
 
+**Jake once more, 30 December 2026, 18:19, on what a prototype is:**
+
+> the only way to review this is to acutally clean room prorotype the loading animation in three.js using some <1mb far view asset of a whole zone and then doing some kind of AR / VR / beaming it into
+> existinance animation
+
+So each prototype is a clean room: a small three.js page of its own, outside the engine, with **one far-view file of a whole zone under 1 MB**, and on it the animation that beams the zone into existence, with the
+feel of AR or VR. Not started.
+
 **Six new ideas, 30 December 2026, ours, nothing built, Jake hasn't picked. Raw material for the prototypes.** All go from the four corners to the centre. In all of them there is no wall of light: where the zone isn't
 built yet there is no ground, only the open drop with clouds below, and one stands at its edge.
 
