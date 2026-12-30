@@ -54,7 +54,7 @@ The plan with its rules and budgets: [npc-plan.md](npc-plan.md). Friendly people
 | Sky Reach's original                             | in work           |
 | Sunbeams through the air, for any zone           | built, in 53.1    |
 | An eye that gets used to dark and bright         | planned           |
-| Dark lines where things meet the ground          | built, off        |
+| Dark lines where things meet the ground          | dropped: 124 MB   |
 | Clouds and pale haze in Driftwood, a bit too dark | found            |
 | Lamps on Sky Reach's ground                      | found             |
 | Far mountains in Cratefall's corners             | found             |
