@@ -1,6 +1,6 @@
 # Release 60.9
 
-Built and checked on 30 December 2026, not yet online.
+Online since 30 December 2026, 04:15.
 
 A small one: the hoverboard in Cratefall, and brighter lamps in Pine Hollow.
 
