@@ -56,6 +56,17 @@ FLY=1 PAGE=<page>:<data> node cost.ts '' <folder>
 | `LIMIT`, `LAST`  | seconds at the card, last start of a load     |
 | `RUNNING`        | the file that says who has the card           |
 
+`own-corners.js` is a trial without a build: the page keeps finished corners in a store of its own, and the card's driver only their places.
+It needs `primitive-index` and ten stores in a stage, and knows the shaders' text of 30 December 2026. Copy a built page's folder, then:
+
+```sh
+cat own-corners.js <page>/worker.js > <copy>/worker.js
+OLD=<page>:<data> NEW=<copy>:<data> node price.ts village,pine-hollow-wood,nine-dragon-v2-market <folder>
+```
+
+It only counts if the console says `"failed":0` and more than 0 `made`. The store has room for 4 million corners, 208 MB. A real one can
+be smaller: `points` says how many there were.
+
 `stills.ts` shares the card with up to two other pictures, `price.ts` has it alone: both wait for their turn in `out/flight/running`. In a
 second worktree set `RUNNING` to the first one's file, or two measure at once.
 
