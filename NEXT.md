@@ -14,12 +14,12 @@ is off. What could not lie there stands in section 5, in words.
 
 | What | State |
 |---|---|
-| Page | release 61.2, `8e8ee68f`, with Sky Reach's original |
+| Page | release 61.3, `6a6c0c0d`, with Sky Reach's original |
 | With people | <https://rust-engine-test.wildshard.io> |
 | Without | <https://raynos.github.io/test-rust-engine-wildshard/> |
 | Engine 2.6 | 47 of 54 rows done, [docs/engine-2.6.md](docs/engine-2.6.md) |
 | Engine 2.7 | 27 of 44 rows done, [docs/engine-2.7.md](docs/engine-2.7.md) |
-| Known faults | [docs/release-61.2.md](docs/release-61.2.md) |
+| Known faults | [docs/release-61.3.md](docs/release-61.3.md) |
 
 **Not reached, plainly:** 1,450 MB of graphics memory (online takes 3,262 in the Village and 3,502 on the way to the market), 120 FPS
 at the Night Market (about 56), and the full city on computers with less than 8 GB.
