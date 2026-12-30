@@ -28,7 +28,8 @@ Build the rays once: `cc -O3 -shared -fPIC -o ray.dylib ray.c`. Python needs num
 
 - FULL is the computers' pack, L10 the phones' pack after `dress.py`. EYES is a file `{"eyes": [[x, y, z], ...]}` with
   places on people's ways.
-- **l12** is for measuring only. In 31 fronts one looks through the house where computers have a wall.
+- **l12** is for measuring only and never goes out. In 31 of the 143 fronts that step back one looks through the house
+  where computers have a wall.
 - **l12b** is the one to go out: those fronts keep their stand-in, and lamps come back up to 40 m from a way. It has not
   been cooked.
 
@@ -48,8 +49,16 @@ numbers.
 - What one sees from the south gate keeps its stand-ins. There is no room for more there.
 - The cooked file must stay under 44,870,000 bytes.
 
+## Known
+
+- Run twice, once from here and once as it was made, `redress.py` gave 16,763 and 16,764 fronts of another colour. Which
+  front it is, and why, nobody has looked for.
+- `redress.py` parts fronts by colour too, so it keeps 34 stand-ins where `holes.py` counts 31 fronts.
+
 ## Open
 
+- At the south gate l12 has about 435,000 triangles and 10,640 pieces, reckoned from the file. The goal is 396,000 and
+  9,507. To try: the plain blocks coarser far away. Windows and signs stay.
 - Memory and frames of l12 on a real iPhone, the south gate first.
 - Windows that phones lost and computers have: count them again on l12, the stand-ins change that list.
 - About 75,000 m² of other stand-ins now come at 66 m as well and cover real windows with painted ones. Nobody has
