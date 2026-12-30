@@ -3,7 +3,8 @@
 //   node tools/pages/download.ts <site online now> <its data> <new site> <its data> [<where download.json goes>]
 //
 // computer, phone   everything that such a visitor loads who has seen all zones: the page, all zones, their tables and people, the heroes and the
-//                   lists of the world. A phone gets the plainer files and the pictures of the floors. Without music and voices, which come
+//                   lists of the world. A phone gets the plainer files and the pictures of the floors; of a phone that packs its shapes and one
+//                   that doesn't, the one that loads more counts. Without music and voices, which come
 //                   while somebody listens. Of 52.1 it reckons 508.7 MB for a computer, 16 of them for people. Three visits in Chrome that
 //                   never went near them had loaded 481.6 to 491.9 MB. Who stays in one place may load far less: a large zone comes in parts.
 // total             all files that the release itself names, with music and voices. What only stays for open tabs of the release before isn't
@@ -12,7 +13,7 @@
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { LEAN } from './lean.ts';
+import { LEAN, ROWS } from './lean.ts';
 import { madeOf, plain } from './names.ts';
 
 export type File = { name: string; bytes: number };
@@ -23,10 +24,14 @@ const ending = (name: string) => name.slice(name.lastIndexOf('.') + 1), MB = (by
 export function load(files: File[], page: number): Load {
   const names = new Set(files.map((f) => plain(f.name))), sum = (take: (name: string, end: string) => boolean) => files.reduce((all, f) => all + (take(plain(f.name), ending(f.name)) ? f.bytes : 0), 0);
   const always = (end: string) => /^(music|names)/.test(end) ? false : !['m4a', 'wsvoice', 'wslife', 'wslite', 'floor', 'txt'].includes(end);
-  const computer = sum((name, end) => !name.startsWith(LEAN) && (always(end) || end === 'wslife'));
-  // The plainer file takes the place of the whole one, whatever it is: zone, tables, lists of the world.
-  const phone = sum((name, end) => (always(end) || end === 'wslite' || end === 'floor') && (name.startsWith(LEAN) || !names.has(LEAN + name)));
-  return { computer: MB(computer + page), phone: MB(phone + page), total: MB(files.reduce((all, f) => all + f.bytes, 0) + page) };
+  const all = ROWS['a phone'], version = (name: string) => all.find((v) => name.startsWith(v)) ?? '';
+  const computer = sum((name, end) => !version(name) && (always(end) || end === 'wslife'));
+  // The plainer file takes the place of the whole one, whatever it is: zone, tables, lists of the world. Of several the first that is there, as in params.rs.
+  const phone = (row: string[]) => sum((name, end) => {
+    const v = version(name), first = row.find((w) => names.has(w + name.slice(v.length))) ?? '';
+    return (always(end) || end === 'wslite' || end === 'floor') && v === first;
+  });
+  return { computer: MB(computer + page), phone: MB(Math.max(phone(all), phone(ROWS['a phone that packs its shapes'])) + page), total: MB(files.reduce((all, f) => all + f.bytes, 0) + page) };
 }
 
 /** The release's own files among all in its folder: what has a sum in its name has to be in the page's list. */

@@ -173,12 +173,13 @@ fn walk_all(file: &Zone, list: &List, long: bool) -> (Vec<String>, Vec<String>, 
     all
 }
 
-/// Before the name of a zone's plainer file for phones: `LEAN` in crates/client/src/params.rs.
-const LEAN: &str = "lean_";
+/// Before the names of a zone's plainer files, for phones and for low graphics on a computer: `LEAN` and `PHONE` in
+/// crates/client/src/params.rs.
+const PLAINER: [&str; 2] = ["lean_", "phone_"];
 
 /// Which zone a file is of, by its name without the ending. The plainer file of a zone has to have all that the zone's list says, too.
 fn zone_of<'a>(stem: &str, slugs: &'a [String]) -> Option<&'a String> {
-    let stem = stem.strip_prefix(LEAN).unwrap_or(stem);
+    let stem = PLAINER.iter().find_map(|v| stem.strip_prefix(v)).unwrap_or(stem);
     // "all-nalati" is a Nalati too.
     slugs.iter().filter(|s| stem == **s || stem.ends_with(&format!("-{s}"))).max_by_key(|s| s.len())
 }
@@ -188,7 +189,7 @@ fn look(repo: &Path, path: &str, slugs: &[String], how: &mut Looks) -> Result<Ve
     let stem = Path::new(path).file_stem().unwrap_or_default().to_string_lossy().into_owned();
     let zone = zone_of(&stem, slugs).ok_or(format!("no zone on main is called {stem}"))?;
     // What is wrong with the plainer file has to be told from what is wrong with the zone's own.
-    let name = if stem.starts_with(LEAN) { &stem } else { zone };
+    let name = if PLAINER.iter().any(|v| stem.starts_with(v)) { &stem } else { zone };
     let old = source(repo, "tools/world/old-zones.json", here).map_or(Ok(None), |m| marked(&m, zone))?;
     let source = |name: &str| {
         let name = format!("zones/{zone}/{name}");
@@ -336,6 +337,7 @@ mod tests {
         let of = |stem: &str| zone_of(stem, &slugs).map(String::as_str);
         assert_eq!([of("nalati"), of("all-nalati"), of("lean_nalati")], [Some("nalati"); 3]);
         assert_eq!([of("lean_nine-dragon"), of("lean_all-nine-dragon")], [Some("nine-dragon"); 2]);
+        assert_eq!([of("phone_nalati"), of("phone_nine-dragon")], [Some("nalati"), Some("nine-dragon")]);
         assert_eq!([of("lean_"), of("lean_steppe"), of("plain_nalati")], [None; 3]);
     }
 

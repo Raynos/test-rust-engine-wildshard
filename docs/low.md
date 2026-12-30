@@ -135,10 +135,23 @@ solid stays, and so does what stands in for things from afar: plainer, but never
 
 Put it into a folder `lean` in the folder with the shards, under the zone's plain name. Beside it go its `.tables`, its
 `.floor`, and a `world.wsworld` and `world.kinds` that were made with it. `tools/pages/prepare.ts` checks that they
-belong together and lays them out as `lean_…`. The engine takes them by those names: `leaner` in
+belong together and lays them out as `lean_…`. The engine takes them by those names: `files_for` in
 `crates/client/src/params.rs`. Without the folder a phone would take the whole zone, and nothing on it says so. So
 `tools/pages/lean.ts` stops an upload if a phone's names lead to the whole file of a zone with `phones none`, or of one with
 a plainer file, and if any file is empty.
+
+**A file for phones that pack.** One more folder can lie beside `lean`, made and laid out alike: `phone`, for a phone that
+packs its shapes, as iPhones do. Its store holds more of them, and the same file with plain shapes would be too much:
+
+| Who            | First    | Then     |
+|----------------|----------|----------|
+| Computer, High | the zone |          |
+| Computer, Low  | `lean_`  | the zone |
+| Phone, packed  | `phone_` | `lean_`  |
+| Phone, plain   | `lean_`  | `phone_` |
+
+A computer with little graphics memory takes the row of Low, and a phone the same row in High as in Low. The file counts
+only with a `world.wsworld` of its own, since another's knows another file.
 
 `tables` lets a zone take 64 MB of a loader to open, and not 32, if its plainer file lies beside it as `lean_<zone>.wshard`
 and isn't empty. So for an upload it lies in both places, there with its `.tables`.

@@ -42,9 +42,9 @@ const sumOf = async (path: string): Promise<string> => { const h = createHash('s
 const asked = (w: Wish, parcel: string): string => JSON.stringify([parcel, w.world, w.page, w.zones ?? '', w.at, w.again, w.others ?? '', !!w.alone, w.music ?? '']);
 
 /** What is another one with each world and page. Of the world's only its being gone says something. */
-const ANEW = /^(data\/(lean_)?world\.\w+|site\/((index|page)\.html|isolate\.js|credits\.txt))$/, NOTHING = /^data\/(names\.txt|begin\..*\.bin)$/, ENGINE = 'site/client_bg.wasm';
+const ANEW = /^(data\/(lean_|phone_)?world\.\w+|site\/((index|page)\.html|isolate\.js|credits\.txt))$/, NOTHING = /^data\/(names\.txt|begin\..*\.bin)$/, ENGINE = 'site/client_bg.wasm';
 /** The zone or the hero that a file is there for, or nothing for one of the page's own. */
-const whose = (path: string): string | undefined => (path.startsWith('data/') ? basename(path).split('.')[0]!.replace(/^(lean_|music-)/, '') : /^site\/menu\/(?:above-)?(.+?)(?:-wide)?\.webp$/.exec(path)?.[1]);
+const whose = (path: string): string | undefined => (path.startsWith('data/') ? basename(path).split('.')[0]!.replace(/^(lean_|phone_|music-)/, '') : /^site\/menu\/(?:above-)?(.+?)(?:-wide)?\.webp$/.exec(path)?.[1]);
 /** Today's files of a list, by the names that they have in a working folder. */
 const plainly = (list: List): Map<string, string> => new Map(Object.entries(list.files).flatMap(([name, f]) => { const p = `${dirname(name)}/${plain(basename(name))}`; return f.old || NOTHING.test(p) ? [] : [[p, f.sha256] as const]; }));
 const some = (all: readonly string[]): string => `${all.slice(0, 8).join(', ')}${all.length > 8 ? ` and ${all.length - 8} more` : ''}`;
