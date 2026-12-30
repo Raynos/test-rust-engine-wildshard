@@ -1,6 +1,6 @@
 # Release 60.8
 
-Built and checked on 29 December 2026, not yet online.
+Online since 29 December 2026, 22:30.
 
 Whoever opens the game from a link inside X, Instagram or another app hears at once how to get into it.
 
