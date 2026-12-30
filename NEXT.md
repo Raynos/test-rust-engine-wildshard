@@ -14,7 +14,7 @@ is off. What could not lie there stands in section 5, in words.
 
 | What | State |
 |---|---|
-| Page | release 61.3, `6a6c0c0d`, with Sky Reach's original |
+| Page | release 61.3, `6a6c0c0d`, with a loading screen that tells the truth |
 | With people | <https://rust-engine-test.wildshard.io> |
 | Without | <https://raynos.github.io/test-rust-engine-wildshard/> |
 | Engine 2.6 | 47 of 54 rows done, [docs/engine-2.6.md](docs/engine-2.6.md) |
@@ -26,17 +26,13 @@ at the Night Market (about 56), and the full city on computers with less than 8 
 
 ## 2. What comes first, in this order
 
-### 2.1 A loading screen that tells the truth
+### 2.1 The loading screen tells the truth: online with 61.3
 
-Jake asked for it on 30 December. The number on it counts only the nine zones around the start: 425 MB, where about 527 are really loaded. Nine
-Dragon City (226 MB), the 17 small zones, the engine and more are in no sum, and the sentence "none while you fly" isn't true for places far away.
+Jake asked for it on 30 December. All 27 zones stand there with their sizes, in two groups: needed before one can play, and what comes when one
+goes there. In a first visit with an empty store it said 526.4 MB on a computer and 529.1 came; on a phone 517.6 and 518.8.
 
-- **Done when** all 27 zones stand there with their sizes, in two groups: needed before one can play, and what comes when one goes
-  there. The number before PLAY is within 1 % of what the browser really loads by then.
-- **Where:** `web/loading.js` (`first`, `rest`, `needed`), `crates/client/src/order.rs` (`rest` counts only the 5 x 5 cells around).
-- **State:** built, in its last tests. It says 527 MB, and in a first visit with an empty store 527.5 MB went over the line before one was in. It goes
-  online as release 61.3 together with 2.4. The total starts with a "+" and still grows a little, because what the picture wants of the city is only
-  known on the way.
+- **Still to do:** the total starts with a "+" and grows a little while it loads, because what the picture wants of the city is only known on the way.
+- **Where:** `web/loading.js`, `crates/client/src/order.rs`, `crates/client/src/tally.rs`.
 
 ### 2.2 A zone that isn't loaded yet is beamed into the world
 
@@ -72,15 +68,14 @@ Jake on 30 December, after going there on a phone: "when i went there on the pho
 - **Then mend it:** a clear progress with MB as on the first loading screen; what stands around the arrival first; the shaders made ahead.
 - **Done when** the page says at every moment what it waits for and how much is left, and the way in is measurably shorter than before.
 
-### 2.4 The next small release: whoever hangs on the hoverboard gets free
+### 2.4 Whoever hangs on the hoverboard gets free: online with 61.3
 
-With 61.2 one can hang beside Sky Reach's floating rocks, on the board and on foot. The map (M) gets one out. The cure is on `main`: a change of the engine and a
-longer list of marks. Counted 20 s after the last key: of 352 rides 4 still stay down, before it was 86; of 352 people on foot 20, before 68.
-It needs a page and a server, and no cook; the longer list also needs the world's file `sky-reach.winds` anew.
+Beside Sky Reach's floating rocks one could hang, on the board and on foot. Counted 20 s after the last key: of 352 rides 4 still stay down, before it
+was 86; of 352 people on foot 20, before 68. For those the map (M) is the way out. The next cook of Sky Reach (2.8) closes more of the places.
 
 ### 2.5 The lean page: less memory on computers
 
-One build with a fixed budget, behind the switch `lean`, **off**. It lies in its own branch still, its last tests are running; it comes to `main` once they are green.
+One build with a fixed budget, behind the switch `lean`, **off**. It is on `main`, and with the switch off all of the engine's shaders and settings are the same as before.
 
 | Place, highest moment (one flight each) | Online | Lean |
 |---|---:|---:|
