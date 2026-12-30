@@ -5,7 +5,7 @@
 # zones/roads last changed in 175e15ae8be9e1680adfdfc6ec04300c7f67bac6. The packs of December 2026 were made with the three sums in ROADS; others only get a warning.
 # 1. build: the zone as a pack                         4. leaveout.py: without the drawn lip of Southgate
 # 2. world.ts ring: road, bank and cliff round it      5. lean.ts: phones only, coarser from afar; then cells.ts: small things in cells, for computers only their ends
-# 3. placed.ts: metres across a face from its place    6. floors.ts: a plain slab where the planks of a floor end
+# 3. placed.ts: metres across a face from its place    6. floors.ts: a plain slab where the planks of a floor end, and no end for what is large; for computers that ends late
 # The build writes fingerprint.json anew: look at what changed in it, then commit it or put it back.
 set -o pipefail; k=$1; W=$2; case $k in comp|phones) ;; *) echo "packs.sh comp|phones FOLDER"; exit 2;; esac
 [ -n "$W" ] && mkdir -p "$W" && W=$(cd "$W" && pwd) || exit 2
@@ -27,5 +27,5 @@ if [ $k = phones ]; then
 else
   step cells $N $T/cells.ts "$W/$k-whole.wspack" "$W/$k-cells.wspack" 0
 fi
-step floors $N $T/floors.ts "$W/$k-cells.wspack" "$W/$k.wspack" "$W/$k-slabs.json"
+step floors $N $T/floors.ts "$W/$k-cells.wspack" "$W/$k.wspack" "$W/$k-slabs.json" $([ $k = comp ] && echo 1000)
 shasum -a 256 "$W/$k-cells.wspack" "$W/$k.wspack"

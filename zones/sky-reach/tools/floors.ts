@@ -1,13 +1,16 @@
 // Sky Reach's floors, walls, roofs and railings as finished things, as the very last step before a cook, behind tools/cells.ts.
 //
-//   node zones/sky-reach/tools/floors.ts IN.wspack OUT.wspack [LIST.json]
+//   node zones/sky-reach/tools/floors.ts IN.wspack OUT.wspack [LIST.json [SLIM]]
 //
 // The zone ends small loose pieces early (src/leave.ts), each by its own size. But thirty planks are a landing stage 17 m long, and from 140 m on nothing was left of it:
 // one saw the sky through the town's floor. So here loose pieces that lie in one plane, or climb like a stair, are measured as what they make together:
 //
 // - A finished thing over LONG metres with a real face (floor, wall, roof, stair) keeps its pieces close by, and from where they begin to go a plain slab of the same
 //   material takes over and stays: a few triangles for each, laid through the middle of the pieces' colours.
-// - Any other finished thing over LONG metres (railing, beam, trunk, rock) keeps its pieces to FAR metres from its outermost.
+//   A slab has a top and an underside and no rim, so what is thicker than THICK, such as a tank or a chest, doesn't go under one.
+// - Any other finished thing over LONG metres (railing, beam, trunk, rock) has no end at all: it lies in the zone's own shape, which only gets coarser. On a phone a list
+//   ends six times nearer than on a large screen, so an end at 400 m was one at 70 m there, and one saw the sky through walls.
+// - For computers, SLIM: what is narrow, and what is a little shorter, ends late instead, where it's too small to be seen.
 // - What is smaller keeps the end it had. Leaves, cloth, ropes and lamps aren't looked at.
 //
 // Everything of one cell and material goes in one shape, with a list of its own: see tools/cells.ts. Cook with COOK_ALONE=1, `renew` too.
@@ -20,16 +23,24 @@ interface Shape { name: string; pos: Ref; idx: Ref; nrm?: Ref; uv?: Ref; col?: R
 interface Thing { mesh: number; material: number; space: number; xf: Ref; tint?: Ref; kind: string; far?: string; gone?: number; thin?: number; starts?: number; mover?: number; rounder?: number; shade?: boolean }
 type V3 = [number, number, number];
 
-const [from, to, told] = process.argv.slice(2);
-if (!from || !to) throw new Error('Usage: floors.ts IN.wspack OUT.wspack [LIST.json]');
-/** m: what is longer than this counts as large, and ends no nearer than FAR from its outermost piece */
-const LONG = 4, FAR = 300;
+const [from, to, told, slim] = process.argv.slice(2);
+if (!from || !to) throw new Error('Usage: floors.ts IN.wspack OUT.wspack [LIST.json [SLIM]]');
+/** m: what is longer than this counts as large, and never ends */
+const LONG = 4;
+/** m: for computers, whose file has no room for more without an end: a piece no wider than SLIM (a beam, a rail, a plank) still ends, and so does a finished thing between SHORT and LONG.
+ *  The end is where what one sees of it is DOTS dots wide on 1,964 rows, from FAR to MOST; at a lower detail the page brings it as much nearer by itself. What ends within LONGER and what ends beyond
+ *  it lie in shapes of their own, or one wide piece would keep a whole shape of narrow ones. 0 on phones, where none ends: a list ends six times nearer there */
+const SLIM = Number(slim ?? 0), SHORT = 3.8, FAR = 667, MOST = 3000, DOTS = 1.5, LONGER = 1000, slimOf = (q: Piece): number => q.lo.map((l, k) => q.hi[k]! - l).sort((a, b) => b - a)[1]!;
+/** m: how wide a piece is seen: its own box, or what it makes together with others if they fill it, as planks do */
+const wide = new Map<Piece, number>(), endOf = (w: number): number => Math.min(MOST, Math.max(FAR, w * 1964 / (2 * Math.tan(Math.PI / 6)) / DOTS));
 /** m2: so much face, and so large a share of half its surface, makes a slab worth it; wider than this too, or it is a rail */
 const FACE = 4, SHARE = .45, BROAD = .6;
 /** The pieces have to fill so much of their slab: a lattice, a scaffold or a slatted wall would look shut. Those keep their pieces, like railings */
 const FILLS = .6;
 /** m: so deep inside its pieces a slab lies, a quarter of their thickness at most. Up to where they go both are there, and two faces in one place would flicker */
 const SUNK = .03;
+/** m: a piece that reaches so far through its slab's plane keeps its own shape, or its sides would be open */
+const THICK = .25;
 /** m: so far from the middle of its plane a piece may lie */
 const HIGH = .12, LEVEL = .3;
 /** Two pieces belong together: so near (m), so alike in turn (cosine), so little out of plane (m); a step of a stair so much higher and so far on */
@@ -61,7 +72,8 @@ const placed = (i: Thing): Float64Array => {
   for (let k = 0; k < v.length; k += 3) for (let r = 0; r < 3; r++) out[k + r] = x[r * 4]! * v[k]! + x[r * 4 + 1]! * v[k + 1]! + x[r * 4 + 2]! * v[k + 2]! + x[r * 4 + 3]!;
   return out;
 };
-const world = new Map<Thing, Float64Array>(), later: { thing: Thing; long: number }[] = [];
+const world = new Map<Thing, Float64Array>(), later: { thing: Thing; long: number; seen: number }[] = [];
+const through = (q: Piece, turn: V3): number => { const at = world.get(q.thing)!, ix = dataOf(pack.meshes[q.thing.mesh]!).ix; let lo = Infinity, hi = -Infinity; for (const t of q.tris) for (let k = 0; k < 3; k++) { const v = dot(at.subarray(ix[t + k]! * 3, ix[t + k]! * 3 + 3), turn); lo = Math.min(lo, v); hi = Math.max(hi, v); } return hi - lo; };
 for (const i of pack.instances) {
   const m = pack.meshes[i.mesh]!, code = shaderOf(i);
   if (i.mover !== undefined || i.gone === undefined || i.starts !== undefined || i.kind !== 'static' || !code || !HARD.has(code.name) || short(i).startsWith('fine ') || short(i) === 'posts') continue;
@@ -70,7 +82,7 @@ for (const i of pack.instances) {
     const v = file.f32(m.pos, 3), x = file.f32(i.xf, 12), lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity]; let grown = 0;
     for (let k = 0; k < v.length; k++) { lo[k % 3] = Math.min(lo[k % 3]!, v[k]!); hi[k % 3] = Math.max(hi[k % 3]!, v[k]!); }
     for (let k = 0; k < x.length; k += 12) for (let c = 0; c < 3; c++) grown = Math.max(grown, Math.hypot(x[k + c]!, x[k + c + 4]!, x[k + c + 8]!));
-    const long = Math.max(...lo.map((l, a) => hi[a]! - l)) * grown; if (long > LONG && i.gone < FAR + long / 2) later.push({ thing: i, long });
+    const [long, seen] = lo.map((l, a) => (hi[a]! - l) * grown).sort((a, b) => b - a) as [number, number]; if (long > LONG) later.push({ thing: i, long, seen });
     continue;
   }
   const at = placed(i), ix = file.u32(m.idx), up = Uint32Array.from({ length: m.pos.n }, (_, k) => k), top = (k: number): number => { while (up[k] !== k) { up[k] = up[up[k]!]!; k = up[k]!; } return k; }, seen = new Map<string, number>(), own = new Map<number, number[]>();
@@ -234,23 +246,24 @@ function planesOf(g: readonly Piece[]): Plane[] {
 }
 
 // Each finished thing its way.
-interface Cell { spot: string; like: Thing; name: string; slab: boolean; pieces: Piece[]; planes: Plane[] }
-const cells = new Map<string, Cell>(), list: Record<string, unknown>[] = [], out = new Set<Piece>(), counts = { large: 0, slabs: 0, kept: 0, pieces: 0 };
+interface Cell { spot: string; like: Thing; name: string; slab: boolean; ends: boolean; pieces: Piece[]; planes: Plane[] }
+const cells = new Map<string, Cell>(), list: Record<string, unknown>[] = [], out = new Set<Piece>(), counts = { large: 0, slabs: 0, kept: 0, pieces: 0, thick: 0 };
 for (const g of groups.values()) {
   const lo = [0, 1, 2].map((k) => Math.min(...g.map((q) => q.lo[k]!))), hi = [0, 1, 2].map((k) => Math.max(...g.map((q) => q.hi[k]!))), size = lo.map((l, k) => hi[k]! - l), sorted = [...size].sort((a, b) => b - a);
-  if (sorted[0]! <= LONG) continue;
-  const face = g.reduce((s, q) => s + q.face, 0), all = g.reduce((s, q) => s + q.all, 0), up_ = g.reduce((s, q) => s + Math.abs(q.turn[1]) * q.face, 0) / (face || 1), shut: Plane[] = [], planes = face >= FACE && face > SHARE * all / 2 && sorted[1]! > BROAD ? planesOf(g) : [], open = new Set<Piece>();
+  const short_ = sorted[0]! <= LONG; if (short_ && !(SLIM && sorted[0]! > SHORT)) continue;
+  const face = g.reduce((s, q) => s + q.face, 0), all = g.reduce((s, q) => s + q.all, 0), up_ = g.reduce((s, q) => s + Math.abs(q.turn[1]) * q.face, 0) / (face || 1), shut: Plane[] = [], planes = !short_ && face >= FACE && face > SHARE * all / 2 && sorted[1]! > BROAD ? planesOf(g) : [], open = new Set<Piece>();
   let airy = 0; for (const p of planes) {
     if (p.face < .3) { if (p.list.some((q) => q.face > .05)) for (const q of p.list) open.add(q); continue; }
     const { area, bare } = addSlab(empty(p.list[0]!.thing), p.list, p.turn, p.at);
-    if (area && p.face >= FILLS * area) { shut.push(p); for (const q of bare) open.add(q); } else { airy += p.face; for (const q of p.list) open.add(q); }
+    if (area && p.face >= FILLS * area) { shut.push(p); for (const q of bare) open.add(q); for (const q of p.list) if (through(q, p.turn) > THICK) { open.add(q); counts.thick++; }
+      const flat = p.list.filter((q) => !open.has(q)); if (flat.length && addSlab(empty(flat[0]!.thing), flat, p.turn, p.at).area) { p.list = flat; p.face = flat.reduce((s, q) => s + q.face, 0); } else { shut.pop(); for (const q of flat) open.add(q); } } else { airy += p.face; for (const q of p.list) open.add(q); }
   }
   const slab = shut.reduce((s, p) => s + p.face, 0) >= FACE;
   const first = Math.min(...g.map((q) => q.thing.gone!)), mid = lo.map((l, k) => (l + hi[k]!) / 2); counts.large++;
-  list.push({ kind: slab ? (up_ > .9 ? (size[1]! > 1.2 && g.length > 3 ? 'floors and stairs' : 'floor') : up_ > .35 ? 'roof or slope' : 'wall or side') : sorted[1]! < BROAD || g.length > 1 ? 'railing, beam or row' : 'single large piece', material: shaderOf(g[0]!.thing)!.name, size: size.map((v) => +v.toFixed(1)), at: mid.map((v) => Math.round(v)), face: +face.toFixed(1), pieces: g.length, triangles: g.reduce((s, q) => s + q.tris.length, 0), airy: +airy.toFixed(1), ended: Math.round(first), now: slab ? 'slab stays' : `${FAR} m from its outermost` });
+  list.push({ kind: slab ? (up_ > .9 ? (size[1]! > 1.2 && g.length > 3 ? 'floors and stairs' : 'floor') : up_ > .35 ? 'roof or slope' : 'wall or side') : sorted[1]! < BROAD || g.length > 1 ? 'railing, beam or row' : 'single large piece', material: shaderOf(g[0]!.thing)!.name, size: size.map((v) => +v.toFixed(1)), at: mid.map((v) => Math.round(v)), face: +face.toFixed(1), pieces: g.length, triangles: g.reduce((s, q) => s + q.tris.length, 0), airy: +airy.toFixed(1), ended: Math.round(first), now: slab ? 'slab stays' : 'no end' });
   // Under a slab go the pieces of the planes that are shut, and the small ones among them. An open plane beside them keeps its pieces. Each material goes by itself.
   counts[slab ? 'slabs' : 'kept']++; counts.pieces += g.length;
-  const cellOf = (q: Piece, laid: boolean): Cell => { const spot = `${laid} ${mid.map((v) => Math.floor(v / WIDE)).join()}`, key = `${spot}|${like(q.thing)}`; let c = cells.get(key); if (!c) cells.set(key, (c = { spot, like: q.thing, name: `world/${laid ? 'laid' : 'large'} ${shaderOf(q.thing)!.name}`, slab: laid, pieces: [], planes: [] })); return c; };
+  const cellOf = (q: Piece, laid: boolean): Cell => { const seen_ = short_ || face > sorted[0]! * sorted[1]! / 2 ? Math.max(sorted[1]!, slimOf(q)) : slimOf(q), ends_ = laid || short_ || slimOf(q) <= SLIM, bin = ends_ && !laid && endOf(seen_) > LONGER ? 1 : 0, spot = `${laid} ${ends_} ${bin} ${mid.map((v) => Math.floor(v / WIDE)).join()}`, key = `${spot}|${like(q.thing)}`; let c = cells.get(key); if (ends_ && !laid) wide.set(q, seen_); if (!c) cells.set(key, (c = { spot, like: q.thing, name: `world/${laid ? 'laid' : 'large'} ${shaderOf(q.thing)!.name}`, slab: laid, ends: ends_, pieces: [], planes: [] })); return c; };
   for (const q of g) { out.add(q); cellOf(q, slab && !open.has(q)).pieces.push(q); }
   // The slab is of the material of a piece that goes: a cell with nothing that goes has no slab.
   if (slab) for (const p of shut) { const lead = p.list.find((q) => !open.has(q)); if (!lead) continue; const sort = like(lead.thing); p.list = [...p.list.filter((q) => like(q.thing) === sort), ...p.list.filter((q) => like(q.thing) !== sort)]; cellOf(lead, true).planes.push(p); }
@@ -266,7 +279,7 @@ const shape = (m: Made, from_: Thing, name: string, mid: number[]): Shape => {
 };
 const place = (mid: number[]): Ref => put(new Float32Array([1, 0, 0, mid[0]!, 0, 1, 0, mid[1]!, 0, 0, 1, mid[2]!]), 12);
 const ends = new Set(pack.instances.map((i) => Math.round((i.gone ?? 0) * 500))), own = (gone: number): number => { while (ends.has(Math.round(gone * 500)) || ends.has(Math.round(gone * 500) + 1) || ends.has(Math.round(gone * 500) - 1)) gone += APART; ends.add(Math.round(gone * 500)); return gone; };
-const laid: { c: Cell; m: Made; mid: number[] }[] = [], fresh: Thing[] = [], sums = { fine: 0, slab: 0, kept: 0 }; let specks = 0;
+const laid: { c: Cell; m: Made; mid: number[] }[] = [], fresh: Thing[] = [], sums = { fine: 0, slab: 0, kept: 0, slim: 0 }; let specks = 0;
 // The cook wants all that stands in one place to leave together with what a slab there stands for. So each of these gets a place that nothing else has, a millimetre aside if need be.
 const standsAt = new Set<string>(); for (const i of pack.instances) { const x = file.f32(i.xf, 12); for (let k = 0; k < x.length; k += 12) standsAt.add([x[k + 3], x[k + 7], x[k + 11]].join()); }
 const alone = (mid: number[]): number[] => { const to = [...mid]; while (standsAt.has(to.join())) to[0] = Math.fround(to[0]! + .001); standsAt.add(to.join()); return to; };
@@ -278,7 +291,7 @@ for (const { c, m } of whole) {
 }
 for (const { c, m, mid } of laid) {
   const { reach, mids } = reaches.get(c.spot)!, apart = Math.max(...mids.map((o) => Math.hypot(o[0]! - mid[0]!, o[1]! - mid[1]!, o[2]! - mid[2]!)));
-  const { gone: _, thin: __, far: ___, xf: ____, ...rest } = c.like, xf = place(mid), gone = own((reach + apart + (c.slab ? CLOSE : FAR)) / .8), thin = gone * .8;
+  const { gone: _, thin: __, far: ___, xf: ____, ...rest } = c.like, xf = place(mid), gone = c.ends ? own((reach + apart + (c.slab ? CLOSE : endOf(Math.max(...c.pieces.map((q) => wide.get(q)!))))) / .8) : 0, thin = gone * .8;
   const s = empty(c.like);
   if (c.planes.length) {
     for (const p of c.planes) sums.slab += addSlab(s, p.list, p.turn, p.at, true).triangles;
@@ -289,11 +302,12 @@ for (const { c, m, mid } of laid) {
     const room = (a: number[], b: number[]): number => a.reduce((all, l, k) => all * Math.max(b[k]! - l, .01), 1), off = (a: number[], b: number[]): number => Math.max(...a.map((l, k) => Math.max(l - lo[k]!, hi[k]! - b[k]!) / Math.max(hi[k]! - lo[k]!, 1e-3)));
     if (Math.min(room(slo, shi), room(flo, fhi)) < .6 * room(lo, hi) || Math.max(off(slo, shi), off(flo, fhi)) > .3) { specks++; for (const [out, a, b] of [[s, slo, shi], [m, flo, fhi]] as const) if (off(a, b) > 0) { speck(out, lo, 1); speck(out, hi, -1); } }
   }
-  fresh.push({ ...rest, mesh: pack.meshes.length, far: 'none', gone, thin, rounder: rest.rounder ?? 8, xf }); pack.meshes.push(shape(m, c.like, c.name, mid)); sums[c.slab ? 'fine' : 'kept'] += m.idx.length / 3;
+  // Coarser shapes of what ends a kilometre away and more come 16 times later: one less of them has to be stored, and it stays finer.
+  const { rounder, ...stays } = rest; fresh.push(c.ends ? { ...rest, mesh: pack.meshes.length, far: 'none', gone, thin, rounder: c.slab ? rounder ?? 8 : 16, xf } : { ...stays, mesh: pack.meshes.length, xf }); pack.meshes.push(shape(m, c.like, c.name, mid)); sums[c.slab ? 'fine' : c.ends ? 'slim' : 'kept'] += m.idx.length / 3;
   if (!c.planes.length) continue;
   const { rounder: _____, ...plain } = rest; fresh.push({ ...plain, mesh: pack.meshes.length, starts: thin * .95, shade: false, xf }); pack.meshes.push(shape(s, c.like, c.name.replace('laid', 'slab of'), mid));
 }
-for (const { thing, long } of later) { thing.gone = own(FAR + long / 2); thing.thin = thing.gone * .8; }
+for (const { thing, long, seen } of later) { if (seen <= SLIM) { thing.gone = own(endOf(seen) + long / 2); thing.thin = thing.gone * .8; } else { delete thing.gone; delete thing.thin; delete thing.far; delete thing.rounder; } }
 
 // What was there keeps the rest of its pieces, and where it ends.
 const cut = new Map<Thing, Piece[]>(); for (const q of pieces) if (out.has(q)) cut.set(q.thing, []); for (const q of pieces) if (!out.has(q)) cut.get(q.thing)?.push(q);
@@ -310,9 +324,9 @@ pack.instances = [...kept, ...fresh];
 const worn = new Set([...pack.instances.map((i) => i.mesh), ...solid]), number = new Map<number, number>(); for (const f of pack.fields) for (const k of f.meshes) worn.add(k);
 pack.meshes = pack.meshes.filter((_, k) => worn.has(k) && number.set(k, number.size)); for (const i of pack.instances) i.mesh = number.get(i.mesh)!; for (const c of pack.colliders) c.mesh = number.get(c.mesh)!; for (const f of pack.fields) f.meshes = f.meshes.map((k) => number.get(k)!);
 
-console.log(`${pieces.length} loose pieces looked at; ${counts.large} finished things over ${LONG} m: ${counts.slabs} get a slab, ${counts.kept} keep their pieces to ${FAR} m, ${counts.pieces} pieces in all; ${later.length} shapes that stand many times or are solid end later as a whole`);
-console.log(`triangles: ${sums.fine} fine ones that go, ${sums.slab} in slabs that stay, ${sums.kept} kept longer, ${specks} slabs with specks at their corners, ${sums_.flush.toFixed(1)} m2 of slab still in one plane with something that stays, ${left} left in the blocks they came from; ${fresh.length} new shapes, ${none.size} blocks gone, ${pack.instances.length} things and ${pack.meshes.length} shapes in all`);
-if (told) writeFileSync(told, JSON.stringify({ list, later: later.map(({ thing, long }) => ({ name: thing.xf.n > 1 ? `copies, ${thing.xf.n}` : 'solid itself', long: +long.toFixed(1), now: Math.round(thing.gone!) })) }));
+console.log(`${pieces.length} loose pieces looked at; ${counts.large} finished things over ${LONG} m: ${counts.slabs} get a slab, ${counts.kept} never end, ${counts.pieces} pieces in all, ${counts.thick} of them too thick for their slab; ${later.length} shapes that stand many times or are solid never end either`);
+console.log(`triangles: ${sums.fine} fine ones that go, ${sums.slab} in slabs that stay, ${sums.kept} that never end, ${sums.slim} in slim ones that end late, ${specks} slabs with specks at their corners, ${sums_.flush.toFixed(1)} m2 of slab still in one plane with something that stays, ${left} left in the blocks they came from; ${fresh.length} new shapes, ${none.size} blocks gone, ${pack.instances.length} things and ${pack.meshes.length} shapes in all`);
+if (told) writeFileSync(told, JSON.stringify({ list, later: later.map(({ thing, long }) => ({ name: thing.xf.n > 1 ? `copies, ${thing.xf.n}` : 'solid itself', long: +long.toFixed(1), now: 'stays' })) }));
 
 // Written as it was, with the new data behind.
 const source = openSync(from, 'r'), head = Buffer.alloc(16); readSync(source, head, 0, 16, 0); const start = Math.ceil((16 + head.readUInt32LE(8)) / 16) * 16, size = statSync(from).size - start, behind = Math.ceil(size / 16) * 16;
