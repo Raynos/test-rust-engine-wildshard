@@ -12,6 +12,13 @@ const WORKS = new Set(['rope', 'river', 'vent', 'updraft', 'glow']);
 const GAP = 17, STEP = 5;
 /** Metres below an island's top from which its flank is no place to be, unless a way begins or ends there. */
 const FLANK = 10;
+/** Under a road island it is no place to be from here on down: the top of its rock is full of hollows there, and some have no way out. Metres below its top, and
+ * how wide, in its own widths. */
+const SHADE = 6.5, WIDE = 1.2;
+/** Where a hollow lies higher or farther out. */
+const SHADES: Record<string, { from?: number; wide?: number }> = { road_0: { wide: 1.25 }, road_1: { wide: 1.25 }, road_3: { from: 5.8 }, road_4: { wide: 1.25 }, road_7: { wide: 1.25 }, road_8: { from: 5.8 }, road_11: { wide: 1.25 }, road_29: { from: 4.8 } };
+/** Road islands that only stones lead away from have no such mark by themselves. These are the large ones and three small ones with a hollow. */
+const SHADED = new Set(['road_0', 'road_1', 'road_2', 'road_3', 'road_6', 'road_10', 'road_11', 'road_19', 'road_26', 'road_29']);
 /** The ditch under the bridge at each gate, where our ring goes on from the zone's square: metres out and how wide, in drums that keep below the bridge and out
  * of the square. It ends under the road, so whoever falls in is put back. Under the road they reach higher, to just below the barred bridge at -4.2: a board that
  * bumps against the end rises over the first one's top. */
@@ -25,15 +32,12 @@ const AISLES = { radius: 2.2, high: 1.1, at: {
   west: [[255.8, -1.9], [258.9, -2.5], [261.9, -3], [264.9, -3.4], [268, -3.7], [271.1, -3.9], [274.1, -4], [277.1, -4.1], [280.2, -4.1]],
 } } as const;
 /** Ledges at the gates, under the square's rim and on the bank, from which three or fewer of eight directions lead out: x, y, z and how wide. The last
- * two rows are hollows at a stone and under road_11, 4, 9 and 10, from which at most three of 32 ways lead out. */
+ * three are hollows at a stone and just under road_11 and road_22, from which at most three of 32 ways lead out. */
 const NOOKS = { high: 0.9, at: [
   [25.5, -4, 269.4, 1.3], [-248.9, -9.9, -3.6, 0.8], [-247.8, -9.5, -2, 0.9], [-247.9, -8.6, 2.5, 1.1], [-247.5, -8, 0.9, 0.8],
   [-246.2, -9.6, -2, 0.8], [-245.9, -9, 6, 0.8], [249.9, -6.3, -10.9, 0.8], [250.2, -6.8, -6.8, 1.5], [266.2, -2, -12, 1.1],
-  [116.9, 96.2, 183, 0.9], [-206.5, 13.7, 125, 0.8], [-239.8, 7, 101.6, 0.8],
-  [-215.9, 18, -237.7, 1], [-215.1, -0.75, -95, 1.6], [-64.8, -15.9, -191.3, 1.6],
+  [116.9, 96.2, 183, 0.9], [-206.5, 13.7, 125, 0.8], [98.6, 6.9, -219.4, 0.9],
 ] } as const;
-/** Under the deck of road_11 the top of its rock is a ring of hollows, 7 to 11 m below the road, and some of them have no way out. Its rim at 11 m stays free. */
-const CROWN = { at: [-225.8, 8.2, 117.6], radius: 21, high: 2.4 } as const;
 /** Under Southgate's rim the room's own beams reach a little past the square, and who falls beside the tongue may land on one: metres along the side, from and to. */
 const BEAMS = { from: -14, to: 3, y: -5, out: 250.92, radius: 0.9, high: 2.1 } as const;
 /** The room lets nobody lower than this above its clouds. */
@@ -75,7 +79,12 @@ export function winds(to: Winds, { flows, zone, world, solids }: ReturnType<type
       marks[kind](i ? `${name}-${i}` : name, { at: [d.x, (p.low + p.high) / 2 - ROAD, d.z], radius: p.radius, high: (p.high - p.low) / 2 }));
   };
   const ends = zone.ways.ways.flatMap((w) => [w.from.pos, w.to.pos]);
+  const below = (d: Round & { id: string }): void => {
+    const deep = d.r + 10, { from = SHADE, wide = WIDE } = SHADES[d.id] ?? {}, road = /^road_\d+$/.test(d.id);
+    off('lost', `below-${d.id}`, d, d.y - FLANK - 2 * deep, d.y - (road ? from : FLANK), d.r * (road ? wide : WIDE));
+  };
   for (const { def: d } of world.islands) {
+    if (SHADED.has(d.id)) below(d);
     if (!home.has(d.id)) { const high = Math.max(14, d.r); off('hard', d.id, d, d.y - high, d.y + high, d.r * 1.45); continue; }
     if (!easy.has(d.id)) {
       const high = Math.max(14, d.r), under = WAY_OVER[d.id];
@@ -83,7 +92,7 @@ export function winds(to: Winds, { flows, zone, world, solids }: ReturnType<type
       else under.forEach(([radius, top], i) => marks.hard(i ? `${d.id}-${i}` : d.id, { at: [d.x, d.y - ROAD + (top - high) / 2, d.z], radius, high: (top + high) / 2 }));
     }
     const deep = d.r + 10, used = ends.some((p) => p.y < d.y - FLANK && p.y > d.y - FLANK - 2 * deep && Math.hypot(p.x - d.x, p.z - d.z) < d.r * 1.2);
-    if (!used) off('lost', `below-${d.id}`, d, d.y - FLANK - 2 * deep, d.y - FLANK, d.r * 1.2);
+    if (!used && !SHADED.has(d.id)) below(d);
   }
   world.layout.rocks.forEach((r, i) => {
     const high = r.r * 2 + 3, radius = r.r * 1.4 + 1;
@@ -96,7 +105,6 @@ export function winds(to: Winds, { flows, zone, world, solids }: ReturnType<type
   }
   for (let x: number = BEAMS.from; x <= BEAMS.to; x++) marks.lost(`under-south-${x - BEAMS.from}`, { at: [x, BEAMS.y, BEAMS.out], radius: BEAMS.radius, high: BEAMS.high });
   NOOKS.at.forEach(([x, y, z, radius], i) => marks.lost(`nook-${i}`, { at: [x, y, z], radius, high: NOOKS.high }));
-  marks.lost('under-road_11', { at: [...CROWN.at], radius: CROWN.radius, high: CROWN.high });
   HOLLOWS.at.forEach((at, i) => marks.lost(`hollow-${i}`, { at: [...at], radius: HOLLOWS.radius, high: HOLLOWS.high }));
   marks.done();
   to.deep(solids.cloudY + DEEP - ROAD);
