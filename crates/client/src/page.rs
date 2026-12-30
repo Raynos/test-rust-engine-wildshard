@@ -694,6 +694,7 @@ fn say_waits(window: &Window, shared: &Shared) -> Result<(), JsValue> {
         }
         let (waits, way) = (shared.get(Now::SolidWaits), shared.get(Now::Way) as u32);
         let text = (waits > 0.0).then(|| crate::feet::waits_for(way, waits == 2.0, glass));
+        let text = if waits == 3.0 { Some(crate::feet::no_ground(glass)) } else { text };
         let comes = shared.get(Now::BoardWaits) == 1.0;
         let text = text.or(comes.then_some("The hoverboard is on its way."));
         let text = text.or(match shared.get(Now::HorseWaits) as u32 {

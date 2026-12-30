@@ -397,7 +397,7 @@ nothing is loaded for it.
   from before that names `all`, `81-four` or `world` loses that option without a load.
 - **N and F** say in a short line what they did: noclip on, noclip off, walking, flying.
 - **Behind it** stands a still picture until the engine has drawn the same view. Then that view
-  drifts slowly, and Play lets go of the camera where it is.
+  drifts slowly, and Play takes the camera back to the zone's own spot (`view`) while the title goes.
 - **On the way to another place,** from the map, a card or after a reload elsewhere, that zone's picture and name
   stay until all within 100 m is there and sharp. What lies further off gets sharp in flight. After 10 s the
   picture goes anyway if there is ground to stand on, and what is missing is coarse for a while. Without ground

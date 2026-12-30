@@ -763,7 +763,11 @@ impl Walker {
 
     /// It was put back to the same place again and again, or has no ground at all to go to.
     pub fn is_lost(&self) -> bool {
-        self.no_ground.is_some() || self.back.is_some_and(|b| b.1 > 1)
+        self.has_no_ground() || self.back.is_some_and(|b| b.1 > 1)
+    }
+    /// All that is here has been looked at, and there is no ground far and wide.
+    pub fn has_no_ground(&self) -> bool {
+        self.no_ground.is_some()
     }
 
     /// Goes on for `dt` seconds.
