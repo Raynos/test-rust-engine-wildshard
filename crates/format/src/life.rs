@@ -647,7 +647,7 @@ mod tests {
             assert_eq!(person.shadow_of(size).to_bits(), size.to_bits());
             assert_eq!(beast.shadow_of(size), size * 1.5);
         }
-        // As the people of Nine Dragon City have it.
+        // As the people of a crowded market have it.
         let none = Form { shadow: 0.0001, ..Default::default() };
         assert!(person.throws() && beast.throws() && !none.throws());
     }
