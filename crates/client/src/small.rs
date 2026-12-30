@@ -44,7 +44,7 @@ fn parts(mips: &[[u32; 4]], tile: u32) -> Vec<SmallPart> {
         let to = [n % wide * USEFUL, n / wide * USEFUL];
         // The rim round a mip under four texels repeats it, so its one block holds it as often as it takes, and such blocks lie side
         // by side.
-        let size = to.map(|v| (side - v).min(USEFUL).max(4));
+        let size = to.map(|v| (side - v).clamp(4, USEFUL));
         let every = side.max(4);
         let times = ((SMALL_SIDE >> level) / every).max(1);
         for k in 0..times * times {
