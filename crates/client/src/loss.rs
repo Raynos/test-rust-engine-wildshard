@@ -7,6 +7,9 @@ pub fn on_purpose(reason: &str) -> bool {
     reason.starts_with("destroyed")
 }
 
+/// The same on the way to another place: trip.rs.
+pub const ELSEWHERE: &str = "destroyed on the way to another place";
+
 /// The card had too little memory. Metal says "Insufficient Memory" or "OutOfMemory".
 pub fn no_memory(reason: &str) -> bool {
     reason.to_lowercase().contains("memory")

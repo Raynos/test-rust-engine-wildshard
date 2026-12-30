@@ -23,12 +23,14 @@ use format::{
 };
 use gpu::rows::{LampRow, MaterialRow, ModelRow, PageUse, PartShape, PlacedRow, SKIP, ZoneRow, number_clusters};
 use gpu::wgsl::{self, GROUP_SIZE, Variant, ZoneShader};
-use stream::meta::{MAX_PAGES, MAX_PARENTS, MAX_TEX};
+use stream::meta::{MAX_PAGES, MAX_PARENTS, MAX_TEX, TexRef};
 use stream::nearest::{Ground, Stands};
 use stream::{Costs, ZoneInfo};
 
 use crate::breath::breathe;
 use crate::front::{Start, shard_of};
+use crate::ends;
+use crate::fewer::{Less, cheaper, fewer, told};
 use crate::links::{Links, Rest, kid_from};
 use crate::maps::CutMap;
 use crate::packed::{self, Source};
@@ -395,6 +397,10 @@ pub struct Zone {
     kit: OnceCell<Kit>,
     /// By group number: the first of its parts, or `NONE` for the zone's own shape.
     first_part: Vec<u32>,
+    /// By group number: how much of its error the streamer hears of, or nothing where all stay as they are. See `fewer.rs`.
+    fewer: Vec<f32>,
+    /// What that saves, until `finish` has taken it off the costs.
+    less: Vec<Less>,
 }
 
 impl Zone {
@@ -422,24 +428,30 @@ impl Zone {
         mut links: Links,
     ) -> Result<(Zone, Facts, Vec<String>), String> {
         let rest = links.take_rest();
-        let (mut zone, mut facts, codes, ground) = Zone::begin(start, body, links)?;
+        let (mut zone, mut facts, codes, ground) = Zone::begin(start, body, links, [0.0, 1.0])?;
         zone.finish(&mut facts, ground, rest);
         Ok((zone, facts, codes))
     }
 
     /// The same as far as it goes without the `Rest` of the tables, which `finish` takes. When this returns, the start of the
     /// file is gone from memory. In a loader that never shrinks, whatever stands side by side is taken for good.
+    /// `less`: `Params::dense` for `fewer.rs`, and `Params::ends` for `ends.rs`.
     pub fn begin(
         start: Start,
         body: Box<dyn Body>,
         links: Links,
+        less: [f32; 2],
     ) -> Result<(Zone, Facts, Vec<String>, Ground), String> {
-        Zone::with(start, body, links.into())
+        Zone::with(start, body, links.into(), less)
     }
 
     /// Adds to the facts what the `Rest` of the tables says. `ground` is what `begin` returned.
     pub fn finish(&mut self, facts: &mut Facts, ground: Ground, rest: Rest) {
-        facts.costs = rest.costs;
+        facts.costs = cheaper(rest.costs, &std::mem::take(&mut self.less));
+        // Not `self.kit()`: that one would stay in this loader for as long as the zone is open, and `bytes` doesn't know of it.
+        let kit = Kit::from_words(&self.kit_words).expect("they were made from one");
+        ends::in_costs(&mut facts.costs, &kit.balls, kit.ends);
+        drop(kit);
         breathe();
         let paths = |mover: usize, seconds: f64| path(&facts.movers, &facts.keys, mover, seconds);
         let costs = Costs::listed(&facts.costs);
@@ -459,8 +471,9 @@ impl Zone {
         start: Start,
         body: Box<dyn Body>,
         links: Rc<Links>,
+        less: [f32; 2],
     ) -> Result<(Zone, Facts, Vec<String>), String> {
-        let (zone, mut facts, codes, _) = Zone::with(start, body, links)?;
+        let (zone, mut facts, codes, _) = Zone::with(start, body, links, less)?;
         facts.darken(&zone.links.dark);
         Ok((zone, facts, codes))
     }
@@ -474,6 +487,7 @@ impl Zone {
         start: Start,
         body: Box<dyn Body>,
         links: Rc<Links>,
+        less: [f32; 2],
     ) -> Result<(Zone, Facts, Vec<String>, Ground), String> {
         let hash = start.hash;
         let (words, front, mut today) = start.into_parts();
@@ -493,7 +507,12 @@ impl Zone {
         for k in links.all_kids() {
             errors[k.group as usize] = k.error;
         }
-        let (models, parts, first_part, (part_steps, part_errors)) = models(&shard.tables, &errors);
+        let [dense, ends] = less;
+        let ends = ends::share(&shard.tables, ends);
+        let (fewer, less) = fewer(&shard.tables, dense);
+        let (models, parts, first_part, (part_steps, part_errors)) = models(&shard.tables, &errors, &fewer);
+        // The card has its own errors now. On a lean computer the streamer keeps some forms of trees longer.
+        let fewer = if dense > 0.0 { told(&shard.tables, &errors, &fewer) } else { fewer };
         breathe();
         let spawn = shard.spawns.first().copied().unwrap_or_default();
         facts.head = Head {
@@ -538,7 +557,7 @@ impl Zone {
             models: shard.tables.models.len() as u32,
             movers: shard.movers.len() as u32,
         };
-        let kit = Kit::new(limits, shard.tables.models, today.as_mut().map(|t| t.take_kit()));
+        let kit = Kit::new(limits, shard.tables.models, today.as_mut().map(|t| t.take_kit()), ends);
         let stays = match today {
             None => Stays::Shard(shard.into(), words),
             Some(mut today) => {
@@ -556,6 +575,8 @@ impl Zone {
             kit_words: kit.to_words(),
             kit: OnceCell::new(),
             first_part,
+            fewer,
+            less,
         };
         Ok((zone, facts, codes, ground))
     }
@@ -582,7 +603,7 @@ impl Zone {
 
     /// How much of this worker's memory it takes.
     pub fn bytes(&self) -> u64 {
-        let words = self.kit_words.len() + self.first_part.len();
+        let words = self.kit_words.len() + self.first_part.len() + self.fewer.len();
         (self.stays.bytes() + self.links.bytes() + self.ups.bytes() + words * 4) as u64
     }
 
@@ -628,15 +649,28 @@ impl Zone {
         if group >= self.first_part.len() as u32 {
             return Err("no such group".into());
         }
-        let kids: Vec<_> = self.links.kids(group).copied().collect();
+        // What is left of the error of each group that is told of.
+        let left = |g: u32| self.fewer.get(g as usize).copied().unwrap_or(1.0);
+        let told = |k: &[u32; 8]| {
+            let mut k = *k;
+            k[5] = (f32::from_bits(k[5]) * left(k[3])).to_bits();
+            k
+        };
+        // Once what is finer gives way sooner, this is seen nearer by, and then wears its near pages there.
+        let bare = self.links.kids(group).map(|k| left(k[3])).fold(1.0, f32::min);
+        let worn = |[block, reach, tiles]: [u32; 3]| match (TexRef { block, reach: f32::from_bits(reach), tiles }) {
+            t if t.is_near() => [block, (t.reach * bare).to_bits(), tiles],
+            _ => [block, reach, tiles],
+        };
+        let kids: Vec<_> = self.links.kids(group).map(told).collect();
         let part = |k: &[u32; 8]| self.first_part[kid_from(k).group as usize];
         Ok(Around {
             group,
             first_part: self.first_part[group as usize],
             kid_parts: kids.iter().map(part).collect(),
             kids,
-            textures: self.links.tex(group).collect(),
-            coarser: self.ups.of_group(&self.links, group).copied().collect(),
+            textures: self.links.tex(group).map(worn).collect(),
+            coarser: self.ups.of_group(&self.links, group).map(told).collect(),
         })
     }
 
@@ -881,11 +915,12 @@ fn is_tree(m: &format::Model) -> bool {
 }
 
 /// Every model's parts, and the first part of each group, both counted from the zone's first.
-/// Then [`part_steps`]. `errors` are the streamer's.
+/// Then [`part_steps`]. `errors` are the streamer's, and `fewer` what is left of each: `fewer.rs`.
 #[allow(clippy::type_complexity)]
 fn models(
     t: &Tables,
     errors: &[f32],
+    fewer: &[f32],
 ) -> (Vec<ModelRow>, Vec<PartShape>, Vec<u32>, ([u32; PART_STEPS], [f32; PART_STEPS])) {
     // How far off a model is still seen, as the error that its coarsest groups have.
     let mut far = vec![0f32; t.models.len()];
@@ -913,12 +948,13 @@ fn models(
         if m == 0 {
             own.clear();
         }
-        own.sort_by(|a, b| b.1.error.total_cmp(&a.1.error));
+        let error = |i: usize, g: &format::Group| g.error * fewer.get(i).copied().unwrap_or(1.0);
+        own.sort_by(|a, b| error(b.0, b.1).total_cmp(&error(a.0, a.1)));
         for (i, g) in own {
             first_part[i] = parts.len() as u32;
             parts.extend((0..g.page_count).map(|_| PartShape {
                 sphere: g.sphere,
-                error: g.error,
+                error: error(i, g),
             }));
         }
         rows[m] = ModelRow {
@@ -1667,7 +1703,7 @@ mod tests {
         let start = Start::of(&file[..front_len(&file).unwrap().unwrap()]).unwrap();
         let groups = start.groups().unwrap();
         let (links, later) = Links::begin(&tables[..], &root, groups).unwrap();
-        let (mut parts, mut same, texts, ground) = Zone::begin(start, Box::new(file.clone()), links).unwrap();
+        let (mut parts, mut same, texts, ground) = Zone::begin(start, Box::new(file.clone()), links, [0.0, 1.0]).unwrap();
         parts.finish(&mut same, ground, later.end().unwrap());
         assert!(parts.links == zone.links && texts == codes && all_bytes(&same) == all_bytes(&facts));
         for group in 0..groups {

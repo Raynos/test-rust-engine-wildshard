@@ -70,8 +70,8 @@ pub(super) struct Tables {
     later: Later<Seat>,
     /// The card has no room for the maps of all kinds that sit, only for what is near the camera.
     near: bool,
-    /// A phone's pools, or a small computer's.
-    small: bool,
+    /// Which numbers its fields of plants go by.
+    meadows: crate::plants::Room,
     /// Frames since a seat was last filled.
     quiet: u32,
     /// Kinds whose zones have to be written again, and whether their light has changed.
@@ -257,7 +257,7 @@ impl Tables {
             bare: Vec::new(),
             later: Later::new(most),
             near: blocks < p[needs::MAP_BLOCKS],
-            small: sizes.pages <= gpu::rows::PoolSizes::SMALL.pages,
+            meadows: crate::plants::Room::of(sizes),
             quiet: 0,
             sits: SEATS.map(|n| Vec::with_capacity(n as usize)),
             stale: Vec::with_capacity(most),
@@ -308,9 +308,9 @@ impl Tables {
         self.near
     }
 
-    /// Whether meadows are drawn as phones draw them: `plants::stand_whole`.
-    pub fn is_small(&self) -> bool {
-        self.small
+    /// Whether meadows are drawn as phones draw them, or lean computers: `plants::stand_whole`.
+    pub fn meadows(&self) -> crate::plants::Room {
+        self.meadows
     }
 
     /// Nothing is on its way into a seat, and the streamer has looked at all places since it last
@@ -468,7 +468,7 @@ impl World {
             spaces: spaces.first,
             picture,
         });
-        k.light();
+        k.light(self.lean);
         self.tables.change(s.content, true);
         Some(())
     }
@@ -527,7 +527,7 @@ impl World {
         if !k.far_with_near {
             k.show_far(r, s.content, &mut self.tables.far);
         }
-        k.light();
+        k.light(self.lean);
         k.write_bits(r, &self.tables.baked);
         self.tables.change(s.content, true);
         Some(())
@@ -799,7 +799,7 @@ impl World {
                 if !k.far_with_near {
                     k.hide_far(r, &mut self.tables.far);
                 }
-                k.light();
+                k.light(self.lean);
                 self.tables.kinds.leave(s.seat, s.turn);
                 self.forget_shaders(r, n, TABLES);
             }
@@ -1015,7 +1015,11 @@ impl World {
 
 impl Kind {
     /// Its own light, as far as it has rows: the picture of the ground, and what mirrors show.
-    fn light(&mut self) {
+    ///
+    /// `lean`: a space with a veil, as the sea is, ends at the top of the highest of them. Else its haze fills the box of the whole zone, and all
+    /// the air from the eye down to the sand counts as water. Zones' own shaders take that off again, but the painted look can't, and on lean
+    /// computers it begins near by: shallows were turquoise all over.
+    fn light(&mut self, lean: bool) {
         let Some(file) = self.at.file else {
             self.spaces.clear();
             return;
@@ -1024,8 +1028,13 @@ impl Kind {
             &self.facts,
             self.spaces.first().map_or(0.0, |s| s.box_max[3]),
         );
+        let veiled = |s: &format::Space| lean && s.sun_fog[3] < 0.0;
+        let water = f.spaces.iter().filter(|s| veiled(s)).map(|s| s.box_max[1]).reduce(f32::max);
         let rows = f.spaces.iter().zip(&f.skies).enumerate().map(|(i, (s, &sky))| {
             let mut row = space_row(s, &f.head.bounds);
+            if let Some(top) = water.filter(|_| veiled(s)) {
+                row.box_max[1] = row.box_max[1].min(top);
+            }
             row.light = self.traits.looks.light_of(i);
             row.air = self.traits.looks.air_of(i);
             if f.head.picture[0] != NONE {

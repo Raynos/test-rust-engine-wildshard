@@ -262,11 +262,11 @@ fn drops_in_zones() {
             let is_here = |&([x, z], high): &([f32; 2], f32)| {
                 high == case.high && Vec3::new(at.x - x, 0.0, at.z - z).length() < 0.1
             };
-            if fall.lands.is_none() || fall.put_back > 0 {
-                if let Some(i) = known.iter().position(is_here) {
-                    hung[i] += 1;
-                    return;
-                }
+            if (fall.lands.is_none() || fall.put_back > 0)
+                && let Some(i) = known.iter().position(is_here)
+            {
+                hung[i] += 1;
+                return;
             }
             let Case { high, name, .. } = case;
             let fault = format!("{path}: over {at:.1}, {high} m high, {name}: {why}");

@@ -201,6 +201,10 @@ pub enum Now {
     Passes,
     /// How far everything keeps its detail, of the distance it should.
     Quality,
+    /// `World::shrunk`, by which the land's distances are shorter still than `Quality` says.
+    Shrunk,
+    /// `World::live_reach`.
+    LiveReach,
     /// How full each of the streamer's own limits is, in the order of `STREAM_LIMITS`.
     LimitPages,
     LimitTiles,
@@ -212,6 +216,8 @@ pub enum Now {
     Seen,
     Copies,
     LeftOut,
+    /// `GpuSample::lost_leaves`.
+    LeftOutLeaves,
     /// Frames in which far zones went short because a list was full, and from how far off.
     Crowded,
     CrowdedFrom,
@@ -232,6 +238,21 @@ pub enum Now {
     CopyDetail,
     CopiesTo,
     CopyPortions,
+    /// `GpuSample::made_of`.
+    TrianglesPlants,
+    TrianglesCopies,
+    TrianglesBeside,
+    /// `GpuSample::large`, when the list is full.
+    LargeTrees,
+    LargeThings,
+    /// So many triangles the card's list is meant to hold: `PoolSizes::aims`.
+    ListTriangles,
+    /// All that the last counted picture drew.
+    TrianglesDrawn,
+    /// `GpuSample::painted`.
+    TrianglesPainted,
+    /// `Brain::wants_tris`.
+    TrianglesWanted,
     CopyDetailLowest,
     /// The picture's width and height as a part of the screen's, and its lowest.
     Picture,
@@ -285,6 +306,17 @@ pub enum Now {
     PlantMapsShort,
     /// Tiles of numbers that found no room so far.
     NumbersLost,
+    /// Things in view that nothing stands for and that aren't drawn, on lean computers, and of these: those nobody asked for, those under
+    /// way, those that are here and wait, and those the card's list had no room for. `stream::Left`. -1: nobody counts them.
+    Absent,
+    MissingUnasked,
+    MissingComing,
+    MissingHeld,
+    MissingNoRoom,
+    /// The three kinds of thing that most are missing of: the kind of zone x 2^40, its model x 2^24 and how many. 0: none.
+    MissingMost,
+    MissingSecond,
+    MissingThird,
     /// Zones that show models, and those that should but found no room for them.
     ModelRooms,
     ModelRoomsShort,
@@ -857,6 +889,7 @@ pub fn results(f: &Facts) -> String {
         ("hiders", Now::Hiders),
         ("passes", Now::Passes),
         ("left_out", Now::LeftOut),
+        ("left_out_leaves", Now::LeftOutLeaves),
         ("crowded", Now::Crowded),
         ("crowded_from", Now::CrowdedFrom),
         ("bodies", Now::Bodies),
@@ -871,9 +904,20 @@ pub fn results(f: &Facts) -> String {
         #[cfg(feature = "count")]
         ("missing_px", Now::MissingPx),
         ("detail", Now::Quality),
+        ("shrunk", Now::Shrunk),
+        ("live_reach", Now::LiveReach),
         ("copy_detail", Now::CopyDetail),
         ("copies_to", Now::CopiesTo),
         ("copy_portions", Now::CopyPortions),
+        ("triangles_plants", Now::TrianglesPlants),
+        ("triangles_copies", Now::TrianglesCopies),
+        ("triangles_beside", Now::TrianglesBeside),
+        ("large_trees", Now::LargeTrees),
+        ("large_things", Now::LargeThings),
+        ("list_triangles", Now::ListTriangles),
+        ("triangles_drawn", Now::TrianglesDrawn),
+        ("triangles_painted", Now::TrianglesPainted),
+        ("triangles_wanted", Now::TrianglesWanted),
         ("copy_detail_lowest", Now::CopyDetailLowest),
         ("triangles_most", Now::TrianglesMost),
         ("triangles_drawn_most", Now::TrianglesDrawnMost),
@@ -883,6 +927,15 @@ pub fn results(f: &Facts) -> String {
         ("plant_blocks_lost", Now::PlantBlocksLost),
         ("plant_maps_short", Now::PlantMapsShort),
         ("numbers_lost", Now::NumbersLost),
+        #[cfg(not(feature = "count"))]
+        ("missing", Now::Absent),
+        ("missing_unasked", Now::MissingUnasked),
+        ("missing_coming", Now::MissingComing),
+        ("missing_held", Now::MissingHeld),
+        ("missing_no_room", Now::MissingNoRoom),
+        ("missing_most", Now::MissingMost),
+        ("missing_second", Now::MissingSecond),
+        ("missing_third", Now::MissingThird),
         ("model_rooms", Now::ModelRooms),
         ("model_rooms_short", Now::ModelRoomsShort),
         ("model_rooms_sent_away_ever", Now::ModelRoomsSentAway),

@@ -176,7 +176,7 @@ fn check_memory(name: &str, taken: &mut Vec<[usize; 2]>) -> Result<u32, String> 
     drop(bytes);
     // Those lie in the browser's memory, not in the loader's.
     let (links, later) = Links::begin(&tables[..], &start.hash, start.groups()?)?;
-    let (mut zone, mut facts, codes, ground) = Zone::begin(start, body, links)?;
+    let (mut zone, mut facts, codes, ground) = Zone::begin(start, body, links, [0.0, 1.0])?;
     drop(codes);
     let end = later.end().ok_or("its tables end too early")?;
     zone.finish(&mut facts, ground, end);

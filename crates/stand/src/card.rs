@@ -403,22 +403,10 @@ impl GpuAdapter {
     }
 
     pub fn request_device_with_descriptor(&self, d: &Object) -> Promise {
-        let mut features = Features::empty();
-        for name in all(d, "requiredFeatures") {
-            let found = FEATURES.iter().find(|f| name == f.0);
-            features |= found.map_or(Features::empty(), |f| f.1);
-        }
-        let mut limits = Limits::default();
-        let ask = d.field("requiredLimits");
-        if let Some(n) = number(&ask, "maxBufferSize") {
-            limits.max_buffer_size = n as _;
-        }
-        if let Some(n) = number(&ask, "maxStorageBufferBindingSize") {
-            limits.max_storage_buffer_binding_size = n as _;
-        }
-        if let Some(n) = number(&ask, "maxTextureArrayLayers") {
-            limits.max_texture_array_layers = n as _;
-        }
+        let (features, limits) = match wishes(d) {
+            Ok(both) => both,
+            Err(why) => return Promise::done(Err(wrong(&why))),
+        };
         let ask = DeviceDescriptor {
             label: None,
             required_features: features,
@@ -432,6 +420,32 @@ impl GpuAdapter {
             Err(e) => Err(wrong(&e)),
         })
     }
+}
+
+/// What the engine wants of the card beyond what every card has. A wish that nobody here knows is an error, as in a browser:
+/// without a word the engine would go on with less than it asked for, and end at the first step that needs it.
+fn wishes(d: &JsValue) -> Result<(Features, Limits), String> {
+    let mut features = Features::empty();
+    for name in all(d, "requiredFeatures") {
+        let found = FEATURES.iter().find(|f| name == f.0);
+        let found = found.ok_or_else(|| format!("the app doesn't know the feature {name:?}"))?;
+        features |= found.1;
+    }
+    let mut limits = Limits::default();
+    for (name, n) in d.field("requiredLimits").fields() {
+        let n = n.as_f64().ok_or_else(|| format!("the limit {name} is no number"))?;
+        match &*name {
+            "maxBufferSize" => limits.max_buffer_size = n as _,
+            "maxStorageBufferBindingSize" => limits.max_storage_buffer_binding_size = n as _,
+            "maxTextureArrayLayers" => limits.max_texture_array_layers = n as _,
+            // Nine as soon as the pages of shapes lie in two buffers.
+            "maxStorageBuffersPerShaderStage" => {
+                limits.max_storage_buffers_per_shader_stage = n as _;
+            }
+            _ => return Err(format!("the app doesn't know the limit {name}")),
+        }
+    }
+    Ok((features, limits))
 }
 
 fn opened(device: Device, queue: Queue) -> JsValue {
@@ -2223,6 +2237,18 @@ mod dark_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn no_wish_is_lost_without_a_word() {
+        let new = || JsValue::from(Object::new());
+        let limit = |name: &str| new().with("requiredLimits", new().with(name, 9.0));
+        let (_, limits) = wishes(&limit("maxStorageBuffersPerShaderStage")).unwrap();
+        assert_eq!(limits.max_storage_buffers_per_shader_stage, 9);
+        assert!(wishes(&limit("maxNew")).unwrap_err().contains("maxNew"));
+        let names: Array = [JsValue::from("shader-f17")].into_iter().collect();
+        let feature = new().with("requiredFeatures", JsValue::from(names));
+        assert!(wishes(&feature).unwrap_err().contains("shader-f17"));
+    }
 
     #[test]
     fn constants_go_into_the_code() {

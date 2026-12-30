@@ -256,8 +256,10 @@ pub(crate) struct Texts {
     low: bool,
     one_mip: bool,
     tight: bool,
-    /// `wgsl::THIN`. The sun's picture takes it back.
-    pub thin: bool,
+    /// `wgsl::THIN`, and `wgsl::thinner` from 2 on. The sun's picture takes it back.
+    pub thin: u32,
+    /// `wgsl::signs`.
+    signs: bool,
 }
 
 /// `wgsl::for_graphics` with the page's own strings.
@@ -276,9 +278,12 @@ pub(crate) fn world_module(device: &GpuDevice, texts: Texts, code: JsValue) -> G
     let code = match code.dyn_into::<JsString>() {
         Ok(code) => {
             let code = if texts.tight { less(code, &[(crate::wgsl::POINTS[0], crate::wgsl::POINTS[1])]) } else { code };
-            let code = if texts.thin && code.includes(crate::wgsl::THIN[0].0, 0) {
+            let read = Some(&code).filter(|c| texts.signs && crate::wgsl::FAR_LOOKS.iter().any(|t| c.includes(t, 0))).and_then(|c| crate::wgsl::signs(&String::from(c)));
+            let code = read.map_or(code, JsString::from);
+            let code = if texts.thin > 0 && code.includes(crate::wgsl::THIN[0].0, 0) {
                 let half = crate::wgsl::HALF[1 + code.includes(crate::wgsl::HALVES[2], 0) as usize];
-                crate::wgsl::THIN.iter().fold(code, |code, (from, to)| code.replace(from, &to.replace(crate::wgsl::HALF[0], half)))
+                let more = crate::wgsl::thinner(texts.thin, |text| code.includes(text, 0));
+                crate::wgsl::THIN.iter().chain(more).fold(code.clone(), |code, (from, to)| code.replace(&from.replace(crate::wgsl::HALF[0], half), &to.replace(crate::wgsl::HALF[0], half)))
             } else {
                 code
             };
@@ -316,7 +321,7 @@ impl Card {
 impl Gpu {
     /// What `world_module` needs to know. Whoever makes shaders later keeps it.
     pub(crate) fn texts(&self) -> Texts {
-        Texts { first_piece: self.first_piece.0, sunless: self.setup.sunless, low: self.setup.low, one_mip: self.setup.one_mip(), tight: self.setup.tight, thin: self.setup.thin }
+        Texts { first_piece: self.first_piece.0, sunless: self.setup.sunless, low: self.setup.low, one_mip: self.setup.one_mip(), tight: self.setup.tight, thin: self.setup.thin, signs: self.setup.signs }
     }
 
     /// With `alpha` the light target can carry `ZoneRow::look` in its alpha. Tries for some
@@ -608,6 +613,12 @@ impl Gpu {
             self.lost.set(true);
         }
         self.device.destroy();
+    }
+
+    /// Waits until the browser says that a destroyed device is gone, but not for ever, and takes our ear off it.
+    pub(crate) async fn is_gone(&self) {
+        let _ = heard(get(&self.device, "lost").unchecked_into(), 1).await;
+        set(&self.device, "onuncapturederror", &JsValue::NULL);
     }
 
     /// Why the graphics card went away, if it did.

@@ -100,7 +100,7 @@ fn every_model_of_a_zone_is_cut_by_its_own_groups() {
     // Models that are seen from furthest away get the first parts, whatever their numbers.
     let far = [0.0, 1.0, 3.0, 2.0];
     let errors = tables.groups.iter().map(|g| far[g.model as usize]);
-    let (models, shapes, first_part, _) = models(&tables, &errors.collect::<Vec<_>>());
+    let (models, shapes, first_part, _) = models(&tables, &errors.collect::<Vec<_>>(), &[]);
 
     let mut parts = vec![PartRow::default(); shapes.len()];
     // A page for every group: a cluster that nothing replaces, and one for each finer group.
@@ -215,7 +215,7 @@ fn a_copy_that_its_shader_hides_is_left_out_for_the_eye_and_not_for_the_sun() {
         pages: Split { far: &[], near: &[] },
         segments: Split { far: &[], near: &[] },
     };
-    let (models, shapes, first_part, _) = models(&tables, &[0.0, 1.0]);
+    let (models, shapes, first_part, _) = models(&tables, &[0.0, 1.0], &[]);
     let mut page = page_with(&[Cluster { group: 1, source: NONE, triangle_count: 5, ..Default::default() }]);
     let part = first_part[1];
     patch(&mut page, &Around { group: 1, ..Default::default() }, part, &mut Default::default()).unwrap();

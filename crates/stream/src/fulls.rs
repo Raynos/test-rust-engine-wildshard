@@ -28,6 +28,11 @@ pub const ALL: f32 = 1_000.0;
 /// A tree may begin to thin out so much further off than its stand-in starts: the cook allows a tenth, and this is for rounding.
 const LATER: [f32; 2] = [0.999, 1.112];
 
+/// A copy of at least so many metres from its middle stays in a store that is too full: walls, stairs, trunks, rocks, but no grass.
+pub(crate) const LARGE: f32 = 0.8;
+/// In `Brain::staying`, for a coarsest form from which only copies hang that may go.
+pub(crate) const NONE_STAY: f32 = -1.0;
+
 /// Copies in a clump of [`Costs`] that stand-ins with a distance stand for.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Full {
@@ -54,6 +59,41 @@ impl Costs {
         let from = self.full.partition_point(|f| f.group < group);
         let many = self.full[from..].partition_point(|f| f.group == group);
         &self.full[from..from + many]
+    }
+
+    /// How many metres the largest copy of each group is across that has to be there as far as its author said: one that ends by itself, is
+    /// at least `LARGE` and has no stand-in. 0: it has none. Grass, flowers and small stones may go sooner, and in place of a tree with a
+    /// stand-in that one is drawn.
+    pub(crate) fn staying(&self) -> Vec<f32> {
+        let balls = self.balls();
+        let of = |g: usize, c: &Clump| {
+            let ball = balls[c.curve as usize] * c.big.exp2();
+            let stays = c.gone_at > 0.0 && c.rides == 0 && ball >= LARGE && !self.stood_for(g as u32).iter().any(|f| f.model == c.curve);
+            if stays { 2.0 * ball } else { 0.0 }
+        };
+        self.groups.iter().enumerate().map(|(i, g)| self.clumps.iter().skip(g.first_clump as usize).take(usize::from(g.clumps)).map(|c| of(i, c)).fold(0.0, f32::max)).collect()
+    }
+
+    /// How many metres the largest copy of each model is across. 0: it has none.
+    pub(crate) fn across(&self) -> Vec<f32> {
+        let balls = self.balls();
+        let mut out = vec![0.0f32; balls.len()];
+        for c in &self.clumps {
+            let a = &mut out[c.curve as usize];
+            *a = a.max(2.0 * balls[c.curve as usize] * c.big.exp2());
+        }
+        out
+    }
+
+    /// About how large each model is, in metres from its middle. Nobody wrote it down, but a clump holds its copies: the tightest one of
+    /// all, which mostly holds a single copy, says it. Never too little.
+    pub(crate) fn balls(&self) -> Vec<f32> {
+        let mut out = vec![f32::MAX; self.curves.len()];
+        for c in &self.clumps {
+            let b = &mut out[c.curve as usize];
+            *b = b.min(c.radius / c.big.exp2());
+        }
+        out
     }
 
     /// Finds what the stand-ins of the file stand for: [`Costs::full`]. The file has no word for it. But the cook lets a stand-in
@@ -114,8 +154,16 @@ impl Brain {
         near
     }
 
-    /// After the costs of a kind came or went: which placed zones have such things.
+    /// After the costs of a kind came or went: which placed zones have such things, and which batches stay.
     pub(crate) fn count_fulls(&mut self) {
+        if self.cfg.copies_stay {
+            for (s, c) in self.staying.iter_mut().zip(&self.costs).filter(|(s, c)| s.len() != c.groups.len()) {
+                *s = c.staying();
+            }
+            for (a, c) in self.model_across.iter_mut().zip(&self.costs).filter(|(a, c)| a.len() != c.curves.len()) {
+                *a = c.across();
+            }
+        }
         self.fulls_in.clear();
         for (i, p) in self.places.iter().enumerate() {
             if !self.costs[p.content as usize].full.is_empty() {
@@ -147,6 +195,17 @@ mod tests {
         assert!(costs(0.0).full.is_empty());
         // From a worker it comes back the same.
         assert_eq!(Costs::from_words(&costs(95.0).to_words()), Some(costs(95.0)));
+    }
+
+    #[test]
+    fn a_wall_counts_at_its_real_size() {
+        // The file gives a size as a power of two: 0 is as it was made, 1 is twice that, -1 is half.
+        let wall = |big: f32| {
+            let clumps = vec![Clump { radius: 60.0 * big.exp2(), count: 1.0, big, thin_from: 220.0, gone_at: 220.0, ..Clump::default() }];
+            Costs { groups: vec![GroupCost { clumps: 1, ..GroupCost::default() }], clumps, curves: Curves::of(&[[[1.0, 9.0]; STEPS]]), ..Costs::default() }
+        };
+        assert_eq!([0.0, 1.0, -1.0].map(|big| wall(big).staying()), [vec![120.0], vec![240.0], vec![60.0]]);
+        assert_eq!((wall(-1.0).balls(), wall(1.0).across()), (vec![60.0], vec![240.0]));
     }
 
     #[test]

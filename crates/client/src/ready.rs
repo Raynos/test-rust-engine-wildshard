@@ -14,6 +14,12 @@ use stream::meta::{ChildRef, MAX_PARENTS, MAX_TEX, Record, TexRef};
 use crate::links::kid_from;
 use crate::zone::{COARSER_AT, MOST_KIDS, PAGES_AT, TEXTURES_AT, WEARS_AT, Wears};
 
+/// The word of a group's head after the three counts: 1 if it has a large, solid, one-sided cluster of a zone's own look whose light is finished,
+/// as a train has.
+pub const GLOWS_AT: usize = 3;
+/// How large that is, as a radius in metres.
+pub const LARGE_GLOW: f32 = 1.5;
+
 /// What stands before the pages of an answer: the groups below them, their textures, the groups above them.
 #[derive(Clone)]
 pub struct Head {
@@ -23,6 +29,8 @@ pub struct Head {
     counts: [usize; 3],
     /// Its materials: `WEARS_AT`.
     wears: Wears,
+    /// `GLOWS_AT`.
+    glows: bool,
 }
 
 impl Head {
@@ -56,7 +64,18 @@ impl Head {
             ups,
             counts: [count, blocks, coarser],
             wears: std::array::from_fn(|i| head[WEARS_AT / 4 + i]),
+            glows: head[GLOWS_AT] == 1,
         }
+    }
+
+    /// Has it something large whose light is finished, in one of these materials?
+    pub fn glows(&self, of: &Wears) -> bool {
+        self.glows && self.wears_any(of)
+    }
+
+    /// Does something in it wear one of these materials? Whoever has too many to be told apart says no.
+    pub fn wears_any(&self, of: &Wears) -> bool {
+        self.wears != [u32::MAX; 8] && self.wears.iter().zip(of).any(|(a, b)| a & b != 0)
     }
 
     /// Leaves out the group's near pages if nothing in it wears one of these materials.

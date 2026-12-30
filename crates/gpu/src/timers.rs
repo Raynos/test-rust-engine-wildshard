@@ -12,8 +12,7 @@ use web_sys::{GpuBuffer, GpuCommandEncoder, GpuQuerySet};
 use crate::device::Gpu;
 use crate::js::{Answer, callback, message, obj, set};
 use crate::pools::{COPY_DST, COPY_SRC, MAP_READ, QUERY_RESOLVE, buffer};
-use crate::rows::DrawArgs;
-use crate::rows::PoolSizes;
+use crate::rows::{DrawArgs, NOTES, PoolSizes, drawn};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Pass {
@@ -29,8 +28,6 @@ const PASSES: usize = 6;
 const SLOTS: usize = 8;
 const TIME_BYTES: u32 = 256; // copies out of a query start on a multiple of 256
 const MAX_LISTS: usize = 256;
-/// Rows at the end of the draws that share.wgsl uses for counts.
-pub(crate) const NOTES: usize = 3;
 
 /// Which passes a frame had, of those that not every frame has.
 #[derive(Clone, Copy, Default)]
@@ -52,6 +49,13 @@ pub struct GpuSample {
     pub tone: f32,
     pub warm: f32,
     pub triangles: u32,
+    /// Of these on a lean computer: plants of fields, then copies of models, then the land and houses of zones next door. The rest is
+    /// one's own zone. To 2,048 each, and 0 on all others.
+    pub made_of: [u32; 3],
+    /// Copies over 6.4 dots there on a lean computer, trees and then all others: what the coarsest forms are reckoned by.
+    pub large: [u32; 2],
+    /// Of these in the painted look of solid things.
+    pub painted: u32,
     /// Clusters in view, and clusters looked at, whether or not there was room for them.
     pub seen: u32,
     pub looked_at: u32,
@@ -73,6 +77,8 @@ pub struct GpuSample {
     pub hiders: u32,
     /// Clusters, copies or triangles left out because a list was full. Always 0 in a good run.
     pub lost: u32,
+    /// Of these the triangles of leaves on large copies, on a lean computer: a crown that isn't whole. To 2,048, and never 0 if there is one.
+    pub lost_leaves: u32,
     /// 0 if all found room. Otherwise the first rank left out (see `ws_rank` in cut.wgsl): from
     /// there on zones show only their far shapes.
     pub short: u32,
@@ -95,12 +101,17 @@ impl GpuSample {
     /// fewer.
     pub fn full(&self, sizes: &PoolSizes, triangles: u32) -> f32 {
         let part = |n: u32, room: u32| n as f32 / room as f32;
+        // On a lean computer copies fill a list that went short, so that says nothing. What large ones lost is in `lost`.
+        let filled = sizes.trials.lean && self.short > 0;
         let most = part(self.looked_at, sizes.placed)
             .max(part(self.seen, sizes.seen))
             .max(part(self.copies, sizes.instances))
-            .max(part(self.triangles, triangles));
-        // A full list, or one that had to go short, hides how much there was.
-        if self.lost > 0 || self.short > 0 {
+            // Plants of fields have a share of their own where they are counted by themselves, or trees would give way for grass.
+            .max(if filled { 0.0 } else { part(self.triangles.saturating_sub(self.made_of[0]), triangles) });
+        // A full list, or one that had to go short, hides how much there was. Where the list of triangles went short on a lean computer, far
+        // copies are coarser already, and the smallest are gone: there no distance has to shrink. With them at a fifth, firs near by
+        // had no branches, and gardens hardly a plant.
+        if self.lost > 0 || self.short > 0 && !sizes.trials.lean {
             most.max(1.25)
         } else {
             most
@@ -318,8 +329,9 @@ impl Timers {
         }
     }
 
-    /// The oldest finished sample, if there is one.
-    pub fn take(&mut self) -> Option<GpuSample> {
+    /// The oldest finished sample, if there is one. `painted`: `Pools::painted`. `lean`: `Trials::lean`, where the last word of
+    /// the notes says how many copies look large, and not what a first pass drew.
+    pub fn take(&mut self, painted: [u32; 2], lean: bool) -> Option<GpuSample> {
         let slot = self
             .slots
             .iter()
@@ -354,6 +366,7 @@ impl Timers {
         let last = times_of(1).map(|i| times[i]).max().unwrap_or(0);
         let some = |p: Pass| if ran(p as usize) { span(p) } else { 0.0 };
         let timed = |ms: f32| if slot.timed { ms } else { -1.0 };
+        let word = args[self.lists - NOTES + 2].first_instance;
         Some(GpuSample {
             frame: slot.frame,
             total: timed(last.saturating_sub(first) as f32 / 1e6),
@@ -362,7 +375,7 @@ impl Timers {
             bloom: timed(some(Pass::Bloom)),
             tone: timed(span(Pass::Tone)),
             warm: timed(some(Pass::Warm)),
-            triangles: args[..self.lists - NOTES].iter().map(|a| a.count / 3).sum::<u32>() + args[self.lists - NOTES + 2].first_instance,
+            triangles: drawn(args, lean),
             // The last rows are notes from share.wgsl.
             of_copies: args[self.lists - NOTES].count,
             hidden: args[self.lists - NOTES].instances,
@@ -375,7 +388,11 @@ impl Timers {
             copies_looked_at: args[self.lists - NOTES + 1].count,
             // In two passes those of the first are in it: `already` in wgsl/cut.wgsl.
             seen: args[self.lists - NOTES + 1].instances,
-            lost: args[self.lists - NOTES + 1].first,
+            painted: painted.iter().filter_map(|&l| args[..self.lists - NOTES].get(l as usize)).map(|a| a.count / 3).sum(),
+            made_of: [0, 10, 20].map(|at| (args[self.lists - NOTES + 2].base as u32 >> at & 1023) * 2_048),
+            large: [0, 16].map(|at| if lean { word >> at & 0xffff } else { 0 }),
+            lost: args[self.lists - NOTES + 1].first & if lean { 0x3f_ffff } else { u32::MAX },
+            lost_leaves: if lean { (args[self.lists - NOTES + 1].first >> 22) * 2_048 } else { 0 },
             looked_at: args[self.lists - NOTES + 1].base as u32,
             copies: args[self.lists - NOTES + 1].first_instance,
         })

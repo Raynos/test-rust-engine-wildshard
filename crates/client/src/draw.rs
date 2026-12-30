@@ -47,6 +47,7 @@ use crate::people::Me;
 use crate::report::{Now, Parts, flag, frame, job, part, pass};
 use crate::share::{Machine, Share, Taken};
 use crate::shared::{In, Shared, UNDER_WAY};
+use crate::trip::{self, Trip};
 use crate::shown::Shown;
 use crate::source::Recipe;
 use crate::steeds::{Spot, Steed};
@@ -253,6 +254,7 @@ fn setup_of(p: &Params, taken: &Taken, has_world: bool) -> Setup {
         two_mips: p.mips > 1,
         tight: p.trials.tight,
         thin: p.trials.thin,
+        signs: p.trials.lean,
         air: p.air()[0][0] > 0.0,
         late: p.late > 0 && has_world && taken.may_grow(),
         refuses: p.late > LATE_AT_ONCE,
@@ -286,6 +288,9 @@ struct App {
     next: Option<Taken>,
     /// The device was given back only to open it with or without its clock.
     switching: bool,
+    trip: Trip,
+    /// The device was given back on the way to another place.
+    anew: bool,
     /// For the report of a lost card: the last frames sent, the newest first, what had been written
     /// to the card by then, and the triangles in the newest frame that it has measured.
     last_sent: [loss::Sent; 3],
@@ -464,6 +469,8 @@ struct App {
     detail_from: Option<WorldPos>,
     hiding: Hiding,
     thin: Thin,
+    /// The same for plants of fields, where they have a share of the triangles.
+    meadow: Thin,
     trunks: Trial,
     /// The world in two passes, and when what was found out about that no longer holds.
     two: Trial,
@@ -616,6 +623,9 @@ impl App {
                         let from = self.camera.at.cell;
                         self.camera = camera_at(pose);
                         self.elsewhere |= self.camera.at.cell != from;
+                        if self.params.goes_anew(self.taken.share) {
+                            self.trip.begins(self.shared.load(In::Unseen));
+                        }
                         self.holding = Some((id, 0));
                     }
                     Err(_) => self.refuse(id, &format!("a pose is {POSE} numbers")),
@@ -729,7 +739,12 @@ impl App {
         let over = self.shared.load(In::Unseen);
         let unseen = over != 0;
         if let Some(r) = &mut self.renderer {
-            r.keeps_picture = over == UNDER_WAY;
+            let is_held = r.pools.sizes.trials.lean && unseen && !self.still;
+            if is_held {
+                // From the first way to another place on. While the page starts, nobody plays yet, and all that is made then is waited for.
+                r.pipelines.make_way(true);
+            }
+            r.keeps_picture = over == UNDER_WAY || is_held && self.world.as_ref().is_some_and(World::comes_in);
         }
         if let Some(w) = &mut self.world {
             w.is_unseen(unseen);
@@ -1218,12 +1233,14 @@ impl App {
             }
             self.put(Now::State, LOADING);
         }
-        if self.settled_at.is_none() {
+        // Where nothing was drawn while it came in, the first pictures show whether it stands.
+        let is_shown = self.sent >= HOLD_FRAMES || !self.renderer.as_ref().is_some_and(|r| r.pools.sizes.trials.lean);
+        if self.settled_at.is_none() && is_shown {
             let ready = ("ready", "yes".into());
             if all_ready {
                 self.settled_at = Some(now);
                 if let Some(r) = &mut self.renderer {
-                    r.pipelines.make_way();
+                    r.pipelines.make_way(false);
                     r.most_in_flight = most_ahead(&self.params, self.taken.share);
                 }
                 let all = [ready, ("sharp", true.into())];
@@ -1235,7 +1252,7 @@ impl App {
             } else if !self.flies && fit {
                 self.flies = true;
                 if let Some(r) = &mut self.renderer {
-                    r.pipelines.make_way();
+                    r.pipelines.make_way(false);
                 }
                 self.put(Now::FliesAt, now);
                 let _ = self
@@ -1355,6 +1372,21 @@ impl App {
             Wakes::Waits => return true,
             Wakes::Silent => {
                 r.gpu.lose(Some(loss::SLEPT));
+                return false;
+            }
+        }
+        match self.trip.step(self.shared.load(In::Unseen), r.in_flight(), start) {
+            trip::Step::Goes => {}
+            step => {
+                // So the page's still picture stays until the new place is there.
+                self.shared.put(Now::CanFly, 0.0);
+                if step == trip::Step::Holds {
+                    return true;
+                }
+                // From the first way to another place on only a few shaders are made at a time.
+                r.pipelines.make_way(true);
+                (self.switching, self.anew) = (true, true);
+                r.gpu.lose(Some(loss::ELSEWHERE));
                 return false;
             }
         }
@@ -1805,8 +1837,10 @@ impl App {
         let next = r.frame_number() + 1;
         if world.as_deref().is_some_and(|w| w.jumped) {
             self.thin.jumped(next);
+            self.meadow.jumped(next);
         }
         self.thin.passed(next, dt);
+        self.meadow.passed(next, dt);
         #[cfg(not(target_arch = "wasm32"))]
         if self.params.ms == Params::default().ms {
             // One picture at a time while it loads says nothing.
@@ -1875,6 +1909,7 @@ impl App {
             crowns: self.crowns,
             names: self.names,
             show_missing: self.show_missing,
+            signs_far: world.as_deref().is_some_and(World::signs_far),
             lose_near: self.lose_near,
             detail_from,
             copies_to: self.thin.now(next),
@@ -1899,7 +1934,7 @@ impl App {
                 .map_or(0.0, |w| w.surface(self.camera.at)),
             plants: (
                 world.as_deref().map_or(1.0, World::reach) / PLANT_ERROR,
-                if self.bare { 0.0 } else { self.params.plants },
+                if self.bare { 0.0 } else { self.params.plants * self.meadow.now(next) },
             ),
             // In low graphics a pixel, or thin ones would flicker without `aa`.
             blades: if self.params.low { 1.0 } else { 0.0 },
@@ -1952,6 +1987,9 @@ impl App {
         let report = moved.unwrap_or_else(|| r.draw(view, &next, self.sent + 1));
         self.sent += report.drawn as u32;
         if report.drawn {
+            self.trip.drew();
+        }
+        if report.drawn {
             self.drawn_raf = raf;
         }
         Some(report)
@@ -1961,7 +1999,7 @@ impl App {
     fn rest_of_world(&mut self, report: &FrameReport) -> Option<bool> {
         let r = self.renderer.as_mut()?;
         let world = self.world.as_ref();
-        let all_ready = world.map_or(report.baked_lists == 0, |w| w.settled(r)) && self.thin.is_calm();
+        let all_ready = world.map_or(report.baked_lists == 0, |w| w.settled(r)) && self.thin.is_calm() && self.meadow.is_calm();
         // The picture after a new world has time for it: that draws none.
         let later = r.apart && report.drawn && self.whole_ago == 0;
         if let Some(w) = self.world.as_mut().filter(|_| !later) {
@@ -1994,7 +2032,10 @@ impl App {
         self.row_of_frame[number as usize % 64] = (number, self.rows);
         let mut newest = None;
         let world = self.world.as_ref();
+        let mut full_from = None;
         while let Some(s) = r.take_sample() {
+            // Coarser ones still find room two halvings of size further on: `COARSE_WAY_OUT`.
+            full_from = Some(if s.short > 0 { s.short + 16 } else { 0 });
             let (n, row) = self.row_of_frame[s.frame as usize % 64];
             self.lost_rows += s.lost as f64;
             self.crowded += (s.short > 0) as u32 as f64;
@@ -2004,7 +2045,11 @@ impl App {
             }
             self.triangles = s.triangles;
             self.triangles_drawn_most = self.triangles_drawn_most.max(s.triangles);
-            let full = s.full(&r.pools.sizes, r.pools.sizes.aims());
+            let mut full = s.full(&r.pools.sizes, r.pools.sizes.aims());
+            if r.pools.sizes.trials.lean && s.lost > 0 {
+                // As in `World::counted`: by what was asked for.
+                full = full.max((s.triangles as f32 + s.lost as f32) / r.pools.sizes.aims() as f32);
+            }
             self.hiding
                 .counted(s.frame, s.hidden + s.hidden_in_cull, s.hidden_copies, full);
             // In two passes trunks don't hide anything of their own.
@@ -2018,8 +2063,12 @@ impl App {
             }
             let settling = self.still || world.is_some_and(World::settles);
             let counts = thin::Counts { portions: s.portions, copies_looked_at: s.copies_looked_at, full };
-            let load = thin::load(counts, &r.pools.sizes, r.first_copy(), copies);
+            // On a lean computer the card makes copies coarser, and the smallest go by themselves. With their distances at a fifth what
+            // stands in for a tree stood inside it from there on, so there was more to draw and not less.
+            let quality = if r.pools.sizes.trials.lean { 1.0 } else { copies };
+            let load = thin::load(counts, &r.pools.sizes, r.first_copy(), quality);
             self.thin.counted(s.frame, load, settling);
+            self.meadow.counted(s.frame, thin::plants(s.made_of[0], s.triangles.saturating_sub(s.made_of[0]), s.short > 0, &r.pools.sizes), settling);
             newest = Some(s);
             for (now, v) in [
                 (Now::LookedAt, s.looked_at),
@@ -2027,12 +2076,21 @@ impl App {
                 (Now::Copies, s.copies),
                 (Now::CopiesLookedAt, s.copies_looked_at),
                 (Now::CopyPortions, s.portions),
+                (Now::TrianglesPlants, s.made_of[0]),
+                (Now::TrianglesCopies, s.made_of[1]),
+                (Now::TrianglesBeside, s.made_of[2]),
+                (Now::LargeTrees, s.large[0]),
+                (Now::LargeThings, s.large[1]),
+                (Now::ListTriangles, r.pools.sizes.aims()),
+                (Now::TrianglesDrawn, s.triangles),
+                (Now::TrianglesPainted, s.painted),
                 (Now::Hidden, s.hidden),
                 (Now::HiddenCopies, s.hidden_copies),
                 (Now::HiddenInCull, s.hidden_in_cull),
                 (Now::HiddenTriangles, s.hidden_triangles),
                 (Now::Hiders, s.hiders),
                 (Now::LeftOut, s.lost),
+                (Now::LeftOutLeaves, s.lost_leaves),
             ] {
                 self.shared.put(now, v as f64);
             }
@@ -2060,6 +2118,10 @@ impl App {
                     self.shared.frames.set_index(at + c as u32, v as f64);
                 }
             }
+        }
+        if let Some(w) = &mut self.world {
+            r.take_shown(|words| w.brain_showed(words));
+            w.full_from = full_from.unwrap_or(w.full_from);
         }
         // Once a frame, or detail would go twice as fast where two answers come together.
         if let (Some(w), Some(s)) = (&mut self.world, &newest) {
@@ -2224,6 +2286,8 @@ impl App {
             self.put(Now::MissingPx, px as f64);
         }
         let seats = w.seats_taken();
+        let left = w.left_out();
+        let most = left.most.map(|[kind, model, n]| if n > 0 { f64::from(kind + 1) * 2f64.powi(40) + f64::from(model.min(0xffff)) * 2f64.powi(24) + f64::from(n.min(0xff_ffff)) } else { 0.0 });
         let ahead = self.camera.looks_at();
         let kind = |cell| w.kind_at(cell).map_or(0.0, |k| (k + 1) as f64);
         for (n, v) in [
@@ -2249,6 +2313,7 @@ impl App {
             (Now::Margin, s.margin as f64),
             (Now::ViewTris, s.view_tris as f64),
             (Now::ViewTrisMost, w.config().view_tris as f64),
+            (Now::TrianglesWanted, w.wants_tris() as f64),
             (Now::PagesNeeded, s.pages_needed as f64),
             (Now::PagesSpare, s.pages_spare as f64),
             (Now::StreamQueued, s.queued as f64),
@@ -2271,6 +2336,14 @@ impl App {
             (Now::PlantBlocksLost, w.plants_lost as f64),
             (Now::PlantMapsShort, w.maps_short as f64),
             (Now::NumbersLost, w.numbers.lost as f64),
+            (Now::Absent, if r.pools.sizes.trials.lean { left.all() as f64 } else { -1.0 }),
+            (Now::MissingUnasked, left.unasked as f64),
+            (Now::MissingComing, left.coming as f64),
+            (Now::MissingHeld, left.held as f64),
+            (Now::MissingNoRoom, left.no_room as f64),
+            (Now::MissingMost, most[0]),
+            (Now::MissingSecond, most[1]),
+            (Now::MissingThird, most[2]),
             (Now::SeatsFile, seats[0] as f64),
             (Now::SeatsTables, seats[1] as f64),
             (Now::SeatsPlants, seats[2] as f64),
@@ -2293,6 +2366,8 @@ impl App {
             (Now::ModelMovers, w.rooms_rows()[1] as f64),
             (Now::Loosened, s.quality_frames as f64),
             (Now::Quality, s.quality as f64),
+            (Now::Shrunk, w.shrunk() as f64),
+            (Now::LiveReach, w.live_reach() as f64),
             (Now::LimitPages, s.full[0] as f64),
             (Now::LimitTiles, s.full[1] as f64),
             (Now::LimitNodes, s.full[2] as f64),
@@ -2362,6 +2437,7 @@ async fn restart(app: Rc<RefCell<App>>) {
     let reason = old.gpu.lost().unwrap_or_default();
     let (on_purpose, silent) = (loss::on_purpose(&reason), loss::silent(&reason));
     let switching = std::mem::take(&mut app.borrow_mut().switching) && on_purpose;
+    let anew = std::mem::take(&mut app.borrow_mut().anew) && switching;
     let lost_at = now_ms();
     let slept = lost_at - app.borrow().back_at < loss::AFTER_SLEEP_MS;
     let (state, params, groups, blame) = {
@@ -2410,7 +2486,9 @@ async fn restart(app: Rc<RefCell<App>>) {
     gpu::device::seen().await;
     let (sizes, size, taken) = {
         let a = app.borrow();
-        let sizes = a.params.sizes(a.taken.share);
+        // A device that is opened for one place may have the stores that this place needs.
+        let large = anew && a.world.as_ref().is_some_and(|w| w.is_large_at(a.camera.at.cell));
+        let sizes = a.params.sizes_at(a.taken.share, large);
         let size = wanted_size(&a.shared, &a.params, a.most_pixels);
         a.put(Now::PoolBytes, sizes.bytes() as f64);
         a.put(Now::Width, size.0 as f64);
@@ -2419,6 +2497,7 @@ async fn restart(app: Rc<RefCell<App>>) {
     };
     let has_world = app.borrow().world.is_some();
     let (block, setup) = (old.counter_block(), Setup { slept, ..setup_of(&params, &taken, has_world) });
+    let setup = Setup { again: anew, refused: if anew { params.anew.unwrap_or(0).saturating_sub(1) } else { 0 }, ..setup };
     let blame = if taken.own_shaders() {
         blame
     } else {
@@ -2432,6 +2511,9 @@ async fn restart(app: Rc<RefCell<App>>) {
             Some(w) => {
                 w.own_shaders = Shaders::of(taken.own_shaders(), params.painted);
                 (w.swift, w.regain) = (params.swift_on(taken.share), params.regain); // the pools may be smaller now
+                if anew {
+                    w.starts_over();
+                }
                 w.refill(&mut r).await
             }
             None => fill(&mut r, &params, &groups).map(|_| ()),
@@ -2464,6 +2546,9 @@ async fn restart(app: Rc<RefCell<App>>) {
                 r.most_in_flight = if loading { 1 } else { most_in_flight };
             }
             (a.proven, a.loaded, a.opened_at) = (false, false, now_ms());
+            if anew {
+                gpu::js::step("anew", (now_ms() - lost_at).into());
+            }
             a.put(Now::HasTimestamps, taken.clock as u8 as f64);
             a.put(Now::State, state);
             if let Some(r) = a.renderer.as_ref().filter(|_| slept) {
@@ -2519,6 +2604,8 @@ async fn run(
         None if asked == Some(true) => !Taken::holds_a_city_packed(memory, phone, known.as_deref(), died.as_deref(), ends),
         None => Taken::takes_plainer(memory, phone, known.as_deref(), died.as_deref(), ends),
     };
+    // The same city for every computer, however small its store.
+    let plainer = plainer && !params.trials.lean;
     // A small computer's store has too few pages for the large city in full, packed too: from high up everything stayed coarse.
     // Whoever takes the plainer city keeps plain shapes with it.
     if plainer && !phone && asked.is_none() {
@@ -2662,6 +2749,8 @@ async fn run(
         taken,
         next: None,
         switching: false,
+        trip: Trip::default(),
+        anew: false,
         last_sent: Default::default(),
         written: 0.0,
         triangles: 0,
@@ -2778,6 +2867,7 @@ async fn run(
         detail_from: None,
         hiding: Hiding::default(),
         thin: Thin::default(),
+        meadow: Thin::default(),
         trunks: Trial::of_trunks(),
         two: Trial::of_passes(),
         two_anew: Anew::default(),
@@ -2913,6 +3003,7 @@ fn numbers_in(data: &JsValue, name: &str) -> Vec<f64> {
 /// So many pictures may be under way at the card. The app hears the screen's own beat, so for it a longer line would
 /// only be one that every key waits behind.
 fn most_ahead(params: &Params, share: Share) -> u64 {
-    let most = if cfg!(target_arch = "wasm32") { 4 } else { 3 };
+    // On a lean computer each more keeps one more picture as large as the window.
+    let most = if params.trials.lean { 2 } else if cfg!(target_arch = "wasm32") { 4 } else { 3 };
     params.ahead.min(share.ahead()).min(most)
 }

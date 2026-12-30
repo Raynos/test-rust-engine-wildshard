@@ -24,12 +24,32 @@ const LEVELS: u32 = 4;
 pub(crate) const SAMPLES: u32 = 4;
 /// Radius as a share of half the screen's height: hardly worth it, large, and no limit.
 const SIZES: [f64; 3] = [0.02, 0.08, 1e9];
+/// The smallest for `Trials::lean`: a hill 3 km away is made of such, and hides all the land behind it.
+const LEAST_LEAN: f64 = 0.008;
 const DRAW_BYTES: u32 = 16;
 
 // GPUTextureUsage values, from the WebGPU specification.
 const TEXTURE_BINDING: u32 = 0x4;
 const STORAGE_BINDING: u32 = 0x8;
 const RENDER_ATTACHMENT: u32 = 0x10;
+const TRANSIENT_ATTACHMENT: u32 = 0x20;
+
+/// Whether the hiders draw their depth into the picture that the world's light goes into right after: a red of sixteen bits for each pixel
+/// of the screen. That saves a depth picture as large as half of it, 31 MB at 3456 x 2234. The depth that they are tested by never
+/// leaves the card's own small memory, so a card without such is left as it was. With two passes the world's depth is there anyway.
+pub(crate) fn into_light(gpu: &Gpu, lean: bool) -> bool {
+    lean && gpu.setup.transient && !gpu.setup.two_passes() && gpu.light_format == "rgba16float"
+}
+
+/// Where such a colour goes. `nearest`: without a depth to be tested by, the nearest stays.
+pub(crate) fn hides_to(nearest: bool) -> Object {
+    let target = obj(&[("format", "rgba16float".into()), ("writeMask", 1.into())]);
+    if nearest {
+        let most = obj(&[("operation", "max".into()), ("srcFactor", "one".into()), ("dstFactor", "one".into())]);
+        set(&target, "blend", &obj(&[("color", (&most).into()), ("alpha", (&most).into())]));
+    }
+    target
+}
 
 pub(crate) struct Cover {
     /// For the large hiders, then for the rest.
@@ -43,12 +63,16 @@ pub(crate) struct Cover {
     pub(crate) args: GpuBuffer,
     fresh: GpuBuffer,
     first_pass: Object,
+    /// Squares of four pixels of the screen, not eight: `wgsl::pyramid_fine`.
+    is_fine: bool,
+    into_light: bool,
 }
 
 /// What depends on the size of the screen.
 pub(crate) struct Screen {
     depth: GpuTexture,
     grid: GpuTexture,
+    into_light: bool,
     depth_pass: Object,
     /// Draws on top of what is there.
     pub(crate) more_pass: Object,
@@ -106,7 +130,9 @@ impl Cover {
         let (pick_layout, pick_group) = world_group(gpu, pools, &Painter::Cover.group("", on, 0), &parts);
         let parts = [&hiders, &pools.instances];
         let (draw_layout, draw_group) = world_group(gpu, pools, &Painter::CoverDraw.group("", on, 0), &parts);
-        let pyramid_layout = layout(gpu, &Painter::Pyramid.group("", on, 0));
+        let lean = pools.sizes.trials.lean;
+        let into_light = into_light(gpu, lean);
+        let pyramid_layout = layout(gpu, &if into_light { Painter::LightPyramid } else { Painter::Pyramid }.group("", on, 0));
 
         let compute = |name: &str, code: fn() -> String, layout: &GpuBindGroupLayout, sizes: Option<&[f64]>| {
             let step = obj(&[]);
@@ -126,12 +152,13 @@ impl Cover {
         let (layout, card) = (layout_of(&draw_layout), device.clone());
         let draw = move || {
             let device = card;
-            let m = world_module(&device, texts, wgsl::cover_draw().into());
+            let code = wgsl::cover_draw() + if into_light { wgsl::HIDES } else { "" };
+            let m = world_module(&device, texts, code.into());
             let d = obj(&[
                 ("layout", layout.into()),
                 ("vertex", obj(&[("module", (&m).into())]).into()),
                 ("primitive", obj(&[("cullMode", "back".into())]).into()),
-                ("multisample", obj(&[("count", SAMPLES.into())]).into()),
+                ("multisample", obj(&[("count", if into_light { 1 } else { SAMPLES }.into())]).into()),
                 (
                     "depthStencil",
                     obj(&[
@@ -142,13 +169,23 @@ impl Cover {
                     .into(),
                 ),
             ]);
+            if into_light {
+                let targets = list(&[&hides_to(false)]);
+                set(&d, "fragment", &obj(&[("module", (&m).into()), ("entryPoint", "fs_hides".into()), ("targets", targets)]));
+            }
             let p = device.create_render_pipeline_async(d.unchecked_ref());
             (p.unchecked_into(), m)
         };
+        let small = [if lean { LEAST_LEAN } else { SIZES[0] }, SIZES[1]];
+        let steps = match (into_light, lean) {
+            (true, _) => wgsl::pyramid_of_light,
+            (_, true) => wgsl::pyramid_fine,
+            _ => || wgsl::PYRAMID.into(),
+        };
         let mut orders = vec![
             compute("large hiders", wgsl::cover, &pick_layout, Some(&SIZES[1..])),
-            compute("small hiders", wgsl::cover, &pick_layout, Some(&SIZES[..2])),
-            compute("depth in steps", || wgsl::PYRAMID.into(), &pyramid_layout, None),
+            compute("small hiders", wgsl::cover, &pick_layout, Some(&small)),
+            compute("depth in steps", steps, &pyramid_layout, None),
             Order::new("hiders' depth", draw),
         ];
         if gpu.setup.two_passes() {
@@ -171,6 +208,8 @@ impl Cover {
             args,
             fresh,
             first_pass,
+            is_fine: lean,
+            into_light,
         })
     }
 
@@ -178,9 +217,9 @@ impl Cover {
         &self,
         gpu: &Gpu,
         asked: &GpuBindGroupLayout,
-        width: u32,
-        height: u32,
+        light: &GpuTexture,
     ) -> Result<Screen, String> {
+        let [width, height] = [light.width(), light.height()];
         let texture =
             |label: &str, format: &str, size: [u32; 2], usage: u32, [levels, samples]: [u32; 2]| {
                 let d = obj(&[
@@ -195,17 +234,19 @@ impl Cover {
                 t.map_err(|e| message(&e))
             };
         let half = [width.div_ceil(2), height.div_ceil(2)];
-        let usage = RENDER_ATTACHMENT | TEXTURE_BINDING;
-        let depth = texture("hiders' depth", "depth32float", half, usage, [1, SAMPLES])?;
-        // Whole squares at every level: 32 pixels of the depth picture.
-        let groups = half.map(|n| n.div_ceil(32));
+        let depth = match self.into_light {
+            true => texture("hiders' own depth", "depth32float", [width, height], RENDER_ATTACHMENT | TRANSIENT_ATTACHMENT, [1, 1])?,
+            false => texture("hiders' depth", "depth32float", half, RENDER_ATTACHMENT | TEXTURE_BINDING, [1, SAMPLES])?,
+        };
+        // Whole squares at every level: 32 pixels of the depth picture, or 16 where the squares are half as wide.
+        let groups = half.map(|n| n.div_ceil(if self.is_fine { 16 } else { 32 }));
         let usage = STORAGE_BINDING | TEXTURE_BINDING;
         let size = groups.map(|n| n * 8);
         let grid = texture("hidden beyond", "r32float", size, usage, [LEVELS, 1])?;
         let view = |t: &GpuTexture| -> Result<JsValue, String> {
             Ok(t.create_view().map_err(|e| message(&e))?.into())
         };
-        let mut parts = vec![(0, view(&depth)?)];
+        let mut parts = vec![(0, view(if self.into_light { light } else { &depth })?)];
         for level in 0..LEVELS {
             let d = obj(&[("baseMipLevel", level.into()), ("mipLevelCount", 1.into())]);
             let v = grid.create_view_with_descriptor(d.unchecked_ref());
@@ -216,7 +257,7 @@ impl Cover {
         let attachment = obj(&[
             ("view", view(&depth)?),
             ("depthLoadOp", "clear".into()),
-            ("depthStoreOp", "store".into()),
+            ("depthStoreOp", if self.into_light { "discard" } else { "store" }.into()),
             ("depthClearValue", 0.into()),
         ]);
         let more = obj(&[
@@ -224,17 +265,23 @@ impl Cover {
             ("depthLoadOp", "load".into()),
             ("depthStoreOp", "store".into()),
         ]);
+        let color = |load: &str| -> Result<JsValue, String> {
+            Ok(match self.into_light {
+                true => list(&[&obj(&[("view", view(light)?), ("loadOp", load.into()), ("storeOp", "store".into())])]),
+                false => Array::new().into(),
+            })
+        };
+        let depth_pass = obj(&[("colorAttachments", color("clear")?), ("depthStencilAttachment", attachment.into())]);
+        let more_pass = obj(&[("colorAttachments", color("load")?)]);
+        if !self.into_light {
+            set(&more_pass, "depthStencilAttachment", &more);
+        }
         Ok(Screen {
             depth,
             grid,
-            depth_pass: obj(&[
-                ("colorAttachments", Array::new().into()),
-                ("depthStencilAttachment", attachment.into()),
-            ]),
-            more_pass: obj(&[
-                ("colorAttachments", Array::new().into()),
-                ("depthStencilAttachment", more.into()),
-            ]),
+            into_light: self.into_light,
+            depth_pass,
+            more_pass,
             pyramid,
             groups,
             seen,
@@ -296,8 +343,8 @@ impl Cover {
         if let (Ok(pass), Some(draw)) = (encoder.begin_render_pass(screen.depth_pass.unchecked_ref()), self.draw.0.get()) {
             pass.set_pipeline(draw);
             pass.set_bind_group(0, Some(&*self.draw.1.now()));
-            let half = size.map(|n| n.div_ceil(2) as f32);
-            pass.set_viewport(0.0, 0.0, half[0], half[1], 0.0, 1.0);
+            let [wide, high] = screen.across(size);
+            pass.set_viewport(0.0, 0.0, wide, high, 0.0, 1.0);
             pass.draw_indirect_with_u32(&self.args, 0);
             pass.end();
         }
@@ -307,8 +354,8 @@ impl Cover {
     /// Draws on top of the hiders, whatever `draws` does, and then finds out anew what all of it hides.
     pub(crate) fn add(&self, encoder: &GpuCommandEncoder, screen: &Screen, size: [u32; 2], draws: impl FnOnce(&web_sys::GpuRenderPassEncoder)) {
         if let Ok(pass) = encoder.begin_render_pass(screen.more_pass.unchecked_ref()) {
-            let half = size.map(|n| n.div_ceil(2) as f32);
-            pass.set_viewport(0.0, 0.0, half[0], half[1], 0.0, 1.0);
+            let [wide, high] = screen.across(size);
+            pass.set_viewport(0.0, 0.0, wide, high, 0.0, 1.0);
             draws(&pass);
             pass.end();
         }
@@ -358,6 +405,16 @@ impl Grid {
 }
 
 impl Screen {
+    /// Pixels that hiders are drawn over, in a picture of this size.
+    pub(crate) fn across(&self, size: [u32; 2]) -> [f32; 2] {
+        size.map(|n| if self.into_light { n } else { n.div_ceil(2) } as f32)
+    }
+
+    /// What says after the world is drawn how far off things are: see `into_light`.
+    pub(crate) fn tells(&self) -> &GpuTexture {
+        if self.into_light { &self.grid } else { &self.depth }
+    }
+
     pub(crate) fn destroy(&self) {
         self.depth.destroy();
         self.grid.destroy();

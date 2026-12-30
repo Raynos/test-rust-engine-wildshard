@@ -89,7 +89,7 @@ impl Brain {
                 }
                 let least = if k.tier & (MODEL | COPIES) != 0 { self.nearest(at, n.cell, k.group, false) } else { Least::BOX };
                 let away = eye.max(least.near);
-                let reach = self.reach_of(&k, n.reach, n.cap).0;
+                let reach = self.reach_of(n.cell, &k, n.reach, n.cap).0;
                 if away <= within && away < reach && least.until < 0.0 {
                     most = most.max(self.px(reach, away));
                 }
@@ -173,9 +173,9 @@ impl Brain {
                 continue;
             }
             let least = if k.tier & (MODEL | COPIES) != 0 { self.nearest(at, n.cell, k.group, false) } else { Least::BOX };
-            let (reach, cap) = self.reach_of(&k, n.reach, n.cap);
+            let (reach, cap) = self.reach_of(n.cell, &k, n.reach, n.cap);
             let held = self.seats.held(content, Needing::of(&k), tight);
-            let seen = self.kid_seen(n, sure, bit, n.cell, &bx);
+            let seen = self.kid_seen(n, sure, bit, [n.cell, k.group], &bx);
             if self.is_wrong_without(at, &bx, (eye, least), [reach, cap, held], seen, within)
                 && self.by_key.get(key(n.cell, k.group)).is_none_or(|id| !self.nodes[id as usize].is(ON))
             {
@@ -193,7 +193,7 @@ impl Brain {
             return false;
         }
         let shown = self.shown_at(n);
-        if self.lacks_near(n, shown) && self.waits_for_near(n, shown) && self.px(self.live[1].min(n.reach), away) >= self.fly_px() * 1.02 {
+        if shown <= self.live[1] && self.lacks_near(n, shown) && self.waits_for_near(n, shown) && self.px(self.live[1].min(n.reach), away) >= self.fly_px() * 1.02 {
             return true;
         }
         // Where the textures find no room, waiting brings none.
@@ -206,10 +206,11 @@ impl Brain {
             if t.is_near() || t.tiles & SKY != 0 {
                 return false;
             }
-            if crate::load::is_too_sharp(t.reach, self.stats.sharp) {
+            let kept = self.sharp_to(&t, self.stats.sharp);
+            if kept <= 0.0 {
                 return false;
             }
-            let reach = (t.reach * self.stats.sharp * self.line_share).min(n.reach);
+            let reach = (kept * self.line_share).min(n.reach);
             let shows = self.soften(&self.soft_near, reach, n.cap).min(self.held_worn(n, t.tiles & PICTURE != 0));
             let there = || self.tiles.table.get(key(content, t.block)).is_some_and(|t| self.tiles.assets[t as usize].state == State::Live);
             away < shows && self.px(reach, away) * BLUR_COUNTS >= self.fly_px() * 1.02 && !there()

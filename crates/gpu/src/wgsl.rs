@@ -36,6 +36,7 @@ const HIDES_NO_POINTS: &str = include_str!("wgsl/hides_no_points.wgsl");
 const PASSES: &str = include_str!("wgsl/passes.wgsl");
 const COVER: &str = include_str!("wgsl/cover.wgsl");
 const TRUNKS: &str = include_str!("wgsl/trunks.wgsl");
+const SHOWN: &str = include_str!("wgsl/shown.wgsl");
 const COVER_DRAW: &str = include_str!("wgsl/cover_draw.wgsl");
 pub const PYRAMID: &str = include_str!("wgsl/pyramid.wgsl");
 const PLANT: &str = include_str!("wgsl/plant.wgsl");
@@ -85,6 +86,20 @@ pub const BLOOM: &str = concat!(
 pub const BEAMS: &str = include_str!("wgsl/beams.wgsl");
 /// The steps that draw out shafts of sun: `Painter::Shafts`.
 pub const SHAFTS: &str = include_str!("wgsl/shafts.wgsl");
+/// The same where the world's own depth isn't kept, `Trials::lean`: the last step goes by the small picture of what hides, which
+/// is made anyway and is half as large each way, as that step is.
+pub fn shafts_by_hiders() -> String {
+    let whole = "min(vec2u(at.xy) * 2u, vec2u(ws_sun[1].xy) - 1u)";
+    SHAFTS.replacen(whole, "min(vec2u(at.xy), (vec2u(ws_sun[1].xy) + 1u) / 2u - 1u)", 1)
+}
+
+/// The same where what hides was drawn into the light, which is the world's own by then: `cover::into_light`. The coarse grid stays, and
+/// has the farthest depth of each four pixels of the picture.
+pub fn shafts_by_grid() -> String {
+    let load = "textureLoad(ws_depth, min(vec2u(at.xy) * 2u, vec2u(ws_sun[1].xy) - 1u), 0)";
+    let grid = "textureLoad(ws_depth, min(vec2u(at.xy) / 2u, textureDimensions(ws_depth) - 1u), 0).r";
+    SHAFTS.replacen(load, grid, 1).replacen("texture_depth_multisampled_2d", "texture_2d<f32>", 1).replacen("fn lay(", "fn lay_far(", 1)
+}
 
 /// Shaders in one group.
 pub const GROUP_SIZE: usize = 8;
@@ -136,7 +151,7 @@ pub struct Uses {
     pub numbers: bool,
     /// Some of its small pictures may lie on the card whole, and the page puts them there.
     pub small: bool,
-    /// It has some of the world's air, and the page draws that. Asked for each pixel, code that does nothing cost a village 2 %.
+    /// It has some of the world's air, and the page draws that. Asked for each pixel, code that does nothing cost one zone 2 %.
     pub air: bool,
 }
 
@@ -596,8 +611,45 @@ pub(crate) const FILL_ROW: &str = "const FILL_ROW = 4096u;\n";
 /// compute shader: pages, copies of models, their parts, plants, clusters, what to do if not all
 /// fits, sizes of the draw lists, the order in them, indices. The first five may run twice.
 pub fn cut_steps(sizes: &crate::rows::PoolSizes) -> [(&'static str, String); 11] {
-    steps(sizes, [HIDDEN, HIDDEN_POINTS])
+    if !sizes.trials.lean {
+        return steps(sizes, [HIDDEN, HIDDEN_POINTS]);
+    }
+    let mut all = steps(sizes, [&hidden_fine(), HIDDEN_POINTS]);
+    all[4].1 = all[4].1.replacen("  //@first\n", TOO_SMALL, 1);
+    all
 }
+
+/// What `pyramid_fine` made, in squares of half the side. As far as with the usual ones it looks at up to 16 of the largest each way.
+fn hidden_fine() -> String {
+    HIDDEN.replacen("ws_frame.screen.xy / 8.0;", "ws_frame.screen.xy / 4.0;", 1).replacen("if (count.x * count.y > 64)", "if (count.x * count.y > 256)", 1)
+}
+
+/// The same picture of what hides for a computer whose list is short. All far land lies in a few rows of the picture, and a square of
+/// eight pixels there nearly always reaches over the edge of the hill in front.
+pub fn pyramid_fine() -> String {
+    PYRAMID.replacen("const SQUARE = 4;", "const SQUARE = 2;", 1)
+}
+
+/// And from the light, where the hiders' depth lies in one number a pixel: `HIDES`. A sample for each pixel of the screen, as with four
+/// in a picture of half the size, and squares as large as in `pyramid_fine`.
+pub fn pyramid_of_light() -> String {
+    let (from, to) = PYRAMID.split_once("  return min(\n").expect("four samples are read");
+    let (_, to) = to.split_once("  );\n").expect("and no more");
+    format!("{from}  return textureLoad(ws_depth, at, 0).r;\n{to}").replacen("texture_depth_multisampled_2d", "texture_2d<f32>", 1)
+}
+
+/// For whatever hides, behind its own `vs`: its depth as a colour of sixteen bits. It is a thousandth farther than it stands, more than
+/// those bits are ever off, so nothing is taken for hidden that isn't.
+pub const HIDES: &str = "
+@fragment fn fs_hides(@builtin(position) at: vec4f) -> @location(0) vec4f {
+  return vec4f(max(at.z * 0.9990234375 - 5.9604645e-8, 0.0), 0.0, 0.0, 0.0);
+}
+";
+
+/// A cluster of a copy that is smaller than half a pixel shows nowhere. The land's own go on: many small ones side by side may be a hill.
+const TOO_SMALL: &str = "  if (placed.bits == FROM_TABLE && placed.instance != ws_cell_row(placed.material & 0x1fffu).instance && ws_frame.soft.w >= 0.0
+      && radius * ws_frame.screen.y < 0.5 * length(ws_frame.up.xyz) * length(at)) { return; }
+";
 
 /// Those of `cut_steps` that ask what is hidden and without which there is no picture, each with its place there, but without that
 /// question: what answers it isn't made yet when the first pictures are drawn. A phone makes them in half the time. They read and
@@ -609,6 +661,7 @@ pub fn first_steps(sizes: &crate::rows::PoolSizes) -> [(usize, &'static str, Str
 
 /// `hides`: the texts that say what is hidden, for balls and for the points of a cluster.
 fn steps(sizes: &crate::rows::PoolSizes, [hidden, points]: [&str; 2]) -> [(&'static str, String); 11] {
+    let lean = sizes.trials.lean;
     let sizes = format!(
         "const INDICES = {}u;\nconst SEEN = {}u;\nconst PLACED = {}u;\n\
          const SPOTS = {}u;\nconst CHORES = {}u;\n{FILL_ROW}",
@@ -639,6 +692,197 @@ fn steps(sizes: &crate::rows::PoolSizes, [hidden, points]: [&str; 2]) -> [(&'sta
         ("sums", format!("{WORLD}{CUT}{SUMS}")),
         ("fill", format!("{sizes}{WORLD}{CUT}{FILL}{BUCKETS}")),
     ]
+    .map(|(name, code)| (name, if lean { with_coarse_way_out(name, code) } else { code }))
+}
+
+/// How small a copy looks, as a rank: by how many times its ball's radius it is away. `ws_rank` goes by the distance of the zone, and
+/// to that all of one's own zone is near, and a giant tree on the skyline as far as the grass at its foot.
+const RANK_NEAR: &str = "fn ws_rank_near(far: f32, radius: f32) -> u32 { return min(u32(4.0 * log2(1.0 + max(far, 0.0) / max(10.0 * radius, 1e-3))), RANKS / 2u - 1u) * 2u + 1u; }\n";
+/// `main` asks before it knows how a copy is turned, so it takes a rank that is never above that of `place`.
+const RANK_FIRST: &str = "var<private> ws_lies: u32;\nvar<private> ws_limit: u32;\nvar<private> ws_tree: bool;\n";
+
+/// A copy that finds no room is drawn as if it were so many times as far away. In its very last form a fir is a bare trunk, since its
+/// crown ends before that: the next forms still have one.
+/// And metres from which on trees get coarser sooner than all else. Half of a picture's triangles were leaves of trees farther off than
+/// that. One `d` metres away has the detail of `d * (d / CROWNS_FROM) ^ CROWNS_BY`, and never less than one three times as far. A coarser
+/// form has fewer leaves that are wider, so its crown stays as full. But that is for trees that look small, going over between `CROWNS_DOTS`:
+/// giant firs 300 m away are hundreds of pixels wide, and their twigs were plates.
+/// The very last form of many crowns is a box, or nothing but a trunk, and the one before it can be the same. Such a form is off by over
+/// `BOX_ERROR` of the tree's ball. A tree whose ball is over `BOX` pixels wide never shows these two, however full the list is: what it
+/// `wants` then grows until the form before them is wholly there. In between the one goes over into the other.
+const COARSER: &str = "const COARSER = 4.0;\nconst CROWNS_FROM = 60.0;\nconst CROWNS_BY = 1.0;\nconst CROWNS_DOTS = vec2f(60.0, 150.0);\nconst BOX = vec2f(12.0, 18.0);\nconst BOX_ERROR = 0.045;
+fn ws_no_box(wants: f32, cell: Cell, first: u32, parts: u32, radius: f32, at: vec3f, round: f32, coarse: bool) -> f32 {
+  let middle = length(at - ws_frame.detail.xyz);
+  let dots = round / max(middle, 1e-3) * ws_frame.screen.y / length(ws_frame.up.xyz);
+  if (dots <= BOX.x) { return wants; }
+  var k = 0u;
+  while (k < parts && ws_part_error(cell, first + k) > 1e30) { k++; }
+  if (k >= parts) { return wants; }
+  let last = ws_part_error(cell, first + k);
+  if (last < BOX_ERROR * 2.0 * radius) { return wants; }
+  // A step's error is at most half of the one before it.
+  while (k + 1u < parts && ws_part_error(cell, first + k) > 0.55 * last) { k++; }
+  let error = max(ws_part_error(cell, first + k), 0.03 * 2.0 * radius);
+  let far = select(middle + round, max(middle + round, COARSER * max(middle - round, round)), coarse);
+  // Its reach is just so much longer that the slide of `choose` is over, by the same band as there, and the next form begins no sooner. Softened,
+  // half the error still has 0.71 of the reach: with 1.85 times the distance that form came too, with several times the triangles.
+  let band = min(0.445, 1.0 - 0.5 * exp2(min(0.5, ws_frame.soft.y)));
+  let needs = 0.995 / (1.0 - band) * far * smoothstep(BOX.x, BOX.y, dots);
+  let more = needs / max(ws_reach(error, wants), 1e-6);
+  if (more <= 1.0) { return wants; }
+  // Softened, the reach grows only with the root.
+  return wants * select(more, more * more, ws_reach(error, wants * more) < 0.999 * needs);
+}
+";
+
+/// When the lists are full, all distances at which copies leave shrink by one number. A tree gets thin by that, down to its trunk, and a fir
+/// 40 m away stood there as a bare pole. So here it is only what looks small that goes: a copy counts as farther off by as much as it is
+/// farther than `LARGE` times its ball's radius, up to that number. And a tree's distance never shrinks: its crown would go before its
+/// trunk. If the list of triangles is short, `crowd` makes whole trees coarser instead. `ws_starts_at` is the same the other way round, for a shape that stands
+/// in for such a copy. It begins a little nearer, for its ball may be larger than that of what it stands for.
+const THINS: &str = "const LARGE = 12.0;\nfn ws_thins(far: f32, radius: f32) -> f32 { return far * clamp(far / (LARGE * max(radius, 1e-3)), 1.0, ws_frame.right.w); }\nfn ws_starts_at(far: f32, starts: f32, radius: f32) -> f32 {\n  let at = min(max(starts / ws_frame.right.w, min(starts, sqrt(starts * 0.8 * LARGE * radius))), ws_frame.copies.x);\n  return clamp((far - at) / STARTS_IN + 1.0, 0.0, 1.0);\n}\n";
+
+/// For `Trials::lean`, whose list of triangles is short: what of the steps is written otherwise, step by step. If the list is full,
+/// copies count by how small they look, and those that find no room are drawn in a coarser shape, down to a quarter of the
+/// size of the last whole ones. Only what is smaller still is left out. As it was, a full list took away all copies of one's own zone.
+const COARSE_WAY_OUT: [(&str, &str, &str); 46] = [
+    // Where the short list lets a meadow stand less far out, those that stay get wider. But only from where the first ones go: nearer than that
+    // all are there, and wheat had ears like flat flakes right before the eye.
+    ("grow", "clamp(1.0 / max(ws_frame.cut.y, 0.01), 1.0, 1.75)",
+     "clamp(min(1.0 / max(ws_frame.cut.y, 0.01), far / max(reach / 8.0 * ws_frame.cut.y * select(1.0, own, own > 0.0), 0.1)), 1.0, 1.75)"),
+    ("main", "@compute @workgroup_size(64)\n", THINS),
+    ("place", "@compute @workgroup_size(64)\n", THINS),
+    // How large its copies are isn't known there, so whatever none of them can be is all that goes.
+    ("main", "(page_far - ROUNDED) * ws_frame.right.w > some.gone_at", "page_far - ROUNDED > some.gone_at"),
+    ("main", "  let far = (length(at - ws_frame.detail.xyz) - ROUNDED) * ws_frame.right.w;\n  if (run.gone_at > 0.0 && far >= run.gone_at) { return false; }\n",
+     "  let off = length(at - ws_frame.detail.xyz) - ROUNDED;\n  if (run.gone_at > 0.0 && off >= run.gone_at) { return false; }\n"),
+    ("main", "  if (!ws_ball_in_view(at, run.reach * big + 2.0 + ROUNDED)) { return false; }\n",
+     "  let far = select(ws_thins(off, run.ball * big), off, ws_tree);\n  if (run.gone_at > 0.0 && far >= run.gone_at) { return false; }\n  if (!ws_ball_in_view(at, run.reach * big + 2.0 + ROUNDED)) { return false; }\n"),
+    ("main", "ws_starts(length(at - ws_frame.detail.xyz) + ROUNDED, run.thin_from)", "ws_starts_at(length(at - ws_frame.detail.xyz) + ROUNDED, run.thin_from, run.ball * big)"),
+    ("place", "    let far = length(ws_from_eye(carrier, pos) - ws_frame.detail.xyz) * ws_frame.right.w;\n",
+     "    let off = length(ws_from_eye(carrier, pos) - ws_frame.detail.xyz);\n    let far = select(ws_thins(off, big * ball.w), off, tree);\n"),
+    ("place", "ws_starts(length(ws_from_eye(carrier, pos) - ws_frame.detail.xyz), thin_from)", "ws_starts_at(length(ws_from_eye(carrier, pos) - ws_frame.detail.xyz), thin_from, big * ball.w)"),
+    ("main", "  if (end != 0u && rank + 1u >= end) { return; }   // copies rank right after their land\n",
+     "  ws_lies = rank + 1u;\n  ws_limit = select(0xffffffffu, end + (atomicLoad(&ws_spots_next.instances) & 255u), end != 0u);\n"),
+    ("main", "  let carrier = select(cell.instance,", "  if (!stands && ws_lies >= ws_limit) { return; }\n  let carrier = select(cell.instance,"),
+    ("main", "    var listed = 0u;\n",
+     "    var listed = 0u;\n    ws_tree = stands && ws_tables[MODELS_AT + (cell.models + (ws_pages[run] & 0xffffu)) * 8u + 2u] != 0u;\n    if (stands) { ws_lies = RANKS - 1u; }\n"),
+    ("main", "  // Less than half of one of the 255 steps is nothing in `place`",
+     "  let lies = ws_rank_near(length(at) - run.reach * big - ROUNDED, run.ball * big);\n  if (lies >= ws_limit) { return false; }\n  ws_lies = min(ws_lies, lies);\n  // Less than half of one of the 255 steps is nothing in `place`"),
+    ("main", "ws_spots_next.wanted[rank + 1u]", "ws_spots_next.wanted[ws_lies]"),
+    ("place", "  // Shrinking away doesn't change which detail it asks for",
+     "  let lies = ws_rank_near(length(at) - ball.w * big, ball.w * big);\n  let coarse = ws_spots_done[6] != 0u && lies >= ws_spots_done[6];\n  if (coarse && lies >= ws_spots_done[6] + (ws_spots_done[4] & 255u)) { return; }\n  if (!tree && ws_dots(at, ball.w * big) < LEAST_DOTS) { return; }\n  atomicAdd(&ws_chores_next.wanted[RANKS + select(RANKS / 2u, 0u, tree) + (lies >> 1u)], 1u);\n  // Shrinking away doesn't change which detail it asks for"),
+    // Its rank goes along in the last five bits of its size, and both steps reckon with the size that comes of it.
+    ("place", "  var few = 0u;\n", "  if (coarse) { away = max(away, unpack2x16float(pack2x16float(vec2f(min(COARSER * max(nearest, ball.w * big), 60000.0), 0.0))).x); nearest = away; }\n  let marked = bitcast<f32>((bitcast<u32>(wants) & ~31u) | (lies >> 1u));\n  var few = 0u;\n"),
+    ("place", " * big * ws_frame.cut.x >= nearest", " * marked * ws_frame.cut.x >= nearest"),
+    // Crowns get coarser sooner, the whole copy by one number: so it has no hole and nothing twice.
+    ("place", "  var nearest = ", "  let sooner = clamp(CROWNS_BY * log2(max(length(at - ws_frame.detail.xyz), 1.0) / CROWNS_FROM), 0.0, 1.5);\n  var wants = big * select(1.0, exp2(-sooner * (1.0 - smoothstep(CROWNS_DOTS.x, CROWNS_DOTS.y, ws_dots(at, ball.w * big)))), tree);\n  if (tree && (!coarse || lies < (ws_spots_done[4] >> 9u))) { wants = ws_no_box(wants, cell, first_part, parts, ball.w, at, ball.w * big, coarse); }\n  var nearest = "),
+    ("place", "ws_reach(ws_part_error(cell, first_part + top), big)", "ws_reach(ws_part_error(cell, first_part + top), wants)"),
+    ("place", "@compute @workgroup_size(64)\n", COARSER),
+    ("place", "@compute @workgroup_size(64)\n", DOTS),
+    ("place", "| leaves, shrunk, big);", "| leaves, shrunk, marked);"),
+    ("place", "ws_chores_next.wanted[ws_rank(cell.cell, true)]", "ws_chores_next.wanted[lies]"),
+    ("choose", "  let rank = ws_rank(cell.cell, true);", "  let rank = (bitcast<u32>(chore.big) & 31u) * 2u + 1u;"),
+    // A cluster goes along with whether its copy is a large one, in a bit that the number of its zone's row never has. So what finds no
+    // room is a whole small copy, and never the trunk of a large one, whose clusters are narrow.
+    ("choose", "@compute @workgroup_size(64)\n", LARGE_COPIES),
+    ("choose", "ws_offer(c, chore.instance, row, ", "ws_offer(c, chore.instance, row | select(0u, OF_LARGE, (bitcast<u32>(chore.big) & 31u) < ws_large_ranks()), "),
+    ("cull", "    let cell = ws_cell_row(material);\n", "    material &= 0x1fffu;\n    let cell = ws_cell_row(material);\n"),
+    // Plants of fields have no rank, so what they take is off the room before all others share it. The rest is for coarse copies.
+    ("crowd", "f32(room / 3u) * 0.9", "max(f32(room / 3u) - plants, f32(room / 3u) * 0.4) * 0.8"),
+    ("crowd", "  let drawn = f32(indices) / 3.0 * ", "  let plants = f32(atomicLoad(&ws_lists.steps[1021]));\n  let drawn = max(f32(indices) / 3.0 - plants, 0.0) * "),
+    // All land comes before all copies, and stays. As it was, a full list left a zone 850 m away as its far shape: a tower was a spike.
+    ("crowd", "  var end = 0u;\n",
+     "  let dropped = atomicLoad(&ws_spots_next.lost) + atomicLoad(&ws_chores_next.lost);
+  var land = vec2f(0.0);
+  for (var i = 0u; i < RANKS; i += 2u) {
+    land += vec2f(f32(atomicLoad(&ws_clusters_next.wanted[i])), f32(atomicLoad(&ws_clusters_next.wanted[RANKS + i])) * share);
+  }
+  // Counted, not reckoned: what of the list is neither plants nor copies.
+  let own = f32(indices) / 3.0 - plants - f32(atomicLoad(&ws_lists.steps[1022]));
+  land.y = max(land.y * 0.5, own * f32(clusters) / f32(max(had, 1u)) * f32(seen) / f32(clamp(seen, 1u, SEEN - WARM_CLUSTERS)));
+  let rest = max(f32(room / 3u) - plants, 0.0) * 0.98;
+  let stays = land.y <= rest && sum.x + land.x <= most.x;
+  // Ranks go by how large a thing looks: up to this one all are over `LARGE_DOTS`.
+  let large = ws_large_ranks();
+  // Up to this one all are over `BOXED_DOTS`.
+  let near = min(u32(4.0 * log2(1.0 + ws_frame.screen.y / length(ws_frame.up.xyz) / (10.0 * BOXED_DOTS))) + 1u, large);
+  var trees = 0u;
+  var things = 0u;
+  var held = 0u;
+  for (var i = 0u; i < large; i++) {
+    held = select(held, trees, i == near);
+    trees += atomicLoad(&ws_chores_next.wanted[RANKS + i]);
+    things += atomicLoad(&ws_chores_next.wanted[RANKS + RANKS / 2u + i]);
+  }
+  held = select(held, trees, near == large);
+  let coarsest = f32(trees) * BOX_TRIANGLES + f32(things) * THING_TRIANGLES;
+  let better = max(rest - land.y - coarsest, 0.0);
+  var bounds = most;
+  if (stays) {
+    sum += vec4f(land, 0.0, 0.0);
+    // Coarse copies have clusters too.
+    bounds.x = max(bounds.x * 0.8, sum.x);
+    // Trees that may never be a box come before the best forms of others.
+    bounds.y = sum.y + better * 0.5 - clamp(f32(held) * CROWN_TRIANGLES - better * 0.5, 0.0, better * 0.5);
+  }
+  var end = 0u;\n"),
+    // Many that are looked at face away, and then the shorter list of those that are seen holds what is left.
+    ("crowd", "vec4f(f32(min(PLACED, SEEN) - FAR_SHAPES),", "vec4f(min(f32(PLACED - FAR_SHAPES), f32(SEEN - FAR_SHAPES) * f32(had) / f32(clamp(seen, 1u, had + 1u))),"),
+    ("crowd", "any(sum > most)", "any(sum > bounds)"),
+    ("crowd", "@compute @workgroup_size(256)\n", FORMS),
+    ("crowd", "@compute @workgroup_size(256)\n", LARGE_COPIES),
+    // The largest crowns that find no room for their best form still get the one before the box: those over `BOXED_DOTS` out of all that is left,
+    // and smaller ones out of half of it. Behind a hill whole trees stood as green boxes 58 dots wide.
+    ("crowd", "  end = max(end, 1u);\n", "  end = max(end, 1u);
+  var crowns = end / 2u;
+  var left = better * select(0.0, 0.5, stays);
+  for (; crowns < large; crowns++) {
+    left -= f32(atomicLoad(&ws_chores_next.wanted[RANKS + crowns])) * CROWN_TRIANGLES;
+    // Large ones may take the other half too. What all of it isn't enough for gets its last form: a box is whole, and a crown out of a full list isn't.
+    if (left < select(better * select(0.0, -0.5, stays), 0.0, crowns >= near)) { break; }
+  }\n"),
+    ("crowd", "    let grow = select(1.0, more,", "    let grow = select(select(1.0, 0.0, stays), more,"),
+    ("main", "  let instead = end != 0u &&", "  let instead = end != 0u && (atomicLoad(&ws_spots_next.instances) & 256u) == 0u &&"),
+    // Clusters and triangles are fewer that way. A list of copies or parts that is full is as full with coarse ones.
+    ("crowd", "  atomicStore(&ws_spots_next.instances, 0u);", "  atomicStore(&ws_spots_next.instances, select(0u, max(16u, large * 2u - min(end, large * 2u)), dropped == 0u) | select(0u, 256u, stays) | ((crowns * 2u) << 9u));"),
+    ("crowd", "  atomicStore(&ws_lists.seen, ws_lists.already);\n", "  atomicStore(&ws_lists.seen, ws_lists.already);\n  atomicStore(&ws_lists.steps[1019], min(trees, 0xffffu) | (min(things, 0xffffu) << 16u));\n  atomicStore(&ws_lists.steps[1020], max(u32(select(0.15 * rest, rest - min(land.y, rest), stays)), 1u));\n"),
+    ("main", "@compute @workgroup_size(64)\n", RANK_NEAR),
+    ("main", "@compute @workgroup_size(64)\n", RANK_FIRST),
+    ("place", "@compute @workgroup_size(64)\n", RANK_NEAR),
+    // What the list is made of, in the last three words of `steps`, which no list has: `GpuSample::made_of`.
+    ("cull", "  atomicAdd(&ws_lists.rows[list], triangles * 3u);\n",
+     "  atomicAdd(&ws_lists.rows[list], triangles * 3u);\n  let made = select(select(select(3u, 2u, any(ws_home(inst) != ws_frame.cam_cell.xy)), 1u, placed.instance >= ws_frame.counts.z), 0u, (inst.space & GROWN) != 0u);\n  if (made < 3u) { atomicAdd(&ws_lists.steps[1021u + made], triangles); }\n"),
+    // Whatever was reckoned wrong, copies only get what land and plants leave, and small ones less of it: so never the ground has a hole.
+    // What a large one loses by that is told, and detail gives way until nothing is lost.
+    ("cull", "  //@drawn\n",
+     "  let left = atomicLoad(&ws_lists.steps[1020]);\n  if (left != 0u && placed.instance >= ws_frame.counts.z && (inst.space & GROWN) == 0u) {\n    let large = placed.bits == FROM_TABLE && (placed.material & 0x8000u) != 0u;\n    if (atomicAdd(&ws_lists.steps[1018], triangles) + triangles > select(left - left / 4u, left, large)) {\n      if (large) { atomicAdd(&ws_lists.lost, triangles); }\n      if (large && (c.flags & LOOSE) != 0u) { atomicAdd(&ws_lists.steps[1017], triangles); }\n      return;\n    }\n  }\n  //@drawn\n"),
+    // How much of that were leaves goes in the last ten bits: `GpuSample::lost_leaves`.
+    ("share", "ws_lists.seen), lost, ws_clusters_done[3]",
+     "ws_lists.seen), min(lost, 0x3fffffu) | (min((atomicLoad(&ws_lists.steps[1017]) + 2047u) / 2048u, 1023u) << 22u), ws_clusters_done[3]"),
+    ("share", "max(ws_chores_done[3], ws_chores_done[6]), 0u, 0u);",
+     "max(ws_chores_done[3], ws_chores_done[6]), min(atomicLoad(&ws_lists.steps[1021]) / 2048u, 1023u) | (min(atomicLoad(&ws_lists.steps[1022]) / 2048u, 1023u) << 10u) | (min(atomicLoad(&ws_lists.steps[1023]) / 2048u, 1023u) << 20u), atomicLoad(&ws_lists.steps[1019]));"),
+];
+
+/// If not all fits: land first, then plants, which have a share of their own, then the coarsest form of every copy over so many dots, and
+/// what is left goes to better forms, the largest first. Half of it to the best, half to crowns that would be a box. Triangles that a
+/// form has: counted in the trees' files, and reckoned for all other things.
+const FORMS: &str = "const BOX_TRIANGLES = 15.0;\nconst THING_TRIANGLES = 60.0;\nconst CROWN_TRIANGLES = 400.0;\nconst BOXED_DOTS = 45.0;\n";
+/// Ranks go by how large a thing looks: in the first so many all copies are over `LARGE_DOTS`. `stream` has the same: `Brain::look_for_left`.
+const LARGE_COPIES: &str = "const LARGE_DOTS = 6.4;\nconst OF_LARGE = 0x8000u;\nfn ws_large_ranks() -> u32 { return min(u32(4.0 * log2(1.0 + ws_frame.screen.y / length(ws_frame.up.xyz) / (10.0 * LARGE_DOTS))) + 1u, RANKS / 2u); }\n";
+/// Dots from one side of a ball to the other. Whatever isn't a tree ends below `LEAST_DOTS`.
+const DOTS: &str = "const LEAST_DOTS = 1.5;\nfn ws_dots(at: vec3f, radius: f32) -> f32 { return radius * ws_frame.screen.y / (length(ws_frame.up.xyz) * max(length(at), 1e-3)); }\n";
+
+/// A lean computer's, for whoever goes through all texts.
+fn lean_sizes() -> crate::rows::PoolSizes {
+    let trials = crate::rows::Trials { lean: true, tight: true, ..Default::default() };
+    crate::rows::PoolSizes { trials, ..crate::rows::PoolSizes::LAPTOP }.lean()
+}
+
+fn with_coarse_way_out(name: &str, code: String) -> String {
+    COARSE_WAY_OUT.iter().filter(|w| w.0 == name).fold(code, |code, &(_, from, to)| {
+        if [RANK_NEAR, RANK_FIRST, COARSER, FORMS, LARGE_COPIES, DOTS, THINS].contains(&to) { code.replacen(from, &format!("{to}{from}"), 1) } else { code.replacen(from, to, 1) }
+    })
 }
 
 /// The step `cull` for a world drawn in two passes, see passes.wgsl: for what showed in the last world, and for all others.
@@ -693,6 +937,16 @@ pub fn cover_draw() -> String {
 pub fn trunks() -> String {
     let sizes = format!("const HIDE_DRAWS = {}u;\nconst HIDE_ROOM = {}u;\n", crate::rows::HIDE_SLOTS * 2, crate::rows::HIDE_ROOM);
     format!("{sizes}{WORLD}{CUT}{CELL_TABLE}{TRUNKS}")
+}
+
+/// The same on a lean computer, whose cut has a bit of its own above the number of the zone's row.
+pub fn trunks_lean() -> String {
+    trunks().replacen("ws_cell_row(placed.material & 0xffffu)", "ws_cell_row(placed.material & 0x1fffu)", 1)
+}
+
+/// Notes which pages a picture shows: `shown.rs`.
+pub fn shown() -> String {
+    format!("const SEEN_AT = {}u;\n{WORLD}{SHOWN}", crate::rows::SEEN_AT)
 }
 
 /// The rule for where plants stand, for a test that compares it with the cook's.
@@ -791,25 +1045,136 @@ pub fn tight(code: &str) -> String {
     code.replacen(POINTS[0], POINTS[1], 1)
 }
 
-/// What `thin` changes: a corner no longer hands on the way to the eye, 12 bytes of whole floats for millions of triangles. The
-/// pixel works it out from its own place and depth. Not for the sun's picture: nothing in it gets smaller with the distance, so
-/// there no depth can be read back. The last word stands for a number of `Half4`'s kind.
+/// What `thin` changes: a corner hands on how far away it is, and no longer the whole way to the eye, 4 bytes for 12, for millions of
+/// triangles. The pixel works the way out from its own place. With the distance that the card itself gives a pixel, joints between
+/// paving stones frayed (2026-12-30). Not for the sun's picture: nothing in it gets smaller with the distance. The last word stands
+/// for a number of `Half4`'s kind.
 pub const THIN: [(&str, &str); 4] = [
-    ("  @location(0) @interpolate(perspective, centroid) to_eye: vec4f,   // and baked sky\n", "  @location(0) @interpolate(perspective, centroid) sky: HALF,   // baked\n"),
-    ("  return Packed(v.clip, vec4f(v.to_eye, v.light.y), ", "  return Packed(v.clip, HALF(v.light.y), "),
+    ("  @location(0) @interpolate(perspective, centroid) to_eye: vec4f,   // and baked sky\n", "  @location(7) far: f32,   // along the way one looks, in metres\n  @location(0) @interpolate(perspective, centroid) sky: HALF,   // baked\n"),
+    ("  return Packed(v.clip, vec4f(v.to_eye, v.light.y), ", "  return Packed(v.clip, v.clip.w, HALF(v.light.y), "),
     (
         "fn ws_unpack(p: Packed) -> Varying {\n",
-        "// Frame.right and Frame.up reach the edges of the picture, and the depth that `tie` moves isn't asked.\n\
-         fn ws_to_eye(at: vec4f) -> vec3f {\n  \
-           let n = at.xy * ws_frame.screen.zw * 2.0 - 1.0;\n  \
-           return -(ws_frame.forward.xyz + ws_frame.right.xyz * n.x - ws_frame.up.xyz * n.y) / at.w;\n}\n\
-         fn ws_unpack(p: Packed) -> Varying {\n  let to_eye = ws_to_eye(p.clip);\n",
+        "// Frame.right and Frame.up reach the edges of the picture.\n\
+         fn ws_to_eye(at: vec2f, far: f32) -> vec3f {\n  \
+           let n = at * ws_frame.screen.zw * 2.0 - 1.0;\n  \
+           return -(ws_frame.forward.xyz + ws_frame.right.xyz * n.x - ws_frame.up.xyz * n.y) * far;\n}\n\
+         fn ws_unpack(p: Packed) -> Varying {\n  let to_eye = ws_to_eye(p.clip.xy, p.far);\n",
     ),
     (
         "-p.to_eye.xyz - ws_base(inst), p.to_eye.xyz, vec3f(p.nrm.xyz), p.uv, vec4f(p.col), vec4f(p.extra), vec4f(p.baked),\n                 vec2f(f32(p.nrm.w), p.to_eye.w)",
         "-to_eye - ws_base(inst), to_eye, vec3f(p.nrm.xyz), p.uv, vec4f(p.col), vec4f(p.extra), vec4f(p.baked),\n                 vec2f(f32(p.nrm.w), f32(p.sky))",
     ),
 ];
+/// With `thin` 2, after `THIN`: its row, its flags and which room of its copy it belongs to go in one whole number. The flags are those that
+/// a pixel asks for: TWO_SIDED, FLAT, UNLIT and LOOSE. For up to `THIN_ROWS` rows.
+const THIN_ID: [(&str, &str); 6] = [
+    ("  @location(6) @interpolate(flat) ids: vec2u,   // its row in `ws_seen`; space | cluster flags << 16 | PACKED_BARE | PACKED_GROUND\n",
+     "  @location(6) @interpolate(flat) id: u32,   // its row in `ws_seen` | PACKED_GROUND | PACKED_BARE | flags << 19 | room << 23\n"),
+    ("const PACKED_BARE = 0x1000000u;\nconst PACKED_GROUND = 0x2000000u;", "const PACKED_BARE = 0x40000u;\nconst PACKED_GROUND = 0x20000u;"),
+    ("  let ids = v.ids.x | ((v.ids.z >> 24u) << 16u) | ", "  let room = v.ids.x - (ws_instances[v.ids.w].space & 0x7fffu);\n  let id = row | (((v.ids.z >> 24u) & 7u) << 19u) | ((v.ids.z >> 31u) << 22u) | (room << 23u) | "),
+    ("vec2u(row, ids));\n}\n", "id);\n}\n"),
+    ("  let seen = ws_seen[p.ids.x];\n", "  let seen = ws_seen[p.id & 0x1ffffu];\n"),
+    ("  let look = select(seen.material & 0xffffu, BAKED, (p.ids.y & PACKED_GROUND) != 0u);\n  let bits = ws_bits(seen.bits, (p.ids.y & PACKED_BARE) != 0u) | ((p.ids.y & 0xff0000u) << 8u);\n",
+     "  let look = select(seen.material & 0xffffu, BAKED, (p.id & PACKED_GROUND) != 0u);\n  let bits = ws_bits(seen.bits, (p.id & PACKED_BARE) != 0u) | (((p.id >> 19u) & 7u) << 24u) | (((p.id >> 22u) & 1u) << 31u);\n"),
+];
+const THIN_SPACE: (&str, &str) = ("vec4u(p.ids.y & 0xffffu, look, bits, seen.instance)", "vec4u((inst.space & 0x7fffu) + (p.id >> 23u), look, bits, seen.instance)");
+pub const THIN_ROWS: u32 = 1 << 17;
+/// And the painted look of what is solid hands on no more than it reads: 44 bytes. Its colour's fourth number is the copy's own there, and the
+/// place in the picture of the ground follows from where the pixel lies.
+const THIN_PAINTED: [(&str, &str); 7] = [
+    ("  @location(0) @interpolate(perspective, centroid) sky: HALF,   // baked\n  @location(1) @interpolate(perspective, centroid) uv: vec2f,\n",
+     "  @location(0) @interpolate(perspective, centroid) more: vec2<HALF>,   // baked sky, how much of it is ground\n"),
+    ("  @location(3) @interpolate(perspective, centroid) col: Half4,\n  @location(4) @interpolate(perspective, centroid) extra: Half4,\n", ""),
+    ("  return Packed(v.clip, v.clip.w, HALF(v.light.y), v.uv, ", "  return Packed(v.clip, v.clip.w, vec2<HALF>(vec2f(v.light.y, v.extra.x)), "),
+    ("Half4(v.col), Half4(v.extra), Half4(v.baked)", "Half4(v.baked)"),
+    ("  return Varying(p.clip, -to_eye - ws_base(inst), to_eye, vec3f(p.nrm.xyz), p.uv, vec4f(p.col), vec4f(p.extra), vec4f(p.baked),\n",
+     "  let pos = -to_eye - ws_base(inst);\n  let off = pos - vec3f(inst.r0.w, inst.r1.w, inst.r2.w);\n  \
+      let east = vec3f(inst.r0.x, inst.r1.x, inst.r2.x);\n  let south = vec3f(inst.r0.z, inst.r1.z, inst.r2.z);\n  \
+      let uv = vec2f(dot(off, east) / dot(east, east), dot(off, south) / dot(south, south)) / CELL + 0.5;\n  \
+      return Varying(p.clip, pos, to_eye, vec3f(p.nrm.xyz), uv, vec4f(vec3f(p.baked.rgb), inst.tint.a), vec4f(f32(p.more.y), 0.0, 0.0, 0.0), vec4f(p.baked),\n"),
+    ("f32(p.sky))", "f32(p.more.x))"),
+    THIN_SPACE,
+];
+/// What only the painted look of solid things has, and what of it has more to say than that.
+const PAINTED: &str = "  light = ws_shade(baked, p, z);\n  alpha = baked.alpha;\n";
+const SAYS_MORE: [&str; 3] = ["ws_kept(raw.uv", "  var there = 1.0;\n", "ws_floor(v, p"];
+
+/// All that comes after `THIN`. `has`: whether the shader's text has this in it.
+pub fn thinner(thin: u32, has: impl Fn(&str) -> bool) -> impl Iterator<Item = &'static (&'static str, &'static str)> {
+    let painted = has(PAINTED) && has("  alpha = ws_look_here(v.clip.xy, z);\n") && !SAYS_MORE.iter().any(|s| has(s));
+    let last: &[_] = if painted { &THIN_PAINTED } else { const { &[THIN_SPACE] } };
+    let all: [&[_]; 2] = if thin > 1 { [&THIN_ID, last] } else { [&[], &[]] };
+    all.into_iter().flatten()
+}
+
+/// Only a text with one of these is worth a look by `signs`.
+pub const FAR_LOOKS: [&str; 3] = [LIVE, MOVES, NEAR_PAGE];
+/// In every entry: which page has the zone's own colours.
+const NEAR_PAGE: &str = "  var near = ws_near_page(page);\n";
+/// For a page with `rows::STAYS`, in the entry, in what goes on to the pixels, and in the step `cull`: what these say instead.
+const STAYING: [(&str, &str); 6] = [
+    ("  return select(near, near * PIECE_WORDS, near < MISSING);", "  return select(near, (near & 0xfffffffu) * PIECE_WORDS, near < MISSING);"),
+    (NEAR_PAGE, "  let stays = ((ws_pages[page + 14u] - 1u) >> 28u) == 1u;\n  var near = ws_near_page(page);\n"),
+    ("ws_bits(placed.bits, bare) | (c.flags << 24u)", "ws_bits(placed.bits, bare) | select(0u, 0x2000u, stays) | (c.flags << 24u)"),
+    ("select(0u, PACKED_GROUND, v.ids.y == BAKED);", "select(0u, PACKED_GROUND, v.ids.y == BAKED) | select(0u, 0x4000000u, (v.ids.z & 0x2000u) != 0u);"),
+    ("((p.ids.y & 0xff0000u) << 8u);", "((p.ids.y & 0xff0000u) << 8u) | ((p.ids.y & 0x4000000u) >> 13u);"),
+    (
+        "  if (placed.bits == FROM_TABLE && !baked && !by_near && length(at) - radius > ws_frame.blend.y &&",
+        "  let own_page = ws_page_of(placed.cluster);\n  let stays = ((ws_pages[own_page + 14u] - 1u) >> 28u) == 1u;\n  \
+         if (placed.bits == FROM_TABLE && !baked && !by_near && length(at) - radius > select(ws_frame.blend.y, 240.0, stays) &&",
+    ),
+];
+/// A coarse shape of smoke has no shader of its own any more, and its painted tube stood there as a shard. So what is round and one sees through
+/// gets clearer towards its outline. Water and glass are flat, and stay as they are.
+const SOFT: &str = "  let bent = fwidth(v.nrm);
+  let soft = mix(1.0, 0.6 * smoothstep(0.2, 1.0, abs(dot(p.nrm, p.view))), smoothstep(0.004, 0.02, bent.x + bent.y + bent.z));\n";
+/// In the step `cull`: what a shader still moves.
+const MOVES: &str = "  let moves = (bits & 8u) != 0u && length(at) - c.radius * grow < ws_frame.blend.y;\n";
+/// Only what one doesn't see through has it: `ends`.
+const SOLID: &str = "  alpha = ws_look_here(v.clip.xy, z);\n";
+
+const LIVE: &str = "  let live = 1.0 - smoothstep(ws_frame.blend.x, ws_frame.blend.y, p.dist);\n";
+
+/// On a computer with a short list zones' own look ends near by, and a sign past that is a blank board. So what is cut out by a picture, has one
+/// side and nothing that says it from afar keeps its look as far as anywhere else, where `View::signs_far` says so. The streamer goes by the
+/// same: `load::READ_ON_SIGNS`. Nothing for a text without such shaders.
+///
+/// And what one sees through, smoke or spray, keeps its own in every zone: painted it's a slab. So do the pages that `STAYING` is about, trains.
+/// Both are what `Brain::keeps_look` marks.
+pub fn signs(code: &str) -> Option<String> {
+    if !FAR_LOOKS.iter().any(|t| code.contains(t)) {
+        return None;
+    }
+    let code = STAYING.iter().fold(code.to_string(), |code, (was, is)| code.replacen(was, is, 1));
+    if code.contains(MOVES) {
+        return Some(code.replacen(MOVES, &MOVES.replace("ws_frame.blend.y", "select(ws_frame.blend.y, 240.0, (c.flags & SEE_THROUGH) != 0u)"), 1));
+    }
+    if !code.contains(LIVE) {
+        return Some(code);
+    }
+    if !code.contains(SOLID) {
+        let far = |text: &str| text.replace("ws_frame.blend.x, ws_frame.blend.y", "160.0, 240.0");
+        let live = format!("{}{SOFT}", far(LIVE));
+        let code = code.replacen(LIVE, &live, 1).replacen("alpha = baked.alpha;", "alpha = baked.alpha * soft;", 1);
+        return Some(code.replacen(KEEP_MOVE, &far(KEEP_MOVE), 1).replacen(HOLD_MOVE, &far(HOLD_MOVE), 1));
+    }
+    let mut which = 0u32;
+    for i in 0..GROUP_SIZE {
+        let Some((_, rest)) = code.split_once(&format!("      case {i}u: {{ s = surface_")) else { continue };
+        let Some((name, _)) = rest.split_once('(') else { continue };
+        let says_more = code.contains(&format!("fn far_{name}(")) || format::far::ends_of(&code, name);
+        which |= u32::from(!says_more) << i;
+    }
+    let sign = format!("(ws_frame.cam_cell.w & 8) != 0 && ((v.ids.z >> 24u) & TWO_SIDED) == 0u && (({which}u >> (v.ids.z & 7u)) & 1u) != 0u");
+    let sign = if which != 0 && code.contains("fn fs_sun(") { sign } else { "false".into() };
+    let live = format!(
+        "  var until = ws_frame.blend.xy;\n  \
+         if ((v.ids.z & 0x2000u) != 0u || ({sign})) {{ until = max(until, vec2f(160.0, 240.0)); }}\n  \
+         let live = 1.0 - smoothstep(until.x, until.y, p.dist);\n"
+    );
+    Some(code.replacen(LIVE, &live, 1))
+}
+
 /// The word in `THIN` that is one of these, whole floats or half ones as in `HALVES`.
 pub const HALF: [&str; 3] = ["HALF", "f32", "f16"];
 
@@ -891,13 +1256,21 @@ pub fn own() -> Vec<Own> {
     put("shadows of bodies".into(), crate::bodies::code(crate::bodies::PLAIN), Painter::BodiesShade);
     put("under the shadows of bodies".into(), crate::bodies::falls_code(), Painter::BodiesFalls);
     put("steps of the crowd".into(), crate::crowd::steps_code(), Painter::CrowdSteps);
+    put("steps of bodies".into(), crate::bodies::tight_steps_code(), Painter::CrowdSteps);
     put("steps of bodies on phones".into(), crate::bodies::few_steps_code(), Painter::CrowdSteps);
     put("names".into(), crate::names::code(), Painter::Names);
     put("what hides".into(), cover_draw(), Painter::CoverDraw);
     put("trunks that hide".into(), trunks(), Painter::Trunks);
+    put("trunks that hide on a lean computer".into(), trunks_lean(), Painter::Trunks);
+    put("pages shown".into(), shown(), Painter::Shown);
     put("pyramid".into(), PYRAMID.into(), Painter::Pyramid);
+    put("fine pyramid".into(), pyramid_fine(), Painter::Pyramid);
+    put("pyramid of the light".into(), pyramid_of_light(), Painter::LightPyramid);
+    put("what hides, into the light".into(), cover_draw() + HIDES, Painter::CoverDraw);
     put("bloom".into(), BLOOM.into(), Painter::Glow);
     put("shafts of sun".into(), SHAFTS.into(), Painter::Shafts);
+    put("shafts of sun by what hides".into(), shafts_by_hiders(), Painter::Shafts);
+    put("shafts of sun by the grid".into(), shafts_by_grid(), Painter::Shafts);
     put("sunbeams".into(), BEAMS.into(), Painter::Beams);
     put("tone".into(), TONE.into(), Painter::Tone);
     put("tone with dark lines".into(), contact(), Painter::Contact);
@@ -907,6 +1280,7 @@ pub fn own() -> Vec<Own> {
     put("tone of the first pictures, one sample a pixel".into(), first_tone(1), Painter::Tone);
     for (pools, sizes) in [
         ("large", PoolSizes::LAPTOP),
+        ("lean", lean_sizes()),
         ("middle", PoolSizes::MIDDLE),
         ("small", PoolSizes::SMALL),
         ("phone", PoolSizes::PHONE),
@@ -926,7 +1300,7 @@ pub fn own() -> Vec<Own> {
     all.extend([own("cull, first pass", first, Painter::Cut), own("cull, second pass", second, Painter::Cut), own("cull, depth first", depth, Painter::Cut), own("cull, all at once", once, Painter::Cut), own("whole pyramid", whole_pyramid(), Painter::Pyramid)]);
     all.push(Own { name: "cover".into(), code: cover(), painter: Painter::Cover, given: &[("LEAST", 0.05), ("MOST", 9.0)] });
     // And as a card gets them that needs the pages in two buffers, which only phones' sizes ever have.
-    let two = all.iter().filter(|o| o.code.contains("ws_pages[") && !["large", "middle", "small"].iter().any(|n| o.name.ends_with(&format!(", {n} pools"))));
+    let two = all.iter().filter(|o| o.code.contains("ws_pages[") && !["large", "lean", "middle", "small"].iter().any(|n| o.name.ends_with(&format!(", {n} pools"))));
     let two = two.map(|o| Own { name: format!("{}, pages in two", o.name), code: in_two(&o.code, crate::rows::PAGES_A_PIECE), painter: o.painter, given: o.given });
     let two: Vec<_> = two.collect();
     all.extend(two);
@@ -1457,11 +1831,56 @@ mod tests {
                 code.replace(from, &to.replace(HALF[0], half))
             })
         };
+        let thinner_yet = |code: &str| {
+            let code = halved(code);
+            thinner(2, |text| code.contains(text)).fold(thin(&code, HALF[2]), |code, (from, to)| {
+                let from = from.replace(HALF[0], HALF[2]);
+                assert_eq!(code.matches(&from).count(), 1, "{from}");
+                code.replace(&from, &to.replace(HALF[0], HALF[2]))
+            })
+        };
+        assert_eq!(thinner(1, |_| true).count(), 0);
+        // Signs are read from afar, and what has a far look of its own or isn't cut out goes on as it did.
+        let far = |i: usize| format!("(({i}u >> (v.ids.z & 7u)) & 1u) != 0u");
+        let sign = group(&[shader("sign", false), shader("leaf", true)], Alpha::Mask);
+        let read = signs(&sign).unwrap();
+        assert!(read.contains(&far(3)) && !read.contains(LIVE));
+        check(&read);
+        let says_more = format!("{sign}\nfn far_leaf(x: f32) -> f32 {{ return x; }}\n");
+        assert!(signs(&says_more).unwrap().contains(&far(1)));
+        // A train wears what is solid. Every text hands on the mark of its page, and the word for the near page is read without it.
+        assert_eq!(crate::rows::STAYS, 1 << 28);
+        for code in [solid.clone(), group(&[], Alpha::Solid), group(&[], Alpha::Mask), group(&[], Alpha::Blend), sign] {
+            let stays = signs(&code).unwrap();
+            assert!(STAYING[..5].iter().all(|(was, is)| code.matches(was).count() == 1 && stays.contains(is)));
+            assert!(!stays.contains(LIVE) && !stays.contains(&far(3)) | stays.contains("fn fs_sun("));
+            check(&stays);
+        }
+        // Smoke in every zone, and the cut knows for how long it moves.
+        for alpha in [Alpha::Blend, Alpha::Add] {
+            let smoke = signs(&group(&[shader("smoke", true)], alpha)).unwrap();
+            assert!(!smoke.contains(LIVE) && !smoke.contains(KEEP_MOVE) && smoke.matches("smoothstep(160.0, 240.0, ").count() == 2);
+            check(&smoke);
+            // Its coarse shape gets clearer towards the outline.
+            assert!(signs(&group(&[], alpha)).unwrap().contains("alpha = baked.alpha * soft;"));
+        }
+        for cull in cull_in_two(&crate::rows::PoolSizes::LAPTOP, 0) {
+            let far = signs(&cull).unwrap();
+            assert!(far.contains("select(ws_frame.blend.y, 240.0, (c.flags") && far.contains(STAYING[5].1) && far.contains(STAYING[0].1));
+            check(&far);
+        }
+        let trials = crate::rows::Trials { thin: 2, ..lean_sizes().trials };
+        let seen = crate::rows::PoolSizes { trials, ..crate::rows::PoolSizes::LAPTOP }.lean().seen;
+        assert!(seen <= THIN_ROWS, "{seen}");
         for (code, bytes) in [
-            (thin(&solid, HALF[1]), 100),
-            (thin(&halved(&solid), HALF[2]), 66),
-            (thin(&halved(&group(&[shader("rock", false), shader("leaf", true)], Alpha::Mask)), HALF[2]), 66),
+            (thin(&solid, HALF[1]), 104),
+            (thin(&halved(&solid), HALF[2]), 70),
+            (thin(&halved(&group(&[shader("rock", false), shader("leaf", true)], Alpha::Mask)), HALF[2]), 70),
             (halved(&solid), 80),
+            (thinner_yet(&solid), 44),
+            (thinner_yet(&group(&[shader("rock", false), shader("leaf", true)], Alpha::Solid)), 66),
+            (thinner_yet(&group(&[], Alpha::Mask)), 66),
+            (thinner_yet(&group(&[], Alpha::Blend)), 66),
             (solid.clone(), 112),
         ] {
             let module = check(&code);
@@ -1532,6 +1951,25 @@ mod tests {
                 .count();
             assert!(stores <= 8, "{entry} has {stores} storage buffers");
         }
+        // Every place where a lean computer's steps are written otherwise is still there, and they are sound.
+        let plain = cut_steps(&crate::rows::PoolSizes::LAPTOP);
+        for (step, from, _) in COARSE_WAY_OUT {
+            let code = &plain.iter().find(|s| s.0 == step).expect("a step").1;
+            assert_eq!(code.matches(from).count(), 1, "{step}: {from}");
+        }
+        assert!(!plain.iter().any(|s| s.1.contains("ws_rank_near")));
+        // How long a form slides: the rule against boxes reckons with it as the step `choose` does. And whatever the softness, the form with
+        // half the error begins no sooner than where the copy stands.
+        let band = "min(0.445, 1.0 - 0.5 * exp2(min(0.5, ws_frame.soft.y)))";
+        assert!(COARSER.contains(band) && plain.iter().any(|s| s.0 == "choose" && s.1.contains(band)));
+        for soft in [0.0f32, 0.1, 0.25, 0.5, 1.0, 3.0] {
+            let needs = 0.995 / (1.0 - (1.0 - 0.5 * soft.min(0.5).exp2()).min(0.445));
+            let next = needs * 0.5 * soft.min(0.5).exp2();
+            assert!(needs > 1.0 && next < 1.0, "{soft}: {needs} and {next}");
+        }
+        for (_, code) in cut_steps(&lean_sizes()) {
+            check(&code);
+        }
         for ((entry, code), asks) in cut_steps(&crate::rows::PoolSizes::LAPTOP)
             .into_iter()
             .zip(ASKS)
@@ -1553,7 +1991,8 @@ mod tests {
             assert_eq!(used(&first), all, "{name}");
             assert_eq!(first.entry_points[0].name, name);
         }
-        for code in [cover(), cover_draw(), trunks(), PYRAMID.into()] {
+        assert_ne!(trunks(), trunks_lean());
+        for code in [cover(), cover_draw(), trunks(), trunks_lean(), PYRAMID.into()] {
             check(&code);
         }
         check(TONE);
@@ -1743,7 +2182,7 @@ mod tests {
     fn every_shader_of_the_engine_becomes_a_pipeline() {
         let all = own();
         let one = all.iter().filter(|o| !o.name.ends_with("pages in two")).count();
-        assert_eq!(one, 156, "a text more or less than before: is every one that the engine makes a module of in `own`?");
+        assert_eq!(one, 178,"a text more or less than before: is every one that the engine makes a module of in `own`?");
         for Own { name, code, given, .. } in all {
             pipeline(&code, given).unwrap_or_else(|e| panic!("{name}: {e}"));
         }

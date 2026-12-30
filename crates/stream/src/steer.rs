@@ -18,7 +18,7 @@
 //! frames late, corrects it: up at once, down slowly. It never steers by itself.
 
 use crate::arrive::GROWS;
-use crate::brain::{BLOCK_TRIS, Brain, Config, NO_CAP, Node, Soft, FAR_PAGE_TRIS, FIXED, MARGIN_MIN, NEAR_ERROR, NEAR_POWER, NO_SLOT, ON, Sabotage, UNSEEN, USED, WHOLE_WITHIN, ZONE_TRIS, key};
+use crate::brain::{BLOCK_TRIS, Brain, Config, NO_CAP, Node, Soft, FAR_PAGE_TRIS, FIXED, MARGIN_MIN, NEAR_ERROR, NEAR_POWER, NO_SLOT, ON, Sabotage, UNSEEN, USED, WHOLE_WITHIN, ZONE_TRIS, keeps_all, key};
 use crate::gaps::Fill;
 use crate::load::Count;
 use crate::pool::State;
@@ -133,6 +133,10 @@ const FLOOR: f32 = 2.0 * BOTH_STEPS;
 const LOOK_STEP: f32 = 1.0 / PER_HALVING;
 const LOOK_GIVES: f32 = 0.8;
 const LOOK_END: f32 = FLOOR + LOOK_STEP;
+/// So many halvings further a full list may push detail in a store of a fixed size: land ends at .36 of its distances there. On a lean
+/// computer, `Config::copies_stay`, it goes to .25, with `Config::land_alone` at 1: copies stay at half, and far ones the card makes coarser by
+/// itself. A store that is too small still takes both further.
+const LIST_GOES_ON: [f32; 2] = [0.75, 1.25];
 /// So many halvings both give together then, and past that the land alone again: models stay at half their distances or
 /// more, for a coarse model is worse to look at than coarse land. With `f32::INFINITY` they never part.
 const TOGETHER: f32 = 1.0 - BOTH_STEPS;
@@ -157,6 +161,8 @@ const FEW_UNSEEN: f32 = 0.1;
 const ARRIVAL_BRINGS: f32 = 4.0;
 /// The same right after an arrival, where detail has begun low: two halvings in a second.
 const ARRIVES_BACK: f32 = 3.0;
+/// And with `Config::begins_least`, where it goes further at once: four halvings.
+const LEAPS_BACK: f32 = 15.0;
 /// It then comes in larger steps, nine in a second, for each has everything looked at again. The card still slides evenly.
 const COARSE_SHOWN: f32 = 4.0 * SHOWN;
 /// Seconds in which the graphics card's count is believed, when it is higher and when lower.
@@ -234,18 +240,38 @@ const STARVES_S: [f32; 2] = [2.5, 1.0];
 /// So many halvings at a time, and in all.
 const STARVES: [f32; 2] = [0.125, 0.5];
 const STARVED: f32 = 4.0;
+/// So full, and so many seconds after a change, nobody waits for the line to get short: see `Brain::runs_over`.
+const RUNS_OVER: f32 = 1.08;
+const RUNS_OVER_S: f64 = 0.75;
 /// On the way they grow back, so many halvings a second, once the levels of detail have so many halvings to give again.
 const FEEDS: [f32; 2] = [0.25, 2.0];
 /// So many halvings smaller all distances begin with `Config::begins_least`. Everywhere in the largest city there is, the least detail
 /// needed at most 1.44 times a small store's pages. They grow by so many at a time once nothing has waited and the need has been the
 /// same for so many seconds.
 const STARVES_FIRST: f32 = 3.0;
-const FEED: f32 = 0.25;
+const FEED: f32 = 1.0;
+/// The same where nothing is lean: see `Brain::starve_as_before`.
+const FEED_BEFORE: f32 = 0.25;
+/// Up to this share of the store it is enough that everybody near by has heard of the last step.
+const FEEDS_NEAR: f32 = 0.6;
+/// And up to this share a step waits only for what is in view: a step brings a third more at most, on top of what is still on its way.
+const FEEDS_ROOMY: f32 = 0.75;
+/// Where every place begins low, over this share nothing gets finer by itself: a step of it brought up to a twentieth of the store, and what went
+/// over took all distances down again.
+const LAND_UP_TO: f32 = 0.93;
+/// Near by: see `Brain::look_later`.
+const NEARBY_M: f32 = 400.0;
+/// A shorter step if that one might not fit, but none shorter than this.
+const FEED_LEAST: f32 = 0.05;
+/// Where they gave way they grow back at the same rest too, if no more than this share is full by then, so many times.
+const FEEDS_AGAIN: (f32, u8) = (0.88, 3);
 const FEED_S: f32 = 0.15;
 /// By so many halvings of the pages each halving of the distances counts, at least and at most. As at most until a step has told.
 const FEED_BRINGS: [f32; 2] = [1.0, 3.0];
 /// So small a share of what is needed may be on its way when nothing waits.
 const FEW_WAIT: f32 = 0.01;
+/// The same for what is in view, while the store is far from full.
+const FEW_WAIT_IN_VIEW: f32 = 0.05;
 /// After a jump, detail goes straight to what fits until all has loaded, or until so many seconds
 /// of flight.
 const SETTLES_S: f32 = 5.0;
@@ -330,6 +356,9 @@ pub(crate) struct Sizes {
     expected_at: f32,
     /// What the graphics card counts, against that.
     pub fix: Two<f32>,
+    /// How small a share of what was reckoned the card's count may be and is still believed, and how much higher than it the next may be. A
+    /// lean computer draws a tenth of it: with a fifth as the least its list was full by a quarter too much while a third of it was empty.
+    trusts: [f32; 2],
     /// Triangles drawn now in the worst direction.
     pub view_now: f32,
     /// How full the fullest of the lists is, for the picture as it is now.
@@ -438,8 +467,9 @@ pub(crate) struct Starving {
     waits_s: f32,
     /// So many pages had been copied by the last frame.
     copied: u32,
-    /// It gave way here, so nothing comes back before the camera moves.
+    /// It gave way here, so nothing comes back before the camera moves, or a good deal is free again. And how often it did.
     gave: bool,
+    gaves: u8,
     /// After a jump: the distances still grow, and detail waits for that.
     pub feeds: bool,
     /// The pages needed in the last frame, and for how many seconds as many while nothing waits.
@@ -447,6 +477,7 @@ pub(crate) struct Starving {
     same_s: f32,
     /// How full it was before the last step, and what such a step brings, see `FEED_BRINGS`.
     was: f32,
+    step: f32,
     brings: f32,
 }
 
@@ -498,6 +529,7 @@ impl Sizes {
             expected: [0.0; 2],
             expected_at: 0.0,
             fix: [1.0; 2],
+            trusts: if cfg.copies_stay { [0.01, 1.0] } else { [0.2, CARD_MARGIN] },
             view_now: 0.0,
             full_now: 0.0,
             drawn: [[0.0; LEVELS]; 2],
@@ -704,21 +736,27 @@ impl Sizes {
         if self.dir == [0.0; 3] { worst(sum) } else { sum[EYE].max(sum[WIDE] * wide).max(worst(sum) * all) }
     }
 
+    /// How full the fullest of the card's lists would be here, so far down the ladder.
+    pub fn drawn_at(&self, down: f32) -> f32 {
+        at(&self.drawn[0], down)
+    }
+
     /// Learns from what the graphics card counted.
-    pub fn compare(&mut self, real: Two<f32>, short: bool, down: f32, dt: f32, settling: bool) {
+    pub fn compare(&mut self, real: Two<f32>, least: Two<f32>, short: bool, down: f32, dt: f32, settling: bool) {
         let rests = self.lets_go;
         let same = dot(self.dir, self.swept_dir) > SAME_VIEW && (down - self.expected_at).abs() < 0.04;
         if !same {
             return;
         }
         for (k, fix) in self.fix.iter_mut().enumerate() {
-            // Next to nothing in view says nothing about the rest.
-            if self.expected[k] < 1.0e6 {
+            // Next to nothing in view says nothing about the rest. A list as short as a lean computer's never holds a million.
+            if self.expected[k] < least[k] {
                 continue;
             }
-            let ratio = (real[k] / self.expected[k]).clamp(0.2, 2.0);
+            let [lowest, margin] = self.trusts;
+            let ratio = (real[k] / self.expected[k]).clamp(lowest, 2.0);
             // At rest it ends at the same share above the count, from both sides.
-            let ratio = if rests { ratio * CARD_MARGIN } else if ratio > *fix { ratio } else { (ratio * CARD_MARGIN).min(*fix) };
+            let ratio = if rests { ratio * margin } else if ratio > *fix { ratio } else { (ratio * margin).min(*fix) };
             let seconds = if ratio > *fix || settling || rests { UP_S } else { DOWN_S };
             if ratio > *fix || !short {
                 *fix += (ratio - *fix) * (dt / seconds).min(1.0);
@@ -731,8 +769,12 @@ impl Sizes {
 /// the ladder. `alone`: [`crate::Config::land_alone`].
 fn given_at(down: f32, alone: f32) -> [f32; 2] {
     let both = (down - LOOK_END).max(0.0);
+    let copies_first = (-alone).max(0.0);
     let land = down.min(FIRST_STEP) + (down - 2.0 * FIRST_STEP).clamp(0.0, SECOND_STEP);
     let models = (down - FIRST_STEP).clamp(0.0, FIRST_STEP) + (down - FIRST_STEP - BOTH_STEPS).clamp(0.0, SECOND_STEP);
+    if copies_first > 0.0 {
+        return [land + (both - copies_first).max(0.0), models + both];
+    }
     [land + both, models + both.min(TOGETHER) + (both - TOGETHER - alone).max(0.0)]
 }
 
@@ -741,16 +783,21 @@ pub(crate) fn detail_at(down: f32, alone: f32) -> [f32; 2] {
     given_at(down, alone).map(|h| (-h).exp2())
 }
 
-/// How far zones' own shaders draw, so far down the ladder. `look`: `shaders::own_look`.
-fn live_at(reach: f32, look: f32, down: f32, alone: f32) -> f32 {
+/// How far zones' own shaders draw, so far down the ladder. `look`: `shaders::own_look`. `least`: `Config::look_least`.
+fn live_at(reach: f32, look: f32, down: f32, alone: f32, least: f32) -> f32 {
     let own = live_with(reach, detail_at(down.min(FLOOR), alone), look) * (-LOOK_GIVES * ((down - FLOOR) / LOOK_STEP).clamp(0.0, 1.0)).exp2();
     // Never nearer than the painted look may come, nor so far that shapes would stand there that know no other.
-    own.max(PAINTED_FROM).min(live_with(reach, detail_at(down, alone), look))
+    let whole = live_with(reach, detail_at(down, alone), look);
+    if least <= 0.0 {
+        return own.max(PAINTED_FROM).min(whole);
+    }
+    let least = least.max(PAINTED_FROM);
+    own.max(least).min(whole.max(least))
 }
 
 /// How far down until the land has given more than so many halvings.
-fn land_gives(halvings: f32) -> f32 {
-    halvings + if halvings < FIRST_STEP { 0.0 } else if halvings < BOTH_STEPS { FIRST_STEP } else { BOTH_STEPS + LOOK_STEP }
+fn land_gives(halvings: f32, alone: f32) -> f32 {
+    halvings + if halvings < FIRST_STEP { 0.0 } else if halvings < BOTH_STEPS { FIRST_STEP } else { BOTH_STEPS + LOOK_STEP + (-alone).max(0.0) }
 }
 
 /// The same for models.
@@ -759,7 +806,7 @@ fn models_give(halvings: f32, alone: f32) -> f32 {
         halvings + FIRST_STEP
     } else if halvings < BOTH_STEPS {
         halvings + BOTH_STEPS
-    } else if halvings < BOTH_STEPS + TOGETHER {
+    } else if halvings < BOTH_STEPS + TOGETHER || alone < 0.0 {
         halvings + BOTH_STEPS + LOOK_STEP
     } else {
         (halvings + BOTH_STEPS + LOOK_STEP + alone).min(LAST)
@@ -795,18 +842,24 @@ impl Steps {
     /// How far down the ladder something is no longer wanted. A part of a model has a `cap`.
     #[inline]
     fn gone_at(&mut self, b: &Brain, d: f32) -> f32 {
+        if b.look > 0.0 && d < b.look_floor(self.reach) {
+            return LAST;
+        }
         let own = b.falls_at(self.reach, d, &mut self.own);
         if own < 0.0 {
             return own;
         }
-        if self.cap == NO_CAP {
-            return land_gives(own);
+        if keeps_all(self.cap) {
+            return LAST;
         }
-        if d < *self.floor.get_or_insert_with(|| b.near_floor(self.reach)) {
+        if self.cap == NO_CAP {
+            return land_gives(own, b.cfg.land_alone);
+        }
+        if d < *self.floor.get_or_insert_with(|| b.near_floor(self.reach) * b.room.near) {
             return LAST;
         }
         let land = b.falls_at(self.cap, d, &mut self.land);
-        models_give(own, b.cfg.land_alone).min(if land < 0.0 { land } else { land_gives(land) })
+        models_give(own, b.cfg.land_alone).min(if land < 0.0 { land } else { land_gives(land, b.cfg.land_alone) })
     }
 }
 
@@ -836,6 +889,7 @@ impl Brain {
         if d > loads_to(held) {
             return [None; 3];
         }
+        let reach = if keeps_all(cap) { self.whole(reach) } else { reach };
         let mut lead = self.cfg.lead_s * self.pace;
         // As in `wanted`: what is here already is kept a little longer.
         let keep = self.keeps(reach, have);
@@ -878,12 +932,12 @@ impl Brain {
     /// For something outside the view: how many halvings of its distance it takes until it isn't loaded any
     /// more, as a level, at the margin in use and at the least one. Last, until it isn't drawn any more.
     #[inline]
-    fn outside(&self, [d, until]: [f32; 2], reach: f32, have: bool) -> [usize; 3] {
+    fn outside(&self, [d, until]: [f32; 2], [reach, cap]: [f32; 2], have: bool) -> [usize; 3] {
         let lead = (self.cfg.lead_s * self.pace).min(reach);
         let keep = self.keeps(reach, have);
         [lead * self.stats.margin + keep, lead * MARGIN_MIN + keep, 0.0].map(|lead| {
             let d = d - lead;
-            if until > lead { 0 } else if d <= self.ladder(reach) { LEVELS - 1 } else { (((reach / d).log2() * PER_HALVING).max(0.0) as usize).min(LEVELS - 1) }
+            if until > lead { 0 } else if d <= self.ladder(reach) { LEVELS - 1 } else if keeps_all(cap) { if d <= self.aside(reach, cap) { LEVELS - 1 } else { 0 } } else { (((reach / d).log2() * PER_HALVING).max(0.0) as usize).min(LEVELS - 1) }
         })
     }
 
@@ -912,7 +966,7 @@ impl Brain {
         let own = if n.is(FIXED) { [None; 3] } else { self.levels([d, until], [n.reach, n.cap, self.held(&n)], [true, !n.is(UNSEEN)]) };
         if !n.is(FIXED) {
             let on = n.is(ON);
-            let away = (self.winners.by_view && n.is(UNSEEN)).then(|| self.outside([d, until], n.reach, true));
+            let away = (self.winners.by_view && n.is(UNSEEN)).then(|| self.outside([d, until], [n.reach, n.cap], true));
             if let Some(k) = own[0] {
                 *self.sizes.sum.entry_sum(k, away.map(|a| a[2])) += f32::from(n.pages);
             }
@@ -945,7 +999,7 @@ impl Brain {
             if !self.sizes.here {
                 return work + self.kids_ahead(id, &n);
             }
-            if d <= self.live[0] && self.lacks_near(&n, d) && self.bare_in_view(&n) {
+            if d <= self.live_of(n.asset, 0) && self.lacks_near(&n, d) && self.bare_in_view(&n) {
                 self.sizes.sum.lacks += u32::from(n.pages);
             }
             let sweep = self.sizes.sweep;
@@ -996,7 +1050,7 @@ impl Brain {
             let t = self.tex_lists.next_block(&mut tex);
             let on = n.tex_on.has(i);
             // Near enough and still not wanted: finer groups stand in for all of it.
-            if !t.is_near() || !on && d <= self.live[1] {
+            if !t.is_near() || !on && d <= self.live_of(n.asset, 1) {
                 continue;
             }
             let pages = t.count() as f32;
@@ -1025,7 +1079,7 @@ impl Brain {
                     let cell = self.members[b][bit];
                     let top = self.zones[self.places[cell as usize].content as usize].top;
                     if n.kids >> bit & 1 == 0 && top.pages > 0 {
-                        let seen = self.kid_seen(n, false, bit as u32, cell, &top.bounds());
+                        let seen = self.kid_seen(n, false, bit as u32, [cell, top.group], &top.bounds());
                         work += self.look_ahead(cell, &top, [n.reach, n.cap, n.tight], None, [true, seen]);
                     }
                 }
@@ -1045,7 +1099,7 @@ impl Brain {
                 let bit = pending.trailing_zeros();
                 pending &= pending - 1;
                 let k = self.kid_lists.forward(&mut kid, &mut chunk, bit);
-                let seen = self.kid_seen(n, sure, bit, n.cell, &k.bounds());
+                let seen = self.kid_seen(n, sure, bit, [n.cell, k.group], &k.bounds());
                 work += self.look_ahead(n.cell, &k, [n.reach, n.cap, n.tight], Some((&n.bx, &mut parent_view)), [speaks, seen]);
             }
         }
@@ -1056,7 +1110,7 @@ impl Brain {
     fn look_ahead(&mut self, cell: u32, k: &crate::meta::ChildRef, [above, cap, tight]: [f32; 3], up: Option<(&Box3, &mut Option<PerView>)>, [speaks, seen]: [bool; 2]) -> u32 {
         let (at, bx) = (self.swept(cell), k.bounds());
         let content = self.places[cell as usize].content;
-        let (reach, cap) = self.reach_of(k, above, cap);
+        let (reach, cap) = self.reach_of(cell, k, above, cap);
         let held = self.seats.held(content, Needing::of(k), tighter(tight));
         let (d, until) = if k.tier & (MODEL | COPIES) != 0 { self.priced_at(at, cell, k.group, &bx) } else { (box_dist(at, &bx), f32::NEG_INFINITY) };
         let need = self.levels([d, until], [reach, cap, held], [false, seen]);
@@ -1066,7 +1120,7 @@ impl Brain {
         // Each of its coarser groups will count its share.
         let share = 1.0 / f32::from(k.parents.max(1));
         let held = self.pages.table.get(key(content, k.group)).is_some_and(|a| self.pages.assets[a as usize].state != State::Free);
-        let away = (self.winners.by_view && !seen).then(|| self.outside([d, until], reach, false));
+        let away = (self.winners.by_view && !seen).then(|| self.outside([d, until], [reach, cap], false));
         for m in 0..2 {
             if let Some(l) = need[m + 1] {
                 let z = &mut self.sizes.sum;
@@ -1119,6 +1173,10 @@ impl Brain {
 
     /// Counts the copies in a batch, each clump at every detail that copies can have.
     fn count_copies(&mut self, content: usize, first: u32, clumps: u16, at: V3, level: Option<usize>, now: bool) -> u32 {
+        // With `Config::copies_stay` the card makes copies coarser until they fit, whatever this says. There only the land steers.
+        if self.cfg.copies_stay {
+            return 6;
+        }
         let costs = &self.costs[content];
         let start = (self.reach * NEAR_ERROR).log2();
         let whole = WHOLE_WITHIN.log2();
@@ -1252,6 +1310,7 @@ impl Brain {
     fn finish_sweep(&mut self) {
         let part = |limit: u32| 1.0 / limit.max(1) as f32;
         let c = self.cfg;
+        let unheard = self.unheard();
         let z = &mut self.sizes;
         let which = usize::from(!z.here);
         // How full the two lists are, for a sum over all that is in view.
@@ -1274,7 +1333,7 @@ impl Brain {
         // Check the sums against the truth whenever nothing is on the move.
         let halvings = self.down;
         let rests = z.lets_go;
-        let quiet = (self.winners.behind == 0.0 || rests) && self.now - z.changed_at > if rests { 0.5 } else { 1.0 } && self.down == self.aims && self.queued.len() + self.held.len() + self.want_due.len() + self.easing.len() < 32;
+        let quiet = (self.winners.behind == 0.0 || rests) && self.now - z.changed_at > if rests { 0.5 } else { 1.0 } && self.down == self.aims && self.queued.len() + self.held.len() + unheard + self.easing.len() < 32;
         let learn = |truth: f32, said: f32, by: &mut f32| *by += ((truth / said.max(1.0e-6)).clamp(0.8, 1.25) - *by) * 0.5;
         if quiet && z.here && z.view_now > 1.0e5 {
             // `drawn` is already corrected by the old value.
@@ -1323,8 +1382,8 @@ impl Brain {
             (z.drawn[1], z.entries[1], z.entries_outside[1]) = ([0.0; LEVELS], [0.0; LEVELS], [0.0; LEVELS]);
         }
         z.restart(now);
-        let (reach, alone) = (self.cfg.reach(), self.cfg.land_alone);
-        z.live = std::array::from_fn(|k| live_at(reach, look, k as f32 / PER_HALVING, alone) * LIVE_MORE);
+        let (reach, alone, least) = (self.cfg.reach(), self.cfg.land_alone, self.look);
+        z.live = std::array::from_fn(|k| live_at(reach, look, k as f32 / PER_HALVING, alone, least) * LIVE_MORE);
     }
 
     /// How full the pools are at every quality.
@@ -1399,8 +1458,8 @@ impl Brain {
         let least = [outside(0, self.cfg.behind[1]), outside(1, self.cfg.behind[1])];
         let real = self.fullest(6);
         // Who hasn't heard of the last change yet still holds what the detail before it wanted.
-        let said = if self.want_due.len() < 64 { said } else { at(&z.pools[with], z.filled_for()) + outside(with, self.winners.behind) };
-        let steady = self.want_due.len() < 64;
+        let said = if self.unheard() < 64 { said } else { at(&z.pools[with], z.filled_for()) + outside(with, self.winners.behind) };
+        let steady = self.unheard() < 64 || self.runs_over(real);
         let scale = self.scale_of(real, said);
         let z = &self.sizes;
         let (pools, pools_least) = ((at(&z.pools[with], halvings) + least[with]) * scale, (at(&z.pools[1], halvings) + least[1]) * scale);
@@ -1417,7 +1476,10 @@ impl Brain {
             share = pools;
         }
         // What can't be had without falling off the ladder isn't asked of the card's lists.
-        let last = if self.cfg.lists_drop { FLOOR } else { LAST };
+        // But a store of a fixed size climbs further than a picture's cap lets it. A list that stayed full there left whole
+        // mountains as a few flat triangles from 465 m on, while detail stood at the ladder's end. So there it goes on for
+        // `LIST_GOES_ON`, and no further: at the ladder's very end the ground at one's feet was gone, and the list still full.
+        let last = if self.cfg.lists_drop { FLOOR + if self.is_lean() { LOOK_STEP + LIST_GOES_ON[usize::from(self.cfg.copies_stay)] } else { 0.0 } } else { LAST };
         let own: Levels = std::array::from_fn(|k| entries[k].max((z.pools[which][k] + least[which]) * scale));
         let fits = |goal: f32| fit(&drawn, goal).min(last).max(fit(&own, goal));
         // Detail comes before loading far ahead. So whether it may rise is judged by the smallest margin, or
@@ -1436,7 +1498,7 @@ impl Brain {
         // An old sweep doesn't know what has come since. Then all that still waits in line counts.
         let missing = if by_need || self.cfg.begins_least { self.still_waits() } else { at(&self.sizes.blind, halvings) };
         let unseen = missing / (self.pages.needed as f32).max(1.0);
-        let fills_to = if by_need { FILLS_BY_NEED } else { ARRIVES_TO } / (1.0 + ARRIVAL_BRINGS * unseen);
+        let fills_to = if by_need { FILLS_BY_NEED / (1.0 + ARRIVAL_BRINGS * unseen) } else { ARRIVES_TO / (1.0 + ARRIVAL_BRINGS * unseen) };
         let (over, to) = match (self.settling, self.cfg.back_px_per_s > 0.0) {
             // It has only just grown to this, step by step. What a step brought too much of stays, unless it is about to overflow.
             (_, true) if grows => (POOL_BRIM[1], MARK),
@@ -1511,6 +1573,11 @@ impl Brain {
         } else if pools < 0.85 && m < 1.0 && halvings == 0.0 && self.now - z.changed_at > 0.25 {
             new_m = (m * 1.1).min(1.0);
         }
+        // First all distances come back, then zones' own look as far as there is room for it, and only then anything gets finer: what detail
+        // takes, they would never get again.
+        if self.starves() || self.is_lean() && real > LAND_UP_TO {
+            new = new.max(halvings);
+        }
         let mut behind = self.winners.behind;
         if self.winners.by_view {
             let z = &self.sizes;
@@ -1549,11 +1616,11 @@ impl Brain {
     /// something always is. There they are believed when they ask for more than there is, and from then on.
     fn scale_of(&mut self, real: f32, said: f32) -> f32 {
         let right = if said > 0.01 { (real / said).clamp(0.5, 4.0) } else { 1.0 };
-        let tells = self.can_tell();
+        let (tells, unheard) = (self.can_tell(), self.unheard());
         let z = &mut self.sizes;
         let passed = (self.now - z.short_at) as f32;
         z.short_at = self.now;
-        if self.want_due.len() < 64 {
+        if unheard < 64 {
             z.short = 1.0;
             return right;
         }
@@ -1686,20 +1753,37 @@ impl Brain {
     pub(crate) fn wake(&mut self, cut: bool, want: bool) {
         self.wake_all(cut, want);
         if want {
+            let all = self.unheard();
             let z = &mut self.sizes;
             z.filled = [z.filled_for(), self.loads.min(self.down)];
-            (z.told, z.to_hear) = (self.want_due.len(), self.want_due.len());
+            (z.told, z.to_hear) = (all, all);
+        }
+    }
+
+    /// So many have yet to look again at what they want.
+    pub(crate) fn unheard(&self) -> usize {
+        self.want_due.len() + self.far_due.len()
+    }
+
+    /// It looks again at what it wants. With `Config::begins_least` what is far off only once nobody near by waits for that: up to so
+    /// many metres.
+    pub(crate) fn look_later(&mut self, id: u32) {
+        let n = &self.nodes[id as usize];
+        if self.is_lean() && !n.is(FIXED) && box_dist(self.local(n.cell), &n.bx) > NEARBY_M {
+            self.far_due.push(id);
+        } else {
+            self.want_due.push(id);
         }
     }
 
     fn wake_all(&mut self, cut: bool, want: bool) {
-        for (i, &word) in self.occupied.iter().enumerate() {
-            let mut bits = word;
+        for i in 0..self.occupied.len() {
+            let mut bits = self.occupied[i];
             while bits != 0 {
                 let n = i as u32 * 64 + bits.trailing_zeros();
                 bits &= bits - 1;
                 if want {
-                    self.want_due.push(n);
+                    self.look_later(n);
                 }
                 if cut {
                     self.cut_due.push(n);
@@ -1747,7 +1831,7 @@ impl Brain {
         let never = (self.stats.lost_queued + self.stats.no_room) as usize;
         // Until textures are as little sharp as they have to be, more goes.
         let blurs = self.stats.full[TILES] > TILES_FULL && !self.blurs_no_more();
-        !blurs && self.queued.len().saturating_sub(never) + self.held.len() + self.want_due.len() + self.easing.len() < 32
+        !blurs && self.queued.len().saturating_sub(never) + self.held.len() + self.unheard() + self.easing.len() < 32
     }
 
     /// Are the textures as little sharp as they may get?
@@ -1763,9 +1847,15 @@ impl Brain {
     }
 
     /// How much waits, without what can't be had, such as textures that don't fit even at their least sharp.
-    fn still_waits(&self) -> f32 {
+    pub(crate) fn still_waits(&self) -> f32 {
         let s = &self.stats;
         (self.queued.len() as u32 + s.in_flight).saturating_sub(s.lost_queued + s.lost_pages + s.no_room) as f32
+    }
+
+    /// Is far more needed than there is room for, a while after the last change? Then all that comes pushes out something that comes
+    /// again, and the line never gets short. Whoever waited for that stood in the largest city with a third too much for good, and holes.
+    fn runs_over(&self, full: f32) -> bool {
+        self.is_lean() && full > RUNS_OVER && self.now - self.arrive.at.max(self.sizes.changed_at()) > RUNS_OVER_S
     }
 
     /// While something waits in vain because the pools are too small for all that is needed, everything gives way, step by step. And it
@@ -1774,6 +1864,82 @@ impl Brain {
         if !self.cfg.begins_least {
             return;
         }
+        if !self.is_lean() {
+            return self.starve_as_before();
+        }
+        let (full, needed) = (self.fullest(6), self.pages.needed as f32);
+        // Who hasn't heard of the last change yet still holds what was needed before it.
+        let all = full < FEEDS_NEAR || self.far_due.len() < 64;
+        let heard = self.want_due.len() < 64 && all || self.runs_over(full);
+        // At rest what was let go comes back only below the mark, see `gaps.rs`. The levels of detail go there by themselves if they can.
+        let ends = self.rests() && self.now - self.sizes.changed_at > f64::from(STARVES_S[1]);
+        let most = if ends { MARK + MARK_IS_HELD } else { FULL };
+        // Without a full store only what is in view has to be here: what lies behind the camera comes in the meantime, and `needed` counts it.
+        let roomy = full < FEEDS_ROOMY && self.sizes.starving.feeds;
+        let waits = if roomy { self.follow.waiting[0] as f32 } else { self.still_waits() } > needed * if roomy { FEW_WAIT_IN_VIEW } else { FEW_WAIT };
+        // Pages are here and find no place, though the store isn't quite full: what is free lies in pieces too small for them. Nothing
+        // is spare then, so only less detail makes room, and all else that has come waits behind them.
+        let copied = self.stats.copied_pages;
+        let stuck = copied == self.sizes.starving.copied && self.pages.spare == 0 && self.held.iter().any(|h| h & crate::load::TILE == 0);
+        self.sizes.starving.copied = copied;
+        let begins = self.settles_yet();
+        let looks = self.gives_look();
+        let s = &mut self.sizes.starving;
+        if self.jump {
+            let least = if self.arrive.grows { STARVES_FIRST + looks } else { 0.0 };
+            *s = Starving { down: least, feeds: least > 0.0, brings: FEED_BRINGS[1], copied, ..Starving::default() };
+            return;
+        }
+        // Whoever is let go looks round and walks off long before all has come: that is the same arrival.
+        let flies = self.moved > 0.0 && self.speed >= AFOOT;
+        if self.moved > 0.0 {
+            (s.gave, s.gaves) = (false, 0);
+            s.feeds &= !flies;
+        }
+        if full > most || stuck {
+            s.same_s = 0.0;
+            if heard {
+                s.waits_s += self.dt;
+                if s.waits_s >= STARVES_S[0] {
+                    s.waits_s -= STARVES_S[1];
+                    s.down = (s.down + (0.5 * (full / MARK).log2()).clamp(STARVES[0], STARVES[1])).min(STARVED + looks);
+                    (s.gave, s.gaves, s.feeds, s.was) = (true, s.gaves.saturating_add(1), false, 0.0);
+                }
+            }
+            return;
+        }
+        s.waits_s = 0.0;
+        s.feeds &= s.down > 0.0;
+        if s.down <= 0.0 {
+            return;
+        }
+        if flies {
+            if self.down < LAST - FEEDS[1] {
+                s.down = (s.down - FEEDS[0] * self.dt).max(0.0);
+            }
+            return;
+        }
+        let same = heard && !waits && !begins && (roomy || (needed - s.needed).abs() <= needed * 0.01);
+        s.needed = needed;
+        s.same_s = if same { s.same_s + self.dt } else { 0.0 };
+        if s.same_s < FEED_S || s.gave && (full > FEEDS_AGAIN.0 || s.gaves > FEEDS_AGAIN.1) {
+            return;
+        }
+        s.same_s = 0.0;
+        if s.was > 0.0 {
+            // What the last step brought says what the next one will, and a little more.
+            s.brings = ((full / s.was).log2() / s.step * 1.25).clamp(FEED_BRINGS[0], FEED_BRINGS[1]);
+        }
+        let step = FEED.min((MARK / full.max(0.01)).log2() / s.brings);
+        if step >= FEED_LEAST {
+            (s.was, s.step, s.down) = (full, step.min(s.down), (s.down - step).max(0.0));
+        } else {
+            (s.was, s.feeds) = (0.0, false);
+        }
+    }
+
+    /// The same for a small store that isn't a lean computer's: phones and tablets.
+    fn starve_as_before(&mut self) {
         let (full, needed) = (self.fullest(6), self.pages.needed as f32);
         // Who hasn't heard of the last change yet still holds what was needed before it.
         let heard = self.want_due.len() < 64;
@@ -1828,13 +1994,59 @@ impl Brain {
         s.same_s = 0.0;
         if s.was > 0.0 {
             // What the last step brought says what the next one will, and a little more.
-            s.brings = ((full / s.was).log2() / FEED * 1.25).clamp(FEED_BRINGS[0], FEED_BRINGS[1]);
+            s.brings = ((full / s.was).log2() / FEED_BEFORE * 1.25).clamp(FEED_BRINGS[0], FEED_BRINGS[1]);
         }
-        if full * (s.brings * FEED).exp2() <= MARK {
-            (s.was, s.down) = (full, (s.down - FEED).max(0.0));
+        if full * (s.brings * FEED_BEFORE).exp2() <= MARK {
+            (s.was, s.down) = (full, (s.down - FEED_BEFORE).max(0.0));
         } else {
             (s.was, s.feeds) = (0.0, false);
         }
+    }
+
+    /// Are all distances, or zones' own look, still short of what they should be, and on their way back?
+    pub(crate) fn starves(&self) -> bool {
+        let s = &self.sizes.starving;
+        self.is_lean() && s.down > if s.feeds { FEED_LEAST } else { self.gives_look() + FEED_LEAST }
+    }
+
+    /// Of what the pools are short of, zones' own look gives so many halvings, and all distances only what is more than that: a sign too far
+    /// off to be read is better than a wall that isn't there.
+    pub(crate) fn gives_look(&self) -> f32 {
+        (self.cfg.look_least / PAINTED_FROM).max(1.0).log2()
+    }
+
+    /// `Config::look_least` for the place where the camera is now. What the store has taken from everything else stays as it is, and a look
+    /// that may reach further than before begins where it was.
+    pub fn wishes_look(&mut self, look: f32) {
+        if look == self.cfg.look_least {
+            return;
+        }
+        let was = self.gives_look();
+        (self.cfg.look_least, self.look_told) = (look, false);
+        let s = &mut self.sizes.starving;
+        s.down = if s.down > was || look > PAINTED_FROM { (s.down.max(was) + (look / PAINTED_FROM).max(1.0).log2() - was).max(0.0) } else { 0.0 };
+    }
+
+    /// Not all copies found room in the card's list. Then zones' own look gives way as for a full store: each metre of it takes triangles from
+    /// the crowns, and crowns come before signs far off.
+    pub fn list_is_short(&mut self, short: bool) {
+        self.list_short.0 = short;
+    }
+
+    /// It goes at once and comes back only on the way, or at rest it would go to and fro.
+    fn list_takes_look(&mut self) {
+        let looks = self.gives_look();
+        let (short, down) = self.list_short;
+        self.list_short.1 = if self.jump {
+            0.0
+        } else if short {
+            down + STARVES[1] * self.dt
+        } else if self.moved > 0.0 {
+            down - FEEDS[0] * self.dt
+        } else {
+            down
+        }
+        .clamp(0.0, looks);
     }
 
     /// Lets detail follow the size of the canvas. All distances go by the same share, so what is
@@ -1843,9 +2055,20 @@ impl Brain {
         self.follow_line();
         let [at, to] = self.rows;
         self.starve();
+        self.list_takes_look();
         let line = (-self.follow.down).exp2();
-        let all = line * (-self.sizes.starving.down).exp2();
+        let (looks, down) = (self.gives_look(), self.sizes.starving.down);
+        let all = line * (looks - down.max(looks)).exp2();
+        let given = down.max(self.list_short.1).min(looks);
+        let look = self.cfg.look_least * (-given).exp2();
+        let turns = !std::mem::replace(&mut self.look_told, true) || look != self.look && (given <= 0.0 || given >= looks || (look / self.look).log2().abs() >= SHOWN * 8.0);
+        if turns {
+            self.look = look;
+        }
         if at == to && self.cfg.rows == to * all {
+            if turns {
+                self.reaches_changed();
+            }
             return;
         }
         let by = if to < at { self.cfg.coarser_per_s } else { self.cfg.finer_per_s };
@@ -1855,6 +2078,9 @@ impl Brain {
         let share = want / self.cfg.rows;
         let step = if self.settling { SHOWN * 8.0 } else { SHOWN };
         if (self.rows[0] != to || self.follow.down > 0.0 || self.sizes.starving.down > 0.0) && share.log2().abs() < step {
+            if turns {
+                self.reaches_changed();
+            }
             return;
         }
         let sharp = line * self.drawn;
@@ -1865,7 +2091,7 @@ impl Brain {
         // Lists with stand-ins count by it.
         self.nearest.forget();
         for n in &mut self.nodes {
-            (n.reach, n.cap) = (n.reach * share, if n.cap == NO_CAP { NO_CAP } else { n.cap * share });
+            (n.reach, n.cap) = (n.reach * share, if n.cap >= NO_CAP || keeps_all(n.cap) { n.cap } else { n.cap * share });
         }
         for a in &mut self.pages.assets {
             a.reach *= share;
@@ -1874,6 +2100,11 @@ impl Brain {
         for a in self.tiles.assets.iter_mut().filter(|a| a.reach > 0.0) {
             a.reach *= blunter;
         }
+        self.reaches_changed();
+    }
+
+    /// All that is loaded or drawn hears that it reaches further or less far now.
+    fn reaches_changed(&mut self) {
         self.sizes.changed_at = self.now;
         if self.settling {
             self.wake(true, true);
@@ -2022,7 +2253,7 @@ impl Brain {
         let share = |px: f32| px * q / self.cfg.limit_px;
         let by = if !coarser {
             // Where all is lumps that would take half a minute, though the finer shapes are there. Better to see them come.
-            self.cfg.finer_per_s.max(share(back)).max(if self.arrive.grows { room * ARRIVES_BACK } else if lumps { room * COARSE_BACK } else { 0.0 })
+            self.cfg.finer_per_s.max(share(back)).max(if self.arrive.grows { room * if self.is_lean() { LEAPS_BACK } else { ARRIVES_BACK } } else if lumps { room * COARSE_BACK } else { 0.0 })
         } else {
             let by = self.cfg.coarser_per_s + (HURRIES - self.cfg.coarser_per_s) * hurry;
             // Only what is about to overflow can't wait.
@@ -2054,11 +2285,11 @@ impl Brain {
         let down = self.glide.max(self.down);
         // Where shapes are there that know no other look it goes at once, and else as slowly as it comes back.
         let slow = if self.settling { 0.0 } else { self.live[0] / (1.0 + LIVE_RISES * self.dt) };
-        let now = live_at(reach, look, down, self.cfg.land_alone).max(slow.min(live_with(reach, detail_at(down, self.cfg.land_alone), look)));
+        let now = live_at(reach, look, down, self.cfg.land_alone, self.look).max(slow.min(live_with(reach, detail_at(down, self.cfg.land_alone), look)));
         // What it takes in must have its near pages by then.
         let up = if self.settling && !self.landed { f32::MAX } else { self.live[0] * (1.0 + LIVE_RISES * self.dt) };
         self.live[0] = now.min(up);
-        self.live[1] = live_at(reach, look, self.aims.min(self.down), self.cfg.land_alone).max(self.live[0]) * LIVE_MORE;
+        self.live[1] = live_at(reach, look, self.aims.min(self.down), self.cfg.land_alone, self.look).max(self.live[0]) * LIVE_MORE;
     }
 
     /// Zones' own shaders draw nothing further off than this, in metres.
@@ -2091,7 +2322,7 @@ impl Brain {
         let back = if self.blur > 0.0 && !too_full { halvings(SHARPENS_TO) } else { 0.0 };
         if (self.blur > 0.0 || self.tight || too_full) && self.rests() {
             // While much changes it only waits.
-            if self.want_due.len() > 64 {
+            if self.unheard() > 64 {
                 return;
             }
             let Some((least, tight)) = self.least_blur().filter(|&l| l != (self.blur, self.tight)) else { return };
@@ -2104,7 +2335,7 @@ impl Brain {
             // Nothing came of it, so the next rest begins anew.
             self.counted.1 = [u32::MAX; 3];
         }
-        if waited < if self.settling { 0.1 } else { 0.5 } || self.want_due.len() > 64 || !(too_full || back < -0.01) {
+        if waited < if self.settling { 0.1 } else { 0.5 } || self.unheard() > 64 || !(too_full || back < -0.01) {
             return;
         }
         if too_full && !self.tight {
@@ -2335,9 +2566,9 @@ mod tests {
     #[test]
     fn own_looks_come_nearer_before_both_give_way() {
         for reach in [300.0f32, 460.0, 900.0, 1_500.0] {
-            let mut was = live_at(reach, OWN_LOOK, 0.0, NEVER);
+            let mut was = live_at(reach, OWN_LOOK, 0.0, NEVER, 0.0);
             for down in (0..600).map(|k| k as f32 / 100.0) {
-                let (now, before) = (live_at(reach, OWN_LOOK, down, NEVER), live_with(reach, detail_at(down, NEVER), OWN_LOOK));
+                let (now, before) = (live_at(reach, OWN_LOOK, down, NEVER, 0.0), live_with(reach, detail_at(down, NEVER), OWN_LOOK));
                 assert!(now <= was && now >= was * 0.93, "{reach} at {down}: {was} to {now}");
                 assert!((PAINTED_FROM..=before).contains(&now), "{reach} at {down}: {now} of {before}");
                 assert!(down > FLOOR || now == before, "{reach} at {down}: {now} and not {before}");
@@ -2345,7 +2576,7 @@ mod tests {
             }
         }
         // At a phone's rows all of it is used up when both begin to give.
-        assert!(live_at(488.0, OWN_LOOK, LOOK_END, NEVER) < 41.0 && live_at(488.0, OWN_LOOK, FLOOR, NEVER) > 60.0, "{} {}", live_at(488.0, OWN_LOOK, FLOOR, NEVER), live_at(488.0, OWN_LOOK, LOOK_END, NEVER));
+        assert!(live_at(488.0, OWN_LOOK, LOOK_END, NEVER, 0.0) < 41.0 && live_at(488.0, OWN_LOOK, FLOOR, NEVER, 0.0) > 60.0, "{} {}", live_at(488.0, OWN_LOOK, FLOOR, NEVER, 0.0), live_at(488.0, OWN_LOOK, LOOK_END, NEVER, 0.0));
     }
 
     /// With `land_alone` models give again, together with the land, but only once that has given so much more.
@@ -2361,6 +2592,17 @@ mod tests {
         assert!((land - 0.125).abs() < 1.0e-3 && (models - 0.25).abs() < 1.0e-3, "{land} {models}");
     }
 
+    /// On lean computers that comes sooner, and a full list takes neither to the end.
+    #[test]
+    fn a_full_list_leaves_a_lean_computer_the_ground() {
+        let [land, copies] = detail_at(LOOK_END + LIST_GOES_ON[1], 1.0);
+        assert!((0.24..0.3).contains(&land) && (0.45..0.55).contains(&copies), "{land} {copies}");
+        assert_eq!(given_at(LOOK_END, 1.0), given_at(LOOK_END, NEVER));
+        // All others with a store of a fixed size end where they did.
+        let [land, copies] = detail_at(LOOK_END + LIST_GOES_ON[0], NEVER);
+        assert!((0.3..0.45).contains(&land) && (0.45..0.55).contains(&copies), "{land} {copies}");
+    }
+
     /// In a pool that is far too small all of it is needed: with less, a storm of jumps ends in one that never rests.
     #[test]
     fn at_the_end_both_have_given_all() {
@@ -2371,11 +2613,11 @@ mod tests {
     /// What `soften` lets go at some point of the ladder, `land_gives` and `models_give` find there.
     #[test]
     fn the_ladder_reads_the_same_both_ways() {
-        for (alone, k) in [NEVER, 1.0, 0.0].into_iter().flat_map(|alone| (0..=240).map(move |k| (alone, k))) {
+        for (alone, k) in [NEVER, 1.0, 0.5, 0.0, -0.5].into_iter().flat_map(|alone| (0..=240).map(move |k| (alone, k))) {
             let down = k as f32 / 40.0;
             let [land, models] = given_at(down, alone);
             for own in (0..400).map(|k| k as f32 / 100.0 + 0.0031) {
-                assert_eq!(land > own, down > land_gives(own), "land, {own} at {down}");
+                assert_eq!(land > own, down > land_gives(own, alone), "land, {own} at {down}");
                 if models_give(own, alone) < LAST {
                     assert_eq!(models > own, down > models_give(own, alone), "models, {own} at {down} with {alone}");
                 }
@@ -2488,6 +2730,64 @@ mod tests {
         let (few, enough) = (short(2_300), short(11_000));
         assert!(few.0 && !enough.0, "{few:?} {enough:?}");
         assert!(few.1 < 0.98 && enough.1 == 1.0, "{few:?} {enough:?}");
+    }
+
+    /// What the card would tell of a picture with a wall over its right half: `Brain::showed`.
+    fn past_a_wall(b: &Brain, wall: bool) -> Vec<u32> {
+        let mut words = vec![0; b.cfg.page_slots as usize * 8];
+        for n in b.nodes.iter().filter(|n| n.is(USED) && n.is(ON) && !n.is(FIXED)) {
+            let across = (n.bx[2] + n.bx[5]) * 0.5 - b.local(n.cell)[2];
+            if b.sees(n.cell, &n.bx) && !(wall && across > 0.0) {
+                words[b.pages.assets[n.asset as usize].slots[0] as usize * 8] = crate::SHOWED | !n.kids_on;
+            }
+        }
+        words
+    }
+
+    /// Behind a wall is like behind one's back: it gives way first, and what shows gets the room. Once the wall is gone all is seen at once.
+    #[test]
+    fn what_a_wall_hides_leaves_its_room_to_what_shows() {
+        let world = heavy();
+        let stands = |hides: bool, wall: bool| {
+            let mut rig = visit(&world, 2_300);
+            rig.brain.cfg.card_hides = hides;
+            let unseen = |rig: &crate::sim::flight::Rig| {
+                let b = &rig.brain;
+                b.nodes.iter().filter(|n| n.is(USED) && !n.is(FIXED) && n.is(UNSEEN) && b.around_view(n.cell, &n.bx)).count()
+            };
+            let mut turns = 0;
+            let mut was = 0;
+            for f in 0..120 * 30 {
+                stand(&mut rig, 0.0, f == 0);
+                if f % 12 == 0 {
+                    let words = past_a_wall(&rig.brain, wall);
+                    rig.brain.showed(&words);
+                }
+                if f == 120 * 20 {
+                    was = unseen(&rig);
+                }
+                if f > 120 * 20 {
+                    turns += u32::from(unseen(&rig) != was);
+                }
+            }
+            rig.check().unwrap();
+            let (hidden, quality) = (unseen(&rig), rig.brain.stats.quality);
+            // The wall goes.
+            for f in 0..60 {
+                stand(&mut rig, 0.0, false);
+                if f % 12 == 0 {
+                    let words = past_a_wall(&rig.brain, false);
+                    rig.brain.showed(&words);
+                }
+            }
+            println!("WALL {hides} {wall}: {hidden} groups in the view are hidden, detail {quality:.3}, {turns} frames with another count at rest, {} hidden once it is gone", unseen(&rig));
+            (hidden, quality, unseen(&rig), turns)
+        };
+        let (off, open, wall) = (stands(false, true), stands(true, false), stands(true, true));
+        assert_eq!(off.0, 0, "without the switch nothing is hidden");
+        assert!(open.0 < wall.0 / 10 && wall.0 > 50, "hidden with nothing in the way {}, with a wall {}", open.0, wall.0);
+        assert!(wall.1 > off.1 * 1.1, "detail {} with the wall's room, {} without", wall.1, off.1);
+        assert!(wall.2 < wall.0 / 10, "the wall is gone, and {} stay hidden", wall.2);
     }
 
     /// Pages that come while somebody stands still are there for what they lack. In the page of release 56 the pool was 0.6 full after that, and

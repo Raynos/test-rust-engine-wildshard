@@ -26,8 +26,33 @@ pub const TILES_PER_LAYER: u32 = 8;
 pub const NUMBERS_STEP: u32 = 256;
 /// Marks an unused texture, tile or extra-data reference.
 pub const NONE: u32 = u32::MAX;
+/// The number of triangles that a lean computer's streamer steers for, whatever the list holds: `PoolSizes::told_lean` reckons in it. And all
+/// that its list has room for, people included. With 2.2 million the first zone rested at a third of its land's detail and half of its copies', with these at .60 and .85, as many as
+/// a computer that isn't lean draws there. The driver keeps room for the corners of the fullest picture there
+/// ever was, so this is the end for each, from the title's first one on.
+pub const LEAN_WORLD: u32 = 600_000;
+pub const LEAN_ALL: u32 = 2_700_000;
+/// Of the list, what plants of fields may take: with more, fewer of them stand far out, and those are wider. The first is for a view whose
+/// land, houses and trees leave so much, the second is theirs in any: `PoolSizes::for_plants`.
+pub const LEAN_PLANTS: [f32; 2] = [0.3, 0.18];
+/// So much of the list is filled: a little less than this, for detail comes to rest just below its goal.
+pub const LEAN_FILLS: f32 = 0.95;
+/// Of what plants leave, what the land alone may take where not all fits: the rest is for trees and things, whatever the land would like. Copies
+/// fill the list then, so there detail goes by the land. In the first zone it took all but 12,288 triangles, and the high wood stood there as bare
+/// poles. Where trees and things take less than their share, the land has the rest too.
+pub const LEAN_LAND: f32 = 0.33;
+/// The pages of such a computer, 456 MB packed, and its tiles, 117 MB. With 24,000 pages, 66 MB less, zones' own look ended 40 m off in the city's
+/// market once nothing in view was missing. A smaller one has as many pages, or the city would stay coarse there:
+/// with 6,000 it rested at an eighth of its detail. With 9,760 the first zone's distances shrank to .6, and its land had no room to get finer. With 18,080, 97 MB
+/// less, the city left 706 things out while zones' own look was to reach 125 m. It has fewer tiles, 84 MB.
+pub const LEAN_PAGES: [u32; 2] = [28_000, 28_000];
+pub const LEAN_TILES: [u32; 2] = [7_168, 5_120];
+/// For `Trials::roomy`: 130 MB more of pages.
+pub const ROOMY_PAGES: u32 = LEAN_PAGES[0] + 8_320;
 /// In the table of near pages: this page has one, which isn't on the card.
 pub const MISSING: u32 = u32::MAX - 1;
+/// In the word at `NEAR_AT`, on lean computers alone: what this page draws keeps its zone's own look from afar. `wgsl::signs` reads it.
+pub const STAYS: u32 = 1 << 28;
 /// The first placed clusters are kept for hidden first draws: one for each of the eight
 /// functions in a group.
 pub const WARM_CLUSTERS: u32 = 8;
@@ -635,6 +660,16 @@ pub struct DrawArgs {
     pub first_instance: u32,
 }
 
+/// Rows at the end of the draws that share.wgsl uses for counts.
+#[cfg(any(target_arch = "wasm32", feature = "native", test))]
+pub(crate) const NOTES: usize = 3;
+/// Triangles in a picture: those of all draw lists, and of a first pass where there can be one. All detail is steered by this.
+#[cfg(any(target_arch = "wasm32", feature = "native", test))]
+pub(crate) fn drawn(args: &[DrawArgs], lean: bool) -> u32 {
+    let (lists, notes) = args.split_at(args.len() - NOTES);
+    lists.iter().map(|a| a.count / 3).sum::<u32>() + if lean { 0 } else { notes[2].first_instance }
+}
+
 /// How a device is opened, and what it does without: things that some cards can't bear.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Setup {
@@ -672,6 +707,10 @@ pub struct Setup {
     pub fresh: u32,
     /// A phone's page has just come back from a sleep. Then a refused device is asked for again too, not only a missing card.
     pub slept: bool,
+    /// The page itself wants another device. The old one has some time to go, and one that is refused is asked for once more.
+    pub again: bool,
+    /// For a test: so many of these are refused.
+    pub refused: u32,
     /// There is never a shadow picture, so no shader has the code that reads it: `wgsl::without_sun`. On phones: each kind of
     /// picture that a text can read costs Safari time when it makes the shader, whether it is ever read or not.
     pub sunless: bool,
@@ -682,8 +721,10 @@ pub struct Setup {
     pub two_mips: bool,
     /// Pages of shapes lie packed on the card, and all shaders read them so: `format::tight`, `wgsl::tight`.
     pub tight: bool,
-    /// A corner hands on less to its pixels: `wgsl::THIN`.
-    pub thin: bool,
+    /// A corner hands on less to its pixels: 1 for `wgsl::THIN`, 2 for `wgsl::thinner` too.
+    pub thin: u32,
+    /// A lean computer's: signs are read from afar, `wgsl::signs`.
+    pub signs: bool,
     /// What a pool has beyond `PoolSizes::first` comes only when somebody needs it: `late.rs`.
     pub late: bool,
     /// For a test: the card says then that it has no room.
@@ -737,11 +778,15 @@ pub const FLOOR_LAYERS: u32 = 4;
 /// drawn, loaded or stored in another way than before.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Trials {
+    /// A computer's stores by the shares of docs/memory-1gb-plan.md, chapter 1a: each made once, at the size it keeps, and no
+    /// picture with more triangles than `LEAN_WORLD`. Never on phones.
+    pub lean: bool,
     /// Shapes lie packed in their pages.
     pub tight: bool,
     /// A corner hands on less to its pixels.
-    pub thin: bool,
-    /// Triangles in all, in thousands, that a picture may have before everything gets coarser. 0: as many as it likes.
+    pub thin: u32,
+    /// Triangles in all, in thousands, that a picture may have before everything gets coarser. 0: as many as it likes. On a lean computer
+    /// its list has room for so many, and with 0 for `LEAN_ALL`: `?most=1000`.
     pub most: u32,
     /// What is hidden isn't loaded: 0 not at all, 1 by what the culling says, 2 by the depth of the picture as well.
     pub shows: u32,
@@ -751,6 +796,9 @@ pub struct Trials {
     pub fixed: bool,
     /// Pages and tiles go to the card through a few buffers of our own.
     pub ring: bool,
+    /// A lean computer stands in a place with more shapes than its pages hold: it gets more of these. Only for a
+    /// device that is opened for this place: `Params::roomy`.
+    pub roomy: bool,
 }
 
 /// How many of everything. Taken once at the start, never grown.
@@ -847,6 +895,8 @@ pub const SHUT_SPACES: u32 = 64;
 pub const TABLE_CELLS: u32 = TABLE_MATERIALS + PoolSizes::LAPTOP.materials;
 /// 81 x 81 zones, and their blocks of 3 x 3 and 9 x 9.
 pub const CELLS: u32 = 7_680;
+// A cluster on its way through the cut has a bit above its zone's row: `COARSE_WAY_OUT`.
+const _: () = assert!(CELLS <= 0x2000);
 pub const TABLE_MODELS: u32 = TABLE_CELLS + CELLS * 16;
 /// The pools hold half as many rows again as the kinds with a seat may have.
 pub use format::limits::PARTS_SEATED;
@@ -874,7 +924,7 @@ impl PoolSizes {
 
     /// The numbers in architecture.md section 7.
     pub const LAPTOP: PoolSizes = PoolSizes {
-        trials: Trials { tight: false, thin: false, most: 0, shows: 0, hides_folk: false, fixed: false, ring: false },
+        trials: Trials { lean: false, tight: false, thin: 0, most: 0, shows: 0, hides_folk: false, fixed: false, ring: false, roomy: false },
         // 1,016 MB. A city of eight storeys of streets wants more than the 49,152 before: its houses were bare from 30 m on. No zone
         // is asked for more detail for it, `client::steering::rows` ends at the same number.
         pages: 62_000,
@@ -978,6 +1028,10 @@ impl PoolSizes {
     /// phone held upright has far more of them, and so small that nobody sees a coarser shape; with
     /// detail for all of them the land would fall to a few percent, which looks like lumps.
     pub fn rows(&self) -> f32 {
+        // A lean store is far smaller than what it is for. There the count of triangles steers, and the picture has all its rows.
+        if self.trials.lean {
+            return Self::LAPTOP.pages as f32 / 25.0;
+        }
         // What may only come late counts for nothing here. The large pools' late pages do.
         self.as_plain(if self.only_late { self.pages.min(self.first) } else { self.pages }) as f32 / 25.0
     }
@@ -985,13 +1039,68 @@ impl PoolSizes {
     /// So many plain pages hold what these do. Packed ones take five eighths of the room at most: 8.8 KiB in the mean where plain ones take
     /// 13.4, at the start of three zones. The stores of phones and small computers keep their size, and what they aim for: there it only gets finer.
     pub fn as_plain(&self, pages: u32) -> u32 {
-        if self.trials.tight && self.pages > Self::SMALL.pages { pages / 5 * 8 } else { pages }
+        if self.trials.tight && (self.trials.lean || self.pages > Self::SMALL.pages) { pages / 5 * 8 } else { pages }
     }
 
     /// These with as much in them, packed: a computer's store gets smaller by that, all others stay as they are.
     pub fn packed(self) -> PoolSizes {
         let five_eighths = |n: u32| if self.pages > Self::SMALL.pages { n / 8 * 5 } else { n };
         PoolSizes { pages: five_eighths(self.pages), first: five_eighths(self.first), ..self }
+    }
+
+    /// The same lists as a large computer's, so that every zone fits in full, with the stores of `Trials::lean`.
+    pub fn lean(self) -> PoolSizes {
+        let small = (self.pages <= Self::SMALL.pages) as usize;
+        PoolSizes {
+            trials: self.trials,
+            pages: if self.trials.roomy { ROOMY_PAGES } else { LEAN_PAGES[small] },
+            first: if self.trials.roomy { ROOMY_PAGES } else { LEAN_PAGES[small] },
+            tiles: LEAN_TILES[small],
+            tiles_first: LEAN_TILES[small],
+            indices: self.lean_all() * 3,
+            aims: self.lean_all() - 131_072,
+            // With so few triangles the lists before them are short as well: 21,740 clusters looked at and 13,797 seen, 17,897
+            // entries and 2,083 copies were the most at rest in the first zone, the city and the wood. But with all copies asked for the first zone
+            // looked at 141,596, and a list that is full before that of the triangles loses copies that would have had room there.
+            placed: 262_144,
+            // At four fifths of this one, all copies but the nearest take their coarsest form, however many triangles are left. With 131,072 the
+            // first zone did at 111,841. With `thin` 2 a corner has no bits for more.
+            seen: if self.trials.thin > 1 { crate::wgsl::THIN_ROWS } else { 196_608 },
+            entries: 65_536,
+            spots: 131_072,
+            // The largest meadow asks for 184,481 at once.
+            instances: 196_608,
+            // The most that was asked for from the ground is 502,669, in the wood at full detail.
+            parts: 655_360,
+            ..Self::LAPTOP
+        }
+    }
+
+    /// Triangles in all that a lean computer's list has room for.
+    fn lean_all(&self) -> u32 {
+        if self.trials.most > 0 { (self.trials.most * 1_000).max(400_000) } else { LEAN_ALL }
+    }
+
+    /// Triangles that land, houses and copies may take on a lean computer beside so many of plants.
+    pub fn for_world(&self, plants: u32) -> f32 {
+        let list = (self.indices / 3) as f32;
+        (LEAN_FILLS * list - plants as f32).max(0.4 * list)
+    }
+
+    /// What the streamer hears on a lean computer, in triangles of `LEAN_WORLD`: how much the land, with what large copies lost, takes of
+    /// what plants and copies leave it. At nine tenths it is where it should be, `Config::seen_tris`. `short`: not all fitted. Then the
+    /// card fills the list with copies, and their number says nothing.
+    pub fn told_lean(&self, plants: u32, land: u32, copies: u32, short: bool) -> f32 {
+        let room = self.for_world(plants).max(1.0);
+        let own = if short { 0.0 } else { room - copies as f32 };
+        land as f32 / own.max(LEAN_LAND * room) * 0.9 * LEAN_WORLD as f32
+    }
+
+    /// And that plants of fields may take there beside so many of all else: what is left, between two bounds.
+    pub fn for_plants(&self, others: u32) -> f32 {
+        let list = (self.indices / 3) as f32;
+        let [most, least] = LEAN_PLANTS.map(|part| part * list);
+        (LEAN_FILLS * list - others as f32).clamp(least, most)
     }
 
     /// Rows of the instances that zones, blocks and the poses of movers may take at most. What is left is for copies and plants.
@@ -1032,6 +1141,12 @@ impl PoolSizes {
 
     pub fn aims(&self) -> u32 {
         self.aims.max(self.triangles())
+    }
+
+    /// A phone's pools, or those of low graphics: what looks plainer or comes later there may do so. Never a lean computer's, however few
+    /// pages it has: with 24,000 it had a phone's meadows, whose flowers lose their petals 2 m off.
+    pub fn is_few(&self) -> bool {
+        !self.trials.lean && self.pages <= Self::SMALL.pages
     }
 
     /// A computer's pools, however many pages the address asks for. Only these have trunks that hide, and a longer list of aims.
@@ -1209,6 +1324,8 @@ pub struct View {
     pub names: bool,
     /// For test tools: cyan where a zone's own shader would draw without its near page.
     pub show_missing: bool,
+    /// Signs keep their own look as far as 240 m: `wgsl::signs`.
+    pub signs_far: bool,
     /// The same with a fault on purpose: one near page of twenty counts as missing.
     pub lose_near: bool,
     /// For test tools: how far from the camera detail is judged from, in metres.
@@ -1335,7 +1452,8 @@ impl View {
                 self.names as i32,
                 self.holes.is_some() as i32
                     | (self.show_missing as i32) << 1
-                    | (self.lose_near as i32) << 2,
+                    | (self.lose_near as i32) << 2
+                    | (self.signs_far as i32) << 3,
             ],
             screen: [
                 width as f32,
@@ -1438,6 +1556,44 @@ impl View {
 pub(crate) mod tests {
     use super::*;
 
+    /// 527 things and 3,449 trees were once 34.5 M triangles, and detail went down for them.
+    #[test]
+    fn what_steers_detail_is_what_the_lists_draw() {
+        let mut args = [DrawArgs::default(); 6 + NOTES];
+        for (i, a) in args[..6].iter_mut().enumerate() {
+            a.count = 3 * 100_000 * (i as u32 + 1) / 3;
+        }
+        args[6] = DrawArgs { count: 11, instances: 12, first: 13, base: 14, first_instance: 15 };
+        args[7] = args[6];
+        args[8] = DrawArgs { first_instance: 527 << 16 | 3_449, base: 0x3fff_ffff, ..args[6] };
+        let lists: u32 = args[..6].iter().map(|a| a.count / 3).sum();
+        assert_eq!(drawn(&args, true), lists);
+        // Where there may be a first pass that word is what it drew.
+        args[8].first_instance = 5_000;
+        assert_eq!(drawn(&args, false), lists + 5_000);
+    }
+
+    #[test]
+    fn copies_keep_their_share_of_a_full_list() {
+        let trials = Trials { lean: true, tight: true, most: 850, ..Default::default() };
+        let lean = PoolSizes { trials, ..PoolSizes::LAPTOP }.lean();
+        let (plants, goal) = (150_000, 0.9 * LEAN_WORLD as f32);
+        let rest = lean.for_world(plants);
+        // The land may have half of what plants leave where not all fits, however few copies are drawn beside it.
+        let land = (LEAN_LAND * rest) as u32;
+        assert!((lean.told_lean(plants, land, 0, true) - goal).abs() < 2.0);
+        assert!(lean.told_lean(plants, 680_000, 12_288, true) > 1.5 * goal, "the Village, 30 December");
+        // How many copies fill it is all the same, and where all fits they count.
+        assert_eq!(lean.told_lean(plants, land, 300_000, true), lean.told_lean(plants, land, 0, true));
+        // What they don't take is the land's, and then the list is full but for a twentieth.
+        let few = 80_000;
+        assert!((lean.told_lean(plants, rest as u32 - few, few, false) - goal).abs() < 2.0);
+        assert!((plants as f32 + rest) / 850_000.0 > 0.94);
+        // The Village with a list of 1.3 million: at a quarter of its detail the land had half of its room, and stayed there.
+        let longer = PoolSizes { trials: Trials { most: 1_300, ..trials }, ..PoolSizes::LAPTOP }.lean();
+        assert!(longer.told_lean(227_328, 350_208, 88_064, false) < 0.45 * goal);
+    }
+
     #[test]
     fn only_computers_have_the_larger_table_of_parts() {
         let all = [PoolSizes::LAPTOP, PoolSizes::MIDDLE, PoolSizes::SMALL, PoolSizes::PHONE, PoolSizes::IPHONE, PoolSizes::TINY];
@@ -1471,6 +1627,7 @@ pub(crate) mod tests {
             crowns: 0,
             names: false,
             show_missing: false,
+            signs_far: false,
             lose_near: false,
             detail_from: Vec3::ZERO,
             copies_to: 1.0,
@@ -1811,6 +1968,19 @@ pub(crate) mod tests {
         assert_eq!(middle.biggest(0), middle.pages as f64 * PAGE_BYTES as f64);
     }
 
+    /// The lists of a lean computer against the most that was counted there, with the lists still as long as any other computer's.
+    #[test]
+    fn a_lean_computers_lists_hold_twice_what_was_counted() {
+        let p = PoolSizes::LAPTOP.lean();
+        for (name, rows, counted) in [("placed", p.placed, 21_740), ("seen", p.seen, 13_797), ("entries", p.entries, 17_897), ("copies", p.spots, 2_083)] {
+            assert!(rows >= 2 * counted, "{name}: {rows} rows for {counted}");
+        }
+        assert!(p.instances >= 184_481 && p.poses() >= PoolSizes::PHONE.poses(), "the largest meadow");
+        assert!(p.parts >= 502_669 / 4 * 5, "model parts");
+        // One cluster for each 16 triangles still finds its row. In the Village they have 24 in the mean.
+        assert!(p.seen >= p.triangles() / 16);
+    }
+
     #[test]
     fn laptop_pools_match_the_plan() {
         let p = PoolSizes::LAPTOP;
@@ -1864,6 +2034,8 @@ pub(crate) mod tests {
         "hero", "hero's light", "water round the hero", "hero's shadow at first", "under the shadow", "ground under the hero",
         "names", "moves", "test", "looks", "empty tiles", "hiders' draw", "fresh hiders' draw", "trunks' draws",
         "fresh trunks' draws", "frame of the sun", "times", "readback", "nothing",
+        // A word for each piece of a lean computer's store, twice: 0.6 MB. Nobody else has them.
+        "pages shown", "pages shown, read back",
         // Figures have a budget of their own, 25 MB on computers: docs/memory-plan.md, piece 6.
         "hero corners", "hero indexes", "kind of a crowd", "crowd", "moments of a crowd", "bones of a crowd",
         "where the pages go", "pages that came later", "ground under a crowd", "light of a crowd", "whose light", "order of a crowd",

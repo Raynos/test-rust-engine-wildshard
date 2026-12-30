@@ -1,9 +1,11 @@
 //! What to have loaded, in what order, and where it goes.
 
-use crate::brain::{Ask, SKY_HERE_PX, Brain, CopyIn, MOST_PACE, NEAR_BY, NEAR_SPARE, NO_CAP, Node, NEAR_LACKS, Marks, NO_SLOT, Sabotage, NearChange, ON, Sooner, PAGE_BYTES, TICKETS, Ticket, TileChange, UNSEEN, USED, FIXED, WAITED, key};
+use crate::brain::{Ask, SKY_HERE_PX, Brain, COPIES, CopyIn, MOST_PACE, NEAR_BY, NEAR_SPARE, COARSEST, COARSEST_SMALL, NO_CAP, Node, STAYS, STAYS_SMALL, NEAR_LACKS, Marks, NO_SLOT, Sabotage, NearChange, ON, Sooner, PAGE_BYTES, TICKETS, Ticket, TileChange, UNSEEN, USED, FIXED, WAITED, key};
 use crate::seats::{Needing, loads_to, tighter};
+use crate::shaders::{LIVE_AT, PAINTED_FROM};
 use crate::steer::LIVE_MORE;
 use crate::nearest::Least;
+use crate::fulls::NONE_STAY;
 use crate::meta::{self, BAND, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, MAX_TEX, NEAR, PICTURE, Record, SKY, TexRef, WHOLE};
 use crate::pool::{Asset, Pool, State};
 use crate::pos::{Box3, PITCH, V3, box_dist, dot, len, path_dist, sub};
@@ -49,11 +51,21 @@ const LONG: f32 = 4096.0;
 /// 2,048 texels and more that are meant for kilometres. So where textures give way, the sharpest steps go for everybody, and the next coarser
 /// one stands in: at half of the distances what is seen within 30 m, at a quarter within 150, at the least within 40 km.
 const CLOSE: f32 = 10.0;
+/// `Config::sharp_fine` holds as long as textures keep so much of their distances. With less the store is far too small, and all give way alike.
+const FINE_UNTIL: f32 = 0.125;
+/// A block of so many tiles is one of the large steps of a picture, 262,144 bytes.
+const COSTLY: u32 = 16;
 
 /// Is this sharpness, seen within `reach` metres, more than anybody gets where textures keep `blur` of their distances?
 /// The last one of a texture is seen at any distance, and is never too sharp.
 pub(crate) fn is_too_sharp(reach: f32, blur: f32) -> bool {
     reach < CLOSE * ((blur * blur).recip() - 1.0)
+}
+/// See [`Brain::sharp_to`], for a block of so many `tiles`. `fine`: `Config::sharp_fine`.
+fn sharp_to(reach: f32, tiles: u32, blur: f32, fine: f32) -> f32 {
+    let fine = if blur >= FINE_UNTIL { fine } else { 0.0 };
+    let stays = fine > 0.0 && (reach < fine || tiles < COSTLY);
+    if is_too_sharp(reach, blur) && !stays { 0.0 } else { (reach * blur).max(reach.min(fine)) }
 }
 /// A finer group so many metres further off than it could matter isn't looked at more closely.
 const FAR_OFF: f32 = 30.0;
@@ -73,7 +85,10 @@ const SKY_HERE: f64 = -6.0 * STEP;
 const LADDER_HERE: f64 = -5.0 * STEP;
 const HERE_M: f32 = 30.0;
 const IN_VIEW: f64 = -3.0 * STEP;
-/// The ladder outside the first picture, until that is good enough to fly.
+/// Behind a still picture all wait for the ladder within so many metres on all sides: `Brain::stands_near`. So there what is behind one comes
+/// with what is in view, or finer things in view overtake it for ever.
+pub const STREET_M: f32 = 100.0;
+/// The ladder outside the first picture, until that is good enough to fly, and with `Config::copies_stay` always.
 const LADDER_LATER: f64 = -2.5 * STEP;
 const LADDER_SOON: f64 = -2.0 * STEP;
 const BEHIND: f64 = -STEP;
@@ -104,6 +119,11 @@ pub(crate) const READ_BY_OWN: u8 = 2;
 /// Marks, in `TexRef::tiles`, what nothing else reads. Set here when a group arrives, never in a file. The bits before it are in
 /// `meta.rs`, which decides the number of all tables: there it would make every table anew.
 pub(crate) const OWN: u32 = 1 << 19;
+/// The bit of `Brain::read_only` for what is written on signs: cut out by a picture, with one side, and nothing but its own look knows what it
+/// says. In a very large zone they keep that look as far as `LIVE_AT`, however near all others lose it: see `Brain::live_of`.
+const READ_ON_SIGNS: u8 = 128;
+/// See `Brain::keeps_look`.
+const FEW_COPIES: f32 = 9.0;
 /// The bit of `Brain::read_only` for a sky so sharp that only whoever is under it sees that, and the mark for it. From next door it
 /// shows in mirrors alone. In flight all sharper skies come as late as that, and else these do where not all tiles fit:
 /// `Brain::tight`.
@@ -218,7 +238,29 @@ impl Brain {
     }
     /// Is it drawn at `d` metres by its zone's own shader, and does that need near pages?
     pub(crate) fn drawn_live(&self, n: &Node, d: f32) -> bool {
-        n.is(ON) && !n.is(FIXED) && d <= self.live[0] && !self.replaced(n) && self.near_ref(n.asset).is_some()
+        n.is(ON) && !n.is(FIXED) && d <= self.live_of(n.asset, 0) && !self.replaced(n) && self.near_ref(n.asset).is_some()
+    }
+    /// `Brain::live` for this group: its look now, and up to where its near pages are loaded.
+    pub(crate) fn live_of(&self, asset: u32, k: usize) -> f32 {
+        let live = self.live[k];
+        let a = &self.pages.assets[asset as usize];
+        if a.far || a.signs && self.signs_far() { live.max(LIVE_AT * [1.0, LIVE_MORE][k]) } else { live }
+    }
+    /// Before the answer to this ticket: what keeps its zone's own look as far as `LIVE_AT`. `through`: smoke, spray and cones of light, which
+    /// would be slabs in the painted one. `glows`: something large and solid whose light is finished. That was painted where the model lies, in the
+    /// middle of its zone, so a train far out on its railway came out gold for green. What stands more often than `FEW_COPIES` is too much to keep.
+    pub fn keeps_look(&mut self, ticket: u32, through: bool, glows: bool) {
+        let t = self.tickets[ticket as usize % TICKETS];
+        if !self.cfg.copies_stay || !t.open || t.asset & TILE != 0 || self.number(ticket % TICKETS as u32) != ticket {
+            return;
+        }
+        let of = self.pages.assets[t.asset as usize].key;
+        let far = through || glows && self.stands_about((of >> 32) as usize, of as u32 & !NEAR, FEW_COPIES);
+        self.pages.assets[t.asset as usize].far = far;
+    }
+    /// Is this a zone so large that its signs are read from afar?
+    pub fn signs_far(&self) -> bool {
+        self.cfg.look_least > PAINTED_FROM
     }
     /// Is some of it in view that no finer group has taken the place of?
     pub(crate) fn bare_in_view(&self, n: &Node) -> bool {
@@ -289,7 +331,7 @@ impl Brain {
         for (i, &slot) in shape.slots[..usize::from(shape.n)].iter().enumerate() {
             if t.tiles >> (16 + i) & 1 == 1 {
                 let near = slots.as_mut().and_then(Iterator::next).unwrap_or(NEAR_LACKS);
-                self.near_changes.push(NearChange { slot, near: if is_near || coming { near } else { NO_SLOT } });
+                self.near_changes.push(NearChange { slot, near: if is_near || coming { near } else { NO_SLOT }, far: shape.far });
             }
         }
         if is_near {
@@ -357,6 +399,11 @@ impl Brain {
         });
         let content = (self.asset(h).key >> 32) as usize;
         let mut read = [TexRef::default(); MAX_TEX];
+        let written = |t: &TexRef| {
+            let tiles = t.block as usize..t.block as usize + t.count() as usize;
+            !t.is_near() && self.reads.get(content).and_then(|r| r.get(tiles)).is_some_and(|r| r.iter().any(|&why| why & READ_ON_SIGNS != 0))
+        };
+        let signs = record.is_some_and(|r| r.tex.iter().any(written));
         let record = record.map(|r| Record { tex: self.only_read(content, r.tex, &mut read), ..r });
         let Some((kids, tex, ups, [kids_n, tex_n, ups_n])) = record.and_then(|r| self.store_record(&r, if self.winners.on { ups } else { &[] })) else {
             self.stats.retries += 1;
@@ -370,11 +417,16 @@ impl Brain {
         if let Payload::Pages(sizes) = data && let Some(b) = &mut self.pages.slots.blocks {
             b.sizes(i as usize, sizes);
         }
+        let of = self.asset(h).key;
+        if h & TILE == 0 {
+            self.learns_staying((of >> 32) as usize, of as u32, kids, kids_n);
+        }
         let at = self.held.len() as u32;
         let a = self.asset_mut(h);
         a.lost = false;
         a.state = State::Held;
         a.has_record = true;
+        a.signs = signs;
         (a.kids, a.tex, a.kids_n, a.tex_n) = (kids, tex, kids_n, tex_n);
         (a.ups, a.ups_n) = (ups, ups_n);
         a.list_at = at;
@@ -535,7 +587,7 @@ impl Brain {
         let on = n.is(ON);
         // What is drawn needs them, whatever it is held for.
         let own = if on { f32::MAX } else { self.loads_from([n.reach, n.cap], seen).min(loads_to(self.held_worn(n, false))) };
-        let live = self.live[1];
+        let live = self.live_of(n.asset, 1);
         let (shown, lead) = (self.shown_at(n), self.live_lead);
         // The last group of a model comes on by how far its batches are, and what hangs from it waits. By its nearest copy it may
         // be out of reach, and yet that copy lies within `live`: then it waits for these pages, so somebody has to ask for them.
@@ -545,7 +597,7 @@ impl Brain {
         if bare <= 0.0 || !self.stays_replaced(n) {
             return (want, slack); // a finer group that comes or goes wakes it
         }
-        let cap = if n.cap == NO_CAP { NO_CAP } else { n.cap * 0.98 };
+        let cap = if n.cap >= NO_CAP { NO_CAP } else if n.cap < 0.0 { n.reach * 0.98 } else { n.cap * 0.98 };
         let true_finer = (bare * self.reach).min(n.reach * BAND);
         let finer = self.soften(&self.soft_least, true_finer, cap);
         let finer = if seen { finer } else { finer.min(true_finer * self.winners.fade) };
@@ -565,6 +617,8 @@ impl Brain {
         if !n.is(USED) || id < self.supers {
             return;
         }
+        self.nodes[id as usize].cap = self.cap_of(&n);
+        let n = self.nodes[id as usize];
         self.gaps.begin(id);
         let mut slack = LONG;
         if n.is(FIXED) {
@@ -593,6 +647,8 @@ impl Brain {
             Some([page, _]) => self.round_wanted([distances[0], least.until], [n.reach, n.cap], page, [true, seen]),
             None => self.wanted((distances, least.until), [n.reach, n.cap, self.held(&n)], self.cfg.lead_s, [true, seen]),
         };
+        let gone = !want && leads.is_none() && self.lets_go(id);
+        let n = self.nodes[id as usize];
         if want {
             slack = slack.min(s);
         } else if n.kids == 0 && !n.is(ON) {
@@ -614,6 +670,9 @@ impl Brain {
             let (mut kid, kids_n, mut tex, tex_n) = (a.kids, usize::from(a.kids_n), Walk::from(a.tex), usize::from(a.tex_n));
             self.kids_looked += (kids_n + tex_n) as u32;
             let mut pending = !n.kids & u32::MAX.checked_shr(32 - kids_n as u32).unwrap_or(0);
+            if gone || !want && self.cfg.copies_stay && n.cap < 0.0 {
+                pending = 0; // it only waits to go
+            }
             let mut chunk = 0;
             while pending != 0 {
                 let bit = pending.trailing_zeros();
@@ -650,6 +709,14 @@ impl Brain {
         self.gaps.sleep(id);
     }
 
+    /// Up to how many metres off this block of tiles is asked for, where textures keep `blur` of their distances. 0: nowhere.
+    /// With `Config::sharp_fine` only the costly blocks of what is made for far off go, one step of each picture, and what is made for right
+    /// before one's eyes stays whole. The groups of a city are as wide as the city, so how near they are says nothing.
+    #[inline]
+    pub(crate) fn sharp_to(&self, t: &TexRef, blur: f32) -> f32 {
+        sharp_to(t.reach, t.count(), blur, self.cfg.sharp_fine)
+    }
+
     /// Is this block of a group's tiles worth having, where textures keep `sharp` of their distances and room is `tight`,
     /// and how far can the camera move before that could change?
     #[allow(clippy::too_many_arguments)]
@@ -676,10 +743,13 @@ impl Brain {
                 (false, 30.0)
             };
         }
-        if is_too_sharp(t.reach, sharp / self.line_share) {
+        // By the plain product where nothing is kept: two roundings more would say something else now and then.
+        let plain = self.cfg.sharp_fine <= 0.0;
+        let kept = if plain { t.reach * sharp } else { self.sharp_to(t, sharp / self.line_share) * self.line_share };
+        if if plain { is_too_sharp(t.reach, sharp / self.line_share) } else { kept <= 0.0 } {
             return (false, LONG); // another blur wakes it
         }
-        let reach = (t.reach * sharp).min(n.reach);
+        let reach = kept.min(n.reach);
         // Where a zone's own shader draws, what is late is missing.
         let own = t.tiles & OWN != 0;
         let lead = if !tight { 1.0 } else if own { self.tight_lead.max(OWN_LEAD) } else { self.tight_lead };
@@ -749,15 +819,99 @@ impl Brain {
         (0..=4).map(|k| to(ahead * k as f32 * 0.25)).fold(f32::MAX, f32::min)
     }
 
+    /// Does this group place copies that keep their distance whatever the detail? See `STAYS`.
+    #[inline]
+    pub(crate) fn stays(&self, cell: u32, group: u32) -> bool {
+        self.cfg.copies_stay && self.stays_across(cell, group) > 0.0
+    }
+    #[inline]
+    fn stays_across(&self, cell: u32, group: u32) -> f32 {
+        self.staying[self.places[cell as usize].content as usize].get(group as usize).copied().unwrap_or(0.0)
+    }
+
+    /// Are all copies of this last shape smaller than `Config::big`?
+    pub(crate) fn is_small(&self, cell: u32, group: u32) -> bool {
+        let across = self.stays_across(cell, group);
+        across > 0.0 && across < self.cfg.big
+    }
+
+    /// The cap of a model's coarsest form, which hangs from the land with this reach. From it hang the batches of its copies, and without
+    /// it none of them could be shown. As long as nobody knows them they count as big ones.
+    #[inline]
+    fn coarsest(&self, cell: u32, group: u32, above: f32) -> f32 {
+        match self.stays_across(cell, group) {
+            NONE_STAY => above * 0.98,
+            across if across > 0.0 && across < self.cfg.big => COARSEST_SMALL,
+            _ => COARSEST,
+        }
+    }
+
+    /// The record of a coarsest form says which batches hang from it. That stays known when it goes.
+    fn learns_staying(&mut self, content: usize, group: u32, kids: u32, kids_n: u8) {
+        if !self.cfg.copies_stay || self.costs.get(content).and_then(|c| c.groups.get(group as usize)).is_none_or(|g| g.model == 0) {
+            return;
+        }
+        let (mut kid, mut most, mut any) = (kids, 0.0f32, false);
+        for bit in 0..usize::from(kids_n) {
+            let k = self.kid_lists.step(&mut kid, bit);
+            if k.tier & (meta::MODEL | meta::COPIES) == meta::COPIES {
+                any = true;
+                most = most.max(self.staying[content].get(k.group as usize).copied().unwrap_or(0.0));
+            }
+        }
+        let own = if most > 0.0 { self.across(content, group) } else { None };
+        if any && let Some(s) = self.staying[content].get_mut(group as usize) {
+            // A cup that stands in one batch with a hall is still a cup.
+            *s = if most > 0.0 { own.map_or(most, |o| o.min(most)) } else { NONE_STAY };
+        }
+    }
+
+    /// The cap of a node. A batch that was asked for before anybody knew what it places gets to know later that it stays.
+    #[inline]
+    pub(crate) fn cap_of(&self, n: &Node) -> f32 {
+        if n.cap == NO_CAP && n.is(COPIES) && self.stays(n.cell, n.group) {
+            if self.stays_across(n.cell, n.group) < self.cfg.big { STAYS_SMALL } else { STAYS }
+        } else if n.cap < 0.0 {
+            self.coarsest(n.cell, n.group, n.reach)
+        } else {
+            n.cap
+        }
+    }
+
     /// A finer group's reach, and the cap on it if it's a part of a model.
     /// Never lets a file's mistake put a finer group ahead of its coarser one.
     #[inline]
-    pub(crate) fn reach_of(&self, k: &ChildRef, above: f32, cap: f32) -> (f32, f32) {
+    pub(crate) fn reach_of(&self, cell: u32, k: &ChildRef, above: f32, cap: f32) -> (f32, f32) {
         let model = k.tier & meta::MODEL != 0;
         let own = k.error * self.reach;
-        // A little less at each step, so that the coarser one always comes first.
-        let cap = if !model { NO_CAP } else if cap == NO_CAP { above * 0.98 } else { cap * 0.98 };
+        // A little less at each step, so that the coarser one always comes first. A model's coarsest form hangs from the land, and from it
+        // hang the batches of its copies: without it none of them could be shown.
+        let cap = match cap {
+            _ if !model => match self.stays_across(cell, k.group) {
+                _ if k.tier & meta::COPIES == 0 => match self.carries(cell, k.group) {
+                    Some(far) => return ((k.error * self.reach).max(far / self.whole(1.0)).min(above * BAND), STAYS),
+                    None => NO_CAP,
+                },
+                across if !self.cfg.copies_stay || across <= 0.0 => NO_CAP,
+                across if across < self.cfg.big => STAYS_SMALL,
+                _ => STAYS,
+            },
+            // Land that carries something has `STAYS`, not `NO_CAP`. The last shapes on it are the same as on any other.
+            _ if cap >= NO_CAP && self.cfg.copies_stay => self.coarsest(cell, k.group, above),
+            _ if cap >= NO_CAP || cap < 0.0 => above * 0.98,
+            _ => cap * 0.98,
+        };
         (own.min(above * BAND), cap)
+    }
+
+    /// No finer group is wanted from further off, whatever it is.
+    #[inline]
+    fn farthest(&self, cell: u32, k: &ChildRef) -> f32 {
+        let far = k.error * self.reach;
+        if k.tier & (meta::MODEL | meta::COPIES) == 0 && let Some(stays) = self.carries(cell, k.group) {
+            return far.max(stays);
+        }
+        if self.cfg.copies_stay && k.tier & (meta::MODEL | meta::COPIES) != 0 { self.whole(far) } else { far }
     }
 
     /// Looks at one finer group that isn't linked yet. Returns how long it can be ignored.
@@ -767,7 +921,7 @@ impl Brain {
         }
         let bx = k.bounds();
         // Most are far off, whoever sees them.
-        let far = k.error * self.reach;
+        let far = self.farthest(cell, k);
         let eye = box_dist(at, &bx);
         let gap = eye - (far * self.cfg.lead_mul.max(1.0) + (self.cfg.lead_s * self.stats.margin * self.pace).max(len(self.path)));
         if gap > FAR_OFF {
@@ -777,10 +931,10 @@ impl Brain {
         // Never let a file's mistake put a finer group ahead of its coarser one.
         let up = &self.nodes[parent as usize];
         let tight = tighter(up.tight);
-        let (reach, cap) = self.reach_of(k, up.reach, up.cap);
+        let (reach, cap) = self.reach_of(cell, k, up.reach, up.cap);
         let held = self.seats.held(self.places[cell as usize].content, Needing::of(k), tight);
         // A visible child only needs a hash lookup if it will be linked.
-        let visible = self.kid_seen(up, sure, bit, cell, &bx);
+        let visible = self.kid_seen(up, sure, bit, [cell, k.group], &bx);
         let lookup = || self.by_key.get(key(cell, k.group));
         let mut there = if visible { None } else { lookup() };
         let seen = visible || there.is_some_and(|id| !self.nodes[id as usize].is(UNSEEN));
@@ -789,12 +943,37 @@ impl Brain {
         if !want {
             if !seen && self.wanted(distances, [reach, cap, held], self.cfg.lead_s, [false, true]).0 {
                 let px = self.cfg.limit_px * self.whole(reach) / eye.max(least.near).max(1.0);
-                return slack.min(self.waits_for_view(cell, &bx, px));
+                return slack.min(self.waits_for_view(cell, k.group, &bx, px));
             }
             return slack;
         }
         if visible { there = lookup(); }
         self.link_kid([parent, bit, cell], k, bx, [reach, cap, tight], there, seen)
+    }
+
+    /// For a test: what `consider` goes by for this finer group of a coarser one that is there.
+    pub(crate) fn explains(&self, parent: u32, group: u32) -> String {
+        let up = &self.nodes[parent as usize];
+        let a = &self.pages.assets[up.asset as usize];
+        let mut at = a.kids;
+        for bit in 0..if a.has_record { u32::from(a.kids_n) } else { 0 } {
+            let k = self.kid_lists.step(&mut at, bit as usize);
+            if k.group != group {
+                continue;
+            }
+            let (cell, bx) = (up.cell, k.bounds());
+            let eye = box_dist(self.local(cell), &bx);
+            let least = self.nearest(self.local(cell), cell, group, false);
+            let (reach, cap) = self.reach_of(cell, &k, up.reach, up.cap);
+            let held = self.seats.held(self.places[cell as usize].content, Needing::of(&k), tighter(up.tight));
+            let visible = self.kid_seen(up, self.sure(up), bit, [cell, group], &bx);
+            let there = self.by_key.get(key(cell, group)).map(|id| &self.nodes[id as usize]);
+            let distances = (self.distances(self.local(cell), &bx, least.near, eye), least.until);
+            let wants = [true, false].map(|seen| self.wanted(distances, [reach, cap, held], self.cfg.lead_s, [false, seen]));
+            return format!("its bit {}, on {}, unseen {}, kid visible {visible}, unseen {:?}, reach {reach:.0}, cap {cap:.0}, held {held:.0}, {eye:.0} m off, nearest {:.0} until {:.0}, wanted seen and not {wants:?}",
+                up.kids >> bit & 1, up.is(ON), up.is(UNSEEN), there.map(|n| n.is(UNSEEN)), least.near, least.until);
+        }
+        format!("it doesn't list {group}")
     }
 
     /// `consider` with `round_leads`, for someone who may sleep for `slack` metres. Returns what is left of that.
@@ -806,14 +985,14 @@ impl Brain {
         }
         let bx = k.bounds();
         let eye = box_dist(at, &bx);
-        let gap = eye - (k.error * self.reach + page);
+        let gap = eye - (self.farthest(cell, k) + page);
         if gap > FAR_OFF {
             return slack.min(gap);
         }
         let least = if k.tier & (meta::MODEL | meta::COPIES) != 0 { self.nearest(at, cell, k.group, false) } else { Least::BOX };
         let d = eye.max(least.near);
         let up = &self.nodes[parent as usize];
-        let (reach, cap) = self.reach_of(k, up.reach, up.cap);
+        let (reach, cap) = self.reach_of(cell, k, up.reach, up.cap);
         let (want, sleep) = self.round_wanted([d, least.until], [reach, cap], page, [false, true]);
         if !want {
             if sleep >= slack {
@@ -825,7 +1004,7 @@ impl Brain {
             }
         }
         let tight = tighter(up.tight);
-        let visible = self.kid_seen(up, true, bit, cell, &bx);
+        let visible = self.kid_seen(up, true, bit, [cell, k.group], &bx);
         let there = self.by_key.get(key(cell, k.group));
         let seen = visible || there.is_some_and(|id| !self.nodes[id as usize].is(UNSEEN));
         let in_view = want;
@@ -833,7 +1012,7 @@ impl Brain {
         if !want {
             if in_view {
                 let px = self.cfg.limit_px * self.whole(reach) / d.max(1.0);
-                return slack.min(sleep).min(self.waits_for_view(cell, &bx, px));
+                return slack.min(sleep).min(self.waits_for_view(cell, k.group, &bx, px));
             }
             return slack.min(sleep);
         }
@@ -851,6 +1030,11 @@ impl Brain {
         if n.linked == n.need {
             return LONG; // the file is wrong about its parents; stay coarse
         }
+        if !self.may_hang(id, parent) {
+            return LONG; // once it stands it looks again
+        }
+        self.weigh(id, 1.0);
+        let n = &mut self.nodes[id as usize];
         n.parents[usize::from(n.linked)] = parent << 5 | bit;
         n.linked += 1;
         if there.is_none() && !seen {
@@ -860,6 +1044,11 @@ impl Brain {
         n.cap = n.cap.min(cap);
         n.tight = n.tight.min(tight);
         self.nodes[parent as usize].kids |= 1 << bit;
+        self.weigh(id, -1.0);
+        if self.nodes[id as usize].is(ON) {
+            self.nodes[parent as usize].kids_on |= 1 << bit;
+            self.show(parent);
+        }
         self.cut_due.push(id);
         if seen {
             // Until now only a coarser group that nobody sees may have listed it.
@@ -920,6 +1109,9 @@ impl Brain {
         for &p in n.parents() {
             self.nodes[(p >> 5) as usize].kids &= !(1 << (p & 31));
             self.want_due.push(p >> 5);
+            if self.cfg.copies_stay {
+                self.cut_due.push(p >> 5); // it may have stood only for this one: `bears`
+            }
         }
         if n.same_prev == NONE {
             self.pages.assets[n.asset as usize].users = n.same_next;
@@ -964,7 +1156,7 @@ impl Brain {
     /// How far off a group's texture or near pages count, for the order of loading.
     fn tex_reach(&self, id: u32, t: &TexRef) -> f32 {
         let reach = if t.is_near() {
-            self.live[1] * self.near_share
+            self.live_of(self.nodes[id as usize].asset, 1) * self.near_share
         } else if t.tiles & WHOLE != 0 && self.cfg.sabotage != Sabotage::LampsWait {
             -LAMPS_PX
         } else if t.tiles & SKY != 0 {
@@ -1193,10 +1385,16 @@ impl Brain {
         let worst = -f64::from(px.max(1.0).log2());
         let ladder = self.ladder(reach);
         let soon = f64::from((away - ladder) / self.pace);
-        let rank = if self.arrive.grows && missing && shape && away <= HERE_M && px >= if seen { self.fly_px() } else { LADDER_PX } {
+        // Without its coarsest whole form a thing in the view isn't there at all, so that comes before every finer step.
+        let whole = self.cfg.copies_stay && missing && seen && shape && crate::brain::keeps_all(self.cap_of(n));
+        let here = self.arrive.grows && missing && shape && away <= HERE_M && px >= if seen { self.fly_px() } else { LADDER_PX };
+        let rank = if whole || here {
             LADDER_HERE + worst
         } else if missing && shape && px >= LADDER_PX {
-            if seen || !self.winners.on || !self.opening() { LADDER + worst } else { LADDER_LATER + worst }
+            // With all large copies all round there is so much of it that the picture would wait for what is behind one's back.
+            let waited = self.cfg.copies_stay && self.unseen && away <= STREET_M;
+            let behind = !seen && self.winners.on && (self.opening() || self.cfg.copies_stay) && !waited;
+            if behind { LADDER_LATER + worst } else { LADDER + worst }
         } else if missing && seen {
             IN_VIEW + worst
         } else if shape && soon < f64::from(self.cfg.lead_s) {
@@ -1595,6 +1793,20 @@ mod tests {
         assert!(b.round_leads().is_none(), "the card says what it saw");
     }
 
+    /// Land that keeps its distance for what stands on it took no last shape of a model any more: each got a cap by the land's own distance,
+    /// was wanted nowhere near, and everything that hung from it was missing for good.
+    #[test]
+    fn a_last_shape_stays_on_land_that_carries_something() {
+        let world = World::nine_kinds(1, 1, true, 650);
+        for copies_stay in [false, true] {
+            let b = Brain::new(Config { copies_stay, ..Config::laptop() }, &world).unwrap();
+            let k = ChildRef { tier: meta::MODEL, error: 1.0, group: 7, ..ChildRef::default() };
+            let [plain, carries] = [NO_CAP, STAYS].map(|cap| b.reach_of(0, &k, 1000.0, cap).1);
+            assert_eq!(plain, carries);
+            assert_eq!(copies_stay, carries < 0.0, "a last shape has a cap of its own kind: {carries}");
+        }
+    }
+
     /// With all the sharpness that is asked for nobody goes without, nor ever without the last one, which is seen at any distance. In between
     /// the sharpest go first, and none that has gone comes back with less.
     #[test]
@@ -1609,5 +1821,23 @@ mod tests {
             before = now;
         }
         assert!(before[3], "at the least sharpness only what is seen from far is left: {before:?}");
+    }
+
+    /// With `Config::sharp_fine` paving stays whole while pictures made for far off lose a step, and still nothing ever comes back with less.
+    #[test]
+    fn what_is_made_for_near_stays_sharp_until_the_store_is_far_too_small() {
+        let steps = [(57.0, 16), (115.0, 4), (230.0, 1), (200.0, 16), (328.0, 16), (660.0, 16)];
+        let at = |blur: f32, fine: f32| steps.map(|(reach, tiles)| sharp_to(reach, tiles, blur, fine));
+        assert_eq!(at(1.0, 190.0), steps.map(|s| s.0));
+        assert_eq!(at(0.169, 190.0)[..5], [57.0, 115.0, 190.0, 0.0, 0.0]);
+        assert!(at(0.169, 190.0)[5] > 100.0);
+        assert_eq!(at(0.169, 0.0)[..5], [0.0; 5]);
+        assert_eq!(at(0.1, 190.0), at(0.1, 0.0));
+        let mut before = at(1.0, 190.0);
+        for step in 1..=6 * 32 {
+            let now = at((-(step as f32) / 32.0).exp2(), 190.0);
+            assert!(now.iter().zip(before).all(|(n, b)| *n <= b), "{step}: {before:?}, then {now:?}");
+            before = now;
+        }
     }
 }

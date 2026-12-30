@@ -31,6 +31,8 @@ pub(crate) struct Shapes {
     fresh: bool,
     /// For the small depth picture of what hides other things, seen by the eye and not by the sun.
     screen: bool,
+    /// And for the same drawn into the light: `cover::into_light`.
+    into_light: bool,
 }
 
 /// Their names in `Shapes`; groups have their hashes.
@@ -135,8 +137,9 @@ impl SunPicture {
 }
 
 impl Shapes {
-    pub fn of_the_screen() -> Shapes {
-        Shapes::new(true)
+    /// `into_light`: see `cover::into_light`.
+    pub fn of_the_screen(into_light: bool) -> Shapes {
+        Shapes { into_light, ..Shapes::new(true) }
     }
 
     fn new(screen: bool) -> Shapes {
@@ -150,6 +153,7 @@ impl Shapes {
             bad: callback(move |_| *bad.borrow_mut() = Some(None)),
             fresh: false,
             screen,
+            into_light: false,
         }
     }
 
@@ -172,8 +176,9 @@ impl Shapes {
             return;
         }
         let mut texts = gpu.texts();
-        texts.thin = false;
-        let module = crate::device::world_module(&gpu.device, texts, with_halves(gpu.has_f16, code()).into());
+        texts.thin = 0;
+        let code = if self.into_light { code().concat(&wgsl::HIDES.into()) } else { code() };
+        let module = crate::device::world_module(&gpu.device, texts, with_halves(gpu.has_f16, code).into());
         let vertex = obj(&[("module", (&module).into()), ("entryPoint", "vs".into())]);
         let shape = obj(&[("topology", "triangle-list".into()), ("cullMode", if self.screen { "back" } else { "none" }.into())]);
         let depth = obj(&[
@@ -188,9 +193,15 @@ impl Shapes {
             ("layout", layout.into()),
             ("vertex", vertex.into()),
             ("primitive", shape.into()),
-            ("depthStencil", depth.into()),
         ]);
-        if self.screen {
+        if self.into_light {
+            // The depth of the first round is gone, and of the light the nearest stays.
+            let targets = list(&[&crate::cover::hides_to(true)]);
+            crate::js::set(&d, "fragment", &obj(&[("module", (&module).into()), ("entryPoint", "fs_hides".into()), ("targets", targets)]));
+        } else {
+            crate::js::set(&d, "depthStencil", &depth);
+        }
+        if self.screen && !self.into_light {
             crate::js::set(&d, "depthStencil", &crate::pipelines::depth_state(true, "greater"));
             crate::js::set(&d, "multisample", &obj(&[("count", crate::cover::SAMPLES.into())]));
         }

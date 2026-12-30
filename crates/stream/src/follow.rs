@@ -211,7 +211,8 @@ impl Brain {
     }
 
     pub(crate) fn start_coarse(&mut self) {
-        if self.follow.rate > 0.0 {
+        // Where every place begins low already, the picture has all its rows from the start: one climb after the other would take twice as long.
+        if self.follow.rate > 0.0 && !self.is_lean() {
             let seconds = FIRST_BYTES / (self.follow.rate * PAGE_BYTES as f32 * PACKED);
             (self.follow.down, self.follow.first) = (seconds.log2().clamp(0.0, self.most_down(true)), true);
         }
@@ -394,7 +395,7 @@ impl Brain {
                 }
                 let bx = k.bounds();
                 let away = if k.tier & COPIES != 0 { box_dist(at, &bx).max(self.nearest(at, n.cell, k.group, false).near) } else { box_dist(at, &bx) };
-                let wrong = px(self.reach_of(&k, n.reach, n.cap).0, if model { nearest } else { away });
+                let wrong = px(self.reach_of(n.cell, &k, n.reach, n.cap).0, if model { nearest } else { away });
                 if wrong > worst && (model || self.skyline.is_behind(at, &bx)) {
                     worst = wrong;
                 }
@@ -439,7 +440,7 @@ impl Brain {
         let blurred = (0..a.tex_n).any(|_| {
             let t = self.tex_lists.next_block(&mut tex);
             let worn = t.tiles & crate::load::OWN == 0 || away < self.live[0];
-            let due = !t.is_near() && t.tiles & SKY == 0 && worn && !crate::load::is_too_sharp(t.reach, self.stats.sharp) && away < (t.reach * self.stats.sharp).min(self.whole(n.reach));
+            let due = !t.is_near() && t.tiles & SKY == 0 && worn && away < self.sharp_to(&t, self.stats.sharp).min(self.whole(n.reach));
             due && self.tiles.table.get(key(content, t.block)).is_none_or(|h| self.tiles.assets[h as usize].state != State::Live)
         });
         let (mut kid, count) = (a.kids, usize::from(a.kids_n));
@@ -455,12 +456,12 @@ impl Brain {
             }
             let bx = k.bounds();
             let area = self.area(at, &bx) / f32::from(k.parents.max(1));
-            let (reach, cap) = self.reach_of(&k, n.reach, n.cap);
+            let (reach, cap) = self.reach_of(n.cell, &k, n.reach, n.cap);
             let far = self.soften(&self.soft, self.whole(reach), cap).min(self.seats.held(content, Needing::of(&k), tighter(n.tight)));
             let near = box_dist(at, &bx) < far;
             // A list of copies is due by its nearest clump, as in loading, or it would count as missing where none of them stand.
             let near = near && (k.tier & COPIES == 0 || self.nearest(at, n.cell, k.group, false).from(box_dist(at, &bx), far) < far);
-            let rough = blurred || near && self.kid_seen(n, sure, bit as u32, n.cell, &bx);
+            let rough = blurred || near && self.kid_seen(n, sure, bit as u32, [n.cell, k.group], &bx);
             sum = [sum[0] + if rough { area } else { 0.0 }, sum[1] + area];
         }
         sum

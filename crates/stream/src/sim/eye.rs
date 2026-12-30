@@ -37,6 +37,23 @@ pub struct Look {
     pub missing: [u32; 2],
 }
 
+/// Triangles, by [`Look::reasons`]. Each one counts under the first that fits.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Reasons {
+    /// Of clusters that are behind something as a whole: the card finds that out before the list.
+    pub sorted_out: u64,
+    /// All others are on the list.
+    pub list: u64,
+    pub outside: u64,
+    pub turned_away: u64,
+    /// So small or narrow that it covers the middle of no dot.
+    pub no_dot: u64,
+    pub behind: u64,
+    pub seen: u64,
+    /// Of the list: those of clusters none of whose triangles is seen.
+    pub in_vain: u64,
+}
+
 struct Lens {
     right: V3,
     up: V3,
@@ -142,6 +159,105 @@ impl Look {
             worst: 0.0,
             missing: [NONE; 2],
         }
+    }
+
+    /// Where the triangles on the list end up, dot by dot: for solid ones with one side, with two, and for leaves and glass. Clusters
+    /// that the card sorts out as a whole aren't on it: outside the view, turned away, or behind something. Fields aren't in it.
+    /// Then how many pages of shapes and copies have something of theirs in view, of that not behind something, and of that a dot of its own.
+    pub fn reasons(b: &Brain, files: &[PageFile], eye: &Eye, rows: f32) -> ([Reasons; 3], [usize; 3]) {
+        let mut counter = Counter::showing(Vec::new());
+        counter.count(b, files, eye, &mut |_| ());
+        let mut shown = counter.shown.take().unwrap_or_default();
+        shown.sort_unstable_by(|a, b| a.away.total_cmp(&b.away));
+        let size = [(rows * eye.aspect) as usize, rows as usize];
+        let ahead = planes(eye)[4];
+        let right = [eye.yaw.cos(), 0.0, -eye.yaw.sin()];
+        let up = [right[1] * ahead[2] - right[2] * ahead[1], right[2] * ahead[0] - right[0] * ahead[2], right[0] * ahead[1] - right[1] * ahead[0]];
+        let half = size.map(|n| n as f32 * 0.5);
+        let lens = Lens { right, up, ahead, scale: [half[1] / (b.cfg.fov_y * 0.5).tan(); 2], middle: half, size };
+        let mut solid = vec![0.0f32; size[0] * size[1]];
+        let mut points = Vec::new();
+        let mut out = [Reasons::default(); 3];
+        let mut pages: [std::collections::HashSet<[u32; 3]>; 3] = Default::default();
+        for judges in [false, true] {
+            for s in &shown {
+                let f = &files[b.places[s.cell as usize].content as usize];
+                let c = &f.groups[s.group as usize].clusters[s.cluster as usize];
+                if c.soft && !judges {
+                    continue;
+                }
+                let stands = b.places[s.cell as usize].origin.rel(&eye.at);
+                let (rows, big): (&Rows, f32) = match s.copy {
+                    Some((batch, k)) => {
+                        let k = &f.groups[batch as usize].copies[k as usize];
+                        (&k.rows, k.big)
+                    }
+                    None => (&STILL, 1.0),
+                };
+                let middle = carry(rows, c.centre);
+                let middle: V3 = std::array::from_fn(|k| middle[k] + stands[k]);
+                let to = &mut out[if c.soft { 2 } else { usize::from(c.open) }];
+                let all = u64::from(c.count[1]);
+                let content = b.places[s.cell as usize].content;
+                let its = [Some([content, s.group, c.page]), s.copy.map(|(batch, k)| [content, batch, f.groups[batch as usize].copies[k as usize].page])];
+                if judges {
+                    pages[0].extend(its.iter().flatten());
+                    let front = 1.0 / (lens.see(middle)[2] - c.radius * big).max(NEAR);
+                    let behind = lens.ball(middle, c.radius * big).is_none_or(|[xs, ys]| (ys.0..=ys.1).all(|y| (xs.0..=xs.1).all(|x| solid[y * size[0] + x] >= front)));
+                    if behind {
+                        to.sorted_out += all;
+                        continue;
+                    }
+                    to.list += all;
+                    pages[1].extend(its.iter().flatten());
+                }
+                let own = &f.points[c.mesh[0] as usize..][..usize::from(c.count[0])];
+                points.clear();
+                points.extend(own.iter().map(|p| {
+                    let p = carry(rows, std::array::from_fn(|k| c.centre[k] + f32::from(p[k]) / 32_000.0 * c.radius));
+                    lens.see(std::array::from_fn(|k| p[k] + stands[k]))
+                }));
+                let mut shows = false;
+                for t in &f.corners[c.mesh[1] as usize..][..usize::from(c.count[1])] {
+                    let v = t.map(|k| points[usize::from(k)]);
+                    if !judges {
+                        lens.triangle(v, c.open, &mut |at, near| solid[at] = solid[at].max(near));
+                        continue;
+                    }
+                    let past = |k: usize, sign: f32| v.iter().all(|p| p[k] * sign * lens.scale[k] > half[k] * p[2]);
+                    if v.iter().all(|p| p[2] <= NEAR) || (0..2).any(|k| past(k, 1.0) || past(k, -1.0)) {
+                        to.outside += 1;
+                        continue;
+                    }
+                    let (mut dots, mut wins) = (0, 0);
+                    lens.triangle(v, true, &mut |at, near| {
+                        dots += 1;
+                        wins += u32::from(near >= solid[at] * (1.0 - 1.0e-5));
+                    });
+                    let normal = |a: V3, b: V3, c: V3| {
+                        let (u, w): (V3, V3) = (std::array::from_fn(|k| b[k] - a[k]), std::array::from_fn(|k| c[k] - a[k]));
+                        a[0] * (u[1] * w[2] - u[2] * w[1]) + a[1] * (u[2] * w[0] - u[0] * w[2]) + a[2] * (u[0] * w[1] - u[1] * w[0])
+                    };
+                    // With `see` depth grows ahead, so the hand is turned round: `triangle` drops those with an area over 0.
+                    let away = !c.open && !c.soft && normal(v[0], v[1], v[2]) <= 0.0;
+                    match (away, dots, wins) {
+                        (true, ..) => to.turned_away += 1,
+                        (_, 0, _) => to.no_dot += 1,
+                        (.., 0) => to.behind += 1,
+                        _ => {
+                            to.seen += 1;
+                            shows = true;
+                        }
+                    }
+                }
+                if judges && shows {
+                    pages[2].extend(its.iter().flatten());
+                } else if judges {
+                    to.in_vain += all;
+                }
+            }
+        }
+        (out, pages.map(|p| p.len()))
     }
 
     /// Draws what the brain wants drawn now.

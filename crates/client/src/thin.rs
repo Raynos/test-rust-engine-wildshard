@@ -56,6 +56,13 @@ pub fn load(s: Counts, sizes: &PoolSizes, first_copy: u32, quality: f32) -> f32 
     copies.max(part(s.copies_looked_at, sizes.spots)).max(s.full * coarse)
 }
 
+/// The same for the plants of fields alone, of the triangles that a view leaves them on a lean computer: `PoolSizes::for_plants`. `short`:
+/// even so not all else found room, so there would be more of it.
+pub fn plants(triangles: u32, others: u32, short: bool, sizes: &PoolSizes) -> f32 {
+    let others = if short { others + others / 8 } else { others };
+    triangles as f32 / sizes.for_plants(others) * FULL[1]
+}
+
 impl Thin {
     /// The camera is somewhere else: nobody has seen this place yet. `frame`: the first picture of it.
     pub fn jumped(&mut self, frame: u64) {
@@ -125,6 +132,25 @@ mod tests {
         // To the bit, however the load changes below the mark.
         assert!(draw(&mut t, 0..2000, false, |f| 0.84 * (f as f32 * 0.01).sin().abs()).iter().all(|s| s.to_bits() == 1.0f32.to_bits()));
         assert!(t.is_calm());
+    }
+
+    /// A meadow of more than plants may take ends within their share, which is less beside a wood, and one that fits stays as it is.
+    #[test]
+    fn a_meadow_leaves_the_land_its_room() {
+        let trials = gpu::rows::Trials { lean: true, tight: true, most: 850, ..Default::default() };
+        let sizes = PoolSizes { trials, ..PoolSizes::LAPTOP }.lean();
+        let [most, least] = gpu::rows::LEAN_PLANTS.map(|part| part * 850_000.0);
+        for (wants, others, short, room, whole) in
+            [(900_000.0, 200_000, false, most, false), (900_000.0, 700_000, false, least, false), (900_000.0, 640_000, true, least, false), (190_000.0, 200_000, false, most, true)]
+        {
+            let mut t = Thin::default();
+            draw(&mut t, 0..600, false, |_| plants(wants as u32, others, short, &sizes));
+            let takes = wants * t.share.powf(2.2);
+            assert!(takes <= room && takes > 0.7 * room && (t.share == 1.0) == whole, "{takes} of {room} at {}", t.share);
+        }
+        // What all else found room for beside them it finds again: neither goes to and fro.
+        let room = sizes.for_plants(600_000);
+        assert!((sizes.for_world(room as u32) - 600_000.0).abs() < 2.0 && room > least && room < most, "{room}");
     }
 
     #[test]

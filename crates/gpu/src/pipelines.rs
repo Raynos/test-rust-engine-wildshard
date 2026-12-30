@@ -311,9 +311,10 @@ impl PipelineManager {
         self.scheduler.set_deadline(h, deadline);
     }
 
-    /// From now on somebody flies: no more at once than a frame can stand beside it.
-    pub fn make_way(&mut self) {
-        let most = Limits::default().outstanding;
+    /// From now on somebody flies: no more at once than a frame can stand beside it. `few`: half as many, for the browser's memory
+    /// grows with each that it translates, and a jump asks for up to thirty.
+    pub fn make_way(&mut self, few: bool) {
+        let most = Limits::default().outstanding / (1 + few as usize);
         let now = self.scheduler.limits().outstanding;
         self.scheduler.set_outstanding(now.min(most));
         self.hurries = false;

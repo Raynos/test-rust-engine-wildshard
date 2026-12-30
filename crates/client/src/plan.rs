@@ -8,8 +8,10 @@ use format::coder::bc7;
 use format::zone::Blocks;
 use format::zone::today::{self, Maker, Order, Pack, Trouble};
 use format::tight::Packer;
-use format::{Model, NONE, PAGE_SIZE, PageEntry, PageLimits, SEGMENT_PAGES, Segment, U64};
+use format::{BAKED, Cluster, Model, NONE, PAGE_SIZE, PageEntry, PageHeader, PageLimits, SEGMENT_PAGES, Segment, U64, cluster_flags, page_kind};
 
+use crate::ends;
+use crate::ready::{GLOWS_AT, LARGE_GLOW};
 use crate::zone::{
     COARSER_AT, MOST_KIDS, PAGES_AT, TEXTURES_AT, WEARS_AT, Wears, note_ball, patch, words as list_from,
 };
@@ -43,29 +45,32 @@ pub struct Kit {
     pub limits: PageLimits,
     /// For pages of copies: the ball round each model.
     pub balls: Vec<[f32; 4]>,
+    /// How much is left of the distances at which copies end: `ends::share`.
+    pub ends: f32,
     /// Only a zone file has one.
     pub today: today::Kit,
 }
 
 impl Kit {
-    pub fn new(limits: PageLimits, models: &[Model], today: Option<today::Kit>) -> Kit {
+    pub fn new(limits: PageLimits, models: &[Model], today: Option<today::Kit>, ends: f32) -> Kit {
         Kit {
             limits,
             balls: models.iter().map(|m| m.sphere).collect(),
+            ends,
             today: today.unwrap_or_default(),
         }
     }
 
     pub fn to_words(&self) -> Vec<u32> {
         let l = &self.limits;
-        let mut out = vec![l.groups, l.materials, l.spaces, l.models, l.movers];
+        let mut out = vec![l.groups, l.materials, l.spaces, l.models, l.movers, self.ends.to_bits()];
         put(&mut out, &self.balls);
         out.extend(self.today.to_words());
         out
     }
 
     pub fn from_words(words: &[u32]) -> Option<Kit> {
-        let (&[groups, materials, spaces, models, movers], rest) = words.split_first_chunk()?;
+        let (&[groups, materials, spaces, models, movers, ends], rest) = words.split_first_chunk()?;
         let rest = &mut &*rest;
         Some(Kit {
             limits: PageLimits {
@@ -76,6 +81,7 @@ impl Kit {
                 movers,
             },
             balls: take(rest)?,
+            ends: f32::from_bits(ends),
             today: today::Kit::from_words(rest)?,
         })
     }
@@ -347,7 +353,7 @@ impl Bench {
                 if let Some(a) = around {
                     write_head(head, a)?;
                 }
-                let mut wears = Wears::default();
+                let (mut wears, mut glows) = (Wears::default(), false);
                 let rooms = room.as_chunks_mut::<{ PAGE_SIZE / 4 }>().0;
                 for (i, ((entry, sheet), to)) in pages.iter().zip(rooms).enumerate() {
                     let number = self.page(zone, kit, sheet, read, to)?;
@@ -360,13 +366,16 @@ impl Bench {
                             first => first + i as u32,
                         };
                         patch(to, a, part, &mut wears).map_err(|e| bad(&e))?;
+                        ends::in_page(to, &kit.balls, kit.ends);
                         note_ball(to, &kit.balls);
+                        glows |= has_large_glow(to);
                     }
                     if *tight {
                         self.pack(to).map_err(|e| bad(&e))?;
                     }
                 }
                 head[WEARS_AT / 4..].copy_from_slice(&wears);
+                head[GLOWS_AT] = glows.into();
                 Ok(out)
             }
             Plan::Tiles(tiles, blocks) => {
@@ -486,6 +495,21 @@ fn wrong(e: Trouble, packs: &[Pack]) -> Wrong {
 }
 
 /// The start of an answer: see `PAGES_AT`.
+/// `ready::GLOWS_AT`, of a page that `patch` has been through and that isn't packed yet.
+fn has_large_glow(page: &[u32]) -> bool {
+    let (head, _) = page.split_at(size_of::<PageHeader>() / 4);
+    let head: &PageHeader = &cast_slice(head)[0];
+    if head.kind != page_kind::GEOMETRY {
+        return false;
+    }
+    let at = head.cluster_offset as usize / 4;
+    let words = size_of::<Cluster>() / 4 * head.cluster_count as usize;
+    let others = cluster_flags::DOUBLE_SIDED | cluster_flags::MASK | cluster_flags::BLEND | cluster_flags::ADD;
+    cast_slice::<u32, Cluster>(&page[at..at + words]).iter().any(|c| {
+        c.triangle_count > 0 && c.material != BAKED && c.flags & (others | cluster_flags::UNLIT) == cluster_flags::UNLIT && c.radius >= LARGE_GLOW
+    })
+}
+
 fn write_head(out: &mut [u32], a: &Around) -> Result<(), Wrong> {
     let most = [
         MOST_KIDS,
@@ -726,6 +750,7 @@ mod tests {
                 movers: 5,
             },
             balls: vec![[1.0, 2.0, 3.0, 4.0]],
+            ends: 0.5,
             today: Default::default(),
         };
         assert_eq!(Kit::from_words(&kit.to_words()), Some(kit));

@@ -83,10 +83,32 @@ fn one_by_one(raw: &[u8], moves: &[(u32, u32)], coarse: Option<u32>, was: &Body)
         None => is.moments = all.into_iter().map(f32::from_bits).collect(),
     }
     same(&is, was);
+    if coarse.is_none() {
+        four_words(raw, moves, was);
+    }
     // A file that says more movements than it has is refused at once, and not in the middle.
     let more: Vec<_> = moves.iter().map(|&(many, bones)| (many, bones + 1)).collect();
     assert!(Body::open(raw.to_vec(), &more, coarse).is_err());
     took + raw.len()
+}
+
+/// What a computer's card gets, read as bodies_tight.wgsl does, is the same to the bit.
+fn four_words(raw: &[u8], moves: &[(u32, u32)], was: &Body) {
+    let (_, mut rest) = Body::open(raw.to_vec(), moves, None).unwrap();
+    let (words, mut all) = (rest.tight_words(), Vec::new());
+    while rest.tight_moment(|w| all.push(w)) {}
+    assert_eq!((all.len(), words * 3), (words, was.moments.len()));
+    for (&[a, b, c, d], is) in all.as_chunks::<4>().0.iter().zip(was.moments.as_chunks::<12>().0) {
+        let [x, y, z, w] = [a << 16, a, b << 16, b].map(|v| (v as i32 >> 16) as f32 / 8192.0);
+        let s = [c << 11, (c >> 21 | d << 11) << 11, d << 1].map(|v| (v as i32 >> 11) as f32 / 4096.0);
+        let (xx, yy, zz, ww) = (x * x, y * y, z * z, w * w);
+        let rows = [
+            [ww + xx - yy - zz, 2.0 * (x * y - w * z), 2.0 * (x * z + w * y), s[0]],
+            [2.0 * (x * y + w * z), ww - xx + yy - zz, 2.0 * (y * z - w * x), s[1]],
+            [2.0 * (x * z - w * y), 2.0 * (y * z + w * x), ww - xx - yy + zz, s[2]],
+        ];
+        assert!(rows.as_flattened().iter().zip(is).all(|(a, b)| a == b), "{rows:?} was {is:?}");
+    }
 }
 
 /// Numbers that look like chance, and are the same each time.
