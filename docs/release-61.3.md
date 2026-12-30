@@ -23,6 +23,8 @@ The loading screen says what really loads, and a hoverboard that is stuck in Sky
 
 ## Known
 
+- **On an iPhone that has most of the world stored already** the loading screen stops at 486 of 490 MB and lets you in all the same: 3.7 MB are counted and never ticked off
+- **Some zones have a shorter name in the loading list** than in the menu, like Nine Dragon and Nine Dragon City
 - **A jump by the map lets go after 10 seconds once the nearest 30 m stand,** even if the zone isn't all there
 - **The lean build for computers with little memory** is in the code and switched off
 - **Names over heads and the "E" hints in Nine Dragon City** get coarser along with the picture where the market is fullest. A cure is built, not yet proven

@@ -32,6 +32,9 @@ Jake asked for it on 30 December. All 27 zones stand there with their sizes, in 
 goes there. In a first visit with an empty store it said 526.4 MB on a computer and 529.1 came; on a phone 517.6 and 518.8.
 
 - **Still to do:** the total starts with a "+" and grows a little while it loads, because what the picture wants of the city is only known on the way.
+- **Seen on a real iPhone 13 with most of the world already stored:** the number stops at 486 of 490 MB and one gets in all the same. 3.7 MB of "All the
+  rest" are counted but never ticked off, by their sizes probably `life_bg.wasm`, `lean_world.ways` and `world.winds`; nobody has proven which.
+- **Two names for one place:** the list says Nine Dragon, Alien Plain and Sky Race, the menu Nine Dragon City, Pastel Alien Plain and Floating Island Race.
 - **Where:** `web/loading.js`, `crates/client/src/order.rs`, `crates/client/src/tally.rs`.
 
 ### 2.2 A zone that isn't loaded yet is beamed into the world
