@@ -24,13 +24,16 @@ const AISLES = { radius: 2.2, high: 1.1, at: {
   east: [[259.1, -1.4], [262.1, -2], [265.1, -2.5], [268.1, -2.8], [271.2, -3.2], [274.2, -3.4], [277.2, -3.5], [280.2, -3.6]],
   west: [[255.8, -1.9], [258.9, -2.5], [261.9, -3], [264.9, -3.4], [268, -3.7], [271.1, -3.9], [274.1, -4], [277.1, -4.1], [280.2, -4.1]],
 } } as const;
-/** Ledges at the gates, under the square's rim and on the bank, from which three or fewer of eight directions lead out: x, y, z and how wide. The last one is a
- * hollow beside road_11, 1.5 m under a floor, that nobody walks out of. */
+/** Ledges at the gates, under the square's rim and on the bank, from which three or fewer of eight directions lead out: x, y, z and how wide. The last
+ * two rows are hollows at a stone and under road_11, 4, 9 and 10, from which at most three of 32 ways lead out. */
 const NOOKS = { high: 0.9, at: [
   [25.5, -4, 269.4, 1.3], [-248.9, -9.9, -3.6, 0.8], [-247.8, -9.5, -2, 0.9], [-247.9, -8.6, 2.5, 1.1], [-247.5, -8, 0.9, 0.8],
   [-246.2, -9.6, -2, 0.8], [-245.9, -9, 6, 0.8], [249.9, -6.3, -10.9, 0.8], [250.2, -6.8, -6.8, 1.5], [266.2, -2, -12, 1.1],
-  [-215, 8.1, 133.9, 1.1],
+  [116.9, 96.2, 183, 0.9], [-206.5, 13.7, 125, 0.8], [-239.8, 7, 101.6, 0.8],
+  [-215.9, 18, -237.7, 1], [-215.1, -0.75, -95, 1.6], [-64.8, -15.9, -191.3, 1.6],
 ] } as const;
+/** Under the deck of road_11 the top of its rock is a ring of hollows, 7 to 11 m below the road, and some of them have no way out. Its rim at 11 m stays free. */
+const CROWN = { at: [-225.8, 8.2, 117.6], radius: 21, high: 2.4 } as const;
 /** Under Southgate's rim the room's own beams reach a little past the square, and who falls beside the tongue may land on one: metres along the side, from and to. */
 const BEAMS = { from: -14, to: 3, y: -5, out: 250.92, radius: 0.9, high: 2.1 } as const;
 /** The room lets nobody lower than this above its clouds. */
@@ -93,6 +96,7 @@ export function winds(to: Winds, { flows, zone, world, solids }: ReturnType<type
   }
   for (let x: number = BEAMS.from; x <= BEAMS.to; x++) marks.lost(`under-south-${x - BEAMS.from}`, { at: [x, BEAMS.y, BEAMS.out], radius: BEAMS.radius, high: BEAMS.high });
   NOOKS.at.forEach(([x, y, z, radius], i) => marks.lost(`nook-${i}`, { at: [x, y, z], radius, high: NOOKS.high }));
+  marks.lost('under-road_11', { at: [...CROWN.at], radius: CROWN.radius, high: CROWN.high });
   HOLLOWS.at.forEach((at, i) => marks.lost(`hollow-${i}`, { at: [...at], radius: HOLLOWS.radius, high: HOLLOWS.high }));
   marks.done();
   to.deep(solids.cloudY + DEEP - ROAD);
