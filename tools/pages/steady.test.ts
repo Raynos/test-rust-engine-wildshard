@@ -71,7 +71,8 @@ const server = createServer(async (ask, answer) => {
 after(() => server.close());
 
 for (const engine of ['chromium', 'webkit']) for (const [width, height, how] of [[320, 480, 'phone'], [402, 654, 'phone'], [402, 699, 'phone'], [874, 402, 'phone'], [320, 480, 'phone, High'], [402, 654, 'phone, High'], [402, 699, 'phone, High'], [874, 402, 'phone, High'], [1280, 800, 'computer'], [402, 654, 'phone, zones from the file'], [1280, 800, 'computer, zones from the file']] as const) {
-  test(`PLAY stands still: ${engine}, ${width} x ${height}, ${how}`, { skip: !pw }, async () => {
+  test(`PLAY stands still: ${engine}, ${width} x ${height}, ${how}`, async () => {
+    assert.ok(pw, 'PLAYWRIGHT has to name the folder of playwright-core whose browsers are installed: without them nothing here is looked at');
     if (!server.listening) await new Promise<void>((up) => server.listen(0, '127.0.0.1', up));
     const browser = await pw[engine].launch({ headless: true, ...(engine === 'chromium' ? { args: ['--mute-audio', '--disable-gpu', ...stayInside()] } : noWayOut()) });
     try {
