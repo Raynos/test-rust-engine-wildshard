@@ -124,6 +124,8 @@ A new file for iPhones only. The first try was held back: bare walls where there
   Windows, signs and lamps stay as they are.
 - **The bar:** whatever has windows, light or a sign today has them in the new file too. At rest at most 160 MB, at the highest 198, and
   the south gate no heavier than today (396,000 triangles). Measured on a real iPhone 13, the south gate first.
+- **The loading screen first:** `web/loading.js` knows the plainer files (`lean_`), but not the ones for iPhones (`phone_`). Until it does, its sum is wrong
+  on an iPhone as soon as such a file is online.
 - **Then a question to Jake:** about 1.4 MB more memory on an iPhone, and 48 MB more on the site.
 
 ### 2.8 The next cook of Sky Reach
