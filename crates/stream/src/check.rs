@@ -1104,6 +1104,11 @@ fn gaps(b: &Brain, mut found: impl FnMut([u32; 2], f32)) {
     }
 }
 
+/// What the streamer reckons with in the picture as it is: triangles in groups of 96, and triangles.
+pub fn reckons(b: &Brain) -> [f32; 2] {
+    b.sizes.expected
+}
+
 /// As if the graphics card had counted this part of what the streamer reckons is in view.
 pub fn card(b: &mut Brain, part: f32) {
     let real = b.sizes.expected.map(|e| e * part);
