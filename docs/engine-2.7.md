@@ -75,10 +75,10 @@ The plan with its rules and budgets: [npc-plan.md](npc-plan.md). Friendly people
 | Memory that doesn't creep in the first minutes   | started           |
 | No jumps between models, no holes, no flicker    | started           |
 | 120 FPS over all 6,561 squares, after 30 minutes | started           |
-| The city opens in parts, within 32 MB            | planned           |
+| The city opens in parts, within 32 MB            | online since 60.1 |
 
 - **Done when:** the whole world flies at 120 FPS without a jump one can see, and a computer holds 1.5 GB in all.
-- The city's own exception for a loader's memory (64 MB, every other zone has 32) goes once it opens in parts.
+- The city's own exception for a loader's memory is gone since release 60.1: 32 MB is the most for every zone, and the city takes 29.3.
 - 2.5 GB is Engine 2.6's goal. Only the last step to 1.5 is here, and it costs detail one can see, so Jake decides by pairs.
 
 ### The final map
