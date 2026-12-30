@@ -7,6 +7,11 @@ The rule: every step begins when what it needs is there, and waits for nothing e
 the service worker (`isolate.js`) and, as soon as that is active, loads the address once more for shared
 memory. The service worker answers that with page.html, the real page.
 
+**In another app's window** (X, Instagram and the like open links in one) there is never shared memory. Both pages
+begin with `tools/pages/inside.js`, which says so at once and shows the way to the real browser: about 13 KB are here
+by then and nothing else is asked for. What decides is what the window lacks, not time: on Android a WebView, elsewhere
+WebKit without service workers that doesn't call itself Safari. Our collector counts these visits as `inside-an-app`.
+
 **The service worker** begins the download when it is installed for the first time, before that second
 load. It asks at once for the page's own files, the engine's code and the world file. It keeps what
 comes in memory (at most 16 MB) and hands the running answers over when the second load asks for the same
