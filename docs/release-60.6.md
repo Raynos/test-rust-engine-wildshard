@@ -1,6 +1,6 @@
 # Release 60.6
 
-Built and checked on 29 December 2026, not yet online.
+Online since 29 December 2026, 20:31.
 
 Less to load at once and less to draw, on top of [release 60.5](release-60.5.md).
 
