@@ -11,22 +11,71 @@ faster, need less memory, and hold V2's own city without being as heavy as the o
 
 It holds only what can be finished without Jake's hands (28 December). Android and the iPhone without its cable are out.
 
-**How far:** since 28 December only finished things count, counted every hour by a program: 24 of 47 with release 53, 51%. The numbers
-in the table below are estimates of each objective, half-done work included, so they are higher.
+**How far, 30 December 2026, afternoon:** 47 of 54 rows are done, 87%. Only finished things count, and the count is made by a program. The work
+was stopped here on purpose, at a good point. How to go on, in order: [NEXT.md](../NEXT.md).
+
+## The seven rows that are open
+
+| Row                         | State                                    |
+|-----------------------------|------------------------------------------|
+| The barrier                 | new on 30 December, not begun            |
+| Less memory                 | goal 1,450 MB; online up to 3,502        |
+| 120 FPS                     | the Night Market is at about 56          |
+| The city on phones          | online; the better file isn't ready      |
+| Solid railings              | done on computers, not on phones         |
+| Nothing pops up in the city | better file written, not packed          |
+| The code review             | 57 of 58; the last is the city on 8 GB   |
+
+- **Less memory.** The lean page takes 2,407 MB in the Village where online takes 3,262, and 2,586 on the way to the market where online takes
+  3,502 (highest moment, one flight each). It isn't online: it starts too slowly and is plainer in two places. The next big step is a store of our own
+  for the triangles' corners: 145 MB less on average in two pairs of flights, for 1.5 ms more on the card. That
+  misses its bar of 400 MB.
+- **120 FPS.** Every small way at the market that keeps the picture was tried, and none brings more than 0.5 ms of about 18.
+- **The phones' city and its railings** come in one file. The version cooked today is only for measuring: in 31 fronts one can look through the house.
+- **Pop-in.** The city's new file was refused by our own check on 30 December: 16 far shapes stand 30 to 82 % outside the things they stand for.
+- **The city on computers with less than 8 GB** gets the plainer version until the memory is there.
+
+## The barrier: a zone is beamed into the world
+
+Jake added this row on 30 December 2026: "This stuff is fundamentally core to the experience" and "it has to be appended to the 2.6 plan".
+
+**Jake's words:**
+
+> this is an MMO of splintered worlds. you show up at the village, a fractured zone of the original world. The rest are all zones made by mad gods,
+> you can find more fractured zones of the original world. So when you walk or board or fly around, if a given zone has not fully downloaded or
+> preloaded, it must be blocked by some kind of VR/AR barrier. Then I want the most amazing like "partially beaming the zone into the world" 0 to
+> 100% download/preload animation you can do. based on some kind of cheap to download/load far view of the zone etc.
+
+And before that, the same day: asked whether one may enter a zone that is only partly loaded, "Don't let me in yet"; "we must have a full barrier
+and "loading" animation"; "I want there to be a magical experience".
+
+**A first proposal, not Jake's words.** A plan of its own is being written and will replace it:
+
+- The cheap far view is there already: each zone's far record, with its light and its picture of the ground.
+- At 0 % the zone stands behind the barrier as a hologram of lines and scanning light. The true share of bytes and loaded pieces beams it in from
+  the ground up: outline, solid ground, buildings, colour and light. At 100 % the barrier bursts like glass, and the zone is real.
+- Fractured zones of the original world and the mad gods' zones each get a barrier of their own kind.
+- The zones around keep loading ahead, so one seldom meets a barrier. After a jump on the map one waits in the same light.
+- If the line breaks off, the barrier says so. Nobody is ever locked in or out for good.
+
+**Done when** nobody, on foot, on the board, flying or by a jump, ever stands in a zone with a piece missing, tried in all 27 kinds on a slow line; the
+percent is true; and flying past costs no memory and no FPS, on phones too. **Before anything is built,** Jake sees two or three pictures of the look.
 
 ## The nine objectives
 
-| # | Objective                       | Now   | Comes with      |
-|---|---------------------------------|-------|-----------------|
-| 1 | Release 49 online               | 100%  | 49              |
-| 2 | Faster first download           | 100%  | 49              |
-| 3 | 120 FPS                         | 70%   | 50              |
-| 4 | Windows and the Intel Mac       | 100%  | 47              |
-| 5 | Less memory: 1 GB + 1.45 GB     | open  | 60.1 and on     |
-| 6 | A real iPhone 13                | 90%   | 50              |
-| 7 | Everything from the code review | 2%    | after 53.1      |
-| 8 | Nine Dragon City, from outside  | 90%   | 53, then better |
-| 9 | Nine Dragon City, from inside   | 80%   | 53, then better |
+| # | Objective                       | State, 30 December                 |
+|---|---------------------------------|------------------------------------|
+| 1 | Release 49 online               | done                               |
+| 2 | Faster first download           | done                               |
+| 3 | 120 FPS                         | open                               |
+| 4 | Windows and the Intel Mac       | done                               |
+| 5 | Less memory: 1 GB + 1.45 GB     | open                               |
+| 6 | A real iPhone 13                | done, at 30 FPS                    |
+| 7 | Everything from the code review | 57 of 58                           |
+| 8 | Nine Dragon City, from outside  | done, pop-in open                  |
+| 9 | Nine Dragon City, from inside   | done, speed and phones open        |
+
+The parts below were written on 27 and 28 December, and their numbers are of that day.
 
 ### 1. Release 49
 
@@ -137,6 +186,8 @@ in the table below are estimates of each objective, half-done work included, so 
 8. **The Night Market quarter beside V2:** Jake sees the pairs first. No other district is polished before that yes.
 9. **The city goes online** when size, speed and pictures hold.
 10. **A clean engine:** everything from the code review, objective 7.
+
+11. **Release 61.2:** online since 30 December. Sky Reach's original, the last of the nine zones. [What is in it](release-61.2.md)
 
 **Beside all of these runs [the 1 GB plan](memory-1gb-plan.md).** Its steps ride with whichever release they are ready for.
 
