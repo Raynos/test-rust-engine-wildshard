@@ -21,7 +21,7 @@ const ENGINE = `export default async () => {}; export const page_main = () => {
   window.engine2 = { line: null, state: () => "running", canFly: () => trial.ground, unseen(is) { trial.unseen = is; }, overlay() {}, stop() {}, mouseSpeed() {}, stands: () => 0, leave: async () => {}, play: () => new Promise(() => {}),
     pose: (to) => { pose = [...to]; return new Promise((done) => { window.stood = done; }); },
     place: () => ({ cell: pose.slice(1, 3), kind: "village", x: pose[3], y: pose[4], z: pose[5], heading: 0, pitch: 0, walking: false, eye: pose.slice(3, 6), people: 1 }),
-    progress: () => ({ cell: pose.slice(1, 3), at: pose.slice(3, 6), way: 0, rides: false, heading: 0, frames: 9 }), says: () => "running", results: () => ({}) };
+    progress: () => ({ cell: pose.slice(1, 3), at: pose.slice(3, 6), way: 0, rides: false, heading: 0, frames: performance.now() }), says: () => "running", results: () => ({}) };
   setTimeout(() => window.loadingScreen?.({ ready: "yes", sharp: true }), 0);
 };`;
 

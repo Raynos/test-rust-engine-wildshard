@@ -124,6 +124,8 @@
   let steered = false;
   /** Somebody flies, or did. */
   let entered = false;
+  /** Behind a still picture the canvas keeps the old place, and the engine draws nothing: `covers`. */
+  let keepsOld = false, covering = 0;
   /** All of the world is here, and the first view is sharp. PLAY waits for that, on every device. Without a loading screen the engine says it. */
   const allHere = () => !!engine() && (window.loadingScreen?.progress?.().ready ?? steers());
   /** Nothing can be stored, so the world comes piece by piece as one plays, and PLAY waits only for the zones around and the first view. */
@@ -449,16 +451,30 @@
     if (other || !art.firstChild) void show();
   }
 
+  /** Tells the engine whether a still picture lies over the canvas. `keeps`: for `COVERED_MS` it loads, but draws nothing. Its first pictures of
+   *  another place are the heaviest, made with what the old one needed. Only the clock ends that, or the next word, whoever says it: not
+   *  what has come of the new place, for there may be nothing to come. */
+  function covers(is, keeps = false) {
+    const mine = ++covering;
+    keepsOld = keeps;
+    engine()?.unseen?.(is, keeps);
+    if (keeps) void sleep(COVERED_MS).then(() => { if (mine === covering) covers(true); });
+  }
+  /** Before anybody sees the canvas again: it has a picture of the new place. */
+  async function drawsNew() {
+    if (!keepsOld) return;
+    covers(true);
+    const frames = () => engine()?.progress?.().frames, was = frames();
+    for (const began = performance.now(); frames() === was && performance.now() - began < COVERED_MS;) await sleep(20);
+  }
   /** Sends the camera to a place and waits until what stands there within 100 m is sharp, which the engine says: `World::has_street`. `near`: never long,
-   *  since somebody looks on. `covered`: false while the still picture only begins to come. Then the engine goes there at once and loads,
-   *  and the canvas keeps the old place until nobody sees it any more. */
+   *  since somebody looks on. `covered`: false while the still picture only begins to come, and until it is there nobody may see the other
+   *  place half made. */
   async function stand(pose, near = false, covered = true) {
     atStart = false;
     const mine = turn, loading = window.loadingScreen, began = performance.now();
     let was = -1, news = began, most = 0;
-    let stands = false;
-    if (!near) engine().unseen?.(true, !covered);
-    if (!covered) void sleep(COVERED_MS).then(() => { if (mine === turn && !stands) engine()?.unseen?.(true); });
+    if (!near) covers(true, !covered || awayTo(pose) >= NEAR_M);
     const settled = engine().pose(pose).then(() => true, () => true);
     while (mine === turn && mode !== "gone") {
       if (await Promise.race([settled, sleep(50)])) break;
@@ -471,9 +487,9 @@
       tripFill.style.transform = `scaleX(${most ? 1 - left / most : 0})`;
       set(tripLeft, left ? `${Math.max(1, Math.round(left / 1e6))} MB to come` : "");
     }
-    stands = true;
     // Whoever has gone elsewhere meanwhile has a picture of their own up.
-    if (mine === turn) engine().unseen?.(false);
+    if (mine === turn) await drawsNew();
+    if (mine === turn) covers(false);
   }
   /** Nothing to wait for: the engine drew this view before it let anybody fly. */
   const homeAlready = (kind) => atStart && isHome(kind) && isHome(here().kind);
@@ -496,7 +512,7 @@
 
   function setMode(next) {
     mode = root.dataset.mode = next;
-    if (next !== "arriving") engine()?.unseen?.(false);
+    if (next !== "arriving") covers(false);
     const open = next === "title" || next === "paused";
     root.hidden = ["flying", "touring", "measuring", "map"].includes(next);
     page.inert = !open;
@@ -587,6 +603,8 @@
   async function arrive(kind, from, pose = spot(kind, from)) {
     const mine = ++turn;
     if (entered && steers() && awayTo(pose) < NEAR_M) {
+      await drawsNew();
+      if (mine !== turn) return;
       root.classList.add("live");
       setMode("arriving");
       engine().stop();
@@ -1259,6 +1277,7 @@
   function leave() {
     turn++;
     mode = "gone";
+    covers(false);
     root.remove();
     document.getElementById("loading")?.removeAttribute("inert");  // its buttons are all there is now
   }
