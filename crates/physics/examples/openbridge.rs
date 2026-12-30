@@ -1,4 +1,4 @@
-//! Opens Sky Reach's barred bridges in the file of its solids, so that the ring road leads into each gate:
+//! Opens a zone's barred bridges in the file of its solids, so that the ring road leads into each gate:
 //! `openbridge OLD.solid NEW.solid [fence] [ramp] [wide]`
 //!
 //! `fence` takes out the bars across each bridge with their middle post and the banner's pole, 7.3 m out from its gate; what
