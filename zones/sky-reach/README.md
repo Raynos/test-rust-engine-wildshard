@@ -37,15 +37,15 @@ Floating islands over a sea of clouds, from the clean room at the commit in `sou
 - `tools/placed.ts`, on the finished pack: whatever stands still and isn't turned takes the metres across its faces from its place
   (`ACROSS` in `shaders/common.ts`), so its points don't store them twice. All cloth, and all that sways, rides or stands turned, keeps its own.
 - `tools/lean.ts IN OUT 350 0 .06 "leaves up close"` makes the phones' pack from the same one, without the shoots that a crown has only near by.
-- `tools/cells.ts IN OUT` is the last step. For phones it puts small things into cells of 64 m, each with a list of its own: from the first bridge a phone
+- `tools/cells.ts IN OUT` is the last step. For phones it puts small things into cells (64 m unless told, 40 m in `packs.sh`), each with a list of its own: from the first bridge a phone
   held the small things of the whole zone. Cook and renew that pack with `COOK_ALONE=1`, or the cook joins them again. For the whole pack: `cells.ts IN OUT 0`,
   which only gives the lawns' grass its distance. Both times it stops if a stand-in finds nothing that it stands for.
 - Tried and left: a 2 mm grid (1 MB heavier), taking out what nobody can see (25,110 of 5.2 million triangles).
 
-At the four gates the bridge is barred, so the tongue of land beside it (`tools/world/src/tongue.ts`) is the way in on foot. Southgate's island ends 1.1 to 1.4 m before the
+At the four gates bars are drawn across the bridge, as in the room. They aren't solid in the finished files, so one walks in over the bridge, or over the tongue of land beside it (`tools/world/src/tongue.ts`). Southgate's island ends 1.1 to 1.4 m before the
 border, and nothing of the ring may lie inside a zone's square: so there the tongue ends straight across, 1 cm before it, and one has to jump. It is widest there, and nothing lies under its end: whoever misses it falls clear
-and is put back. The ditch under the bridge, the closed aisle on the bridge itself and the room's beams that reach past the square are marked in `src/winds.ts`, all of it
-outside the square. So are ten small ledges, most of them just inside it under the rim, from which hardly any way leads out.
+and is put back. `src/winds.ts` marks where nobody can stay: the ditch under the bridge, what lies under the square's rim at each gate, ten small ledges
+there and three hollows elsewhere from which hardly any way leads out, and the undersides of the road islands. The bridges themselves are free.
 
 The order stands in `tools/packs.sh comp|phones FOLDER`, which does every step up to the cook: pack, `world.ts ring`, `placed.ts`, `leaveout.py` (without the drawn lip of
 Southgate), `lean.ts` for phones, `cells.ts` and `floors.ts` for both. `floors.ts` gives large things no end on phones: they only get coarser. On computers, whose file has no room for all of that, they end where one sees them 1.5 dots wide, 667 to 3,000 m away and more. Build each pack from one commit with nothing changed beside it, and write down its sum. Of 28 December: 94,320,592 bytes, and 84,054,771 for phones.
@@ -62,17 +62,21 @@ A later cook holds only those there that `pieces=` names as well, so it makes an
 
 | File             | Pack      | Bytes      | Sum         |
 |------------------|-----------|------------|-------------|
-| phones           | 562aa26e… | 83,346,946 | a89432aa20… |
-| computers        | 724c31b5… | 93,871,222 | be9afd17d2… |
+| phones           | 562aa26e… | 83,346,943 | 743d76492e… |
+| computers        | 724c31b5… | 93,871,247 | 117f61f23b… |
 
-After the cook both files get the zone's solids put in (`swapsolid`), with the fences of the four bridges open and a ramp up to the road. The ramp is only solid, nobody sees it.
-Known gaps, phones, from about 1,700 to 1,900 m from the zone's middle on: the islands at (69, -168, 162), (163, -178, 61), (-193, -1, -114) and (-173, -16, -93) are missing.
+Bytes and sums are those of the files that go out. After the cook both get other solids put in (`swapsolid`, crates/cook/examples): the zone's own, with the fences of the
+four bridges open and a ramp from the road down onto each deck, as wide as the cutting. The ramp is only solid, nobody sees it. `openbridge` makes them:
+
+    cargo run --release -p physics --example openbridge OLD.solid NEW.solid fence ramp wide
+
+Known gaps, phones, from about 1.6 to 1.7 km in front of a side and 1.8 km over a corner, at full detail: the islands at (69, -168, 162), (163, -178, 61), (-193, -1, -114) and (-173, -16, -93) are missing.
 
 ## How it stands (2026-12-27)
 
 - **The four barred bridges** hang out of the gates as in the room, 46 m long, bars and all. They reach over the strip, so the strip
   gives way: `world.ts ring ... --hollow 12` lays its verge 12 m down at the gates, the bridges end in the road's bank, and no road
-  turns in. On foot one goes in over a path beside each bridge; in the south one jumps the last metre.
+  turns in. On foot one goes in over the bridge, whose bars are only drawn, or over a path beside it; in the south one jumps the last metre of that path.
 - **Behind the road the land drops off** to the sea of cloud, which the zone's own sky draws at the room's height. Who falls there, or
   off an island, is put back to where they last stood: `src/winds.ts` hands the engine the depth and the ground without a way on.
   A few metres down the wall takes on the clouds' own colours: `@veil` in `shaders/land.ts`, with the numbers of `shaders/sky.ts`. Change both together.
