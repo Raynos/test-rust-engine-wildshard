@@ -48,7 +48,11 @@ proposal beside them, stand in [docs/engine-2.6.md](docs/engine-2.6.md), "The ba
   been asked. "Go in as it is" after 60 s is only built if Jake says so.
 - **Three findings of the audit, read in the code, that hurt today:** a jump by the map lets go after 10 s once the nearest 30 m stand; the city only starts to load
   1.1 km before it; and "N MB to come" counts all the zones around, and its bar can jump back.
-- **First step:** three pictures of the look for Jake, and the jump into the city on a real iPhone with nothing stored (2.3). Then it is built.
+- **Pictures of three looks stand** since 30 December, drawn into the real city: a model of light that fills with colour, broken panes of glass, a curtain of
+  light. They aren't in the repo; Jake has them and hasn't picked one yet. Our proposal: the first, with the large loose panes of the second as its
+  wall. Missing: a second zone in other colours, and an upright picture on a phone. Learned from them: count the height of the front from the road up,
+  since the city goes 187 m down; and the panes that bend the picture need a copy of the screen, which nobody has measured.
+- **First step now:** Jake's pick, and the jump into the city on a real iPhone with nothing stored (2.3). Then it is built.
 - **Look first at:** `crates/client/src/order.rs` (what is still to come of the zones around), the ground that is still loading in the walker, the
   map's jump, and how a zone is drawn from afar.
 - **Done when** a test on foot, by board, flying and by jump into each of the 27 kinds, on a line made slow on purpose, never stands in a zone with
@@ -122,8 +126,10 @@ A new file for iPhones only. The first try was held back: bare walls where there
   Windows, signs and lamps stay as they are.
 - **The bar:** whatever has windows, light or a sign today has them in the new file too. At rest at most 160 MB, at the highest 198, and
   the south gate no heavier than today (396,000 triangles). Measured on a real iPhone 13, the south gate first.
-- **The loading screen first:** `web/loading.js` knows the plainer files (`lean_`), but not the ones for iPhones (`phone_`). Until it does, its sum is wrong
-  on an iPhone as soon as such a file is online.
+- **The loading screen knows them** since 30 December (`web/loading.js`, on `main`, not online yet): on an iPhone it adds up the `phone_` files if the
+  release has a world file for them. Still wrong on a computer with little graphics memory: it loads the plainer city, and the page adds up the full
+  one. The page already listens to a word of the engine, `plainer`; the engine doesn't say it yet. Its few lines were written but never compiled,
+  so they aren't in `main`: `params.rs`, next to `is_plain`, and `draw.rs`, right after `files_for`.
 - **Then a question to Jake:** about 1.4 MB more memory on an iPhone, and 48 MB more on the site.
 
 ### 2.8 The next cook of Sky Reach

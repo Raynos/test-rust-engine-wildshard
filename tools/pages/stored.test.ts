@@ -19,6 +19,9 @@ const LIST = `<script type="application/json" id="zones">${JSON.stringify({ name
 /** All other files of such a release: 1 MB of tables inside each zone's file or beside it, 8 MB that every visit needs, and music, which nobody waits
  *  for. The 4 MB with which a page moves the residents by itself are in no number: this page has a people's server and never asks for them. */
 const WEIGHTS = `<script type="application/json" id="weights">${JSON.stringify({ ...Object.fromEntries(NAMES.flatMap((n) => [[`data/${n}.wshard`, SIZE], [`data/${n}-123456789.tables`, 0.5e6]])), 'client_bg.wasm': 7e6, 'data/world-123456789.wsworld': 1e6, 'data/music-made-up-1.m4a': 10e6, 'folk.js': 0.1e6, 'life_bg.wasm': 2.9e6, 'data/world-123456789.ways': 0.5e6, 'data/lean_world-123456789.ways': 0.5e6 })}</script>`;
+/** The same with a plainer file of the first zone, and one more of it that only iPhones take. */
+const VERSIONS = WEIGHTS.replace('}</script>', `,${JSON.stringify({ 'data/lean_made-up-1.wshard': 30e6, 'data/lean_made-up-1-123456789.tables': 0.5e6, 'data/lean_world-123456789.wsworld': 1e6,
+  'data/phone_made-up-1.wshard': 34e6, 'data/phone_made-up-1-123456789.tables': 0.5e6, 'data/phone_world-123456789.wsworld': 1e6 }).slice(1)}</script>`);
 /** In place of the page's 30 s in which nothing gets further. */
 const LONG = 1500, STANDS = 'SHARP_MS = 30_000';
 /** Reports come here instead of to our collector. */
@@ -56,7 +59,7 @@ test('the menu says what the page waits for', async (t) => {
     try {
       const body = readFileSync(join(WEB, file));
       if (file === '/loading.js') assert.ok(String(body).includes(STANDS), 'the page has another word for how long it waits');
-      answer.end(file === '/index.html' ? String(body).replace('<head>', `<head>${HEARS}`).replace('</head>', `${LIST}${searchParams.has('weighed') ? WEIGHTS : ''}</head>`) : file === '/loading.js' ? String(body).replace(STANDS, `SHARP_MS = ${LONG}`) : body);
+      answer.end(file === '/index.html' ? String(body).replace('<head>', `<head>${HEARS}`).replace('</head>', `${LIST}${searchParams.has('weighed') ? WEIGHTS : searchParams.has('versions') ? VERSIONS : ''}</head>`) : file === '/loading.js' ? String(body).replace(STANDS, `SHARP_MS = ${LONG}`) : body);
     } catch { answer.writeHead(404).end(); }
   });
   await new Promise<void>((up) => server.listen(0, '127.0.0.1', up));
@@ -171,6 +174,17 @@ test('the menu says what the page waits for', async (t) => {
       assert.equal(await says('whole'), 'The whole world is 504 MB. 218 MB of it are on this phone. 86.0 MB come only when you go there.');
       assert.equal(await ask('document.querySelector("#loading .away p").textContent'), 'The Far Field 38.0\u00a0MB, Made Up 12 38.0\u00a0MB, People, voices, music 10.0\u00a0MB.');
       await picture('all-of-it');
+    });
+    await t.test('a zone with a file for iPhones only: that one counts, and what the engine says goes before the guess', async () => {
+      await opens('&versions=1');
+      const whole = async (row?: string) => {
+        if (row !== undefined) await ask(`loadingScreen({ plainer: ${JSON.stringify(row)} }), 0`);
+        await sleep(1200);
+        return Number(/^The whole world is (\d+) MB/.exec(await says('whole'))?.[1]);
+      };
+      await zones(0, NAMES.length, false, 20);
+      // 504 MB with the file for everybody, which has 40 MB.
+      assert.deepEqual([await whole(), await whole('lean_'), await whole(''), await whole('phone_,lean_')], [498, 494, 504, 498]);
     });
     // 61 in Safari's engine, 200 Mbit/s: at 10.8 s 115.2 of 425 MB were here, 20 MB/s came, five of nine zones had nothing for 4 s and more, and it read
     // "Time left –" and "All in place, 9 loading".

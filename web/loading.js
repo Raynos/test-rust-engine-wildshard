@@ -412,27 +412,41 @@
 
   // ---- all that comes, not only the zones around ---------------------------------------------------
 
-  /** Phones, and whoever wants less, get the plainer file where there is one: `leaner` in `params.rs`. */
-  const plainer = phone || !!window.graphics?.low, HERE = `on this ${phone ? "phone" : "computer"}`;
+  const HERE = `on this ${phone ? "phone" : "computer"}`;
   /** How long every file of this release is, by its name without folder and number. Online the page says it, see `tools/pages/online.ts`. */
   const weights = new Map(), hashes = new Map(), nameOf = (file) => file.replace(/^data\//, "").replace(/-\d{9}(?=\.\w+$)/, "");
   try {
     if (lengths.size) for (const [file, bytes] of Object.entries(JSON.parse(document.getElementById("weights").textContent))) weights.set(nameOf(file), bytes);
     for (const [file, hash] of Object.entries(JSON.parse(document.getElementById("files").textContent))) hashes.set(`${hash}/${file}`, nameOf(file));
   } catch { /* a page of one's own: then only the zones are counted */ }
-  const weigh = (name) => (plainer && weights.get(`lean_${name}`)) || weights.get(name) || 0;
+  /** A zone may have a plainer file, `lean_`, and one more for iPhones, `phone_`. Which of them this device takes, the best first: `files_for` in
+   *  `params.rs`. The page guesses it, and doesn't know a computer with little graphics memory. An engine that says it, `plainer`, is believed. */
+  const VERSION = /^(lean|phone)_/, SAFARIS = /AppleWebKit\/(?!.*Chrome\/)/;
+  let taken = [];
+  const versionOf = (name) => VERSION.exec(name)?.[0] ?? "", plainName = (name) => name.replace(VERSION, "");
+  /** The version of a file that this device asks for, "" for the one for everybody. */
+  const takenOf = (name) => taken.find((v) => weights.has(v + name)) ?? "";
+  const weigh = (name) => weights.get(takenOf(name) + name) ?? 0;
   const ofZone = (zone, what) => weigh([zone, what].join("."));
-  if (plainer) for (const name of lengths.keys()) lengths.set(name, ofZone(name, "wshard") || lengths.get(name));
   /** Files that every visit loads before one can fly, beside the zones: the page, the engine, and the lists of the world. Which heroes and
    *  pictures of the menu come as well depends on the player, so they count as soon as they are here, and so do the winds and the water. */
   const ALWAYS = /^((?!maker|fresh|folk|life_)[\w-]+\.(js|css|wasm)|loading\.webp|world\.(wsworld|kinds|traits|map))$/;
   /** Only a page without the people's server loads these, to move the residents by itself: `web/life/folk.js`. Until they are here they are in
    *  no number. With 61.3 an iPhone at the people's address stopped at 486 of 490 MB, because it never asked for them. */
-  const ALONE = /^(folk\.js|life_bg\.wasm|(lean_)?world\.ways)$/;
+  const ALONE = /^(folk\.js|life_bg\.wasm|world\.ways)$/;
   /** This device never asks for it. */
-  const never = (name) => (name.startsWith("lean_") ? !plainer : plainer && weights.has(`lean_${name}`)) || name.endsWith(phone ? ".wslife" : ".wslite") || (!phone && /\.(floor|grain)$/.test(name));
-  const others = [...weights.keys()].filter((name) => !/\.(wshard|tables)$/.test(name) && !never(name));
-  const always = new Set(others.filter((name) => ALWAYS.test(name.replace(/^lean_/, ""))));
+  const never = (name) => versionOf(name) !== takenOf(plainName(name)) || name.endsWith(phone ? ".wslife" : ".wslite") || (!phone && /\.(floor|grain)$/.test(name));
+  let others = [], always = new Set();
+  function goBy(row) {
+    taken = row;
+    for (const name of lengths.keys()) lengths.set(name, ofZone(name, "wshard") || lengths.get(name));
+    for (const z of zones) z.size &&= lengths.get(z.file) ?? z.size;
+    others = [...weights.keys()].filter((name) => !/\.(wshard|tables)$/.test(name) && !never(name));
+    always = new Set(others.filter((name) => ALWAYS.test(plainName(name))));
+  }
+  // One for iPhones only counts with a world file of its own.
+  goBy((phone ? SAFARIS.test(navigator.userAgent) ? ["phone_", "lean_"] : ["lean_", "phone_"] : window.graphics?.low ? ["lean_"] : [])
+    .filter((v) => v === "lean_" || weights.has("phone_world.wsworld")));
   /** What the service worker keeps by now, what it had before this visit, and when it was asked last. */
   let lies = null, hadBefore = null, askedAt = -Infinity;
   async function askWhatLies() {
@@ -470,7 +484,7 @@
     const has = (name) => (lies?.size ? lies.has(name) : always.has(name)), bytes = (list) => list.reduce((all, name) => all + weights.get(name), 0);
     const now = others.filter((name) => always.has(name) || (has(name) && hadBefore && !hadBefore.has(name)));
     sum.other = [bytes(now.filter(has)), bytes(now)];
-    const counted = others.filter((name) => !ALONE.test(name) || has(name));
+    const counted = others.filter((name) => !ALONE.test(plainName(name)) || has(name));
     sum.after = bytes(counted.filter((name) => !now.includes(name) && !has(name)));
     sum.got += sum.other[0];
     sum.all += sum.other[1];
@@ -1145,6 +1159,7 @@
   function hear(data) {
     if (typeof data.error === "string") return hear.fail(data.error);
     if (typeof data.machine === "string") machine = data.machine;
+    if (typeof data.plainer === "string") return goBy(data.plainer.split(",").filter(Boolean));
     if (typeof data.helper === "string") return void (helper = data.helper);
     if (typeof data.own_left === "number") return void (ownLooks = data.own_left);
     if (typeof data.sharp === "boolean") {
