@@ -8,17 +8,51 @@ Floating islands over a sea of clouds, from the clean room at the commit in `sou
 
 ## What makes it light from afar
 
-- `src/leave.ts`: loose pieces under 1.6 m are gathered into blocks that are gone by 500 m, on the flying whale and the other
-  movers too. The roots' thin arms go with them. So do ropes, rails and strands thinner than 12 cm, however long: half a pixel at 500 m.
-  Of what stands many times over, the small pieces end there as well, and the big ones stay.
-- All grass is gone by 400 m, the lawn on the whale's back by 500 m.
-- The islands' ledges and turf leave by 500 m; the room itself stops drawing them at 205 m.
+- `src/leave.ts`: loose pieces under 1.6 m are gathered into blocks that leave, and so are ropes, rails and strands thinner than 12 cm,
+  however long: with everything of the room in view until 500 m, computers ran out of pages and detail sank near by. The largest start to go
+  250 m from their block's outermost piece, smaller ones sooner, all at about the same size to the eye: 45 m under 0.2 m, 75 under 0.4,
+  150 under 0.8, 210 under 1.2. A block is gone a quarter further out, counted from its middle: most by 350 m, the widest at 685.
+  The roots' thin arms leave as well.
+- What the room draws only up close leaves from 105 m on (the room: 107 to 163 m from the middle of an island), the finest of it from 50 m on
+  (the room: 36 m from an island's edge, 76 m from the town's middle).
+- The blocks are cut where a cut saves most (`cutWell`), 7,000 at most, counted in whole pages of the pool. A shape with few copies goes into them too: a shape of its own takes a
+  page of the pool, however small it is.
+- Grass shrinks away between 62 and 100 m (in the room between 62 and 88), the islands' ledges and turf from 205 m on, as in the room.
+- Each block ends at its own distance, and the cook puts neighbours into lists by what that costs.
+- Nothing on the ship or the whale has a distance: the kit takes none for what moves, and the cook looks past the mark. So `src/aboard.ts`
+  makes the two lighter: what nobody can see from anywhere is gone. What shows from the gates, the town or the market along their way is off by a third to
+  two thirds of a pixel at 2234 rows. What only somebody sees who flies up to them is off by 15 cm at most, loose bits under half a metre are gone
+  there, and every second blade of grass.
 - `src/lawn.ts`: four tufts of grass make one copy. The lawn on the flying whale's back is one shape of loose blades, because
   copies on something that moves never thin out: from 1 to 4 km they were 25 to 62% of the zone's clusters.
 - Wind: two lines of each sixteen stay as a landmark, the others leave.
+- `src/shut.ts`: hidden solid plates behind the border at six places under the roads, where a rock or a ledge ends and one walked out of the zone.
 - The storm, shafts of light and halos fade out by 240 m. The painted look made the storm a solid purple drum.
 - `src/edge.ts`: still things at the four gates end at 250.000 m. Two islands stop short of that, and all have holes under the
   road's end, so a stone sill 19 m wide lies under each.
+
+## What makes the file light
+
+- `src/slim.ts`: long hanging strands with fewer bends, the islands' undersides coarser from 8 m below the rim, rings and turned shapes by the drum's rule.
+- `tools/placed.ts`, on the finished pack: whatever stands still and isn't turned takes the metres across its faces from its place
+  (`ACROSS` in `shaders/common.ts`), so its points don't store them twice. All cloth, and all that sways, rides or stands turned, keeps its own.
+- `tools/lean.ts IN OUT 350 0 .06 "leaves up close"` makes the phones' pack from the same one, without the shoots that a crown has only near by.
+- `tools/cells.ts IN OUT` is the last step. For phones it puts small things into cells of 64 m, each with a list of its own: from the first bridge a phone
+  held the small things of the whole zone. Cook and renew that pack with `COOK_ALONE=1`, or the cook joins them again. For the whole pack: `cells.ts IN OUT 0`,
+  which only gives the lawns' grass its distance. Both times it stops if a stand-in finds nothing that it stands for.
+- Tried and left: a 2 mm grid (1 MB heavier), taking out what nobody can see (25,110 of 5.2 million triangles).
+
+At the four gates the bridge is barred, so the tongue of land beside it (`tools/world/src/tongue.ts`) is the way in on foot. Southgate's island ends 1.1 to 1.4 m before the
+border, and nothing of the ring may lie inside a zone's square: so there the tongue ends straight across, 1 cm before it, and one has to jump. It is widest there, and nothing lies under its end: whoever misses it falls clear
+and is put back. The ditch under the bridge, the closed aisle on the bridge itself and the room's beams that reach past the square are marked in `src/winds.ts`, all of it
+outside the square. So are ten small ledges, most of them just inside it under the rim, from which hardly any way leads out.
+
+The order stands in `tools/packs.sh comp|phones FOLDER`, which does every step up to the cook: pack, `world.ts ring`, `placed.ts`, `leaveout.py` (without the drawn lip of
+Southgate), `lean.ts` for phones, `cells.ts` and `floors.ts` for both. Build each pack from one commit with nothing changed beside it, and write down its sum. Of 28 December: 94,320,592 bytes, and 84,054,771 for phones.
+
+Release 61.2 (30 December): the computers' file is cooked with `COOK_ALONE=1` and `rounded shut`. The list `last-shape.txt` isn't used by it.
+The files of 61.2 were made from newer source than what lies here: the release's commit has only the marks, the map and the picture from above. The rest of the
+source, with the tools named above and the tongue of land as it is described, comes to main right after the release.
 
 ## How it stands (2026-12-27)
 
@@ -40,9 +74,12 @@ Floating islands over a sea of clouds, from the clean room at the commit in `sou
 - Known blemishes: a hard straight edge in the shade on Harrowmere, a rectangular darker patch on Goatfell. The one sill
   that shared a plane with the east road's planks has moved back by 2 cm, like the other three.
 
+- **The Rootvault's return cage** goes from the Heart of the Keel up to Anchorhold and back by the clock (`src/cage.ts`), 6 s at each
+  end. In the room it waits for a rider and for a quest. Its two ropes keep their full length, because a mover can't grow shorter: the
+  cage runs up along them.
 - **What ends at 500 m:** what the room itself stops drawing from 100 to 200 m on (`src/tiers.ts` asks a second room, seen from afar),
   if it is no wider than a metre, and loose pieces under 1.6 m, ropes and rails (`src/leave.ts`). Of a crown the shoots stay that the
-  room shows from afar, and each tree has a crown of its own (`src/crowns.ts`), so that the cook can close it: before, no shell fitted
+  room shows from afar, and a few trees at a time have a shape of their own (`src/crowns.ts`; one tree each took a page of the pool at every distance), so that the cook can close it: before, no shell fitted
   an orchard, and leaves were half of the zone's weight from 8 km on.
 - **Paths** live in the lawns' points. `land` in `src/slim.ts` keeps those that carry them; `tools/paths.ts` counts what is lost.
 

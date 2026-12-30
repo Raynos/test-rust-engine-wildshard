@@ -22,6 +22,8 @@ mover Vent • anchorhold
 mover Vent • rootvault_g1
 mover Vent • rootvault_g2
 mover Vent • rootvault_g3
+mover Rootvault return cage
+mover Rootvault return cage • drum
 mover Chime of Depths
 mover Fishers • dipping tackle
 mover mover 79

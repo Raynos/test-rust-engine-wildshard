@@ -3,6 +3,8 @@ import type { Vector3 } from 'three';
 import type { Winds } from '@engine2/sdk';
 import type { buildRoom } from './build-room.ts';
 import { ROAD } from '../shaders/common.ts';
+import { HOLLOWS } from './hollows.ts';
+import { fewer } from './joined.ts';
 
 /** The ways that work in the engine. Ferries and skiffs don't carry anybody yet. */
 const WORKS = new Set(['rope', 'river', 'vent', 'updraft', 'glow']);
@@ -10,8 +12,30 @@ const WORKS = new Set(['rope', 'river', 'vent', 'updraft', 'glow']);
 const GAP = 17, STEP = 5;
 /** Metres below an island's top from which its flank is no place to be, unless a way begins or ends there. */
 const FLANK = 10;
+/** The ditch under the bridge at each gate, where our ring goes on from the zone's square: metres out and how wide, in drums that keep below the bridge and out
+ * of the square. It ends under the road, so whoever falls in is put back. Under the road they reach higher, to just below the barred bridge at -4.2: a board that
+ * bumps against the end rises over the first one's top. */
+const DITCH = { drums: [[258.4, 8.2, -9.1, 3.9], [268, 3.9, -8.7, 4.3], [272.5, 3.9, -8.7, 4.3], [277, 3.9, -8.7, 4.3], [281, 3.9, -8.7, 4.3]] } as const;
+/** The aisle on the barred bridge at each gate: closed at both ends, open to the sky where the road above ends, and nobody walks out of it. Metres out and the
+ * deck's height, in drums a little wider than the aisle; the way that is open runs 4 m and more beside it. */
+const AISLES = { radius: 2.2, high: 1.1, at: {
+  north: [[258.6, -1.6], [261.7, -2.2], [264.8, -2.7], [267.9, -3.1], [270.9, -3.4], [274, -3.6], [277.1, -3.7], [280.2, -3.8]],
+  south: [[254.6, -2], [257.8, -2.6], [261, -3.1], [264.2, -3.5], [267.4, -3.8], [270.6, -4], [273.8, -4.2], [277, -4.2], [280.2, -4.1]],
+  east: [[259.1, -1.4], [262.1, -2], [265.1, -2.5], [268.1, -2.8], [271.2, -3.2], [274.2, -3.4], [277.2, -3.5], [280.2, -3.6]],
+  west: [[255.8, -1.9], [258.9, -2.5], [261.9, -3], [264.9, -3.4], [268, -3.7], [271.1, -3.9], [274.1, -4], [277.1, -4.1], [280.2, -4.1]],
+} } as const;
+/** Ledges at the gates, under the square's rim and on the bank, from which three or fewer of eight directions lead out: x, y, z and how wide. */
+const NOOKS = { high: 0.9, at: [
+  [25.5, -4, 269.4, 1.3], [-248.9, -9.9, -3.6, 0.8], [-247.8, -9.5, -2, 0.9], [-247.9, -8.6, 2.5, 1.1], [-247.5, -8, 0.9, 0.8],
+  [-246.2, -9.6, -2, 0.8], [-245.9, -9, 6, 0.8], [249.9, -6.3, -10.9, 0.8], [250.2, -6.8, -6.8, 1.5], [266.2, -2, -12, 1.1],
+] } as const;
+/** Under Southgate's rim the room's own beams reach a little past the square, and who falls beside the tongue may land on one: metres along the side, from and to. */
+const BEAMS = { from: -14, to: 3, y: -5, out: 250.92, radius: 0.9, high: 2.1 } as const;
 /** The room lets nobody lower than this above its clouds. */
 const DEEP = 1.5;
+/** Hard ground with a rope way over it, in drums: how wide, and how high over the island's middle. The planks from Eastwatch to Eastgate hang 3.1 m over
+ * road_7's edge and 4.6 m and more nearer in. A drum up to them would tell everybody who goes by the winds that the way itself is no ground to be on. */
+const WAY_OVER: Record<string, [number, number][]> = { road_7: [[21.75, 2.6], [12, 4]] };
 
 export function winds(to: Winds, { flows, zone, world, solids }: ReturnType<typeof buildRoom>): void {
   const at = (p: Vector3): [number, number, number] => [p.x, p.y - ROAD, p.z];
@@ -40,22 +64,35 @@ export function winds(to: Winds, { flows, zone, world, solids }: ReturnType<type
   const all = [...world.islands.map((i) => i.def), ...world.layout.rocks], good = [...world.islands.map((i) => i.def).filter((d) => home.has(d.id)), ...world.layout.rocks.filter(isWay)];
   // Ground without a way on, but never where it would reach over ground where people may stay. A fall there is undone. Whoever
   // glides to an island or a stone may stay, for they can glide on, but nobody stays on an island's flank.
+  const marks = fewer(to);
   const off = (kind: 'lost' | 'hard', name: string, d: Round, low: number, high: number, radius: number): void => {
     around({ low, high, radius }, d, (kind === 'lost' ? all : good).filter((g) => g !== d)).forEach((p, i) =>
-      to[kind](i ? `${name}-${i}` : name, { at: [d.x, (p.low + p.high) / 2 - ROAD, d.z], radius: p.radius, high: (p.high - p.low) / 2 }));
+      marks[kind](i ? `${name}-${i}` : name, { at: [d.x, (p.low + p.high) / 2 - ROAD, d.z], radius: p.radius, high: (p.high - p.low) / 2 }));
   };
   const ends = zone.ways.ways.flatMap((w) => [w.from.pos, w.to.pos]);
   for (const { def: d } of world.islands) {
     if (!home.has(d.id)) { const high = Math.max(14, d.r); off('hard', d.id, d, d.y - high, d.y + high, d.r * 1.45); continue; }
-    if (!easy.has(d.id)) to.hard(d.id, { at: [d.x, d.y - ROAD, d.z], radius: d.r * 1.45, high: Math.max(14, d.r) });
+    if (!easy.has(d.id)) {
+      const high = Math.max(14, d.r), under = WAY_OVER[d.id];
+      if (!under) marks.hard(d.id, { at: [d.x, d.y - ROAD, d.z], radius: d.r * 1.45, high });
+      else under.forEach(([radius, top], i) => marks.hard(i ? `${d.id}-${i}` : d.id, { at: [d.x, d.y - ROAD + (top - high) / 2, d.z], radius, high: (top + high) / 2 }));
+    }
     const deep = d.r + 10, used = ends.some((p) => p.y < d.y - FLANK && p.y > d.y - FLANK - 2 * deep && Math.hypot(p.x - d.x, p.z - d.z) < d.r * 1.2);
     if (!used) off('lost', `below-${d.id}`, d, d.y - FLANK - 2 * deep, d.y - FLANK, d.r * 1.2);
   }
   world.layout.rocks.forEach((r, i) => {
     const high = r.r * 2 + 3, radius = r.r * 1.4 + 1;
     if (!isWay(r)) off('hard', `stone-${i}`, r, r.y - high, r.y + high, radius);
-    else if (!r.joins!.every((j) => easy.has(j))) to.hard(`stone-${i}`, { at: [r.x, r.y - ROAD, r.z], radius, high });
+    else if (!r.joins!.every((j) => easy.has(j))) marks.hard(`stone-${i}`, { at: [r.x, r.y - ROAD, r.z], radius, high });
   });
+  for (const [name, x, z] of [['north', 0, -1], ['south', 0, 1], ['east', 1, 0], ['west', -1, 0]] as const) {
+    DITCH.drums.forEach(([out, radius, y, high], i) => marks.lost(i ? `ditch-${name}-${i}` : `ditch-${name}`, { at: [x * out, y, z * out], radius, high }));
+    AISLES.at[name].forEach(([out, y], i) => marks.lost(`aisle-${name}-${i}`, { at: [x * out, y, z * out], radius: AISLES.radius, high: AISLES.high }));
+  }
+  for (let x: number = BEAMS.from; x <= BEAMS.to; x++) marks.lost(`under-south-${x - BEAMS.from}`, { at: [x, BEAMS.y, BEAMS.out], radius: BEAMS.radius, high: BEAMS.high });
+  NOOKS.at.forEach(([x, y, z, radius], i) => marks.lost(`nook-${i}`, { at: [x, y, z], radius, high: NOOKS.high }));
+  HOLLOWS.at.forEach((at, i) => marks.lost(`hollow-${i}`, { at: [...at], radius: HOLLOWS.radius, high: HOLLOWS.high }));
+  marks.done();
   to.deep(solids.cloudY + DEEP - ROAD);
 }
 
