@@ -7,7 +7,7 @@ use format::solid::{LAND, SLOT, Solid, SolidPage, write_tables, write_triangles}
 use glam::Vec3;
 use touch::{Ask, Wish};
 
-use super::{DIPS, Feet, Leaves, Way, ask_of, ticket, waits_for};
+use super::{DIPS, Feet, Leaves, Way, ask_of, no_ground, ticket, waits_for};
 use crate::camera::WorldPos;
 use crate::layout::Place;
 use crate::steeds::Spot;
@@ -400,10 +400,18 @@ fn without_any_ground_nobody_falls_again_and_again() {
     let far_off = vec![ground(80.0, 90.0)];
     let mut g = Game::new(&far_off, Vec3::Y * 1.7, |_, _| (0.02, true));
     g.press(Way::Walking);
+    while !g.feet.waits() {
+        g.frame(Vec3::ZERO, false);
+    }
+    g.go(Vec3::ZERO, 0.6);
+    assert!(!g.feet.hangs(), "too soon");
     g.go(Vec3::ZERO, 20.0);
     assert_eq!(g.feet.counts()[1], 1);
     assert!(g.feet.waits() && (g.at.pos.y - 1.7).abs() < 0.01);
-    assert!(!g.feet.lacks(), "nothing is on its way");
+    // Nothing is on its way, and they read that.
+    assert!(!g.feet.lacks() && g.feet.hangs());
+    assert_eq!(no_ground(false), "There is no ground here. F flies on.");
+    assert_eq!(no_ground(true), "There is no ground here. FLY flies on.");
 }
 
 #[test]
@@ -415,7 +423,7 @@ fn only_who_waits_for_ground_that_is_on_its_way_reads_so() {
     for _ in 0..3600 {
         g.frame(Vec3::X, false);
         lost |= g.feet.waits();
-        assert!(!g.feet.lacks(), "{} {:?}", g.now, g.at);
+        assert!(!g.feet.lacks() && !g.feet.hangs(), "{} {:?}", g.now, g.at);
     }
     assert!(lost && g.feet.counts()[1] > 1, "{:?}", g.feet.counts());
     // Ground that comes after 1.5 s, twice: they are held at once, and read of it after a second.
@@ -424,7 +432,7 @@ fn only_who_waits_for_ground_that_is_on_its_way_reads_so() {
     let y = g.go(Vec3::ZERO, 0.9);
     assert!(g.feet.waits() && !g.feet.lacks() && y == [3.0; 2], "{y:?}");
     g.go(Vec3::ZERO, 0.3);
-    assert!(g.feet.lacks());
+    assert!(g.feet.lacks() && !g.feet.hangs());
     g.go(Vec3::ZERO, 4.0);
     assert!(g.feet.stands() && !g.feet.lacks());
 }

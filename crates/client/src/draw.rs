@@ -2201,6 +2201,7 @@ impl App {
             (
                 Now::SolidWaits,
                 match self.feet.lacks() && !self.autopilot {
+                    false if self.feet.hangs() && !self.autopilot => 3.0,
                     true if crate::hero::PAUSED.get() => 2.0,
                     waits => waits as u8 as f64,
                 },

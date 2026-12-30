@@ -1077,6 +1077,7 @@ pub fn moves(now: impl Fn(Now) -> f64) -> String {
     };
     let solid = match now(Now::SolidHere) as u32 {
         _ if now(Now::WalkRefused) == 1.0 => "no walking here: this zone has no solid shapes yet",
+        _ if now(Now::SolidWaits) == 3.0 => "no ground here",
         _ if now(Now::SolidWaits) > 0.0 => "waits for solid shapes",
         0 if way != 0 => "solid shapes are loading",
         1 if way != 0 => "this zone has no solid shapes yet",

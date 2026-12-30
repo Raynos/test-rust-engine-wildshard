@@ -108,6 +108,11 @@ pub fn waits_for(way: u32, refused: bool, glass: bool) -> &'static str {
     }
 }
 
+/// What they read who hang in the air because there is nothing to stand on, and nothing on its way.
+pub fn no_ground(glass: bool) -> &'static str {
+    if glass { "There is no ground here. FLY flies on." } else { "There is no ground here. F flies on." }
+}
+
 pub fn ticket(ask: Ask) -> u32 {
     let (zone, page) = match ask {
         Ask::Tables { zone } => (zone, 0),
@@ -299,9 +304,8 @@ pub struct Feet {
     /// Seconds it was held of late, and whether that is worth saying.
     waited: f32,
     waits: bool,
-    /// The same for shapes that aren't here yet, and whether they read of it.
-    lacked: f32,
-    lacks: bool,
+    /// The same for what they read of: shapes that aren't here yet, and no ground at all.
+    reads: [(f32, bool); 2],
     /// Seconds since what couldn't be had was asked for again.
     since: f32,
     /// The end of the world stopped them in the last `walk`.
@@ -328,7 +332,7 @@ impl Feet {
         (self.left_at, self.ahead) = (None, None);
         (self.search, self.leaves) = (None, None);
         (self.holds, self.waited, self.waits) = (false, 0.0, false);
-        (self.lacked, self.lacks) = (0.0, false);
+        self.reads = Default::default();
         let of = [
             self.walker.take().map(|w| w.counts),
             self.rider.take().map(|r| r.counts),
@@ -541,7 +545,11 @@ impl Feet {
     /// Shapes that they need have been missing for a while, and they read so. Whoever falls off the same edge again and
     /// again lacks nothing.
     pub fn lacks(&self) -> bool {
-        self.lacks
+        self.reads[0].1
+    }
+    /// They have hung in the air for a while, since there is no ground here at all.
+    pub fn hangs(&self) -> bool {
+        self.reads[1].1
     }
 
     /// The winds of a kind of zone, which stay from then on. Only once `idle` was false.
@@ -870,9 +878,11 @@ impl Feet {
         let holds = std::mem::take(&mut self.holds) || self.way != self.wish;
         self.waited = (self.waited + if holds { dt } else { -dt }).clamp(0.0, 2.0 * SHORT);
         self.waits = self.waited > if self.waits { 0.0 } else { SHORT };
-        let lacks = holds && !self.walker.is_some_and(|w| w.has_no_ground());
-        self.lacked = (self.lacked + if lacks { dt } else { -dt }).clamp(0.0, LONG + SHORT);
-        self.lacks = self.lacked > if self.lacks { LONG - SHORT } else { LONG };
+        let hangs = self.rider.is_none() && self.walker.is_some_and(|w| w.has_no_ground());
+        for ((secs, says), is) in self.reads.iter_mut().zip([!hangs, hangs]) {
+            *secs = (*secs + if holds && is { dt } else { -dt }).clamp(0.0, LONG + SHORT);
+            *says = *secs > if *says { LONG - SHORT } else { LONG };
+        }
         self.look_round(places, at);
         let Some(touch) = &mut self.touch else { return };
         touch.at_most(usize::MAX);

@@ -480,6 +480,7 @@ impl Engine {
             _ if is(Now::WalkRefused) == 1 => {
                 "This zone has no solid shapes yet. You can't walk here."
             }
+            _ if is(Now::SolidWaits) == 3 => crate::feet::no_ground(false),
             way if is(Now::SolidWaits) > 0 => {
                 crate::feet::waits_for(way, is(Now::SolidWaits) == 2, false)
             }
