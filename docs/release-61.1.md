@@ -1,6 +1,6 @@
 # Release 61.1
 
-Built and checked on 30 December 2026, not yet online.
+Online since 30 December 2026, 08:37.
 
 A small one: a loading screen that says more clearly what it waits for.
 
