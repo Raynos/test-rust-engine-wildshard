@@ -6,6 +6,7 @@ import { trackFrame } from '../rail.ts';
 import { UNDERHALT_Y } from '../mines.ts';
 import { POINTS } from '../underhalt-points.ts';
 import { made } from './town.ts';
+import { past } from '../../../cuts/soft.ts';
 
 const iron = 0x373234, red = 0xb42e1c, brass = 0xc18742, wood = 0x804628;
 const sides = [-1, 1];
@@ -186,7 +187,8 @@ export function stationEquipment(d: Dresser, s: number, side: -1 | 1) {
     if (radius) d.post(f.x + side * x * Math.cos(f.yaw), y, f.z - side * x * Math.sin(f.yaw), radius, height);
   };
   const length = side < 0 ? 4.4 : 3.75, half = side < 0 ? 3 : 1.5;
-  for (let i = -half; i <= half; i++) stand(m => edge(m, length, side < 0), 1.88, i * length, side < 0 ? Math.PI : 0);
+  // (ours: the room only draws this trim, 7 cm out over the platform's own solid edge. Solid, it caught whoever rode past on the loco)
+  for (let i = -half; i <= half; i++) stand(m => past(m, () => edge(m, length, side < 0)), 1.88, i * length, side < 0 ? Math.PI : 0);
   if (side < 0) {
     // Beyond Sam and Sato, clear of the approach from the hitching rail.
     stand(signal, HALT_SIGNAL.x, HALT_SIGNAL.z, 0, 0.18, 4.16);
