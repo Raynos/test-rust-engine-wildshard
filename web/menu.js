@@ -19,6 +19,8 @@
   /** `engine2.progress().way`. The third, 1, flies but stops at solid things. */
   const NOCLIP = 0, WALKING = 2, NOTE_MS = 1600, BACK_MOST_MS = 5 * 60_000;
   const DRIFT_S = 80, DRIFT_M = 7, DRIFT_STEPS = 40;
+  // And back to its middle at PLAY: as long as the title takes to go, and a little longer from further off.
+  const HOME_S = 0.25, HOME_S_PER_M = 0.07, HOME_STEPS = 24;
   /** With more kinds than this the cards keep the width that they have here, and one scrolls sideways through them. */
   const CARDS = 12;
   const PLAYED = "menu-played", SAVED = "engine2-settings";
@@ -288,8 +290,8 @@
     return [0, ...(number < 0 ? [0, 0] : nearest(from)[number]), ...(spotOf(kind) ?? ELSEWHERE)];
   }
 
-  /** A slow way to the side and back with the eye on the same place, for ever. Below the ground's height one stands between walls and people, and PLAY
-   *  lets go of the camera where it is: there it only looks to the sides. */
+  /** A slow way to the side and back with the eye on the same place, for ever. Below the ground's height one stands between walls and people: there
+   *  it only looks to the sides. */
   function drift(pose) {
     const [, cx, cz, x, y, z, yaw, pitch] = pose, poses = [];
     for (let i = 0; i <= DRIFT_STEPS; i++) {
@@ -297,6 +299,18 @@
       poses.push([(i / DRIFT_STEPS) * DRIFT_S, cx, cz, x + Math.cos(yaw) * aside, y, z - Math.sin(yaw) * aside, yaw + swing * (deep ? 0.12 : 0.035), pitch]);
     }
     return { name: "menu", poses, laps: 1e6, lapSeconds: DRIFT_S };
+  }
+  /** From where that has come to back to its middle, while the title goes: to the side there may be no ground to stand on. */
+  function home(pose) {
+    const { cell, at, heading } = engine().progress?.() ?? {}, [, cx, cz, x, y, z, yaw, pitch] = pose;
+    if (!cell || !at) return null;
+    const off = [at[0] - x + (cell[0] - cx) * CELL_M, at[1] - y, at[2] - z + (cell[1] - cz) * CELL_M], turned = (heading ?? yaw) - yaw, turns = Math.atan2(Math.sin(turned), Math.cos(turned));
+    const seconds = HOME_S + HOME_S_PER_M * Math.hypot(...off), poses = [];
+    for (let i = 0; i <= HOME_STEPS; i++) {
+      const t = i / HOME_STEPS, left = i === HOME_STEPS ? 0 : 1 - t * t * (3 - 2 * t);
+      poses.push([t * seconds, cx, cz, x + off[0] * left, y + off[1] * left, z + off[2] * left, yaw + turns * left, pitch]);
+    }
+    return { name: "menu", poses, laps: 1, lapSeconds: seconds };
   }
 
   // ---- what stands on the screen -------------------------------------------------------------
@@ -520,11 +534,24 @@
     if (!canFly() && !(now && early() && window.loadingScreen.begin())) return setMode("waiting");
     enter();
     turn++;
+    if (mode === "title" && root.classList.contains("live") && kinds.size) return void begins();
     if (root.classList.contains("live") || homeAlready(chosen)) {
       engine().stop();                                       // the camera stays where it is
       return fly();
     }
     void arrive(chosen);
+  }
+
+  /** Out of the title's own picture: one begins at the zone's spot, wherever the camera had swayed to. */
+  async function begins() {
+    const mine = turn, way = home(spot(chosen));
+    if (way) {
+      setMode("arriving");
+      await Promise.race([engine().play(way).catch(() => {}), sleep(way.lapSeconds * 1000 + 1000)]);
+      if (mine !== turn || mode !== "arriving") return;
+    }
+    engine().stop();
+    fly();
   }
 
   /** The first time the player gets into the world, early or not. */
