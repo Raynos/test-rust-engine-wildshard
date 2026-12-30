@@ -66,7 +66,8 @@ A later cook holds only those there that `pieces=` names as well, so it makes an
 | phones           | 562aa26e… | 83,346,943 | 743d76492e… |
 | computers        | 724c31b5… | 93,871,247 | 117f61f23b… |
 
-The marks beside them (`sky-reach.winds`) have the sum 3fb9395bc3…, what the zone says of itself (`sky-reach.traits`, the start too) 19fa8bb36a….
+The marks that this source makes (`sky-reach.winds`) have the sum 1df1a36793c5e663f6d3373389b61e047547469a42253a478c8fd7d67afc9d49. They aren't online yet:
+61.2 went out with the older list, 3fb9395bc3…. What the zone says of itself (`sky-reach.traits`, the start too) has the sum 19fa8bb36a….
 
 Bytes and sums are those of the files that go out. After the cook both get other solids put in (`swapsolid`, crates/cook/examples): the zone's own, with the fences of the
 four bridges open and a ramp from the road down onto each deck, as wide as the cutting. The ramp is only solid, nobody sees it. `openbridge` makes them:
