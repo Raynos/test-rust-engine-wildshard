@@ -44,15 +44,16 @@ proposal beside them, stand in [docs/engine-2.6.md](docs/engine-2.6.md), "The ba
 
 - **Nobody gets into a zone that isn't completely downloaded and loaded.** A full barrier stands at its edge, on foot, on the board and flying.
 - **Behind it the zone is beamed into the world, from 0 to 100 %,** on the zone's cheap far view. It must be magical, never an error or a grey box.
-- **The plan is written:** [docs/barrier-plan.md](docs/barrier-plan.md), eight steps and before them an audit of all that loads. Its five questions (chapter B10) are open, Jake has
-  been asked. "Go in as it is" after 60 s is only built if Jake says so.
+- **The plan is written:** [docs/barrier-plan.md](docs/barrier-plan.md), eight steps and before them an audit of all that loads. Four of its five questions (chapter B10) are open, Jake
+  has been asked. "Go in as it is" after 60 s is only built if Jake says so.
 - **Three findings of the audit, read in the code, that hurt today:** a jump by the map lets go after 10 s once the nearest 30 m stand; the city only starts to load
   1.1 km before it; and "N MB to come" counts all the zones around, and its bar can jump back.
-- **Pictures of three looks stand** since 30 December, drawn into the real city: a model of light that fills with colour, broken panes of glass, a curtain of
-  light. They aren't in the repo; Jake has them and hasn't picked one yet. Our proposal: the first, with the large loose panes of the second as its
-  wall. Missing: a second zone in other colours, and an upright picture on a phone. Learned from them: count the height of the front from the road up,
-  since the city goes 187 m down; and the panes that bend the picture need a copy of the screen, which nobody has measured.
-- **First step now:** Jake's pick, and the jump into the city on a real iPhone with nothing stored (2.3). Then it is built.
+- **The first three looks are refused.** Jake saw them on 30 December, a model of light, broken panes of glass and a curtain of light: "all three are bad". Don't build
+  them and don't polish them.
+- **What Jake wants instead:** an animation that builds the zone, from its four corners to its centre, with a hologram or a loading animation in the centre until the
+  real zone gets there. All of Jake's words stand in [docs/engine-2.6.md](docs/engine-2.6.md).
+- **First step, when Jake wants to go on:** mockups of several new ideas, ChatGPT may make them, shown in Brasscap. Jake picks, then it is built. Besides that, the jump
+  into the city on a real iPhone with nothing stored (2.3).
 - **Look first at:** `crates/client/src/order.rs` (what is still to come of the zones around), the ground that is still loading in the walker, the
   map's jump, and how a zone is drawn from afar.
 - **Done when** a test on foot, by board, flying and by jump into each of the 27 kinds, on a line made slow on purpose, never stands in a zone with

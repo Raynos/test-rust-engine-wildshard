@@ -18,7 +18,7 @@ was stopped here on purpose, at a good point. How to go on, in order: [NEXT.md](
 
 | Row                         | State                                    |
 |-----------------------------|------------------------------------------|
-| The barrier                 | plan written, pictures are next          |
+| The barrier                 | plan written, first three looks refused  |
 | Less memory                 | goal 1,450 MB; online up to 3,502        |
 | 120 FPS                     | the Night Market is at about 56          |
 | The city on phones          | online; the better file isn't ready      |
@@ -49,8 +49,25 @@ Jake added this row on 30 December 2026: "This stuff is fundamentally core to th
 And before that, the same day: asked whether one may enter a zone that is only partly loaded, "Don't let me in yet"; "we must have a full barrier
 and "loading" animation"; "I want there to be a magical experience".
 
-**The plan.** A locked zone stands there as a light model in its own colours. A bright front climbs through it, as high as the true percent: below it
-the zone is real, above it still light. A thin wall of light stands around it. At 100 % it flares, breaks, and one goes in.
+**The look: the first three are refused.** On 30 December 2026 Jake saw pictures of a light model with a climbing front, of broken panes of glass and of a
+curtain of light: "all three are bad", and "Everything you showed me is wrong". None of them gets built. What Jake wants instead, in Jake's words:
+
+> the idea of a loading animation: it needs to be kind of like a building-the-zone animation. It needs to come from the four corners to the center. We
+> need to have almost some holographic placeholder or some kind of loading animation in the center and then just start rendering the real zone.
+>
+> I don't know how you do it when you download the zone. I have no idea how you do this animation but we can try various ideas. Everything you showed me
+> is wrong. We can try other ideas. You can have ChatGPT make mockups of other ideas. Try streaming in.
+>
+> A loading animation, brass cap, the canyon one with the train, brass cap, the cowboy one. Again we're not doing this now.
+
+What we take from it, for whoever goes on:
+
+- **The zone is built before one's eyes, from its four corners to its centre.** In the centre stands a hologram as a placeholder, or a loading animation,
+  until the real zone has reached it. What is built is the real zone, drawn as it streams in.
+- **Next, when Jake wants to go on:** mockups of several new ideas, ChatGPT may make them, shown in Brasscap, the canyon with the train. Jake picks before anything is built.
+- **To find out:** whether a zone's file can come in the order corners first, centre last. Today it comes by nearness and by what the picture needs.
+
+**What holds whatever the look is:**
 
 - **Done when:** in all 27 kinds, on foot, by board, flying, by a jump and by a link, on a line made slow, nobody ever stands in a zone with a piece
   missing, and everybody gets in by themselves once it is here. The MB it shows are within 1 % of what came over the line, and the percent never goes back.
@@ -59,15 +76,14 @@ the zone is real, above it still light. A thin wall of light stands around it. A
   100 m is sharp. People, voices and music may come a moment later.
 - **Now:** nothing but missing ground underfoot stops anybody. A journey by the map lets go after 10 s once the nearest 30 m stand. Nine Dragon City
   begins to load only 1.1 km before it. With the city stored, a jump there is sharp after 5.4 s on an iPhone 13. With nothing stored it isn't measured.
-- **Next:** three pictures of the look, and a jump to the city measured on a real iPhone with nothing stored. Then, each online by itself: the wall with the true
-  percent; nobody gets in; the city and the others are loaded ahead; the zone is beamed in; the opening; sound; shaders on phones; the two characters,
-  broken glass for the fractured zones and turning signs for the mad gods'.
-- **Costs:** no download and under 0.1 MB of memory. It uses each zone's far shape, light and colours, which are in the world file already.
+- **Then,** each online by itself: a jump to the city measured on a real iPhone with nothing stored; the true percent; nobody gets in; the city and the others are
+  loaded ahead; the zone is built from its corners; the opening; sound; shaders on phones.
+- **Costs:** to be reckoned anew for the new look. The numbers in the plan belong to the refused one.
 
-The whole plan, with an audit of everything that loads: [barrier-plan.md](barrier-plan.md). **Five questions in its chapter B10 are open, Jake has been asked:** which
-look; which zones are fractured pieces of the original world; whether the page may fetch the rest by itself, on mobile data too; where a jump lands; and whether
-one may "go in as it is" when nothing has moved for 60 s. That last one goes against "Don't let me in yet", so it only comes if Jake says so. **Nothing is built
-before Jake has seen the pictures.**
+The whole plan, with an audit of everything that loads: [barrier-plan.md](barrier-plan.md). Its chapters on the look (B4, B5) are out of
+date. **Of the five questions in its chapter B10 the look is answered: none of the three. Open are:** which zones are fractured pieces of the original
+world; whether the page may fetch the rest by itself, on mobile data too; where a jump lands; and whether one may "go in as it is" when nothing has moved for 60 s. That last one goes against "Don't let me in yet", so it only comes if Jake says so. **Nothing is built
+before Jake has picked from new pictures.**
 
 ## The nine objectives
 

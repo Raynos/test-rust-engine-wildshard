@@ -12,7 +12,11 @@ How sure each number is:
 
 ---
 
-> **State on 30 December 2026: a plan. Nothing of it is built.** The five decisions in B10 are open and Jake has been asked. Until Jake answers, "Go in as it
+> **The look in this plan is refused.** Jake saw pictures of all three looks on 30 December 2026: "all three are bad". The light model, the panes and the curtain (One page, B4,
+> B5, steps 0, 4, 5 and 8, decision 1) don't get built as they stand here. What Jake wants instead stands in [engine-2.6.md](engine-2.6.md): the zone is built from its four corners
+> to its centre. The audit (part A), when a zone counts as loaded (B1), the solid part (B6), the failures (B7) and loading ahead (B8) still hold.
+>
+> **State on 30 December 2026: a plan. Nothing of it is built.** The other four decisions in B10 are open and Jake has been asked. Until Jake answers, "Go in as it
 > is" after 60 s is **not** in the plan: it goes against "Don't let me in yet". In [engine-2.6.md](engine-2.6.md) stand Jake's own words.
 
 # One page
