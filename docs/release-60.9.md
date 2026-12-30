@@ -53,6 +53,7 @@ A small one: the hoverboard in Cratefall, and brighter lamps in Pine Hollow.
 - On Cratefall's two rope bridges the hoverboard no longer gets flung into the air. If you get on facing the side ropes and stand still, it now ends up lying across them more often, about one time in five. Any key gets you off.
 - In Mosslight Ruins you can get stuck inside a fallen column. Press F to fly out.
 - On phones, big things can be missing from about 100 m away, such as two sections of the tower on Driftwood's island and trees in Nalati. The cause is found, the cure comes next.
+- The shader kit's own check in Chrome fails on this code: it still draws with the engine's old places. That is the check's fault and nothing players see; it's mended with 61.
 
 ## How it was checked
 
