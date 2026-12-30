@@ -51,13 +51,14 @@ The order stands in `tools/packs.sh comp|phones FOLDER`, which does every step u
 Southgate), `lean.ts` for phones, `cells.ts` and `floors.ts` for both. `floors.ts` gives large things no end on phones: they only get coarser. On computers, whose file has no room for all of that, they end where one sees them 1.5 dots wide, 667 to 3,000 m away and more. Build each pack from one commit with nothing changed beside it, and write down its sum. Of 28 December: 94,320,592 bytes, and 84,054,771 for phones.
 
 The cook gets lists of loose pieces, one a line (middle and longest side in metres): the rocks, islands and some of the wind that would leave a gap against the sky. With `pieces=`
-they stay in the zone's last ordinary step (`keep-phones.txt`, `keep-computers.txt`), with `sooner=` in the far steps before it (`keep-phones-nearer.txt`; computers have none).
+they stay in the zone's last ordinary step (`keep-phones.txt`, `keep-computers.txt`), with `sooner=` in the steps before it, from 500 m to 4 km (`sooner-phones.txt`, the 44 lamp posts too; computers have none).
 A cook with other land needs new lists, and the last step takes only so many: with 154 names for computers most of them were dropped, with 138 all stayed.
 
-    COOK_ALONE=1 cook phones.wspack sky-reach.wshard rounded shut "calm=cliff, round the zone:1000:-12" pieces=zones/sky-reach/keep-phones.txt sooner=zones/sky-reach/keep-phones-nearer.txt
+    COOK_ALONE=1 cook phones.wspack sky-reach.wshard rounded shut "calm=cliff, round the zone:1000:-12" pieces=zones/sky-reach/keep-phones.txt sooner=zones/sky-reach/sooner-phones.txt
     COOK_ALONE=1 cook comp.wspack sky-reach.wshard rounded shut pieces=zones/sky-reach/keep-computers.txt
 
-Release 61.2 (30 December) was made that way. `last-shape.txt` isn't used by it.
+Release 61.2 (30 December) was made that way. The phones' file was cooked while `sooner=` still held all its names in the 4 km step.
+A later cook holds only those there that `pieces=` names as well, so it makes another file of the same lists. `last-shape.txt` isn't used by it.
 
 | File             | Pack      | Bytes      | Sum         |
 |------------------|-----------|------------|-------------|
@@ -65,7 +66,7 @@ Release 61.2 (30 December) was made that way. `last-shape.txt` isn't used by it.
 | computers        | 724c31b5… | 93,871,222 | be9afd17d2… |
 
 After the cook both files get the zone's solids put in (`swapsolid`), with the fences of the four bridges open and a ramp up to the road. The ramp is only solid, nobody sees it.
-Known gaps, phones, from about 2.3 km from the zone's middle on: the islands at (69, -168, 162), (163, -178, 61), (-193, -1, -114) and (-173, -16, -93) are missing.
+Known gaps, phones, from about 1,700 to 1,900 m from the zone's middle on: the islands at (69, -168, 162), (163, -178, 61), (-193, -1, -114) and (-173, -16, -93) are missing.
 
 ## How it stands (2026-12-27)
 

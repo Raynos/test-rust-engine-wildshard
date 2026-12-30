@@ -1,4 +1,4 @@
-# Far rocks that are kept in the steps from 500 to 4,002 m: x, y, z of the middle and the longest side, in metres.
+# Pieces that stay in the steps from 500 m to 4 km: x, y, z of the middle and the longest side, in metres. The 6.5 m ones are the lamp posts.
 -43.50 201.77 195.44 18.71
 192.12 136.07 -86.56 18.36
 195.19 207.23 -96.07 18.29
