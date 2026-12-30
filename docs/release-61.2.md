@@ -27,7 +27,7 @@ The sky over Sky Reach looks different now, from the Village too: its islands st
 
 ## Going online
 
-- The world changes, and in the page only the sentence above, PLAY's spot, the start and Sky Reach's menu pictures. The people's server is started anew with it and lets only the new page in: whoever has 61.1 open reads that there is a new version and presses Reload. They come back to the place they had. Whoever stood at Sky Reach's old start falls for about 5 s, as with 61.1, and lands on an island at -20, -163, 150
+- The world changes, and in the page only the sentence above, PLAY's spot, the start and Sky Reach's menu pictures. The people's server is started anew with it and lets only the new page in: whoever has 61.1 open reads that there is a new version and presses Reload. They come back to the place they had. Whoever stood at Sky Reach's old start falls for about 5 s, as with 61.1, and lands once on an island far down, at -20, -163, 150; the map (M) or F leads on from there
 - The way back is 61.1 with its world
 
 ## Known
@@ -80,7 +80,7 @@ The sky over Sky Reach looks different now, from the Village too: its islands st
 - **From afar on computers** a few deep islands are missing or flat, from about 4.5 km on low detail and 8.9 km on high. 19 lamp posts end earlier than before, and nine wind ribbons are thinner
 - **If you ever get stuck in Sky Reach,** tap a place on the map (M) or press F to fly. At five hollows under the road islands only 1 or 2 of 32 directions lead out on foot: -53, -14, -172; -40, -7, -207; -116, 28, -228; 52, -38, 223 and 152, -37, -155
 - **Behind Sky Reach's square lies a low ledge** at -15, -21, 20. Whoever stands still there is put back after about 4 seconds; whoever keeps running against the rock may stay down longer. The map (M) gets you out, or F and then E, on the phone FLY and then UP. In 61.1 the ledge is there too, without putting anybody back
-- **Whoever falls off the bridge at the start** mostly lands on Sunken Belfry, an island about 155 m down. The updraft in its middle, at 106, -152, 106, carries you up, or the map does. On its rocky rim, about 90, -160, 140, one may stay stuck until one uses the map or flies. In a crack there, at about 100, -160, 143, a hoverboard can get stuck; the map (M) gets it out. Putting people back there comes with the next release
+- **Whoever falls off the bridge at the start** mostly lands on Sunken Belfry, an island about 155 m down. The updraft in its middle, at 106, -152, 106, carries you up, or the map does. On its rocky rim, about 90, -160, 140, one may stay stuck until one uses the map or flies. In a crack there, at about 100, -160, 143, a hoverboard can get stuck; F and then E gets you out, and so does the map (M). Whether one can also get off and walk out isn't proven. Putting people back there comes with the next release
 - **By hoverboard** 3 of 300 test riders stayed down at about 140, -100, -80. A wind, a lift or the map gets you out
 - **On the first planks of the bridge at the start** some ground lies slantwise. It holds nobody up
 - **On the Gull** 2 of 6 test riders were no longer aboard after 30 s; before it was none. Both landed on ground they get away from. The cause hasn't been looked into
