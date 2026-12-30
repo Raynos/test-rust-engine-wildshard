@@ -1,6 +1,6 @@
 // A block of what stands once is a bundle: up to some hundred loose pieces in 50 m, from a stool to a wall 80 m long. All of them left together at 222 m, however large they are, and where nothing of the plain city stands behind,
 // a wall of 500 dots was gone from one step to the next. So the large pieces of a bundle are a block of their own, `once large …`, which leaves when its largest piece is too small to miss. They are moved, not doubled.
-// Not every bundle: each costs triangles from afar. assets/large.json has those that show the largest holes from the most places of the ways, the worst first. Whoever has room adds the next.
+// Not every bundle: each costs triangles from afar. assets/large.json has those that show the largest holes from the most places of the ways, the worst first. Whoever has room at the market adds the next from assets/large-later.json.
 import type { BufferGeometry } from 'three';
 import large from '../assets/large.json' with { type: 'json' };
 import { bySide } from './little.ts';
