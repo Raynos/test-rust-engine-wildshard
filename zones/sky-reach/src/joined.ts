@@ -7,9 +7,11 @@ const EMPTY = [
   'lost below-windfall-7', 'lost below-southgate-1', 'lost below-eastmarch-1', 'lost below-eastmarch-3', 'lost below-thornlea-1', 'lost below-sunnock-2',
   'lost below-hollin-2', 'lost below-hollin-3', 'lost below-hollin-4', 'lost below-hollin-5', 'lost below-hollin-6', 'lost below-hollin-7',
   'lost below-hollin-8', 'lost below-brackenfold-3', 'lost below-eastwatch-1', 'lost below-eastwatch-3', 'lost below-eastwatch-4', 'lost below-galespine-1',
-  'lost below-galespine-2', 'lost below-skyfold-1', 'lost below-road_4-1', 'lost below-road_8-1', 'lost below-low_14-1', 'lost below-low_14-2',
+  'lost below-galespine-2', 'lost below-skyfold-1', 'lost below-road_4-1', 'lost below-road_8-2', 'lost below-road_1-1', 'lost below-road_1-2', 'lost below-road_1-3', 'lost below-low_14-1', 'lost below-low_14-2',
   'lost below-high_0-1', 'lost below-road_27-1', 'lost below-road_27-2', 'lost below-high_24-1', 'lost below-high_24-2',
   'hard stone-121', 'hard stone-213', 'hard stone-213-1', 'hard stone-353-1',
+  // Not empty, but wholly in the mark under road_3.
+  'lost hollow-3',
 ];
 /** Stepping stones that share one hard mark. Whatever one can stand on in it had a hard mark before. A fall from one of them to another isn't taken back, so none
  * of these marks is taller than 19.5 m, and from every place in them a way leads out on foot. */

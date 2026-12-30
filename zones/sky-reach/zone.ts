@@ -66,7 +66,7 @@ export default defineZone({ slug: 'sky-reach', name: 'Sky Reach', seed: 4177, so
   zone.ambient(light(.244, .263, .456), light(.296, .161, .239));
   zone.grade((light) => tone.srgb(tone.aces(roomGrade(light))));
   // The dark corners of the room's last step, fitted to its own formula. Not decided yet: only with ?looks=1.
-  zone.view([-20, 45, 150], 0.278, -0.255); zone.music(91.4285625);
+  zone.view([-241.5, 2.2, 0], -1.623, 0); zone.music(91.4285625);
   zone.cliffs({ clouds: 'ground' });
   zone.underfoot('ground');
   zone.hero('windrider'); zone.tryLook({ frame: { dark: .118, from: .3 } });
