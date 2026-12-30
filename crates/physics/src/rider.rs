@@ -64,6 +64,8 @@ const STUCK: f32 = 1.0;
 pub(crate) const STALLED: f32 = 1.5;
 pub(crate) const STAYS: f32 = 0.5;
 const HOPS_BACK: f32 = 5.0;
+/// Seconds in the air at one place after which it hangs there. At the top of a jump it is less, 0.13.
+const HANGS: f32 = 0.15;
 pub(crate) const HOPS: u8 = 2;
 /// Legs hop back only this part of a jump high.
 const SHIES: f32 = 0.4;
@@ -947,7 +949,12 @@ impl Rider {
     fn after(&mut self, touch: Here, near: &[Near], floor: Option<Floor>, pushed: bool) {
         self.low *= 1.0 - part(0.22);
         // Before this place becomes the one to be put back to.
-        let astray = self.rides
+        // Wedged in a gap it rides nowhere, and on ground that nobody gets away from that is no better than standing there.
+        let hangs = !self.rides
+            && !self.blown.is_carried()
+            && self.wedged > HANGS
+            && touch.air.is_lost(near, self.at);
+        let astray = (self.rides || hangs)
             && !self.carried.is_on()
             && self.blown.is_astray(&touch.air, near, self.at, self.home);
         if self.rides {
@@ -991,8 +998,15 @@ impl Rider {
                 (self.stuck, self.stalled, self.hops) = (0.0, 0.0, 0);
                 return;
             }
+            let came = self.trail[1].or(self.trail[0]);
+            if self.home.is_some() && touch.air.is_lost(near, came.unwrap_or(self.began)) {
+                // A few steps back they would still be on ground that nobody gets away from, and its clock would begin anew
+                // each time.
+                self.counts.rescued += 1;
+                return self.put_back(self.home);
+            }
             self.counts.freed += 1;
-            self.put_back(self.trail[1].or(self.trail[0]));
+            self.put_back(came);
         } else if self.stalled > STALLED {
             // Up, and back the way that it came.
             (self.stalled, self.hops) = (0.0, self.hops + 1);
