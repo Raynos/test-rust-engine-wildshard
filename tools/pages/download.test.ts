@@ -12,6 +12,14 @@ test('a phone gets the plainer file, a computer never does, and music counts onl
   assert.deepEqual(load(files, 2 * K), { computer: 200 + 40 + 5 + 3 + 2, phone: 50 + 9 + 40 + 2 + 3 + 2, total: 339 + 2 });
 });
 
+test('a file for phones that pack takes the place of the plainer one there, and no computer loads it', () => {
+  const one = (name: string, bytes: number) => ({ name, bytes: bytes * K }), was = load(files, 2 * K);
+  const now = load([...files, one('phone_city.wshard', 51), one('phone_city-444555666.floor', 9)], 2 * K);
+  assert.deepEqual(now, { computer: was.computer, phone: was.phone + 1 , total: was.total + 60 });
+  // A lighter one for phones that pack changes nothing for the others, and those are still counted.
+  assert.equal(load([...files, one('phone_city.wshard', 20), one('phone_city-444555666.floor', 9)], 2 * K).phone, was.phone);
+});
+
 test('what only stays for open tabs of the release before is not its own', () => {
   const made = 'city.wshard village-111222333.tables', kept = own([{ name: 'village-999999999.tables', bytes: 1 }, files[0]!, files[4]!], made);
   assert.deepEqual(kept.map((f) => f.name), ['city.wshard', 'village-111222333.tables']);
