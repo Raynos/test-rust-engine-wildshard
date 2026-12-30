@@ -135,8 +135,8 @@ how, stands in [DONE.md](DONE.md) under "Mac app".
 | for                                        |                               |
 | Black while the air carries one through    | The same, in the same time    |
 | rock                                       |                               |
-| Numbers in the corner                      | The same, without the         |
-|                                            | browser's own memory          |
+| Keys and numbers, only FPS, or nothing in  | Numbers or nothing, without   |
+| the corner                                 | the browser's own memory      |
 | Music, quieter behind the menu             | The same                      |
 | Meets others, and comes back to them.      | The same, at the server it was|
 | Says when the server lets nobody in        | built for. For another release|

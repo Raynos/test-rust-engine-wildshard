@@ -1131,6 +1131,7 @@ mod tests {
             let line = format!("[[{}], \"{what}\"]", names.join(", "));
             assert!(menu.contains(&line), "{line}");
         }
+        // Not "Numbers in the corner": the page has three ways there, and this app only on and off.
         for text in [
             "Fly anywhere. The world never stops to load.",
             "Go to a zone",
@@ -1145,7 +1146,6 @@ mod tests {
             "Settings",
             "You are here",
             "Go there",
-            "Numbers in the corner",
             "Mouse speed",
             "Music",
             "Your name, over your head",

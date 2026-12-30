@@ -581,7 +581,13 @@ pub mod tests {
         // Each zone in zones/, however many there are. One without a map has not been built yet, and one may have no music.
         let built = || known().zones.iter().filter(|z| z.1.facts.is_some());
         assert!(built().count() > 1 && with_music().len() > 1);
-        assert_eq!(built().filter(|z| z.1.card.view.is_none()).map(|z| &z.0[..]).collect::<Vec<_>>(), [""; 0]);
+        // Where one looks from in a small zone isn't in its zone.ts: `zones/plots/plot.ts` works it out from the ground.
+        let small = |kind: &str| {
+            let own = format!("{}/../../zones/{kind}/zone.ts", env!("CARGO_MANIFEST_DIR"));
+            std::fs::read_to_string(own).is_ok_and(|own| own.contains("plots/plot.ts"))
+        };
+        let blind = built().filter(|z| z.1.card.view.is_none() && !small(z.0));
+        assert_eq!(blind.map(|z| &z.0[..]).collect::<Vec<_>>(), [""; 0]);
         for (kind, f) in known().zones.iter().filter_map(|(k, z)| Some((k, z.facts.as_ref()?))) {
             assert_eq!(f.tops.len(), TOPS * TOPS, "{kind}");
             assert_eq!(f.stands.len(), TOPS * TOPS * 2, "{kind}");
