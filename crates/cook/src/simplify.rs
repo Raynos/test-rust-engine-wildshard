@@ -51,6 +51,8 @@ pub struct Goal {
     pub squares: Squares,
     /// This is the whole shape: ends of outlines that stand above one another may join.
     pub whole: bool,
+    /// An open edge that runs all the way round the cell only gets shorter along itself: see `rim::all_round`.
+    pub ring: bool,
     /// A point that slides onto one that faces another way may stay a point of its own there.
     pub carry: bool,
     /// Nobody asks how far the shapes are apart, only that it's within the budget: much faster.
@@ -81,8 +83,9 @@ pub struct Goal {
     /// What is faint alone isn't where it lies beside others of its kind and all of them together are as wide as what is
     /// looked after: the boards of a walkway, see `Work::together`.
     pub together: bool,
+    /// A piece that stays (`keeps` in `simplify`) gets simpler until the error is this share of its length.
+    pub piece: f64,
 }
-
 /// A surface is looked at from these sides, to tell whether a thin part is still there from each.
 const SIDES: usize = 9;
 /// What is seen from each, and then the six numbers of a matrix that says it for any side: see `thin_side`.
@@ -268,6 +271,9 @@ struct Work<'a> {
     /// Those of them on an open edge. They only slide along it: a foot that rose to the wall's
     /// top would take the wall away.
     foot: Vec<bool>,
+    /// Places on an open edge that runs all the way round, see `Goal::ring`. Across a road from one of its edges to the other
+    /// costs nothing on flat ground, and would pinch it shut there.
+    rim: Vec<bool>,
     /// Places with a point that carries a picture.
     has_uv: Vec<bool>,
     shape: Vec<Quadric>,
@@ -305,7 +311,7 @@ struct Work<'a> {
 /// that change with things elsewhere in the zone, those of surfaces, materials and near points, go in as their order here.
 /// `simplify` may ask a surface for its flags alone.
 /// Without a store it goes the same way, so that the two can't differ.
-pub fn simplify_kept(mesh: &Mesh, surfaces: &[Surface], locked: &dyn Fn(u64) -> bool, held: &dyn Fn(u64) -> bool, goal: Goal) -> Option<Simplified> {
+pub fn simplify_kept(mesh: &Mesh, surfaces: &[Surface], locked: &dyn Fn(u64) -> bool, held: &dyn Fn(u64) -> bool, keeps: &dyn Fn(u64) -> bool, goal: Goal) -> Option<Simplified> {
     let order = |of: &dyn Fn(&Vert) -> u32| {
         let mut l: Vec<u32> = mesh.verts.iter().map(of).collect();
         l.sort_unstable();
@@ -322,7 +328,7 @@ pub fn simplify_kept(mesh: &Mesh, surfaces: &[Surface], locked: &dyn Fn(u64) -> 
     let worn: Vec<Surface> = wear.iter().map(|&s| Surface { material: 0, space: 0, flags: surfaces[s as usize].flags }).collect();
     // More than there are is no limit at all.
     let goal = Goal { aim: goal.aim.min(mesh.tris.len()), fair: goal.fair.min(mesh.tris.len()), ..goal };
-    let stay: Vec<u8> = own.verts.iter().map(|v| v.key()).map(|k| u8::from(locked(k)) | u8::from(held(k)) << 1).collect();
+    let stay: Vec<u8> = own.verts.iter().map(|v| v.key()).map(|k| u8::from(locked(k)) | u8::from(held(k)) << 1 | u8::from(keeps(k)) << 2).collect();
     let key = || {
         let points: Vec<[u32; 9]> = own
             .verts
@@ -345,7 +351,7 @@ pub fn simplify_kept(mesh: &Mesh, surfaces: &[Surface], locked: &dyn Fn(u64) -> 
     let make = || {
         let at: FxHashMap<u64, u8> = own.verts.iter().map(|v| v.key()).zip(stay.iter().copied()).collect();
         let is = |bit: u8| move |at: &FxHashMap<u64, u8>, k: u64| at.get(&k).is_some_and(|s| s & bit != 0);
-        let s = simplify(&own, &worn, &|k| is(1)(&at, k), &|k| is(2)(&at, k), goal)?;
+        let s = simplify(&own, &worn, &|k| is(1)(&at, k), &|k| is(2)(&at, k), &|k| is(4)(&at, k), goal)?;
         Some(Simplified { lost: vec![], ..s })
     };
     crate::store::kept("shapes", key, |b| Simplified::read(b, &own), make, |s| Simplified::write(s.as_ref(), &own))
@@ -392,12 +398,15 @@ impl Simplified {
     }
 }
 
-/// `locked` says which positions (by `pos_key`) must stay since other groups use them, `held` which others must.
+/// `locked` says which positions (by `pos_key`) must stay since other groups use them, `held` which others must. `keeps` are
+/// points of loose pieces that may get simpler but not go where a step strays further to reach its number of triangles: else it
+/// loses whole islands of fifty metres. The rest gets none of its triangles from them.
 pub fn simplify(
     mesh: &Mesh,
     surfaces: &[Surface],
     locked: &dyn Fn(u64) -> bool,
     held: &dyn Fn(u64) -> bool,
+    keeps: &dyn Fn(u64) -> bool,
     goal: Goal,
 ) -> Option<Simplified> {
     let mut extra: Vec<bool> = Vec::new();
@@ -414,6 +423,12 @@ pub fn simplify(
         for (l, e) in w.locked.iter_mut().zip(&extra) {
             *l |= e;
         }
+        let kept = |p: usize| keeps(pos_key(mesh.verts[w.at[p][0] as usize].pos));
+        let long: Vec<(f64, usize)> = if goal.target.is_none() && (0..w.at.len()).any(kept) {
+            w.lengths().into_iter().enumerate().map(|(p, l)| if kept(p) { l } else { (f64::INFINITY, l.1) }).collect()
+        } else {
+            Vec::new()
+        };
         // Which triangles belong to something narrow, before anything moves.
         let narrow: Vec<bool> = if goal.parts && goal.target.is_none() && w.some_slim {
             (0..mesh.tris.len() as u32).map(|t| w.corners(t).iter().all(|&p| !w.faint[p] && w.wide[p] < SLIM * goal.budget)).collect()
@@ -429,12 +444,17 @@ pub fn simplify(
             w.run(true);
         }
         w.goal.enough = goal.enough;
-        let mut stretch = 1.0;
-        while w.left > goal.aim && goal.aim > 0 && stretch < goal.stretch {
+        let (mut stretch, mut aim) = (1.0, goal.aim);
+        while w.left > aim && goal.aim > 0 && stretch < goal.stretch {
             stretch = (stretch * 1.3).min(goal.stretch);
+            if !long.is_empty() {
+                let held: Vec<bool> = long.iter().map(|&(l, _)| l * goal.piece <= goal.budget * stretch).collect();
+                held.iter().enumerate().filter(|h| *h.1).for_each(|(p, _)| w.locked[p] = true);
+                aim = goal.aim + (0..mesh.tris.len() as u32).filter(|&t| w.alive[t as usize] && held[w.corners(t)[0]]).count();
+            }
             w.goal.budget = budget * stretch;
             w.goal.reach = goal.reach * stretch;
-            w.goal.enough = goal.aim;
+            w.goal.enough = aim;
             w.run(true);
             w.vanish();
             w.join();
@@ -454,6 +474,20 @@ pub fn simplify(
         }
         if w.left == mesh.tris.len() && goal.target.is_none() {
             return None;
+        }
+        // What is slim enough may be flat after one error, and then it's gone. Such a piece stays as it is.
+        if round < 7 && !long.is_empty() {
+            let there: FxHashSet<usize> = (0..mesh.tris.len()).filter(|&t| w.alive[t]).map(|t| long[w.place[mesh.tris[t][0] as usize] as usize].1).collect();
+            extra.resize(w.at.len(), false);
+            let mut news = false;
+            for (p, (l, piece)) in long.iter().enumerate() {
+                if l.is_finite() && !there.contains(piece) {
+                    news |= !std::mem::replace(&mut extra[p], true);
+                }
+            }
+            if news {
+                continue;
+            }
         }
         let out = w.finish();
         let limit = if goal.target.is_some() { f64::INFINITY } else { goal.budget * stretch };
@@ -722,6 +756,7 @@ impl<'a> Work<'a> {
             sides: vec![0; at.len()],
             beside: vec![0; at.len()],
             foot: vec![false; at.len()],
+            rim: vec![false; at.len()],
             has_uv: vec![false; at.len()],
             stamp: vec![0; at.len()],
             points_left: at.len(),
@@ -780,6 +815,12 @@ impl<'a> Work<'a> {
         }
         if goal.tells {
             w.wide = (0..keys.len()).map(|p| w.width(p, goal.budget).1).collect();
+        }
+        if let Some(square) = goal.squares[0].filter(|_| goal.ring) {
+            let shape: Vec<_> = mesh.tris.iter().map(|t| t.map(|v| mesh.verts[v as usize].pos)).collect();
+            for p in crate::rim::all_round(&shape, square).into_iter().flatten() {
+                w.rim[ids[&pos_key(p)] as usize] = true;
+            }
         }
         w.fill_quadrics();
         w.beside = (0..w.at.len()).map(|p| w.near_sides(p)).collect();
@@ -1418,6 +1459,28 @@ impl<'a> Work<'a> {
         }
         out
     }
+    /// How long the piece of each point is, whichever way it is longest, and the first point of the piece.
+    fn lengths(&self) -> Vec<(f64, usize)> {
+        let mut out = vec![(0.0, 0); self.at.len()];
+        let mut seen = vec![false; self.at.len()];
+        for p in 0..self.at.len() {
+            if std::mem::replace(&mut seen[p], true) || self.around[p].is_empty() {
+                continue;
+            }
+            let (mut list, mut next) = (vec![p], 0);
+            while next < list.len() {
+                for k in self.neighbours(list[next]) {
+                    if !std::mem::replace(&mut seen[k], true) {
+                        list.push(k);
+                    }
+                }
+                next += 1;
+            }
+            let (lo, hi) = list.iter().fold((DVec3::INFINITY, DVec3::NEG_INFINITY), |(a, b), &k| (a.min(self.pos[k]), b.max(self.pos[k])));
+            list.iter().for_each(|&k| out[k] = ((hi - lo).max_element(), p));
+        }
+        out
+    }
     /// How wide what is around a place is, as far as `wide` lets one see: from there on it's no matter.
     /// How long, too.
     fn width(&self, p: usize, wide: f64) -> (f64, f64) {
@@ -1640,8 +1703,15 @@ impl<'a> Work<'a> {
             })
         })
     }
+    /// Whether a place on a rim would leave it: it may only go to the next one along the open edge.
+    fn leaves_rim(&self, p: usize, q: usize) -> bool {
+        self.rim[p] && {
+            let open = self.open_edges(p);
+            !open.is_empty() && !open.iter().any(|e| e.0 == q)
+        }
+    }
     fn collapse(&mut self, p: usize, q: usize) -> bool {
-        if self.lets_go(p, q) || self.opens_border(p, q) || self.cuts_corner(p, q) {
+        if self.leaves_rim(p, q) || self.lets_go(p, q) || self.opens_border(p, q) || self.cuts_corner(p, q) {
             return false;
         }
         let mut moves = Vec::with_capacity(self.at[p].len());
@@ -2133,6 +2203,7 @@ mod tests {
             squares: [None; 2],
             whole: false,
             carry: true,
+            ring: false,
             rough: false,
             parts,
             faint: 0.05,
@@ -2145,11 +2216,15 @@ mod tests {
             seen: 0.5,
             beads: 0.0,
             together: false,
+            piece: 1.0 / 3.0,
         }
     }
     fn made(mesh: &Mesh, locked: &dyn Fn(u64) -> bool, goal: Goal) -> Vec<[Vert; 3]> {
+        made_keeping(mesh, locked, &|_| false, goal)
+    }
+    fn made_keeping(mesh: &Mesh, locked: &dyn Fn(u64) -> bool, keeps: &dyn Fn(u64) -> bool, goal: Goal) -> Vec<[Vert; 3]> {
         let surfaces = [Surface { material: 0, space: 0, flags: 0 }];
-        let Some(s) = simplify(mesh, &surfaces, locked, &|_| false, goal) else {
+        let Some(s) = simplify(mesh, &surfaces, locked, &|_| false, keeps, goal) else {
             return mesh.tris.iter().map(|t| t.map(|v| mesh.verts[v as usize])).collect();
         };
         let at = |v: u32| Vert { pos: s.pos[v as usize], ..mesh.verts[v as usize] };
@@ -2187,6 +2262,49 @@ mod tests {
     }
     fn thinnest(tris: &[[Vert; 3]], long: f64) -> f64 {
         (1..200).map(|i| WIDE as f64 + 0.37 + long * i as f64 / 200.0).flat_map(|y| width(tris, y)).fold(f64::MAX, f64::min)
+    }
+
+    /// A rock of 32 faces, bumpy and in two colours.
+    fn rock(middle: [u32; 3], wide: f64) -> Vec<[Vert; 3]> {
+        let ends = [DVec3::X, DVec3::Y, DVec3::Z, -DVec3::X, -DVec3::Y, -DVec3::Z];
+        let at = |d: DVec3| {
+            let d = d.normalize();
+            let bump = 1.0 + 0.15 * (d.x * 7.0 + d.y * 5.0 + d.z * 3.0).sin();
+            let p = d * wide / 2.0 * bump;
+            let color = if d.x + 0.5 * d.z > 0.1 { [220, 210, 190, 0] } else { [60, 80, 50, 0] };
+            let normal = format::point::encode_normal(d.as_vec3().to_array());
+            Vert { normal, color, ..plain([p.x, p.y, p.z].iter().zip(middle).map(|(v, m)| (v + m as f64).round() as u32).collect::<Vec<_>>().try_into().unwrap()) }
+        };
+        let eight = [[0, 1, 2], [2, 1, 3], [3, 1, 5], [5, 1, 0], [2, 4, 0], [3, 4, 2], [5, 4, 3], [0, 4, 5]].map(|t| t.map(|i: usize| ends[i]));
+        let four = |[a, b, c]: [DVec3; 3]| [[a, a + b, c + a], [a + b, b, b + c], [c + a, b + c, c], [a + b, b + c, c + a]];
+        eight.into_iter().flat_map(four).map(|t| t.map(at)).collect()
+    }
+
+    /// A step that may stray twelve errors to reach its number of triangles loses rocks of six errors. With `keeps` each is
+    /// there, closed, and with no more triangles than a step that may not stray leaves it.
+    #[test]
+    fn a_rock_longer_than_an_error_stays_where_a_step_may_stray() {
+        for wide in [1500.0, 3000.0, 6000.0] {
+            let row = |i: u32| [WIDE + i % 5 * 20_000, WIDE, WIDE + i / 5 * 20_000];
+            let mesh = Mesh::build((0..25).flat_map(|i| rock(row(i), wide)));
+            let still = made(&mesh, &|_| false, goal(1000.0, true)).len();
+            let left = |all: bool| made_keeping(&mesh, &|_| false, &|_| all, Goal { aim: 10, stretch: 12.0, ..goal(1000.0, true) });
+            let (without, with) = (left(false), left(true));
+            println!("LOOK {wide} wide, may stray: {} without, {} with it, {still} where none may stray", without.len(), with.len());
+            assert!(with.len() <= still, "{wide} wide: {} and {still}", with.len());
+            let mut edges: std::collections::BTreeMap<[[u32; 3]; 2], u32> = Default::default();
+            for t in &with {
+                for k in 0..3 {
+                    let (a, b) = (t[k].pos, t[(k + 1) % 3].pos);
+                    *edges.entry([a.min(b), a.max(b)]).or_default() += 1;
+                }
+            }
+            assert!(edges.values().all(|n| *n == 2), "{wide} wide: a hole");
+            for i in 0..25 {
+                let middle = DVec3::from_array(row(i).map(f64::from));
+                assert!(with.iter().flatten().any(|v| grid_vec(v.pos).distance(middle) < 8000.0), "{wide} wide: rock {i} is gone");
+            }
+        }
     }
 
     /// Only what is the same from both sides is there twice for nothing.

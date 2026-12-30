@@ -12,7 +12,7 @@ import * as beast from '../shaders/whale.ts';
 import { detailPlate } from './room/render/detail.ts';
 import { leaves } from './room/render/leafAtlas.ts';
 import { noise2 } from './noise.ts';
-import { land as lighter, simplified } from './slim.ts';
+import { island as lighter, rimOf, shell, simplified } from './slim.ts';
 import { biggest, leaves as leavesEarly } from './leave.ts';
 import { trees } from './crowns.ts';
 import { clumps, looseBlades, type Tuft } from './lawn.ts';
@@ -50,7 +50,7 @@ export function convert(root: Object3D, zone: Zone): Report {
     mesh.name = `${from.name || name}`;
     mesh.position.copy(from.position); mesh.quaternion.copy(from.quaternion); mesh.scale.copy(from.scale);
     if (!from.matrixAutoUpdate) { mesh.matrixAutoUpdate = false; mesh.matrix.copy(from.matrix); }
-    mesh.visible = from.visible; if (from.userData.close) mesh.userData.close = true;
+    mesh.visible = from.visible; if (from.userData.close) mesh.userData.close = true; if (from.userData.first) mesh.userData.first = true; if (from.userData.until) mesh.userData.until = from.userData.until; if (from.userData.pair) mesh.userData.pair = from.userData.pair;
     from.parent!.add(mesh);
     report.meshes++; count(m.shader.module.name, geometry.index!.count / 3 * (many?.count ?? 1));
     return mesh;
@@ -74,15 +74,17 @@ export function convert(root: Object3D, zone: Zone): Report {
 
   const terrain = (mesh: Mesh): void => {
     const g = mesh.geometry, u = (mesh.material as ShaderMaterial).uniforms, n = g.attributes.position.count, out = trimmed(g);
-    // Ledges and turf hang on a whole island. The room draws them within 205 m; here they leave at 500 m, into the rock.
-    const slabs = g.userData.slabs as number, all = out.index!.array as Uint32Array, less = (from: number, to: number): BufferAttribute => new BufferAttribute(lighter(out.attributes.position.array as Float32Array, all.slice(from, to), .1, .1, g.attributes.aMat as BufferAttribute), 1);
-    out.setIndex(less(slabs, all.length));
+    // Ledges and turf hang on a whole island. The room draws them within 205 m; from there on they shrink away here, into the rock.
+    const slabs = g.userData.slabs as number, all = out.index!.array as Uint32Array, rim = rimOf(out.attributes.position.array as Float32Array, all.slice(slabs)), less = (from: number, to: number, side: number): BufferAttribute => new BufferAttribute(lighter(out.attributes.position.array as Float32Array, all.slice(from, to), rim, .1, side, g.attributes.aMat as BufferAttribute), 1);
+    // Lawns to 10 cm. Cliffs and undersides, where nobody walks, to 20, and the ledges under the rim to 30. From 8 m below the rim all of it to 50.
+    // An islet is nowhere more than 30 off (src/slim.ts).
+    out.setIndex(new BufferAttribute(shell(out.attributes.position.array as Float32Array, all.slice(slabs), rim, .1, .2, g.attributes.aMat as BufferAttribute), 1));
     const colour = f32(n * 3), uv = f32(n * 2), c = g.attributes.color, look = landLook(u);
     for (let i = 0; i < n; i++) { colour.set(look(g, i), i * 3); uv.set([Math.min(c.getX(i), .999) + (c.getY(i) > .5 ? 2 : 0), c.getW(i)], i * 2); }
     out.setAttribute('color', new BufferAttribute(colour, 3)); out.setAttribute('uv', new BufferAttribute(uv, 2)); out.setAttribute('aMat', g.attributes.aMat);
     const v = (name: string): number[] => u[name].value.toArray(), marks = u.uWheelMarks.value as DataTexture | null;
     const wheels: Texture = marks ?? none, look2 = material(land.ground, false, { grass: v('uGrass'), grass2: v('uGrass2'), rock: v('uRock'), rock2: v('uRock2'), dirt: v('uDirt'), under: v('uUnder'), wheelUV: v('uWheelUV'), wheels });
-    if (slabs) { const hung = out.clone(); hung.setIndex(less(0, slabs)); out.computeBoundingSphere(); leavesEarly(place(mesh, hung, look2, 'ledges'), out.boundingSphere!.center.clone()); }
+    if (slabs) { const hung = out.clone(); hung.setIndex(less(0, slabs, .3)); out.computeBoundingSphere(); const shelf = place(mesh, hung, look2, 'ledges'); shelf.updateMatrixWorld(true); leavesEarly(shelf, out.boundingSphere!.center.clone(), true, 205); }
     place(mesh, out, look2, 'island');
   };
 
@@ -104,7 +106,8 @@ export function convert(root: Object3D, zone: Zone): Report {
 
   // ---- grass: every tuft in the zone is one shape with one material ----
   const tuft = tuftOf(), turf = surface(land.grass, {}, { side: 'double' });
-  const LAWN = { gone: 400, thin: 120 };
+  // The room's grass shrinks away between 62 and 88 m (render/grass.ts). Here a clump leaves as a whole, so they go one after the other over a little more.
+  const LAWN = { gone: 100, thin: 62 };
   const grass = (mesh: Mesh): void => {
     const g = mesh.geometry as any, at = g.attributes.aPos.array, info = g.attributes.aInfo.array, n = g.instanceCount as number, u = (mesh.material as ShaderMaterial).uniforms;
     const one = u.uGrass.value as Vector3, two = u.uGrass2.value as Vector3, m = new Matrix4(), c = new Color();
@@ -127,7 +130,7 @@ export function convert(root: Object3D, zone: Zone): Report {
     for (let i = 0; i < n; i++) {
       const across = info[i * 4 + 1] * info[i * 4 + 3];
       for (let k = 0; k < 3; k++) pos[i * 3 + k] = p[i * 3 + k] + side[i * 3 + k] * across;
-      uv.set([info[i * 4], info[i * 4 + 1]], i * 2); run.set([info[i * 4 + 2], u.uLen.value], i * 2);
+      uv.set([info[i * 4], info[i * 4 + 1] * air.BROAD], i * 2); run.set([info[i * 4 + 2], u.uLen.value], i * 2);
     }
     out.setAttribute('position', new BufferAttribute(pos, 3)); out.setAttribute('normal', new BufferAttribute(new Float32Array(side), 3)); out.setAttribute('uv', new BufferAttribute(uv, 2)); out.setAttribute('aRun', new BufferAttribute(run, 2)); out.setIndex(g.index);
     const look = material(air.wind, true, { colour: u.uColor.value.toArray(), speed: u.uSpeed.value, spire: u.uSpire.value }, { alpha: 'add', fog: false });
@@ -378,7 +381,7 @@ function flameShape(g: Geo): Geo {
       const size = .012 + .018 * Math.abs(Math.sin(seed * 15)), r = seed + 1.3, wide = size * (1 - Math.abs(h - .5) * 2);
       x = radius * (.68 * Math.cos(r) + Math.cos(a) * wide); z = radius * (.68 * Math.sin(r) + Math.sin(a) * wide); y = height * (1.08 + (h - .5) * size * 1.67); heat = .46;
     }
-    pos.set([p.getX(i) + x, p.getY(i) + y, p.getZ(i) + z], i * 3); uv.set([a, heat], i * 2); extra.set([h, seed, height, spark ? Math.min(2.6, height * 1.52) : 0], i * 4);
+    pos.set([p.getX(i) + x, p.getY(i) + y, p.getZ(i) + z], i * 3); uv.set([a, heat], i * 2); extra.set([h, seed, height, spark ? Math.min(2.6, height * 1.52) : -radius], i * 4);
   }
   const out = new BufferGeometry();
   out.setAttribute('position', new BufferAttribute(pos, 3)); out.setIndex(g.index); out.computeVertexNormals();

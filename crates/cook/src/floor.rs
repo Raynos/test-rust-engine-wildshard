@@ -348,14 +348,16 @@ pub fn floor(pack: &[u8], zone: &[u8], underfoot: &[&str]) -> Result<Option<Vec<
             let (material, spot) = spot(i)?;
             Some((material, Spot { light: lights[texel_of(i)].unwrap_or(spot.light), ..spot }))
         };
-        // Finished light over the brightest there is, but for the few lamps and sparks.
+        // Finished light over the brightest there is: `whole`.
         let unlit = |m: u32| looks.is_unlit(m as usize);
         let bright = |l: &Look| Vec3::from(l.color) * l.glow;
         let list: Vec<(u32, Spot)> = (0..hits.len() / TRIED).into_par_iter().filter_map(|i| spot(i * TRIED)).collect();
         let seen = looks.from_near(&list)?;
         let mut over: Vec<f32> = seen.iter().zip(&list).filter(|(_, s)| unlit(s.0)).map(|(l, _)| bright(l).max_element()).collect();
-        over.sort_unstable_by(f32::total_cmp);
-        let light = over.get(over.len() * 199 / 200).copied().unwrap_or(1.0).max(1e-3);
+        let light = whole(&mut over);
+        if let Some(most) = over.last() {
+            println!("finished light: 1 stands for {light:.3}, the brightest look has {most:.3}");
+        }
         let mut glows: Vec<f32> = seen.iter().zip(&list).filter(|(l, s)| !unlit(s.0) && l.glow > 0.0).map(|(l, _)| l.glow).collect();
         glows.sort_unstable_by(f32::total_cmp);
         let glow = glows.get(glows.len() * 199 / 200).copied().unwrap_or(0.0);
@@ -394,6 +396,15 @@ pub fn floor(pack: &[u8], zone: &[u8], underfoot: &[&str]) -> Result<Option<Vec<
     }
     let all: Vec<u8> = mips(picture).into_iter().flat_map(|(size, texels)| blocks(size, &texels)).collect();
     Ok(Some(format::coder::floor::write(&of, &rows, &all)))
+}
+
+/// The finished light that a texel's 1 stands for: the brightest there is. A few lamps and sparks don't count, for the more it
+/// is, the coarser are the steps of all the rest: so it's at most twice what all but one look in 200 stay under. Just that much,
+/// and a path in the sun lost its red: it's brighter than its meadow and small. Sorts them.
+fn whole(over: &mut [f32]) -> f32 {
+    over.sort_unstable_by(f32::total_cmp);
+    let most = over.get(over.len() * 199 / 200).map_or(1.0, |usual| over[over.len() - 1].min(2.0 * usual));
+    most.max(1e-3)
 }
 
 /// All mips as bytes. Texels without floor take the colours round them, for the edge must not get dark.
@@ -457,6 +468,35 @@ mod tests {
         let at = |y: f32| Hit { y, ..NOTHING };
         let floor: Vec<Hit> = (0..1000).map(|i| if i < over { at(78.0) } else if i < seen { at(LAYER / 2.0) } else { NOTHING }).collect();
         fits(&vec![at(0.0); 1000], &floor)
+    }
+
+    /// What a picture gives back of a light, with 1 standing for `whole`.
+    fn kept(light: f32, whole: f32) -> f32 {
+        let v = (to_srgb((light / whole).min(1.0)) * 255.0).round() / 255.0;
+        whole * if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+    }
+
+    #[test]
+    fn a_path_in_the_sun_keeps_its_light_and_a_lamp_costs_the_rest_little() {
+        // A meadow, and a path on 4 looks in 1000. Then a spark beside them.
+        let meadow = || (0..996).map(|i| 0.02 + i as f32 / 996.0);
+        let mut land: Vec<f32> = meadow().chain([1.2, 1.4, 1.6, 1.8]).collect();
+        let sunny = whole(&mut land);
+        for light in [1.2, 1.4, 1.6, 1.8] {
+            assert!((kept(light, sunny) - light).abs() < 0.01, "{light} came back as {}", kept(light, sunny));
+        }
+        let usual = land[995];
+        land.push(50.0);
+        let lamp = whole(&mut land);
+        assert!(lamp > 1.8 && lamp <= 2.0 * usual + 0.01, "a spark of 50 made it {lamp}");
+        // Dark ground is off by no more than one step of the picture that `usual` would give.
+        for light in (1..200).map(|i| i as f32 / 200.0 * usual) {
+            let step = (to_srgb(kept(light, lamp) / usual) - to_srgb(light / usual)).abs() * 255.0;
+            assert!(step <= 1.0, "{light} is off by {step} steps");
+        }
+        // Without anything brighter it's as it was, and a zone without finished light has 1.
+        assert_eq!(whole(&mut [0.5; 400]), 0.5);
+        assert_eq!(whole(&mut []), 1.0);
     }
 
     #[test]

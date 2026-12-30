@@ -39,6 +39,20 @@ const FALLS = { at: [[-19, 20, 12], [-31, 38, 14], [-11, 9, 9.5]], y: -19.5, hig
 /** The ledges on Kitewick's flank, the island of the square: whoever goes over its edge on the board comes to rest there, down to 86 m below the square. The island's own
  * mark is missing, since ways begin and end on Fisher Cove below it. In one drum that ends above that island. */
 const FLANK_OF_THE_SQUARE = { at: [-110, -55.5, 20], radius: 60, high: 45.5 } as const;
+/** The rim under Sunken Belfry's edge, where people who miss the rope bridge at the south gate come to rest. It ends level with the lowest edge of the island's
+ * top, where the wind up begins, and above the island's own mark. */
+const RIM_OF_THE_BELFRY = { at: [106, -161.3, 106], radius: 45.5, high: 4.9 } as const;
+/** Anchorhold's flank further down, as far as the lower end of its keel, and the wall of its shaft towards the east. Whoever runs off the ledges above comes to rest there.
+ * The drums keep 17.6 m off the island's middle, since the Rootvault's floors, winds and cage lie inside, up to 17.1 m from it, and 1 m off every ledge in the shaft's
+ * wall from which people get back onto a gallery. They end above the wind that leads out of the Rootvault. x, y, z, how wide and how high. */
+const KEEL = [
+  [-8, -66.45, 30, 20.2, 34.55], [11.5, -69.1, 16.5, 15.2, 37.2], [26.5, -66.45, 84, 18.5, 34.55], [-11, -66.45, 60, 18.6, 34.55],
+  [29.5, -60.2, 22.5, 4.6, 28.3], [56.5, -66.45, 51, 5.9, 34.55], [62.5, -66.45, 34.5, 14.2, 34.55], [47.5, -87.25, 70.5, 10.7, 21.25],
+  [4, -72.15, 36, 7.4, 34.15], [2.5, -38.45, 22.5, 17.1, 6.55], [-2, -52.45, 70.5, 20.1, 20.55],
+] as const;
+/** A pocket on the flank of road_14, a small island east of Thornlea, 3 m below its top. Whoever comes to rest there has it as their last good place, so the island's own
+ * mark would put them back into it. */
+const POCKET = { at: [143.6, -11.6, 120.7], radius: 2.2, high: 2.4 } as const;
 /** The room lets nobody lower than this above its clouds. */
 const DEEP = 1.5;
 /** Hard ground with a rope way over it, in drums: how wide, and how high over the island's middle. The planks from Eastwatch to Eastgate hang 3.1 m over
@@ -103,7 +117,10 @@ export function winds(to: Winds, { flows, zone, world, solids }: ReturnType<type
     RIM.drums.forEach(([out, side, radius], i) => marks.lost(`under-${name}-${i}`, { at: [x * out + z * side, RIM.y, z * out + x * side], radius, high: RIM.high }));
   }
   marks.lost('below-kitewick', { at: [...FLANK_OF_THE_SQUARE.at], radius: FLANK_OF_THE_SQUARE.radius, high: FLANK_OF_THE_SQUARE.high });
+  marks.lost('rim-sunken_belfry', { at: [...RIM_OF_THE_BELFRY.at], radius: RIM_OF_THE_BELFRY.radius, high: RIM_OF_THE_BELFRY.high });
   FALLS.at.forEach(([x, z, radius], i) => marks.lost(`fall-${i}`, { at: [x, FALLS.y, z], radius, high: FALLS.high }));
+  KEEL.forEach(([x, y, z, radius, high], i) => marks.lost(`keel-${i}`, { at: [x, y, z], radius, high }));
+  marks.lost('pocket-road_14', { at: [...POCKET.at], radius: POCKET.radius, high: POCKET.high });
   NOOKS.at.forEach(([x, y, z, radius], i) => marks.lost(`nook-${i}`, { at: [x, y, z], radius, high: NOOKS.high }));
   HOLLOWS.at.forEach((at, i) => marks.lost(`hollow-${i}`, { at: [...at], radius: HOLLOWS.radius, high: HOLLOWS.high }));
   marks.done();

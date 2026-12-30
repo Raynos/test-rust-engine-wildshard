@@ -10,6 +10,8 @@ use rustc_hash::FxHashMap;
 pub struct Level {
     pub model: u32,
     pub group: u32,
+    /// The group whose coarser form this is a part of, or `format::NONE`.
+    pub source: u32,
     pub sphere: [f32; 4],
     pub from: f32,
     pub to: f32,
@@ -63,6 +65,7 @@ pub fn read_ends(file: &[u8]) -> Result<Read, String> {
             out.push(Level {
                 model: group.model as u32,
                 group: c.group,
+                source: c.source,
                 sphere: group.sphere,
                 from: until(c.source),
                 to: until(c.group),

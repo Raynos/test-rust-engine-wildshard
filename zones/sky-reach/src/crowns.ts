@@ -1,12 +1,15 @@
 // The cook closes the crown of one tree into a plain shell from afar. The room keeps all the leaves of an island in one shape,
-// and no shell fits an orchard: from 8 km those leaves were half of the zone's weight. So here each tree gets its own.
+// and no shell fits an orchard: from 8 km those leaves were half of the zone's weight. So here a few trees at a time get their own.
 import { Vector3, type BufferGeometry } from 'three';
 import { chosen } from './leave.ts';
 
 /** Shoots nearer to each other than this, in metres, belong to one tree. */
 const LINK = 2;
-/** A tree of fewer shoots than this joins its neighbour, if the two are together no wider than WIDE metres and no further apart than GAP. */
-const FEW = 48, WIDE = 18, GAP = 7;
+/** Fewer shoots than this join their neighbour, if the two are together no wider than WIDE metres and no further apart than GAP. A shape of its own takes a
+ * page of the pool at every distance, and one tree fills a quarter of it: 995 single crowns held 1,500 pages, also for someone at the zone's corner.
+ * Not wider: from afar a crown is four triangles, which are over 4 m off for a group of more than 16 m from middle to edge. The cook could take 23 such
+ * groups only into the zone's very last shape, which has room for 32 parts in all. */
+const FEW = 110, WIDE = 28, GAP = 30;
 /** One far shoot: four triangles. */
 const SHOOT = 12;
 
