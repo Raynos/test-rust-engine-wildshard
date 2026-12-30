@@ -16,6 +16,8 @@ const PHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKi
 /** Twelve kinds of zone of 40 MB each. The start needs ten of them. Each has 18 shaders, but a phone asks only for 16 of all those. */
 const NAMES = Array.from({ length: 12 }, (_, i) => `made-up-${i + 1}`), NEEDED = 10, SIZE = 40e6, FRONT = 3.25e6, ALL = NEEDED * SIZE, SHADERS = 18, ASKED = 16;
 const LIST = `<script type="application/json" id="zones">${JSON.stringify({ names: NAMES, sizes: NAMES.map(() => SIZE) })}</script>`;
+/** All other files of such a release: 1 MB of tables inside each zone's file or beside it, 8 MB that every visit needs, and music, which nobody waits for. */
+const WEIGHTS = `<script type="application/json" id="weights">${JSON.stringify({ ...Object.fromEntries(NAMES.flatMap((n) => [[`data/${n}.wshard`, SIZE], [`data/${n}-123456789.tables`, 0.5e6]])), 'client_bg.wasm': 7e6, 'data/world-123456789.wsworld': 1e6, 'data/music-made-up-1.m4a': 10e6 })}</script>`;
 /** In place of the page's 30 s in which nothing gets further. */
 const LONG = 1500, STANDS = 'SHARP_MS = 30_000';
 /** Reports come here instead of to our collector. */
@@ -53,7 +55,7 @@ test('the menu says what the page waits for', async (t) => {
     try {
       const body = readFileSync(join(WEB, file));
       if (file === '/loading.js') assert.ok(String(body).includes(STANDS), 'the page has another word for how long it waits');
-      answer.end(file === '/index.html' ? String(body).replace('<head>', `<head>${HEARS}`).replace('</head>', `${LIST}</head>`) : file === '/loading.js' ? String(body).replace(STANDS, `SHARP_MS = ${LONG}`) : body);
+      answer.end(file === '/index.html' ? String(body).replace('<head>', `<head>${HEARS}`).replace('</head>', `${LIST}${searchParams.has('weighed') ? WEIGHTS : ''}</head>`) : file === '/loading.js' ? String(body).replace(STANDS, `SHARP_MS = ${LONG}`) : body);
     } catch { answer.writeHead(404).end(); }
   });
   await new Promise<void>((up) => server.listen(0, '127.0.0.1', up));
@@ -66,9 +68,9 @@ test('the menu says what the page waits for', async (t) => {
   const picture = async (name: string) => {
     const [is, room, says] = await ask<[number, number, string]>('(() => { const s = document.querySelector("#menu .come span"); return [s.scrollWidth, s.clientWidth, s.textContent]; })()');
     assert.ok(is <= room, `${JSON.stringify(says)} is ${is} wide and has room for ${room}`); if (process.env.PICTURES) writeFileSync(join(process.env.PICTURES, `${name}.png`), await chrome.screenshot()); };
-  const opens = async () => {
+  const opens = async (more = '') => {
     await chrome.goto('about:blank');
-    await chrome.goto(`http://demo.localhost:${(server.address() as AddressInfo).port}/?menu=1`);
+    await chrome.goto(`http://demo.localhost:${(server.address() as AddressInfo).port}/?menu=1${more}`);
     assert.ok(await chrome.waitFor('!!(window.loadingScreen?.port && document.querySelector("#menu .come span"))', 8_000), `the page did not open: ${await ask('JSON.stringify([location.href, !!window.loadingScreen?.port, !!window.menu, !!document.getElementById("menu"), document.querySelector("#menu .come")?.outerHTML, document.body?.innerText.slice(0, 300)])')}`);
     await ask(WATCHES);
     await tell('parts', true);
@@ -151,6 +153,24 @@ test('the menu says what the page waits for', async (t) => {
       assert.ok(Number(share) >= 45 && Number(seconds) > 30 && Number(seconds) < 38, await text());
       neverBack(await bar());
     });
+    // 61.2 said 425 MB, and 527 had come before one was in: the fronts and tables of the zones, the far ones, the page and the engine were in no number.
+    await t.test('the number has all that is needed to play in it, and the rest of the world stands beside it', async () => {
+      await opens('&weighed=1');
+      await zones(0, NAMES.length, false, 20);
+      /** Of each zone 1 MB is its front. A near one lacks 20 of its 39 other MB, and half a MB of it came twice. Of a far one 2 MB are needed. */
+      const near = [39e6, 20e6, 19e6, 39e6, 21e6], far = [2e6, 1e6, 1e6, 39e6, 0];
+      const visits = (last: number[]) => tell('rest', { missing: 20e6 * NEEDED, total: 39e6 * NEEDED, rate: 5e6, zones: NAMES.flatMap((_, i) => (i < NEEDED ? [20e6, 39e6] : [0, 0])), further: 1e6, stands: true, visit: [...Array(NEEDED).fill(near).flat(), ...far, ...last] });
+      await visits([0, 0, 0, 0, 0]);
+      await sleep(300);
+      assert.equal(await says('bytes'), '224 of 425+ MB', 'one zone has only opened and said nothing yet');
+      await visits(far);
+      await sleep(300);
+      assert.equal(await says('bytes'), '223 of 425 MB');
+      assert.match(await text(), /^\d+% · 223 of 425 MB/, 'the menu says the same');
+      assert.equal(await says('whole'), 'The whole world is 504 MB. 218 MB of it are on this phone. 86.0 MB come only when you go there.');
+      assert.equal(await ask('document.querySelector("#loading .away p").textContent'), 'Made Up 11 38.0\u00a0MB, Made Up 12 38.0\u00a0MB, People, voices, music 10.0\u00a0MB.');
+      await picture('all-of-it');
+    });
     // 61 in Safari's engine, 200 Mbit/s: at 10.8 s 115.2 of 425 MB were here, 20 MB/s came, five of nine zones had nothing for 4 s and more, and it read
     // "Time left –" and "All in place, 9 loading".
     await t.test('the line gets faster and some zones are quiet: there is a time, it goes down without a leap, and the words are true', async () => {
@@ -182,7 +202,7 @@ test('the menu says what the page waits for', async (t) => {
       assert.ok(lefts.some(([at, s]) => at < 7.5 && s !== null) && lefts.every(([at, s]) => at > 3.5 || s === null), `a time once it no longer gets much faster, and none before 4 s: ${told}`);
       const leaps = lefts.filter(([, s], i) => i && s !== null && lefts[i - 1]![1] !== null && (s > lefts[i - 1]![1]! + 1 || s < lefts[i - 1]![1]! * 0.85 - 1));
       assert.deepEqual(leaps, [], `it leaps: ${told}`);
-      assert.equal(await says('now'), '9 of 10 files loading');
+      assert.equal(await says('now'), '9 of 9 zones loading');
       assert.match(await text(), /^\d+% · \d+ of 425 MB · ~\d+ s left$/);
       // Nothing comes any more: no time. It comes again: a time, once that has lasted.
       await sleep(5600);
@@ -203,7 +223,7 @@ test('the menu says what the page waits for', async (t) => {
       const some = shaders(14, 280), files: string[] = [];
       for (let i = 0; i < 14; i++) { await sends(here + 3.5e6, 14e6); await sleep(250); files.push(await says('now')); }
       await some;
-      assert.deepEqual([...new Set(files.slice(4))], ['9 of 10 files loading'], 'the files are what it waits for');
+      assert.deepEqual([...new Set(files.slice(4))], ['9 of 9 zones loading'], 'the files are what it waits for');
       assert.match(await text(), /^\d+% · \d+ of 425 MB/);
       // Now the files are nearly here, and each of the 41 shaders takes 0.8 s.
       const slow = shaders(6, 800), words: string[] = [];

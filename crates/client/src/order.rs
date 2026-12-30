@@ -692,6 +692,24 @@ impl Line {
         })
     }
 
+    /// What the loading screen says of each zone, all but its front: bytes that have to be here before one can fly, how many of those
+    /// are missing, how much of the file is here in all, and how much it has. Of a zone further out one needs its coarse look, and what
+    /// the picture has asked for.
+    pub fn visit(&self) -> impl Iterator<Item = [u64; 4]> {
+        self.files.iter().map(|f| {
+            let mut sums = [0; 4];
+            for (i, (p, s)) in f.pieces.iter().zip(&f.states).enumerate() {
+                let asked = f.wanted[i] < f32::INFINITY || f.used[i] >= 0.0;
+                let needs = f.fits[i] || asked && *s != State::Broken;
+                let missing = needs && matches!(s, State::Missing | State::Asked);
+                for (sum, counts) in sums.iter_mut().zip([needs, missing, *s == State::Here, true]) {
+                    *sum += if counts { p.len as u64 } else { 0 };
+                }
+            }
+            sums
+        })
+    }
+
     /// Bytes that the picture wants of zones outside the 5 x 5 and that aren't here yet: `rest` says nothing of them.
     pub fn wanted_far(&self) -> u64 {
         let far = self.files.iter().filter(|f| !f.is_around);
@@ -2249,6 +2267,23 @@ mod tests {
         l.add(0, file(n), &[], vec![[0.0; 3]]);
         l.set_room(u64::MAX);
         l
+    }
+
+    #[test]
+    fn the_loading_screen_hears_of_everything_that_comes() {
+        let mut l = Line::new(2);
+        l.add(0, file(4), &[true], vec![[0.0; 3]]);
+        l.add(1, file(4), &[], vec![[CELL_METRES * 4.0, 0.0, 0.0]]);
+        l.set_room(1 << 30);
+        l.aim([0.0; 3], 0.0);
+        let size = 100 * KB as u64;
+        let says = |l: &Line| l.visit().map(|z| z.map(|b| b / size)).collect::<Vec<_>>();
+        assert_eq!(says(&l), [[4, 3, 1, 4], [2, 2, 0, 4]], "all of the near one, the coarse look of the other");
+        l.want(1, 3, 1.0);
+        assert_eq!(says(&l)[1], [3, 3, 0, 4], "and what the picture asks for");
+        l.came(1, 3);
+        l.used(1, 3, 1.0);
+        assert_eq!(says(&l)[1], [3, 2, 1, 4], "it still counts once it is here");
     }
 
     /// Neighbours of 48 KB that are all needed as soon.

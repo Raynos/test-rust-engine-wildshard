@@ -66,8 +66,8 @@
     b.addEventListener("click", () => run(b));
     return b;
   };
-  /** `all-old-mill` is Old Mill. */
-  const title = (file) => file.replace(/^all-/, "").replace(/\.travel$/, "").split("-").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
+  /** `all-old-mill` is Old Mill, and so is `old-mill-v2`. */
+  const title = (file) => file.replace(/^all-/, "").replace(/\.travel$|-v\d+$/, "").split("-").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
 
   // The first visit to the online page loads it twice, for shared memory. It counts as one start.
   let earlier = 0;
@@ -221,6 +221,16 @@
     }
   }
 
+  /** Many files in one line: what they are together. */
+  class Sum extends Phase {
+    constructor(name, key) { super(name, "", key, "bytes"); }
+    is(got, all) {
+      if (!all) return;
+      this.start().amount(got, all).part = got / all;
+      [this.state, this.to] = got < all ? ["on", 0] : ["done", this.to || clock()];
+    }
+  }
+
   /** Seconds in words. */
   const about = (s) => (s < 2 ? "a moment" : s < 100 ? `about ${Math.round(s)} s` : `about ${Math.round(s / 60)} min`);
 
@@ -242,12 +252,15 @@
     shapes: new Phase("Shapes near you", "first frame", "shapes", "bytes"),
     tiles: new Phase("Textures", "first frame", "textures", "bytes"),
     calm: new Phase("All in place", "all that", "whole"),
+    /** Of the other kinds one needs what they look like from afar. */
+    far: new Sum("Far away", "far"),
+    other: new Sum("All the rest", "other"),
   };
   const first = [p.share, p.engine, p.card, p.pools, p.own];
   const last = real ? [p.lay, p.fill, p.frame, p.shaders, p.shapes, p.tiles, p.calm] : [p.frame, p.shaders, p.calm];
 
   /** All of them. Those that run do so side by side. */
-  const every = () => [...first, ...(real ? [p.world] : []), ...(p.moves.state === "wait" ? [] : [p.moves]), ...zones, ...last];
+  const every = () => [...first, ...(real ? [p.world] : []), ...(p.moves.state === "wait" ? [] : [p.moves]), ...zones, ...(real ? [p.far, p.other] : []), ...last];
 
   let zones = [], shaderNames = [], pools = [], slowest = [0, ""], cardName = "", takes = "", numbers = null;
   let gone = false, faulty = false, shown = 0, finish = 0, timer = 0, offered = false, asked = false;
@@ -332,7 +345,7 @@
     return [box, cells];
   }
   const heads = {
-    start: heading("Graphics card"), picture: heading("First picture"), zones: heading("Download", false), shaders: heading("Shaders", false),
+    start: heading("Graphics card"), picture: heading("First picture"), zones: heading("Needed now", false), shaders: heading("Shaders", false),
     memory: heading("Memory on the card", false), now: heading("Numbers now", false), log: heading("Last events", false),
   };
   const [shaderBox, shader] = pairs({ now: "making now", waiting: "waiting", slow: "slowest", failed: "failed" });
@@ -348,8 +361,12 @@
     line.append(make("b"), make("span"));
     lines.append(line);
   }
-  const zoneBox = make("div", "zones");
-  if (real) panel(heads.zones, p.world.node, zoneBox);
+  const zoneBox = make("div", "zones"), awayBox = make("div", "away");
+  /** What nobody waits for: a line each, or on a phone all names in one. */
+  const away = { head: heading("Comes when you go there", false), list: make("div", "pairs"), line: make("p"), cells: new Map() };
+  awayBox.append(away.head, away.list, away.line);
+  awayBox.hidden = true;
+  if (real) panel(heads.zones, p.world.node, zoneBox, p.far.node, p.other.node, awayBox);
   panel(heads.start, first.map((s) => s.node), heads.picture, last.map((s) => s.node));
   panel(heads.now, nowBox, heads.log, lines);
   panel(heads.shaders, shaderBox);
@@ -382,6 +399,100 @@
     const { names, sizes = [] } = JSON.parse(document.getElementById("zones")?.textContent ?? '{"names":[]}');
     if (!query.has("zone") && (query.get("world") ?? "world") === "world") names.forEach((name, i) => { if (sizes[i] > 0) lengths.set(name, sizes[i]); });
   } catch { /* not ours: then the server is asked */ }
+
+  // ---- all that comes, not only the zones around ---------------------------------------------------
+
+  /** Phones, and whoever wants less, get the plainer file where there is one: `leaner` in `params.rs`. */
+  const plainer = phone || !!window.graphics?.low, HERE = `on this ${phone ? "phone" : "computer"}`;
+  /** How long every file of this release is, by its name without folder and number. Online the page says it, see `tools/pages/online.ts`. */
+  const weights = new Map(), hashes = new Map(), nameOf = (file) => file.replace(/^data\//, "").replace(/-\d{9}(?=\.\w+$)/, "");
+  try {
+    if (lengths.size) for (const [file, bytes] of Object.entries(JSON.parse(document.getElementById("weights").textContent))) weights.set(nameOf(file), bytes);
+    for (const [file, hash] of Object.entries(JSON.parse(document.getElementById("files").textContent))) hashes.set(`${hash}/${file}`, nameOf(file));
+  } catch { /* a page of one's own: then only the zones are counted */ }
+  const weigh = (name) => (plainer && weights.get(`lean_${name}`)) || weights.get(name) || 0;
+  const ofZone = (zone, what) => weigh([zone, what].join("."));
+  if (plainer) for (const name of lengths.keys()) lengths.set(name, ofZone(name, "wshard") || lengths.get(name));
+  /** Files that every visit loads before one can fly, beside the zones: the page, the engine, and the lists of the world. Which heroes and
+   *  pictures of the menu come as well depends on the player, so they count as soon as they are here. */
+  const ALWAYS = /^((?!maker|fresh)[\w-]+\.(js|css|wasm)|loading\.webp|world\.(wsworld|kinds|traits|map|ways|winds|water|carries))$/;
+  /** This device never asks for it. */
+  const never = (name) => (name.startsWith("lean_") ? !plainer : plainer && weights.has(`lean_${name}`)) || name.endsWith(phone ? ".wslife" : ".wslite") || (!phone && /\.(floor|grain)$/.test(name));
+  const others = [...weights.keys()].filter((name) => !/\.(wshard|tables)$/.test(name) && !never(name));
+  const always = new Set(others.filter((name) => ALWAYS.test(name.replace(/^lean_/, ""))));
+  /** What the service worker keeps by now, what it had before this visit, and when it was asked last. */
+  let lies = null, hadBefore = null, askedAt = -Infinity;
+  async function askWhatLies() {
+    if (!weights.size || clock() - askedAt < 1000) return;
+    askedAt = clock();
+    try {
+      const all = await caches.has("page-files") ? await (await caches.open("page-files")).keys() : [];
+      lies = new Set(all.map((r) => hashes.get(decodeURIComponent(r.url.split("/kept/")[1] ?? ""))).filter(Boolean));
+      // The first visit loads the page twice, and what has come since then came in this visit.
+      hadBefore ??= earlier ? new Set() : lies;
+    } catch { lies = null; }
+  }
+  /** Five numbers for each zone, from the loader (`visit` in `order.rs`): needed before one can fly, missing of that, here of the whole file, how
+   *  much that has, and what came over the line. All but the last are without the zone's front and its tables. */
+  let visit = null;
+  /** All bytes that this visit needs before one can fly, and how many of those are here. `sure`: each zone has said what it needs. Null where
+   *  the page doesn't know its files. */
+  function truth() {
+    if (!inParts || !weights.size || !kindsKnown) return null;
+    const sum = { got: 0, all: 0, sure: !!visit, far: [0, 0], here: 0, world: 0 };
+    zones.forEach((z, i) => {
+      const [needs, missing, kept, pieces, came] = visit ? visit.slice(5 * i, 5 * i + 5) : [0, 0, 0, 0, 0];
+      const whole = (lengths.get(z.file) ?? 0) + ofZone(z.file, "tables"), front = pieces ? Math.max(0, whole - pieces) : z.front ?? 0;
+      const got = Math.max(came, needs - missing + front);
+      // One that isn't open yet has said nothing. Of those around all comes, and that is known before.
+      const all = pieces ? got + missing : z.later ? got : Math.max(got, whole);
+      if (!pieces) sum.sure = false;
+      z.truth = { got, all, whole, left: Math.max(0, whole - kept - front) };
+      sum.got += got;
+      sum.all += all;
+      sum.world += whole;
+      sum.here += whole - z.truth.left;
+      if (z.later) sum.far = [sum.far[0] + got, sum.far[1] + all];
+    });
+    const has = (name) => (lies?.size ? lies.has(name) : always.has(name)), bytes = (list) => list.reduce((all, name) => all + weights.get(name), 0);
+    const now = others.filter((name) => always.has(name) || (has(name) && hadBefore && !hadBefore.has(name)));
+    sum.other = [bytes(now.filter(has)), bytes(now)];
+    sum.after = bytes(others.filter((name) => !now.includes(name) && !has(name)));
+    sum.got += sum.other[0];
+    sum.all += sum.other[1];
+    sum.world += bytes(others);
+    sum.here += bytes(others.filter(has));
+    return sum;
+  }
+  /** What is needed now, what comes when one goes there, and how much the whole world is. */
+  function paintAll() {
+    void askWhatLies();
+    const all = truth();
+    if (!all) return null;
+    p.far.is(...all.far);
+    p.other.is(...all.other);
+    const far = zones.filter((z) => z.later && z.truth.whole).map((z) => [z.name, z.truth.left, z.truth.whole]), rows = [...far, ["People, voices, music", all.after, all.after]];
+    const says = rows.map(([, left, whole]) => (left > whole * 0.02 ? mb(left) : HERE));
+    for (const [i, [name]] of rows.entries()) {
+      let cell = away.cells.get(name);
+      if (!cell) {
+        const line = make("div");
+        line.append(make("span", "", name), cell = make("span"));
+        away.list.append(line);
+        away.cells.set(name, cell);
+      }
+      set(cell, says[i]);
+    }
+    const later = rows.reduce((sum, [, left]) => sum + left, 0);
+    awayBox.hidden = !far.length;
+    set(away.head.fact, mb(later));
+    // A phone has one text in place of the list. No line of it ends between a number and its MB.
+    set(away.line, `${rows.map(([name], i) => `${name} ${says[i].replaceAll(" ", "\u00a0")}`).join(", ")}.`);
+    // What lies on the disk from an earlier visit the loader says only once the zones around are open.
+    const more = visit ? ` ${mb(all.here)} of it are ${HERE}.${later > all.world * 0.01 ? ` ${mb(later)} come only when you go there.` : ""}` : "";
+    set(el("whole"), `The whole world is ${mb(all.world)}.${more}`);
+    return all;
+  }
 
   /** Learns how long a whole file is before it comes, so that its bar has an end. */
   async function measure(zone) {
@@ -544,13 +655,14 @@
     rest(all) {
       if (!all.total) return onlyNeeded();
       stored(all);
-      [rest, restTold] = [all, true];
+      [rest, restTold, visit] = [all, true, all.visit ?? null];
+      truth();
       news = clock();
       if (all.rate) grewAt = clock();         // bytes come, though perhaps none of those that are counted
       if (all.rate && !much?.stopped) goesAt(all.rate);
       zones.forEach((z, i) => {
         if (!all.zones[2 * i + 1]) return;
-        z.rest = [all.zones[2 * i], all.zones[2 * i + 1]];
+        z.rest = visit && z.truth ? [Math.max(all.zones[2 * i], z.truth.all - z.truth.got), z.truth.all] : [all.zones[2 * i], all.zones[2 * i + 1]];
         if (z.later) [z.later] = [false, zoneBox.append(z.node)];
       });
       if (enough()) leave();
@@ -637,6 +749,7 @@
     fetched({ bytes, cached, size = bytes }, zone) {
       if (!zone) return;
       LOADER.bytes(bytes, zone);
+      zone.front = bytes;
       [zone.size, zone.cached, zone.unpacks] = [Math.max(size, lengths.get(zone.file) ?? 0), cached, true];
       if (!cached) overLine += bytes;
       note(`${zone.name}: ${mb(bytes)} ${cached ? "from the cache" : "read"} in ${took(zone.wire)}`);
@@ -1255,7 +1368,9 @@
     set(el("share"), (Math.floor(shown * 1000) / 10).toFixed(1));
     const tenths = Math.floor(now / 100);
     set(el("clock"), `${String(Math.floor(tenths / 600)).padStart(2, "0")}:${((tenths % 600) / 10).toFixed(1).padStart(4, "0")}`);
-    if (zones.length) set(el("bytes"), `${(got() / 1e6).toFixed(1)}${total() ? ` of ${count(total() / 1e6)}` : ""} MB`);
+    const all = real ? paintAll() : null, [here, needs] = all ? [all.got, visit ? all.all : 0] : [got(), total()];
+    // With a + as long as a zone hasn't said yet what it needs.
+    if (zones.length) set(el("bytes"), `${here < 1e8 ? (here / 1e6).toFixed(1) : count(here / 1e6)}${needs ? ` of ${count(needs / 1e6)}${all && !all.sure ? "+" : ""}` : ""} MB`);
     const zone = reading(), fast = zone ? speed() : 0, arriving = zones.filter((z) => z.state === "on" && (z.rest || !z.unpacks));
     // The same speed stands in the box: that of all zones that load now.
     const sum = rest?.missing ? restRate : arriving.reduce((all, z) => all + (z.cached ? 0 : z.speed(now)), 0) || (arriving.length && !inParts ? fast : 0);
@@ -1286,10 +1401,10 @@
       set(what, text);
     }
     const ill = every().find((s) => s.trouble), trouble = ill && (ill.byPart ? `${ill.name} broke off: ${ill.trouble}` : ill.trouble);
-    const busy = every().filter((s) => s.state === "on" && !(s instanceof Zone)).map((s) => s.name);
+    const busy = every().filter((s) => s.state === "on" && !(s instanceof Zone || s instanceof Sum)).map((s) => s.name);
     // What else runs beside the files stands in the boxes below. "All in place, 9 loading" was both at once.
     const load = needed().filter((z) => z.state === "on" && (z.rest || !z.unpacks)).length;
-    const doing = loads ? (load ? `${load} of ${needed().length + (real ? 1 : 0)} files loading` : loads) : busy.length ? `${busy.length === 1 ? "Now" : `${busy.length} at once`}: ${busy.join(", ")}` : "";
+    const doing = loads ? (load ? `${load} of ${needed().length} zones loading` : loads) : busy.length ? `${busy.length === 1 ? "Now" : `${busy.length} at once`}: ${busy.join(", ")}` : "";
     set(el("now"), trouble ?? (much?.stopped ? "Downloading is paused." : back ? "The graphics card went away. The engine opens it again." : (prepares(now) || doing)));
     offers(now, n);
     remember(now);
@@ -1834,7 +1949,8 @@
   hear.progress = () => {
     whole ||= gone && !lacks();
     const wait = whole ? 0 : left(clock());
-    return { share: whole ? 1 : gone && total() ? got() / total() : shown, got: got(), total: total(), left: wait === null ? null : Math.max(0, wait / 1000), trouble: zones.find((z) => z.trouble)?.trouble ?? (much?.stopped ? "Downloading is paused" : slower ? `${HOST} has asked us to slow down` : restBroke ? "The download broke off" : ""), ready: whole, sharp: whole && sharp, noDisk, early: early(), near: near && !early() && !allHere() ? nearSays() : "", moving: p.moves.state === "on" ? `Moving the saved zones: ${p.moves.much()}` : "", prepares: !gone ? prepares(clock()) : ownLooks ? "Preparing the look" : "", fault: faulty, rate: rest?.missing ? restRate : 0, parts: every().map((s) => s.tell()) };
+    const all = gone || !visit ? null : truth();
+    return { share: whole ? 1 : gone && total() ? got() / total() : shown, got: all?.got ?? got(), total: all?.all ?? total(), left: wait === null ? null : Math.max(0, wait / 1000), trouble: zones.find((z) => z.trouble)?.trouble ?? (much?.stopped ? "Downloading is paused" : slower ? `${HOST} has asked us to slow down` : restBroke ? "The download broke off" : ""), ready: whole, sharp: whole && sharp, noDisk, early: early(), near: near && !early() && !allHere() ? nearSays() : "", moving: p.moves.state === "on" ? `Moving the saved zones: ${p.moves.much()}` : "", prepares: !gone ? prepares(clock()) : ownLooks ? "Preparing the look" : "", fault: faulty, rate: rest?.missing ? restRate : 0, parts: every().map((s) => s.tell()) };
   };
   /** Bytes still to come, around and further off. For the menu's journeys. */
   hear.left = () => (rest?.missing ?? 0) + (rest?.further ?? 0);

@@ -131,6 +131,11 @@ impl Tally {
         self.files.iter().flat_map(|f| f.came).map(|c| c[1]).sum()
     }
 
+    /// The same of one file, with its tables.
+    pub fn came_of(&self, file: usize) -> u64 {
+        self.files[file].came.iter().map(|c| c[1]).sum()
+    }
+
     /// Requests so far, for zones, tables and the world file.
     pub fn requests(&self) -> u64 {
         self.files.iter().flat_map(|f| f.came).map(|c| c[0]).sum()

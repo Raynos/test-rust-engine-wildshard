@@ -445,6 +445,11 @@ every phase with its state, start and duration, each zone's file, the shaders, t
 graphics card, the last events, and a clock in tenths. Every number is counted, never made up:
 
 - The page notes when the engine's code is there, and asks the server for the zone files' sizes.
+- "Needed to play" has every byte in it that comes before one can fly: the zones around with their tables, how all
+  others look from afar, the page, the engine and the heroes. The page knows all sizes (`weights`, from
+  `tools/pages/online.ts`), and the loader says of each zone what it needs. A `+` stands behind the sum until every zone
+  has said so. What comes only when one goes there has a list of its own. `tools/pages/truth.ts` holds the number
+  against a log of all requests: at most 0.6 % off, on a computer and on a phone (30 December 2026).
 - The drawing worker says when the card is open, and goes through its start in small pieces:
   pools, the engine's own shaders, tables (`gpu::js::step` and `piece`).
 - The zone loader counts bytes as they come (`crates/client/src/steps.rs`). It has a

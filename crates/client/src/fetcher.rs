@@ -1456,6 +1456,11 @@ impl Fetcher {
             coarse += first;
             zones.extend([missing, total]);
         }
+        // Five numbers for each zone, and the last one is what came of it over the line, its front and its tables too.
+        let tally = self.tally.borrow();
+        let of = |(k, z): (usize, [u64; 4])| [z[0], z[1], z[2], z[3], tally.came_of(k)].map(|b| b as f64);
+        let visit: Vec<f64> = self.line.borrow().visit().enumerate().flat_map(of).collect();
+        drop(tally);
         let sum = |k: usize| zones.iter().skip(k).step_by(2).sum::<f64>();
         let (missing, total) = (sum(0), sum(1));
         let all = [
@@ -1465,6 +1470,7 @@ impl Fetcher {
             ("zones", Float64Array::from(&zones[..]).into()),
             ("further", (self.line.borrow().wanted_far() as f64).into()),
             ("stands", self.stands().into()),
+            ("visit", Float64Array::from(&visit[..]).into()),
         ];
         // Before all of the 5 x 5 are open nobody knows how much it is.
         if self.begun.get() {
