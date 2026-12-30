@@ -214,6 +214,7 @@ mod here {
 /// In a program of its own.
 #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
 mod here {
+    use gpu::bodies::Read;
     use gpu::rows::PAGE_BYTES;
     use js_sys::Array;
     use stand::hand::Load;
@@ -300,6 +301,12 @@ mod here {
         let made = stand::aside(work).await;
         made.unwrap_or_else(|e| panic!("{}", gpu::js::message(&e)))
     }
+    /// `aside` for a crowd's file. `Read::large` holds a browser's arrays, which can't go to another thread, and only a
+    /// browser's loader fills it: it stays behind, and all else comes over.
+    pub async fn crowd(open: impl FnOnce() -> Result<Read, String> + Send + 'static) -> Result<Read, String> {
+        let made = aside(|| open().map(|r| (r.life, r.shown, r.moves, r.lite))).await;
+        made.map(|(life, shown, moves, lite)| Read { life, shown, moves, lite, large: None })
+    }
 
     #[cfg(test)]
     mod tests {
@@ -351,3 +358,9 @@ mod here {
         }
     }
 }
+
+/// Opens a crowd's file: a worker of a browser has no other thread for it.
+#[cfg(target_arch = "wasm32")]
+pub use here::aside as crowd;
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+pub use here::crowd;
