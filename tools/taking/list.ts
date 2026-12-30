@@ -47,5 +47,5 @@ export function writeList(zone: string, parcel: string, own: Readonly<Record<str
   return `${JSON.stringify({ form: 1, zone, parcel, before: before?.id ?? null, files } satisfies List, null, 1)}\n`;
 }
 
-/** The zones of a list, each with the sum of its file. Plainer files for phones and those of the list before don't count. */
-export const zonesOf = (list: List): Map<string, string> => new Map(Object.entries(list.files).flatMap(([name, f]) => { const z = /^data\/(?!lean_)([\w-]+)\.wshard$/.exec(name)?.[1]; return z && !f.old ? [[z, f.sha256] as const] : []; }));
+/** The zones of a list, each with the sum of its file. Plainer files, for phones and for low graphics, and those of the list before don't count. */
+export const zonesOf = (list: List): Map<string, string> => new Map(Object.entries(list.files).flatMap(([name, f]) => { const z = /^data\/(?!lean_|phone_)([\w-]+)\.wshard$/.exec(name)?.[1]; return z && !f.old ? [[z, f.sha256] as const] : []; }));

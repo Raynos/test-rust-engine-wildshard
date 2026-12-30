@@ -878,9 +878,9 @@ pub fn beside(made: &str, name: &str, ending: &str) -> String {
         };
         made.split(' ').find(is_own)
     };
-    let name = name.strip_prefix(LEAN).unwrap_or(name);
-    let lean = made.starts_with(LEANER).then(|| own(&format!("{LEAN}{name}"))).flatten();
-    match lean.or_else(|| own(name)) {
+    let name = version_of(name).map_or(name, |v| &name[v.len()..]);
+    let plainer = versions(made).find_map(|v| own(&format!("{v}{name}")));
+    match plainer.or_else(|| own(name)) {
         // Not as one text: `tools/pages/asked.ts` looks for whole names, and this can be any.
         Some(file) => [".", "data", file].join("/"),
         None => format!("./data/{name}.{ending}"),
@@ -891,31 +891,59 @@ pub fn beside(made: &str, name: &str, ending: &str) -> String {
 /// plainer file of its own, with tables of its own, and with it goes a world file that knows it. All else is the same for everybody.
 /// The zone keeps its name wherever one is said.
 const LEAN: &str = "lean_";
-/// Before a page's names where those are taken, if there are any among them.
-const LEANER: &str = "lean ";
+/// A zone may have one more, for a phone that packs its shapes, as iPhones do: its store holds more of them than plain ones.
+const PHONE: &str = "phone_";
+/// Who takes which, the best first. A phone must never get the whole file of a zone that has any plainer.
+const ON_A_PHONE: [&str; 2] = [LEAN, PHONE];
+const ON_A_PHONE_PACKED: [&str; 2] = [PHONE, LEAN];
+const ON_A_COMPUTER: [&str; 1] = [LEAN];
 
-/// `made`, as phones and low graphics read it.
-pub fn leaner(made: String) -> String {
-    let has = made.split(' ').any(|n| n.starts_with(LEAN));
-    if has && !made.starts_with(LEANER) { [LEANER, &made].concat() } else { made }
+/// With what a file's name begins that isn't for everybody.
+fn version_of(name: &str) -> Option<&'static str> {
+    ON_A_PHONE.into_iter().find(|v| name.starts_with(v))
+}
+
+/// The versions that a page takes: its names begin with a word for them, `phone_,lean_ world-11.wsworld …`. None stands before a page that takes
+/// what is for everybody. (All names of files have a dot.)
+fn versions(made: &str) -> impl Iterator<Item = &'static str> {
+    let first = made.split(' ').next().filter(|w| !w.contains('.')).unwrap_or_default();
+    first.split(',').filter_map(version_of)
+}
+
+/// `made`, as somebody reads it who takes these versions: those that the page has. `phone_` only counts with a world file of its own:
+/// another version's world has the sum of another file in it, and the zone would be refused.
+fn taking(made: String, row: &[&str]) -> String {
+    let has = |v: &str| made.split(' ').any(|n| n.starts_with(v) && if v == LEAN { n.contains('.') } else { n.ends_with(".wsworld") });
+    let has: Vec<&str> = row.iter().copied().filter(|v| has(v)).collect();
+    if has.is_empty() || versions(&made).next().is_some() { made } else { format!("{} {made}", has.join(",")) }
 }
 
 /// The names that a page goes by. Low graphics take the plainer files, and a phone always does: it has no room for the others with
-/// high graphics either. `share`: what the page begins with. With a small one a computer takes them too: in 24,000 pages the whole of a large city
+/// high graphics either. `packed`: whether it packs its shapes, `trials.tight` once that is settled. The file for that is too much for any store
+/// of a phone or a small computer that doesn't. `plainer`: whether the page begins with few pages. With a small one a computer takes them too: in 24,000 pages the whole of a large city
 /// never came to rest, and houses 40 m off had no fronts. Nothing else decides it, so neither the menu nor the map can ask for another.
-pub fn files_for(made: String, low: bool, phone: bool, plainer: bool) -> String {
-    if low || phone || plainer { leaner(made) } else { made }
+pub fn files_for(made: String, low: bool, phone: bool, packed: bool, plainer: bool) -> String {
+    match (phone, packed) {
+        (true, true) => taking(made, &ON_A_PHONE_PACKED),
+        (true, false) => taking(made, &ON_A_PHONE),
+        _ if low || plainer => taking(made, &ON_A_COMPUTER),
+        _ => made,
+    }
 }
 
 /// Whether a page that goes by these names takes a plainer file for this zone. It is there if its tables are.
 pub fn is_plain(made: &str, name: &str) -> bool {
-    beside(made, name, "tables").rsplit('/').next().is_some_and(|n| n.starts_with(LEAN))
+    plainer(made, name).is_some()
+}
+
+/// Which version of this zone a page takes that goes by these names, or `None` for the one for everybody.
+fn plainer(made: &str, name: &str) -> Option<&'static str> {
+    beside(made, name, "tables").rsplit('/').next().and_then(version_of)
 }
 
 /// The address of a zone's own file. It has no sum in its name.
 pub fn zone(made: &str, name: &str) -> String {
-    let own = format!("./data/{name}.wshard");
-    if is_plain(made, name) { own.replacen("/data/", &["/data/", LEAN].concat(), 1) } else { own }
+    format!("./data/{}{name}.wshard", plainer(made, name).unwrap_or_default())
 }
 
 /// The same for what goes with the world file at this address.
@@ -959,7 +987,7 @@ mod tests {
     fn low_graphics_take_the_plainer_files() {
         let names = "world-11.wsworld lean_world-22.wsworld world-33.kinds lean_world-44.kinds world-55.traits \
                      city-66.tables lean_city-77.tables city-88.floor sky-99.tables";
-        let low = leaner(names.into());
+        let low = files_for(names.into(), true, false, false, false);
         for (made, world, kinds, tables, file) in [
             (names, "world-11.wsworld", "world-33.kinds", "city-66.tables", "city.wshard"),
             (&low, "lean_world-22.wsworld", "lean_world-44.kinds", "lean_city-77.tables", "lean_city.wshard"),
@@ -973,8 +1001,8 @@ mod tests {
             assert_eq!(zone(made, "city"), format!("./data/{file}"));
             assert_eq!((zone(made, "sky"), beside(made, "sky", "tables")), ("./data/sky.wshard".into(), "./data/sky-99.tables".into()));
         }
-        assert_eq!(leaner(low.clone()), low);
-        assert_eq!(leaner("world-11.wsworld".into()), "world-11.wsworld", "nothing plainer is there");
+        assert_eq!(files_for(low.clone(), true, false, false, false), low);
+        assert_eq!(files_for("world-11.wsworld".into(), true, true, true, true), "world-11.wsworld", "nothing plainer is there");
         assert_eq!(Params::parse("?zone=a&made=-42").unwrap_err(), "can't use made=…");
     }
 
@@ -985,7 +1013,7 @@ mod tests {
         let share = |name| Share::named(name).unwrap();
         let on = |query: &str, low: bool, picked: &str, phone: bool, share: Share| {
             let p = Params::on_page(query, low, picked).unwrap();
-            let made = files_for(made.into(), p.low, phone, p.pools.unwrap_or(share).is_small());
+            let made = files_for(made.into(), p.low, phone, p.trials.tight, p.pools.unwrap_or(share).is_small());
             let tables = beside(&made, "city", "tables");
             assert_eq!(tables.contains("lean_"), zone(&made, "city").contains("lean_"), "never one with the other's tables");
             zone(&made, "city")
@@ -1002,6 +1030,81 @@ mod tests {
         // A computer with little graphics memory, in high graphics too, and the address may say which size it plays.
         assert_eq!(["large", "middle", "small", "tiny"].map(|n| on("", false, "", false, share(n))), [whole, whole, plainer, plainer]);
         assert_eq!([on("?pools=small", false, "", false, share("large")), on("?pools=large", false, "", false, share("small"))], [plainer, whole]);
+    }
+
+    /// A zone may have a file for computers, a plainer one, and one for phones that pack.
+    #[test]
+    fn a_phone_that_packs_may_have_a_file_of_its_own() {
+        // For whom: a computer in high graphics and in low ones, a phone that packs and one that doesn't, a computer with little graphics memory.
+        // What a computer packs and which graphics a phone has makes no difference.
+        let who = [(false, false, None, false), (true, false, None, false), (false, true, Some(true), false), (true, true, Some(false), false), (false, false, None, true)];
+        // Without a world file of its own a version doesn't count: another's knows another file.
+        let half = "world-1.wsworld lean_world-2.wsworld city-3.tables lean_city-4.tables phone_city-5.tables";
+        for (low, phone, packed) in [(false, true, true), (true, true, false), (true, true, true), (true, false, false)] {
+            assert_eq!(zone(&files_for(half.into(), low, phone, packed, false), "city"), "./data/lean_city.wshard");
+        }
+        for (there, takes) in [
+            (&["", "phone_", "lean_"][..], ["", "lean_", "phone_", "lean_", "lean_"]),
+            (&["", "lean_"], ["", "lean_", "lean_", "lean_", "lean_"]),
+            // Whoever makes a page should never leave out `lean_`, but a phone wouldn't get the whole one for it.
+            (&["", "phone_"], ["", "", "phone_", "phone_", ""]),
+            (&[""], [""; 5]),
+        ] {
+            // Another zone has one file for all, and its name begins as a version does.
+            let names: Vec<String> = there.iter().flat_map(|v| [format!("{v}world-1.wsworld"), format!("{v}world-2.kinds"), format!("{v}city-3.tables")]).collect();
+            let names = [&names.join(" "), "city-4.floor phoneland-5.tables"].join(" ");
+            let ways = who.into_iter().zip(takes).flat_map(|((low, phone, packed, small), v)| {
+                let (lows, packs) = (if phone { vec![true, false] } else { vec![low] }, packed.map_or(vec![true, false], |p| vec![p]));
+                lows.into_iter().flat_map(move |l| packs.clone().into_iter().map(move |p| (l, phone, p, small, v)))
+            });
+            for (low, phone, packed, small, v) in ways {
+                let made = files_for(names.clone(), low, phone, packed, small);
+                let at = beside(&made, "world", "wsworld");
+                assert_eq!(at, format!("./data/{v}world-1.wsworld"), "{there:?}, low {low}, phone {phone}, packed {packed}, small {small}");
+                assert_eq!(with(&at, &made, "kinds"), format!("./data/{v}world-2.kinds"), "a world and its kinds go together");
+                assert_eq!([beside(&made, "city", "tables"), zone(&made, "city")], [format!("./data/{v}city-3.tables"), format!("./data/{v}city.wshard")]);
+                assert_eq!((beside(&made, "city", "floor"), is_plain(&made, "city")), ("./data/city-4.floor".into(), !v.is_empty()));
+                assert_eq!((zone(&made, "phoneland"), is_plain(&made, "phoneland")), ("./data/phoneland.wshard".into(), false));
+            }
+        }
+    }
+
+    /// Nothing changes for a page whose world has no `phone_` file: whoever comes asks for the same addresses as before there were any.
+    #[test]
+    fn without_a_file_for_phones_all_is_asked_as_before() {
+        // The rule as it was: one word for all who take the plainer files, and `lean_` the only plainer ones.
+        fn own<'a>(made: &'a str, stem: &str, ending: &str) -> Option<&'a str> {
+            made.split(' ').find(|n| {
+                let end = n.strip_prefix(stem).and_then(|n| n.strip_prefix('-')).and_then(|n| n.strip_suffix(ending)?.strip_suffix('.'));
+                end.is_some_and(|e| !e.contains('-'))
+            })
+        }
+        let beside_before = |made: &str, plainer: bool, name: &str, ending: &str| {
+            let name = name.strip_prefix("lean_").unwrap_or(name);
+            let lean = if plainer { own(made, &format!("lean_{name}"), ending) } else { None };
+            lean.or_else(|| own(made, name, ending)).map_or(format!("./data/{name}.{ending}"), |f| format!("./data/{f}"))
+        };
+        let zone_before = |made: &str, plainer: bool, name: &str| {
+            let is_plain = beside_before(made, plainer, name, "tables").starts_with("./data/lean_");
+            (format!("./data/{}{name}.wshard", if is_plain { "lean_" } else { "" }), is_plain)
+        };
+        let with_lean = "world-11.wsworld lean_world-22.wsworld world-33.kinds lean_world-44.kinds world-55.traits world-56.ways lean_world-57.ways \
+                         city-66.tables lean_city-77.tables city-88.floor sky-99.tables sky-reach-12.tables lean_sky-reach-13.tables phoneland-14.tables";
+        let without = "world-11.wsworld world-33.kinds world-55.traits city-66.tables city-88.floor sky-99.tables";
+        for made in ["", without, with_lean] {
+            for who in 0..16 {
+                let [low, phone, packed, small] = [1, 2, 4, 8].map(|bit| who & bit != 0);
+                let (now, plainer) = (files_for(made.into(), low, phone, packed, small), low || phone || small);
+                for name in ["world", "lean_world", "city", "lean_city", "sky", "sky-reach", "phoneland", "nobody"] {
+                    for ending in ["wsworld", "kinds", "traits", "ways", "tables", "floor", "winds"] {
+                        assert_eq!(beside(&now, name, ending), beside_before(made, plainer, name, ending), "{name}.{ending}, who {who:04b}");
+                    }
+                }
+                for name in ["city", "sky", "sky-reach", "phoneland", "nobody"] {
+                    assert_eq!((zone(&now, name), is_plain(&now, name)), zone_before(made, plainer, name), "{name}, who {who:04b}");
+                }
+            }
+        }
     }
 
     #[test]
