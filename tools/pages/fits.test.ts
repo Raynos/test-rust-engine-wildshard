@@ -90,3 +90,28 @@ test('plainer files for phones go out with a world of their own, and only whole'
   assert.deepEqual(misfits(folder({ ...online, 'lean_village.wshard': zone(5) }), 'world-45.wsworld lean_world-45.wsworld'), []);
   assert.deepEqual(misfits(folder({ ...online, 'lean_village.wshard': zone(6) }), 'world-45.wsworld lean_world-45.wsworld'), ['lean_village.wshard is 06060606, and lean_world-45.wsworld was made with 05050505']);
 });
+
+test('the file of a phone that packs is looked for as params.rs does it: its own, the plainer one, the one for everybody', () => {
+  const none = Buffer.alloc(0), all = { 'village.wshard': zone(2), 'glowfen.wshard': zone(7), 'moor.wshard': zone(9) };
+  const PLAIN = world({ village: 5, glowfen: 6, moor: 9 }), PACKED = world({ village: 4, glowfen: 6, moor: 9 });
+  const plain = { 'world.wsworld': PLAIN, 'world.kinds': none, 'village.wshard': zone(5), 'village.tables': none, 'glowfen.wshard': zone(6), 'glowfen.tables': none };
+  const packed = { 'world.wsworld': PACKED, 'world.kinds': none, 'village.wshard': zone(4), 'village.tables': none };
+  const laid = (phone: Record<string, Buffer>, lean: Record<string, Buffer> = plain) => {
+    const at = folder(all);
+    for (const [name, files] of Object.entries({ lean, phone })) { mkdirSync(join(at, name)); for (const [n, b] of Object.entries(files)) writeFileSync(join(at, name, n), b); }
+    return at;
+  };
+  // The village has a file of its own for such a phone, Glowfen only a plainer one, and the moor one for everybody.
+  assert.deepEqual(leanOf(laid(packed), 'world', 'phone'), Object.keys(packed));
+  assert.throws(() => leanOf(laid({ ...packed, 'village.wshard': zone(3) }), 'world', 'phone'), /phone\/village.wshard is 03030303/);
+  // Neither another plainer file nor the one for everybody passes for it, and the plainer world takes nothing from here.
+  assert.throws(() => leanOf(laid(packed, { ...plain, 'glowfen.wshard': zone(8) }), 'world', 'phone'), /lean\/glowfen.wshard is 08080808/);
+  assert.throws(() => leanOf(laid({ ...packed, 'world.wsworld': world({ village: 4, glowfen: 7, moor: 9 }) }), 'world', 'phone'), /lean\/glowfen.wshard is 06060606/);
+  assert.deepEqual(leanOf(laid(packed)).sort(), Object.keys(plain).sort());
+  // The same once they lie beside each other, as they go online.
+  const names = 'world-45.wsworld lean_world-45.wsworld phone_world-45.wsworld', online = { 'world-45.wsworld': world({ village: 2, glowfen: 7, moor: 9 }), 'lean_world-45.wsworld': PLAIN,
+    'phone_world-45.wsworld': PACKED, ...all, 'lean_village.wshard': zone(5), 'lean_glowfen.wshard': zone(6), 'phone_village.wshard': zone(4) };
+  assert.deepEqual(misfits(folder(online), names), []);
+  assert.deepEqual(misfits(folder({ ...online, 'phone_village.wshard': zone(3) }), names), ['phone_village.wshard is 03030303, and phone_world-45.wsworld was made with 04040404']);
+  assert.deepEqual(misfits(folder({ ...online, 'lean_glowfen.wshard': zone(8) }), names).length, 2);
+});

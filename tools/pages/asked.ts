@@ -12,6 +12,7 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { zstdDecompressSync } from 'node:zlib';
+import { fileOf } from './fits.ts';
 import { lying, plain as named } from './names.ts';
 
 /** No files, or files that this release may do without, and why. */
@@ -87,6 +88,8 @@ const NAMES: Record<string, (k: Known) => string[]> = {
   // In `folk.js`, for a page that doesn't tell each file's name.
   'data/*.*': (k) => ['wsworld', 'ways', 'traits', 'winds', 'water', 'carries'].map((e) => `data/${k.world}.${e}`),
   'data/*.wshard': (k) => k.zones.map((z) => `data/${z}.wshard`),
+  // (a version's word stands before the name, or nothing: `zone` in params.rs)
+  'data/**.wshard': (k) => k.zones.map((z) => `data/${z}.wshard`),
   'data/**.tables': (k) => k.zones.map((z) => `data/${z}.tables`),
   'data/**.folk': (k) => (k.folk?.length ? [`data/${k.world}.folk`] : []),
   'data/**.wslife': (k) => (k.folk ?? []).map((z) => `data/${z}.wslife`),
@@ -174,12 +177,12 @@ export async function lives(page: string, data: string, world: string): Promise<
       const own = readFileSync(lying(data, `${before}${world}.wsworld`)), ways = read(lying(data, `${before}${world}.ways`)), folk = new bind.Folk(new Uint8Array(own), traits, 0, 1);
       for (const zone of zonesIn(own).map((z) => z.replace(/\.wshard$/, ''))) {
         // Bytes 224 to 240 of a zone's file are the first half of its `root_hash`. Without its movers nobody rides here.
-        const plainer = join(data, `${before}${zone}.wshard`), none = new Uint8Array(), root = read(before && existsSync(plainer) ? plainer : join(data, `${zone}.wshard`)).subarray(224, 240);
+        const none = new Uint8Array(), root = read(fileOf(data, `${before}${world}.wsworld`, zone)).subarray(224, 240);
         if (folk.open(zone, root, ...texts, none, none, ways) < 0) wrong.push(`nobody would live in ${zone}${whose}: ${folk.notes().join(', ') || `${before}${world}.ways has none for it`}`);
       }
       return folk;
     };
-    if (existsSync(lying(data, `lean_${world}.wsworld`))) opened('lean_', ' on phones');
+    for (const [before, whose] of [['lean_', ' on phones'], ['phone_', ' on phones that pack their shapes']] as const) if (existsSync(lying(data, `${before}${world}.wsworld`))) opened(before, whose);
     const folk = opened('', '');
     folk.should_be(20);
     // Half a minute, in steps of 50 ms. What is solid can't be had here, so they only stand and walk on their ways.

@@ -217,14 +217,16 @@ textures_fit() {
   }
   # A phone gets the plainer file of a zone that has one, so it's looked at in a folder where that stands in for the other.
   local phones=$work/in f
-  if [ -d "$work/in/lean" ]; then
+  if [ -d "$work/in/lean" ] || [ -d "$work/in/phone" ]; then
     phones=$work/phones
     mkdir "$phones"
-    for f in "$work"/in/*; do case "$f" in */lean|*/lean_*) ;; *) cp -cL "$f" "$phones/" ;; esac; done
-    cp -f "$work"/in/lean/* "$phones/"
+    for f in "$work"/in/*; do case "$f" in */lean|*/phone|*/lean_*) ;; *) cp -cL "$f" "$phones/" ;; esac; done
+    [ ! -d "$work/in/lean" ] || cp -f "$work"/in/lean/* "$phones/"
   fi
   nice "$root/target-tables/release/phone" "$work/in/$world.wsworld" --tiles-fit --on large &&
-    nice "$root/target-tables/release/phone" "$phones/$world.wsworld" --tiles-fit --on iphone || {
+    nice "$root/target-tables/release/phone" "$phones/$world.wsworld" --tiles-fit --on iphone &&
+    # A phone that packs its shapes takes `phone` first, and the plainer files for all other zones.
+    { [ ! -d "$work/in/phone" ] || { cp -f "$work"/in/phone/* "$phones/" && nice "$root/target-tables/release/phone" "$phones/$world.wsworld" --tiles-fit --on iphone; }; } || {
     echo "Not uploaded: zones ask for more texture tiles than the pools allow, so they would get blurred. Which ones stands above."
     exit 1
   }
@@ -284,11 +286,22 @@ made_by_this_code() {
     done
   fi
   "$root/target-tables/release/tables" check "$work/page/client_bg.wasm" "${files[@]}" "$work/in/$world.wsworld" &&
-    { [ ${#plainer[@]} = 0 ] || "$root/target-tables/release/tables" check "$work/page/client_bg.wasm" "${plainer[@]}" "$work/plainer/$world.wsworld"; } || {
+    { [ ${#plainer[@]} = 0 ] || "$root/target-tables/release/tables" check "$work/page/client_bg.wasm" "${plainer[@]}" "$work/plainer/$world.wsworld"; } &&
+    # The files of a phone that packs its shapes, laid over the plainer ones, in the same way.
+    { [ ! -d "$work/in/phone" ] || packed_by_this_code; } || {
     echo "Not uploaded: tables or kinds aren't what this commit's code makes. Which ones stands above. \`tables\` makes them."
     exit 1
   }
   rm -rf "$work/plainer"
+}
+packed_by_this_code() {
+  local f z own=()
+  cp -f "$work"/in/phone/* "$work/plainer/" || return 1
+  for f in "$work"/in/phone/*.wshard; do
+    z=$(basename "$f" .wshard); own+=("$work/plainer/phone_$z.wshard")
+    cp "$f" "$work/plainer/phone_$z.wshard" && cp "${f%.wshard}.tables" "$work/plainer/phone_$z.tables" || return 1
+  done
+  "$root/target-tables/release/tables" check "$work/page/client_bg.wasm" "${own[@]}" "$work/plainer/$world.wsworld"
 }
 the_app() { once app "$work/page.sums" "$work/source.sums" -- app_compiles; }
 app_compiles() {
