@@ -158,7 +158,7 @@ export function shell(verts: Float32Array, index: Uint32Array, rim: number, top:
   for (const part of pieces(verts, index)) {
     const wide = Math.max(...[0, 2].map((c) => { let lo = Infinity, hi = -Infinity; for (const i of part) { lo = Math.min(lo, verts[i * 3 + c]); hi = Math.max(hi, verts[i * 3 + c]); } return hi - lo; }));
     if (wide > ISLET.wide) { for (const i of part) large.push(i); continue; }
-    const whole = Uint32Array.from(part), path = part.some((i) => wears.getY(i) > .02); let best = whole;
+    const whole = Uint32Array.from(part), path = part.some((i) => wears.getY(i) > .02); let best: Uint32Array = whole;
     if (path) best = land(verts, whole, .1, .1, wears);
     else for (const e of ISLET.errors) { const less = Simplifier.simplify(whole, verts, 3, 0, e, ['ErrorAbsolute', 'LockBorder'] as never)[0]; if (less.length && off(verts, part, less) <= ISLET.off) { best = less; break; } }
     for (const i of best) out.push(i);
