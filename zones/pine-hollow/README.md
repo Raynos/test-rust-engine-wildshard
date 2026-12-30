@@ -82,10 +82,8 @@ The dwarves' town, forge, foundry and caves, from 34 m to 222 m below zero. No p
 - **New here:** the stair from the heart chamber to the rings, 103 to 166 m. The room has none, it
   carries you. Both doors are cut into the bark and stand open.
 - **Leaves** at 130 m, its small things at 40 to 120 m.
-- **The great tree's boughs** (`src/fronds.ts`) are cut along the outline in their picture. Far away the
-  engine draws no pictures, and there whole cards stood as pale sheets. Costs 0.8 MB and 5% of the
-  triangles from 400 m.
-- **The great tree's crown from afar:** each spray of 8 triangles has a twin of 3, with its corners. The 28 inner boughs change
+- **The great tree's crown from afar:** each spray of 8 triangles has a twin of 3, five points round the bough in its
+  picture (`afar` in `src/fronds.ts`): the engine draws no pictures there, and whole cards stood as pale sheets. The 28 inner boughs change
   over between 240 and 400 m, the 15 that reach out furthest between 600 and 1,000 m; what bend is lost is a pixel wide, two for
   the largest. Without it the cook kept all 59,500 triangles up to 1.45 km, and 11,200 of them up to 5 to 8 km: sprays this wide
   have no step of their own before the closed shape. `cook check` doesn't say so.

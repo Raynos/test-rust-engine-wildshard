@@ -3,6 +3,7 @@ import { BufferAttribute, BufferGeometry, Group, Mesh } from 'three';
 import { castsShadow, far, leaves, solid, kind, throwsShade, type Zone } from '@engine2/sdk';
 import { boughMaterial, heartBarkMaterial } from '../shaders/tree.ts';
 import { pending, tex, texPair } from './cuts/gfx.ts';
+import { afar } from './fronds.ts';
 import { barkHoles } from './heartways.ts';
 import { Heartpine } from './room/world/heartpine.ts';
 import { heartPlan } from './room/world/heartwood.ts';
@@ -13,7 +14,7 @@ import { cutHoles } from './ways.ts';
 const STILL = 1e5;
 
 /**
- * Up to here a spray is the room's own card with its picture. From there on it is `flat`: the bend it loses is a pixel wide at most. The sprays of
+ * Up to here a spray is the room's own card with its picture. From there on it is `afar`: the bend it loses is a pixel wide at most. The sprays of
  * the fifteen boughs that reach out furthest are three times as large and bend by three times as much, so they stay cards for longer.
  */
 const NEAR = { thin: 245, gone: 400 }, NEAR_WIDE = { thin: 600, gone: 1000 }, WIDE = 15, SHOWN = 155;
@@ -49,7 +50,7 @@ export async function heart(zone: Zone): Promise<number> {
     const mass = new Mesh(leaves(part, { each: 8, last: 24 }), material);
     mass.name = part.name;
     kind(mass, 'tree');
-    const late = new Mesh(leaves(flat(part), { each: 3, last: 24 }), after); late.name = part.name + ' far'; kind(late, 'tree');
+    const late = new Mesh(leaves(afar(part), { each: 3, last: 24 }), after); late.name = part.name + ' far'; kind(late, 'tree');
     // The room's Heartpine throws the shadow of its wood alone.
     group.add(far(castsShadow(mass, false), 'none', index < WIDE ? NEAR_WIDE : NEAR), throwsShade(castsShadow(late, false), false));
     first = end;
@@ -57,19 +58,4 @@ export async function heart(zone: Zone): Promise<number> {
   if (first !== source.getAttribute('position').count) throw new Error('Heartpine has unassigned foliage');
   zone.add(group);
   return (bark.geometry.index!.count + crown.geometry.index!.count) / 3;
-}
-
-/** The same cards with three triangles each in place of eight: the four corners and the middle of the foot, set back by half of the bend. */
-function flat(g: BufferGeometry): BufferGeometry {
-  const out = new BufferGeometry(), cards = g.getAttribute('position').count / 9, keep = [0, 1, 2, 6, 8], index: number[] = [];
-  for (const [name, a] of Object.entries(g.attributes)) {
-    const n = a.itemSize, v = new Float32Array(cards * keep.length * n);
-    for (let c = 0; c < cards; c++) for (let k = 0; k < n; k++) {
-      const at = (i: number): number => a.getComponent(c * 9 + i, k), all = [0, 1, 2, 3, 4, 5, 6, 7, 8].reduce((s, i) => s + at(i), 0) / 9, shift = name === 'position' ? all - (at(0) + at(2) + at(6) + at(8)) / 4 : 0;
-      keep.forEach((i, j) => { v[(c * keep.length + j) * n + k] = at(i) + shift; });
-    }
-    out.setAttribute(name, new BufferAttribute(v, n));
-  }
-  for (let c = 0; c < cards; c++) for (const i of [0, 1, 3, 1, 4, 3, 1, 2, 4]) index.push(c * keep.length + i);
-  out.setIndex(index); out.name = g.name + ' far'; return out;
 }
