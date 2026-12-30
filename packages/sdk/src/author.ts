@@ -32,6 +32,8 @@ export interface Pulse { /** Seconds for one beat. */ period: number; /** The di
 export interface Marks { solid?: Required<SolidOptions> | false; kind?: Kind; far?: Far; leaving?: Leaving; shade?: boolean; casts?: boolean; takes?: boolean; strands?: true; undergrowth?: true; motion?: Motion; pulse?: Pulse; live?: LiveValue }
 const MARKS = new WeakMap<Object3D, Marks>();
 export const marksOf = (o: Object3D): Marks => MARKS.get(o) ?? {};
+/** Where it leaves, or from where it stands in, if `far` was told: for a zone's own step that gives things a stand-in. */
+export const leavingOf = (o: Object3D): Readonly<Leaving> | undefined => marksOf(o).leaving;
 const mark = <T extends Object3D>(o: T, more: Marks): T => { MARKS.set(o, { ...MARKS.get(o), ...more }); return o; };
 
 /** People can stand on it and bump into it. On a group, it covers everything inside. Hidden objects can be solid too. With `false` they go through it, however whole it looks: the lower end of a sea, a curtain of water. */
