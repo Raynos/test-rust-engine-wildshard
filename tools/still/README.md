@@ -62,6 +62,24 @@ second worktree set `RUNNING` to the first one's file, or two measure at once.
 A place is `<zone>-<view>`: `zones/<zone>/stands.json` has the views (camera, turn, tilt), and the
 world that is loaded says in which cell the zone stands.
 
+## A crowded place taken apart
+
+`city-cost.ts` goes one step further than `cost.ts`: many ways of drawing one place by turns within a single load. A script from `swaps/`
+stands in front of the page, changes the shaders' text there and adds a number to it; `"part"` says which way is drawn. Nothing is cooked.
+Join `card-says.js`, `sums.js`, `folk.js` and `city-parts.js`, in this order, to one file `front.js`. Then:
+
+```sh
+PAGE=<page>:<data> FIRST=<folder>/front.js PLACES=places.json SIZE=3456x2234 ROUNDS=4 READS=2 \
+  BASE='{"size":1,"still":true,"hold":1}' SHOW='own=0;own2=0;paint=101' \
+  VARIANTS='today={};no scans under paint={"part":101};no lamps={"part":50};one flat colour={"part":85}' \
+  node city-cost.ts nine-dragon-v2 <folder>
+python3 swaps/most-off.py <folder>      # how far each picture is from today's
+```
+
+`places.json`: `{ "nine-dragon-v2": { "4": [-5.7, -21.8, 59.1, 3.3, -0.2] } }` is the market. The numbers stand at the head of each script.
+`culls.js` takes the place of `sums.js` and `folk.js` for the culling. `card-says.js` hands on every error of the card word for word: a round
+with one in it doesn't count.
+
 ## How to read it
 
 - **M** are millions of the card's clocks. A time in ms changes with the card's speed, the

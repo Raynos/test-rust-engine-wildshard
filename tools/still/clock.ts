@@ -18,11 +18,24 @@ function program(): string {
 
 /** The card's clock. `lap` says how it was since the last lap. */
 export function clock() {
-  const reader = spawn(program(), [], { stdio: ['pipe', 'pipe', 'inherit'] }), lines = createInterface({ input: reader.stdout })[Symbol.asyncIterator]();
-  reader.stdin.on('error', () => { /* it has ended, and `lap` says so */ });
+  const start = () => {
+    const reader = spawn(program(), [], { stdio: ['pipe', 'pipe', 'inherit'] });
+    reader.stdin.on('error', () => { /* it has ended, and `lap` says so */ });
+    return { reader, lines: createInterface({ input: reader.stdout })[Symbol.asyncIterator]() };
+  };
+  let { reader, lines } = start(), fresh = true;
   const lap = async (): Promise<{ awake: number; mhz: number }> => {
     reader.stdin.write('\n');
-    const line = await lines.next();
+    let line = await lines.next();
+    if (line.done && fresh) {
+      // Right after another run the counter may stand still for a moment: once more in five seconds.
+      console.log("the card's clock stood still, once more in 5 s");
+      await new Promise((f) => setTimeout(f, 5_000));
+      ({ reader, lines } = start());
+      reader.stdin.write('\n');
+      line = await lines.next();
+    }
+    fresh = false;
     if (line.done) throw new Error("the card's clock can't be read");
     const [awake, mhz] = line.value.split(' ').map(Number) as [number, number];
     return { awake, mhz };
