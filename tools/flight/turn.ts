@@ -44,7 +44,8 @@ if (kind === "picture" && limit > MOST_SECONDS && !o.long?.trim()) {
 const say = (text: string) => console.log(`${new Date().toTimeString().slice(0, 8)} ${text}`), asked = Date.now();
 
 // Among equal numbers who came first goes first. Whole numbers are all that older copies read.
-if (since !== undefined) stand(file, kind, since + asked / 1e13);
+// A release (its tools say which one in REL) goes before all of them.
+if (since !== undefined) stand(file, kind, since + (process.env.REL ? 0 : asked / 1e13));
 for (let told = -Infinity; ;) {
   const busy = takeTurn(file, undefined, kind);
   if (!busy) break;
