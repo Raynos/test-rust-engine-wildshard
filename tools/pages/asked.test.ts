@@ -147,4 +147,14 @@ test('somebody has to live in the world with the very files that go online', asy
   assert.match(await say(20, zstdCompressSync(plain), 7), /program ends, so nobody would live in the world: Error: the world file/);
   assert.match(await say(20, plain, 8), /nobody would live in .*: its ways are those of another file/);
   assert.match(await say(0, plain, 7), /nobody is alive/);
+  // A phone that packs its shapes takes a zone's own file for it, else the plainer one, else the one for everybody: whose ways are tried goes by the same order.
+  const first = zonesIn(plain)[0]!.replace(/\.wshard$/, ''), file = (sum: number) => { const b = Buffer.alloc(256); b.fill(sum, 224, 240); return b; };
+  for (const v of ['lean_', 'phone_']) { put(join(data, `${v}world.wsworld`), plain); put(join(data, `${v}world.ways`), Buffer.from([7])); }
+  const met = async (people: string) => { put(join(r.page, 'folk.js'), people); return (await lives(r.page, data, 'world')).join('\n'); };
+  const only = (sum: number) => program(20).replace("ways[0] === 7 ?", `ways[0] === 7 && (zone !== ${JSON.stringify(first)} || [0, ${sum}].includes(root[0])) ?`);
+  put(join(data, `lean_${first}.wshard`), file(5));
+  assert.equal(await met(only(5)), '', 'without a phone_ file the plainer one counts');
+  assert.match(await met(only(4)), /on phones that pack their shapes: its ways are those of another file/);
+  put(join(data, `phone_${first}.wshard`), file(4));
+  assert.match(await met(only(5)), /on phones that pack their shapes: its ways are those of another file/, 'its own file comes first');
 });

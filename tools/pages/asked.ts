@@ -12,6 +12,7 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { zstdDecompressSync } from 'node:zlib';
+import { fileOf } from './fits.ts';
 import { lying, plain as named } from './names.ts';
 
 /** No files, or files that this release may do without, and why. */
@@ -176,7 +177,7 @@ export async function lives(page: string, data: string, world: string): Promise<
       const own = readFileSync(lying(data, `${before}${world}.wsworld`)), ways = read(lying(data, `${before}${world}.ways`)), folk = new bind.Folk(new Uint8Array(own), traits, 0, 1);
       for (const zone of zonesIn(own).map((z) => z.replace(/\.wshard$/, ''))) {
         // Bytes 224 to 240 of a zone's file are the first half of its `root_hash`. Without its movers nobody rides here.
-        const plainer = join(data, `${before}${zone}.wshard`), none = new Uint8Array(), root = read(before && existsSync(plainer) ? plainer : join(data, `${zone}.wshard`)).subarray(224, 240);
+        const none = new Uint8Array(), root = read(fileOf(data, `${before}${world}.wsworld`, zone)).subarray(224, 240);
         if (folk.open(zone, root, ...texts, none, none, ways) < 0) wrong.push(`nobody would live in ${zone}${whose}: ${folk.notes().join(', ') || `${before}${world}.ways has none for it`}`);
       }
       return folk;

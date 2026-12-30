@@ -56,7 +56,7 @@ export function leanOf(data: string, world = 'world', folder = 'lean'): string[]
 export const VERSIONS = ['lean_', 'phone_'];
 /** A zone's file as a world names it: that of a plainer version names its own files where there are any, and `phone_` the plainer ones after them, as
  *  `ON_A_PHONE_PACKED` in params.rs. */
-const fileOf = (data: string, world: string, zone: string): string => {
+export const fileOf = (data: string, world: string, zone: string): string => {
   const version = VERSIONS.find((v) => world.startsWith(v)), row = version === 'phone_' ? ['phone_', 'lean_'] : version ? [version] : [];
   return row.map((v) => join(data, `${v}${zone}.wshard`)).find((f) => existsSync(f)) ?? join(data, `${zone}.wshard`);
 };
