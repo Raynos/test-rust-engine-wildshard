@@ -23,7 +23,7 @@ step placed $N $T/placed.ts "$W/$k-ring.wspack" "$W/$k-placed.wspack"
 step leaveout python3 -I $T/leaveout.py "$W/$k-placed.wspack" "$W/$k-whole.wspack" "southgate's lip"
 if [ $k = phones ]; then
   step lean $N $T/lean.ts "$W/$k-whole.wspack" "$W/$k-lean.wspack" 350 0 .06 "leaves up close"
-  step cells $N $T/cells.ts "$W/$k-lean.wspack" "$W/$k-cells.wspack"
+  step cells $N $T/cells.ts "$W/$k-lean.wspack" "$W/$k-cells.wspack" 40
 else
   step cells $N $T/cells.ts "$W/$k-whole.wspack" "$W/$k-cells.wspack" 0
 fi
