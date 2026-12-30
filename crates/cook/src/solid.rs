@@ -278,9 +278,10 @@ fn simpler(list: &[(Tri, u8)], error: f64, tiles: bool) -> Vec<(Tri, u8)> {
             stretch: 1.0,
             squares: [None; 2],
             whole: false,
+            ring: false,
             carry: false,
             rough: true,
-            parts: false, faint: 0.0, stays: false, near: false, tells: false, strip: 0.0, own: 0.0, least: 0.0, seen: 0.0, beads: 0.0, together: false,
+            parts: false, faint: 0.0, stays: false, near: false, tells: false, strip: 0.0, own: 0.0, least: 0.0, seen: 0.0, beads: 0.0, together: false, piece: 1.0 / 3.0,
         };
         let groups: Vec<_> = groups.into_values().collect();
         let done: Vec<Vec<[Vert; 3]>> = groups
@@ -289,7 +290,7 @@ fn simpler(list: &[(Tri, u8)], error: f64, tiles: bool) -> Vec<(Tri, u8)> {
                 let corners = tris.iter().map(|t| t.map(|v| mesh.verts[v as usize]));
                 let part = Mesh::build(corners);
                 let locked = |k: u64| shared.contains(&k);
-                match simplify_kept(&part, &surfaces, &locked, &|_| false, goal) {
+                match simplify_kept(&part, &surfaces, &locked, &|_| false, &|_| false, goal) {
                     Some(s) => {
                         let at = |v: u32| {
                             Vert { pos: s.pos[v as usize], ..part.verts[v as usize] }

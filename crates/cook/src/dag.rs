@@ -33,6 +33,9 @@ pub const CARD: f64 = 5.0;
 /// Colours are averaged from this step on.
 const GATHER_STEP: u8 = 3;
 pub const LAST_TIER: u8 = 9;
+/// The first step in which `Options::sooner` holds loose pieces: with an error of 0.5 m, seen from 500 m on. It takes lamp posts 0.2 m
+/// thin and 6.5 m high, which stand in the land.
+const SOONER: u8 = 5;
 /// Triangles that a zone's shape may have when it is first seen at this error. A zone is
 /// 562 m wide, so that is one for every two pixels. More can't be seen, and costs pages.
 fn most_triangles(error: f32) -> usize {
@@ -82,6 +85,11 @@ const FAIR_PIXELS: f64 = 8.0;
 /// How far past its error a step may go to get there. The last step has to.
 pub const STRETCH: f64 = 3.0;
 pub const LAST_STRETCH: f64 = 12.0;
+/// The largest loose piece that a zone keeps in its last ordinary step without being asked to, in errors. What is larger can't go
+/// as a whole, since no step strays that far.
+const LONGEST: f64 = 16.0;
+/// So full, in percent, may pieces that nobody asked for make a zone's last group.
+const FILL: usize = 85;
 /// Finer groups that a model's last group has at most, besides the batches that place it.
 pub const MODEL_SOURCES: usize = 10;
 /// The same for a model that leaves early and stands in one batch: loose thin pieces go group by
@@ -132,6 +140,16 @@ pub struct Options {
     /// In the zone's last shape a cliff that stands on the line where the road ring begins closes that line: see `rim::Shore::parted`.
     /// For zones with mountains, whose summits are held with what that saves. In a wood the same holds single treetops, so it is off.
     pub cliffs: bool,
+    /// Hold the inner corners of a ring in the zone's last shape, and let its edges only get shorter along themselves: see `rim::ring`. For zones whose land doesn't reach the road.
+    pub ring: bool,
+    /// Loose pieces of 8 m and more stay in the last ordinary step as far as there is room, the longest first: see `Builder::with_pieces`.
+    /// Before them come those whose middle and longest side are named here, x, y, z and metres. For a zone that is many islands.
+    pub pieces: Option<Vec<[f32; 4]>>,
+    /// Loose pieces that stay in the steps before that, from `SOONER` on, named like those of `pieces`. Those steps aren't one group, so
+    /// all find room. Only what `pieces` names too stays in the last ordinary step as well.
+    pub sooner: Vec<[f32; 4]>,
+    /// What stays by `pieces` or `sooner` gets simpler until it's wrong by its longest side through this. 3: some ten triangles are left of an island.
+    pub piece: f64,
 }
 /// Shapes that keep long edges where their look changes along them. The points that such a cut makes are only for the
 /// painted look, which begins far off, but they lie in the finest step, which is drawn close by. A wall that falls away
@@ -164,7 +182,7 @@ impl Calm {
 
 impl Default for Options {
     fn default() -> Self {
-        Self { source_error: 0.002, color_tolerance: 0.12, progress: false, rounded: false, open: vec![], light: None, near: None, places: false, crowded: false, lists: [0.75, 1.3], merged: [crate::cook::MERGED_TRIANGLES, crate::cook::LIGHT_COPIES], calm: vec![], cliffs: false }
+        Self { source_error: 0.002, color_tolerance: 0.12, progress: false, rounded: false, open: vec![], light: None, near: None, places: false, crowded: false, lists: [0.75, 1.3], merged: [crate::cook::MERGED_TRIANGLES, crate::cook::LIGHT_COPIES], calm: vec![], cliffs: false, ring: false, pieces: None, sooner: vec![], piece: 3.0 }
     }
 }
 
@@ -472,7 +490,7 @@ impl Surfaces {
 }
 
 #[derive(Clone, Copy)]
-struct Step {
+struct Step<'a> {
     tier: u8,
     /// Triangles that may be left of all those in this step, and how many there are. 0 for
     /// no such limit.
@@ -493,10 +511,19 @@ struct Step {
     squares: Option<Squares>,
     /// See `Goal::whole`.
     whole: bool,
+    /// Points of loose pieces that may not go, sorted: see `simplify`.
+    keeps: &'a [u64],
+}
+
+/// A piece that hangs together with nothing else: its longest side and its middle in metres, and its points.
+struct Loose {
+    long: f64,
+    middle: DVec3,
+    keys: Vec<u64>,
 }
 
 /// What is still open between steps.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Open {
     /// Groups that vanished and hang from nothing yet.
     orphans: Vec<usize>,
@@ -582,6 +609,7 @@ impl Builder<'_> {
             halve: false,
             squares: None,
             whole: false,
+            keeps: &[],
         };
         let mut pending = clusters;
         for _ in 0..2 {
@@ -658,7 +686,7 @@ impl Builder<'_> {
             let kept = (pending.len() <= 64 || step >= REACH_STEP).then(|| pending.clone());
             let (had, had_orphans) = (groups.len(), open.orphans.clone());
             let of = about(count(&pending));
-            pending = self.step(pending, &mut groups, &Step {
+            let this = Step {
                 tier: step,
                 error: tier_error(step + 1) / self.scale,
                 least: tier_error(step) * 1.0001 / self.scale,
@@ -670,7 +698,18 @@ impl Builder<'_> {
                 halve: false,
                 squares: None,
                 whole: false,
-            }, &mut open);
+                keeps: &[],
+            };
+            if let Some(asked) = self.options.pieces.as_ref().filter(|_| far_record && step + 1 == LAST_TIER) {
+                pending = self.with_pieces(pending, &mut groups, &this, &mut open, asked, &|p, o| {
+                    let (from, bytes) = room(p, o);
+                    (from as f64 / most as f64).max(bytes as f64 / GROUP_BYTES as f64)
+                });
+            } else if !self.options.sooner.is_empty() && far_record && step + 1 >= SOONER && step + 1 < LAST_TIER {
+                pending = self.with_sooner(pending, &mut groups, &this, &mut open);
+            } else {
+                pending = self.step(pending, &mut groups, &this, &mut open);
+            }
             let more = joining.iter().any(|j| !j.clusters.is_empty());
             if let Some(kept) = kept
                 && pending.is_empty()
@@ -705,6 +744,7 @@ impl Builder<'_> {
                 halve: true,
                 squares: None,
                 whole: false,
+                keeps: &[],
             }, &mut open);
         }
         let Open { orphans, .. } = open;
@@ -748,6 +788,111 @@ impl Builder<'_> {
         Ok(Dag { grid: self.grid, groups, top: pending, top_group, scale: self.scale, ball: None, note, holes, far_left })
     }
 
+    /// A zone's last ordinary step with as many of its loose pieces as its last group has room for: first those that are asked
+    /// for, then the longest. The step strays up to twelve errors, so alone it loses islands of fifty metres. But each that
+    /// stays takes room, and without room a coarser step would come. That one goes by its number of triangles alone, and has
+    /// put islands of the open air onto others 240 m away. `full` says how full the last group is, 1 when nothing more fits.
+    fn with_pieces(
+        &self,
+        all: Vec<Cluster>,
+        groups: &mut Vec<GroupOut>,
+        step: &Step,
+        open: &mut Open,
+        asked: &[[f32; 4]],
+        full: &dyn Fn(&[Cluster], &Open) -> f64,
+    ) -> Vec<Cluster> {
+        let error = f64::from(step.error * self.scale);
+        let (pieces, first) = self.loose_pieces(&all, asked, error);
+        let had = groups.len();
+        let mut tries = 0;
+        let mut with = |n: usize| {
+            tries += 1;
+            let mut keeps: Vec<u64> = pieces[..n].iter().flat_map(|p| p.keys.iter().copied()).collect();
+            keeps.sort_unstable();
+            keeps.dedup();
+            let (mut made, mut left) = (groups[..had].to_vec(), open.clone());
+            let coarse = self.step(all.clone(), &mut made, &Step { keeps: &keeps, ..*step }, &mut left);
+            let is = full(&coarse, &left);
+            (n, is, coarse, made, left)
+        };
+        // All that are asked for, or as many of them as there is room for.
+        let (mut best, mut most) = (with(first), pieces.len());
+        let mut limit = FILL as f64 / 100.0;
+        if best.1 > 1.0 {
+            (limit, most) = (1.0, first);
+            best = with(0);
+        }
+        while most > best.0 {
+            let next = with((best.0 + most).div_ceil(2));
+            if next.1 <= limit { best = next } else { most = next.0 - 1 }
+        }
+        let (n, is, coarse, made, left) = best;
+        let there = |p: &&Loose| {
+            let reach = p.long / 2.0 + error;
+            coarse.iter().any(|c| c.tris.iter().any(|t| t.iter().all(|&v| (self.grid.decode(c.verts[v as usize].pos) - p.middle).abs().max_element() <= reach)))
+        };
+        if self.options.progress || std::env::var_os("COOK_TRACE").is_some() {
+            let sign = if n < first || first < asked.len() { "WARNING: " } else { "" };
+            let least = pieces[first.min(n)..n].last().map_or(String::new(), |p| format!(", the shortest of them {:.0} m", p.long));
+            eprintln!(
+                "cook: {sign}loose pieces in the last ordinary step: {} of {} asked for were found and {} stay. {} others stay too{least}. {} of {:.0} m and more go as they come. {} of the {n} that stay have triangles there. {} triangles, its group is {:.0}% full, {tries} tries",
+                first, asked.len(), n.min(first), n - n.min(first), pieces.len() - n, error, pieces[..n].iter().filter(there).count(), count(&coarse), is * 100.0
+            );
+        }
+        (*groups, *open) = (made, left);
+        coarse
+    }
+
+    /// A far step before the last ordinary one, with the loose pieces that `Options::sooner` names.
+    fn with_sooner(&self, all: Vec<Cluster>, groups: &mut Vec<GroupOut>, step: &Step, open: &mut Open) -> Vec<Cluster> {
+        let asked = &self.options.sooner;
+        let error = f64::from(step.error * self.scale);
+        let (pieces, first) = self.loose_pieces(&all, asked, error);
+        let mut keeps: Vec<u64> = pieces[..first].iter().flat_map(|p| p.keys.iter().copied()).collect();
+        keeps.sort_unstable();
+        keeps.dedup();
+        let coarse = self.step(all, groups, &Step { keeps: &keeps, ..*step }, open);
+        if self.options.progress || std::env::var_os("COOK_TRACE").is_some() {
+            let sign = if first < asked.len() { "WARNING: " } else { "" };
+            eprintln!("cook: {sign}loose pieces in the step with an error of {error} m: {first} of {} asked for were found and stay. {} triangles in all", asked.len(), count(&coarse));
+        }
+        coarse
+    }
+
+    /// The loose pieces of a zone that may stay, and how many of them were asked for: those come first, in their order.
+    fn loose_pieces(&self, list: &[Cluster], asked: &[[f32; 4]], error: f64) -> (Vec<Loose>, usize) {
+        let tris: Vec<[[u32; 3]; 3]> = list.iter().flat_map(|c| c.tris.iter().map(|t| t.map(|v| c.verts[v as usize].pos))).collect();
+        let keys: Vec<[u64; 3]> = tris.iter().map(|t| t.map(crate::mesh::pos_key)).collect();
+        let mut all: Vec<Loose> = crate::mesh::hanging(&keys)
+            .into_iter()
+            .map(|p| {
+                let points = p.iter().flat_map(|&t| tris[t]).map(|p| self.grid.decode(p));
+                let (lo, hi) = points.fold((DVec3::INFINITY, DVec3::NEG_INFINITY), |(a, b), p| (a.min(p), b.max(p)));
+                Loose { long: (hi - lo).max_element(), middle: (lo + hi) / 2.0, keys: p.iter().flat_map(|&t| keys[t]).collect() }
+            })
+            .collect();
+        let mut out = Vec::new();
+        for &[x, y, z, long] in asked {
+            // The step before may have made it shorter, and moved its middle.
+            let (at, long) = (DVec3::new(x.into(), y.into(), z.into()), f64::from(long));
+            let near = all
+                .iter()
+                .enumerate()
+                .filter(|(_, p)| p.middle.distance(at) <= long / 4.0 + error / 2.0 && p.long >= long / 2.0 && p.long <= long * 2.0)
+                .min_by(|a, b| a.1.middle.distance(at).total_cmp(&b.1.middle.distance(at)))
+                .map(|p| p.0);
+            match near {
+                Some(i) => out.push(all.swap_remove(i)),
+                None => eprintln!("cook: no loose piece of about {long:.0} m has its middle at {x} {y} {z} in the step before the one with an error of {error} m"),
+            }
+        }
+        let first = out.len();
+        all.retain(|p| p.long >= error && p.long <= LONGEST * error);
+        all.sort_by(|a, b| b.long.total_cmp(&a.long).then(a.keys[0].cmp(&b.keys[0])));
+        out.extend(all);
+        (out, first)
+    }
+
     /// Makes the last form of a model simpler still: down to about so many triangles, if that
     /// can be done within an error of `limit`, or `STRETCH` times that as in the far steps of a
     /// zone. `own_error` says how much it is.
@@ -769,6 +914,7 @@ impl Builder<'_> {
             halve: false,
             squares: None,
             whole: false,
+            keeps: &[],
         };
         // Leaves and the rest get simpler apart, and stay together where they touch.
         let joined: Vec<Cluster> = parts.iter().flatten().cloned().collect();
@@ -896,6 +1042,7 @@ impl Builder<'_> {
             halve: false,
             squares: None,
             whole: false,
+            keeps: &[],
         };
         let all: Vec<&Cluster> = pending.iter().collect();
         let size = |r: &Result_| {
@@ -921,6 +1068,12 @@ impl Builder<'_> {
         let shore = self.squares[1].map(|s| crate::rim::Shore::of(finest.iter().copied(), s, self.grid.step()).cliffs(self.options.cliffs));
         let squares = [self.squares, [self.squares[0], None]];
         let squares = &squares[..if shore.as_ref().is_some_and(|s| s.holes().is_empty()) { 1 } else { 2 }];
+        // A ring round open air stays one, whatever else is given up.
+        let ring = self.squares[0].filter(|_| self.options.ring).map_or(vec![], |s| crate::rim::ring(&shape(&pending), s));
+        let seeds: Vec<Vec<u64>> = if ring.is_empty() { seeds } else { seeds.into_iter().map(|l| l.into_iter().chain(ring.iter().copied()).collect::<std::collections::BTreeSet<_>>().into_iter().collect()).collect() };
+        if std::env::var_os("COOK_TRACE").is_some() && self.options.ring {
+            eprintln!("far shape: {} inner corners of rings held: {:?}", ring.len(), ring.iter().map(|&k| self.grid.decode(crate::mesh::key_pos(k)).to_array()).collect::<Vec<_>>());
+        }
         let ways = squares.iter().flat_map(|&s| seeds.iter().flat_map(move |rim| (1..4).map(move |join| (s, rim, join))));
         let mut best: Option<(f32, Result_, Option<FarLeft>)> = None;
         let mut with = &seeds[0];
@@ -2783,6 +2936,7 @@ impl Builder<'_> {
             stretch: if step.tier + 1 == LAST_TIER { LAST_STRETCH } else { STRETCH },
             squares: step.squares.unwrap_or(self.squares),
             whole: step.whole,
+            ring: step.whole && self.options.ring,
             own: own as f64 / grid,
             least: (2.0002 * before).max(step.least) as f64 / grid,
             seen: if wide > 0.0 { wide } else if far >= HALF_CARE * 0.999 { 1.0 } else { 0.5 },
@@ -2797,20 +2951,22 @@ impl Builder<'_> {
             near,
             strip: if wide > 0.0 { wide } else if far <= CROWDED * 1.001 { 0.5 } else { 1.0 },
             tells: self.hidden && step.target.is_none() && step.error * self.scale > HIDDEN * 1.001,
+            piece: 1.0 / self.options.piece,
         };
         let is_locked = |k| locked.binary_search(&k).is_ok();
         // The far record has a number of points to reach, whatever the error.
         let bound = step.target.is_none();
         let is_held = |k| bound && self.rim.holds(k, nominal);
+        let keeps = |k| step.keeps.binary_search(&k).is_ok();
         let span = crate::clock::span("simplify");
-        let mut s = simplify_kept(&mesh, &self.surfaces.list, &is_locked, &is_held, goal)?;
+        let mut s = simplify_kept(&mesh, &self.surfaces.list, &is_locked, &is_held, &keeps, goal)?;
         // The branches of a tree go where the widest of them is half a pixel. The shape's error can't say so: a branch that is
         // a line now is as near to the first shape as a line can be. While they are seen, they get the care of other slim things.
         let seen = if wide > 0.0 { wide / 1.7 } else { FAR_FAINT };
         let bare = |s: &crate::simplify::Simplified| (s.let_go * grid / seen) as f32;
         if goal.tells && bare(&s) > step.error {
             (goal.tells, goal.parts, goal.near, goal.stays, goal.faint) = (false, true, false, wide == 0.0, seen);
-            s = simplify_kept(&mesh, &self.surfaces.list, &is_locked, &is_held, goal)?;
+            s = simplify_kept(&mesh, &self.surfaces.list, &is_locked, &is_held, &keeps, goal)?;
         }
         drop(span);
         let mut verts = mesh.verts.clone();

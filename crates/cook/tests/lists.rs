@@ -189,6 +189,29 @@ fn what_shares_a_shape_keeps_how_far_it_is_loaded_and_how_round_it_stays() {
     assert!((asks / silent - 8.0).abs() < 0.01, "gets coarser at {asks}, and at {silent} if the round one asks for nothing");
 }
 
+/// 16 times as long is the most, for what ends a kilometre away and more: one coarser shape less has to be stored of it.
+#[test]
+fn sixteen_times_as_round_is_allowed_and_nothing_between_or_above_or_without_an_end() {
+    let [asks, silent] = [Some(16), None].map(first_change_beside_something_wider);
+    assert!((asks / silent - 16.0).abs() < 0.02, "gets coarser at {asks}, and at {silent} if the round one asks for nothing");
+    let cooked = |rounder: u32, ends: bool| {
+        let mut b = PackBuilder::new("round", [-200.0, -20.0, -200.0, 200.0, 60.0, 200.0]);
+        hills(&mut b);
+        let mesh = ball(&mut b, "round", 3.0, 16);
+        let i = leaves(&mut b, mesh, &[[30.0, 20.0, 30.0]], 170.0);
+        b.json.instances[i].rounder = Some(rounder);
+        if !ends {
+            (b.json.instances[i].gone, b.json.instances[i].thin, b.json.instances[i].far) = (None, None, None);
+        }
+        cook(&b.finish(), &Options::default()).map(|_| ()).map_err(|e| e.to_string())
+    };
+    assert_eq!(cooked(16, true), Ok(()));
+    for (rounder, ends) in [(0, true), (1, true), (3, true), (12, true), (32, true), (16, false), (8, false)] {
+        let said = cooked(rounder, ends).expect_err("has to be refused");
+        assert!(said.contains("`rounder` has to be 2, 4, 8 or 16, and needs `gone`"), "{rounder}, ends: {ends}: {said}");
+    }
+}
+
 /// Where the shape of something wide changes first, if something beside it asks to stay round for `rounder` times as long.
 fn first_change_beside_something_wider(rounder: Option<u32>) -> f32 {
     let mut b = PackBuilder::new("shares", [-200.0, -20.0, -200.0, 200.0, 60.0, 200.0]);

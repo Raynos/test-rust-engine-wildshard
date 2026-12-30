@@ -88,3 +88,12 @@ begins far off, but they lie in the finest step, which is drawn close by. For a 
 that was 6 MB: 36,000 triangles became 624,000. `calm=<how the shapes' names begin>:<metres>[:<below this height>]`, any
 number of times, cuts these shapes from so many metres on. Where such a shape ends or meets another one, both sides are
 cut as ever, so no slit opens. Without it a cook writes the same bytes as before. The file's head says that it was used.
+
+## A road round open air: `ring`
+
+A zone of islands has land that doesn't reach the road at its border. In the last shape, which has 156 points for all,
+the road's inner edge may then shrink to one point, and the road closes over the whole zone like a lid. `ring` holds the
+place nearest to each corner of the cell on every such inner edge, so it stays open, and all other places on that edge only
+slide along it: across the road to its outer edge would pinch it shut there. The outer edge lies on the cell's border, which
+is held in every cook. Only the last shape changes and the slide into it, all finer steps are the same. Without it a cook writes the same bytes as before. The file's head says
+that it was used. A zone whose land reaches the road has no such edge, and `ring` does nothing there.

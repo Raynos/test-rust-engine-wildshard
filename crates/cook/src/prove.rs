@@ -229,6 +229,16 @@ fn copies_in_ball(page: &[u8], ball: [f32; 4], trees: &[Tree]) -> Result<(), Str
     Ok(())
 }
 
+/// All that one check found, the first forty in words.
+fn refused(red: Vec<String>) -> Result<(), String> {
+    const SAID: usize = 40;
+    match red.len() {
+        0 => Ok(()),
+        1 => Err(red.concat()),
+        n => Err(format!("{}\n{n} like this{}", red[..n.min(SAID)].join("\n"), if n > SAID { format!(", the first {SAID} are above") } else { String::new() })),
+    }
+}
+
 impl Prover {
     pub fn new(file: &[u8]) -> Result<Self, String> {
         Self::open(file, true)
@@ -342,9 +352,11 @@ impl Prover {
             whole: vec![],
             gaps: vec![],
         };
-        p.check_ends(looks)?;
-        p.check_strays()?;
-        p.check_spheres()?;
+        // All three, so that one refusal says all there is to mend.
+        let red: Vec<String> = [p.check_ends(looks), p.check_strays(), p.check_spheres()].into_iter().filter_map(Result::err).collect();
+        if !red.is_empty() {
+            return Err(red.join("\n"));
+        }
         p.stats = Stats::default();
         Ok(p)
     }
@@ -352,6 +364,7 @@ impl Prover {
     /// At weight 0 every group must be its coarser form exactly: the same triangles with
     /// the same places, colours, normals and light. Without `looks` only places count.
     fn check_ends(&self, looks: bool) -> Result<(), String> {
+        let mut red: Vec<(u32, u32, String)> = Vec::new();
         for tree in &self.trees {
             let mut ends: FxHashMap<u32, (Vec<Full>, Vec<Full>)> = FxHashMap::default();
             let turn = |t: Full| -> Option<Full> {
@@ -392,16 +405,13 @@ impl Prover {
                 strip(&mut fine);
                 strip(&mut coarse);
                 if !same_ends(&mut fine, &mut coarse, tree.model == 0 && g == tree.top) {
-                    return Err(format!(
-                        "model {}: group {g} at weight 0 ({} triangles) isn't its coarser form ({})",
-                        tree.model,
-                        fine.len(),
-                        coarse.len()
-                    ));
+                    let said = format!("model {}: group {g} at weight 0 ({} triangles) isn't its coarser form ({})", tree.model, fine.len(), coarse.len());
+                    red.push((tree.model as u32, g, said));
                 }
             }
         }
-        Ok(())
+        red.sort_unstable();
+        refused(red.into_iter().map(|r| r.2).collect())
     }
 
     /// A model's sphere has to hold every point of its at every step, and the spheres of all its groups. The page looks no
@@ -411,18 +421,19 @@ impl Prover {
             let [x, y, z, all] = tree.sphere;
             at.distance(Vec3::new(x, y, z)) + r <= all + all * 2e-6 + 1e-4
         };
+        let mut red: Vec<String> = Vec::new();
         for (i, g) in self.groups.iter().enumerate().filter(|(_, g)| g.model > 0 && g.flags & group_flags::BATCH == 0) {
             let [x, y, z, r] = g.sphere;
             if !inside(&self.trees[g.model as usize], Vec3::new(x, y, z), r) {
-                return Err(format!("model {}: the sphere of group {i}, {:?}, reaches out of the model's, {:?}", g.model, g.sphere, self.trees[g.model as usize].sphere));
+                red.push(format!("model {}: the sphere of group {i}, {:?}, reaches out of the model's, {:?}", g.model, g.sphere, self.trees[g.model as usize].sphere));
             }
         }
         let place = |tree: &Tree, p: [u32; 3]| tree.origin + Vec3::from(p.map(|v| v as f32)) * tree.step;
-        let out = self.trees.par_iter().filter(|t| t.model > 0).find_map_any(|t| {
+        red.par_extend(self.trees.par_iter().filter(|t| t.model > 0).filter_map(|t| {
             let p = t.points.iter().flat_map(|p| [p.own, p.to]).map(|p| place(t, p)).find(|&p| !inside(t, p, 0.0))?;
             Some(format!("model {}: a point at {p:?} lies outside its sphere {:?}", t.model, t.sphere))
-        });
-        out.map_or(Ok(()), Err)
+        }));
+        refused(red)
     }
 
     /// Whether a model's group is nothing but loose cards with cut-out edges and what little stands behind them: a bush, as
@@ -448,6 +459,7 @@ impl Prover {
     /// may stray further to get few enough triangles.
     fn check_strays(&self) -> Result<(), String> {
         let mut clouds: std::collections::BTreeMap<u32, (usize, f32)> = Default::default();
+        let mut red: Vec<String> = Vec::new();
         for (g, far, crown) in self.strays() {
             let r = &self.groups[g as usize];
             let stretch = match r.tier {
@@ -461,7 +473,7 @@ impl Prover {
                 let c = clouds.entry(r.model as u32).or_default();
                 *c = (c.0 + 1, c.1.max(far));
             } else if far > most * 1.02 + slack {
-                return Err(format!(
+                red.push(format!(
                     "model {}: group {g} is replaced at an error of {} m, but part of it is {} m \
                      from what it becomes",
                     r.model,
@@ -473,7 +485,7 @@ impl Prover {
         for (model, (n, far)) in clouds {
             eprintln!("cook: model {model} is a bush of cards: {n} of its groups may stray as far as leaves, at most {far:.1} times their error");
         }
-        Ok(())
+        refused(red)
     }
 
     /// How far each group's shape is from what it turns into, in parts of the error at which

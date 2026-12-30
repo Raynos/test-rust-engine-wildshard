@@ -130,6 +130,12 @@ pub fn cook_again(bytes: &[u8], options: &Options, again: &mut dyn FnMut(&[u8]) 
     };
     let json = &pack_file.json;
     if options.progress {
+        for n in [2, 4, 8, 16] {
+            let of: Vec<u64> = json.instances.iter().filter(|i| i.rounder == Some(n)).map(|i| i.xf.n).collect();
+            if !of.is_empty() {
+                eprintln!("cook: `rounder` {n}: {} instances with {} placements", of.len(), of.iter().sum::<u64>());
+            }
+        }
         for s in all.iter().filter(|s| s.cards || s.small || s.hangs) {
             eprintln!("cook: {} x {}: {}", json.meshes[s.mesh].name, s.list.len(), if s.cards { "a bush of cards" } else if s.hangs { "a hanging plant in a crowd" } else { "a small plant in a crowd" });
         }
