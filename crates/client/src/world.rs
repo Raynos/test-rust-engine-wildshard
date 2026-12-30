@@ -618,6 +618,8 @@ impl World {
                 found.push(Opened::from(&k).ok_or(odd)?);
             }
         }
+        // A zone that says nothing of itself has some too, where the address asks for it.
+        r.wants_air(crate::looks::Looks::default().has_air() || traits.zones.iter().any(|t| t.1.looks.has_air()));
         let layout = layout.ok_or(odd)?;
         if found.is_empty() && briefs.is_none() {
             return Err("the server gives none of the zones near the start".into());

@@ -63,7 +63,7 @@ fn read(at: &[[f32; 2]], flags: u32, has: bool) -> Option<Vec<[f32; 4]>> {
         ),
     ]
     .join("\n");
-    let code = gpu::wgsl::Uses { numbers: has, small: false }.code(&code);
+    let code = gpu::wgsl::Uses { numbers: has, small: false, air: false }.code(&code);
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: None,
         source: wgpu::ShaderSource::Wgsl(code.into()),

@@ -282,6 +282,7 @@ impl Taken {
 
     pub fn setup(self, samples: u32) -> Setup {
         Setup {
+            air: false,
             samples: samples.min(if self.plain { 1 } else { self.share.samples() }),
             clock: self.clock,
             transient: self.without < 1,

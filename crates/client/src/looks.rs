@@ -199,6 +199,11 @@ impl Looks {
         }
     }
 
+    /// Whether it has any of the world's air: `Uses::air`. Its halls have none.
+    pub fn has_air(&self) -> bool {
+        self.air_of(0) != [0.0; 4]
+    }
+
     /// `Looks::frame` in crates/gpu, or none.
     pub fn frame(&self) -> [f32; 2] {
         self.now(TRIAL.load(Relaxed)).frame

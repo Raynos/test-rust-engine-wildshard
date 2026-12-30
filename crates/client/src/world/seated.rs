@@ -1185,6 +1185,7 @@ impl Kind {
         let uses = Uses {
             numbers: self.facts.textures.iter().any(|t| t[2] & 4 != 0),
             small: r.small && crate::small::has(&self.facts),
+            air: r.has_air() && self.traits.looks.has_air(),
         };
         self.own = own;
         let shares = |job| r.shares_cuts && self.is_cut_by_picture(job);

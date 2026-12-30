@@ -136,21 +136,24 @@ pub struct Uses {
     pub numbers: bool,
     /// Some of its small pictures may lie on the card whole, and the page puts them there.
     pub small: bool,
+    /// It has some of the world's air, and the page draws that. Asked for each pixel, code that does nothing cost a village 2 %.
+    pub air: bool,
 }
 
 impl Uses {
-    pub const ALL: Uses = Uses { numbers: true, small: true };
+    pub const ALL: Uses = Uses { numbers: true, small: true, air: true };
     /// How many there are of `bits`.
-    pub const ALL_BITS: usize = 4;
+    pub const ALL_BITS: usize = 8;
 
     pub fn bits(self) -> u8 {
-        self.numbers as u8 | (self.small as u8) << 1
+        self.numbers as u8 | (self.small as u8) << 1 | (self.air as u8) << 2
     }
 
     pub fn from_bits(bits: u8) -> Uses {
         Uses {
             numbers: bits & 1 != 0,
             small: bits & 2 != 0,
+            air: bits & 4 != 0,
         }
     }
 
@@ -164,7 +167,11 @@ impl Uses {
             "const ws_has_small: bool = true;",
             "const ws_has_small: bool = false;",
         );
-        [(self.numbers, numbers), (self.small, small)]
+        let air = (
+            "const ws_has_air: bool = true;",
+            "const ws_has_air: bool = false;",
+        );
+        [(self.numbers, numbers), (self.small, small), (self.air, air)]
             .into_iter()
             .filter(|c| !c.0)
             .map(|c| c.1)
@@ -863,10 +870,14 @@ pub fn own() -> Vec<Own> {
             put(format!("painted look, {alpha:?}, uses {bits}"), Uses::from_bits(bits).code(&group(&[], alpha)), Painter::World);
         }
     }
-    put("painted look with floors".into(), floored(), Painter::Floors);
-    put("painted look, cut out by its picture".into(), cut_by_picture(), Painter::Floors);
-    put("painted look, cut out where a picture says so".into(), cut_where_it_can(), Painter::World);
-    put("painted look of everything".into(), every_look(), Painter::Floors);
+    // As the page makes them: with the world's air, or without it where no zone has any.
+    for (air, of) in [(true, ""), (false, ", without air")] {
+        let shared = |code: String| Uses { air, ..Uses::ALL }.code(&code);
+        put(format!("painted look with floors{of}"), shared(floored()), Painter::Floors);
+        put(format!("painted look, cut out by its picture{of}"), shared(cut_by_picture()), Painter::Floors);
+        put(format!("painted look, cut out where a picture says so{of}"), shared(cut_where_it_can()), Painter::World);
+        put(format!("painted look of everything{of}"), shared(every_look()), Painter::Floors);
+    }
     put("sky".into(), sky(None), Painter::World);
     put("sky out of a small picture".into(), small_sky(), Painter::World);
     put("the last picture, moved".into(), WARP.into(), Painter::Warp);
@@ -1732,7 +1743,7 @@ mod tests {
     fn every_shader_of_the_engine_becomes_a_pipeline() {
         let all = own();
         let one = all.iter().filter(|o| !o.name.ends_with("pages in two")).count();
-        assert_eq!(one, 136, "a text more or less than before: is every one that the engine makes a module of in `own`?");
+        assert_eq!(one, 156, "a text more or less than before: is every one that the engine makes a module of in `own`?");
         for Own { name, code, given, .. } in all {
             pipeline(&code, given).unwrap_or_else(|e| panic!("{name}: {e}"));
         }

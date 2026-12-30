@@ -105,11 +105,14 @@ pub(crate) struct Making {
     rest: Vec<(Order<'static>, Later, When)>,
     /// What went wrong aside.
     wrong: Rc<RefCell<Option<String>>>,
+    /// Whether the look that all zones share is made with the world's air, `Uses::air`. It is asked when that look is ordered:
+    /// where it comes with the rest, the world has said by then whether any zone wants it.
+    pub air: Rc<Cell<bool>>,
 }
 
 impl Making {
-    pub fn new(aside: bool) -> Making {
-        Making { aside, ..Making::default() }
+    pub fn new(aside: bool, air: bool) -> Making {
+        Making { aside, air: Rc::new(Cell::new(air)), ..Making::default() }
     }
 
     pub fn is_aside(&self) -> bool {

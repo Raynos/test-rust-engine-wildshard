@@ -38,7 +38,7 @@ use crate::shafts::{Shafts, come_in};
 use crate::beams_picture;
 use crate::shafts_picture::{Pictures, Steps};
 use crate::sun_picture::{self, HOLES, SOLID, SunPicture};
-use crate::wgsl::{self, Alpha, Variant};
+use crate::wgsl::{self, Alpha, Uses, Variant};
 
 /// Frames the graphics card may be behind before we skip one instead of piling up more.
 pub const MOST_IN_FLIGHT: u64 = 4;
@@ -452,7 +452,7 @@ impl Renderer {
         let errors = Rc::new(RefCell::new(ErrorLog::default()));
         let gpu = Gpu::open(&sizes, errors, bloom || grades, setup).await?;
         let sizes = PoolSizes { pages: gpu.pages, ..sizes };
-        let making = Making::new(setup.makers > 0);
+        let making = Making::new(setup.makers > 0, setup.air);
         Self::build(canvas, gpu, sizes, size, bloom, making, |gpu, layout| {
             PipelineManager::new(gpu, layout, limits)
         })
@@ -467,6 +467,16 @@ impl Renderer {
     /// What is cut out is painted until its zone's shader is there, and that comes in as `Pools::write_comes` says.
     pub fn comes_softly(&self) -> bool {
         self.pipelines.softly
+    }
+
+    /// Some zone of this world has the world's air, and the page draws it: `Uses::air`.
+    pub fn has_air(&self) -> bool {
+        self.making.air.get()
+    }
+
+    /// What the world says of it, before `make_rest`: the shared look that stays is made there, and without air that is faster.
+    pub fn wants_air(&self, some: bool) {
+        self.making.air.set(self.has_air() && some);
     }
 
     /// Are the shaders there without which there is no picture? If not, `draw` sends nothing but what was written.
@@ -505,12 +515,13 @@ impl Renderer {
         self.gpu.device.destroy();
         let (frame, ahead) = (self.frame, self.most_in_flight);
         let (reads, edges, skip, shares, small) = (self.reads, self.edges, self.skip, self.shares_cuts, self.small);
+        let air = self.making.air.get();
         let mut pipelines = self.pipelines;
         let bloom = !self.engine.glow.is_empty();
         let alpha = self.gpu.light_format == "rgba16float";
         let gpu = Gpu::open(&sizes, errors, alpha, setup).await?;
         let sizes = PoolSizes { pages: gpu.pages, ..sizes };
-        let making = Making::new(false);
+        let making = Making::new(false, air);
         let mut fresh = Self::build(self.canvas, gpu, sizes, size, bloom, making, |gpu, layout| {
             pipelines.change_device(gpu, layout, frame, blame, gently);
             pipelines
@@ -2562,11 +2573,14 @@ impl Engine {
         }
         let cut = orders.len();
         let has_early = making.is_aside() && gpu.setup.floors;
+        fn shared(air: &Cell<bool>, code: String) -> String {
+            Uses { air: air.get(), ..Uses::ALL }.code(&code)
+        }
         for bits in 0..if has_early { 8 } else { 0 } {
-            let (module, start, has_f16) = (module.clone(), start.clone(), gpu.has_f16);
+            let (module, start, has_f16, air) = (module.clone(), start.clone(), gpu.has_f16, making.air.clone());
             let d = WorldDescriptor::new(gpu, &pipeline_layout, Variant::from_bits(bits));
             orders.push((When::First, Order::new(format!("painted look {bits}"), move || {
-                let m = module(with_halves(has_f16, wgsl::every_look().into()));
+                let m = module(with_halves(has_f16, shared(&air, wgsl::every_look()).into()));
                 d.set_module(&m);
                 start(&d.whole, m)
             })));
@@ -2576,7 +2590,7 @@ impl Engine {
         // Of what isn't solid a pixel may be seen through in any case, so there one text is as fast as another.
         let single = (0..8).map(Variant::from_bits).filter(|v| !has_early || v.alpha == Alpha::Solid);
         for variant in single.clone() {
-            let (module, start, bits) = (module.clone(), start.clone(), variant.bits());
+            let (module, start, bits, air) = (module.clone(), start.clone(), variant.bits(), making.air.clone());
             let low = gpu.setup.floors;
             let (d, has_f16) = (WorldDescriptor::new(gpu, &pipeline_layout, variant), gpu.has_f16);
             let when = if has_early { When::Rest } else { When::First };
@@ -2587,7 +2601,7 @@ impl Engine {
                     Alpha::Mask => wgsl::cut_where_it_can(),
                     alpha => wgsl::group(&[], alpha),
                 };
-                let m = module(with_halves(has_f16, code.into()));
+                let m = module(with_halves(has_f16, shared(&air, code).into()));
                 d.set_module(&m);
                 start(&d.whole, m)
             })));

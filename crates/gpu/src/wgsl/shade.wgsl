@@ -21,6 +21,7 @@ struct LampRow { pos: vec3f, range: f32, color: vec3f, live: i32, dir: vec3f, pu
 // some correct shaders ("ExpressionAlreadyInScope"), and Firefox and the Mac app read WGSL with naga.
 const ws_has_numbers: bool = true;   // some of its textures are tiles of numbers
 const ws_has_small: bool = true;     // some of them may lie in `ws_small`
+const ws_has_air: bool = true;       // it has some of the world's air: `ZoneRow::air`
 var<private> ws_lamps_here: vec3u;   // the lamps that reach this cluster, as in SeenRow
 
 struct VertexIn {
@@ -399,7 +400,7 @@ fn ws_wood(z: ZoneRow) -> f32 { return smoothstep(0.0035, 0.006, z.fog.w + z.sky
 // on the other side. w: how much of it there is; a wood has none on the first metres, so what is near stays dark against it.
 fn ws_haze_tone(p: PixelIn, z: ZoneRow) -> vec4f {
   let how = ws_frame.air[4];
-  if (ws_frame.air[0].x <= 0.0 || z.air.y <= 0.0) { return vec4f(1.0); }
+  if (!ws_has_air || ws_frame.air[0].x <= 0.0 || z.air.y <= 0.0) { return vec4f(1.0); }
   let wood = ws_wood(z);
   if (how.x <= 0.0 || wood <= 0.0) { return vec4f(1.0); }
   // Over the crowns it is as it was, only thinner: a bright one would be a white wall.
@@ -474,7 +475,7 @@ fn ws_one_air(color: vec3f, p: PixelIn, z: ZoneRow) -> vec3f {
   return color * left + sky * ((far * hue + low * (1.0 - far) * 1.2) / max(z.sun_col.w, 1e-6));
 }
 fn ws_fog(color: vec3f, p: PixelIn, z: ZoneRow) -> vec3f {
-  if (ws_frame.air[0].x <= 0.0 || all(z.air <= vec4f(0.0))) { return ws_own_fog(color, p, z); }
+  if (!ws_has_air || ws_frame.air[0].x <= 0.0 || all(z.air <= vec4f(0.0))) { return ws_own_fog(color, p, z); }
   var lit = color;
   if (ws_frame.air[3].w > 0.0 && z.air.y > 0.0) { lit = mix(color, ws_two_lights(color, p, z), z.air.y); }
   // Who looks at a zone from far outside sees it through the world's air more than through its own.

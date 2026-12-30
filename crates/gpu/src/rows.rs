@@ -638,6 +638,8 @@ pub struct DrawArgs {
 /// How a device is opened, and what it does without: things that some cards can't bear.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Setup {
+    /// The page draws the world's air, if a zone asks for it: `Renderer::has_air`.
+    pub air: bool,
     /// Samples a pixel of the world is drawn with: 1, or 4 for smooth edges.
     pub samples: u32,
     /// Can time its passes. With macOS 27 and Chrome 157 an M5 loses the card soon after with
@@ -1559,10 +1561,10 @@ pub(crate) mod tests {
         let shade = include_str!("wgsl/shade.wgsl");
         assert!(shade.contains("fn ws_beyond(color: vec3f, p: PixelIn, z: ZoneRow) -> vec3f {\n  if (ws_frame.up.w == 0.0) { return color; }\n"));
         // The haze itself is the same sum as before it had a name. Without one air for the world its tone is 1.
-        assert!(shade.contains("  if (ws_frame.air[0].x <= 0.0 || z.air.y <= 0.0) { return vec4f(1.0); }\n"));
+        assert!(shade.contains("  if (!ws_has_air || ws_frame.air[0].x <= 0.0 || z.air.y <= 0.0) { return vec4f(1.0); }\n"));
         // And a zone that asks for nothing of the world's air gets just that sum.
         let fog = shade.split("\nfn ws_fog(").nth(1).unwrap().lines().nth(1).unwrap();
-        assert_eq!(fog, "  if (ws_frame.air[0].x <= 0.0 || all(z.air <= vec4f(0.0))) { return ws_own_fog(color, p, z); }");
+        assert_eq!(fog, "  if (!ws_has_air || ws_frame.air[0].x <= 0.0 || all(z.air <= vec4f(0.0))) { return ws_own_fog(color, p, z); }");
         assert!(shade.contains("  return max(exp(-depth * depth - low), least);\n"));
         assert!(shade.contains("  return ws_beyond(mix(ws_fog_color(p.view, z) * tone.rgb, color, ws_left(depth * tone.w, low * tone.w, z.amb_up.w)), p, z);\n"));
     }
