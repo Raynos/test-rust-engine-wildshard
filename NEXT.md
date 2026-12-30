@@ -57,7 +57,13 @@ Jake on 30 December, after going there on a phone: "when i went there on the pho
 
 - **Known:** the phones' city is a file of about 44 MB that only starts to load when one comes near or jumps there. One stands before a still
   picture meanwhile, and the page says too little about it.
-- **First measure it** on a real iPhone, over ordinary mobile data and over Wi-Fi, from the jump until the city stands sharp: seconds, MB, what
+- **Measured once, the good case** (61.2, a real iPhone 13, Wi-Fi, a jump by the map, the city already stored on the phone): the city's first picture after
+  3.5 s, sharp after 5.4 s. Only 2.3 of the 388 MB of files around that place came over the line. 18 FPS in the first second, then 48 to 55.
+  8 shaders were made meanwhile, and the page says nothing about them.
+- **Not measured, and probably what Jake met:** the same with nothing stored, or over mobile data. Then all of it has to come first.
+- **Also seen:** the still picture shows the lively market, but somebody who flies is set down in the air above the tapped point, that time 39 m up over bare
+  blocks without people. A jump into the city should end where its picture was taken.
+- **First measure the bad case** on a real iPhone, over ordinary mobile data and over Wi-Fi, from the jump until the city stands sharp: seconds, MB, what
   one sees at each moment, how many shaders wait, and what the page says.
 - **Then mend it:** a clear progress with MB as on the first loading screen; what stands around the arrival first; the shaders made ahead.
 - **Done when** the page says at every moment what it waits for and how much is left, and the way in is measurably shorter than before.
