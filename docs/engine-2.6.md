@@ -196,6 +196,7 @@ The parts below were written on 27 and 28 December, and their numbers are of tha
 10. **A clean engine:** everything from the code review, objective 7.
 
 11. **Release 61.2:** online since 30 December. Sky Reach's original, the last of the nine zones. [What is in it](release-61.2.md)
+12. **Release 61.3:** online since 30 December. A loading screen that tells the truth, and a stuck hoverboard frees itself. [What is in it](release-61.3.md)
 
 **Beside all of these runs [the 1 GB plan](memory-1gb-plan.md).** Its steps ride with whichever release they are ready for.
 
