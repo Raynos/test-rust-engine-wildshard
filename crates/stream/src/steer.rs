@@ -92,6 +92,9 @@ const ASIDE: f32 = 0.643;
 const AWAY: f32 = -0.17;
 /// Metres within which it is the same place to rest at.
 const NEAR_BY: f32 = 20.0;
+/// What didn't fit behind the camera doesn't fit so many metres on either, nor after so small a turn (the cosine of 10 degrees). Who
+/// keeps turning a little would else have it brought back and thrown out again for ever.
+const SAME_BEHIND: (f32, f32) = (5.0, 0.985);
 /// The one mark for every rest: as full as this, whichever way one came, by a jump as well.
 const MARK: f32 = 0.965;
 /// So much over it is still that mark.
@@ -382,9 +385,10 @@ pub(crate) struct Sizes {
     risen_s: f32,
     /// Seconds of this rest in which nothing was on its way any more.
     quiet_s: f32,
-    /// Something behind the camera was brought back in this rest. And the halvings it had to go again by, if it didn't fit.
+    /// Something behind the camera was brought back here. The halvings it had to go again by, if it didn't fit, and where that was.
     brought_back: bool,
     behind_least: f32,
+    behind_at: (WorldPos, V3),
     /// The level that turned out too fine in this rest. What fits lies between it and what is shown.
     too_fine: Option<f32>,
     /// What was shown before the last rise of this rest. That fitted, so giving way goes no further back.
@@ -530,6 +534,7 @@ impl Sizes {
             quiet_s: 0.0,
             brought_back: false,
             behind_least: 0.0,
+            behind_at: Default::default(),
             too_fine: None,
             fitted: None,
             rest_rises: 0,
@@ -1581,18 +1586,19 @@ impl Brain {
     }
 
     /// What isn't there can't say what hangs on it, so more may seem to fit behind the camera than does. Whoever stands
-    /// still finds that out once and not over and over.
+    /// still finds that out once and not over and over, and so does who only looks about a little.
     fn let_go_behind(&mut self, behind: f32) {
         let was = self.winners.behind;
         self.set_behind(behind);
         let now = self.winners.behind;
         // Also on arrival: while this goes on, that has no end.
-        let still = self.moved == 0.0 && !self.sizes.turned;
         let z = &mut self.sizes;
-        if still && now > was && z.brought_back {
+        if now > was && z.brought_back {
             z.behind_least = now;
         }
-        z.brought_back |= still && now < was;
+        if now < was && !z.brought_back {
+            (z.brought_back, z.behind_at) = (true, (self.cam, z.dir));
+        }
     }
 
     /// Nobody sees it, so it may change at once.
@@ -1916,6 +1922,10 @@ impl Brain {
             z.rest.turned = z.rest.turned.min(dot(z.dir, z.rest.dir));
             (z.rest_rises, z.lets_go, z.risen_s) = (0, false, 0.0);
             (z.too_fine, z.fitted) = (None, None);
+        }
+        // A rest looks once for itself: less is loaded ahead there.
+        let (at, dir) = z.behind_at;
+        if was < RESTS_S && self.rested_s >= RESTS_S || len(cam.rel(&at)) > SAME_BEHIND.0 || dot(z.dir, dir) < SAME_BEHIND.1 * len(z.dir) * len(dir) {
             (z.brought_back, z.behind_least) = (false, 0.0);
         }
         // The goal goes back up as soon as nobody turns, and then what a look aside would have needed is forgotten.

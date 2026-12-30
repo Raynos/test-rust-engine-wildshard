@@ -193,3 +193,50 @@ fn it_comes_to_rest_with_pages_in_pieces_and_too_few_tiles() {
     }
     assert!(bad.is_empty(), "not at rest in {} of 60:\n{}", bad.len(), bad.join("\n"));
 }
+
+/// Whoever stands still loads nothing for ever, and neither does who only looks about a little: where a store is just so full, what lies
+/// behind the camera was brought back and thrown out again every 10 frames. The eye is told in each frame, as a page does it.
+#[test]
+fn who_stands_there_loads_nothing_for_ever() {
+    let world = world();
+    let mut stays = Vec::new();
+    for turn in 0..4 {
+        for pages in [1600, 2000, 2400, 3200, 4800, 8192] {
+            stays.push((pages, true, Fill::AtRest, turn));
+        }
+        stays.extend([(2400, false, Fill::AtRest, turn), (2400, false, Fill::InTurns, turn), (2400, true, Fill::InTurns, turn)]);
+    }
+    let count = |(pages, sways, fill, turn): (u32, bool, Fill, u32)| {
+        let mut r = rig_with(&world, pages, 12.0, 5500, true);
+        (r.brain.cfg.begins_least, r.brain.cfg.fill_gaps) = (false, fill);
+        for _ in 0..120 {
+            r.frame(FROM, [0.0; 3], false, &mut |work| work());
+        }
+        let mut slots = r.host.gpu.slots.clone();
+        let mut gone = std::collections::HashMap::new();
+        let mut again = 0;
+        // 30 s to come to rest, then 60 s in which nothing may come back that went less than 10 s before.
+        for f in 0..5400u32 {
+            let sway = if sways { (f as f32 / 60.0).sin() * 0.0017 } else { 0.0 };
+            let (sin, cos) = (turn as f32 * std::f32::consts::FRAC_PI_2 + sway).sin_cos();
+            r.brain.look([cos, 0.0, sin]);
+            r.frame(TO, [0.0; 3], f == 0, &mut |work| work());
+            for (was, now) in slots.iter_mut().zip(&r.host.gpu.slots).filter(|(was, now)| was != now) {
+                again += u32::from(f >= 1800 && gone.get(&(now.content, now.group, now.part)).is_some_and(|g| f - g < 600));
+                gone.insert((was.content, was.group, was.part), f);
+                *was = *now;
+            }
+        }
+        let s = &r.brain.stats;
+        let says = format!("{pages} pages, {}, direction {turn}, {}: {again} came again; detail {:.3}, {:.2} full, behind {:.2}", if sways { "sways" } else { "still" }, if fill == Fill::AtRest { "small" } else { "large" }, s.quality, s.full[0], s.behind);
+        println!("REST {says}");
+        (again > 0).then_some(says)
+    };
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let bad: Vec<String> = std::thread::scope(|s| {
+        let work = || std::iter::from_fn(|| stays.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)).copied()).filter_map(count).collect::<Vec<_>>();
+        let hands: Vec<_> = (0..4).map(|_| s.spawn(work)).collect();
+        hands.into_iter().flat_map(|h| h.join().unwrap()).collect()
+    });
+    assert!(bad.is_empty(), "loads at rest in {} of {}:\n{}", bad.len(), stays.len(), bad.join("\n"));
+}

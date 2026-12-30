@@ -132,3 +132,116 @@ fn whoever_glides_over_nothing_is_left_alone_but_not_under_the_ground() {
     let (glided, w) = glides(Vec3::new(5.0, -5.0, 5.0));
     assert!(glided > 0 && w.counts.rescued == 1 && w.feet().distance(home) < 0.5, "{glided}: {w:?}");
 }
+
+/// The ledge at the end of a long floor lets nobody stay: whoever keeps their keys down is off it again at once.
+#[test]
+fn whoever_falls_off_the_same_place_again_and_again_goes_further_back() {
+    let t = land(&block(Vec3::new(-60., -2., -5.), Vec3::new(0., 0., 5.)), false);
+    let mut w = on(Vec3::new(-40.0, 0.0, 0.0));
+    go(&t, &mut w, Vec3::ZERO, 0.5);
+    let mut backs = Vec::new();
+    for _ in 0..(90.0 / DT) as u32 {
+        let was = w.counts.rescued;
+        go(&t, &mut w, Vec3::X, DT);
+        if w.counts.rescued > was {
+            backs.push(w.feet().x);
+        }
+        if backs.len() == 3 {
+            break;
+        }
+    }
+    assert!(backs.len() == 3 && backs[..2].iter().all(|x| *x > -3.0), "{backs:?}");
+    assert!((-20.0..-3.0).contains(&backs[2]) && w.feet().y.abs() < 0.1, "{backs:?}, {w:?}");
+    go(&t, &mut w, Vec3::ZERO, 1.0);
+    assert!(w.stands_on().is_some() && !w.is_lost(), "{w:?}");
+}
+
+/// An ordinary fall ends where it always did, however often, if they were elsewhere in between.
+#[test]
+fn a_fall_now_and_then_goes_back_to_the_last_place() {
+    let t = land(&block(Vec3::new(-60., -2., -5.), Vec3::new(0., 0., 5.)), false);
+    let mut w = on(Vec3::new(-20.0, 0.0, 0.0));
+    for i in 1..6 {
+        while w.counts.rescued < i {
+            go(&t, &mut w, Vec3::X, DT);
+        }
+        assert!(w.feet().x > -3.0, "{i}: {w:?}");
+        go(&t, &mut w, -Vec3::X, 2.0);
+        assert!(w.feet().x < -4.0 && w.stands_on().is_some(), "{i}: {w:?}");
+    }
+}
+
+/// After a page was loaded anew no older place is known. A place in the air, where nobody can stand, is left all the same.
+#[test]
+fn a_home_where_nobody_can_stand_is_given_up() {
+    let t = land(&block(Vec3::new(-60., -2., -5.), Vec3::new(0., 0., 5.)), false);
+    let mut w = on(Vec3::new(3.0, 1.0, 0.0)).with_home(Some(Vec3::new(2.0, 1.0, 0.0)));
+    go(&t, &mut w, Vec3::ZERO, 90.0);
+    let c = w.counts.rescued;
+    go(&t, &mut w, Vec3::ZERO, 10.0);
+    assert!(w.stands_on().is_some() && !w.is_lost() && w.feet().y.abs() < 0.1 && w.counts.rescued == c && c <= 6, "{w:?}");
+}
+
+/// A gap between two walls, narrower than they are: it lets them stand for a moment now and then, and that is no standing.
+#[test]
+fn a_gap_that_holds_whoever_is_put_back_is_left() {
+    let far = block(Vec3::new(-60., -2., -5.), Vec3::new(0., 0., 5.));
+    for wide in [0.3, 0.45, 0.55, 0.58] {
+        let left = block(Vec3::new(1.0, -30.0, -5.0), Vec3::new(4.0, 30.0, 5.0));
+        let right = block(Vec3::new(4.0 + wide, -30.0, -5.0), Vec3::new(7.0, 30.0, 5.0));
+        let t = land(&[far.clone(), left, right].concat(), false);
+        let gap = Vec3::new(4.0 + wide / 2.0, 1.0, 0.0);
+        let mut w = on(gap).with_home(Some(gap));
+        // Once they are taken back to it, and once more beside it: ten seconds each, so that whoever can wriggle out does.
+        go(&t, &mut w, Vec3::ZERO, 26.0);
+        let c = w.counts.rescued;
+        go(&t, &mut w, Vec3::ZERO, 15.0);
+        assert!(w.stands_on().is_some() && !w.is_lost() && w.feet().distance(gap) > 1.0 && w.counts.rescued == c, "{wide}: {w:?}");
+        let from = w.feet();
+        go(&t, &mut w, -Vec3::X, 0.5);
+        assert!(w.feet().distance(from) > 1.0, "{wide}: {w:?}");
+    }
+}
+
+/// The same gap, for somebody who falls into it from high above: back to where they fell from. A nook that they only
+/// walk or hop into lets them jump out again and holds nobody, so nobody is taken out of it.
+#[test]
+fn whoever_falls_deep_into_a_gap_comes_back_up() {
+    for wide in [0.3, 0.45, 0.55, 0.58] {
+        let floor = block(Vec3::new(-20., 38., -5.), Vec3::new(3.9, 40., 5.));
+        let left = block(Vec3::new(1.0, -30.0, -5.0), Vec3::new(4.0, 20.0, 5.0));
+        let right = block(Vec3::new(4.0 + wide, -30.0, -5.0), Vec3::new(7.0, 50.0, 5.0));
+        let t = land(&[floor, left, right].concat(), false);
+        let mut w = on(Vec3::new(0.0, 40.0, 0.0));
+        go(&t, &mut w, Vec3::ZERO, 0.5);
+        go(&t, &mut w, Vec3::X, 4.0);
+        go(&t, &mut w, Vec3::ZERO, 20.0);
+        assert!(w.stands_on().is_some() && !w.is_lost() && w.feet().y > 19.0, "{wide}: {w:?}");
+    }
+}
+
+/// Whoever stands on good ground and only pushes against a rock is left there, though they came from a little way off.
+#[test]
+fn whoever_pushes_against_a_rock_stays_where_they_stand() {
+    let rocks = [block(Vec3::new(1.0, 0.0, -5.0), Vec3::new(4.0, 9.0, 5.0)), block(Vec3::new(-0.2, 0.0, 0.5), Vec3::new(1.0, 9.0, 5.0))];
+    let t = land(&[floor(0.0), rocks.concat()].concat(), false);
+    let mut w = on(Vec3::new(0.1, 0.0, 0.0));
+    go(&t, &mut w, Vec3::ZERO, 0.5);
+    go(&t, &mut w, Vec3::X, 12.0);
+    assert!(w.counts.rescued == 0 && w.feet().x > 0.3 && w.stands_on().is_some(), "{w:?}");
+}
+
+/// Whoever runs into a nook with steep sides is left there for as long as a key is down, and is taken out after they let go.
+#[test]
+fn whoever_still_tries_is_left_alone() {
+    let left = block(Vec3::new(1.0, -30.0, -5.0), Vec3::new(4.0, 30.0, 5.0));
+    let right = block(Vec3::new(4.45, -30.0, -5.0), Vec3::new(7.0, 30.0, 5.0));
+    let far = block(Vec3::new(-60., -2., -5.), Vec3::new(0., 0., 5.));
+    let t = land(&[far, left, right].concat(), false);
+    let gap = Vec3::new(4.225, 1.0, 0.0);
+    let mut w = on(gap).with_home(Some(gap));
+    go(&t, &mut w, Vec3::X, 30.0);
+    assert_eq!(w.counts.rescued, 0, "{w:?}");
+    go(&t, &mut w, Vec3::ZERO, 26.0);
+    assert!(w.counts.rescued > 0 && w.stands_on().is_some(), "{w:?}");
+}

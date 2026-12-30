@@ -165,10 +165,11 @@ fn a_smaller_picture_asks_for_fewer_tiles() {
         assert_eq!((sharp, changes, asks), (1.0, 0, 0), "{share} of the rows, {drawn} of the picture: no rest");
         tiles
     };
-    // Fewer rows alone leave the textures as they are.
+    // Fewer rows alone bring zones' own look nearer, and the tiles that only it reads go. With a smaller picture that look stays where it
+    // is with all rows, and so do its tiles: what is left to save is 4 % in this world. Before the look stayed it was more than 10 %.
     let [whole, rows_alone, both, again] = [(1.0, 1.0), (0.8, 1.0), (0.79, 0.8), (1.0, 1.0)].map(|(share, drawn)| goes(share, drawn));
     println!("tiles: {whole} whole, {rows_alone} with fewer rows, {both} with a smaller picture too, {again} again");
-    assert!(both * 10 < rows_alone * 9, "{both} for {rows_alone}");
+    assert!(both * 100 < whole * 97 && both < rows_alone, "{both} for {whole}, and {rows_alone} with fewer rows alone");
     assert!((whole..=whole + whole / 10).contains(&again));
 }
 

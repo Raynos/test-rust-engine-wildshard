@@ -84,6 +84,14 @@ const TRIES: u8 = 6;
 const HEADROOM: f32 = 0.08;
 /// Put back this near to where it was put back before is the same place, in metres.
 const AGAIN: f32 = 3.0;
+/// Put back to the same place so many times on end, and falling once more, they go to an older one: that place lets nobody stay.
+const OFTEN: u32 = 2;
+/// Older places to go back to are so many metres apart.
+const HOMES: f32 = 8.0;
+/// Whoever was put back and stands nowhere for so many seconds hangs, and goes to an older place too.
+const LETS_STAND: f32 = 2.0;
+/// Whoever has found no real ground for so many seconds, within so many metres, bobs up and down between rocks.
+const BOBS: (f32, f32) = (10.0, 5.0);
 /// Whoever stays within so many metres gets nowhere. After so many seconds of trying it is looked at whether anything
 /// leads out of there, and after so many more they are led out if nothing does.
 const STAYS: f32 = 4.0;
@@ -289,6 +297,15 @@ impl Crumbs {
     }
 }
 
+/// Whoever gets no real ground under them where they were put back to.
+#[derive(Clone, Copy, Debug)]
+struct Hung {
+    at: Vec3,
+    secs: f32,
+    /// How long they have stood on something without a break, if not firmly.
+    stands: f32,
+}
+
 /// All places are its feet, in metres from the same point as `Near::at`.
 #[derive(Clone, Copy, Debug)]
 pub struct Walker {
@@ -303,6 +320,14 @@ pub struct Walker {
     jumps: u8,
     /// The last place it stood firmly.
     firm: Option<Vec3>,
+    /// Where it stood firmly before that, some way apart, the latest first.
+    homes: [Option<Vec3>; 4],
+    /// Its ground is only what holds it wedged.
+    propped: bool,
+    /// Since it was put back here, it hasn't stood on real ground or left.
+    hung: Option<Hung>,
+    /// Where it was when it last had real ground, or came on from there, and for how many seconds it hasn't had any since.
+    bobs: (Vec3, f32),
     /// The eyes are this much away from where they should be, after a step.
     lag: f32,
     lag_before: f32,
@@ -428,19 +453,20 @@ fn top(touch: Here, near: &[Near], at: Vec3) -> Option<Vec3> {
 
 /// Where somebody goes who has no firm place to go back to.
 pub(crate) fn nearest(touch: Here, near: &[Near], at: Vec3, began: Vec3) -> Option<Vec3> {
-    top(touch, near, at).or_else(|| beside(touch, near, began, 1.0))
+    top(touch, near, at).or_else(|| beside(touch, near, began, 1.0, None))
 }
 
 /// The nearest ground round a place, `least` metres off or more, for whoever has no firm place to go back to: they fell
-/// off an edge or into a hole before they ever stood firmly.
-fn beside(touch: Here, near: &[Near], from: Vec3, least: f32) -> Option<Vec3> {
+/// off an edge or into a hole before they ever stood firmly. `up`: no more than so much higher.
+fn beside(touch: Here, near: &[Near], from: Vec3, least: f32, up: Option<f32>) -> Option<Vec3> {
     let ball = Body::ball(RADIUS);
     let rings = std::iter::successors(Some(least), |far| Some(far * 2.0));
     rings.take_while(|far| *far <= 64.0).find_map(|far| {
         (0..8).find_map(|side| {
             let (s, c) = (side as f32 * std::f32::consts::FRAC_PI_4).sin_cos();
-            let above = from + Vec3::new(c * far, 4.0 + far, s * far);
-            let hit = touch.sweep(near, &ball, above, Vec3::Y * -(4.0 + far) * 2.0)?;
+            let high = up.unwrap_or(4.0 + far);
+            let above = from + Vec3::new(c * far, high, s * far);
+            let hit = touch.sweep(near, &ball, above, Vec3::Y * -(high + 4.0 + far))?;
             let to = Vec3::new(above.x, hit.point.y + 0.1, above.z);
             let free = hit.part > 0.0 && hit.normal.y > touch.stands(near, to) && !touch.inside(near, middle(to));
             free.then_some(to)
@@ -566,6 +592,10 @@ impl Walker {
             settled: false,
             jumps: 0,
             firm: None,
+            homes: [None; 4],
+            propped: false,
+            hung: None,
+            bobs: (feet, 0.0),
             lag: 0.0,
             lag_before: 0.0,
             rest: 0.0,
@@ -700,9 +730,12 @@ impl Walker {
         self.feet -= by;
         self.before -= by;
         self.firm = self.firm.map(|f| f - by);
+        self.homes = self.homes.map(|h| h.map(|p| p - by));
         self.hangs -= by;
         self.anchor -= by;
         self.pit = self.pit.map(|p| p - by);
+        self.hung = self.hung.map(|h| Hung { at: h.at - by, ..h });
+        self.bobs.0 -= by;
         self.brink = self.brink.map(|b| b.map(|p| p - by));
         self.trail = self.trail.map(|t| t.map(|p| p - by));
         self.began -= by;
@@ -856,6 +889,7 @@ impl Walker {
             self.velocity = by.turn(self.velocity);
             (self.anchor, self.hangs) = (by.of(self.anchor), by.of(self.hangs));
             self.pit = self.pit.map(|p| by.of(p));
+            self.hung = self.hung.map(|h| Hung { at: by.of(h.at), ..h });
             self.climb.goes_along(|p| by.of(p), |v| by.turn(v));
         }
         // A jump still leads off.
@@ -1497,21 +1531,65 @@ impl Walker {
                 && self.settled
                 && !self.blown.is_no_home(&touch.air, near, self.feet)
             {
-                if let Some(from) = self.firm.filter(|f| self.fell && f.y - self.feet.y > FELL) {
-                    // A step back from the edge, if they came along there.
-                    let before = self.trail.iter().flatten().find(|p| (0.5..2.5).contains(&p.distance(from)) && (p.y - from.y).abs() < 1.0);
-                    self.brink = Some([before.copied().unwrap_or(from), self.feet]);
+                if !self.propped {
+                    if let Some(from) = self.firm.filter(|f| self.fell && f.y - self.feet.y > FELL) {
+                        // A step back from the edge, if they came along there.
+                        let before = self.trail.iter().flatten().find(|p| (0.5..2.5).contains(&p.distance(from)) && (p.y - from.y).abs() < 1.0);
+                        self.brink = Some([before.copied().unwrap_or(from), self.feet]);
+                    }
+                    self.fell = false;
+                    self.firm = Some(self.feet);
+                    if self.homes[0].is_none_or(|p| p.distance(self.feet) > HOMES) {
+                        self.homes.rotate_right(1);
+                        self.homes[0] = Some(self.feet);
+                    }
+                    // Away from there, it is no longer the same fall.
+                    self.back = self.back.filter(|b| b.0.distance(self.feet) < AGAIN);
                 }
-                self.fell = false;
-                self.firm = Some(self.feet);
-                // Away from there, it is no longer the same fall.
-                self.back = self.back.filter(|b| b.0.distance(self.feet) < AGAIN);
                 if self.trail[0].is_none_or(|p| p.distance(self.feet) > 1.5) {
                     self.trail = [Some(self.feet), self.trail[0]];
                 }
             }
         }
         let falls = self.ground.is_none() && !swims && !self.blown.is_carried() && !self.carried.is_on();
+        // Held by what they were put back into, they don't fall, and nothing below would ever help them.
+        // Wedged between two walls they stand for a moment now and then, and that is no standing. Whoever fell in there by
+        // themselves gets longer, since many can still wriggle out.
+        let stands = self.ground.is_some() && !self.propped;
+        // On a glider, in water, in an air stream or on something that moves.
+        let borne = self.glide.is_open() || !falls && self.ground.is_none();
+        let free = borne || stands && self.settled;
+        // As long as a key is down they are still trying by themselves, and the clocks stand still.
+        let step = if self.steers || wish.jump || wish.holds { 0.0 } else { STEP };
+        self.hung = self.hung.filter(|h| !free && h.stands < HANGS && h.at.distance(self.feet) < 1.0).map(|h| Hung {
+            secs: h.secs + step,
+            stands: if stands { h.stands + STEP } else { 0.0 },
+            ..h
+        });
+        self.bobs = if stands || borne || self.bobs.0.distance(self.feet) > BOBS.1 { (self.feet, 0.0) } else { (self.bobs.0, self.bobs.1 + step) };
+        let bobs = self.bobs.1 > BOBS.0;
+        if bobs || self.hung.is_some_and(|h| h.secs > LETS_STAND) {
+            // The last place first, unless it was just that place, or they have been put back there before.
+            let tried = |f: Vec3| f.distance(self.feet) < 1.0 || self.back.is_some_and(|b| b.0.distance(f) < 1.0);
+            let older = !bobs || self.firm.is_none_or(tried);
+            if older && !self.goes_further_back() {
+                // Beside it then, further off each time, and not on top of whatever is over them.
+                let least = 2.0_f32.powi(self.back.map_or(0, |b| b.1.min(5)) as i32);
+                let from = self.firm.unwrap_or(self.began);
+                let to = beside(touch, near, from, least, Some(2.0)).or_else(|| beside(touch, near, self.began, 1.0, Some(2.0)));
+                if let Some(to) = to {
+                    self.counts.rescued += 1;
+                    self.firm = Some(to);
+                    self.put_back(to);
+                } else {
+                    // There is nothing. They stay where they are, and it is looked again later.
+                    (self.bobs, self.hung) = ((self.feet, 0.0), None);
+                }
+                return;
+            }
+            self.rescue(touch, near);
+            return;
+        }
         if touch
             .lowest(near)
             .is_some_and(|low| self.feet.y < low - LOST)
@@ -1530,6 +1608,7 @@ impl Walker {
         *self = Self {
             counts,
             firm: Some(back),
+            homes: self.homes,
             began: self.began,
             back: self.back,
             crumbs: self.crumbs,
@@ -1546,8 +1625,15 @@ impl Walker {
     /// Back to the last firm ground, or to whatever is on top here.
     fn rescue(&mut self, touch: Here, near: &[Near]) {
         self.counts.rescued += 1;
+        let times = |to: Vec3| self.back.filter(|b| b.0.distance(to) < AGAIN).map_or(0, |b| b.1);
+        let often = self.firm.map_or(0, times);
+        if often >= OFTEN && !self.goes_further_back() && often >= 2 * OFTEN {
+            // No older one is known, as after a page was loaded anew: then as for somebody who never stood firmly.
+            self.firm = None;
+        }
         let nearest = || nearest(touch, near, self.feet, self.began);
         match self.firm.or_else(nearest) {
+            Some(to) if self.firm.is_none() && self.back.is_some_and(|b| b.1 >= OFTEN && b.0.distance(to) < AGAIN) => self.put_back(self.began),
             Some(to) => self.put_back(to),
             None => {
                 // Nothing to stand on far and wide.
@@ -1557,6 +1643,19 @@ impl Walker {
         }
     }
 
+    /// From now on an older place is the one to go back to, if there is one.
+    fn goes_further_back(&mut self) -> bool {
+        let from = self.firm.or(self.back.map(|b| b.0));
+        while let Some(home) = self.homes[0].take() {
+            self.homes.rotate_left(1);
+            if from.is_none_or(|f| f.distance(home) > AGAIN) {
+                self.firm = Some(home);
+                return true;
+            }
+        }
+        false
+    }
+
     fn put_back(&mut self, to: Vec3) {
         let same = self.back.filter(|b| b.0.distance(to) < AGAIN);
         *self = Self {
@@ -1564,6 +1663,8 @@ impl Walker {
             before: to,
             counts: self.counts,
             firm: self.firm,
+            homes: self.homes,
+            hung: Some(Hung { at: to, secs: 0.0, stands: 0.0 }),
             began: self.began,
             back: Some((to, same.map_or(1, |b| b.1 + 1))),
             ..Self::new(to + Vec3::Y * EYES, Vec3::ZERO)
@@ -1587,7 +1688,7 @@ impl Walker {
             self.velocity = Vec3::ZERO;
             return;
         }
-        let under = self.carried.under.take();
+        let (under, propped) = (self.carried.under.take(), self.propped);
         let slope = self.stands(touch, near);
         let stands = touch.stands(near, start);
         let angle = slope.acos();
@@ -1703,7 +1804,8 @@ impl Walker {
                 && support.y >= slope
             {
                 self.ground = Some(support);
-                (self.by_mover, self.hops) = (self.carried.awake, 0);
+                // In a pit they may push themselves off what is far too steep to stand on.
+                (self.by_mover, self.hops, self.propped) = (self.carried.awake, 0, support.y < stands);
                 self.kind = h.kind;
                 self.carried.under = h.on;
                 self.settled = h.normal.dot(support) > 0.95 && support.y >= stands;
@@ -1728,7 +1830,7 @@ impl Walker {
         {
             held = true;
             self.feet = start;
-            self.ground = face;
+            (self.ground, self.propped) = (face, propped);
             self.carried.under = under;
         } else if out.length() <= RADIUS
             || (touch.still().sweep(near, &self.body(), middle(self.feet), out)).is_none()
@@ -1768,7 +1870,8 @@ impl Walker {
                 }
                 if self.wedged > WEDGED {
                     self.ground = Some(Vec3::Y);
-                    self.kind = kind;
+                    // Held there, but not on firm ground: nobody is put back to such a place.
+                    (self.kind, self.propped) = (kind, true);
                     self.pit = Some(self.feet);
                     velocity = Vec3::ZERO;
                 }
