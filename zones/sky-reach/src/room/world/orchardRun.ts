@@ -51,7 +51,10 @@ export class OrchardRun {
     // The line from Oda reaches the launch post near z=2.5. Start the
     // climb on the grass and sweep the board around the rim, keeping the
     // deliberate dive at the lip and both landings on their original lines.
-    const lead = [new Vector3(-192.7, 251.59, 2.8), new Vector3(-187.5, 252.17, 4.97)];
+    // It starts over the bridge, 3.7 m above the feet: a stream takes whoever is on the ground in its first 12 m only, and that high it
+    // takes the board and not the feet. So people walk on into the town. 0.3 m lower it lifts most of them.
+    const overBridge = [new Vector3(-209.5, 253.5, 1.7), new Vector3(-204, 253.4, 2), new Vector3(-200, 253.5, 2.3), new Vector3(-196.5, 254.1, 2.5)];
+    const lead = [...overBridge, new Vector3(-192.7, 251.59, 2.8), new Vector3(-187.5, 252.17, 4.97)];
     const under = zone.h.flows.addRiver('orchard_underpass', [...this.low], 2.8, 17.5, true, { ...coast, secondaryMouth: true, turnLead: 1.4 });
     const over = zone.h.flows.addRiver('orchard_overpass', [...lead, ...this.easy], 4.2, 19, true, coast);
     for (const run of [under, over]) zone.ways.add({
