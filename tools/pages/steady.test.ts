@@ -47,7 +47,7 @@ window.stood = {}; window.looks = 0;
   if (document.getElementById('menu')?.dataset.mode !== 'title' || ![...document.styleSheets].some((s) => /menu\\.css/.test(s.href))) return;
   window.looks++;
   for (const e of document.querySelectorAll('#menu .play, #menu .come, #menu .item, #menu .zones, #menu .cards')) {
-    const r = e.getBoundingClientRect(), at = [r.x, r.y, r.width, r.height].join(), name = e.classList.contains('item') ? e.querySelector('b').textContent : e.className.replace(' away', '');
+    const r = e.getBoundingClientRect(), at = [r.x, r.y, r.width, r.height].join(), name = e.classList.contains('item') ? e.querySelector('b').textContent : e.classList[0];
     if (!r.width && !window.stood[name]) continue;
     const all = window.stood[name] ??= window.looks > 1 ? ['late'] : [], now = r.width ? at : 'gone';
     if (all.at(-1) !== now) all.push(now);
