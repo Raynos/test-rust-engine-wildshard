@@ -36,6 +36,9 @@ test('planks side by side are one box, and loose bits are left out', async () =>
   });
   const faces = (carry: object): number => (carriesOf(open, { raft: { from: 'drawn', ...carry } })!.split('\n')[3]!.split(' ').length - 3) / 3;
   assert.equal(faces({}), 48); assert.equal(faces({ least: .5 }), 36); assert.equal(faces({ least: .5, boxed: true }), 12);
+  // The bolt lies wholly in the box of air, the planks don't; and what is put in its place is there.
+  const air = [{ at: [0, 2, 0], size: [.5, .5, .5] }];
+  assert.equal(faces({ air }), 36); assert.equal(faces({ boxed: true, air }), 12); assert.equal(faces({ boxed: true, air, boxes: air }), 24);
 });
 
 test('an unseen shape that always holds people is there beside what is drawn', async () => {

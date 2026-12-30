@@ -16,6 +16,8 @@ export interface Carry {
   least?: number;
   /** Each loose piece counts as a box round it, and boxes that fill one together are one. For what is built of planks and bars. */
   boxed?: boolean;
+  /** Loose pieces, or their boxes, that lie wholly in one of these are air. For putting `boxes` of your own in place of a shape that came out too coarse. */
+  air?: readonly { at: Vec3; size: Vec3 }[];
   /** Corners that lie this near to each other, sideways and in height, become one, halfway between them. For ships and beasts. */
   coarse?: readonly [number, number];
   /** Boxes in the mover's own metres: their middle and size. */
@@ -55,8 +57,11 @@ function pieces(tris: Vec3[][]): { low: number[]; high: number[]; tris: Vec3[][]
 /** Without loose pieces that are too small to stand on or to bump into. */
 const large = (tris: Vec3[][], least: number): Vec3[][] => pieces(tris).filter((p) => Math.hypot(...p.low.map((v, i) => p.high[i]! - v)) >= least).flatMap((p) => p.tris);
 
+/** Whether a piece lies wholly in one of the boxes. A cell of the file, 1 cm, is all it may stick out. */
+const within = (p: { low: number[]; high: number[] }, air: NonNullable<Carry['air']>): boolean => air.some(({ at, size }) => at.every((v, i) => p.low[i]! >= v - size[i]! / 2 - .01 && p.high[i]! <= v + size[i]! / 2 + .01));
+
 /** Boxes round the loose pieces. Two become one if that adds hardly any room. */
-function boxed(tris: Vec3[][]): Vec3[][] {
+function boxed(tris: Vec3[][], air: NonNullable<Carry['air']>): Vec3[][] {
   const all = pieces(tris), room = (low: number[], high: number[]): number => low.reduce((v, l, i) => v * Math.max(high[i]! - l, .01), 1);
   for (let again = true; again;) {
     again = false;
@@ -67,7 +72,7 @@ function boxed(tris: Vec3[][]): Vec3[][] {
       if (room(low, high) < 1.12 * (room(a.low, a.high) + room(b.low, b.high) - apart)) { a.low = low; a.high = high; all.splice(k, 1); again = true; }
     }
   }
-  return all.flatMap(({ low, high }) => boxOf(low.map((v, i) => (v + high[i]!) / 2) as unknown as Vec3, low.map((v, i) => high[i]! - v) as unknown as Vec3));
+  return all.filter((p) => !within(p, air)).flatMap(({ low, high }) => boxOf(low.map((v, i) => (v + high[i]!) / 2) as unknown as Vec3, low.map((v, i) => high[i]! - v) as unknown as Vec3));
 }
 
 /** Fewer triangles, by making one corner of those in each cell of a grid. */
@@ -124,7 +129,9 @@ function skins(open: OpenPack, mover: number, carry: Carry): Skin[] {
   if (carry.from === 'drawn') for (const c of pack.colliders) if (c.always && !c.onFoot && c.mover === mover && !air(pack.meshes[c.mesh]!.name)) add(carry.surface ?? c.surface, false, placed(open, c.mesh, null));
   if (carry.least) for (const s of out) s.tris = large(s.tris, carry.least);
   if (carry.coarse) for (const s of out) s.tris = coarser(s.tris, carry.coarse, s.both);
-  if (carry.boxed) for (const s of out) { s.tris = boxed(s.tris); s.both = false; }
+  const free = carry.air ?? [];
+  if (carry.boxed) for (const s of out) { s.tris = boxed(s.tris, free); s.both = false; }
+  else if (free.length) for (const s of out) s.tris = pieces(s.tris).filter((p) => !within(p, free)).flatMap((p) => p.tris);
   if (carry.boxes?.length) add(carry.surface ?? 'other', false, carry.boxes.flatMap((b) => boxOf(b.at, b.size)));
   return out.filter((s) => s.tris.length);
 }
