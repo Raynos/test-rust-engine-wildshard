@@ -232,7 +232,7 @@ impl Menu {
             mark(&p, pos2(left, top), if is_low { 54.0 } else { size }, 0.95)
         };
         if !f.is_paused {
-            let says = "Fly anywhere. The world never stops to load.";
+            let says = "Fly anywhere. Places far away load when you go there.";
             look::text_on_picture(&p, pos2(left, y + 10.0), says, PLAIN, TEXT);
             y += 30.0;
         }
@@ -1133,7 +1133,7 @@ mod tests {
         }
         // Not "Numbers in the corner": the page has three ways there, and this app only on and off.
         for text in [
-            "Fly anywhere. The world never stops to load.",
+            "Fly anywhere. Places far away load when you go there.",
             "Go to a zone",
             "Enter goes there, Esc resumes",
             "Where do you want to start?",

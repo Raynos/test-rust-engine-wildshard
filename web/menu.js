@@ -325,7 +325,7 @@
   // Over the still picture on the way to another place: where one goes, and how much of it is still to come.
   const tripName = make("b"), tripFill = make("i"), tripBar = make("div", "bar", tripFill), tripLeft = make("small"), trip = make("div", "trip", tripName, tripBar, tripLeft);
   trip.setAttribute("role", "status");
-  const tag = make("div", "tag", "Fly anywhere. The world never stops to load.");
+  const tag = make("div", "tag", "Fly anywhere. Places far away load when you go there.");
   const playName = make("b", "", "Play"), playFact = make("small");
   const play = button("play", () => (mode === "paused" ? resume(true) : go()), playName, playFact);
   const fill = make("i");

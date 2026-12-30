@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { zstdDecompressSync } from 'node:zlib';
 import { VERSIONS } from './fits.ts';
-import { list as names, lying, today } from './names.ts';
+import { list as names, lying, plain, today } from './names.ts';
 
 const START = '<script type="module">', CHARSET = '<meta charset="utf-8">', here = import.meta.dirname, read = (name: string) => readFileSync(join(here, name), 'utf8');
 const once = (text: string, what: string, name: string) => { if (text.split(what).length !== 2) throw new Error(`${name} should have exactly one ${what}`); };
@@ -103,13 +103,18 @@ export function online(dist: string, data: string): Record<string, string> {
   const late = readdirSync(data).filter((n) => LATE.test(n)).map((n) => `data/${n}`);
   const kept = { ...own, ...Object.fromEntries([...[...ofWorld, ...beside].map((n) => [`data/${named(n)}`, lying(data, n)]), ...late.map((n) => [n, join(data, n.slice(5))])].map(([n, path]) => [n, hashOf(readFileSync(path!))])) };
   const files = `\n<script type="application/json" id="files">${JSON.stringify(kept)}</script>`;
+  // How long each file of the release is, also those that the engine keeps itself: the loading screen counts all that comes.
+  const release = [...new Set([...names(data).split(/\s+/).filter(Boolean), ...readdirSync(data).filter((n) => n.endsWith('.wshard') || LATE.test(n))])];
+  const long = release.flatMap((n) => { const path = [n, plain(n)].map((f) => join(data, f)).find((f) => existsSync(f)); return path ? [[`data/${n}`, statSync(path).size] as const] : []; });
+  const weighed = [...Object.keys(own).map((n) => [n, statSync(join(dist, n)).size] as const), ...long];
+  const weights = zones ? `\n<script type="application/json" id="weights">${JSON.stringify(Object.fromEntries(weighed))}</script>` : '';
   const address = (name: string) => (own[name] ? `${name}?v=${own[name]}` : name);
   const list = zones ? `\n<script type="application/json" id="zones">${JSON.stringify(zones).replaceAll('<', '\\u003c')}</script>` : '';
   const first = [...FIRST.filter((n) => n === 'page.html' || existsSync(join(dist, n))).map(address), ...(begin.length ? begin : (ofWorld.length ? ofWorld : ['world.wsworld']).map((n) => `data/${named(n)}`))];
   return {
     'index.html': opens.replace(empty, () => wait).replace(app, () => asks),
     // Without shared memory the engine can't run, and the loading screen says so.
-    'page.html': html.replace(/"\.\/([\w/-]+\.\w+)"/g, (_, name) => `"./${address(name)}"`).replace(CHARSET, () => heads + files + list).replace(START, `${START}\n  if (!crossOriginIsolated) await new Promise(() => {});`),
+    'page.html': html.replace(/"\.\/([\w/-]+\.\w+)"/g, (_, name) => `"./${address(name)}"`).replace(CHARSET, () => heads + files + weights + list).replace(START, `${START}\n  if (!crossOriginIsolated) await new Promise(() => {});`),
     'isolate.js': js.replace(none, `const BEGIN = ${JSON.stringify(first)};`).replace(upright, `const TALL = ${JSON.stringify(own[tall] ? address(tall) : '')}`).replace(empty, () => wait),
   };
 }

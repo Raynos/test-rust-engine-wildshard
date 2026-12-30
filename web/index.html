@@ -179,6 +179,12 @@
   #loading .row[data-state=on] { color: #fff; }
   #loading .row[data-state=done] { color: rgba(214, 233, 242, .92); }
   #loading .row > :first-child { color: var(--cyan); }
+  #loading .whole { font-size: 12px; color: var(--text); }
+  #loading .whole:empty, #loading .away[hidden], #loading .away p { display: none; }
+  #loading .away { color: var(--dim); }
+  #loading .away h2 { margin-top: 14px; color: var(--dim); }
+  #loading .away .pairs span:last-child { flex: none; }
+  #loading .away p { margin: 0; }
   #loading .pairs { display: grid; grid-template-columns: 1fr 1fr; gap: 0 22px; }
   #loading .pairs div { display: flex; justify-content: space-between; gap: 8px; padding: 1px 0; border-bottom: 1px solid var(--faint); white-space: nowrap; min-width: 0; }
   #loading .pairs span:first-child { color: var(--dim); }
@@ -246,6 +252,9 @@
     #loading .fault { margin-top: 12px; padding: 14px 16px 16px; font-size: 13px; }
     #loading .fault h1 { font-size: 24px; }
     #loading .fault .keys > * { flex: 1; }
+    #loading .whole { font-size: 11px; }
+    #loading .away .pairs { display: none; }
+    #loading .away p { display: block; font-size: 10.5px; }
   }
   /* The narrowest phones: speed and time stand beside the bar, under name and amount. */
   @media (max-width: 379px) and (max-aspect-ratio: 1/1) {
@@ -354,19 +363,20 @@
     <header>
       <div class="mark">WILD<b>SHARD</b></div>
       <div class="world" data-el="world">Opening the world</div>
-      <div class="tag">Engine 2. One wait now, and none while you fly.</div>
+      <div class="tag">Engine 2. One wait now. Places far away load when you go there.</div>
     </header>
     <div class="top">
       <div class="share"><span data-el="share">0</span><small>%</small></div>
       <dl>
         <div><dt>Clock</dt><dd data-el="clock" data-clock>00:00.0</dd></div>
         <div><dt>Time left</dt><dd data-el="left" data-clock>…</dd></div>
-        <div><dt>Downloaded</dt><dd data-el="bytes">…</dd></div>
+        <div><dt>Needed to play</dt><dd data-el="bytes">…</dd></div>
         <div><dt>Speed</dt><dd data-el="speed">…</dd></div>
       </dl>
     </div>
     <div class="bar all"><i data-el="bar"></i></div>
     <div class="now" data-el="now">Loading the engine</div>
+    <div class="whole" data-el="whole"></div>
     <div class="keys" data-el="keys"></div>
     <div class="hint" data-el="hint"></div>
     <div class="cols" data-el="cols"></div>
