@@ -45,7 +45,11 @@ proposal beside them, stand in [docs/engine-2.6.md](docs/engine-2.6.md), "The ba
 
 - **Nobody gets into a zone that isn't completely downloaded and loaded.** A full barrier stands at its edge, on foot, on the board and flying.
 - **Behind it the zone is beamed into the world, from 0 to 100 %,** on the zone's cheap far view. It must be magical, never an error or a grey box.
-- **A plan of its own is being written.** First two or three pictures of the look go to Jake, then it is built.
+- **The plan is written:** [docs/barrier-plan.md](docs/barrier-plan.md), eight steps and before them an audit of all that loads. Its five questions (chapter B10) are open, Jake has
+  been asked. "Go in as it is" after 60 s is only built if Jake says so.
+- **Three findings of the audit, read in the code, that hurt today:** a jump by the map lets go after 10 s once the nearest 30 m stand; the city only starts to load
+  1.1 km before it; and "N MB to come" counts all the zones around, and its bar can jump back.
+- **First step:** three pictures of the look for Jake, and the jump into the city on a real iPhone with nothing stored (2.3). Then it is built.
 - **Look first at:** `crates/client/src/order.rs` (what is still to come of the zones around), the ground that is still loading in the walker, the
   map's jump, and how a zone is drawn from afar.
 - **Done when** a test on foot, by board, flying and by jump into each of the 27 kinds, on a line made slow on purpose, never stands in a zone with

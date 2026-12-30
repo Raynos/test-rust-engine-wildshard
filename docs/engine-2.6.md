@@ -18,7 +18,7 @@ was stopped here on purpose, at a good point. How to go on, in order: [NEXT.md](
 
 | Row                         | State                                    |
 |-----------------------------|------------------------------------------|
-| The barrier                 | new on 30 December, not begun            |
+| The barrier                 | plan written, pictures are next          |
 | Less memory                 | goal 1,450 MB; online up to 3,502        |
 | 120 FPS                     | the Night Market is at about 56          |
 | The city on phones          | online; the better file isn't ready      |
@@ -49,17 +49,25 @@ Jake added this row on 30 December 2026: "This stuff is fundamentally core to th
 And before that, the same day: asked whether one may enter a zone that is only partly loaded, "Don't let me in yet"; "we must have a full barrier
 and "loading" animation"; "I want there to be a magical experience".
 
-**A first proposal, not Jake's words.** A plan of its own is being written and will replace it:
+**The plan.** A locked zone stands there as a light model in its own colours. A bright front climbs through it, as high as the true percent: below it
+the zone is real, above it still light. A thin wall of light stands around it. At 100 % it flares, breaks, and one goes in.
 
-- The cheap far view is there already: each zone's far record, with its light and its picture of the ground.
-- At 0 % the zone stands behind the barrier as a hologram of lines and scanning light. The true share of bytes and loaded pieces beams it in from
-  the ground up: outline, solid ground, buildings, colour and light. At 100 % the barrier bursts like glass, and the zone is real.
-- Fractured zones of the original world and the mad gods' zones each get a barrier of their own kind.
-- The zones around keep loading ahead, so one seldom meets a barrier. After a jump on the map one waits in the same light.
-- If the line breaks off, the barrier says so. Nobody is ever locked in or out for good.
+- **Done when:** in all 27 kinds, on foot, by board, flying, by a jump and by a link, on a line made slow, nobody ever stands in a zone with a piece
+  missing, and everybody gets in by themselves once it is here. The MB it shows are within 1 % of what came over the line, and the percent never goes back.
+  Nobody is ever locked in, or out for good. A wall in the picture costs at most 0.3 ms on a Mac and 0.5 on an iPhone 13, and nothing when no zone is locked.
+- **Loaded means:** all of the file that this device keeps is on the disk, the ground at the way in is solid, the shaders are made, and what stands within
+  100 m is sharp. People, voices and music may come a moment later.
+- **Now:** nothing but missing ground underfoot stops anybody. A journey by the map lets go after 10 s once the nearest 30 m stand. Nine Dragon City
+  begins to load only 1.1 km before it. With the city stored, a jump there is sharp after 5.4 s on an iPhone 13. With nothing stored it isn't measured.
+- **Next:** three pictures of the look, and a jump to the city measured on a real iPhone with nothing stored. Then, each online by itself: the wall with the true
+  percent; nobody gets in; the city and the others are loaded ahead; the zone is beamed in; the opening; sound; shaders on phones; the two characters,
+  broken glass for the fractured zones and turning signs for the mad gods'.
+- **Costs:** no download and under 0.1 MB of memory. It uses each zone's far shape, light and colours, which are in the world file already.
 
-**Done when** nobody, on foot, on the board, flying or by a jump, ever stands in a zone with a piece missing, tried in all 27 kinds on a slow line; the
-percent is true; and flying past costs no memory and no FPS, on phones too. **Before anything is built,** Jake sees two or three pictures of the look.
+The whole plan, with an audit of everything that loads: [barrier-plan.md](barrier-plan.md). **Five questions in its chapter B10 are open, Jake has been asked:** which
+look; which zones are fractured pieces of the original world; whether the page may fetch the rest by itself, on mobile data too; where a jump lands; and whether
+one may "go in as it is" when nothing has moved for 60 s. That last one goes against "Don't let me in yet", so it only comes if Jake says so. **Nothing is built
+before Jake has seen the pictures.**
 
 ## The nine objectives
 
