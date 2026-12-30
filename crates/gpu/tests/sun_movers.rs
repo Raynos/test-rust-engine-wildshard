@@ -1,6 +1,7 @@
 //! What stays out of the shadow picture, checked on this machine's own card; without one the tests say so and pass.
 //! Things that move by themselves: the picture stays for seconds, so their shadow would stand still while they go on.
-//! And zones that don't take their sun from it: their mountains would darken a neighbour's land up to the border.
+//! And zones that don't read it, for they have no live shadows or another sun: their mountains would darken a neighbour's
+//! land up to the border.
 
 use bytemuck::Zeroable;
 use gpu::rows::{CellRow, EntryRow, FrameRow, PoolSizes};
@@ -9,16 +10,19 @@ use wgpu::util::DeviceExt as _;
 const PAGE: usize = 4096;
 const COPIES: u32 = 7;
 
-/// Where the zone is that the page belongs to, whether it throws shadows, and where the camera is.
+/// The sun that the picture is drawn for: `View::sun_number`.
+const SUN: u32 = 3;
+
+/// Where the zone is that the page belongs to, into whose picture it throws shadows, and where the camera is.
 #[derive(Clone, Copy)]
 struct Zone {
     cell: [i32; 2],
-    throws: bool,
+    throws: u32,
     eye: [i32; 2],
     pos: [f32; 3],
 }
 
-const HOME: Zone = Zone { cell: [0, 0], throws: true, eye: [0, 0], pos: [0.0; 3] };
+const HOME: Zone = Zone { cell: [0, 0], throws: SUN, eye: [0, 0], pos: [0.0; 3] };
 
 /// How many copies the cut takes from a page of them. `mover`: what carries it, -1 for the ground. `soft`: 1 for the
 /// eye, -1 for the sun. The rest: see `Zone`.
@@ -45,6 +49,7 @@ fn takes(mover: i32, soft: f32, zone: Zone) -> Option<u32> {
     let mut frame = FrameRow::zeroed();
     frame.counts[1] = 1;
     frame.soft[3] = soft;
+    frame.sun[0][0] = SUN as f32;
     frame.cam_cell[..2].copy_from_slice(&zone.eye);
     frame.cam_pos[..3].copy_from_slice(&zone.pos);
     let mut page = vec![0u32; PAGE];
@@ -57,7 +62,8 @@ fn takes(mover: i32, soft: f32, zone: Zone) -> Option<u32> {
     let at = gpu::rows::TABLE_CELLS as usize;
     tables[at..][..size_of::<CellRow>() / 4].copy_from_slice(bytemuck::cast_slice(&[CellRow {
         cell: zone.cell,
-        open: if zone.throws { CellRow::THROWS } else { 0 },
+        // With all else that a row says there, which must not be taken for a sun.
+        open: CellRow::throws(zone.throws) | 0x3f_ffff,
         ..Default::default()
     }]));
 
@@ -137,19 +143,22 @@ fn what_moves_by_itself_throws_no_shadow() {
     assert_eq!(takes(0, -1.0, HOME), Some(0), "the sun doesn't");
 }
 
-/// At the border, with the eye on either side of it.
+/// At the border, with the eye on either side of it. `ws_sun` in entry.wgsl reads the picture for land with that very sun, and
+/// whoever doesn't read it throws nothing into it: no shadow lies on land that is lit by another sun than what throws it.
 #[test]
-fn only_a_zone_with_shadows_of_its_own_throws_any() {
+fn only_a_zone_with_the_same_sun_throws_shadows_on_its_neighbour() {
     let here = Zone { pos: [225.0, 14.0, 225.0], ..HOME };
     let beyond = Zone { eye: [0, 1], pos: [225.0, 14.0, -260.0], ..HOME };
     for eye in [here, beyond] {
-        let neighbour = Zone { cell: [0, 1], throws: false, ..eye };
-        let Some(seen) = takes(-1, 1.0, neighbour) else {
-            println!("no card here");
-            return;
-        };
-        assert_eq!(seen, COPIES, "the eye sees the neighbour's things");
-        assert_eq!(takes(-1, -1.0, neighbour), Some(0), "but the sun doesn't");
+        for (throws, falls) in [(0, 0), (SUN - 1, 0), (SUN + 1, 0), (1023, 0), (SUN, COPIES)] {
+            let neighbour = Zone { cell: [0, 1], throws, ..eye };
+            let Some(seen) = takes(-1, 1.0, neighbour) else {
+                println!("no card here");
+                return;
+            };
+            assert_eq!(seen, COPIES, "the eye sees the neighbour's things");
+            assert_eq!(takes(-1, -1.0, neighbour), Some(falls), "a neighbour of sun {throws} in the picture of sun {SUN}");
+        }
         assert_eq!(takes(-1, -1.0, eye), Some(COPIES), "the zone's own throw, wherever the eye is");
     }
 }

@@ -15,9 +15,10 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   var morph = e.kind >> 16u;
   let row = e.cell_space & 0xffffu;
   let cell = ws_cell_row(row);
-  // Only zones that take their sun from the shadow picture throw shadows into it. A neighbour's mountain would darken
-  // their land up to the border, and neither the originals nor the cook know of it.
-  if (ws_frame.soft.w < 0.0 && (cell.open & 2u) == 0u) { return; }
+  // Into the shadow picture only zones throw shadows that read it too, `ws_sun`: those with this very sun. A neighbour's mountain
+  // would darken the land up to the border, and neither the originals nor the cook know of it.
+  let throws = cell.open >> 22u;
+  if (ws_frame.soft.w < 0.0 && (throws == 0u || f32(throws) != ws_frame.sun[0].x)) { return; }
   // The second time round: what ranks from here on found no room.
   let end = atomicLoad(&ws_spots_next.of_copies);
   let rank = ws_rank(cell.cell, false);

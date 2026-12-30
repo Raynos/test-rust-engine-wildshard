@@ -111,6 +111,16 @@ pub struct Sun {
     pub from: f32,
 }
 
+/// As near as `ws_sun` in entry.wgsl takes two suns for the same.
+fn is_same(a: Vec3, b: Vec3) -> bool {
+    a.distance(b) <= 1e-4
+}
+
+/// Which of the suns of all kinds of zones it is, counted from 1: the same number for all zones with the same sun. 0: none of them.
+pub fn number_of(to: Vec3, mut suns: impl Iterator<Item = Vec3>) -> u32 {
+    suns.position(|s| is_same(s, to)).map_or(0, |i| i as u32 + 1)
+}
+
 /// So much more of the sky the next sun has to have before the live picture goes over to it: some 2 m past a border. Whoever stands on
 /// the line, or steps to and fro there, keeps the one they came with.
 const SLACK: f32 = 0.1;
@@ -136,9 +146,8 @@ impl LiveSun {
     /// one. `drawn`: the sun of the picture that is read already; a new one takes some pictures to be drawn, and would come all at once.
     /// `dt`: None for a still picture and after a jump, which take what belongs to the place.
     pub fn step(&mut self, suns: &[(f32, Sun)], drawn: Option<Vec3>, dt: Option<f32>) {
-        // As near as `ws_sun` in entry.wgsl takes two suns for the same.
         let shown = || suns.iter().filter(|s| s.0 > 0.0);
-        let same = |to: Vec3| shown().filter(move |s| s.1.to.distance(to) <= 1e-4);
+        let same = |to: Vec3| shown().filter(move |s| is_same(s.1.to, to));
         let all = |to: Vec3| same(to).map(|s| s.0).sum::<f32>();
         // Of the same sun the zone that has most of the sky, and of two that are the same in that too the first.
         let most = |a: &&(f32, Sun), b: &&(f32, Sun)| b.0.total_cmp(&a.0);
@@ -507,6 +516,15 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// A zone throws shadows into the picture that it reads: `CellRow::throws`.
+    #[test]
+    fn zones_with_the_same_sun_have_the_same_number() {
+        let near = Vec3::new(1.0, 5e-5, 0.0);
+        let all = [Vec3::X, Vec3::Y, near, Vec3::Y, Vec3::new(1.0, 1e-3, 0.0)];
+        assert_eq!(all.map(|to| number_of(to, all.into_iter())), [1, 2, 1, 2, 5]);
+        assert_eq!(number_of(Vec3::Z, all.into_iter()), 0);
     }
 
     #[test]

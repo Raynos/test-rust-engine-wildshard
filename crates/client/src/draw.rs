@@ -1919,6 +1919,7 @@ impl App {
             trunks: (self.params.trunks > 0 && trunks).then_some(self.params.trunks as f32 / 1000.0),
             // Not on phones, until its price is known there.
             sun: world.as_deref().and_then(World::sun).filter(|_| self.sun > 0 && !self.phone),
+            sun_number: world.as_deref().map_or(0, World::sun_number),
             sun_from: world.as_deref().map_or(gpu::sun::ABOVE, World::sun_from),
             sun_there: world.as_deref().map_or(0.0, World::sun_there),
             sun_always: self.sun == 2,

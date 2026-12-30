@@ -65,7 +65,7 @@ use crate::report::{Parts, part};
 use crate::floors::{self, Floors, Worn};
 use crate::rooms::{News, Room, Rooms, Rows, Took, Want};
 use crate::heaven::{self, Air};
-use crate::skies::{EYE_WAY, LENS_WAY, LiveSun, Own, Skies, Sun, come};
+use crate::skies::{EYE_WAY, LENS_WAY, LiveSun, Own, Skies, Sun, come, number_of};
 use crate::steering;
 use crate::steps::group_name;
 use crate::waiting::{Call, REACH, Taken};
@@ -492,6 +492,8 @@ pub struct World {
     open: f32,
     sky_look: f32,
     looks: Looks,
+    /// `Params::own_sun`.
+    own_sun: bool,
     /// The picture gets darker towards its corners, where the zone's original does.
     pub frames: bool,
     /// Zones that ask for an eye have one: `Params::has_eye`.
@@ -791,6 +793,7 @@ impl World {
             open: 1.0,
             sky_look: 0.0,
             looks: Looks::default(),
+            own_sun: p.own_sun,
             frames: true,
             eyes: true,
             still: false,
@@ -1723,6 +1726,19 @@ impl World {
     /// To the sun of the zone in view that takes its shadows from the shadow picture: `View::sun`.
     pub fn sun(&self) -> Option<glam::Vec3> {
         self.live.of.map(|s| s.to)
+    }
+
+    /// Which of the world's suns that is: `View::sun_number`.
+    pub fn sun_number(&self) -> u32 {
+        self.sun().map_or(0, |to| self.number_of(to))
+    }
+
+    /// Without `Params::own_sun` all count as one.
+    fn number_of(&self, to: glam::Vec3) -> u32 {
+        if !self.own_sun {
+            return 1;
+        }
+        number_of(to, self.kinds.iter().map(|k| glam::Vec3::from_slice(&k.brief.space.sun_dir[..3])))
     }
 
     /// From how far things throw a shadow in that zone.

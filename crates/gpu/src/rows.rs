@@ -521,8 +521,8 @@ pub struct CellRow {
     pub cell: [i32; 2],
     /// How many parts it has room for: those of the models that can be seen from here.
     pub part_count: u32,
-    /// Bit 0: it shows more than its far shape. `THROWS`. Bit 2: its zone has a haze of its own. `BY_NEAR`.
-    /// From bit 8: the draw list of its looks that keep their picture far away, or 0.
+    /// Bit 0: it shows more than its far shape. Bit 2: its zone has a haze of its own. `BY_NEAR`.
+    /// From bit 8, 14 of them: the draw list of its looks that keep their picture far away, or 0. The last ten: `throws`.
     pub open: u32,
     /// Models with parts from this one on, counted from 1, only got their room at `came`, in the
     /// world's seconds, and grow in from then on. 0: there are none.
@@ -533,8 +533,12 @@ pub struct CellRow {
 }
 
 impl CellRow {
-    /// In `open`: what stands in it throws shadows into the shadow picture.
-    pub const THROWS: u32 = 2;
+    /// In `open`: what stands in it throws shadows into the shadow picture of this sun, `View::sun_number`, and of no other. With 0 it
+    /// throws none, and past 1,023 suns, which is all there is room for, neither.
+    pub const fn throws(sun: u32) -> u32 {
+        if sun < 1 << 10 { sun << 22 } else { 0 }
+    }
+
     /// In `open`: from bit 8 on stands no draw list but 1 more than a material of the zone. What keeps that one's picture
     /// wears its near shader at any distance.
     pub const BY_NEAR: u32 = 8;
@@ -1345,6 +1349,8 @@ pub struct View {
     pub trunks: Option<f32>,
     /// To the sun of a zone that takes its shadows from the shadow picture, as its `ZoneRow` has it. None: no such picture.
     pub sun: Option<Vec3>,
+    /// Which of the world's suns that is, counted from 1: only zones with this one throw shadows into the picture, `CellRow::throws`.
+    pub sun_number: u32,
     /// From how many metres towards that sun things still throw a shadow: `sun::ABOVE`, or less where that zone says so.
     pub sun_from: f32,
     /// How much that picture counts beside the baked sun, from 0 to 1. It is drawn for one zone's sun, so past a border it goes
@@ -1636,6 +1642,7 @@ pub(crate) mod tests {
             two_passes: false,
             trunks: None,
             sun: None,
+            sun_number: 1,
             sun_from: crate::sun::ABOVE,
             sun_there: 1.0,
             sun_always: false,

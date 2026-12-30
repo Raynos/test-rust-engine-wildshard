@@ -232,7 +232,9 @@ impl Strips {
         row.soft[3] = -1.0;
         row.counts[0] |= 0x8000_0000;
         row.counts[3] = 0;
+        // Nothing is read from the picture while it is drawn, so there is room for whose it is: `cut_pages.wgsl`.
         row.sun = [[0.0; 4]; 4];
+        row.sun[0][0] = view.sun_number as f32;
         // And every shape that stands in for another, or shadows would come and go with what is loaded.
         row.copies = [0.0; 4];
         Some(row)
