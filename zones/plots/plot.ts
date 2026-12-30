@@ -17,6 +17,8 @@ export interface PlotOptions {
   view: keyof typeof VIEWS;
   /** How one says that somebody is there. */
   inside: string;
+  /** Things of the kit, by name, whose inward faces stay as their shard has them. The zone says why. */
+  asDrawn?: readonly string[];
 }
 /** Eye, and what it looks at. Its lens there is 45 degrees high and ours 60, so ours stand nearer, and the landmark is as large. */
 const VIEWS = { plaza: [[0, 1.7, -46], [0, 9, 0]], raised: [[0, 10, -57], [0, 14, 0]], approach: [[0, 20, -86], [0, 10, 0]], high: [[0, 50, -125], [0, 0, -10]] } as const;
@@ -116,10 +118,11 @@ function build(zone: Zone, plot: Placed, o: PlotOptions): void {
     if (!c?.pos.length) return; const all = new Group(), m = new Mesh(shape(c, keep), material); all.name = m.name = name; more(m); all.add(m); shareRepeats(all, SHARED); all.traverse((q) => { if (q instanceof InstancedMesh) leaves(q); }); zone.add(all);
   };
   /** The kit's models: a tree, a stall, a lamp, each stored once. */
-  const placed = new Map<string, InstancedMesh[]>();
+  const placed = new Map<string, InstancedMesh[]>(), stay = new Set(o.asDrawn);
   const things = (part: string, name: string, material: Material, more: (m: Mesh) => void): void => {
     for (const [i, t] of plot.things.filter((q) => q.part === part).entries()) {
-      const m = new InstancedMesh(shape(part === 'Kit' ? outwards(t.shape) : t.shape, painted), material, t.places.length); m.name = `${name} ${i}`; more(m);
+      const called = `${name} ${i}`, kept = part === 'Kit' && o.asDrawn?.includes(called); if (kept) stay.delete(called);
+      const m = new InstancedMesh(shape(part === 'Kit' && !kept ? outwards(t.shape) : t.shape, painted), material, t.places.length); m.name = called; more(m);
       t.places.forEach((p, k) => { m.setMatrixAt(k, p.matrix); if (t.places.some((q) => q.tint.some((v) => v < 0.98))) m.setColorAt(k, new Color(...p.tint)); }); zone.add(m);
       const where = [m.count, ...[0, m.count - 1].flatMap((k) => t.places[k].matrix.elements.slice(12, 15).map((v) => v.toFixed(3)))].join(); placed.set(where, [...(placed.get(where) ?? []), m]);
     }
@@ -135,6 +138,7 @@ function build(zone: Zone, plot: Placed, o: PlotOptions): void {
     const kinds = sorted(kit, (i) => { const band = KINDS[Math.floor((kit.uv[i * 2] + kit.uv[i * 2 + 2] + kit.uv[i * 2 + 4]) / 3 / BAND)] ?? 'plain'; return band !== 'awning' && flat(i) ? 'lanes' : band; }, (u) => u - Math.floor(u / BAND) * BAND);
     add('lanes', kinds.get('lanes'), surface(look.floor, { ...(o.lanes === 'planks' ? PLANKS : SLABS), wear: 0 }), painted, (m) => solid(m, { surface: o.lanes === 'planks' ? 'wood' : 'stone' }));
     const plain = new MeshStandardMaterial({ name: 'plot_plain', vertexColors: true, roughness: 0.9 }); shared('walls', kinds.get('plain'), plain, painted, (m) => solid(m)); things('Kit', 'thing', plain, (m) => solid(m));
+    if (stay.size) throw new Error(`${o.slug}: its kit has no ${[...stay].join(', ')}`);
     for (const k of ['roof', 'timber', 'awning', 'stone'] as const) shared(k, kinds.get(k), surface(look[k]), both, (m) => solid(m, { surface: k === 'stone' ? 'stone' : 'wood' }));
     shared('banners', kinds.get('banner'), surface(look.banner), painted, (m) => solid(m, false));
   }
