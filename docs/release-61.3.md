@@ -1,6 +1,6 @@
 # Release 61.3
 
-Built and checked on 30 December 2026, not yet online.
+Online since 30 December 2026, 16:02.
 
 The loading screen says what really loads, and a hoverboard that is stuck in Sky Reach goes home by itself.
 
