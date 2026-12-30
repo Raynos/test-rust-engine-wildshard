@@ -65,16 +65,23 @@ fn @laid(p: PixelIn, m: MaterialRow, layer: u32, wet: f32, n: vec3f, level: bool
   let finest = max(log2(max(wide / reads, thin_) * ${f(ATLAS.size)}), 0.0);
   let middle = start + fract(st) * k;
   let along = slant * k;
-  let c0 = ws_long(ws_once(m, $colour, 0u), middle, along, finest, reads).rgb;
+  let upright = select(1.0 - smoothstep(.3, .55, abs(n.y)), 0.0, level); //dry
+  // (paint has the grain of plaster only where it stands upright and is coated, and that alone shows its colour scan and the streaks. How rough it is it never takes from a scan. The relief shows on all of it)
+  let grained = !plain || upright * @coat > 0.0; //dry
+  var c0 = usual.rgb; //dry
+  if (grained) { c0 = ws_long(ws_once(m, $colour, 0u), middle, along, finest, reads).rgb; } //dry
+  let c0 = ws_long(ws_once(m, $colour, 0u), middle, along, finest, reads).rgb; //lines
   let s0 = ws_long(ws_once(m, $slope, 0u), middle, along, finest, reads);
-  let w0 = ws_long(ws_once(m, $rough, 0u), middle, along, finest, reads).rg; // how rough it is, and how open its hollows are
+  // how rough it is, and how open its hollows are
+  var w0 = vec2f(.5); //dry
+  if (!plain) { w0 = ws_long(ws_once(m, $rough, 0u), middle, along, finest, reads).rg; } //dry
+  let w0 = ws_long(ws_once(m, $rough, 0u), middle, along, finest, reads).rg; //lines
   let high = s0.b;
   let on = select(vec2f(dot(P, normalize(vec3f(n.z, 0.0, -n.x) + 1e-4)), T.y), P.xz, level);
   let grain = ws_once(m, $noise, 0u);
   let n1 = ws_wide(grain, on * .071, g * .071);
   let n2 = ws_wide(grain, vec2f(on.x + on.y * .3, on.y) * .61, g * .61);
   let far = smoothstep(7.0, 26.0, p.dist) * own.z;
-  let upright = select(1.0 - smoothstep(.3, .55, abs(n.y)), 0.0, level); //dry
   let skin = max(mix(c0, usual.rgb, far), usual.rgb * .25) * usual.a;
   let grey = dot(skin, vec3f(.2126, .7152, .0722));
   let tint = dye;
@@ -89,7 +96,7 @@ fn @laid(p: PixelIn, m: MaterialRow, layer: u32, wet: f32, n: vec3f, level: bool
   if (runs) { long = ws_wide(grain, vec2f(on.x * .083, T.y * .0037 + on.x * .002), g * .083).b; } //dry
   let damp = smoothstep(.42, .95, (long + n1.r - .5) * .6 + thin * .4); //dry
   var streak = 0.0; //dry
-  if (runs || plain) { streak = ws_tex(m, $streaks, vec2f(on.x * .31 + n1.g * .05, clamp(1.0 - top / mix(1.1, 3.6, n1.r), .002, .998)), vec2f(g * .31, 0.0), vec2f(0.0, g * .4)).r; } //dry
+  if (runs || (plain && grained)) { streak = ws_tex(m, $streaks, vec2f(on.x * .31 + n1.g * .05, clamp(1.0 - top / mix(1.1, 3.6, n1.r), .002, .998)), vec2f(g * .31, 0.0), vec2f(0.0, g * .4)).r; } //dry
   let foot = exp(-foot_ * 3.2) * (n2.g * 1.3 + .15); //dry
   let low = 1.0 - high;
   // (what a wall was made in, seen from across the street: PIECES in the room's scans/material.ts. Boards of cast concrete with a joint and four tie holes, plates of green tin; each has a tone of its own, and dirt runs down from its upper joint) //walls

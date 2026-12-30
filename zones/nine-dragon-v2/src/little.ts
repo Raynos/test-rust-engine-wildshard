@@ -5,6 +5,8 @@ import { BufferAttribute, BufferGeometry } from 'three';
 export interface Hangs { long: number; wide: number; at: readonly [number, number, number]; /** its corners */ low: readonly number[]; high: readonly number[] }
 /** By the pieces that hang together: those shorter than `size` metres are the little ones. */
 export const bySize = (g: BufferGeometry, size: number): [large: BufferGeometry | null, little: BufferGeometry | null] => { const by = sorted(g, (p) => (p.long < size ? 1 : 0)); return [by.get(0) ?? null, by.get(1) ?? null]; };
+/** `g` in two: the pieces for whose second longest side `is` says yes, and the rest. */
+export const bySide = (g: BufferGeometry, is: (wide: number) => boolean): { large: BufferGeometry | null; rest: BufferGeometry | null } => { const by = sorted(g, (p) => is(p.wide)); return { large: by.get(true) ?? null, rest: by.get(false) ?? null }; };
 /** A mesh for each answer that `of` gives for its pieces. */
 export function sorted<K>(g: BufferGeometry, of: (p: Hangs) => K): Map<K, BufferGeometry> {
   const p = g.getAttribute('position').array, ix = g.index!.array, n = p.length / 3, up = Int32Array.from({ length: n }, (_, i) => i), first = new Map<string, number>();

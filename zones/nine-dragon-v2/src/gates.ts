@@ -90,7 +90,7 @@ export function cleared(of: Object3D): { triangles: number; copies: number } {
 /** Lays the ramp: two triangles more in the shape that has the lane's paving, with that paving's own look. Says which shape it was */
 export function ramped(of: Object3D): string {
   for (const o of of.children) {
-    if (!(o instanceof Mesh) || o instanceof InstancedMesh || o.userData.panels || !/^once stuff/.test(o.name)) continue; const g = o.geometry as BufferGeometry, p = g.getAttribute('position'), ix = g.index?.array; if (!ix) continue; const at = [RAMP.to[0] + .4, -.7] as const;
+    if (!(o instanceof Mesh) || o instanceof InstancedMesh || o.userData.panels || !/^once (large )?stuff/.test(o.name)) continue; const g = o.geometry as BufferGeometry, p = g.getAttribute('position'), ix = g.index?.array; if (!ix) continue; const at = [RAMP.to[0] + .4, -.7] as const;
     for (let i = 0; i < ix.length; i += 3) {
       const c = [ix[i]!, ix[i + 1]!, ix[i + 2]!], P = c.map((k) => [p.getX(k) + o.position.x, p.getY(k) + o.position.y, p.getZ(k) + o.position.z] as const); if (P.some((q) => Math.abs(q[1] - MIDDLE - RAMP.to[1]) > .01)) continue;
       const side = P.map((q, k) => { const r = P[(k + 1) % 3]!; return (r[0] - q[0]) * (at[1] - q[2]) - (r[2] - q[2]) * (at[0] - q[0]); }); if (!(side.every((s) => s >= 0) || side.every((s) => s <= 0)) || side.every((s) => Math.abs(s) < 1e-9)) continue;

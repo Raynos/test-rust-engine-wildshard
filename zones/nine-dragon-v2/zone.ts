@@ -27,6 +27,7 @@ import { panes } from './src/panes.ts';
 import { leafPicture } from './src/leaf-picture.ts';
 import { Boxes } from './src/hidden.ts';
 import { FILLED } from './src/filled.ts';
+import { LARGE_OF } from './src/large.ts';
 import { besides, deep, opened, plain, stand, standIns, stays } from './src/plain.ts';
 import { plainCity, room } from './src/room.ts';
 import { counted } from './src/simpler.ts';
@@ -118,7 +119,7 @@ export default defineZone({ slug: 'nine-dragon-v2', name: 'Nine Dragon City', se
   const way = { ...cleared(world), ramp: ramped(world) }; if (!way.ramp && !process.env.NINE_NEAR && !process.env.NINE_ONLY && !process.env.NINE_SOLID) throw new Error('No paving found at the western road, so there is no ramp through the station: src/gates.ts');
   if (firm(process.env.NINE_BESIDE)) besideWays(world, middles, held);
   // (after all that puts something up or takes it away) Houses that the plain city has nothing whole for get a plain far shape, the largest hole for each KB first: whoever needs room cuts assets/calm.json from below, whoever has some takes the next from assets/calm-later.json
-  const plains = calmly(world, calmed.flatMap((h) => h.things), all);
+  const plains = calmly(world, /* (a bundle whose large pieces stay needs none) */ calmed.flatMap((h) => h.things).filter((n) => !LARGE_OF.has(n)), all);
   // (the round tower at the back has lit windows past 1,100 m too)
   const farWindows = !all ? undefined : panes(city, world, glows);
   // (only what is solid, for walks: crates/physics/examples/routes.rs)
