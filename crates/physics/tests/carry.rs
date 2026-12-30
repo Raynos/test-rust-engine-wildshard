@@ -1078,3 +1078,141 @@ fn a_shuttle_passes_a_post_beside_its_way_without_losing_who_is_at_its_edge() {
         assert!(w.counts.rescued + w.counts.freed == 0, "{how}: {w:?}");
     }
 }
+
+/// The board on it, step by step until `to`; `each` sees it after each picture. Returns for how many steps on end its
+/// rider was more than 5 cm in something.
+fn board(
+    t: &mut Touch,
+    at: Vec3,
+    yaw: f32,
+    wish: impl Fn(Vec3, f64) -> Vec3,
+    to: f64,
+    mut each: impl FnMut(&Rider, f64),
+) -> u32 {
+    let (body, up) = (Body::capsule(0.3, TALL), Vec3::Y * (TALL * 0.5));
+    let mut r = Rider::new(at, Vec3::ZERO, yaw);
+    let (mut now, mut inside, mut most) = (0.0, 0, 0);
+    while now < to {
+        now += DT as f64;
+        t.set_time(now);
+        r.go(t, &HERE, walks(wish(r.feet(), now)), None, DT);
+        let out = t.out_of(&HERE, &body, r.feet() + up).length();
+        inside = if out > 0.05 { inside + 1 } else { 0 };
+        most = most.max(inside);
+        each(&r, now);
+    }
+    most
+}
+
+/// Hands off.
+fn rests(_: Vec3, _: f64) -> Vec3 {
+    Vec3::ZERO
+}
+
+#[test]
+fn a_deck_that_circles_past_the_end_of_a_railing_keeps_the_board_at_its_corner() {
+    // Cratefall's orbiting deck and its fourth checkpoint: 0.4 m between the two, and a railing at that one's side.
+    const ROUND: f64 = 10.134;
+    let at = |k: usize| {
+        let a = k as f32 / 72.0 * std::f32::consts::TAU + std::f32::consts::PI;
+        Vec3::new(a.sin() * 4.0, 8.0, a.cos() * 4.0)
+    };
+    let keys: Vec<ClipKey> = (0..=72).map(|k| key(k as f32 / 72.0, at(k))).collect();
+    let m = Mover {
+        period: ROUND as f32,
+        ..mover(&keys)
+    };
+    let shape = block(Vec3::new(-1.3, -0.28, -1.3), Vec3::new(1.3, 0.02, 1.3));
+    let text = listed(at(0), &shape).replace("mover deck 20 ", &format!("mover deck {} ", ROUND as f32));
+    let mut world = floor(0.0);
+    world.extend(block(Vec3::new(-1.7, 7.7, 5.7), Vec3::new(1.7, 8., 9.1)));
+    world.extend(block(Vec3::new(-1.7, 8., 5.7), Vec3::new(-1.58, 9.65, 9.1)));
+    for corner in [Vec3::new(-1.1, 0.47, 1.15), Vec3::new(-1.17, 0.47, 1.14)] {
+        for yaw in [0.0, 0.5, -0.5] {
+            let mut t = with(&world, &text, &[m], &keys);
+            let mut stood = None;
+            board(&mut t, at(0) + corner, yaw, rests, ROUND * 3.0, |r, now| {
+                let on_it = r.feet() - physics::mover::pose(&[m], &keys, 0, now).pos;
+                if now > 1.0 {
+                    let off = on_it.distance(*stood.get_or_insert(on_it));
+                    assert!(off < 0.1 && r.rides_along(), "{off} m off at {now}, yaw {yaw}: {r:?}");
+                }
+            });
+        }
+    }
+}
+
+#[test]
+fn the_nose_of_the_board_is_still_pushed_out_of_a_wall_on_the_ground_and_of_its_own_decks() {
+    let mut world = floor(0.0);
+    world.extend(block(Vec3::new(-3., 0., 0.), Vec3::new(3., 3., 0.2)));
+    let mut t = land(&world, false);
+    let mut last = 0.0;
+    board(&mut t, Vec3::new(0., 0.45, -0.5), 0.0, rests, 2.0, |r, _| last = r.feet().z);
+    assert!(last < -0.8, "on the ground: {last}");
+    let keys = way(Vec3::new(-20., 1., 0.), Vec3::new(20., 1., 0.));
+    let mut t = zone(&floor(0.0), mover(&keys), &keys, true);
+    // Its wall ends 1.7 m from its middle.
+    let from = Vec3::new(-20. - 1.2, 1.45, 0.);
+    let left = -std::f32::consts::FRAC_PI_2;
+    let mut last = 0.0;
+    board(&mut t, from, left, rests, 4.0, |r, now| last = r.feet().x - place(&keys, now).x);
+    assert!(last > -0.9, "on a deck: {last}");
+}
+
+#[test]
+fn a_deck_takes_nobody_on_the_board_through_a_wall_or_a_beam_or_a_deck_beside_it() {
+    let wall = block(Vec3::new(0., 1.1, -4.), Vec3::new(0.2, 6., 4.));
+    // Their head is at 3.2 m on it.
+    let beam = block(Vec3::new(0., 2.4, -4.), Vec3::new(0.4, 2.7, 4.));
+    let quarter = std::f32::consts::FRAC_PI_2;
+    for (what, thing) in [("wall", &wall), ("beam", &beam)] {
+        // With 1.5 to 15 m/s.
+        for from in [-6., -20., -54., -114.] {
+            for yaw in [quarter, 0.0, -quarter] {
+                // Where they want to be on it: they stay as they are, or steer to its front or to its back.
+                for goal in [None, Some(1.2), Some(-1.2)] {
+                    let keys = way(Vec3::new(from, 1., 0.), Vec3::new(6., 1., 0.));
+                    let world = [floor(0.0), thing.clone()].concat();
+                    let mut t = zone(&world, mover(&keys), &keys, false);
+                    let steers = |at: Vec3, now: f64| {
+                        let to = goal.map_or(0.0, |g: f32| g - (at - place(&keys, now)).x);
+                        // 1.4 m/s at most, or they would be over its edge.
+                        Vec3::X * (to * 0.3).clamp(-0.07, 0.07)
+                    };
+                    let told = format!("{what}, from {from}, yaw {yaw}, to {goal:?}");
+                    let from = Vec3::from(keys[0].pos) + Vec3::Y * 0.45;
+                    let inside = board(&mut t, from, yaw, steers, 10.0, |r, now| {
+                        // Nobody gets under that wall: its lower edge is 10 cm over the deck.
+                        let beyond = r.feet().x > 0.2 && r.feet().z.abs() < 4.0;
+                        assert!(what == "beam" || !beyond, "{told}, at {now}: {r:?}");
+                        let comes = now > 0.5 && place(&keys, now).x < -4.0;
+                        assert!(!comes || r.rides_along(), "{told}, off it at {now}: {r:?}");
+                    });
+                    assert!(inside < 12, "{told}: {inside} steps on end inside");
+                }
+            }
+        }
+    }
+    // Another deck, 10 cm beside the edge, with a wall at its end, comes the other way.
+    let keys = [
+        way(Vec3::new(-10., 1., 0.), Vec3::new(10., 1., 0.)),
+        way(Vec3::new(10., 1., 4.1), Vec3::new(-10., 1., 4.1)),
+    ];
+    let all = keys.concat();
+    let movers = [0, 5].map(|first| Mover {
+        first_key: first,
+        ..mover(&keys[0])
+    });
+    let other = deck(keys[1][0].pos.into(), true).replace("mover deck ", "mover other ");
+    let other = other.strip_prefix("carries 1\nlater 1 2 3\n").expect("a list");
+    let text = format!("{}{other}", deck(keys[0][0].pos.into(), false));
+    for x in [-1.8, 0.0, 1.8] {
+        let mut t = with(&floor(0.0), &text, &movers, &all);
+        board(&mut t, Vec3::new(x - 10., 1.45, 1.85), 0.0, rests, 40.0, |r, now| {
+            let on_it = r.feet() - place(&keys[0], now);
+            let off = (on_it - Vec3::new(x, on_it.y, 1.85)).length();
+            assert!(off < 0.1 && r.rides_along(), "{off} m off at {now}, from {x}: {r:?}");
+        });
+    }
+}

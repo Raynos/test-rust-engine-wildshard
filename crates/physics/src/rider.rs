@@ -882,7 +882,9 @@ impl Rider {
         }
         self.wall = Some(n);
         let left = (h.part * long - self.on.nose) * meets;
-        let most = (left / SOFT).max(-PUSHES);
+        // What a deck carries its rider past doesn't push the nose back out, or it would push them over the edge.
+        let passes = self.rides && self.carried.is_on() && h.on != self.carried.on();
+        let most = (left / SOFT).max(if passes { 0.0 } else { -PUSHES });
         let into = -self.velocity.dot(n);
         if into > most {
             self.velocity += n * (into - most);
