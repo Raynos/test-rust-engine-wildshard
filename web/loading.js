@@ -17,6 +17,8 @@
   const BEGAN = "loading-began", LAST = "loading-last", LOST = "loading-lost", TAB = "loading-tab", KEPT = "loading-kept";
   /** After so long without anything new, no time is said. */
   const GROWS_MS = 5000;
+  /** A shader that takes so long is new to this browser. One that it knows took an iPhone 13 40 to 80 ms, and a new one 1.7 to 2.5 s. */
+  const SLOW_SHADER_MS = 500;
   /** So often a phone writes down in flight what the next visit should know if the page is ended. */
   const FLIGHT_MS = 10_000;
   /** What a phone's last minute in flight was like is kept in so many rows, each over so long. */
@@ -258,6 +260,8 @@
   let rest = null, restTold = false, kindsKnown = false, cameWith = null, restRate = 0, restBroke = false;
   /** The speed that has held its own since `at`, within a quarter, and how often it was told. */
   let steady = { rate: 0, at: 0, times: 0, is: false };
+  /** What came over the line to open the zones, the longest that any shader took, and when the first was asked for. */
+  let overLine = 0, longest = 0, makesFrom = 0;
   /** This visit downloaded more than the world needs: `{stopped, came, needed, text}`. While it is `stopped`
    *  nothing comes, until the player lets it. */
   let much = null, hadBytes = 0, pausedBox = null;
@@ -272,17 +276,32 @@
   let fit = false, sharp = false, fitAt = 0;
   /** Nothing is left to wait for: all of the world is here, and the first view is sharp, also what it shows of zones further out: those open
    *  last, and only then it asks for more of them. Everybody waits for that, phones as well. Something in that view may be broken for good, so
-   *  what is only not sharp yet holds nobody longer than this after the last of it came. */
+   *  what is only not sharp yet holds nobody once nothing at all has got further for so long. It counted from the last file before, and let an
+   *  iPhone 13 in with half of its shaders, as each took it 2 s. */
   const SHARP_MS = 30_000;
-  let hereAt = 0, further = 0;
+  let stood = 0, lookedAt = 0, further = 0, wentAnyway = false;
+  /** The most there ever was of what the first view needs. What only comes and goes gets no further. */
+  const most = { shaders: 0, pages: 0, tiles: 0, near: 0 };
+  function gotFurther() {
+    const n = numbers ?? {}, now = { shaders: (n.shaders ?? 0) + (n.failed ?? 0), pages: n.pages ?? 0, tiles: n.tiles ?? 0, near: near?.done ?? 0 };
+    let is = further !== (further = rest?.further ?? 0);
+    for (const [what, much] of Object.entries(now)) if (much > most[what]) [most[what], is] = [much, true];
+    return is;
+  }
   const enough = () => {
-    if (!fit || lacks()) {
-      hereAt = 0;
-      return false;
-    }
-    if (further !== (further = rest?.further ?? 0)) hereAt = 0;
-    hereAt ||= clock();
-    return (sharp && !further && rest?.stands !== false) || clock() - hereAt > SHARP_MS;
+    const moved = gotFurther(), now = clock();
+    if (!fit || lacks() || moved) stood = 0;
+    // While a phone sleeps nothing can get further, and that is no reason to go in without it.
+    else stood += Math.min(now - lookedAt, 1000);
+    lookedAt = now;
+    if (!fit || lacks()) return false;
+    if (sharp && !further && rest?.stands !== false) return true;
+    return wentAnyway = stood > SHARP_MS;
+  };
+  /** Shaders that were asked for, and how many of them are there: those that this start needs. All that the open zones have are many more. */
+  const asksFor = () => {
+    const { shaders = 0, waiting = 0, compiling = 0, warming = 0 } = numbers ?? {};
+    return [shaders, shaders + waiting + compiling + warming];
   };
   /** `{done, total}` of the first view, or null where nobody counts it. */
   let near = null, earlyKey = null;
@@ -350,8 +369,9 @@
   /** The first file that hasn't opened yet. What comes of it later, nobody waits for. */
   const reading = () => zones.find((z) => z.state !== "done" && !z.opened);
   const got = () => (rest?.total ? rest.total - rest.missing : Math.max(hadBytes, zones.reduce((sum, z) => sum + z.got, 0)));
-  /** Nothing until the size of every file is known: a part must never pass for the whole. */
-  const total = () => (rest ? rest.total : needed().every((z) => z.size) ? needed().reduce((sum, z) => sum + z.size, 0) : 0);
+  /** Nothing until the size of every file is known: a part must never pass for the whole. And in parts nothing before the loader has said what
+   *  is missing: until then only the beginning of each file counts, and all that lay on the disk looked like 440 MB still to download. */
+  const total = () => (rest ? rest.total : inParts ? 0 : needed().every((z) => z.size) ? needed().reduce((sum, z) => sum + z.size, 0) : 0);
   /** Something is still to come. In parts nobody knows how much before the zones round the start are open. */
   const lacks = () => (rest ? !!rest.missing : inParts);
   /** Nothing is left to download. */
@@ -618,6 +638,7 @@
       if (!zone) return;
       LOADER.bytes(bytes, zone);
       [zone.size, zone.cached, zone.unpacks] = [Math.max(size, lengths.get(zone.file) ?? 0), cached, true];
+      if (!cached) overLine += bytes;
       note(`${zone.name}: ${mb(bytes)} ${cached ? "from the cache" : "read"} in ${took(zone.wire)}`);
     },
     opened({ shaders }, zone) {
@@ -982,6 +1003,7 @@
       [ownLeft, ownAll] = [of - n, of];
       if (!n) return;
       if (ms > slowest[0]) slowest = [ms, name];
+      longest = Math.max(longest, ms);
       note(`Engine shader ${n} of ${of}, ${name}: ${count(ms)} ms`);
       if (!ownLeft && cardName) p.own.done();
     },
@@ -1057,11 +1079,14 @@
   function look() {
     const n = numbers = hear.counts?.() ?? null;
     if (!n) return;
+    const [, asks] = asksFor();
+    if (asks) makesFrom ||= clock();
     for (const [which, ms, ok] of hear.jobs?.(jobsSeen) ?? []) {
       jobsSeen++;
+      longest = Math.max(longest, ms);
       const name = shaderNames[which] ?? "one of the test world's";
       if (ms > slowest[0]) slowest = [ms, name];
-      note(`Shader ${count(jobsSeen)}${shaderNames.length ? ` of ${count(shaderNames.length)}` : ""}, ${name}: ${ok ? `${count(ms)} ms` : "failed"}`);
+      note(`Shader ${count(jobsSeen)}${asks ? ` of ${count(asks)}` : ""}, ${name}: ${ok ? `${count(ms)} ms` : "failed"}`);
     }
     if (!n.frames) return;
     if (p.frame.state !== "done") note(`First frame drawn, ${count(n.lists)} draw lists`);
@@ -1100,16 +1125,29 @@
     return a && now - a[0] > 300 && now - b[0] < 2000 ? (b[1] - a[1]) / ((now - a[0]) / 1000) : 0;
   }
 
+  const openNow = () => needed().filter((z) => z.opened || z.state === "done").length;
+  /** How much of getting ready is behind us, by the time it takes and not by the number of things: a shader takes 2 s in the first start after
+   *  an update and 0.05 s in all others. What is still to do is reckoned from what the same took in this visit. */
+  function readied(now) {
+    const spent = now - (p.world.to || now), open = openNow(), [made, asks] = asksFor();
+    const zonesLeft = (needed().length - open) * spent / Math.max(1, open);
+    // Before any shader was asked for or made, as many and as slow as a phone knows them that has to make some of them.
+    const each = makesFrom && made ? (now - makesFrom) / made : 500, shadersLeft = (asks ? asks - made : fit ? 0 : 10) * each;
+    // Shaders are made while zones open. After both the picture gets sharp.
+    const left = Math.max(zonesLeft, shadersLeft) + (fit ? 500 : 1000 + 2000 * (1 - p.shapes.part));
+    return spent / (spent + left);
+  }
   const share = (list) => list.reduce((sum, s) => sum + (s.state === "done" ? 1 : s.part * 0.95), 0) / list.length;
   function done() {
     if (!real) return (share(first) + share(last)) / 2;
     if (!zones.length) return share(first) * FILES_FROM;
     if (inParts) {
-      if (!rest) return FILES_FROM;
-      // All of the world has to be here, and the picture has to stand. What came from the disk took no time.
+      // All of the world has to be here, and the picture has to stand. What came from the disk took no time, then all of the bar is the zones that
+      // open, the shaders and the picture. Until the loader says what is missing, it goes by whether the zones that are open came from the disk.
+      if (!rest) return FILES_FROM + (1 - FILES_FROM) * (overLine ? 0.2 : 1) * readied(clock());
       cameWith ??= rest.total ? 1 - rest.missing / rest.total : 1;
-      const line = cameWith > 0.9 ? 0 : 0.8, more = rest.further ?? 0, picture = fit ? 1 : 0.25 * share(last.slice(0, 4)) + 0.75 * p.shapes.part;
-      return FILES_FROM + (1 - FILES_FROM) * (line * (rest.total ? 1 - (rest.missing + more) / (rest.total + more) : 1) + (1 - line) * picture);
+      const line = cameWith > 0.9 ? 0 : 0.8, more = rest.further ?? 0;
+      return FILES_FROM + (1 - FILES_FROM) * (line * (rest.total ? 1 - (rest.missing + more) / (rest.total + more) : 1) + (1 - line) * readied(clock()));
     }
     if (zones.every((z) => z.state === "done")) return FILES_TO + (1 - FILES_TO) * (0.25 * share(last.slice(0, 4)) + 0.75 * p.shapes.part);
     // Before every size is known, nobody can say which part of it is here, and the bar can't go back.
@@ -1130,12 +1168,18 @@
 
   /** Something of the world came in the last few seconds: without that nothing is said about a speed or a time. */
   const comes = (now) => grows(now) || !real;
-  /** Nothing is downloaded any more, and shaders are made that this browser doesn't know yet: on a phone 1 to 5 s for each, once. */
+  /** What the page does while nothing is downloaded, or while nobody knows yet how much of the world is still to come: zones open, and shaders are
+   *  made. One that this browser doesn't know takes a phone 1 to 5 s, once. */
   function prepares(now) {
+    const grew = grows(now);                 // asked for in any case: it remembers when that was
     if (restarted && performance.now() < 8000) return restarted;
-    if (grows(now) && !(near && near.done >= near.total)) return "";
-    const [n, of] = ownLeft && ownAll ? [ownAll - ownLeft, ownAll] : numbers?.compiling && shaderNames.length ? [jobsSeen, shaderNames.length] : [0, 0];
-    return n < of ? `Preparing the graphics, ${count(n)} of ${count(of)}. Only the first time.` : "";
+    if (inParts ? rest?.missing && grew : grew && !(near && near.done >= near.total)) return "";
+    const [n, of] = ownLeft && ownAll ? [ownAll - ownLeft, ownAll] : !inParts || rest ? asksFor() : [0, 0];
+    // A phone held upright has room for 45 characters.
+    if (n < of) return `${longest >= SLOW_SHADER_MS ? "One-time setup of" : "Preparing"} the graphics, ${count(n)} of ${count(of)}`;
+    if (!inParts || gone || rest?.missing || !zones.length) return "";
+    if (rest) return `Getting ready, ${Math.floor(shown * 100)}%`;
+    return `Getting ready, ${count(openNow())} of ${count(needed().length)} zones${overLine ? `, ${mb(overLine)} downloaded` : ""}`;
   }
 
   /** When something last came of its own: bytes, a shader, or shapes on the card. What is only said about it doesn't count. */
@@ -1159,6 +1203,7 @@
     if (!real || (!total() && !(rest && !reading()))) return null;
     if (!comes && (rest?.missing || reading())) return null;
     if (rest?.missing) return steady.is && restRate ? (rest.missing + (rest.further ?? 0)) / restRate * 1000 : null;
+    if (inParts) return null;                // nothing comes over the line, so there is no speed to make a time from
     const zone = reading();
     if (zone) {
       // By all the time the files took so far, with the unpacking.
@@ -1182,7 +1227,9 @@
     look();
     const now = clock(), n = numbers ?? {};
     for (const s of every()) s.paint(now);
-    shown = Math.max(shown, Math.min(0.999, done()));
+    // It never goes back. In parts it glides, for the first shader alone may show that the rest takes far less time than reckoned.
+    const to = Math.max(shown, Math.min(0.999, done()));
+    shown = inParts ? shown + (to - shown) * 0.15 : to;
     el("bar").style.transform = `scaleX(${shown.toFixed(4)})`;
     set(el("share"), (Math.floor(shown * 1000) / 10).toFixed(1));
     const tenths = Math.floor(now / 100);
@@ -1190,7 +1237,7 @@
     if (zones.length) set(el("bytes"), `${(got() / 1e6).toFixed(1)}${total() ? ` of ${count(total() / 1e6)}` : ""} MB`);
     const zone = reading(), fast = zone ? speed() : 0, arriving = zones.filter((z) => z.state === "on" && (z.rest || !z.unpacks));
     // The same speed stands in the box: that of all zones that load now.
-    const sum = rest?.missing ? restRate : arriving.reduce((all, z) => all + (z.cached ? 0 : z.speed(now)), 0) || (arriving.length ? fast : 0);
+    const sum = rest?.missing ? restRate : arriving.reduce((all, z) => all + (z.cached ? 0 : z.speed(now)), 0) || (arriving.length && !inParts ? fast : 0);
     if (zones.length) set(el("speed"), much?.stopped && rest?.missing ? "paused" : !zone && !rest?.missing && rest?.total !== 0 ? "all here" : !arriving.length || !comes(now) ? "–" : rate(sum || (now - arriving.at(-1).from < 1000 ? topRate : 0)));
     if (sum) topRate = sum;
     const wait = left(now);
@@ -1236,8 +1283,8 @@
   }
 
   function paintNumbers(n) {
-    const all = shaderNames.length;
-    set(heads.shaders.fact, all ? `${count(jobsSeen)} of ${count(all)}` : "");
+    const [made, asks] = asksFor();
+    set(heads.shaders.fact, asks ? `${count(made)} of ${count(asks)}` : "");
     set(shader.now, n.making >= 0 && n.compiling ? shaderNames[n.making] ?? "a test shader" : "–");
     set(shader.waiting, n.frames ? count(n.waiting) : "–");
     set(shader.slow, slowest[0] ? `${count(slowest[0])} ms, ${slowest[1]}` : "–");
@@ -1580,6 +1627,12 @@
   /** For good: nothing of it stays, no timer either. */
   function leave() {
     if (gone || faulty) return;
+    if (wentAnyway) {
+      const [made, asks] = asksFor();
+      const lacked = [made < asks && `${count(asks - made)} of ${count(asks)} shaders`, numbers?.coming && `${count(numbers.coming)} groups of shapes`, rest?.further && `${mb(rest.further)} of zones further out`, rest?.stands === false && "a zone further out that isn't open", !sharp && "the word that all is sharp"].filter(Boolean).join(", ");
+      note(`In without all of it, since nothing got further for ${SHARP_MS / 1000} s. Missing: ${lacked}`);
+      send("unfinished", `build ${build}, engine ${engine}\nThe start let the player in without all of the first view, since nothing got further for ${SHARP_MS / 1000} s.\nMissing: ${lacked}\n${report()}`);
+    }
     gone = true;
     window.keepAwake?.("loading", false);
     awake();

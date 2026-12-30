@@ -76,7 +76,7 @@ test('a phone wakes up while the world loads', async (t) => {
       await ask(`${bytes}, 0`);
       await sleep(7000);
       const text = String(await ask('`${loadingScreen.progress().prepares}\n${document.getElementById("loading").textContent}`'));
-      assert.match(text, /Preparing the graphics, 3 of 20\. Only the first time\./);
+      assert.match(text, /One-time setup of the graphics, 3 of 20/);
       assert.doesNotMatch(text, /MB\/s|\bs left/);
     });
     await t.test('the screen stays on from the first tap until nobody wants it', async () => {
