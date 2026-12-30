@@ -23,9 +23,12 @@ test('the page has the commands that the test below runs', () => {
   assert.deepEqual(commands.map((c) => (c.startsWith('npx') ? c.split(' ').slice(2).filter((w) => /^[a-z-]+$/.test(w) && w !== 'mill').join(' ') : c)), ['git init', 'npm init -y', 'npm install ./engine2-sdk-0.1.0.tgz', 'new', 'build', 'hero', 'life', 'look', 'inspect --png --from --to', 'check', 'map', 'look --pictures', 'hand-in']);
 });
 
+/** The page's command, but where the kit isn't found it ends: the public list's `wshard` isn't ours. */
+const words = (line: string): string[] => line.replace(/^npx /, 'npx --no-install ').split(' ');
+
 /** `wshard look` goes on until it is ended. What it prints has the address. */
 async function lookAt(cwd: string, line: string, env: NodeJS.ProcessEnv): Promise<void> {
-  const [tool, ...args] = line.split(' '), child = spawn(tool!, args, { cwd, env, stdio: ['ignore', 'pipe', 'inherit'], detached: true });
+  const [tool, ...args] = words(line), child = spawn(tool!, args, { cwd, env, stdio: ['ignore', 'pipe', 'inherit'], detached: true });
   try {
     const address = await new Promise<string>((ok, no) => { let said = ''; child.stdout.on('data', (d) => { said += d; const a = /http:\/\/127\.0\.0\.1:\d+\/\S*/.exec(said); if (a) ok(a[0]); }); child.once('exit', (c) => no(new Error(`it ended with ${c}: ${said}`))); });
     assert.equal(new URL(address).search, '?zone=mill&hero=0');
@@ -38,7 +41,7 @@ test('a stranger goes by the page, with the network closed', { skip }, async () 
   const top = realpathSync(keep ?? mkdtempSync(join(tmpdir(), 'stranger-'))), cache = join(top, 'cache'), first = join(top, 'first'), at = join(top, 'second');
   // Nothing of ours is told to the programs, and npm keeps to its own cache.
   const env = { PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: process.env.TMPDIR, CHROME: process.env.CHROME, NETLOG: process.env.NETLOG, npm_config_cache: cache, npm_config_audit: 'false', npm_config_fund: 'false', npm_config_update_notifier: 'false' }, closed = { ...env, npm_config_offline: 'true' };
-  const run = (cwd: string, line: string, more: NodeJS.ProcessEnv = closed): string => { const [tool, ...args] = line.split(' '), said = execFileSync(tool!, args, { cwd, encoding: 'utf8', env: more }); if (keep) console.log(`$ ${line}\n${said}`); return said; };
+  const run = (cwd: string, line: string, more: NodeJS.ProcessEnv = closed): string => { const [tool, ...args] = words(line), said = execFileSync(tool!, args, { cwd, encoding: 'utf8', env: more }); if (keep) console.log(`$ ${line}\n${said}`); return said; };
   try {
     mkdirSync(first); mkdirSync(at);
     for (const to of [first, at]) execFileSync(process.execPath, [join(import.meta.dirname, 'pack.ts'), to, ...(ready ? ['--ready', ready] : []), ...(page ? ['--page', page] : [])]);
@@ -69,7 +72,7 @@ test('a stranger goes by the page, with the network closed', { skip }, async () 
     // The zone's own list of what it needs installs as well.
     run(join(at, 'mill'), 'npm install');
     // Then there are two SDKs. From outside the zone that is refused, since marks would go lost; in its folder all is of one piece.
-    assert.throws(() => execFileSync('npx', ['wshard', 'build', 'mill'], { cwd: at, encoding: 'utf8', stdio: 'pipe', env }), (e: { stderr: string }) => /gets another copy of the SDK than this program/.test(e.stderr));
+    assert.throws(() => execFileSync('npx', ['--no-install', 'wshard', 'build', 'mill'], { cwd: at, encoding: 'utf8', stdio: 'pipe', env }), (e: { stderr: string }) => /gets another copy of the SDK than this program/.test(e.stderr));
     assert.match(run(join(at, 'mill'), 'npx wshard build .'), /mill/);
   } finally { if (!keep) rmSync(top, { recursive: true, force: true }); }
 });
