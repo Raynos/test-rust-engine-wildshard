@@ -64,7 +64,10 @@ What we take from it, for whoever goes on:
 
 - **The zone is built before one's eyes, from its four corners to its centre.** In the centre stands a hologram as a placeholder, or a loading animation,
   until the real zone has reached it. What is built is the real zone, drawn as it streams in.
-- **Next, when Jake wants to go on:** mockups of several new ideas, ChatGPT may make them, shown in Brasscap, the canyon with the train. Jake picks before anything is built.
+- **Next, when Jake wants to go on: interactive prototypes, no more pictures.** Six ideas were drawn as pictures in Brasscap on 30 December 2026, and Jake refused pictures as the way to
+  judge this: "the images are slop btw, the only way to reason about this is interactive threejs protoyypes showing the loading animation based on some far view data etc. write that
+  down, dont actually do it lol". So: small three.js pages, one for each idea, in which the loading animation really runs on far-view data of a zone. Our proposal: Brasscap first,
+  the percent on a slider, a play button, and a camera one can move. Jake tries them and picks before anything goes into the engine. Not started, on purpose.
 - **To find out:** whether a zone's file can come in the order corners first, centre last. Today it comes by nearness and by what the picture needs.
 
 **What holds whatever the look is:**
@@ -80,7 +83,7 @@ What we take from it, for whoever goes on:
   loaded ahead, phones load nothing ahead; the zone is built from its corners; the opening; sound; shaders on phones.
 - **Costs:** to be reckoned anew for the new look. The numbers in the plan belong to the refused one.
 
-**Six new ideas, 30 December 2026, ours, nothing drawn or built, Jake hasn't picked.** All go from the four corners to the centre. In all of them there is no wall of light: where the zone isn't
+**Six new ideas, 30 December 2026, ours, nothing built, Jake hasn't picked. Raw material for the prototypes.** All go from the four corners to the centre. In all of them there is no wall of light: where the zone isn't
 built yet there is no ground, only the open drop with clouds below, and one stands at its edge.
 
 1. **Every zone has its own builders.** Brasscap: four trains come in from the four corners, lay their own track, and the canyon rises behind them; they meet at the station. Driftwood: four tides bring it in.
@@ -98,7 +101,7 @@ date. **Jake has answered all five questions in its chapter B10 (30 December 202
 the three looks, "we need more ideas"; phones load no other zone by themselves, the city neither, so one waits at the barrier for all of it; and no "Go in as it is" button, the page keeps trying by itself
 and says so. Only the Village is a fractured piece of the original world for now, until Jake names more. A jump by
 the map lands on the road in front of the zone, where one watches it being built. **Nothing is built
-before Jake has picked from new pictures.**
+into the engine before Jake has picked from the interactive prototypes.**
 
 ## The nine objectives
 
