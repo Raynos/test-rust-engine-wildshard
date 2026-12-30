@@ -54,6 +54,7 @@ fn rig_with(world: &World, pages: u32, mb_s: f64, tiles: u32, pieces: bool) -> R
         back_px_per_s: 0.8,
         fill_gaps: Fill::AtRest,
         begins_least: true,
+        feeds_fast: true,
         timeout_s: f64::INFINITY,
         ..Config::laptop()
     };
@@ -88,12 +89,13 @@ fn stay(rig: &mut Rig, yaw: f32, jump: bool, seconds: f64, stalls: [f64; 2], slo
     let (began, usual) = (rig.now, rig.host.net);
     let mut says = String::new();
     let (sin, cos) = yaw.sin_cos();
-    rig.brain.look([cos, 0.0, sin]);
     let (mut next, mut peak, mut goes) = (0.0, 0.0f32, None);
     let (mut lost, mut went) = (0, 0.0);
     while rig.now - began < seconds {
         let since = rig.now - began;
         rig.host.net.latency_s = if since >= stalls[0] && since < stalls[0] + stalls[1] { stalls[0] + stalls[1] - since } else { usual.latency_s };
+        // The eye is told in each frame, as a page does it: who is told once counts as turning until somebody tells it again.
+        rig.brain.look([cos, 0.0, sin]);
         rig.frame(TO, [0.0; 3], jump && since == 0.0, &mut |work| work());
         if slow > 1.0 {
             rig.brain.took(rig.brain.reckons_ns() * slow);
@@ -152,6 +154,40 @@ fn stays(hows: &[(f64, [f64; 2], f32)]) {
 #[test]
 fn in_too_small_a_store_all_fits_from_the_first_moment() {
     stays(&[(12.0, [0.0; 2], 1.0), (12.0, [0.2, 3.0], 1.0), (12.0, [1.0, 3.0], 1.0), (3.0, [0.0; 2], 1.0), (12.0, [0.0; 2], 40.0), (12.0, [0.5, 4.0], 40.0)]);
+}
+
+/// Who turns without a stop for a quarter of a minute never rests, and what only a rest brings has to wait. So many seconds after the
+/// turning ends everything stands.
+const STANDS_AFTER_S: f64 = 3.0;
+
+#[test]
+fn who_turns_for_long_sees_all_soon_after() {
+    let world = world();
+    let mut bad = Vec::new();
+    for pages in [2400, 1600, 1100, 800] {
+        let mut r = rig(&world, pages, 12.0);
+        r.brain.look([1.0, 0.0, 0.0]);
+        for _ in 0..120 {
+            r.frame(FROM, [0.0; 3], false, &mut |work| work());
+        }
+        stay(&mut r, 0.0, true, 40.0, [0.0; 2], 1.0);
+        for turn in 1..=4 {
+            // A quarter of a circle in 15 s, a little in each frame.
+            for f in 1..=900 {
+                let (sin, cos) = ((turn as f32 - 1.0 + f as f32 / 900.0) * std::f32::consts::FRAC_PI_2).sin_cos();
+                r.brain.look([cos, 0.0, sin]);
+                r.frame(TO, [0.0; 3], false, &mut |work| work());
+            }
+            let turning = check::holes(&r.brain, None, 1.0, r.brain.fly_px());
+            let end = stay(&mut r, turn as f32 * std::f32::consts::FRAC_PI_2, false, STANDS_AFTER_S, [0.0; 2], 1.0);
+            let what = format!("{pages} pages, turn {turn}: {turning} missing as it ends, {} after {STANDS_AFTER_S} s, {:.2} full, {} left", end.missing, end.full, end.left);
+            println!("LONG {what}");
+            if end.missing > 0 || end.full > 1.0 {
+                bad.push(what);
+            }
+        }
+    }
+    assert!(bad.is_empty(), "not whole in {} of 16:\n{}", bad.len(), bad.join("\n"));
 }
 
 /// The same where nobody has said that the zone doesn't fit: then it begins at full detail, and gives way until all is there.

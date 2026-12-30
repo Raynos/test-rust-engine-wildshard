@@ -63,11 +63,30 @@ impl Shaders {
         own
     }
 
+    /// Those of them that one sees through: smoke, spray, cones of light. Painted from afar they would be slabs, so on lean computers they keep
+    /// their own look as far as anywhere else: `Brain::keeps_look`. A material past the bits of `Wears` isn't told.
+    pub fn wears_through(self, f: &Facts) -> Wears {
+        self.those(f, |_, alpha| matches!(alpha, Alpha::Blend | Alpha::Add))
+    }
+
+    /// Those that are solid, have one side and nothing that says from afar how they look: a train may wear one, see `Head::glows`.
+    pub fn wears_solid(self, f: &Facts) -> Wears {
+        let says = PlacedRow::KEEPS[0] | PlacedRow::KEEPS[1] | PlacedRow::ENDS;
+        self.those(f, |look, alpha| alpha == Alpha::Solid && !Variant::from_bits(look.variant as u8).double_sided && look.bits & says == 0)
+    }
+
+    fn those(self, f: &Facts, is: impl Fn(&crate::zone::Look, Alpha) -> bool) -> Wears {
+        let mut own = Wears::default();
+        let is = |&m: &usize| is(&f.looks[m], Variant::from_bits(f.jobs[f.looks[m].job as usize].kind as u8).alpha);
+        self.draws(f).filter(is).filter(|m| m / 32 < Wears::default().len()).for_each(|m| wear(&mut own, m));
+        own
+    }
+
     /// Which of the zone's tiles something reads that is drawn with these shaders: 1 for skies, 2 for what a zone's own shader
     /// draws no further off than those shaders are seen, 4 for looks that keep their picture far away, 8 for the picture of the
     /// ground, 16 for what plants wait for, 32 for what is read at any distance or by who knows whom: what is cut out has the holes
     /// of its picture everywhere, and in the sun's picture too. 64 beside the 1: a sky so sharp that one has to be under it.
-    /// 0: loaded for nobody.
+    /// 128 beside the 32: what is written on signs, which have one side and nothing that says it from afar. 0: loaded for nobody.
     pub fn tiles_read(self, f: &Facts, sky: OwnSky) -> Vec<u8> {
         let mut read = vec![0u8; f.head.tiles as usize];
         let mut mark = |material: usize, why: u8| {
@@ -88,6 +107,8 @@ impl Shaders {
         let worn = |&m: &usize| !f.spaces.iter().zip(&f.skies).any(|(s, &job)| job != format::NONE && s.sky_material as usize == m);
         self.draws(f).filter(worn).for_each(|m| mark(m, 2));
         self.draws(f).filter(worn).filter(cut_out).for_each(|m| mark(m, 32));
+        let sign = |&m: &usize| !Variant::from_bits(f.looks[m].variant as u8).double_sided && f.looks[m].bits & (PlacedRow::KEEPS[0] | PlacedRow::KEEPS[1] | PlacedRow::ENDS) == 0;
+        self.draws(f).filter(worn).filter(cut_out).filter(sign).for_each(|m| mark(m, 128));
         // Where that look isn't made, all of it wears the painted one from afar too: `Zone::show_far`.
         if f.jobs
             .iter()
@@ -163,6 +184,7 @@ mod tests {
             }
         };
         let look = |job, variant| Look { job, variant, bits: 0 };
+        let leaf = Variant { double_sided: true, ..Variant::from_bits(1) }.bits().into();
         let mut f = Facts {
             head: Head {
                 tiles: 3,
@@ -170,7 +192,7 @@ mod tests {
                 ..Default::default()
             },
             materials: [0, 1, 2].map(wears).to_vec(),
-            looks: vec![look(0, 0), look(1, 1), look(0, 0)],
+            looks: vec![look(0, 0), look(1, leaf), look(0, 0)],
             skies: vec![2],
             jobs: [0, 1, SKY, FAR]
                 .map(|kind| Job {
@@ -192,6 +214,12 @@ mod tests {
             [0, 2 | 32, 1],
             "low graphics paint the cliff at any distance"
         );
+        // With one side it's a sign, which nothing else can say from afar.
+        f.looks[1].variant = 1;
+        assert_eq!(Shaders::Few.tiles_read(&f, OwnSky::All), [0, 2 | 32 | 128, 1]);
+        f.looks[1].bits = PlacedRow::ENDS;
+        assert_eq!(Shaders::Few.tiles_read(&f, OwnSky::All), [0, 2 | 32, 1]);
+        f.looks[1] = look(1, leaf);
         let of = |painted: u32| Shaders::of(true, painted).tiles_read(&f, OwnSky::All)[0];
         assert_eq!(
             [0, 1, 2, 3, 4].map(of),

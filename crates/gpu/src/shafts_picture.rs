@@ -21,10 +21,20 @@ pub(crate) struct Steps {
 }
 
 impl Steps {
-    pub fn new(gpu: &Gpu) -> Result<Steps, String> {
-        let last = if gpu.setup.two_passes() { "lay" } else { "lay_blind" };
+    /// `by_hiders`: the depth they read is that of `cover::Screen`. `by_grid`: only its grid is left by then.
+    pub fn new(gpu: &Gpu, by_hiders: bool, by_grid: bool) -> Result<Steps, String> {
+        let last = match by_hiders || gpu.setup.two_passes() {
+            true if by_grid => "lay_far",
+            true => "lay",
+            false => "lay_blind",
+        };
         let layouts = ["rays", last].map(|entry| layout(gpu, &Painter::Shafts.group(entry, false, 0)));
-        let module = world_module(&gpu.device, gpu.texts(), wgsl::SHAFTS.into());
+        let code = match by_hiders {
+            true if by_grid => wgsl::shafts_by_grid(),
+            true => wgsl::shafts_by_hiders(),
+            false => wgsl::SHAFTS.into(),
+        };
+        let module = world_module(&gpu.device, gpu.texts(), code.into());
         let [plain, deep] = &layouts;
         let pipelines = [("bright", plain), ("rays", plain), (last, deep)].map(|(entry, layout)| {
             let d = obj(&[("bindGroupLayouts", list(&[layout]))]);

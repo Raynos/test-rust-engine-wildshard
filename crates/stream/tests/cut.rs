@@ -667,6 +667,32 @@ fn a_light_place_gets_its_detail_after_a_jump() {
     }
 }
 
+/// Else the frames after a jump draw the place before, in all its detail and seen from elsewhere, which hides nothing.
+#[test]
+fn a_jump_takes_the_place_before_off_the_list_in_its_own_frame() {
+    let world = small_world(4);
+    let left = |jumps_at_once| {
+        let cfg = Config { page_slots: 40_000, page_limit: 39_000, nodes: 60_000, cut_budget: 100, jumps_at_once, ..Config::laptop() };
+        let mut rig = Rig::new(cfg, Net::local(), &world, 1);
+        let (before, after) = (WorldPos::from_metres([0.0, 20.0, 0.0]), WorldPos::from_metres([-9000.0, 20.0, 9000.0]));
+        rig.settle(before, 60.0);
+        let cell = world.places.iter().position(|p| p.origin.cell == before.cell).unwrap() as u16;
+        let listed = |rig: &Rig| rig.brain.entries().iter().filter(|e| e.cell == cell && e.slot != stream::brain::NO_SLOT).count();
+        let full = listed(&rig);
+        rig.frame(after, [0.0; 3], true, &mut |work| work());
+        rig.check().unwrap();
+        let (then, waits) = (listed(&rig), rig.brain.stats.cut_left);
+        rig.settle(after, 60.0);
+        rig.check().unwrap();
+        println!("at once {jumps_at_once}: {full} before, {then} in the jump's own frame, {waits} left to look at, {} at rest", listed(&rig));
+        (full, then, waits)
+    };
+    let (full, then, waits) = left(true);
+    assert!(waits == 0 && then * 10 < full, "{then} of {full} are still drawn, {waits} wait");
+    let (full, then, _) = left(false);
+    assert!(then * 2 > full, "the trial is too small: {then} of {full}");
+}
+
 /// From an empty start, what is near and in view gets sharp long before everything is loaded.
 #[test]
 fn what_is_near_loads_first() {

@@ -10,7 +10,7 @@ use crate::meta::{BAND, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, MAX_TEX, Pla
 use crate::pool::{Slot, Chunks, Pool, State, Table};
 use crate::pos::{Box3, V3, WorldPos, box_dist, len, top_speed, travel};
 use crate::runs::{Run, Walk};
-use crate::shaders::{LIVE_AT, ShaderInput, Shaders};
+use crate::shaders::{LIVE_AT, PAINTED, ShaderInput, Shaders};
 use crate::steer::Sizes;
 use crate::wheel::{Due, NONE, Wheel};
 use std::collections::BTreeMap;
@@ -25,6 +25,8 @@ pub enum Sabotage {
     None,
     /// Start sliding before the coarser groups have settled.
     DontWaitForParents,
+    /// Ask for land by its own error alone, whatever stands on it.
+    LandGoes,
     /// Let a coarser group slide back while finer ones are still drawn over it.
     DontWaitForKids,
     /// Tell only one of the coarser groups that it has been replaced.
@@ -134,7 +136,21 @@ pub struct Config {
     /// How many halvings of its distances the land gives alone, once it and models have both given one, before models
     /// give with it again. Infinite: models keep half of theirs whatever happens. It only counts in a pool that is so much
     /// too small that the land would become shapeless.
+    /// Below 0: the other way round. After the ladder models give so many halvings alone, and then both together.
     pub land_alone: f32,
+    /// Where textures give way, steps that are seen only within so many metres stay all the same, and so do small ones: paving and walls right
+    /// before one. What is made for further off loses its sharpest step instead. 0: the sharpest go first.
+    pub sharp_fine: f32,
+    /// Copies that end at a distance of their own stand up to there in a store that is too full as well: see `STAYS`.
+    pub copies_stay: bool,
+    /// Up to so many metres off zones' own look stays in a store that is too full, and with it land and models fine enough to have it:
+    /// coarser shapes know only the painted look. 0: down to `PAINTED_FROM`. A wish only: where a store has no room for it, it gives way first,
+    /// down to `PAINTED_FROM`, before the distances of everything do. See `Brain::gives_look`.
+    pub look_least: f32,
+    /// Outside the view a copy that stays (`copies_stay`) does so up to this share of its distance, or up to all of it if it is at least so
+    /// many metres across: whoever turns quickly may miss a sign far off for a moment, but no tower.
+    pub turns: f32,
+    pub big: f32,
     pub want_budget: u32,
     /// A try with another ceiling than [`CEILING_NS`]: what a frame of 1/120 s may take of the processor, in
     /// nanoseconds of a laptop's fast core. A longer frame may take up to twice that. It is reckoned from how much
@@ -144,6 +160,9 @@ pub struct Config {
     /// is. 0: as many as `frame_bytes` says.
     pub hold: bool,
     pub most_copied: u32,
+    /// A jump works through the whole list in its own frame, whatever that takes. Else the place before stays on it for some eight
+    /// frames, in all its detail and seen from elsewhere: 5 to 9 million triangles, for which a driver takes 455 to 794 MB.
+    pub jumps_at_once: bool,
     /// The most that `quality` loses and gains in a second of flight, as a share of itself.
     /// Nobody should see detail change by itself.
     pub coarser_per_s: f32,
@@ -184,7 +203,10 @@ pub struct Config {
     /// When the page pool is full, what lies outside the view gives way first. Needs
     /// [`Brain::arrived_with`], and [`Brain::look`] in every frame. `winners` takes its place.
     pub view_first: bool,
-    /// With that: whoever a finer group hangs from that was let go behind the camera looks again before it can come into
+    /// With that: what is in the view, but behind something, counts as outside it. The page tells what showed, a few times a
+    /// second: [`Brain::showed`].
+    pub card_hides: bool,
+    /// With `view_first`: whoever a finer group hangs from that was let go behind the camera looks again before it can come into
     /// view, or at rest. See [`crate::gaps`].
     pub fill_gaps: Fill,
     /// The least and the most halvings of its distance that it gives.
@@ -199,6 +221,9 @@ pub struct Config {
     /// they begin so small that it surely does, and grow only as far as that stays so. What is there first would else be anything, and
     /// the ground might not.
     pub begins_least: bool,
+    /// What such a place does since the lean computers: far groups look later, and distances come back in larger steps. Always with
+    /// `copies_stay`, whatever this says; the tests of small stores have it alone.
+    pub feeds_fast: bool,
     pub sabotage: Sabotage,
 }
 
@@ -238,10 +263,16 @@ impl Config {
             cut_budget: 12_288,
             far_first: 0.75,
             land_alone: f32::INFINITY,
+            sharp_fine: 0.0,
+            copies_stay: false,
+            look_least: 0.0,
+            turns: 0.4,
+            big: 4.0,
             want_budget: 3072,
             slice_ns: 0,
             hold: false,
             most_copied: 0,
+            jumps_at_once: false,
             coarser_per_s: 0.04,
             finer_per_s: 0.03,
             back_px_per_s: 0.0,
@@ -257,11 +288,13 @@ impl Config {
             seats_ahead_s: 2.0,
             winners: false,
             view_first: false,
+            card_hides: false,
             fill_gaps: Fill::InTurns,
             behind: crate::winners::BEHIND,
             behind_in_flight: 0.0,
             whole_round: false,
             begins_least: false,
+            feeds_fast: false,
             sabotage: Sabotage::None,
         }
     }
@@ -409,9 +442,25 @@ pub struct NearChange {
     pub slot: Slot,
     /// The slot of its near page, [`NEAR_LACKS`], or `NO_SLOT` if it has none in its file.
     pub near: Slot,
+    /// Its things keep their zone's own look from afar: [`Brain::keeps_look`].
+    pub far: bool,
 }
 
-pub(crate) const NO_CAP: f32 = f32::MAX;
+pub(crate) const NO_CAP: f32 = 1.0e30;
+/// In place of `NO_CAP` for a batch of large copies that end by themselves, with `Config::copies_stay`: nothing coarser stands for them, so they
+/// are there as far as the author said, whatever the detail and however few rows the picture has. Only their shapes give way. See
+/// [`Brain::stays`].
+pub(crate) const STAYS: f32 = f32::INFINITY;
+/// The same for the coarsest form of a model, which like every part of a model has less of a cap than `NO_CAP`.
+pub(crate) const COARSEST: f32 = f32::NEG_INFINITY;
+/// The two for copies smaller than `Config::big`: outside the view they stay only up to `Config::turns` of their distance.
+pub(crate) const STAYS_SMALL: f32 = 2.0e30;
+pub(crate) const COARSEST_SMALL: f32 = -2.0e30;
+/// Is it a cap of those four?
+#[inline]
+pub(crate) fn keeps_all(cap: f32) -> bool {
+    cap > NO_CAP || cap < 0.0
+}
 pub(crate) const ON: u8 = 1;
 pub(crate) const EASING: u8 = 2;
 /// Part of the always-loaded world.
@@ -496,6 +545,8 @@ pub(crate) struct Node {
     /// The last epochs in which a cluster of its own won a pixel, and in which a finer group needed it.
     pub looked: u32,
     pub called: u32,
+    /// The last epoch in which it wasn't in the view.
+    pub away: u32,
     /// The frame it came on.
     pub on_at: u32,
 }
@@ -560,6 +611,7 @@ impl Node {
         was: 0,
         epoch: 0,
         looked: 0,
+        away: 0,
         called: 0,
         on_at: 0,
     };
@@ -812,6 +864,14 @@ pub struct Brain {
     pub(crate) costs_left: Vec<Option<Costs>>,
     /// The placed zones that have things with such a stand-in, and [`Brain::whole_to`]: see `fulls.rs`.
     pub(crate) fulls_in: Vec<u32>,
+    /// For each kind and each of its groups, how many metres the largest copy is across that stays there: `Costs::staying`. For the coarsest
+    /// form of a model it is that of all batches that hang from it, once its record has come, and `NONE_STAY` if none of them stays.
+    pub staying: Vec<Vec<f32>>,
+    pub room: crate::share::Room,
+    /// Steps of land that things stand on which are there whatever the detail.
+    pub(crate) carried: crate::carries::Carried,
+    /// For each kind how many metres the largest copy of each of its models is across.
+    pub(crate) model_across: Vec<Vec<f32>>,
     pub(crate) whole_to: f32,
     pub(crate) stands: Vec<Stands>,
     pub(crate) nearest: Nearest,
@@ -857,6 +917,8 @@ pub struct Brain {
     pub(crate) want_wheel: Wheel,
     pub(crate) cut_due: Due,
     pub(crate) want_due: Due,
+    /// The same for what is far off, once `want_due` is empty: `Brain::look_later`.
+    pub(crate) far_due: Due,
     /// Nodes 0 to `supers` are the 9 x 9 blocks, then come the 3 x 3 `blocks`.
     pub(crate) supers: u32,
     pub(crate) blocks: u32,
@@ -868,6 +930,7 @@ pub struct Brain {
     far_slot: Vec<Slot>,
     fixed_pages: u32,
     pub(crate) sizes: Sizes,
+    pub(crate) left: crate::left::Round,
     pub(crate) asks: Vec<Ask>,
     pub(crate) sooner: Vec<Sooner>,
     pub(crate) copies: Vec<CopyIn>,
@@ -933,6 +996,12 @@ pub struct Brain {
     pub(crate) glide: f32,
     /// Rows of the canvas: how far detail has come towards them, and what they are.
     pub(crate) rows: [f32; 2],
+    /// What the store has left of `Config::look_least`.
+    pub(crate) look: f32,
+    /// The card's list of triangles is short: `Brain::list_is_short`. And how many halvings of that look it has taken.
+    pub(crate) list_short: (bool, f32),
+    /// `Config::look_least` is another one, and nobody has heard yet.
+    pub(crate) look_told: bool,
     pub(crate) follow: crate::follow::Follow,
     pub(crate) skyline: crate::skyline::Skyline,
     pub(crate) mist: crate::mist::Mist,
@@ -996,6 +1065,10 @@ pub(crate) fn whole_near(reach: f32) -> f32 {
     if reach <= WHOLE_WITHIN { reach } else { WHOLE_WITHIN * (reach / WHOLE_WITHIN).powf(NEAR_POWER) }
 }
 
+/// Metres after which a last shape that batches hang from is looked at again in any case.
+const BEARS_NAP: f32 = 16.0;
+/// So many steps of land above a last shape are lifted with it.
+const LIFTS_DEEP: u32 = 3;
 /// Metres of error that far detail starts from, seen about 500 m away.
 pub(crate) const NEAR_ERROR: f32 = 0.5;
 /// The loading margin never shrinks below this share.
@@ -1167,6 +1240,7 @@ impl Brain {
             want_wheel: Wheel::new(count),
             cut_due: Due::new(count),
             want_due: Due::new(count),
+            far_due: Due::new(count),
             supers,
             blocks,
             super_blocks,
@@ -1174,6 +1248,7 @@ impl Brain {
             members,
             far_slot,
             sizes: Sizes::new(&cfg),
+            left: Default::default(),
             asks: Vec::with_capacity(TICKETS),
             sooner: Vec::with_capacity(TICKETS),
             copies: Vec::with_capacity((cfg.open_bytes.max(cfg.frame_bytes * MOST_PACE as u32) / PAGE_BYTES) as usize + MAX_PAGES),
@@ -1182,6 +1257,10 @@ impl Brain {
             near_refused: 0,
             drops: Vec::with_capacity(TICKETS * 2),
             fulls_in: Vec::with_capacity(places.len()),
+            staying: vec![Vec::new(); zones.len()],
+            room: Default::default(),
+            carried: Default::default(),
+            model_across: vec![Vec::new(); zones.len()],
             whole_to: 0.0,
             places,
             closed: vec![0; zones.len()],
@@ -1244,6 +1323,9 @@ impl Brain {
             dt: 0.0,
             glide: 0.0,
             rows: [cfg.rows; 2],
+            look: cfg.look_least,
+            list_short: (false, 0.0),
+            look_told: true,
             follow: Default::default(),
             skyline: Default::default(),
             mist: Default::default(),
@@ -1413,7 +1495,13 @@ impl Brain {
     /// What the graphics card really had on its lists, a few frames ago. `short`: something
     /// was left out, so there would have been more.
     pub fn drawn(&mut self, clusters: f32, triangles: f32, short: bool) {
-        self.sizes.compare([clusters * 96.0, triangles], short, self.down, self.dt, self.settling);
+        // With a cap below a million the forecast would never hear of the card, and hold detail down for what nobody draws.
+        let least = if self.is_lean() { [1.0e6, self.cfg.seen_tris * 0.2] } else { [1.0e6; 2] };
+        self.sizes.compare([clusters * 96.0, triangles], least, short, self.down, self.dt, self.settling);
+    }
+    /// Triangles that the card would draw here with .85 of all distances, where nothing is more than two pixels off.
+    pub fn wants_tris(&self) -> f32 {
+        self.sizes.drawn_at(0.47) * self.cfg.seen_tris
     }
     /// Near pages that came or went this frame.
     pub fn near_changes(&self) -> &[NearChange] {
@@ -1498,7 +1586,7 @@ impl Brain {
     }
     /// Main memory taken by `new`. There is never any more.
     pub fn bytes(&self) -> usize {
-        self.nodes.len() * (size_of::<Node>() + 4 + 4 + 2 * (8 + 5) + crate::gaps::BYTES)
+        self.nodes.len() * (size_of::<Node>() + 4 + 4 + 2 * (8 + 5) + 5 + crate::gaps::BYTES)
             + 3 * 512 * 8
             + self.occupied.capacity() * 8
             + self.near_power.capacity() * 8
@@ -1544,8 +1632,10 @@ impl Brain {
         self.look_again(slice / 100 * LOOK_PART / LOOK_NS);
         left_ns = left_ns.saturating_sub(self.stats.work[2] * LOOK_NS);
         self.steer();
+        self.share_room();
+        self.look_for_land();
         self.make_room();
-        let wants_ns = (slice / 100 * WANTS_PART).min((self.want_due.len() as u32).saturating_mul(WANT_NS));
+        let wants_ns = (slice / 100 * WANTS_PART).min((self.unheard() as u32).saturating_mul(WANT_NS));
         let cuts_ns = left_ns.saturating_sub(sweep + wants_ns).max(slice / 100 * CUTS_PART);
         // A slide goes by the clock, so it may be looked at every few frames.
         let slides = (cuts_ns / 10 * 7 / SLIDE_NS).max(self.easing.len() as u32 / SLIDE_EVERY + 1);
@@ -1561,7 +1651,8 @@ impl Brain {
         let left = frame_bytes.saturating_sub(i.pose_bytes).max(least);
         let most = (left / 4 * 3 / 20) as usize;
         let most = most.saturating_sub(MAX_PAGES * (MAX_PARENTS + 1));
-        while cuts < cut_budget && self.changed.len() < most && cuts * CUT_NS + self.changed.len() as u32 * CHANGED_NS < cuts_ns {
+        let at_once = self.jump && self.cfg.jumps_at_once;
+        while at_once || cuts < cut_budget && self.changed.len() < most && cuts * CUT_NS + self.changed.len() as u32 * CHANGED_NS < cuts_ns {
             let Some(n) = self.cut_due.pop().or_else(|| self.next_shifted()) else { break };
             self.check_cut(n);
             cuts += 1;
@@ -1572,7 +1663,7 @@ impl Brain {
         self.kids_looked = 0;
         let leads = self.round_leads();
         while wants < want_budget && wants * WANT_NS + self.kids_looked * KID_NS < wants_ns {
-            let Some(n) = self.want_due.pop() else { break };
+            let Some(n) = self.want_due.pop().or_else(|| self.far_due.pop()) else { break };
             self.check_want(n, leads);
             wants += 1;
         }
@@ -1593,7 +1684,7 @@ impl Brain {
         left_ns = left_ns.saturating_sub(wants * WANT_NS + self.kids_looked * KID_NS);
         self.measure(left_ns.max(sweep) / COUNT_NS);
         let [_, _, looks, counts, _] = self.stats.work;
-        self.reckoned_ns = [(self.queued.len() as u32, QUEUED_NS), (looks, LOOK_NS), (cuts, CUT_NS), (self.changed.len() as u32, CHANGED_NS), (wants, WANT_NS), (self.kids_looked, KID_NS), (counts, COUNT_NS)]
+        self.reckoned_ns = [(self.queued.len() as u32, QUEUED_NS), (looks, LOOK_NS), (cuts, CUT_NS), (self.changed.len() as u32, CHANGED_NS), (wants, WANT_NS), (self.kids_looked, KID_NS), (counts, COUNT_NS), (self.carried.ns, 1)]
             .iter().map(|&(n, ns)| n as f32 * ns as f32).sum();
         self.shaders.update(&ShaderInput {
             frame: self.frame,
@@ -1629,6 +1720,12 @@ impl Brain {
     /// How long the last [`Brain::update`] takes on a laptop's fast core, by what it did.
     pub fn reckons_ns(&self) -> f32 {
         self.reckoned_ns + OWN_NS
+    }
+
+    /// Does a place begin low, and in the way of a lean computer? All others go on as before.
+    #[inline]
+    pub(crate) fn is_lean(&self) -> bool {
+        self.cfg.begins_least && (self.cfg.copies_stay || self.cfg.feeds_fast)
     }
 
     /// See [`Brain::took`].
@@ -1733,6 +1830,9 @@ impl Brain {
         self.dt = dt.clamp(0.0, 0.1);
         self.now = i.now;
         self.jump = i.jump || first;
+        if self.jump || self.moved > crate::winners::HIDES_UP_TO * dt.max(0.001) {
+            self.winners.anew_from = self.winners.epoch;
+        }
         self.landed = !self.jump && (self.landed || self.fit_to_fly());
         if self.jump {
             self.put_in = i.cam.cell;
@@ -1821,10 +1921,26 @@ impl Brain {
     /// halving for each doubling of its error, so finer detail never reaches past coarser.
     #[inline]
     pub(crate) fn soften(&self, soft: &Soft, reach: f32, cap: f32) -> f32 {
-        if cap == NO_CAP {
-            return self.by(soft.land, reach);
+        if keeps_all(cap) {
+            return self.whole(reach);
         }
-        self.by(soft.models, reach).min(self.by(soft.land, cap)).max(self.near_floor(reach))
+        let far = if cap == NO_CAP { self.by(soft.land, reach) } else { self.by(soft.models, reach).min(self.by(soft.land, cap)).max(self.near_floor(reach) * self.room.near) };
+        far.max(self.look_floor(reach))
+    }
+    /// What `Config::look_least` leaves of a reach at least. For the first shape that has zones' own look that is `look_least`, and for
+    /// coarser ones more by as much as in `whole_near`, so that each is there before the next finer one comes.
+    #[inline]
+    pub(crate) fn look_floor(&self, reach: f32) -> f32 {
+        let first = PAINTED * self.reach;
+        if self.look <= 0.0 || reach < first {
+            return 0.0;
+        }
+        (self.look * self.near_floor(reach) / whole_near(first)).min(self.whole(reach))
+    }
+    /// How much nearer all distances are than for all rows of the picture, since a full store or a slow line shortens them on top of
+    /// `Stats::quality`.
+    pub fn shrunk(&self) -> f32 {
+        self.cfg.rows / self.rows[0]
     }
     #[inline]
     fn by(&self, soft: [f32; 2], reach: f32) -> f32 {
@@ -1845,12 +1961,35 @@ impl Brain {
         self.cam.rel(&self.places[cell as usize].origin)
     }
 
+    /// Is this the last shape of a model, with batches that hang from it?
+    fn bears(&self, n: &Node) -> bool {
+        self.cfg.copies_stay && n.kids != 0 && !n.is(FIXED) && self.stands[self.places[n.cell as usize].content as usize].top_of(n.group) > 0
+    }
+
+    /// Does a last shape that batches wait for hang from this land, or from finer land on it?
+    fn lifts(&self, id: u32, deep: u32) -> bool {
+        let n = &self.nodes[id as usize];
+        if !self.cfg.copies_stay || n.kids == 0 || n.is(FIXED) || n.is(COPIES) || n.cap < NO_CAP {
+            return false;
+        }
+        let a = &self.pages.assets[n.asset as usize];
+        let mut at = a.kids;
+        (0..usize::from(a.kids_n)).any(|bit| {
+            let k = self.kid_lists.step(&mut at, bit);
+            let kid = if n.kids >> bit & 1 == 1 { self.by_key.get(key(n.cell, k.group)) } else { None };
+            kid.is_some_and(|kid| {
+                let q = &self.nodes[kid as usize];
+                q.cap < 0.0 && self.bears(q) || deep > 0 && k.tier & (crate::meta::MODEL | crate::meta::COPIES) == 0 && self.lifts(kid, deep - 1)
+            })
+        })
+    }
+
     fn check_cut(&mut self, id: u32) {
         let n = &self.nodes[id as usize];
         if !n.is(USED) {
             return;
         }
-        let (free, held) = (self.far(&self.soft, [n.reach, n.cap], !n.is(UNSEEN)), self.held(n));
+        let (free, held) = (self.far(&self.soft, [n.reach, self.cap_of(n)], !n.is(UNSEEN)), self.held(n));
         let reach = free.min(held);
         let at = self.local(n.cell);
         let eye = box_dist(at, &n.bx);
@@ -1859,7 +1998,12 @@ impl Brain {
         let band = (reach * (1.0 - BAND)).max(1.0e-6);
         // Where distance alone says the slide should be. Where none of its copies can be seen it is gone, without a slide: what
         // hangs from it waits until it is whole.
-        let t = if least.until < 0.0 { ((reach - d) / band).clamp(0.0, 1.0) } else { 0.0 };
+        // The last shape of a model stands as long as a batch hangs from it, or that would wait for good.
+        let bears = self.bears(n);
+        let t = if bears { 1.0 } else if least.until < 0.0 { ((reach - d) / band).clamp(0.0, 1.0) } else { 0.0 };
+        // Nor does that shape come before all the land that it hangs from is there.
+        let bears = bears || t < 1.0 && self.lifts(id, LIFTS_DEEP);
+        let t = if bears { 1.0 } else { t };
         // What nothing coarser stands for is there or not, and gets there slowly. How much of each copy
         // stands at which distance is the card's to say: this weight goes in steps, and each would show.
         let (t, whole) = if self.grows(n) { (f32::from(t > 0.0), reach) } else { (t, reach * BAND) };
@@ -1883,7 +2027,9 @@ impl Brain {
             self.cut_wheel.remove(id); // looked at every frame anyway
             return;
         }
-        let edge = if t == 0.0 {
+        let edge = if bears {
+            BEARS_NAP // whoever lets go of it wakes it
+        } else if t == 0.0 {
             (d - reach).max(least.until)
         } else if !n.is(ON) {
             reach - d // blocked; whatever blocks it wakes it
@@ -1922,13 +2068,13 @@ impl Brain {
 
     /// Places copies of models, whose coarsest forms it hangs from.
     pub(crate) fn is_batch(&self, n: &Node) -> bool {
-        n.is(COPIES) && !n.thins && n.cap == NO_CAP && n.parents().iter().any(|p| self.nodes[(p >> 5) as usize].cap != NO_CAP)
+        n.is(COPIES) && !n.thins && n.cap >= NO_CAP && n.parents().iter().any(|p| self.nodes[(p >> 5) as usize].cap < NO_CAP)
     }
 
     /// Places copies that nothing coarser stands for. They grow out of nothing, so their error says far too
     /// little about how much a picture changes when they come late or go early.
     pub(crate) fn grows(&self, n: &Node) -> bool {
-        n.is(COPIES) && n.cap == NO_CAP && n.asset != NONE && self.pages.assets[n.asset as usize].kids_n == 0 && !self.is_batch(n)
+        n.is(COPIES) && n.cap >= NO_CAP && n.asset != NONE && self.pages.assets[n.asset as usize].kids_n == 0 && !self.is_batch(n)
     }
 
     /// After a batch came or went: did it do so with a slide? `was`: its weight before.
@@ -1970,7 +2116,7 @@ impl Brain {
         }
         for p in n.parents() {
             let top = &self.nodes[(p >> 5) as usize];
-            if top.cap == NO_CAP || top.asset == NONE {
+            if top.cap >= NO_CAP || top.asset == NONE {
                 continue;
             }
             let a = &self.pages.assets[top.asset as usize];
@@ -1978,7 +2124,7 @@ impl Brain {
             for bit in 0..usize::from(a.kids_n) {
                 let k = self.kid_lists.step(&mut kid, bit);
                 if k.tier & crate::meta::MODEL != 0 {
-                    far = far.max(self.reach_of(&k, top.reach, top.cap).0);
+                    far = far.max(self.reach_of(n.cell, &k, top.reach, top.cap).0);
                 }
             }
         }
@@ -2019,7 +2165,7 @@ impl Brain {
             self.nodes[id as usize].flags |= WAITED;
             return; // its tables wake it
         }
-        if n.linked != n.need {
+        if !self.hangs(&n) {
             return; // linking wakes it
         }
         let settled = n.parents().iter().all(|&p| {
@@ -2027,12 +2173,19 @@ impl Brain {
             p.is(ON) && p.w == 1.0
         });
         if !settled && self.cfg.sabotage != Sabotage::DontWaitForParents {
+            if self.cfg.copies_stay && (self.bears(&n) && n.cap < 0.0 || self.lifts(id, LIFTS_DEEP)) {
+                for p in n.parents().iter().map(|p| p >> 5) {
+                    if self.nodes[p as usize].w < 1.0 {
+                        self.cut_due.push(p);
+                    }
+                }
+            }
             return; // a coarser group wakes it on settling
         }
         // The coarser one stays until its look is there too. In the first picture only if that has its own look:
         // there, a shape comes first.
         let near = !n.is(FIXED) && !self.snap && self.near_ref(n.asset).is_some();
-        if near && Some(self.shown_at(&n)).is_some_and(|d| d <= self.live[0] && self.waits_for_near(&n, d)) && (self.landed || self.parents_live(&n)) {
+        if near && Some(self.shown_at(&n)).is_some_and(|d| d <= self.live_of(n.asset, 0) && self.waits_for_near(&n, d)) && (self.landed || self.parents_live(&n)) {
             self.nodes[id as usize].flags |= WAITED;
             self.want_due.push(id);
             return; // copying them wakes this node, and asking for them does
@@ -2177,7 +2330,7 @@ impl Brain {
     /// A group came on or went, or begins to, `d` metres off. So it may need its near pages now, and those that it takes the
     /// place of may not, or the other way round.
     fn look_at_near(&mut self, n: &Node, id: u32, d: f32) {
-        if n.is(FIXED) || d > self.live[1] + self.live_lead {
+        if n.is(FIXED) || d > self.live_of(n.asset, 1) + self.live_lead {
             return;
         }
         self.want_due.push(id);
@@ -2219,7 +2372,7 @@ impl Brain {
     }
 
     /// Writes a node's state into its entries, or into the records it governs.
-    fn show(&mut self, id: u32) {
+    pub(crate) fn show(&mut self, id: u32) {
         let n = &self.nodes[id as usize];
         let on = n.is(ON);
         let morph = (n.w * 65_535.0).round() as u16;
@@ -2266,6 +2419,9 @@ impl Brain {
 
     fn wake_kids(&mut self, id: u32) {
         let n = self.nodes[id as usize];
+        if self.cfg.copies_stay && n.cap < 0.0 {
+            self.want_due.push(id); // batches that stand already can hang from it now: hangs.rs
+        }
         if id < self.supers {
             for k in 0..self.super_blocks[id as usize].len() {
                 self.cut_due.push(self.super_blocks[id as usize][k]);
@@ -2326,7 +2482,7 @@ impl Brain {
         (s.work[0], s.work[1], s.work[4]) = (cuts, wants, self.kids_looked);
         s.want_checks = wants;
         s.cut_left = self.cut_due.len() as u32;
-        s.want_left = self.want_due.len() as u32;
+        s.want_left = (self.want_due.len() + self.far_due.len()) as u32;
         s.copied_bytes = self.copies.len() as u32 * PAGE_BYTES;
         s.entry_bytes = self.changed.len() as u32 * 20;
         s.view_tris = self.sizes.view_now;

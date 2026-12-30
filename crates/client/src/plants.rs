@@ -122,11 +122,39 @@ const FURTHER: usize = 1;
 /// The word that says how many steps of a field's plants may be drawn, 0 for all. Read by `wgsl/grow.wgsl` too.
 const STEPS: usize = 2;
 
+/// Which of its numbers a field goes by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Room {
+    /// All that the zone says for computers.
+    Full,
+    /// A lean computer, `Trials::lean`: every kind of plant that a computer has, as far out as there and in the same shapes. Only what stands
+    /// thick stands whole no further than on phones, for its triangles. What shows only its finest step is sparse: flowers.
+    Lean,
+    /// What it says for phones.
+    Phone,
+}
+
+impl Room {
+    pub fn of(sizes: &gpu::rows::PoolSizes) -> Room {
+        match (sizes.trials.lean, sizes.is_few()) {
+            (true, _) => Room::Lean,
+            (_, true) => Room::Phone,
+            _ => Room::Full,
+        }
+    }
+}
+
 /// Tells a zone's fields how far they stand whole, and how dark they are in shade. `needs`: by their seeds.
-pub fn stand_whole(needs: &[(u32, Needs)], small: bool, fields: &mut [FieldRow]) {
+pub fn stand_whole(needs: &[(u32, Needs)], room: Room, fields: &mut [FieldRow]) {
+    let small = room == Room::Phone;
     for f in fields {
         let own = needs.iter().find(|n| n.0 == f.seed).map_or(Needs::default(), |n| n.1);
-        let far = if small { Needs { whole: own.phone_whole, shapes: own.phone_shapes, ..own } } else { own };
+        let far = match room {
+            Room::Full => own,
+            Room::Lean if own.shapes == 1 => own,
+            Room::Lean => Needs { whole: own.whole.map(|w| w.min(own.phone_whole.unwrap_or(f.reach / 8.0).max(f.reach / 8.0))), ..own },
+            Room::Phone => Needs { whole: own.phone_whole, shapes: own.phone_shapes, ..own },
+        };
         match own.phone_reach.filter(|_| small) {
             Some(0.0) => f.per_m2 = 0.0,
             Some(metres) => f.reach = f.reach.min(metres),
@@ -318,7 +346,7 @@ mod tests {
     fn a_field_stands_whole_as_far_as_it_says() {
         let mut moss = rows(&[60.0, 160.0, 160.0, 160.0]);
         let phone = moss.clone();
-        stand_whole(&NEEDS, false, &mut moss);
+        stand_whole(&NEEDS, Room::Full, &mut moss);
         for f in &moss {
             assert_eq!(f.thin_more(44.9, further(f)).keep, 1.0);
             assert!(f.thin_more(45.5, further(f)).keep < 1.0);
@@ -328,10 +356,10 @@ mod tests {
         // Who says nothing stays as the file has it.
         let was = rows(&[160.0, 90.0, 80.0, 220.0, 170.0, 130.0, 130.0, 130.0, 130.0]);
         let mut now = was.clone();
-        stand_whole(&[], false, &mut now);
+        stand_whole(&[], Room::Full, &mut now);
         assert_eq!(now, was);
         assert!(now.iter().all(|f| further(f) == 1.0));
-        stand_whole(&NEEDS, true, &mut moss);
+        stand_whole(&NEEDS, Room::Phone, &mut moss);
         assert!(moss.iter().all(|f| further(f) == 1.0 && f.reserved[STEPS] == 0));
         for (f, was) in moss.iter_mut().zip(&phone) {
             assert_ne!(f.reserved[DARK], 0, "bright in shade");
@@ -340,7 +368,7 @@ mod tests {
         }
         // What the zone's tables say goes first.
         moss[0].reserved[DARK] = 7;
-        stand_whole(&NEEDS, false, &mut moss);
+        stand_whole(&NEEDS, Room::Full, &mut moss);
         assert_eq!(moss[0].reserved[DARK], 7);
     }
 
@@ -351,8 +379,8 @@ mod tests {
         let needs = [(2026, say(&["whole", "48", "phone_reach", "16", "phone_whole", "7.5"])), (2027, say(&["phone_reach", "0"]))];
         let (mut phone, mut other) = (rows(&[60.0, 11.0]), rows(&[60.0, 11.0]));
         for _ in 0..2 {
-            stand_whole(&needs, true, &mut phone);
-            stand_whole(&needs, false, &mut other);
+            stand_whole(&needs, Room::Phone, &mut phone);
+            stand_whole(&needs, Room::Full, &mut other);
             assert_eq!([phone[0].reach, other[0].reach, other[1].reach], [16.0, 60.0, 11.0]);
             assert_eq!(phone[0].reach / 8.0 * further(&phone[0]), 7.5);
             assert_eq!([phone[1].plants(), (other[1].plants() > 0) as u32], [0, 1]);
@@ -360,9 +388,23 @@ mod tests {
         assert_eq!(Needs::read(&["phone_whole", "0"]), None);
         // Which shapes a phone leaves out is said for phones alone.
         let bells = [(2026, say(&["shapes", "1", "phone_shapes", "2"])), (2027, say(&["shapes", "1"]))];
-        stand_whole(&bells, true, &mut phone);
-        stand_whole(&bells, false, &mut other);
+        stand_whole(&bells, Room::Phone, &mut phone);
+        stand_whole(&bells, Room::Full, &mut other);
         assert_eq!([&phone, &other].map(|f| [f[0].reserved[STEPS], f[1].reserved[STEPS]]), [[2, 0], [1, 1]]);
+    }
+
+    /// A lean computer has every kind that a computer has: its flowers keep their petals and stand as far out. Only thick grass is whole no
+    /// further than on phones.
+    #[test]
+    fn a_lean_computer_leaves_out_no_kind_of_plant() {
+        let say = |words: &[&str]| Needs::read(words).unwrap();
+        let needs = [(2026, say(&["whole", "48", "shapes", "1", "phone_reach", "16", "phone_whole", "7.5"])), (2027, say(&["whole", "48", "shapes", "2", "phone_reach", "0"]))];
+        let (mut lean, mut other) = (rows(&[60.0, 60.0]), rows(&[60.0, 60.0]));
+        stand_whole(&needs, Room::Lean, &mut lean);
+        stand_whole(&needs, Room::Full, &mut other);
+        assert_eq!(lean[0], other[0]);
+        assert_eq!([lean[1].plants(), lean[1].reserved[STEPS]], [other[1].plants(), 2]);
+        assert_eq!([60.0 / 8.0 * further(&lean[1]), 60.0 / 8.0 * further(&other[1])], [7.5, 48.0]);
     }
 
     /// What a field needs goes with the field, wherever it stands in the list.
@@ -370,8 +412,8 @@ mod tests {
     fn the_order_of_the_fields_changes_nothing() {
         let (mut one, mut other) = (rows(&[60.0, 160.0, 90.0, 80.0]), rows(&[60.0, 160.0, 90.0, 80.0]));
         other.reverse();
-        stand_whole(&NEEDS, false, &mut one);
-        stand_whole(&NEEDS, false, &mut other);
+        stand_whole(&NEEDS, Room::Full, &mut one);
+        stand_whole(&NEEDS, Room::Full, &mut other);
         other.reverse();
         assert_eq!(one, other);
     }
@@ -380,7 +422,7 @@ mod tests {
     #[test]
     fn far_grass_in_shade_is_a_third_as_bright_as_in_the_sun_at_most() {
         let mut moss = rows(&[60.0]);
-        stand_whole(&NEEDS, false, &mut moss);
+        stand_whole(&NEEDS, Room::Full, &mut moss);
         let [red, green, blue, away] = moss[0].reserved[DARK].to_le_bytes().map(|b| b as f32 / 255.0);
         // As `ws_dark` does it, for a face that looks away from the sun: that one loses least.
         for (lost, name) in [(red, "red"), (green, "green"), (blue, "blue")] {
@@ -415,7 +457,7 @@ mod tests {
         assert_eq!(f[0].thin(0.0).keep, 1.0);
         let before = thins_at(&f[0], 0.0).unwrap();
         assert!((7..10).contains(&before), "{before}");
-        stand_whole(&NEEDS, false, &mut f);
+        stand_whole(&NEEDS, Room::Full, &mut f);
         let now = thins_at(&f[0], 0.0).unwrap();
         assert!((45..50).contains(&now), "{now}");
     }

@@ -174,6 +174,14 @@ pub fn few(n: &[i32], coarse: u32) -> [u32; 3] {
     [most as u32 | a << 2 | b << 14 | size << 26, c | size >> 6 << 12 | x << 16, y | z << 16]
 }
 
+/// A bone's seven numbers in four words, for computers: sixteen bits for each of a turn's four, and 21 for each way that it is
+/// shifted. Nothing is lost up to 256 m. `tight_bone` in bodies_tight.wgsl reads it.
+pub fn tight(n: &[i32]) -> [u32; 4] {
+    let q: [u32; 4] = std::array::from_fn(|k| u32::from(n[k].clamp(-32768, 32767) as i16 as u16));
+    let [x, y, z] = std::array::from_fn(|k| n[4 + k].clamp(-0x10_0000, 0xf_ffff) as u32 & 0x1f_ffff);
+    [q[0] | q[1] << 16, q[2] | q[3] << 16, x | y << 21, y >> 11 | z << 10]
+}
+
 /// Three rows of four from a turn with its size and a shift.
 fn unturned(n: &[i32]) -> [f32; 12] {
     let [x, y, z, w] = std::array::from_fn(|k| n[k] as f32 * TURN);
@@ -484,11 +492,36 @@ impl<B: AsRef<[u8]>> Moves<B> {
         };
         self.moves.iter().map(of).sum()
     }
-    /// Hands over the words of the next moment: each goes on as the two before it did. False: there was none.
+    /// The same with four words for each bone: what `tight_moment` hands over.
+    pub fn tight_words(&self) -> usize {
+        self.moves.iter().map(|&(many, _)| many as usize * self.bones * 4).sum()
+    }
+    /// Hands over the words of the next moment. False: there was none.
     pub fn moment(&mut self, mut put: impl FnMut(u32)) -> bool {
+        let Some(own) = self.unpack() else { return false };
+        for b in self.were[0].as_chunks::<7>().0 {
+            match self.coarse {
+                Some(coarse) => few(b, coarse).into_iter().for_each(&mut put),
+                None => unturned(b).into_iter().for_each(|v| put(v.to_bits())),
+            }
+        }
+        if self.coarse.is_none() {
+            (own * 12..self.bones * 12).for_each(|_| put(0));
+        }
+        true
+    }
+    /// The same as a computer's card gets it: see [`tight`].
+    pub fn tight_moment(&mut self, mut put: impl FnMut(u32)) -> bool {
+        let Some(own) = self.unpack() else { return false };
+        self.were[0].as_chunks::<7>().0.iter().flat_map(|b| tight(b)).for_each(&mut put);
+        (own * 4..self.bones * 4).for_each(|_| put(0));
+        true
+    }
+    /// The next moment comes into the first of `were`: each goes on as the two before it did. How many bones it has.
+    fn unpack(&mut self) -> Option<usize> {
         let (many, own) = loop {
             match self.moves.get(self.next.0) {
-                None => return false,
+                None => return None,
                 Some(&(many, own)) if self.next.1 < many => break (many, own as usize),
                 Some(_) => self.next = (self.next.0 + 1, 0),
             }
@@ -516,16 +549,7 @@ impl<B: AsRef<[u8]>> Moves<B> {
         }
         (self.planes[0].at, self.planes[1].at) = (turn.at, shift.at);
         self.were.swap(0, 1);
-        for b in self.were[0].as_chunks::<7>().0 {
-            match self.coarse {
-                Some(coarse) => few(b, coarse).into_iter().for_each(&mut put),
-                None => unturned(b).into_iter().for_each(|v| put(v.to_bits())),
-            }
-        }
-        if self.coarse.is_none() {
-            (own * 12..self.bones * 12).for_each(|_| put(0));
-        }
-        true
+        Some(own)
     }
     /// All of them at once, for the tools.
     fn all(mut self, body: &mut Body) {
@@ -558,6 +582,19 @@ mod tests {
     fn a_turn_of_nothing_changes_nothing() {
         let still = unturned(&[0, 0, 0, 8192, 0, 4096, 0]);
         assert_eq!(still, [1., 0., 0., 0., 0., 1., 0., 1., 0., 0., 1., 0.]);
+    }
+    /// As bodies_tight.wgsl reads it.
+    #[test]
+    fn four_words_are_the_same_bone_to_the_last_bit() {
+        let all = [0, 1, -1, 8192, -8193, 32767, -32768];
+        let far = [0, 1, -1, 4096, -70_000, 0xf_ffff, -0x10_0000];
+        for i in 0..all.len() {
+            let n: [i32; 7] = std::array::from_fn(|k| if k < 4 { all[(i + k) % 7] } else { far[(i * 3 + k) % 7] });
+            let [a, b, c, d] = tight(&n);
+            let q = [a << 16, a, b << 16, b].map(|v| v as i32 >> 16);
+            let s = [(c << 11) as i32 >> 11, ((c >> 21 | d << 11) << 11) as i32 >> 11, (d << 1) as i32 >> 11];
+            assert_eq!([&q[..], &s[..]].concat(), n);
+        }
     }
     /// As bodies_few.wgsl reads it.
     #[test]

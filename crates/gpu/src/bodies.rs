@@ -357,6 +357,15 @@ pub fn few_steps_code() -> String {
     let code = FEW.iter().fold(crate::crowd::steps_code(), |code, [from, to]| code.replacen(from, to, 1));
     code + include_str!("wgsl/bodies_few.wgsl")
 }
+/// The same for a computer's, which have four words for each bone.
+pub fn tight_steps_code() -> String {
+    let code = TIGHT.iter().chain(&FEW[2..]).fold(crate::crowd::steps_code(), |code, [from, to]| code.replacen(from, to, 1));
+    code + include_str!("wgsl/bodies_tight.wgsl")
+}
+const TIGHT: [[&str; 2]; 2] = [
+    ["var<storage, read> crowd_moments: array<vec4f>;", "var<storage, read> tight_moments: array<vec4u>;"],
+    ["let first_of = (moment.x * bones + bone) * 3u;", "let few = tight_bone(moment.x * bones + bone);"],
+];
 const FEW: [[&str; 2]; 3] = [
     ["var<storage, read> crowd_moments: array<vec4f>;", "var<storage, read> few_moments: array<u32>;"],
     ["let first_of = (moment.x * bones + bone) * 3u;", "let few = few_bone(moment.x, bone);"],
@@ -574,6 +583,8 @@ mod card {
         /// What the shadows fall on. None: nobody throws any.
         falls_on: Option<GpuBuffer>,
         lite: Option<(Lite, [usize; 2])>,
+        /// The movements lie as `Moves::tight_moment` hands them over.
+        is_tight: bool,
         blocks: Blocks,
     }
     /// Bytes that go to the card in one frame.
@@ -593,7 +604,9 @@ mod card {
                 None => [body.corners.len() / CORNER, body.indexes.len()],
             };
             let many = lite.as_ref().map_or(far, |l| seated(&l.head, far));
-            let moments = moves.words() * 4;
+            // A lean computer has four words for each bone in place of twelve.
+            let is_tight = lite.is_none() && pools.sizes.trials.lean;
+            let moments = if is_tight { moves.tight_words() } else { moves.words() } * 4;
             let rows = if lite.is_some() { ROWS_OF_A_PHONE } else { ROWS };
             let rooms = rooms(&life, rows, body.bones, many, moments);
             let empty = |name, n: usize, usage| buffer(gpu, name, rooms[n] as u64, usage | COPY_DST);
@@ -636,6 +649,7 @@ mod card {
                 moves,
                 large,
                 lite: lite.map(|l| (l, far)),
+                is_tight,
                 blocks: gpu.blocks,
                 fills: [0, 0],
             })
@@ -664,7 +678,12 @@ mod card {
             let Some((mut some, all)) = self.piece(n, at) else {
                 // Then the movements, unpacked only now.
                 let mut words: Vec<u32> = Vec::with_capacity(AT_ONCE / 4);
-                while words.len() * 4 < AT_ONCE && self.moves.moment(|w| words.push(w)) {}
+                while words.len() * 4 < AT_ONCE
+                    && match self.is_tight {
+                        true => self.moves.tight_moment(|w| words.push(w)),
+                        false => self.moves.moment(|w| words.push(w)),
+                    }
+                {}
                 if words.is_empty() {
                     return true;
                 }
@@ -736,6 +755,7 @@ mod card {
                 shown,
                 falls_on,
                 lite,
+                is_tight,
                 blocks,
                 ..
             } = parts;
@@ -826,12 +846,20 @@ mod card {
                     })
                 };
             // The name says which text it is.
-            let bones_of = if lite.is_some() { "crowd_bones of few" } else { "crowd_bones" };
+            let bones_of = match (lite.is_some(), is_tight) {
+                (true, _) => "crowd_bones of few",
+                (_, true) => "crowd_bones of bodies",
+                _ => "crowd_bones",
+            };
             let is_few = lite.is_some();
             let step = |called: &'static str, name: &'static str, own| {
                 let (t, layouts) = (&t, t.layouts(&[&scene.0, own]));
                 Order::new(called, move || {
-                    let m = t.module(&if is_few && called != name { few_steps_code() } else { crate::crowd::steps_code() });
+                    let m = t.module(&match (called != name, is_few) {
+                        (true, true) => few_steps_code(),
+                        (true, false) => tight_steps_code(),
+                        _ => crate::crowd::steps_code(),
+                    });
                     let step = obj(&[("module", (&m).into()), ("entryPoint", name.into())]);
                     let d = obj(&[("layout", layouts), ("compute", step.into())]);
                     let p = t.device.create_compute_pipeline_async(d.unchecked_ref());
@@ -1184,6 +1212,10 @@ mod tests {
         let few = few_steps_code();
         assert!(!few.contains("crowd_moments") && few.matches("few_bone(").count() == 2);
         naga::front::wgsl::parse_str(&few).unwrap();
+        // And the one for computers.
+        let tight = tight_steps_code();
+        assert!(!tight.contains("crowd_moments") && tight.matches("tight_bone(").count() == 2);
+        naga::front::wgsl::parse_str(&tight).unwrap();
     }
     #[test]
     fn seats_lie_side_by_side_behind_what_is_always_there() {

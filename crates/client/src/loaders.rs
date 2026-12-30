@@ -65,6 +65,10 @@ struct Start {
     way: u32,
     /// `Params::knows`.
     stands: bool,
+    /// `Params::dense`.
+    dense: f32,
+    /// `Params::ends`.
+    ends: f32,
     /// `Params::rides`.
     along: bool,
     shares: u32,
@@ -95,6 +99,8 @@ impl Start {
             ("gently", self.gently.into()),
             ("way", self.way.into()),
             ("stands", self.stands.into()),
+            ("dense", self.dense.into()),
+            ("ends", self.ends.into()),
             ("along", self.along.into()),
             ("share", share.into()),
             ("shares", self.shares.into()),
@@ -124,6 +130,8 @@ impl Loading {
             gently: p.gently.unwrap_or(false),
             way: p.way.unwrap_or(0),
             stands: p.knows(),
+            dense: p.dense.unwrap_or(0.0),
+            ends: p.ends.unwrap_or(1.0),
             along: p.rides(),
             shares,
             board: crate::jobs::board(shares),

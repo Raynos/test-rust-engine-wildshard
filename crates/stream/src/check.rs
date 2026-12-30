@@ -264,7 +264,7 @@ pub fn books(b: &Brain) -> Result<(), String> {
                 return bad("points at someone else's pages");
             }
         }
-        if n.is(ON) && n.linked != n.need {
+        if n.is(ON) && n.linked != n.need && !(b.cfg.copies_stay && n.linked > 0 && n.is(crate::brain::COPIES)) {
             return bad("on without knowing all its coarser groups");
         }
         for &p in n.parents() {
@@ -467,7 +467,7 @@ fn finer(b: &Brain, id: usize) -> impl Iterator<Item = (u32, crate::meta::ChildR
     let mut at = a.kids;
     (0..usize::from(a.kids_n)).map(move |bit| {
         let k = b.kid_lists.step(&mut at, bit);
-        (bit as u32, k, b.reach_of(&k, n.reach, n.cap).0)
+        (bit as u32, k, b.reach_of(n.cell, &k, n.reach, n.cap).0)
     })
 }
 
@@ -589,7 +589,7 @@ pub fn held_for(b: &Brain) -> ([u32; 5], [u32; 6]) {
 pub fn uses(b: &Brain) -> [[[f32; 3]; 2]; 3] {
     let mut of: HashMap<u32, (usize, bool, f32)> = HashMap::new();
     for n in b.nodes.iter().filter(|n| n.is(USED) && !n.is(FIXED)) {
-        let sort = if !n.is(COPIES) { 0 } else if n.cap != NO_CAP { 1 } else { 2 };
+        let sort = if !n.is(COPIES) { 0 } else if n.cap < NO_CAP { 1 } else { 2 };
         let drawn = if n.is(ON) { (n.net / f32::from(n.tris.max(1))).clamp(0.0, 1.0) } else { 0.0 };
         let (_, seen, most) = of.entry(n.asset).or_insert((sort, false, 0.0));
         (*seen, *most) = (*seen || !n.is(crate::brain::UNSEEN), most.max(drawn));
@@ -604,6 +604,38 @@ pub fn uses(b: &Brain) -> [[[f32; 3]; 2]; 3] {
         row[0] += pages;
         row[1] += if drawn < 0.02 { pages } else { 0.0 };
         row[2] += pages * drawn;
+    }
+    out
+}
+
+/// For a count: whatever the page store holds or waits for, one line each. Content, group, near pages, how many need it, state,
+/// pages, KiB, metres, radius of its box, reach, in the view, unseen, in how many places it is on.
+pub fn fills(b: &Brain) -> Vec<String> {
+    let mut out = Vec::new();
+    for (i, a) in b.pages.assets.iter().enumerate().filter(|(_, a)| a.state != State::Free) {
+        let near = a.key as u32 & NEAR != 0;
+        let shape = if near { b.pages.table.get(a.key ^ u64::from(NEAR)) } else { Some(i as u32) };
+        let blocks = b.pages.slots.blocks.as_ref();
+        let kib: u32 = a.slots[..usize::from(a.copied)].iter().map(|&s| blocks.map_or(16, |b| u32::from(b.slot[s as usize]))).sum();
+        let (mut d, mut r, mut reach, mut view, mut unseen, mut on) = (f32::MAX, 0.0f32, 0.0f32, false, true, 0);
+        let (mut drawn, mut sort, mut wants) = (0.0f32, 3, 0.0f32);
+        let mut u = shape.map_or(crate::wheel::NONE, |s| b.pages.assets[s as usize].users);
+        while u != crate::wheel::NONE {
+            let n = &b.nodes[u as usize];
+            let at = b.local(n.cell);
+            let away = box_dist(at, &n.bx).max(b.nearest(at, n.cell, n.group, false).near);
+            if away < d {
+                (d, r, reach) = (away, 0.5 * len(std::array::from_fn(|k| n.bx[k + 3] - n.bx[k])), n.reach);
+            }
+            view |= b.sees(n.cell, &n.bx);
+            unseen &= n.is(UNSEEN);
+            on += u32::from(n.is(ON));
+            drawn = drawn.max(if n.is(ON) { (n.net / f32::from(n.tris.max(1))).clamp(0.0, 1.0) } else { 0.0 });
+            sort = if n.is(FIXED) { 4 } else if !n.is(COPIES) && !b.costs.get(b.places[n.cell as usize].content as usize).is_some_and(|c| c.is_model(n.group)) { 0 } else if n.cap == crate::brain::COARSEST { 1 } else if n.cap < NO_CAP { 2 } else { 3 };
+            wants = wants.max(b.whole(n.reach));
+            u = n.same_next;
+        }
+        out.push(format!("{} {} {} {} {:?} {} {kib} {d:.1} {r:.1} {reach:.1} {} {} {on} {:.2} {drawn:.3} {sort} {wants:.1}", a.key >> 32, a.key as u32 & !NEAR, u8::from(near), a.refs, a.state, a.n, u8::from(view), u8::from(unseen), a.rank));
     }
     out
 }
@@ -631,7 +663,7 @@ pub fn own_worn(b: &Brain) -> Vec<(u32, u32, f32, [bool; 3])> {
             let t = b.tex_lists.next_block(&mut at);
             // Further off than its sharpness shows, nobody asks for it, whoever reads it.
             let own = b.reads.get(content as usize).and_then(|r| r.get(t.block as usize)).is_some_and(|r| r & crate::load::READ_BY_OWN != 0);
-            if !t.is_near() && own && t.tiles & crate::meta::SKY == 0 && !crate::load::is_too_sharp(t.reach, b.stats.sharp) && away < (t.reach * b.stats.sharp).min(n.reach) {
+            if !t.is_near() && own && t.tiles & crate::meta::SKY == 0 && away < b.sharp_to(&t, b.stats.sharp).min(n.reach) {
                 let (nearest, drawn) = worn.entry((content, t.block)).or_insert((f32::MAX, false));
                 (*nearest, *drawn) = (nearest.min(away), *drawn || draws);
             }
@@ -716,7 +748,7 @@ pub struct Batch {
 
 /// All batches that the brain knows, for telling how each came.
 pub fn batches(b: &Brain) -> Vec<Batch> {
-    let model = |n: &Node| n.cap != NO_CAP;
+    let model = |n: &Node| n.cap < NO_CAP;
     let mut finer: HashMap<u32, Vec<usize>> = HashMap::new();
     for (i, n) in b.nodes.iter().enumerate() {
         if n.is(USED) && n.is(ON) && !n.is(FIXED) && model(n) {
@@ -967,7 +999,7 @@ pub fn riders_off(b: &Brain, px: f32, away: &dyn Fn(u32, u32, crate::pos::V3) ->
                 continue;
             }
             let Some(d) = away(content, k.group, at).map(|d| d.max(box_dist(at, &k.bounds()))) else { continue };
-            let (reach, cap) = b.reach_of(&k, n.reach, n.cap);
+            let (reach, cap) = b.reach_of(n.cell, &k, n.reach, n.cap);
             let held = b.seats.held(content, Needing::of(&k), tighter(n.tight));
             if d < b.far(&b.soft, [reach, cap], true).min(held) * 0.9 {
                 found(b.cfg.limit_px * b.whole(reach) / d.max(1.0));
@@ -1072,7 +1104,7 @@ fn gaps(b: &Brain, mut found: impl FnMut([u32; 2], f32)) {
     let mut done = std::collections::HashSet::new();
     let mut look = |cell: u32, k: &ChildRef, up: &Node| {
         let (at, bx) = (b.local(cell), k.bounds());
-        let (reach, cap) = b.reach_of(k, up.reach, up.cap);
+        let (reach, cap) = b.reach_of(cell, k, up.reach, up.cap);
         let held = b.seats.held(b.places[cell as usize].content, Needing::of(k), tighter(up.tight));
         // By what is shown. Asking what is loaded for as well would excuse whatever isn't.
         let far = b.far(&b.soft, [reach, cap], true).min(held) * 0.9;
@@ -1134,5 +1166,247 @@ pub fn near_why(b: &Brain) -> [[u32; 5]; 2] {
         };
         out[usize::from(!b.bare_in_view(n))][why] += 1;
     }
+    out
+}
+
+/// What should stand somewhere and doesn't.
+#[derive(Debug, Default)]
+pub struct Early {
+    /// Batches with copies that end with distance, of which some are nearer than where the first of them may leave: in view, and elsewhere.
+    pub stand: [u32; 2],
+    /// Those of them that aren't on.
+    pub gone: [u32; 2],
+    /// Those in view: zone and group, how far off the clump is and where its copies begin to leave.
+    pub which: Vec<(u32, u32, f32, f32)>,
+    /// How many dots wide the largest copy in view of each of those is, the largest first.
+    pub dots: Vec<f32>,
+}
+
+impl Early {
+    /// How many are missing in view, how many of them are over ten dots wide, and the width of the largest.
+    pub fn sizes(&self) -> (u32, usize, f32) {
+        (self.gone[0], self.dots.iter().filter(|d| **d > 10.0).count(), self.dots.first().copied().unwrap_or(0.0))
+    }
+}
+
+/// Why isn't a batch on? The way up from it: each line is a group, then what it hangs from that isn't fully on, up to the first that is.
+pub fn why_early(b: &Brain, cell: u32, group: u32) -> String {
+    let mut out = String::new();
+    let mut at = vec![(cell, group, 0)];
+    let mut told = std::collections::HashSet::new();
+    while let Some((cell, group, deep)) = at.pop() {
+        if !told.insert(group) || deep > 6 {
+            continue;
+        }
+        let here = b.local(cell);
+        let ups: Vec<u32> = match b.by_key.get(key(cell, group)) {
+            Some(id) => {
+                let n = &b.nodes[id as usize];
+                let away = box_dist(here, &n.bx).max(b.nearest(here, cell, group, false).near);
+                let kind = if n.is(COPIES) { "batch" } else if b.costs[b.places[cell as usize].content as usize].is_model(group) { "form" } else { "land" };
+                let room = if b.sizes.no_room(b.cfg.view_tris, b.cfg.lists_drop) { ", the list has no room" } else { "" };
+                let _ = std::fmt::Write::write_fmt(&mut out, format_args!("\n      {}{kind} {group}: page {:?}, on {}, weight {:.2}, {away:.0} m off, wanted within {:.0} m, reach {:.0}, cap {:.0}, linked {} of {}{room}", "  ".repeat(deep),
+                    b.pages.assets[n.asset as usize].state, n.is(ON), n.w, b.far(&b.soft, [n.reach, n.cap], !n.is(UNSEEN)), n.reach, n.cap, n.linked, n.need));
+                if n.is(ON) && n.w == 1.0 { continue; }
+                for (g, mut why) in b.waits_for(n) {
+                    if let Some(up) = b.by_key.get(key(cell, g)) {
+                        why = format!("{why}; {}", b.explains(up, group));
+                    }
+                    let _ = std::fmt::Write::write_fmt(&mut out, format_args!("\n      {}WAITS for {g}: {why}", "  ".repeat(deep)));
+                    at.push((cell, g, deep + 1));
+                }
+                n.parents().iter().map(|&p| p >> 5).collect()
+            }
+            None => {
+                let ups: Vec<u32> = (0..b.nodes.len()).filter(|&i| b.nodes[i].is(USED) && !b.nodes[i].is(FIXED) && b.nodes[i].cell == cell && finer(b, i).any(|(_, k, _)| k.group == group)).map(|i| i as u32).collect();
+                let wants = ups.first().map(|&i| {
+                    let n = &b.nodes[i as usize];
+                    let (_, k, reach) = finer(b, i as usize).find(|(_, k, _)| k.group == group).expect("found above");
+                    let cap = b.reach_of(cell, &k, n.reach, n.cap).1;
+                    format!("{:.0} m off, wanted within {:.0} m, reach {reach:.0}, cap {cap:.0}", box_dist(here, &k.bounds()).max(b.nearest(here, cell, group, false).near), b.far(&b.soft, [reach, cap], true))
+                });
+                let _ = std::fmt::Write::write_fmt(&mut out, format_args!("\n      {}{group}: nobody asked for it, {}", "  ".repeat(deep), wants.unwrap_or_else(|| "and what it hangs from isn't there either".into())));
+                ups
+            }
+        };
+        let mut off: Vec<u32> = ups.iter().copied().filter(|&p| { let p = &b.nodes[p as usize]; !p.is(ON) || p.w < 1.0 }).collect();
+        // None is off: the first of them says so.
+        if off.is_empty() { off.extend(ups.first()); }
+        at.extend(off.iter().map(|&p| (cell, b.nodes[p as usize].group, deep + 1)));
+    }
+    out
+}
+
+/// What a picture asks the card to draw, in triangles, by what the files say of their shapes. Nothing hides behind anything here, no
+/// cluster turns its back, and plants of fields aren't in it.
+#[derive(Debug, Default)]
+pub struct Asked {
+    /// Land by kind of zone and by how far off it begins: up to 50, 150, 400 and 1,000 m, and beyond.
+    pub lands: Vec<([u32; 2], f32)>,
+    pub land: f32,
+    pub copies: f32,
+    /// The copies if each had its coarsest shape: no detail given up brings them below that.
+    pub least: f32,
+    /// Copies by content and curve: triangles, and how many stand. The dearest first.
+    pub by: Vec<([u32; 2], f32, f32)>,
+    /// Places in view of which not even the coarsest shape is drawn.
+    pub bare: Vec<u32>,
+}
+
+pub fn asked(b: &Brain) -> Asked {
+    let mut out = Asked::default();
+    let soft = b.softness_of_models();
+    let mut by: HashMap<[u32; 2], [f32; 2]> = HashMap::new();
+    let mut lands: HashMap<[u32; 2], f32> = HashMap::new();
+    for (i, n) in b.nodes.iter().enumerate().filter(|(_, n)| n.is(USED) && n.is(ON) && !n.is(FIXED) && b.sees(n.cell, &n.bx)) {
+        let content = b.places[n.cell as usize].content;
+        let costs = &b.costs[content as usize];
+        let Some(g) = costs.groups.get(n.group as usize) else { continue };
+        if g.clumps == 0 {
+            if g.model == 0 {
+                // What finer groups draw in its place is theirs.
+                let gone: u32 = finer(b, i).filter(|(bit, ..)| n.kids_on >> bit & 1 == 1).map(|(_, k, _)| k.coarse_tris()).sum();
+                out.land += n.tris as f32 - gone as f32;
+                let away = box_dist(b.local(n.cell), &n.bx);
+                let band = [50.0, 150.0, 400.0, 1000.0, f32::MAX].iter().position(|m| away < *m).unwrap_or(4);
+                *lands.entry([content, band as u32]).or_default() += n.tris as f32 - gone as f32;
+            }
+            continue;
+        }
+        let at = b.local(n.cell);
+        for c in costs.clumps.iter().skip(g.first_clump as usize).take(usize::from(g.clumps)) {
+            let to: crate::pos::V3 = std::array::from_fn(|k| c.at[k] - at[k]);
+            if !b.sizes.in_view(to, c.radius) {
+                continue;
+            }
+            let curve = costs.curves.get(c.curve);
+            let sum = by.entry([content, c.curve]).or_default();
+            for d in c.spread(len(to)) {
+                let copies = c.count / 3.0 * c.stand(d);
+                // As `count_copies` reckons it: which error at full detail is seen as far as that. Near by nothing goes.
+                let (d, start, whole) = (d.max(0.01).log2(), soft.start.log2(), crate::brain::WHOLE_WITHIN.log2());
+                let own = d - soft.all.log2();
+                let own = if own > start { (2.0 * own - start).min(own + soft.far) } else { own };
+                let own = own.min(if d > whole { whole + (d - whole) / crate::brain::NEAR_POWER } else { d });
+                let now = crate::costs::cost(curve, own - b.reach.log2() - c.big)[1];
+                let least = crate::costs::cost(curve, f32::MAX)[1];
+                *sum = [sum[0] + copies * now, sum[1] + copies];
+                out.copies += copies * now;
+                out.least += copies * least;
+            }
+        }
+    }
+    out.by = by.into_iter().map(|(who, [tris, copies])| (who, tris, copies)).collect();
+    out.by.sort_by(|a, b| b.1.total_cmp(&a.1));
+    out.lands = lands.into_iter().collect();
+    out.lands.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let first = (b.supers + b.blocks) as usize;
+    out.bare = (0..b.places.len() as u32).filter(|&c| {
+        let z = &b.zones[b.places[c as usize].content as usize];
+        let stands = b.entries[first + c as usize].slot != NO_SLOT || b.by_key.get(key(c, z.top.group)).is_some_and(|id| b.nodes[id as usize].is(ON));
+        !stands && b.sees(c, &z.bounds)
+    }).collect();
+    out
+}
+
+/// What a batch of an open zone places, a line for each clump: which shape, how far off it is, where it ends, and which stand-in the
+/// streamer thinks it has.
+pub fn placed(b: &Brain, group: u32) -> Vec<String> {
+    let mut out = Vec::new();
+    for (cell, place) in (0u32..).zip(&b.places) {
+        let (costs, at) = (&b.costs[place.content as usize], b.local(cell));
+        if b.by_key.get(key(cell, group)).is_none() {
+            continue;
+        }
+        let Some(k) = costs.groups.get(group as usize) else { continue };
+        let stays = b.staying.get(place.content as usize).and_then(|s| s.get(group as usize)).copied();
+        let mut all: Vec<_> = costs.clumps.iter().skip(k.first_clump as usize).take(usize::from(k.clumps)).collect();
+        all.sort_by(|a, b| b.radius.total_cmp(&a.radius));
+        for c in all.iter().take(4) {
+            let from = |p: &[f32; 3]| len(std::array::from_fn(|k| p[k] - c.at[k]));
+            let stood = costs.stood_for(group).iter().any(|f| f.model == c.curve);
+            let by = costs.clumps.iter().filter(|p| p.gone_at <= 0.0 && p.thin_from > 0.0 && stood && (0.999..=1.112).contains(&(c.thin_from / p.thin_from)) && from(&p.at) <= c.radius + p.radius);
+            let by: Vec<String> = by.take(3).map(|p| format!("shape {} from {:.0} m, radius {:.1}, {:.0} m beside it", p.curve, p.thin_from, p.radius, from(&p.at))).collect();
+            out.push(format!("place {cell} {}: shape {} size {:.2} radius {:.1}, {:.0} m off, ends {:.0} to {:.0}, rides {}, stays {stays:?}, stand-in {stood} {by:?}", place.content, c.curve, c.big, c.radius, len(std::array::from_fn(|k| c.at[k] - at[k])), c.thin_from, c.gone_at, c.rides));
+        }
+    }
+    out
+}
+
+/// Last shapes of models that aren't on, though one of their own copies is in the view and nearer than its end: how many there should be, how
+/// many are missing, and the pages of all that should be there.
+pub fn forms(b: &Brain) -> [u32; 3] {
+    let mut out = [0; 3];
+    for (cell, place) in (0u32..).zip(&b.places) {
+        let Some(&top) = b.by_key.get(key(cell, b.zones[place.content as usize].top.group)).as_ref() else { continue };
+        if !b.nodes[top as usize].is(ON) {
+            continue;
+        }
+        let costs = &b.costs[place.content as usize];
+        for g in (0..costs.groups.len() as u32).filter(|&g| b.stands[place.content as usize].top_of(g) > 0) {
+            if b.of_last_shape(cell, g).is_none_or(|own| own.until >= 0.0) || b.balls_of(cell, g).is_none_or(|mut all| !all.any(|(c, radius)| b.sizes.in_view(c, radius))) {
+                continue;
+            }
+            let node = b.by_key.get(key(cell, g)).map(|id| &b.nodes[id as usize]);
+            out[0] += 1;
+            out[1] += u32::from(node.is_none_or(|n| !n.is(ON)));
+            out[2] += node.map_or(0, |n| u32::from(n.pages));
+        }
+    }
+    out
+}
+
+/// Nothing coarser stands for copies that end with distance. So nearer than that their batch has to be on, however little detail there is:
+/// without it flights of stairs, the shells of towers and trains are missing, and not just plain. For when the camera rests.
+pub fn ends_early(b: &Brain) -> Early {
+    let mut out = Early::default();
+    // How large each shape is, by the tightest clump of it: a clump holds its copies, and says their size as a power of two. Asked here
+    // anew, and not of `Brain::staying`, which is what is tested.
+    let mut sizes: HashMap<u32, Vec<f32>> = HashMap::new();
+    for (cell, place) in (0u32..).zip(&b.places) {
+        // A zone that isn't open shows its far shape, with all that stands on it.
+        if b.by_key.get(key(cell, b.zones[place.content as usize].top.group)).is_none_or(|id| !b.nodes[id as usize].is(ON)) {
+            continue;
+        }
+        let (costs, at) = (&b.costs[place.content as usize], b.local(cell));
+        let balls = sizes.entry(place.content).or_insert_with(|| {
+            let mut out = vec![f32::MAX; costs.curves.len()];
+            for c in &costs.clumps {
+                let b = &mut out[c.curve as usize];
+                *b = b.min(c.radius / c.big.exp2());
+            }
+            out
+        });
+        // Only what has to stay: copies from 0.8 m on, without a stand-in.
+        let stays = |g: u32, c: &crate::costs::Clump| balls[c.curve as usize] * c.big.exp2() >= 0.8 && !costs.stood_for(g).iter().any(|f| f.model == c.curve);
+        for (g, k) in (0u32..).zip(&costs.groups).filter(|(_, k)| k.clumps > 0) {
+            let all = costs.clumps.get(k.first_clump as usize..k.first_clump as usize + usize::from(k.clumps)).unwrap_or_default();
+            let near = all.iter().filter(|c| c.gone_at > 0.0 && c.rides == 0 && stays(g, c)).filter_map(|c| {
+                let away = len(std::array::from_fn(|k| c.at[k] - at[k])) + c.radius;
+                (away < c.thin_from.min(c.gone_at)).then_some((away, c))
+            });
+            let near: Vec<_> = near.collect();
+            let in_view = |c: &crate::costs::Clump| b.sees(cell, &std::array::from_fn(|k| if k < 3 { c.at[k] - c.radius } else { c.at[k - 3] + c.radius }));
+            // From the near side of the clump, so that it is never told too small.
+            let wide = |away: f32, c: &crate::costs::Clump| balls[c.curve as usize] * c.big.exp2() * b.rows[0] / (0.5 * b.cfg.fov_y).tan() / (away - 2.0 * c.radius).max(1.0);
+            let dots = near.iter().filter(|(_, c)| in_view(c)).map(|(away, c)| wide(*away, c)).fold(0.0, f32::max);
+            let near = near.into_iter();
+            let mut near: Vec<(bool, f32, f32)> = near.map(|(away, c)| (b.sees(cell, &std::array::from_fn(|k| if k < 3 { c.at[k] - c.radius } else { c.at[k - 3] + c.radius })), away, c.thin_from)).collect();
+            // One in view counts for the batch.
+            near.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.total_cmp(&b.1)));
+            let Some(&(seen, away, end)) = near.first() else { continue };
+            let i = usize::from(!seen);
+            out.stand[i] += 1;
+            if b.by_key.get(key(cell, g)).is_none_or(|id| !b.nodes[id as usize].is(ON)) {
+                out.gone[i] += 1;
+                if seen {
+                    out.which.push((cell, g, away, end));
+                    out.dots.push(dots);
+                }
+            }
+        }
+    }
+    out.which.sort_by(|a, b| (a.2 / a.3).total_cmp(&(b.2 / b.3)));
+    out.dots.sort_by(|a, b| b.total_cmp(a));
     out
 }

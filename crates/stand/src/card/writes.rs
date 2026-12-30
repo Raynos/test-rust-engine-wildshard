@@ -130,7 +130,7 @@ impl Opened {
         copy(w.copies.get_or_insert_with(|| self.encoder()));
     }
 
-    /// The same for a texture. Whoever lays a picture ready sees to it that its rows are even.
+    /// The same for a texture.
     pub(super) fn load_texture(
         &self,
         to: TexelCopyTextureInfo<'_>,
@@ -145,7 +145,45 @@ impl Opened {
         if let Some(buffer) = docked {
             let w = &mut *self.writes.borrow_mut();
             let copies = w.copies.get_or_insert_with(|| self.encoder());
-            copies.copy_buffer_to_texture(TexelCopyBufferInfo { buffer, layout }, to, size);
+            if layout.bytes_per_row.is_none_or(|n| n.is_multiple_of(COPY_BYTES_PER_ROW_ALIGNMENT)) {
+                copies.copy_buffer_to_texture(TexelCopyBufferInfo { buffer, layout }, to, size);
+                return;
+            }
+            let high = to.texture.format().block_dimensions().1;
+            for ([y, z], offset) in single_rows(&layout, high, size) {
+                let origin = Origin3d { y: to.origin.y + y, z: to.origin.z + z, ..to.origin };
+                let layout = TexelCopyBufferLayout { offset, bytes_per_row: None, rows_per_image: None };
+                let size = Extent3d { height: high.min(size.height - y), depth_or_array_layers: 1, ..size };
+                let to = TexelCopyTextureInfo { origin, ..to };
+                copies.copy_buffer_to_texture(TexelCopyBufferInfo { buffer, layout }, to, size);
+            }
         }
+    }
+}
+
+/// Copies want rows of whole 256 bytes, and only a row by itself needs no length. So a picture with shorter ones goes row by row: where each
+/// lies in the texture, down and in depth, and its first byte. `high`: the lines in a row, 4 with formats made of blocks.
+fn single_rows(layout: &TexelCopyBufferLayout, high: u32, size: Extent3d) -> impl Iterator<Item = ([u32; 2], u64)> {
+    let row = u64::from(layout.bytes_per_row.unwrap_or(0));
+    let rows = u64::from(layout.rows_per_image.unwrap_or(size.height.div_ceil(high)));
+    let first = layout.offset;
+    (0..size.depth_or_array_layers).flat_map(move |z| {
+        (0..size.height.div_ceil(high)).map(move |y| ([y * high, z], first + (u64::from(z) * rows + u64::from(y)) * row))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn short_rows_go_one_by_one() {
+        let layout = TexelCopyBufferLayout { offset: 260, bytes_per_row: Some(128), rows_per_image: Some(128) };
+        let size = |height, deep| Extent3d { width: 30, height, depth_or_array_layers: deep };
+        let plain: Vec<_> = single_rows(&layout, 1, size(3, 1)).collect();
+        assert_eq!(plain, [([0, 0], 260), ([1, 0], 388), ([2, 0], 516)]);
+        let blocks: Vec<_> = single_rows(&layout, 4, size(8, 2)).collect();
+        let second = 260 + 128 * 128;
+        assert_eq!(blocks, [([0, 0], 260), ([4, 0], 388), ([0, 1], second), ([4, 1], second + 128)]);
     }
 }

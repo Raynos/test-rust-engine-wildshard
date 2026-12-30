@@ -200,16 +200,24 @@ impl Brain {
 
     /// A finer group of the one that is being looked at would be there if it were in view. Without it that is off by `px`
     /// pixels. Returns after how many metres it may come into view.
-    pub(crate) fn waits_for_view(&mut self, cell: u32, bx: &Box3, px: f32) -> f32 {
+    pub(crate) fn waits_for_view(&mut self, cell: u32, group: u32, bx: &Box3, px: f32) -> f32 {
         // Otherwise the card names what it sees.
         if !self.winners.by_view || self.cfg.fill_gaps == Fill::Moved {
             return f32::MAX;
         }
         let at = self.local(cell);
-        let c: V3 = std::array::from_fn(|k| (bx[k] + bx[k + 3]) * 0.5 - at[k]);
-        let (far, radius) = (len(c), 0.5 * len(std::array::from_fn(|k| bx[k + 3] - bx[k])));
-        let off = self.sizes.degrees_off(c, radius + MARGIN * far);
+        // Degrees until it is in the view, and metres.
+        let ball = |c: V3, radius: f32| {
+            let far = len(c);
+            let off = self.sizes.degrees_off(c, radius + MARGIN * far);
+            [off, far * ((1.0 - TURNS) * off).to_radians().sin()]
+        };
+        let least = |a: [f32; 2], b: [f32; 2]| [a[0].min(b[0]), a[1].min(b[1])];
+        let one = ball(std::array::from_fn(|k| (bx[k] + bx[k + 3]) * 0.5 - at[k]), 0.5 * len(std::array::from_fn(|k| bx[k + 3] - bx[k])));
+        // Of copies the first clump that would be in it.
+        let first = if one[0] > 0.0 { None } else { self.balls_of(cell, group).and_then(|all| all.map(|(c, radius)| ball(c, radius)).reduce(least)) };
+        let [off, metres] = first.unwrap_or(one);
         (self.gaps.slack, self.gaps.px) = (self.gaps.slack.min((TURNS * off).max(LEAST)), self.gaps.px.max(px));
-        far * ((1.0 - TURNS) * off).to_radians().sin()
+        metres
     }
 }

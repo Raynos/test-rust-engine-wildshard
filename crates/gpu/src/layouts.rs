@@ -158,7 +158,11 @@ pub enum Painter {
     Cover,
     CoverDraw,
     Trunks,
+    /// It notes which pages a picture shows.
+    Shown,
     Pyramid,
+    /// The same from a picture of colours: `cover::into_light`.
+    LightPyramid,
     Glow,
     /// `wgsl/shafts.wgsl`. Only its last step reads the world's depth.
     Shafts,
@@ -245,9 +249,14 @@ impl Painter {
             Painter::Cover => vec![with_pages(COMPUTE, &[Reads, Reads, Writes, Writes], in_two)],
             Painter::CoverDraw => vec![with_pages(VERTEX, &[Reads, Reads], in_two)],
             Painter::Trunks => vec![with_pages(COMPUTE, &[Reads, Reads, Reads, Reads, Writes, Writes, Writes], in_two)],
+            Painter::Shown => vec![with_pages(COMPUTE, &[Reads, Reads, Writes], in_two)],
             Painter::Pyramid => {
                 let level = (COMPUTE, Kind::Level);
                 vec![row(&[(COMPUTE, Kind::DepthSamples), level, level, level, level])]
+            }
+            Painter::LightPyramid => {
+                let level = (COMPUTE, Kind::Level);
+                vec![row(&[(COMPUTE, Kind::Picture), level, level, level, level])]
             }
             Painter::Glow => vec![row(&[looks[0], looks[1], (FRAGMENT, Uniform)])],
             Painter::Beams => {
@@ -262,6 +271,7 @@ impl Painter {
             Painter::Shafts => {
                 let mut all = vec![looks[0], looks[1], (FRAGMENT, Uniform)];
                 all.extend((entry == "lay").then_some((FRAGMENT, Kind::DepthSamples)));
+                all.extend((entry == "lay_far").then_some((FRAGMENT, Kind::Unfiltered)));
                 vec![row(&all)]
             }
             Painter::Tone => vec![row(&tone)],

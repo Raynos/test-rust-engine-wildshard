@@ -83,8 +83,9 @@ impl Trunks {
         ];
         let (layout, group) = world_group(gpu, pools, &Painter::Trunks.group("", pools.in_two(), 0), &parts);
         let (device, texts) = (gpu.device.clone(), gpu.texts());
+        let code = if pools.sizes.trials.lean { wgsl::trunks_lean } else { wgsl::trunks };
         let make = move || {
-            let module = crate::device::world_module(&device, texts, wgsl::trunks().into());
+            let module = crate::device::world_module(&device, texts, code().into());
             let layout = device.create_pipeline_layout(obj(&[("bindGroupLayouts", list(&[&layout]))]).unchecked_ref());
             let step = obj(&[("module", (&module).into())]);
             let d = obj(&[("layout", layout.into()), ("compute", step.into())]);
@@ -95,7 +96,7 @@ impl Trunks {
         let pick = done.into_iter().next().expect_throw("one pipeline");
         let world = pools.world_with_rows(&rows);
         let told = RefCell::default();
-        Ok(Trunks { pick: (pick, group), world, rows, indices, args, fresh, shapes: Shapes::of_the_screen(), told, moves: HashMap::new() })
+        Ok(Trunks { pick: (pick, group), world, rows, indices, args, fresh, shapes: Shapes::of_the_screen(crate::cover::into_light(gpu, pools.sizes.trials.lean)), told, moves: HashMap::new() })
     }
 
     /// Which list goes to which slot. `least`: a hider's radius as a share of half the screen's height.
@@ -145,8 +146,8 @@ impl Trunks {
         pass.end();
         let load: &Object = &screen.more_pass;
         if let Ok(pass) = encoder.begin_render_pass(load.unchecked_ref()) {
-            let half = size.map(|n| n.div_ceil(2) as f32);
-            pass.set_viewport(0.0, 0.0, half[0], half[1], 0.0, 1.0);
+            let [wide, high] = screen.across(size);
+            pass.set_viewport(0.0, 0.0, wide, high, 0.0, 1.0);
             pass.set_bind_group(0, Some(&*self.world.now()));
             pass.set_index_buffer(&self.indices, GpuIndexFormat::Uint32);
             for (slot, shape) in shapes {

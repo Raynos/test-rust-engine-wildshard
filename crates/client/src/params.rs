@@ -99,8 +99,13 @@ pub struct Params {
     pub tiles: Option<u32>,
     /// Workers that load, 1 to 4. Fewer only to measure what they are good for.
     pub loaders: Option<u32>,
-    /// Pieces of docs/memory-1gb-plan.md, all off: `tight`, `thin`, `most`, `shows`, `hidefolk`, `fixed` and `ring` in the address.
+    /// Pieces of docs/memory-1gb-plan.md, all off: `tight`, `most`, `shows`, `hidefolk`, `fixed` and `ring` in the address.
     pub trials: gpu::rows::Trials,
+    /// Whether a computer in high graphics is a lean one, `Trials::lean`: fixed small stores, one pass and rules of its own for what a
+    /// full list draws. `LEAN_COMPUTERS` without a word, `lean=1` for whoever tries it.
+    pub lean: bool,
+    /// Whether a lean computer's device that is opened for a place with very many shapes gives them more pages, `sizes_at`. Off.
+    pub roomy: bool,
     /// Whether shapes are packed while loading, `trials.tight`. Without a word computers and iPhones do: `on_machine`.
     pub tight: Option<bool>,
     /// Millions of bytes that may be on their way at once: answers, downloads and zones that are being opened. 0: as before.
@@ -138,6 +143,14 @@ pub struct Params {
     pub tidy: f64,
     /// The line that loads ahead knows where a zone's models stand: `Spots`. See `Params::knows`.
     pub stands: bool,
+    /// Triangles that a copied shape may have for each pixel of the disc round it before its coarser form takes over, or 0
+    /// for as many as there are: see `fewer.rs`. `DENSE` on lean computers.
+    pub dense: Option<f32>,
+    /// How much is left of the distances at which small and near things end in a zone with far too many shapes, 1 for all: see
+    /// `ends.rs`. For trials: nothing sets it by itself yet.
+    pub ends: Option<f32>,
+    /// `Trials::shows`, if the address says so.
+    pub shows: Option<u32>,
     /// What is wanted takes its neighbours along: `order::ALONG`. See `Params::rides`.
     pub along: bool,
     /// Until one can fly, only what that needs is asked for.
@@ -216,6 +229,13 @@ pub struct Params {
     pub pieces: Option<u32>,
     /// `Config::far_first` near a very large kind, for trials: 0.75 as everywhere else, 0 where all detail gives way alike.
     pub far_first: Option<f32>,
+    /// `stays=0`: on a lean computer large copies give way with the land again, for trials: `Config::copies_stay`.
+    pub stays: bool,
+    /// `look=90`: on a lean computer zones' own look stays up to so many metres off, for trials: `Config::look_least`.
+    pub look: f32,
+    /// `turns=1` and `big=8`: the same for `Config::turns` and `Config::big`.
+    pub turns: f32,
+    pub big: f32,
     /// When the pages are full, what lies outside the view gives way first: `Config::view_first`.
     /// With `view=0` everything around gives way together.
     pub view: bool,
@@ -274,6 +294,9 @@ pub struct Params {
     /// To find out what costs what, see `FrameView::test`.
     pub hide: u32,
     pub within: u32,
+    /// A new device on the way to another place, see trip.rs: 0 never, 1 on every lean computer, and otherwise only where the stores are
+    /// the large ones. For a test, 2 and 3: the new one is refused once each time, or always.
+    pub anew: Option<u32>,
     /// `Renderer::reads`.
     pub reads: u32,
     /// `Renderer::edges`.
@@ -316,6 +339,8 @@ impl Default for Params {
             late: 1,
             loaders: None,
             trials: gpu::rows::Trials::default(),
+            lean: LEAN_COMPUTERS,
+            roomy: false,
             tight: None,
             way: None,
             ready: false,
@@ -333,6 +358,9 @@ impl Default for Params {
             gently: None,
             tidy: 0.0,
             stands: true,
+            dense: None,
+            ends: None,
+            shows: None,
             along: true,
             only: false,
             sky: 1.0,
@@ -366,6 +394,10 @@ impl Default for Params {
             apart: true,
             pieces: None,
             far_first: None,
+            stays: true,
+            look: 0.0,
+            turns: 0.4,
+            big: 4.0,
             view: true,
             low: false,
             phone: false,
@@ -394,6 +426,7 @@ impl Default for Params {
             ms: 6.0,
             hide: 0,
             within: 0,
+            anew: None,
             reads: 1,
             edges: false,
             shared: false,
@@ -446,8 +479,20 @@ impl Params {
         self.pieces.unwrap_or(1)
     }
 
+    /// `sizes` of a device that is opened for one place. `large`: `steering::wants_all_pages` of the zone there.
+    pub fn sizes_at(&self, share: Share, large: bool) -> gpu::rows::PoolSizes {
+        let trials = gpu::rows::Trials { roomy: self.roomy && large && self.trials.lean, ..self.trials };
+        Params { trials, ..self.clone() }.sizes(share)
+    }
+
     pub fn sizes(&self, share: Share) -> gpu::rows::PoolSizes {
         let sizes = share.sizes();
+        if self.trials.lean {
+            let lean = gpu::rows::PoolSizes { trials: self.trials, ..sizes }.lean();
+            let pages = self.pages.unwrap_or(lean.pages);
+            let tiles = self.tiles.map_or(lean.tiles, |n| n.next_multiple_of(8));
+            return gpu::rows::PoolSizes { pages, first: pages, tiles, tiles_first: tiles, ..lean };
+        }
         let first = if self.in_pieces() > 0 { sizes.first.min(PIECES_AT_FIRST) } else { sizes.first };
         // Eight tiles lie side by side in each layer of their picture.
         let tiles = self.tiles.map_or(sizes.tiles, |n| n.next_multiple_of(8));
@@ -468,6 +513,11 @@ impl Params {
         let ours = gpu::rows::PoolSizes { pages, first, ..sizes };
         let gpu::rows::PoolSizes { pages, first, .. } = if self.trials.tight { ours.packed() } else { ours };
         gpu::rows::PoolSizes { trials: self.trials, pages: self.pages.unwrap_or(pages), first: self.first.unwrap_or(first), tiles, tiles_first: self.first_tiles.map_or(sizes.tiles_first, |n| n.next_multiple_of(8)), ..sizes }
+    }
+
+    /// Whether each way to another place has a device of its own: trip.rs.
+    pub fn goes_anew(&self, share: Share) -> bool {
+        cfg!(target_arch = "wasm32") && self.trials.lean && self.anew.map_or(!share.is_small(), |n| n > 0)
     }
 
     /// `swift` with these pools. In low graphics an iPhone's take half: hot and with `between=2`, one had 60 pictures a second in
@@ -507,11 +557,23 @@ impl Params {
         // An iPhone 13 was as fast with packed shapes as with plain ones, 37 to 38 pictures a second over four visits begun at the same
         // warmth, in the same memory, and nearer shapes fit into its store. Nobody has tried it on an Android phone.
         self.trials.tight = *self.tight.get_or_insert(!phone || is_safaris(browser));
+        // `?tight=0` is the page as it was before, to compare.
+        self.trials.lean = self.lean && !phone && !self.low && self.trials.tight;
+        if self.trials.lean {
+            // One pass, and nothing that comes later.
+            (self.passes, self.once, self.late, self.trials.tight) = (0, 0, 0, true);
+            self.dense.get_or_insert(DENSE);
+            self.trials.shows = self.shows.unwrap_or(1);
+            // Small corners, `Trials::thin`, took 54 MB off the peak, and the edges of joints between paving stones frayed by a pixel. So they
+            // stay off, and no word in the address asks for them.
+            self.look = if self.look > 0.0 { self.look } else { LEAN_LOOK };
+        }
         if phone && self.low {
             self.hold.get_or_insert(PHONES_HOLD);
         }
         // The painted look has few shaders anyway.
-        self.own = self.own.or(on.own.filter(|_| self.painted == 0));
+        let most = if self.trials.lean { Some(LEAN_OWN) } else { on.own };
+        self.own = self.own.or(most.filter(|_| self.painted == 0));
     }
 
     /// Real zones, and not the made-up test world.
@@ -654,6 +716,8 @@ impl Params {
             "gently" => self.gently = Some(value != "0"),
             "tidy" => self.tidy = between(value, 0.0, 60.0)?,
             "stands" => self.stands = on()?,
+            "dense" => self.dense = Some(between(value, 0.0, 64.0)?),
+            "ends" => self.ends = Some(between(value, 0.1, 1.0)?),
             "along" => self.along = on()?,
             "only" => self.only = on()?,
             "sky" => self.sky = between(value, 1.0, 4.0)?,
@@ -662,18 +726,23 @@ impl Params {
             "worn" => self.worn = between(value, 0, 2)?,
             "apart" => self.apart = on()?,
             "pieces" => self.pieces = Some(between(value, 0, 2)?),
+            "turns" => self.turns = between(value, 0.0, 1.0)?,
+            "big" => self.big = between(value, 0.0, 100.0)?,
+            "look" => self.look = between(value, 0.0, 240.0)?,
+            "stays" => self.stays = on()?,
             "farfirst" => self.far_first = Some(between(value, 0.0, 1.0)?),
             "loaders" => self.loaders = Some(between(value, 1, 4)?),
             "tight" => {
                 self.trials.tight = on()?;
                 self.tight = Some(self.trials.tight);
             }
-            "thin" => self.trials.thin = on()?,
             "most" => self.trials.most = between(value, 0, 20_000)?,
-            "shows" => self.trials.shows = between(value, 0, 2)?,
+            "shows" => (self.trials.shows, self.shows) = (between(value, 0, 2)?, Some(between(value, 0, 2)?)),
             "hidefolk" => self.trials.hides_folk = on()?,
             "fixed" => self.trials.fixed = on()?,
             "ring" => self.trials.ring = on()?,
+            "lean" => self.lean = on()?,
+            "roomy" => self.roomy = on()?,
             "way" => self.way = Some(between(value, 0, 1_000)?),
             "ready" => self.ready = on()?,
             "gives" => self.gives = on()?,
@@ -757,6 +826,7 @@ impl Params {
             "small" => self.small = Some(on()?),
             "between" => self.between = between(value, 0.0, 4.0)? as u32,
             "hide" => self.hide = between(value, 0, 3)?,
+            "anew" => self.anew = Some(between(value, 0, 3)?),
             "within" => self.within = between(value, 0, 80)?,
             "reads" => self.reads = between(value, 1, 60)?,
             "bloom" => self.bloom = on()?,
@@ -808,9 +878,10 @@ fn has_few(sizes: gpu::rows::PoolSizes) -> bool {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct OnBrowser {
     /// How many workers load. What takes a hot iPhone 13 its pictures in flight is the loading, so one does it there. Each has a
-    /// memory of its own too, which never shrinks: so two do it on a computer with Chrome's engine, where that was weighed.
+    /// memory of its own too, which never shrinks: so two do it on a computer with Chrome's engine, 65 MB more than one. With one, up to
+    /// 3,800 pages of a dense city still waited 16 s after a jump there.
     pub loaders: u32,
-    /// `Params::way`: with two loaders, so that what is under way never piles up behind them.
+    /// `Params::way`: so that what is under way never piles up behind the loader.
     pub way: u32,
     /// After how many quiet seconds all loaders but one end: see `rest`. Only where ten fresh jumps out of ten had all their
     /// groups after it, and that is Chrome's engine on a computer in high graphics. An iPhone has one loader, so nothing could end
@@ -854,6 +925,18 @@ const PHONES_HOLD: f64 = 36.0;
 /// See `OnBrowser::own`.
 pub const PHONES_OWN: u32 = 40;
 
+/// The one switch for lean computers. Off: a computer has the stores, the shaders and the rules that it has online. It goes on once such a page
+/// starts as fast as the one before, and has passed the smoke test, the small store and the look at each place.
+pub const LEAN_COMPUTERS: bool = false;
+
+/// The same for lean computers. The driver keeps room for the shaders that are alive: with 82 of the zones' own it was 466 MB, with 40 it was 415.
+pub const LEAN_OWN: u32 = 40;
+
+/// And in a kind as large as a city zones' own look stays so many metres off there, elsewhere `steering::LOOK`. Smoke, flames and railings are nothing but that look, and the writing on
+/// signs and the lamps' light on a street come from it: nearer than this they were pale slabs. A house's wall that was built for it changes to
+/// its painted one at 92 to 112 m, and at 67 to 81 m with this: each metre more takes pages from the land.
+pub const LEAN_LOOK: f32 = 90.0;
+
 /// Whether the browser that calls itself `name` runs on a phone or a tablet, where no page has said so: `phone.js` decides it
 /// once for all of the page and the engine, and knows a few more tablets. An iPad says that it's a Mac, but no Mac has a touch
 /// screen.
@@ -886,6 +969,9 @@ pub fn beside(made: &str, name: &str, ending: &str) -> String {
         None => format!("./data/{name}.{ending}"),
     }
 }
+
+/// `Params::dense` on a lean computer: two pixels of its disc for each triangle.
+const DENSE: f32 = 0.5;
 
 /// Before the name of a file that stands in for another one on phones, on computers with little graphics memory, and in low graphics anywhere: a zone that is too much for a phone has a
 /// plainer file of its own, with tables of its own, and with it goes a world file that knows it. All else is the same for everybody.
@@ -1146,7 +1232,9 @@ mod tests {
         };
         let off = Trials::default();
         assert_eq!(plan(""), (off, 0, false, true));
-        assert_eq!(plan("?tight=1&thin=1"), (Trials { tight: true, thin: true, ..off }, 0, false, true));
+        assert_eq!(plan("?tight=1"), (Trials { tight: true, ..off }, 0, false, true));
+        assert!(Params::parse("?tight=1&thin=1").is_err(), "small corners fray, so nobody can ask for them");
+        assert_eq!(plan("?thin=1"), (off, 0, false, true));
         assert_eq!(plan("?most=2000&shows=2&hidefolk=1"), (Trials { most: 2000, shows: 2, hides_folk: true, ..off }, 0, false, true));
         assert_eq!(plan("?fixed=1&ring=1&way=60&ready=1&gives=0"), (Trials { fixed: true, ring: true, ..off }, 60, true, false));
         assert!(Params::parse("?shows=3").is_err());
@@ -1181,6 +1269,40 @@ mod tests {
         assert_eq!([swift("?low=1&swift=1", "iphone"), swift("?swift=.7", "phone")], [1.0, 0.7]);
         // Somebody else's options aren't ours, and take nothing away.
         assert_eq!(of("?fbclid=low", true), low);
+    }
+
+    /// More pages only where the address asks for it, only on a lean computer and only in a place with very many shapes.
+    #[test]
+    fn a_place_with_very_many_shapes_may_have_a_roomier_store() {
+        let sizes = |query: &str, phone: bool, large: bool| {
+            let mut p = Params::on_page(query, phone, "").unwrap();
+            p.on_machine("", phone);
+            let s = p.sizes_at(Share::named(if phone { "iphone" } else { "large" }).unwrap(), large);
+            (s.pages, s.first, s.indices / 3)
+        };
+        let usual = sizes("?lean=1", false, false);
+        assert_eq!([sizes("?lean=1", false, true), sizes("?lean=1&roomy=1", false, false)], [usual; 2]);
+        assert_eq!(sizes("?lean=1&roomy=1", false, true), (gpu::rows::ROOMY_PAGES, gpu::rows::ROOMY_PAGES, usual.2));
+        assert_eq!([sizes("?roomy=1", true, true), sizes("?lean=1&roomy=1", true, true)], [sizes("", true, true); 2]);
+        assert_eq!(sizes("?roomy=1", false, true), sizes("", false, true));
+    }
+
+    /// While `LEAN_COMPUTERS` is off, a computer that nobody asks to be lean has nothing of it, and no phone ever has.
+    #[test]
+    fn nobody_is_lean_without_a_word() {
+        let of = |query: &str, phone: bool| {
+            let mut p = Params::on_page(query, phone, "").unwrap();
+            p.on_machine("", phone);
+            let sizes = p.sizes(Share::named(if phone { "iphone" } else { "large" }).unwrap());
+            (sizes.trials.lean, sizes.trials.shows, p.dense, p.look, p.passes, p.once, p.late, p.goes_anew(Share::named("large").unwrap()))
+        };
+        let plain = Params::default();
+        assert_eq!(LEAN_COMPUTERS, plain.lean);
+        let usual = (false, 0, None, 0.0, plain.passes, plain.once, plain.late, false);
+        assert_eq!(of("?lean=0", false), usual);
+        assert!(LEAN_COMPUTERS || of("", false) == usual);
+        assert!([of("", true), of("?lean=1", true), of("?lean=1&low=1", false), of("?lean=1&tight=0", false)].iter().all(|o| !o.0));
+        assert!(of("?lean=1", false).0);
     }
 
     /// One store, one form, for all zones of a visit: computers and iPhones pack, other phones don't, and the address has the last word.
@@ -1313,10 +1435,19 @@ mod tests {
             assert_eq!(of(browser, touch_points, true, true, ""), (("iphone", 8_192, 4_352, 1), gentle));
             assert_eq!(of(browser, touch_points, true, true, "density=2&sun=1&aa=4"), (("iphone", 8_192, 4_352, 1), gentle));
         }
-        // All others hold as much as they did, packed into five eighths of the pages.
+        // All others hold as much as they did, packed into five eighths of the pages. A lean computer has fixed stores, and in low graphics it is
+        // like any other.
         let full = (Some(4), Some(false), Some(0));
         assert_eq!(of(&mac, 0, true, false, ""), (("large", 38_750, 16_384, 4), full));
         assert_eq!(of(&mac, 0, true, true, ""), (("large", 33_750, 8_192, 1), (Some(1), Some(true), Some(0))));
+        assert_eq!(of(&mac, 0, true, false, "lean=1"), of(&mac, 0, true, false, ""), "nobody picks it in the menu");
+        let lean = |low| {
+            let mut p = Params::on_page("?lean=1", low, "").unwrap();
+            p.on_machine(&mac, false);
+            let sizes = p.sizes(Share::named("large").unwrap());
+            (sizes.pages, sizes.tiles, p.aa)
+        };
+        assert_eq!([lean(false), lean(true)], [(gpu::rows::LEAN_PAGES[0], 7_168, 4), (33_750, 8_192, 1)]);
         assert_eq!(of(android, 5, false, false, high), (("phone", 16_384, 6_144, 1), full));
         assert_eq!(of(android, 5, false, true, ""), (("phone", 16_384, 4_352, 1), full));
         // Nor do more of the zones' own shaders stay than a few: only there, and not in low graphics, which make hardly any.
@@ -1326,8 +1457,10 @@ mod tests {
             let most = crate::needs::budgets(p.own, &gpu::rows::PoolSizes::LAPTOP)[stream::seats::SHADERS][0];
             (p.own, stream::seats::most_of(most))
         };
-        assert_eq!([own(&iphone, true, ""), own(&mac, true, "")], [(Some(40), 37); 2]);
+        assert_eq!([own(&iphone, true, ""), own(&mac, true, ""), own(&mac, false, "?lean=1")], [(Some(40), 37); 3]);
         assert_eq!([own(&iphone, true, "?low"), own(&mac, false, ""), own(android, true, "")], [(None, 76); 3]);
+        assert_eq!([own(&mac, false, "?lean=1&low"), own(&mac, false, "?low")], [(None, 76); 2]);
+        assert_eq!(own(&mac, false, "?lean=1&own=82").1, 76);
         assert_eq!(["?own=22", "?own=32", "?own=82"].map(|q| own(&iphone, true, q).1), [21, 30, 76]);
         // The address goes before it.
         // Its pages lie in pieces, as a computer's: more shapes in the same room.

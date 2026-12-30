@@ -378,7 +378,7 @@ impl Stands {
 
     /// The model of which a group is the last one, if batches are known to place it.
     #[inline]
-    fn top_of(&self, group: u32) -> usize {
+    pub(crate) fn top_of(&self, group: u32) -> usize {
         let m = self.model.get(group as usize).map_or(0, |&m| usize::from(m));
         let last = self.top.get(group as usize).is_some_and(|&t| t);
         if last && m > 0 && self.lists_first[m] < self.lists_first[m + 1] { m } else { 0 }
@@ -595,9 +595,56 @@ impl Brain {
             }
         }
         let (stands, costs, model) = (&self.stands[content], &self.costs[content], model as usize);
-        let least = if top > 0 { stands.nearest_list(costs, model, at, &|b| self.list_near(content, cell, b, at)) } else { stands.nearest(costs, model, at, (!self.cfg.whole_round).then_some(self.clock)) };
+        let least = if top > 0 && self.cfg.copies_stay {
+            // It is wanted from as far off as the batches that hang from it, but only once one of its own copies can be seen: they do
+            // without it until then, see hangs.rs.
+            let list = stands.nearest_list(costs, model, at, &|b| self.list_near(content, cell, b, at));
+            Least { near: list.near, until: stands.until(costs, model, at) - FIRST_M }
+        } else if top > 0 { stands.nearest_list(costs, model, at, &|b| self.list_near(content, cell, b, at)) } else { stands.nearest(costs, model, at, (!self.cfg.whole_round).then_some(self.clock)) };
         place.set(Known { key, at, least, beat });
         least
+    }
+
+    /// The copies of the model whose last shape this group is: how near the nearest is, and how far until one can be seen.
+    pub(crate) fn of_last_shape(&self, cell: u32, group: u32) -> Option<Least> {
+        let stands = &self.stands[self.places[cell as usize].content as usize];
+        let m = stands.top_of(group);
+        (m > 0).then(|| self.recall(self.local(cell), cell, [m as u32, 0], stands.wakes(group), false))
+    }
+
+    /// How many metres the largest copy of the model that this group belongs to is across, if anybody knows.
+    pub(crate) fn across(&self, content: usize, group: u32) -> Option<f32> {
+        let stands = &self.stands[content];
+        let m = stands.placed(group);
+        let first = stands.clumps.get(*stands.first.get(m)? as usize).filter(|_| m > 0)?;
+        let curve = self.costs[content].clumps.get((first & !MOVES) as usize)?.curve;
+        self.model_across[content].get(curve as usize).copied().filter(|a| *a > 0.0)
+    }
+
+    /// Does the model of this group have a few copies, up to so many, or is one carried about? The cook knows where a thing stands only if it
+    /// stands once and still. A clump that is carried counts as one. No for the land, and where nobody knows.
+    pub(crate) fn stands_about(&self, content: usize, group: u32, most: f32) -> bool {
+        let (stands, clumps) = (&self.stands[content], &self.costs[content].clumps);
+        let m = stands.placed(group);
+        let all = &stands.clumps[if m == 0 { 0..0 } else { stands.first[m] as usize..stands.first[m + 1] as usize }];
+        let count: f32 = all.iter().map(|&i| if i & MOVES != 0 { 1.0 } else { clumps.get(i as usize).map_or(0.0, |c| c.count) }).sum();
+        count <= most && (count > 1.0 || all.iter().any(|&i| i & MOVES != 0))
+    }
+
+    /// The clumps of a model's copies, seen from the camera, for each of its groups. None for the land, and if one of them moves.
+    pub(crate) fn balls_of(&self, cell: u32, group: u32) -> Option<impl Iterator<Item = (V3, f32)> + '_> {
+        let content = self.places[cell as usize].content as usize;
+        let (stands, costs, at) = (&self.stands[content], &self.costs[content], self.local(cell));
+        let m = if self.cfg.copies_stay { stands.placed(group) } else { 0 };
+        let all = &stands.clumps[if m == 0 { 0..0 } else { stands.first[m] as usize..stands.first[m + 1] as usize }];
+        let stand = !all.is_empty() && all.iter().all(|&i| i & MOVES == 0 && costs.clumps.get(i as usize).is_some_and(|c| c.rides == 0));
+        stand.then(|| all.iter().map(move |&i| costs.clumps[i as usize]).map(move |c| (sub(c.at, at), c.radius)))
+    }
+
+    /// Is something in the view, or a little outside it? The box round all copies of a model is as large as their town and always is, so
+    /// for them it takes one of the clumps in which they stand.
+    pub(crate) fn copies_around(&self, cell: u32, group: u32, bx: &Box3) -> bool {
+        self.around_view(cell, bx) && self.balls_of(cell, group).is_none_or(|mut all| all.any(|(c, radius)| self.ball_around(c, radius)))
     }
 
     /// Does a group stand against the sky, or one of the copies of its model that are about as near as the nearest?

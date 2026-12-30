@@ -510,7 +510,7 @@ mod native {
                 brain.holds_as_much_as(sizes.as_plain(rooms));
             }
             for kind in 0..world.contents() {
-                brain.is_too_large(kind, steering::is_too_large(&world.needs(kind), limit));
+                brain.is_too_large(kind, sizes.trials.lean || steering::is_too_large(&world.needs(kind), limit));
             }
             if tries.worn > 0 || tries.apart {
                 for (k, zone) in world.zones.iter().enumerate() {
@@ -1222,10 +1222,199 @@ mod native {
 
         /// Its store, and what the page tells the streamer.
         fn given(&self) -> Result<(PoolSizes, Tries), String> {
-            let p = self.page("")?;
+            // ALSO="tight=0": more behind the page's address, for a comparison.
+            let p = self.page(&std::env::var("ALSO").unwrap_or_default())?;
             let tries = Tries { lead: Some(p.lead), worn: p.worn, apart: p.apart, behind_in_flight: p.behind, swift: 1.0, pieces: p.in_pieces() > 0, copies: Some(p.copies()), ..Tries::default() };
             Ok((p.sizes(self.share()?), tries))
         }
+    }
+
+    /// Is all there that nothing coarser stands for? At each of these places, at rest: `x,y,z,yaw,pitch` in metres and radians, from the middle of the
+    /// zone at `cell x,cell z`, which come first, with a colon between places.
+    fn stands(world: &World, sizes: &PoolSizes, shape: [f32; 2], mb_s: f64, tries: Tries, said: &str) -> Result<(), String> {
+        let mut bad = 0;
+        for one in said.split(':') {
+            // A kind's start by its name, with so many metres more after a plus: `NAME+60`.
+            let (name, up) = one.split_once('+').unwrap_or((one, "0"));
+            let start = world.names.iter().position(|n| n == name).and_then(|k| world.start(k));
+            let one = &match start {
+                Some((at, yaw, pitch)) => {
+                    let up: f32 = up.parse().map_err(|e| format!("--stands {one}: {e}"))?;
+                    format!("{},{},{},{},{},{yaw},{}", at.cell[0], at.cell[1], at.m[0], at.m[1] + up, at.m[2], if up > 0.0 { -0.33 } else { pitch })
+                }
+                None => one.to_owned(),
+            };
+            let n: Vec<f32> = one.split(',').map(|n| n.trim().parse().map_err(|e| format!("--stands {one}: {e}"))).collect::<Result<_, _>>()?;
+            let [cx, cz, x, y, z, yaw, pitch] = n[..] else { return Err(format!("--stands {one}: seven numbers")) };
+            let at = WorldPos { cell: [cx as i32, cz as i32], m: [x, y, z] };
+            let look = [-yaw.sin() * pitch.cos(), pitch.sin(), -yaw.cos() * pitch.cos()];
+            let mut t = Try::new(world, sizes, shape, mb_s, tries)?;
+            // Other settings than the page's, to compare: TURNS=.4 LOOK=90 BIG=8.
+            let set = |name: &str| std::env::var(name).ok().and_then(|v| v.parse::<f32>().ok());
+            t.brain.cfg.big = set("BIG").unwrap_or(t.brain.cfg.big);
+            t.brain.cfg.turns = set("TURNS").unwrap_or(t.brain.cfg.turns);
+            t.brain.cfg.look_least = set("LOOK").unwrap_or(t.brain.cfg.look_least);
+            // FILL=turns or FILL=rest: when what was let go out of view comes back.
+            match std::env::var("FILL").as_deref() {
+                Ok("turns") => t.brain.cfg.fill_gaps = stream::Fill::InTurns,
+                Ok("rest") => t.brain.cfg.fill_gaps = stream::Fill::AtRest,
+                _ => {}
+            }
+            // The list a lean page has room for: ALSO="most=1300&pages=9760".
+            let most = if sizes.trials.lean { (sizes.indices / 3) as f32 } else { gpu::rows::LEAN_ALL as f32 };
+            // `LEAN_WORLD` is what the land had of a list of 850,000. On the page the card's own count makes up for a longer one.
+            t.brain.cfg.seen_tris *= most / 850_000.0;
+            println!("STORE lean {} | {} pages, {} may be full, late {:?} | list {most} | land up to {:.0}", sizes.trials.lean, sizes.pages, t.brain.cfg.page_limit, t.late.as_ref().map(|l| l.then), t.brain.cfg.seen_tris);
+            if std::env::var("GATE").is_ok() {
+                // As after a jump behind a still picture: when does the gate open, and what does it wait for?
+                t.brain.is_unseen(true);
+                t.frame(at, look, true);
+                let (from, mut told) = (t.now, 0.0);
+                while !t.brain.stands_near(stream::STREET_M) && t.now - from < 20.0 {
+                    t.frame(at, look, false);
+                    if t.now - from >= told + 1.0 {
+                        told += 1.0;
+                        println!("  after {told} s the gate waits for: {}", t.brain.lacks_near_by(stream::STREET_M));
+                    }
+                }
+                println!("GATE {one}: open after {:.2} s", t.now - from);
+                continue;
+            }
+            t.frame(at, look, true);
+            let (from, mut by_second) = (t.now, Vec::new());
+            while by_second.len() < 20 {
+                t.frame(at, look, false);
+                if t.now - from >= (by_second.len() + 1) as f64 {
+                    by_second.push(check::ends_early(&t.brain).gone[0]);
+                }
+            }
+            println!("SECONDS {one}: missing in view after each second {by_second:?}");
+            t.settle(at, look, 40.0, false);
+            let (e, s) = (check::ends_early(&t.brain), t.brain.stats);
+            let forms = check::forms(&t.brain);
+            println!("FORMS {one}: with a copy in view [all, missing, pages] {forms:?} | {:?}", t.brain.room);
+            println!("STANDS {one}: in view {} of {} batches are missing, elsewhere {} of {} | detail {:.3} models {:.3} pages {} of them needed, full {:.3}, list {:.3}, waiting {}",
+                e.gone[0], e.stand[0], e.gone[1], e.stand[1], s.quality, s.models, s.pages_needed, s.full[0], s.full[6], s.queued + s.in_flight);
+            println!("DOTS {one}: at rest [missing, over 10 dots, the largest] {:?} | {:.0?}", e.sizes(), e.dots);
+            for (cell, group, away, end) in e.which.iter().take(400) {
+                println!("  missing: group {group} of place {cell}, {away:.0} m off, begins to leave at {end:.0} m: {}", check::why_early(&t.brain, *cell, *group));
+            }
+            if let Ok(which) = std::env::var("WHICH") {
+                let on: std::collections::HashSet<u32> = check::standing(&t.brain).iter().map(|(g, _)| g[1]).collect();
+                for g in which.split(',').filter_map(|g| g.parse::<u32>().ok()) {
+                    println!("  WHICH {g}: on {}", on.contains(&g));
+                    for line in check::placed(&t.brain, g) {
+                        println!("    {line}");
+                    }
+                }
+            }
+            if std::env::var("FILLS").is_ok() {
+                for (k, name) in world.names.iter().enumerate() {
+                    println!("NAME {k} {name}");
+                }
+                for line in check::fills(&t.brain) {
+                    println!("F99 {line}");
+                }
+            }
+            let live: u32 = check::holders(&t.brain).iter().map(|h| h.4).sum();
+            let near: [u32; 2] = [true, false].map(|view| check::holders(&t.brain).iter().filter(|h| h.2 && h.3 == view).map(|h| h.4).sum());
+            let [land, forms, batches] = check::uses(&t.brain);
+            println!("PAGES {one}: needed and there {live} | in view, elsewhere [all, replaced by finer ones, drawn]: land {land:.0?} forms {forms:.0?} batches {batches:.0?} | near pages in view {}, elsewhere {} | lack theirs {:?} | own look up to {:.0} m | rows {:.0} | behind {:.2} | land really {:.3} | turns {} look {}",
+                near[0], near[1], check::near_lacks(&t.brain), t.brain.live_reach(), t.brain.cfg.rows, s.behind, s.quality * t.brain.shrunk(), t.brain.cfg.turns, t.brain.cfg.look_least);
+            let a = check::asked(&t.brain);
+            let (all, cap) = (a.land + a.copies, most);
+            println!("ASKS {one}: land {:.3} M and copies {:.3} M triangles, {:.3} M with the coarsest shape of each, the list has room for {:.3} M | {}", a.land / 1e6, a.copies / 1e6, a.least / 1e6, cap / 1e6, if all > cap { "TOO MUCH" } else { "fits" });
+            for ([kind, band], tris) in a.lands.iter().take(12) {
+                println!("  land: {:.3} M of {} {}", tris / 1e6, world.names[*kind as usize], ["up to 50 m", "50 to 150 m", "150 to 400 m", "400 m to 1 km", "over 1 km"][*band as usize]);
+            }
+            for ([kind, model], tris, copies) in a.by.iter().take(8) {
+                println!("  copies: {:.3} M for {copies:.0} of shape {model} of {}", tris / 1e6, world.names[*kind as usize]);
+            }
+            for c in &a.bare {
+                println!("  bare: place {c}, {}", world.names[world.places[*c as usize].content as usize]);
+            }
+            // WASTE=folder: where the list's triangles end up, with the shapes of the files in that folder.
+            if let Ok(folder) = std::env::var("WASTE") {
+                let read = |n: &String| std::fs::read(format!("{folder}/{n}.wshard")).map_err(|e| format!("{n}: {e}")).and_then(|f| stream::sim::page::PageFile::read_with(&f, true));
+                let files = world.names.iter().map(read).collect::<Result<Vec<_>, _>>()?;
+                let eye = stream::sim::page::Eye { at, yaw, pitch, aspect: shape[1] };
+                let (lists, pages) = stream::sim::eye::Look::reasons(&t.brain, &files, &eye, shape[0]);
+                println!("  WASTE pages without near ones: {} needed in all | something in view, not hidden, seen: {pages:?}", t.brain.stats.pages_needed);
+                for (r, what) in lists.iter().zip(["solid, one side", "solid, two sides", "leaves and glass"]) {
+                    println!("  WASTE {what}: {r:?}");
+                }
+                continue;
+            }
+            // Half a turn in half a second. What has to stay is there at once, near pages may take a while.
+            // What the streamer's work for a picture takes: at rest, turning, walking.
+            let mut took = [(0.0, 0.0, 0.0f64); 3];
+            let mut count = |k: usize, t: &Try| took[k] = (took[k].0 + t.took as f64 / 1e6, took[k].1 + 1.0, took[k].2.max(t.took as f64 / 1e6));
+            for _ in 0..240 {
+                t.frame(at, look, false);
+                count(0, &t);
+            }
+            let (began, mut turned) = (t.now, Vec::new());
+            // TRACE=place:group,..: what becomes of these batches in the turn, each time that it changes.
+            let trace: Vec<(u32, u32)> = std::env::var("TRACE").unwrap_or_default().split(',').filter_map(|p| p.split_once(':')).filter_map(|(c, g)| Some((c.parse().ok()?, g.parse().ok()?))).collect();
+            let mut told: Vec<String> = vec![String::new(); trace.len()];
+            while turned.len() < 6 {
+                let yaw = yaw + std::f32::consts::PI * ((t.now - began) / 0.5).min(1.0) as f32;
+                t.frame(at, [-yaw.sin() * pitch.cos(), pitch.sin(), -yaw.cos() * pitch.cos()], false);
+                if turned.is_empty() {
+                    count(1, &t);
+                }
+                for ((cell, group), told) in trace.iter().zip(&mut told) {
+                    let says = check::why_early(&t.brain, *cell, *group);
+                    // Without the numbers that change in every picture.
+                    let brief: String = says.split("m off").map(|p| p.trim_end_matches(|c: char| c.is_ascii_digit() || c == ' ')).collect();
+                    if brief != *told {
+                        println!("  TRACE {:.2} s, {group} of place {cell}: full {:.3} detail {:.3} {says}", t.now - began, t.brain.stats.full[0], t.brain.stats.quality);
+                        *told = brief;
+                    }
+                }
+                if t.now - began >= 0.5 + turned.len() as f64 {
+                    turned.push((check::ends_early(&t.brain).sizes(), check::near_lacks(&t.brain)[0], check::forms(&t.brain)[1]));
+                }
+            }
+            println!("TURN {one}: right after half a turn, and after each second [missing, pages without their near pages, last shapes missing] {turned:?}");
+            let (e, s) = (check::ends_early(&t.brain), t.brain.stats);
+            println!("AFTER {one}: detail {:.3} full {:.3} pages {} waiting {} | {:?}", s.quality, s.full[0], s.pages_needed, s.queued + s.in_flight, t.brain.room);
+            for (cell, group, away, end) in e.which.iter().take(12) {
+                println!("  after the turn: group {group} of place {cell}, {away:.0} m off, begins to leave at {end:.0} m: {}", check::why_early(&t.brain, *cell, *group));
+            }
+            let (seconds, faces) = (t.now, [(yaw + std::f32::consts::PI).sin() * -pitch.cos(), pitch.sin(), -(yaw + std::f32::consts::PI).cos() * pitch.cos()]);
+            while t.now - seconds < 20.0 {
+                t.frame(at, faces, false);
+            }
+            let (e, s) = (check::ends_early(&t.brain), t.brain.stats);
+            println!("LATER {one}: at rest for 20 s more [missing, over 10 dots, the largest] {:?} of {} | detail {:.3} models {:.3} full {:.3} list {:.3}", e.sizes(), e.stand[0], s.quality, s.models, s.full[0], s.full[6]);
+            bad += turned[0].0.0 + turned[5].2;
+            // Round a corner: back to the first view, then 12 m to the right in two seconds, and a quarter turn to the right with it.
+            let began = t.now;
+            while t.now - began < 4.0 {
+                t.frame(at, look, false);
+            }
+            let (began, mut stepped) = (t.now, Vec::new());
+            t.vel = [6.0 * yaw.cos(), 0.0, -6.0 * yaw.sin()];
+            while stepped.len() < 5 {
+                let gone = ((t.now - began) / 2.0).min(1.0) as f32;
+                if gone >= 1.0 {
+                    t.vel = [0.0; 3];
+                }
+                let (mut to, turn) = (at, yaw - std::f32::consts::FRAC_PI_2 * gone);
+                (to.m[0], to.m[2]) = (at.m[0] + 12.0 * gone * yaw.cos(), at.m[2] - 12.0 * gone * yaw.sin());
+                t.frame(to, [-turn.sin() * pitch.cos(), pitch.sin(), -turn.cos() * pitch.cos()], false);
+                count(2, &t);
+                if t.now - began >= 2.0 + stepped.len() as f64 {
+                    stepped.push((check::ends_early(&t.brain).sizes(), check::near_lacks(&t.brain)[0], check::forms(&t.brain)[1]));
+                }
+            }
+            println!("CORNER {one}: right after 12 m round a corner, and after each second [missing, pages without their near pages, last shapes missing] {stepped:?}");
+            println!("TIME {one}: the streamer takes {:.3?} ms a picture at rest, in the half turn and round the corner, at most {:.1?}", took.map(|(sum, n, _)| sum / n), took.map(|t| t.2));
+            bad += stepped[2].0.0 + stepped[2].2;
+            bad += e.gone[0] + a.bare.len() as u32 + u32::from(all > cap);
+        }
+        if bad > 0 { Err(format!("{bad} times something in view is missing or the list is too full")) } else { Ok(()) }
     }
 
     /// `--on` is a whole machine. What it would pass over, or a mode that doesn't ask for it, stops the count.
@@ -1235,7 +1424,7 @@ mod native {
             "--swift", "--fill", "--far-first", "--clock", "--least-pace", "--finest", "--alone"];
         match (on, has(&own), has(&["--still", "--rests", "--arrives", "--tiles-fit", "--tiles-rest", "--own-in-flight"])) {
             (true, Some(o), _) => Err(format!("--on brings the machine's own numbers, {o} beside it would be passed over")),
-            (true, None, None) => Err("--on is for --still, --rests, --arrives, --tiles-fit, --tiles-rest and --own-in-flight".into()),
+            (true, None, None) if has(&["--stands"]).is_none() => Err("--on is for --still, --rests, --arrives, --tiles-fit, --tiles-rest and --own-in-flight".into()),
             _ => Ok(()),
         }
     }
@@ -1246,6 +1435,7 @@ mod native {
         "--tight", "--tiles-fit", "--tiles-rest", "--trace",
     ];
     const WITH: &[&str] = &[
+        "--stands",
         "--alone", "--also", "--apart", "--aspect", "--behind", "--behind-in-flight", "--behind-most", "--beside", "--card", "--clock", "--crossings",
         "--far-first", "--fill", "--finest", "--first", "--fps", "--lead", "--least-pace", "--mb-s", "--more", "--on", "--pages", "--pools", "--radius",
         "--rides", "--round", "--rounds", "--rows", "--shape", "--skip", "--slice", "--slow", "--speed", "--stays", "--still", "--swift", "--tiles", "--turn",
@@ -1659,6 +1849,9 @@ mod native {
                 let all: Vec<_> = (0..4).map(|_| scope.spawn(work)).collect();
                 all.into_iter().try_for_each(|w| w.join().map_err(|_| "a thread broke off".to_string())?)
             });
+        }
+        if let Some(said) = text("--stands") {
+            return stands(&world, &own_sizes, pictures[0].shape, mb_s, own_tries, said);
         }
         if args.iter().any(|a| a == "--pace") {
             let only = text("--zones");

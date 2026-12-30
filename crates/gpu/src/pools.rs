@@ -34,6 +34,8 @@ pub(crate) const QUERY_RESOLVE: u32 = 0x200;
 
 pub struct Pools {
     pub sizes: PoolSizes,
+    /// The lists of the painted look of solid things, with one side and with two.
+    pub(crate) painted: std::cell::Cell<[u32; 2]>,
     tight: bool,
     queue: web_sys::GpuQueue,
     names: crate::device::Names,
@@ -576,6 +578,7 @@ impl Pools {
         let numbers_layout = obj(&[("bytesPerRow", 128.into()), ("rowsPerImage", 128.into())]);
         Ok(Pools {
             sizes,
+            painted: Default::default(),
             tight: gpu.setup.tight,
             queue: gpu.queue.clone(),
             names: gpu.names(),
@@ -1054,6 +1057,7 @@ impl Pools {
     }
     /// Which draw list each baked variant uses, by `Variant::bits`.
     pub fn write_baked_lists(&self, lists: &[u32; 8]) {
+        self.painted.set([lists[0], lists[4]]);
         self.write_table(0, lists);
     }
     fn write_table(&self, word: u32, words: &[u32]) {

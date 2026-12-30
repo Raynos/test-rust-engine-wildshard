@@ -565,6 +565,24 @@ impl Page {
         vec![(fps, report::pace_colour(pace)), (line, report::line_colour(latency))]
     }
 
+    /// What is missing in the picture, by why and by the three kinds of thing that most are missing of.
+    fn left_out(&self) -> String {
+        let now = |n| self.shared.get(n);
+        let all = now(Now::Absent);
+        if all <= 0.0 {
+            return if all < 0.0 { "not counted" } else { "left out: 0" }.into();
+        }
+        let whys = [("not asked for", Now::MissingUnasked), ("on the way", Now::MissingComing), ("waiting", Now::MissingHeld), ("no room in the list", Now::MissingNoRoom)];
+        let whys: Vec<_> = whys.iter().filter(|w| now(w.1) > 0.0).map(|w| format!("{} {}", now(w.1), w.0)).collect();
+        let names = self.zones.borrow();
+        let kinds = [Now::MissingMost, Now::MissingSecond, Now::MissingThird].map(now);
+        let kinds: Vec<_> = kinds.iter().filter(|k| **k > 0.0).map(|k| {
+            let (kind, k) = ((k / 2f64.powi(40)).floor(), k % 2f64.powi(40));
+            format!("{} of {} {:.0}", k % 2f64.powi(24), kind_name(&names, kind).unwrap_or("a zone"), (k / 2f64.powi(24)).floor())
+        }).collect();
+        format!("left out: {all} ({}): {}", whys.join(", "), kinds.join(", "))
+    }
+
     fn overlay_text(&self) -> String {
         let now = |n| self.shared.get(n);
         let state = STATES[(now(Now::State) as usize).min(4)];
@@ -591,11 +609,13 @@ impl Page {
         } else {
             "free"
         };
-        let (moves, zones) = (self.moves(), self.zones());
+        let (moves, zones, left) = (self.moves(), self.zones(), self.left_out());
         let line = self.latency();
         let line = line.map_or("no answer from a server".into(), |ms| format!("{ms} ms to the server and back"));
         let passes = if now(Now::Passes) == 2.0 { "2 passes" } else { "1 pass" };
         // Only the test scene knows how many there are in all.
+        // More than twice what the list holds can't be drawn. Then the count is wrong, and detail is steered by it.
+        let wrong = if triangles > 2.0 * now(Now::ListTriangles).max(1.0) { " RED: the list holds no half of that" } else { "" };
         let of = match now(Now::SceneTriangles) {
             0.0 => String::new(),
             all => format!(" of {:.2}", all / 1e6),
@@ -605,8 +625,9 @@ impl Page {
              FPS     {:6.1}   worst {worst:5.1} ms in 5 s\n\
              gpu     {gpu}\n\
              cpu     {:6.2} ms   p99 {:5.2}\n\
-             drawn   {:6.2} M triangles{of}   {passes}\n\
-             detail  land {:.0}%   copies {:.0}%   picture {:.0}%\n\
+             drawn   {:6.2} M triangles{of}{wrong}   {passes}\n\
+             left    {left}\n\
+             detail  land {:.0}%   copies {:.0}%   picture {:.0}%   own look {:.0} m\n\
              shaders {:6.0} ready  {:.0} compiling  {:.0} warming  {:.0} waiting\n\
              \x20       {:6.0} done  {:.0} late  {:.0} failed  {:.0} dropped\n\
              memory  {:6.0} MB pools  {:.0} screen  {:.0} wasm\n\
@@ -620,9 +641,10 @@ impl Page {
             cpu.p50,
             cpu.p99,
             triangles / 1e6,
-            now(Now::Quality) * 100.0,
+            now(Now::Quality) * now(Now::Shrunk) * 100.0,
             now(Now::CopyDetail) * 100.0,
             now(Now::Picture) * 100.0,
+            now(Now::LiveReach),
             now(Now::Ready),
             now(Now::Compiling),
             now(Now::Warming),

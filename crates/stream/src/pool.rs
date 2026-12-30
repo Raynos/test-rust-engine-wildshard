@@ -246,6 +246,10 @@ pub struct Asset {
     pub has_record: bool,
     /// The last answer brought nothing.
     pub lost: bool,
+    /// A sign: `load::READ_ON_SIGNS`.
+    pub signs: bool,
+    /// It keeps its zone's own look from afar: `Brain::keeps_look`.
+    pub far: bool,
     pub slots: [Slot; MAX_PAGES],
     pub kids: u32,
     pub tex: u32,
@@ -298,6 +302,8 @@ impl Asset {
         tex_n: 0,
         has_record: false,
         lost: false,
+        signs: false,
+        far: false,
         slots: [Slot::MAX; MAX_PAGES],
         kids: NONE,
         ups: NONE,

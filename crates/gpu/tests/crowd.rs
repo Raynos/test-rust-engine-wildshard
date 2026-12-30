@@ -2,7 +2,10 @@
 //! own card. Without one the tests say so and pass.
 
 use bytemuck::Zeroable;
-use gpu::rows::{FrameRow, PoolSizes};
+use gpu::rows::{FrameRow, PoolSizes, Trials};
+
+/// Triangles that the short list of these tests holds.
+const LEAN_ALL: u32 = 850_000;
 use wgpu::util::DeviceExt as _;
 
 const ENTRIES: u32 = 1_000;
@@ -26,11 +29,19 @@ impl Steps {
         self.0[8 + RANKS + rank] = triangles;
         self
     }
+
+    /// So many trees that look as large as rank `2 * rank + 1` says.
+    fn trees(mut self, rank: usize, many: u32) -> Self {
+        self.0[8 + RANKS + rank] = many;
+        self
+    }
 }
 
 struct After {
     /// The first rank that has to go, or 0.
     end: u32,
+    /// How many ranks from there on still come, in their coarsest shape.
+    coarse: u32,
     /// Workgroups of the second round: for pages, and for plants.
     again: [u32; 2],
     /// What the second round starts from.
@@ -40,10 +51,15 @@ struct After {
 }
 
 fn crowd(seen: u32, triangles: u32, spots: Steps, chores: Steps, clusters: Steps) -> Option<After> {
+    crowd_of(&PoolSizes::LAPTOP, seen, [triangles, 0], spots, chores, clusters)
+}
+
+/// `copies`: so many of the triangles are theirs, which only a lean computer counts.
+fn crowd_of(sizes: &PoolSizes, seen: u32, [triangles, copies]: [u32; 2], spots: Steps, chores: Steps, clusters: Steps) -> Option<After> {
     let instance = wgpu::Instance::default();
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
     let (device, queue) = pollster::block_on(adapter.request_device(&Default::default())).ok()?;
-    let steps = gpu::wgsl::cut_steps(&PoolSizes::LAPTOP);
+    let steps = gpu::wgsl::cut_steps(sizes);
     let (entry, code) = steps.into_iter().find(|s| s.0 == "crowd").unwrap();
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: None,
@@ -59,11 +75,14 @@ fn crowd(seen: u32, triangles: u32, spots: Steps, chores: Steps, clusters: Steps
     });
     let frame = FrameRow {
         counts: [1, ENTRIES, 0, BLOCKS],
+        screen: [3456.0, 2234.0, 0.0, 0.0],
+        up: [0.0, 0.5774, 0.0, 0.0],
         ..Zeroable::zeroed()
     };
     let mut lists = [0u32; gpu::rows::LIST_WORDS as usize];
     lists[3] = triangles * 3;
     lists[256] = seen;
+    lists[263 + 64 + 4 * gpu::rows::SHEETS as usize + 1022] = copies;
     let buffer = |contents: &[u8], usage| {
         device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: None,
@@ -121,6 +140,7 @@ fn crowd(seen: u32, triangles: u32, spots: Steps, chores: Steps, clusters: Steps
     let words: Vec<u32> = bytemuck::pod_collect_to_vec(&view[..]);
     Some(After {
         end: words[8 + 6],
+        coarse: words[8 + 4],
         again: [words[0], words[4]],
         clusters: words[16 + 3],
         cull: words[16],
@@ -191,6 +211,52 @@ fn too_many_triangles_count_as_well_and_the_nearest_ground_always_stays() {
     let few = || Steps::new(9, 0);
     let after = crowd(200_000, 5_000_000, few(), few(), clusters).unwrap();
     assert_eq!(after.end, 1);
+}
+
+#[test]
+fn a_lean_computer_draws_far_copies_coarser_before_it_leaves_them_out() {
+    let trials = Trials { lean: true, tight: true, most: LEAN_ALL / 1_000, ..Default::default() };
+    let lean = PoolSizes { trials, ..PoolSizes::LAPTOP }.lean();
+    let few = || Steps::new(9, 0);
+    // One zone's land and its copies, near ones and far ones: more than there is room for.
+    let clusters = |lost| Steps::new(20_000, lost).wants(0, 4_000, 200_000).wants(5, 6_000, 300_000).wants(9, 10_000, 500_000);
+    let all = |copies| [LEAN_ALL + 150_000, copies];
+    // How many ranks still come, whether all land stays, and up to which rank crowns are never a box. What is over 6.4 dots, up to 48, always comes.
+    let comes = |after: &After| (after.end, after.coarse & 255, after.coarse >> 8 & 1, after.coarse >> 9);
+    let Some(after) = crowd_of(&lean, 20_000, all(800_000), few(), few(), clusters(0)) else {
+        return;
+    };
+    // The near copies stay whole, and those after them come in a coarser shape.
+    assert_eq!(comes(&after), (9, 48 - 9, 1, 48));
+    // Small crowns without a box only as far as there is room, the largest first.
+    let trees = few().trees(5, 300).trees(16, 2_000);
+    let after = crowd_of(&lean, 20_000, all(800_000), few(), trees, clusters(0)).unwrap();
+    assert_eq!(comes(&after), (5, 48 - 5, 1, 32));
+    // Large ones out of all the room there is: others get less.
+    let trees = few().trees(5, 300).trees(8, 1_000);
+    let after = crowd_of(&lean, 20_000, all(800_000), few(), trees, clusters(0)).unwrap();
+    assert_eq!(comes(&after), (5, 48 - 5, 1, 28));
+    // But not more than that, or the list would be full before the nearest are in it, and their crowns would be torn.
+    let trees = few().trees(5, 300).trees(8, 2_000);
+    let after = crowd_of(&lean, 20_000, all(800_000), few(), trees, clusters(0)).unwrap();
+    assert_eq!(comes(&after), (5, 48 - 5, 1, 16));
+    // Land far away comes before copies near by. As it was, that zone fell back to its far shape.
+    let far = Steps::new(20_000, 0).wants(0, 4_000, 200_000).wants(5, 6_000, 500_000).wants(26, 10_000, 300_000);
+    let after = crowd_of(&lean, 20_000, all(500_000), few(), few(), far).unwrap();
+    assert_eq!(comes(&after), (5, 48 - 5, 1, 48));
+    // Land that is too much by itself goes from the far end on, as ever.
+    let land = Steps::new(20_000, 0).wants(0, 4_000, 500_000).wants(26, 16_000, 900_000);
+    let after = crowd_of(&lean, 20_000, [LEAN_ALL + 400_000, 0], few(), few(), land).unwrap();
+    assert_eq!(comes(&after), (26, 48 - 26, 0, 48));
+    // A list of clusters that was full has room for coarse ones too.
+    let after = crowd_of(&lean, 20_000, all(800_000), few(), few(), clusters(7)).unwrap();
+    assert_eq!(comes(&after), (9, 48 - 9, 1, 48));
+    // One of parts is as full with coarse ones, so there they go. The land stays then too.
+    let after = crowd_of(&lean, 20_000, all(800_000), few(), Steps::new(9, 7), clusters(0)).unwrap();
+    assert_eq!(comes(&after), (9, 0, 1, 48));
+    // And a picture that fits is left alone.
+    let after = crowd_of(&lean, 20_000, [500_000, 300_000], few(), few(), clusters(0)).unwrap();
+    assert_eq!((after.end, after.again), (0, [0, 0]));
 }
 
 #[test]

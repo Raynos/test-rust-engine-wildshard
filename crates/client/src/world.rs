@@ -125,6 +125,9 @@ const NEAR_M: f32 = 30.0;
 const UNSEEN_M: f32 = 100.0;
 /// And so many milliseconds after the jump it goes anyway, if there is ground to stand on. What is missing then is coarse.
 const UNSEEN_MOST: f64 = 10_000.0;
+/// So many milliseconds at most nothing is drawn while a place comes in that nobody sees yet: `World::comes_in`. Less than `UNSEEN_MOST` and
+/// than what the page waits, so that there is a picture of the new place in any case before the still one goes.
+const HELD_MOST: f64 = 8_000.0;
 /// Seconds without anything on its way before a view counts as complete.
 const CALM: f64 = 0.3;
 /// Milliseconds without anything missing in view before the loaders hear that the picture is sharp. While it gets there,
@@ -192,6 +195,8 @@ struct Kind {
     plain: bool,
     /// The materials that its own shaders draw, if near pages come only for those: see `World::only_read`.
     wears_own: Option<Wears>,
+    /// On lean computers those that one sees through, and those that are solid: `Shaders::wears_through`, `Shaders::wears_solid`.
+    wears_far: Option<[Wears; 2]>,
     facts: Facts,
     codes: Vec<JsString>,
     /// Which of its shaders were asked for.
@@ -244,6 +249,8 @@ pub struct World {
     pub own_shaders: Shaders,
     /// `Params::worn`.
     worn: u32,
+    /// `Trials::lean`.
+    lean: bool,
     /// `Params::apart`.
     apart: bool,
     kinds: Vec<Kind>,
@@ -387,6 +394,10 @@ pub struct World {
     view: bool,
     /// `Params::own`.
     own_most: Option<u32>,
+    /// Only asked on lean computers.
+    under_way: crate::under_way::UnderWay,
+    /// The rank from which the card left copies out of the last picture that it counted, 0 if none: `Brain::look_for_left`.
+    pub full_from: u32,
     /// `Params::way`.
     way: u32,
     /// `Params::pieces`.
@@ -420,6 +431,8 @@ pub struct World {
     /// `Params::lead` and `Params::behind`.
     lead: f32,
     behind: f32,
+    /// `Params::stays`, `look`, `turns` and `big`.
+    tries: (bool, f32, f32, f32),
     /// `Params::far_first`.
     far_first: Option<f32>,
     grades: Grades,
@@ -734,13 +747,17 @@ impl World {
         }
         let shapes = shape_slots(&layout, kinds.len());
         let mut brain = new_brain(&source, r, shapes, p.detail, (p.back, p.view), (p.lead, p.behind, p.copies()), p.own, p.in_pieces() > 0, p.way.unwrap_or(0))?;
+        ask_streamer(&mut brain, r, (p.stays, p.look, p.turns, p.big));
         shut_out(&mut brain, &kinds);
+        // Behind a still picture nobody misses the few milliseconds. A phone's processor would need far more of them.
+        brain.cfg.jumps_at_once = r.pools.sizes.trials.lean;
         brain.mist_over(p.mist / 100.0, far_errors(&layout));
         let entries = brain.entries().len();
         let here = layout.places.iter().position(|p| p.cell == [0, 0]);
         let mut world = World {
             own_shaders,
             worn: p.worn,
+            lean: r.pools.sizes.trials.lean,
             apart: p.apart,
             here: here.unwrap_or(0),
             tables: Tables::new(&r.pools.sizes, plant_slots(r)),
@@ -834,8 +851,11 @@ impl World {
             view: p.view,
             lead: p.lead,
             behind: p.behind,
+            tries: (p.stays, p.look, p.turns, p.big),
             far_first: p.far_first,
             own_most: p.own,
+            under_way: Default::default(),
+            full_from: 0,
             way: p.way.unwrap_or(0),
             pieces: p.in_pieces() > 0,
             sums: vec![(0, 0, None); if p.in_pieces() > 1 { brain.cfg.page_slots as usize } else { 0 }],
@@ -937,8 +957,10 @@ impl World {
     /// Tells the streamer which pictures of a kind that is open anything reads, where few shaders are made, and else which only
     /// the zone's own shaders read.
     fn only_read(&mut self, kind: usize) {
-        let k = &self.kinds[kind];
+        let k = &mut self.kinds[kind];
         let own = k.shaders(self.own_shaders);
+        k.wears_far = (self.lean && k.is_open).then(|| [own.wears_through(&k.facts), own.wears_solid(&k.facts)]);
+        let k = &self.kinds[kind];
         if self.worn > 0 && own != Shaders::All && k.is_open {
             self.brain.read_only(kind as u32, own.tiles_read(&k.facts, k.paints_sky()));
             self.kinds[kind].wears_own = (self.worn > 1).then(|| own.wears_own(&self.kinds[kind].facts));
@@ -946,7 +968,7 @@ impl World {
             let mut reads = Shaders::All.tiles_read(&k.facts, k.paints_sky());
             if !self.apart {
                 // Nothing told apart, only what is loaded for nobody.
-                reads.iter_mut().filter(|r| **r != 0).for_each(|r| *r = 32);
+                reads.iter_mut().filter(|r| **r != 0).for_each(|r| *r = 32 | *r & 128);
             }
             self.brain.read_only(kind as u32, reads);
         }
@@ -954,8 +976,9 @@ impl World {
 
     /// Tells all fields of plants how far they stand whole, whenever some came or the tables are new.
     fn stand_whole(&mut self) {
+        let room = self.tables.meadows();
         for k in &mut self.kinds {
-            plants::stand_whole(&k.traits.fields, self.tables.is_small(), &mut k.facts.fields);
+            plants::stand_whole(&k.traits.fields, room, &mut k.facts.fields);
         }
     }
 
@@ -1033,6 +1056,11 @@ impl World {
         }
     }
 
+    /// Does a zone with very many shapes lie at this cell? See `Params::sizes_at`.
+    pub fn is_large_at(&self, cell: [i32; 2]) -> bool {
+        self.place_at.get(&cell).is_some_and(|&p| steering::wants_all_pages(&self.source.needs[self.layout.places[p as usize].kind as usize]))
+    }
+
     /// A kind that comes into the 5 x 5 for the first time may bring its detail from now on.
     fn look_who_is_near(&mut self, [x, z]: [i32; 2], sizes: &gpu::rows::PoolSizes) {
         let mut large = None;
@@ -1053,7 +1081,10 @@ impl World {
                 self.brain.may_come(kind);
             }
         }
-        self.brain.goes_round(sizes.is_large() && steering::whole_round(large, self.brain.cfg.whole_round));
+        if sizes.trials.lean {
+            self.brain.wishes_look(if large == Some(0) { self.tries.1 } else { steering::LOOK });
+        }
+        self.brain.goes_round(sizes.is_large() && !sizes.trials.lean && steering::whole_round(large, self.brain.cfg.whole_round));
     }
 
     /// Starts again on a new device, with nothing loaded.
@@ -1074,6 +1105,7 @@ impl World {
             self.costs_back(kind as u32, true);
         }
         self.brain = new_brain(&self.source, r, shapes, self.detail, (self.back, self.view), ahead, self.own_most, self.pieces, self.way)?;
+        ask_streamer(&mut self.brain, r, self.tries);
         self.first_shape = r.pools.sizes.pages.saturating_sub(shapes);
         self.few_pages = steering::page_limit(&r.pools.sizes, shapes, 0);
         self.knows_rests(r.pools.sizes.pages);
@@ -1752,9 +1784,19 @@ impl World {
         [self.brain.stats.quality, self.brain.quality_of_models()]
     }
 
+    /// `Brain::shrunk`.
+    pub fn shrunk(&self) -> f32 {
+        self.brain.shrunk()
+    }
+
     /// How far off zones' own shaders draw, in metres. There are no near pages beyond it.
     pub fn live_reach(&self) -> f32 {
         self.brain.live_reach()
+    }
+
+    /// `Brain::signs_far`.
+    pub fn signs_far(&self) -> bool {
+        self.brain.signs_far()
     }
 
     /// Before each `update`: where the camera looks.
@@ -1765,9 +1807,29 @@ impl World {
     /// What the graphics card counted a few frames ago, by which the streamer corrects its own
     /// reckoning.
     pub fn counted(&mut self, s: &GpuSample, sizes: &gpu::rows::PoolSizes) {
-        let short = s.lost > 0 || s.short > 0;
-        self.brain
-            .drawn(s.looked_at as f32, crate::steering::told(s.triangles as f32, sizes), short);
+        if sizes.trials.lean {
+            let plants = s.made_of[0].min(s.triangles);
+            // It reckons without plants of fields, and with one number of triangles for all places. Where there is no grass all else may
+            // have more, and beside a meadow less. Copies are the first to be lost, so the land is always counted whole. And it goes by
+            // nothing else: in the first zone four of five clusters are of copies, and while their list counted here the land came up in
+            // steps of seconds, each of which shut the loading page's gate again.
+            let copies = s.made_of[1].min(s.triangles - plants);
+            let land = s.triangles - plants - copies;
+            self.brain.drawn(0.0, sizes.told_lean(plants, land, copies, s.short > 0), false);
+            self.brain.list_is_short(s.short > 0);
+            return;
+        }
+        self.brain.drawn(s.looked_at as f32, crate::steering::told(s.triangles as f32, sizes), s.lost > 0 || s.short > 0);
+    }
+
+    /// Triangles that this view would take with nothing more than two dots off, plants of fields aside.
+    pub fn wants_tris(&self) -> f32 {
+        self.brain.wants_tris()
+    }
+
+    /// Which pages the card has shown lately: `Renderer::take_shown`.
+    pub fn brain_showed(&mut self, words: &[u32]) {
+        self.brain.showed(words);
     }
 
     /// What the streamer let in although a full world wouldn't, in plain words.
@@ -1958,6 +2020,11 @@ impl World {
         self.last_time - self.busy_at >= CALM && self.frames_here > 3 && r.can_draw() && self.has_shaders(r)
     }
 
+    /// What should stand in the picture and isn't drawn: only looked for on lean computers.
+    pub fn left_out(&self) -> stream::Left {
+        self.brain.left_out()
+    }
+
     /// Something lies over the picture, or no longer.
     pub fn is_unseen(&mut self, is: bool) {
         self.unseen = is;
@@ -1966,6 +2033,18 @@ impl World {
     /// Whether a still picture over this one may go: what lies further off gets sharp in flight. Never true without one. Ask it after `fit_to_fly`.
     pub fn has_street(&self) -> bool {
         self.street_here
+    }
+
+    /// Whether what one stands among is still on its way behind a still picture. On lean computers nothing is drawn meanwhile. The driver
+    /// then gives back what it held for the place before, and has not to find room for drawing in the same second as for all that is new.
+    /// Not before the first picture of all: there no old place can go, and the page would only start that much later.
+    pub fn comes_in(&self) -> bool {
+        self.unseen && !self.street_here && now_ms() - self.placed_at < HELD_MOST
+    }
+
+    /// The camera was put elsewhere, and the device is another one: trip.rs. So the next picture is a jump, however long that took.
+    pub fn starts_over(&mut self) {
+        (self.last_eye, self.placed_at) = (None, now_ms());
     }
 
     /// Is the picture still coming together after a jump? Nobody has seen this place yet.
@@ -2097,6 +2176,15 @@ impl World {
             (self.brain.cfg.coarser_per_s, self.brain.cfg.finer_per_s) = (usual.coarser_per_s, usual.finer_per_s);
         }
         let began = now_ms();
+        if r.pools.sizes.trials.lean {
+            let done = r.submits_done();
+            let sent = done + r.in_flight();
+            if jump && self.unseen {
+                self.under_way.jumped(sent, began);
+            }
+            // 0 would be no limit. Less than a page is none.
+            self.brain.cfg.most_copied = self.under_way.room(r.pools.written(), sent, done, began).max(1);
+        }
         self.brain.update(&FrameInput {
             cam: stream_pos(eye),
             vel: vel.into(),
@@ -2134,6 +2222,9 @@ impl World {
             let left = s.in_flight + s.queued;
             let says = format!("nothing has loaded for {STUCK} s, and {left} groups are missing");
             r.gpu.errors.borrow_mut().add(says);
+        }
+        if r.pools.sizes.trials.lean {
+            self.brain.look_for_left(self.full_from);
         }
         let copies = budget::piece("copies");
         let began = now_ms();
@@ -2262,7 +2353,7 @@ impl World {
             // The page may have gone again since.
             let at = page_at(&self.brain, n.slot);
             if at != NONE {
-                let near = near_page(&self.brain, n.near);
+                let near = near_page(&self.brain, n.near, n.far);
                 r.pools.write_in_page(at, NEAR_AT, &[near]);
                 if let Some(s) = self.sums.get_mut(n.slot as usize) {
                     s.2 = Some(near);
@@ -2502,7 +2593,11 @@ impl World {
             made.head(|head| match head {
                 None => brain.arrived(ticket, Some(Record::default())),
                 Some(h) => {
-                    let own = brain.content_of(ticket).and_then(|k| kinds[k as usize].wears_own.as_ref());
+                    let kind = brain.content_of(ticket).map(|k| &kinds[k as usize]);
+                    if let Some([through, solid]) = kind.and_then(|k| k.wears_far.as_ref()) {
+                        brain.keeps_look(ticket, h.wears_any(through), h.glows(solid));
+                    }
+                    let own = kind.and_then(|k| k.wears_own.as_ref());
                     let h = match own {
                         Some(own) => h.near_only_for(own),
                         None => h,
@@ -2952,6 +3047,7 @@ impl Kind {
             is_bare: false,
             plain: false,
             wears_own: None,
+            wears_far: None,
             facts: Facts {
                 head: brief.head,
                 ..Facts::default()
@@ -3011,11 +3107,11 @@ fn keep_open(r: &Renderer) -> u32 {
 
 /// The scheduler's name for a shader group.
 /// What a page's header says about its near page: see `NEAR_AT`.
-fn near_page(brain: &Brain, near: u32) -> u32 {
+fn near_page(brain: &Brain, near: u32, far: bool) -> u32 {
     match near {
         NO_SLOT => 0,
         stream::NEAR_LACKS => gpu::rows::MISSING + 1,
-        slot => page_at(brain, slot) + 1,
+        slot => (page_at(brain, slot) | (u32::from(far) * gpu::rows::STAYS)) + 1,
     }
 }
 
@@ -3046,6 +3142,14 @@ fn content(job: &Job) -> u64 {
 fn set_picture(brain: &mut Brain, (width, height): (u32, u32), most: f32, share: f32) {
     let rows = steering::rows(height as f32, most) * share;
     brain.set_picture(rows, width as f32 / height.max(1) as f32);
+}
+
+/// What the address asks of a lean computer's streamer, for trials.
+fn ask_streamer(brain: &mut Brain, r: &Renderer, (stays, look, turns, big): (bool, f32, f32, f32)) {
+    if r.pools.sizes.trials.lean {
+        (brain.cfg.copies_stay, brain.cfg.turns, brain.cfg.big) = (stays, turns, big);
+        brain.wishes_look(look.min(steering::LOOK)); // until `look_who_is_near` knows better
+    }
 }
 
 /// `shapes`: pages that never leave. They get the last slots.
@@ -3086,7 +3190,8 @@ fn new_brain(
         brain.holds_as_much_as(sizes.as_plain(rooms[0]));
     }
     for kind in 0..source.contents() {
-        brain.is_too_large(kind, steering::is_too_large(&source.needs(kind), rooms[1]));
+        // With so few triangles in a picture every place begins coarse and only grows: what it holds the card says some pictures later.
+        brain.is_too_large(kind, sizes.trials.lean || steering::is_too_large(&source.needs(kind), rooms[1]));
     }
     set_picture(&mut brain, r.size(), sizes.rows(), 1.0);
     if brain.entries().len() > sizes.entries as usize {

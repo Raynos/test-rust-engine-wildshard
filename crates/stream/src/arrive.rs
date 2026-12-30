@@ -20,6 +20,8 @@ const LOW: f32 = 6.0;
 /// distances for ten seconds, with a sixth to a third of the store in use.
 const LOW_IN_A_LARGE_STORE: f32 = 3.0;
 const LARGE_STORE: u32 = 60_000;
+/// The same with `Config::begins_least`, where every place begins low, and all distances with it: see `steer.rs`.
+const LOW_EVERYWHERE: f32 = 3.5;
 /// So many seconds after a jump nothing is decided about growing: next to nothing has been asked for by then.
 const SETTLES_S: f64 = 0.5;
 /// A need that differs by no larger share than this is the same. It has to be the same for so many seconds before detail grows.
@@ -224,7 +226,7 @@ impl Brain {
     /// for a while after the last step, it is time for the next, by what the last sweep of this place says of its size.
     pub(crate) fn grows_by_need(&self) -> bool {
         let since = self.arrive.same_since.max(self.sizes.changed_at()).max(self.arrive.decided);
-        self.is_still_low() && self.now - since >= BY_NEED_S && self.want_due.len() < 64 && self.sizes.begun_here() >= self.arrive.at
+        self.is_still_low() && self.now - since >= BY_NEED_S && self.unheard() < 64 && self.sizes.begun_here() >= self.arrive.at
     }
 
     /// Once a frame while detail grows.
@@ -244,6 +246,9 @@ impl Brain {
     pub(crate) fn begin_low(&mut self, at: &WorldPos) {
         let full = self.cfg.sabotage == crate::Sabotage::BeginAtFull;
         let (kind, dir) = (self.kind_at(at).filter(|_| !full), self.sizes.dir());
+        if self.is_lean() {
+            self.arrive.low = LOW_EVERYWHERE;
+        }
         let down = kind.and_then(|kind| self.arrive.begins(at, dir, kind));
         self.arrive.is_near = kind.is_some_and(|kind| self.arrive.held_here(at, dir, kind).is_some());
         self.arrive.grows = down.is_some_and(|d| d > 0.0);

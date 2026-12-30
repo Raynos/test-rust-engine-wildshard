@@ -58,6 +58,7 @@ fn view(rotation: Quat) -> View {
         blend: (0.0, 0.0),
         holes: None,
         show_missing: false,
+        signs_far: false,
         lose_near: false,
         reach: 1.0,
         soft: [0.0; 3],

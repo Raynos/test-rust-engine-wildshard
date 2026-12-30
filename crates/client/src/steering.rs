@@ -9,6 +9,8 @@ use crate::needs::{PART_SHAPES, SEATS, budgets};
 
 /// Texture tiles of a computer up to release 51. With more of them a larger part may be needed at once.
 const USUAL_TILES: u32 = 13_312;
+/// For `Config::sharp_fine`: so many tiles hold what it keeps in a city.
+const FINE_TILES: u32 = 7_000;
 /// And pages of geometry.
 const USUAL_PAGES: u32 = 49_152;
 
@@ -18,7 +20,8 @@ pub fn page_limit(sizes: &PoolSizes, shapes: u32, closed: u32) -> u32 {
     // A phone has too little to leave so much idle: with 0.85, 5,000 of its 24,000 pages never got used while its land went down
     // to a few percent. And of 45,504 even 8 % are more than what may be on its way, 2,048, and what is kept free, 256, together.
     let share = match sizes.pages {
-        n if n <= PoolSizes::SMALL.pages => 0.95,
+        // In a lean computer's 28,000 the other 3 % would be 840 pages that a full city lacks.
+        n if n <= PoolSizes::SMALL.pages || sizes.trials.lean => 0.95,
         // Of packed ones as many are on their way, and they take less.
         n if n >= 45_504 || sizes.trials.tight => 0.92,
         _ => 0.85,
@@ -37,7 +40,7 @@ pub fn numbers(rooms: u32, tight: bool) -> u32 {
 pub fn tile_limit(sizes: &PoolSizes, closed: u32) -> u32 {
     // In more tiles than a computer usually has, 8 % are as many on their way as 15 % are there. Phones have too few to leave so many idle.
     let share = match sizes.pages {
-        _ if sizes.tiles > USUAL_TILES => 0.92,
+        _ if sizes.tiles > USUAL_TILES || sizes.trials.lean => 0.92,
         n if n <= PoolSizes::SMALL.pages => 0.95,
         _ => 0.85,
     };
@@ -66,6 +69,11 @@ pub fn wants_all_pages(needs: &Needs) -> bool {
     needs[MODELS][PART_SHAPES] > LARGE
 }
 
+/// On a lean computer zones' own look stays up to so many metres off, and in such a kind up to `params::LEAN_LOOK`: there signs have writing and
+/// lamps light the street. Among trees each metre more takes triangles from the crowns, and with 125 m in the first zone those 40 m away
+/// were flat slabs and those behind the field green boxes.
+pub const LOOK: f32 = 40.0;
+
 /// Does whoever is `cells` off such a kind take those pages now? In its cell or right beside it. A computer never gives them back, and
 /// where nearly every place has a city in its 5 x 5, each visit would hold them from its first minutes on. If detail runs short of pages
 /// before that, they come all the same, `World::open_pages`.
@@ -89,7 +97,8 @@ pub fn config(sizes: &PoolSizes, shapes: u32, detail: f32, (back, view): (f32, b
     let page_slots = sizes.pages.saturating_sub(shapes);
     let usual = Config::laptop();
     // The streamer's own lists shrink with the pages, as what fills them does, down to a quarter for phones.
-    let list = |n: u32| (n as u64 * sizes.as_plain(sizes.pages).clamp(USUAL_PAGES / 4, USUAL_PAGES) as u64 / USUAL_PAGES as u64) as u32;
+    let plain = sizes.as_plain(sizes.pages).max(if sizes.trials.lean { PoolSizes::SMALL.pages } else { 0 });
+    let list = |n: u32| (n as u64 * plain.clamp(USUAL_PAGES / 4, USUAL_PAGES) as u64 / USUAL_PAGES as u64) as u32;
     Config {
         page_slots,
         page_limit: page_limit(sizes, shapes, 0),
@@ -98,18 +107,29 @@ pub fn config(sizes: &PoolSizes, shapes: u32, detail: f32, (back, view): (f32, b
         limit_px: usual.limit_px / detail,
         back_px_per_s: back,
         view_first: view,
-        whole_round: sizes.is_large(),
-        begins_least: sizes.pages == PoolSizes::SMALL.pages,
+        card_hides: view && sizes.trials.shows > 0,
+        whole_round: sizes.is_large() && !sizes.trials.lean,
+        begins_least: sizes.pages == PoolSizes::SMALL.pages || sizes.trials.lean,
         far_first: far_first(false),
         // Without it mountains stay cones after a turn. But in a phone's pool what comes back during a turn takes the room
         // of something else: models among floating islands lost 15 % of their distance. So there it waits until the camera rests, and
-        // takes only what is free. The middle pool fills to 85 % like the large one, and has that room.
-        fill_gaps: if sizes.pages > PoolSizes::SMALL.pages { Fill::InTurns } else { Fill::AtRest },
+        // takes only what is free. The middle pool fills to 85 % like the large one, and has that room. A lean computer has a small
+        // one's pages, but no phone's place: there it never counted as rest while a list was too full, and nothing came back at all.
+        fill_gaps: if sizes.is_few() { Fill::AtRest } else { Fill::InTurns },
         // Nine tenths of the card's own lists. When they are full all the same, they leave out the
         // farthest things by themselves.
         view_tris: 0.9 * 96.0 * sizes.placed as f32,
-        seen_tris: 0.9 * sizes.aims() as f32,
+        seen_tris: 0.9 * if sizes.trials.lean { gpu::rows::LEAN_WORLD } else { sizes.aims() } as f32,
         lists_drop: true,
+        // Few triangles, and near trees are the first thing one looks at: copies stay at half until the land has given as much as a full
+        // list may ask for. Past that, in a store that is full, both give.
+        land_alone: if sizes.trials.lean { 1.0 } else { usual.land_alone },
+        // Few tiles: a city wants 8,700 to 9,000, and the paving before one's feet lost three steps where walls lost one. With this it takes 6,380,
+        // more than the smaller store has.
+        sharp_fine: if sizes.trials.lean && sizes.tiles >= FINE_TILES { 190.0 } else { usual.sharp_fine },
+        // Stairs, walls and the shells of towers end at distances of their own, and nothing coarser stands for them. By the detail of a store
+        // that is full those would be a third: whole towers were missing 400 m off.
+        copies_stay: sizes.trials.lean,
         // A page can take as long as its download. The loaders answer every question in the end.
         timeout_s: f64::INFINITY,
         // The rest is for the zones' records and what comes and goes.
@@ -293,6 +313,22 @@ mod tests {
     fn a_phone_fills_gaps_only_at_rest() {
         let fills = |sizes: &PoolSizes| config(sizes, 0, 1.0, (0.0, true)).fill_gaps;
         assert_eq!([&PoolSizes::SMALL, &PoolSizes::MIDDLE, &PoolSizes::LAPTOP].map(fills), [Fill::AtRest, Fill::InTurns, Fill::InTurns]);
+    }
+
+    /// How many pages a lean computer has says nothing about its picture: what differs is said by `Trials::lean`, place by place.
+    #[test]
+    fn a_lean_computer_looks_and_loads_as_any_other_however_few_pages_it_has() {
+        use crate::plants::Room;
+        let trials = gpu::rows::Trials { lean: true, tight: true, ..PoolSizes::LAPTOP.trials };
+        for pages in [9_760, 18_080, 24_000, 28_000, 45_504] {
+            let lean = PoolSizes { pages, first: pages, ..PoolSizes { trials, ..PoolSizes::LAPTOP }.lean() };
+            assert!(!lean.is_few() && lean.is_large());
+            let [ours, usual] = [&lean, &PoolSizes::LAPTOP].map(|s| config(s, 0, 1.0, (0.0, true)));
+            assert_eq!(ours.fill_gaps, usual.fill_gaps, "{pages}");
+            assert_eq!((ours.far_first, ours.lists_drop, ours.limit_px), (usual.far_first, usual.lists_drop, usual.limit_px));
+            assert_eq!(Room::of(&lean), Room::Lean);
+        }
+        assert_eq!([PoolSizes::LAPTOP, PoolSizes::MIDDLE, PoolSizes::SMALL, PoolSizes::PHONE, PoolSizes::IPHONE].map(|s| Room::of(&s)), [Room::Full, Room::Full, Room::Phone, Room::Phone, Room::Phone]);
     }
 
     #[test]

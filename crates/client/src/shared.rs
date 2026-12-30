@@ -61,9 +61,7 @@ pub enum In {
     Count = In::Name as isize + MOST_LETTERS as isize,
 }
 
-/// `In::Unseen` while the still picture fades in. The camera is at the other place already and all that it needs is on its way,
-/// but the canvas keeps the last picture of the old place, or one would see the other half made.
-pub const UNDER_WAY: i32 = 2;
+pub use crate::trip::UNDER_WAY;
 
 #[derive(Clone)]
 pub struct Shared {

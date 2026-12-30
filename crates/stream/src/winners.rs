@@ -12,8 +12,12 @@
 //! `Config::view_first` is the same without a card. What is in the view counts as seen. The rest isn't held
 //! to the ladder: it stays as it is until the pool is full, and then gives way before the picture does, by
 //! the same pixels everywhere.
+//!
+//! With `Config::card_hides` as well, what is behind a wall gives way like what is behind one's back. Of each page on the
+//! card, [`Brain::showed`] hears whether any of it was drawn. Only what has been in the view for a second, and has been
+//! drawn or could have been, is hidden by that; all else counts as seen, so a turn or a jump shows no less than without.
 
-use crate::brain::{Brain, FIXED, MAX_PARENTS_BITS as BITS, Node, ON, Sabotage, Soft, UNSEEN, USED};
+use crate::brain::{Brain, FIXED, MAX_PARENTS_BITS as BITS, Node, ON, Sabotage, Soft, UNSEEN, USED, keeps_all};
 use crate::load::LADDER_PX;
 use crate::meta::ChildRef;
 use crate::pos::{Box3, V3, len};
@@ -33,6 +37,13 @@ pub(crate) const MARGIN: f32 = 0.15;
 pub(crate) const BEHIND: [f32; 2] = [0.0, 2.0];
 /// Seconds in which everything is looked at once again while the camera doesn't turn.
 const ROUND_S: f32 = 0.25;
+/// Epochs, of half a second each, that something has to be in the view, and to be drawn, before it can count as hidden.
+const PROVEN: u32 = 3;
+/// Above so many metres a second nothing counts as hidden.
+pub(crate) const HIDES_UP_TO: f32 = 40.0;
+/// In a word of [`Brain::showed`]: something of the page was drawn. The other bits, and this one too, are the finer groups that
+/// would replace what was.
+pub const SHOWED: u32 = 1 << 31;
 
 pub(crate) struct Winners {
     /// The card says what is seen, or else the view does.
@@ -49,11 +60,16 @@ pub(crate) struct Winners {
     /// By draw entry: its node, and the first frame that drew it.
     pub node_of: Vec<u32>,
     pub given: Vec<u32>,
+    /// For `Config::card_hides`: the last epoch with a word from the card, the last with a jump or a fast flight, and the frames
+    /// in which the last epochs began, newest first.
+    pub heard: u32,
+    pub anew_from: u32,
+    pub began: [u32; PROVEN as usize],
 }
 
 impl Winners {
     pub fn new(card: bool, view: bool, entries: usize) -> Self {
-        Self { on: card || view, by_view: view && !card, behind: 0.0, fade: 1.0, epoch: 2, from: 0.0, at: 0, node_of: vec![NONE; entries], given: vec![0; entries] }
+        Self { on: card || view, by_view: view && !card, behind: 0.0, fade: 1.0, epoch: 2, from: 0.0, at: 0, node_of: vec![NONE; entries], given: vec![0; entries], heard: 0, anew_from: 2, began: [0; PROVEN as usize] }
     }
     pub(crate) fn fresh(&self, epoch: u32) -> bool {
         epoch + 1 >= self.epoch
@@ -92,6 +108,79 @@ impl Brain {
             self.mark(id, bits);
             self.climb(id);
         }
+    }
+
+    /// What the card drew in a picture of a moment ago, if `Config::card_hides`: a word for each piece of the pages' store, 0
+    /// where no page starts there or none of it was drawn. See [`SHOWED`].
+    pub fn showed(&mut self, words: &[u32]) {
+        if !self.hides() {
+            return;
+        }
+        self.winners.heard = self.winners.epoch;
+        for id in 0..self.nodes.len() as u32 {
+            let n = &self.nodes[id as usize];
+            if !n.is(USED) || !n.is(ON) || n.is(FIXED) {
+                continue;
+            }
+            let a = &self.pages.assets[n.asset as usize];
+            let places = self.page_places();
+            let word = a.slots[..usize::from(a.n)].iter().fold(0, |sum, &slot| {
+                let at = if places.is_empty() { slot * crate::pieces::PIECES } else { places[slot as usize] };
+                sum | words.get(at as usize).copied().unwrap_or(0)
+            });
+            if word == 0 {
+                continue;
+            }
+            self.nodes[id as usize].looked = self.winners.epoch;
+            self.see_shown(id);
+            self.mark(id, word);
+            self.climb(id);
+        }
+    }
+
+    pub(crate) fn hides(&self) -> bool {
+        self.winners.by_view && self.cfg.card_hides
+    }
+
+    fn see_shown(&mut self, id: u32) {
+        let n = &self.nodes[id as usize];
+        if n.is(UNSEEN) && self.copies_around(n.cell, n.group, &n.bx) {
+            self.see(id, true);
+        }
+    }
+
+    /// Has the card had its say about all that is in the view?
+    fn tells(&self) -> bool {
+        self.hides() && self.winners.fresh(self.winners.heard) && self.winners.epoch >= self.winners.anew_from + PROVEN
+    }
+
+    fn long_on(&self, n: &Node) -> bool {
+        n.is(ON) && n.on_at < self.winners.began[PROVEN as usize - 1]
+    }
+
+    /// In the view for a while, and the card has drawn neither it nor what it would replace.
+    fn is_hidden(&self, n: &Node) -> bool {
+        if !self.tells() || self.winners.epoch < n.away + PROVEN {
+            return false;
+        }
+        if n.is(ON) {
+            // Pages that place copies have no clusters of their own, so nobody can say.
+            // A part of a model may be there and not drawn because each copy is too far away for it. Then what it would replace is.
+            return self.long_on(n) && !self.places_copies(n) && !self.winners.fresh(n.looked) && self.winners.bits(n) == 0 && !self.named(n);
+        }
+        n.parents().iter().all(|&p| self.hides_kid(&self.nodes[(p >> BITS) as usize], p & 31))
+    }
+
+    /// Would this finer group of `up` be drawn only where nothing shows?
+    fn hides_kid(&self, up: &Node, bit: u32) -> bool {
+        if up.is(FIXED) || self.places_copies(up) {
+            return false;
+        }
+        up.is(UNSEEN) || self.long_on(up) && self.winners.epoch >= up.away + PROVEN && self.winners.bits(up) >> bit & 1 == 0
+    }
+
+    fn places_copies(&self, n: &Node) -> bool {
+        n.thins || n.is(crate::brain::COPIES) && n.cap >= crate::brain::NO_CAP
     }
 
     /// A zone's record won a pixel, so its first group is worth having.
@@ -183,9 +272,9 @@ impl Brain {
     }
 
     /// Is a finer group that isn't linked yet worth more than its place on the ladder?
-    pub(crate) fn kid_seen(&self, up: &Node, sure: bool, bit: u32, cell: u32, bx: &Box3) -> bool {
+    pub(crate) fn kid_seen(&self, up: &Node, sure: bool, bit: u32, [cell, group]: [u32; 2], bx: &Box3) -> bool {
         if self.winners.by_view {
-            return self.around_view(cell, bx);
+            return self.copies_around(cell, group, bx) && !(self.tells() && self.hides_kid(up, bit));
         }
         !self.winners.on || self.winners.bits(up) >> bit & 1 == 1 || self.guessed(up, sure, bx)
     }
@@ -201,7 +290,7 @@ impl Brain {
             return true;
         }
         if self.winners.by_view {
-            return self.around_view(n.cell, &n.bx);
+            return self.copies_around(n.cell, n.group, &n.bx) && !self.is_hidden(n);
         }
         if self.named(n) {
             return true;
@@ -220,7 +309,7 @@ impl Brain {
     /// The distance within which something is loaded and drawn that nobody sees.
     #[inline]
     pub(crate) fn ladder(&self, reach: f32) -> f32 {
-        self.whole(reach) * self.cfg.limit_px / LADDER_PX * (-self.sizes.starving.down).exp2()
+        self.whole(reach) * self.cfg.limit_px / LADDER_PX * (-self.sizes.starving.down.max(self.gives_look()) + self.gives_look()).exp2()
     }
 
     /// The distance within which something is loaded or drawn, by who sees it. The ladder gives way to
@@ -232,9 +321,25 @@ impl Brain {
         }
         let mut far = self.soften(soft, reach, cap);
         if !seen {
-            far = far.min(reach * self.winners.fade);
+            far = far.min(self.aside(reach, cap));
         }
         if self.winners.on { far.max(self.ladder(reach)) } else { far }
+    }
+
+    /// The same for what lies outside the view, without the ladder. What stays whatever the detail stays there as well, or a quick turn
+    /// would show holes, but for small ones far off: `Config::turns`. Its finer shapes go.
+    #[inline]
+    pub(crate) fn aside(&self, reach: f32, cap: f32) -> f32 {
+        if !keeps_all(cap) {
+            reach * self.winners.fade
+        } else if cap < 0.0 {
+            // The last shape of a model gets what is left of the room. Its batch does without it until it comes into view: hangs.rs.
+            self.whole(reach) * self.room.ring * if cap.is_infinite() { 1.0 } else { self.cfg.turns }
+        } else if cap.is_infinite() {
+            self.whole(reach)
+        } else {
+            self.whole(reach) * self.cfg.turns
+        }
     }
 
     /// The distance within which something is loaded.
@@ -253,13 +358,16 @@ impl Brain {
         for &p in n.parents() {
             self.called(p >> BITS, false);
         }
-        if n.linked == n.need {
+        if self.hangs(&n) {
             return;
         }
         let a = &self.pages.assets[n.asset as usize];
         let (mut at, count) = (a.ups, if a.has_record { usize::from(a.ups_n) } else { 0 });
         for i in 0..count {
             let k: ChildRef = self.kid_lists.step(&mut at, i);
+            if self.does_without(n.cell, &k) {
+                continue;
+            }
             let there = self.by_key.get(crate::brain::key(n.cell, k.group));
             let id = there.or_else(|| self.create(n.cell, &k, k.bounds(), [k.error * self.reach, crate::brain::NO_CAP]));
             if let Some(p) = id {
@@ -285,6 +393,9 @@ impl Brain {
         let at = self.local(cell);
         let c: V3 = std::array::from_fn(|k| (bx[k] + bx[k + 3]) * 0.5 - at[k]);
         let radius = 0.5 * len(std::array::from_fn(|k| bx[k + 3] - bx[k]));
+        self.ball_around(c, radius)
+    }
+    pub(crate) fn ball_around(&self, c: V3, radius: f32) -> bool {
         self.sizes.in_view_soon(c, radius + MARGIN * len(c), self.vel)
     }
 
@@ -306,6 +417,10 @@ impl Brain {
             }
             work += 1;
             let on = n.is(ON);
+            // What lies only a little outside it counts as seen, and the card can't have drawn it.
+            if self.cfg.card_hides && !self.sees(n.cell, &n.bx) {
+                self.nodes[id as usize].away = self.winners.epoch;
+            }
             let seen = self.is_seen(id);
             self.see(id, seen);
             if seen && !on {
@@ -316,6 +431,8 @@ impl Brain {
         if self.now - self.winners.from >= f64::from(EPOCH_S[0]) {
             self.winners.epoch += 1;
             self.winners.from = self.now;
+            self.winners.began.rotate_right(1);
+            self.winners.began[0] = self.frame;
         }
     }
 

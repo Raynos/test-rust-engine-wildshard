@@ -15,6 +15,7 @@ use web_sys::{
 };
 
 use crate::cover::{self, Cover};
+use crate::shown::Shown;
 use crate::trunks::{ASKED, SLOTS, Trunks};
 use crate::crowd::CrowdPainter;
 use crate::names::NamesPainter;
@@ -32,7 +33,7 @@ use crate::pools::{COPY_DST, Pools, UNIFORM, buffer, layout};
 use crate::reports::{KEPT, Reports, Silence};
 use crate::rows::*;
 use crate::scheduler::{Blame, Handle, Limits, State};
-use crate::timers::{GpuSample, NOTES, Pass, Ran, Timers};
+use crate::timers::{GpuSample, Pass, Ran, Timers};
 use crate::contact;
 use crate::shafts::{Shafts, come_in};
 use crate::beams_picture;
@@ -383,6 +384,7 @@ pub struct Renderer {
     contact: Shafts<contact::Step, GpuBindGroup>,
     /// Not on phones: it takes 10 MB, and nobody knows its price there.
     trunks: Option<Trunks>,
+    shown: Option<Shown>,
     cull_pass: Object,
     /// The same after `cover`, which starts the clock.
     cull_last: Object,
@@ -438,6 +440,11 @@ pub struct Renderer {
     scaled: [f32; 4],
 }
 
+/// So long the driver has to give back what the old device held, before a new one asks for room: `Setup::again`.
+const GIVES_BACK_MS: i32 = 400;
+/// And so long after a refusal.
+const ONCE_MORE_MS: i32 = 1_000;
+
 impl Renderer {
     /// Opens the card, takes all memory and compiles the engine's own few pipelines.
     pub async fn open(
@@ -450,10 +457,9 @@ impl Renderer {
         setup: Setup,
     ) -> Result<Renderer, String> {
         let errors = Rc::new(RefCell::new(ErrorLog::default()));
-        let gpu = Gpu::open(&sizes, errors, bloom || grades, setup).await?;
-        let sizes = PoolSizes { pages: gpu.pages, ..sizes };
+        let (gpu, pools) = Self::stores(sizes, errors, bloom || grades, setup).await?;
         let making = Making::new(setup.makers > 0, setup.air);
-        Self::build(canvas, gpu, sizes, size, bloom, making, |gpu, layout| {
+        Self::build(canvas, gpu, pools, size, bloom, making, |gpu, layout| {
             PipelineManager::new(gpu, layout, limits)
         })
         .await
@@ -511,7 +517,12 @@ impl Renderer {
         self.pools.destroy();
         self.cover.destroy();
         self.trunks.iter().for_each(Trunks::destroy);
+        self.shown.iter().for_each(Shown::destroy);
         let errors = self.gpu.errors.clone();
+        if setup.again {
+            // Something covers the canvas. Bound to it the old device would keep the pictures it shows.
+            self.context.unconfigure();
+        }
         self.gpu.device.destroy();
         let (frame, ahead) = (self.frame, self.most_in_flight);
         let (reads, edges, skip, shares, small) = (self.reads, self.edges, self.skip, self.shares_cuts, self.small);
@@ -519,10 +530,25 @@ impl Renderer {
         let mut pipelines = self.pipelines;
         let bloom = !self.engine.glow.is_empty();
         let alpha = self.gpu.light_format == "rgba16float";
-        let gpu = Gpu::open(&sizes, errors, alpha, setup).await?;
-        let sizes = PoolSizes { pages: gpu.pages, ..sizes };
+        if setup.again {
+            self.gpu.is_gone().await;
+            crate::device::sleep(GIVES_BACK_MS).await;
+        }
+        let mut refused = 0;
+        let (gpu, pools) = loop {
+            let found = match refused < setup.refused {
+                true => Err("refused, for a test".into()),
+                false => Self::stores(sizes, errors.clone(), alpha, setup).await,
+            };
+            match found {
+                Ok(found) => break found,
+                Err(_) if setup.again && refused == 0 => refused = 1,
+                Err(e) => return Err(e),
+            }
+            crate::device::sleep(ONCE_MORE_MS).await;
+        };
         let making = Making::new(false, air);
-        let mut fresh = Self::build(self.canvas, gpu, sizes, size, bloom, making, |gpu, layout| {
+        let mut fresh = Self::build(self.canvas, gpu, pools, size, bloom, making, |gpu, layout| {
             pipelines.change_device(gpu, layout, frame, blame, gently);
             pipelines
         })
@@ -537,24 +563,30 @@ impl Renderer {
         Ok(fresh)
     }
 
+    /// A device with all its stores, at their full size from the start.
+    async fn stores(sizes: PoolSizes, errors: Rc<RefCell<ErrorLog>>, alpha: bool, setup: Setup) -> Result<(Gpu, Pools), String> {
+        let gpu = Gpu::open(&sizes, errors, alpha, setup).await?;
+        crate::js::step("card", gpu.name.as_str().into());
+        match Pools::new(&gpu, PoolSizes { pages: gpu.pages, ..sizes }).await {
+            Ok(pools) => Ok((gpu, pools)),
+            Err(e) => {
+                // Gives back what did fit, so that smaller ones can be tried.
+                gpu.device.destroy();
+                Err(e)
+            }
+        }
+    }
+
     async fn build(
         canvas: OffscreenCanvas,
         gpu: Gpu,
-        sizes: PoolSizes,
+        mut pools: Pools,
         (width, height): (u32, u32),
         bloom: bool,
         mut making: Making,
         manager: impl FnOnce(&Gpu, &GpuPipelineLayout) -> PipelineManager,
     ) -> Result<Renderer, String> {
-        crate::js::step("card", gpu.name.as_str().into());
-        let mut pools = match Pools::new(&gpu, sizes).await {
-            Ok(pools) => pools,
-            Err(e) => {
-                // Gives back what did fit, so that smaller ones can be tried.
-                gpu.device.destroy();
-                return Err(e);
-            }
-        };
+        let sizes = pools.sizes;
         crate::js::step("memory", (sizes.bytes() as f64).into());
         let engine = Engine::new(&gpu, &pools, &mut making, bloom).await?;
         let clouds = crate::heaven::clouds(&gpu).await?;
@@ -578,10 +610,15 @@ impl Renderer {
             .map_err(|e| message(&e))?;
         let has_trunks = Trunks::fit(&pools);
         let own = engine.cut.len() + engine.baked.len() + engine.glow.len() + 2;
-        let all = own + Cover::pipelines(&gpu) + if has_trunks { Trunks::PIPELINES } else { 0 };
+        let few = own + Cover::pipelines(&gpu) + if has_trunks { Trunks::PIPELINES } else { 0 };
+        let all = few + if Shown::fit(&pools) { Shown::PIPELINES } else { 0 };
         let cover = Cover::new(&gpu, &pools, &timers, &mut making, [own, all]).await?;
         let trunks = match has_trunks {
             true => Some(Trunks::new(&gpu, &pools, &mut making, [own + Cover::pipelines(&gpu), all]).await?),
+            false => None,
+        };
+        let shown = match Shown::fit(&pools) {
+            true => Some(Shown::new(&gpu, &pools, &mut making, [few, all]).await?),
             false => None,
         };
         let targets = Targets::new(&gpu, &engine, &timers, &cover, width, height)?;
@@ -652,6 +689,7 @@ impl Renderer {
             cover,
             contact: Shafts::default(),
             trunks,
+            shown,
             cull_pass,
             cull_last,
             sun_cut,
@@ -885,6 +923,7 @@ impl Renderer {
     pub fn is_back(&mut self) {
         self.reports.forget();
         self.timers.lose();
+        self.shown.iter().for_each(Shown::lose);
         let one = self.heroes.iter_mut().flatten().chain(&mut self.mount);
         let many = self.others.iter_mut().chain(&mut self.steeds).flatten();
         one.chain(many).for_each(HeroPainter::lose);
@@ -922,6 +961,7 @@ impl Renderer {
         self.pools.destroy();
         self.cover.destroy();
         self.trunks.iter().for_each(Trunks::destroy);
+        self.shown.iter().for_each(Shown::destroy);
         self.gpu.device.destroy();
     }
 
@@ -1081,7 +1121,14 @@ impl Renderer {
         if self.gpu.lost().is_some() {
             return None;
         }
-        self.timers.take()
+        self.timers.take(self.pools.painted.get(), self.pools.sizes.trials.lean)
+    }
+
+    /// Tells which pages a picture of a moment ago showed, if that has just come back: `stream::Brain::showed`.
+    pub fn take_shown(&self, tell: impl FnOnce(&[u32])) {
+        if let Some(shown) = self.shown.as_ref().filter(|_| self.gpu.lost().is_none()) {
+            shown.take(self.frame, tell);
+        }
     }
 
     /// Screen targets, in bytes. The pools' size is in `PoolSizes::bytes`.
@@ -1248,6 +1295,9 @@ impl Renderer {
         } else {
             self.cut(&encoder, hiding, false, self.trunks.as_ref().zip(groups.as_deref()));
         }
+        if let Some(shown) = &self.shown {
+            shown.record(&encoder, frame);
+        }
         if people && !apart {
             self.ask_for_waves();
             self.prepare_people(&encoder);
@@ -1295,6 +1345,7 @@ impl Renderer {
             self.send(&encoder, &mut report);
         }
         self.timers.submitted();
+        self.shown.iter().for_each(Shown::submitted);
         report.work.started = self.pipelines.start(frame);
         report
     }
@@ -2022,11 +2073,12 @@ impl Renderer {
     fn has_shafts(&mut self, view: &View) -> bool {
         let wanted = view.shafts.is_some() && !self.targets.glow.is_empty() && self.engine.glows();
         let (gpu, t) = (&self.gpu, &self.targets);
+        let by_hiders = self.pools.sizes.trials.lean && !gpu.setup.two_passes();
         let pictures = |steps: &Steps| {
-            let depth = t.deep.as_ref().map(|d| &d.depth);
+            let depth = t.deep.as_ref().map(|d| &d.depth).or(by_hiders.then(|| t.cover.tells()));
             Pictures::new(gpu, steps, &t.light, depth, &t.glow_textures[0], [t.width, t.height])
         };
-        let share = self.shafts.at(wanted, now_ms(), || Steps::new(gpu), Steps::are_there, pictures);
+        let share = self.shafts.at(wanted, now_ms(), || Steps::new(gpu, by_hiders, cover::into_light(gpu, by_hiders)), Steps::are_there, pictures);
         if share <= 0.0 {
             return false;
         }
@@ -2472,6 +2524,7 @@ impl Targets {
             _ => None,
         };
         let tone_bind = tone_bind(gpu, engine, &light, glow_textures.first())?;
+        let screen = cover.screen(gpu, &engine.asked, &light)?;
         Ok(Targets {
             width,
             height,
@@ -2484,7 +2537,7 @@ impl Targets {
             tone_bind,
             glow,
             glow_textures,
-            cover: cover.screen(gpu, &engine.asked, width, height)?,
+            cover: screen,
             sky: None,
             warp,
         })
@@ -2696,7 +2749,8 @@ impl Engine {
         orders.extend(betters.into_iter().map(|b| b.1));
 
         let trunks = if Trunks::fit(pools) { Trunks::PIPELINES } else { 0 };
-        let all = orders.len() + Cover::pipelines(gpu) + trunks;
+        let shown = if Shown::fit(pools) { Shown::PIPELINES } else { 0 };
+        let all = orders.len() + Cover::pipelines(gpu) + trunks + shown;
         let mut steps = making.make(orders, 0, all).await?;
         let betters = steps.split_off(steps.len() - whole_ones.len());
         let mut done = steps.split_off(cut + early);

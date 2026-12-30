@@ -130,6 +130,14 @@ impl Cast {
             (self.zones, self.callers) = list;
         }
         let wrong = self.come(r, p, world, looks, is_due);
+        // On a lean computer they are 50 to 70 MB of the card's memory. A cell further on nobody sees them any more, and they go.
+        if r.pools.sizes.trials.lean && let Some(here) = &self.here {
+            let lives = |cell| world.name_at(cell).is_some_and(|n| n == here.zone);
+            let eye = looks.sight.eye.cell;
+            if !lives(eye) && (!lives(self.cell) || (0..2).any(|i| (eye[i] - self.cell[i]).abs() > 1)) {
+                (r.bodies, self.here) = (None, None);
+            }
+        }
         let Some(Here { zone, life, actors, voices, calls, call, .. }) = &mut self.here else {
             return wrong;
         };

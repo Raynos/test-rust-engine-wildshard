@@ -1037,7 +1037,7 @@ async fn bring_plants(loader: &Loader, bare: &Bare, name: &str) -> Result<(Zone,
     for (number, part) in sealed(FRONT, &file.bytes) {
         loader.keep(kind, number, &part);
     }
-    let opened = Zone::again(start, Box::new(bare.kept.clone()), bare.links.clone());
+    let opened = Zone::again(start, Box::new(bare.kept.clone()), bare.links.clone(), [loader.dense, loader.ends]);
     let (zone, facts, _) = opened.map_err(|e| format!("{url}: {e}"))?;
     Ok((zone, facts))
 }
@@ -1183,7 +1183,7 @@ async fn open_front(
     // The line has the pieces already if it was open before.
     let tells = loader.stands && !loader.closing.borrow().was_open(kind as u32);
     let models = tells.then(|| kept.pieces.models(&start)).transpose()?;
-    let opened = Zone::begin(start, Box::new(kept.clone()), links);
+    let opened = Zone::begin(start, Box::new(kept.clone()), links, [loader.dense, loader.ends]);
     let (mut zone, mut facts, codes, ground) = opened.map_err(|e| format!("{url}: {e}"))?;
     let codes = Codes::of(codes);
     pause().await;
@@ -1326,6 +1326,10 @@ pub struct Loader {
     packs: Cell<u32>,
     /// Tells the fetcher where models stand: `Params::stands`.
     stands: bool,
+    /// `Params::dense`.
+    dense: f32,
+    /// `Params::ends`.
+    ends: f32,
     /// Those that are open here, by kind, and which of them to close.
     pub zones: RefCell<HashMap<usize, Held>>,
     closing: RefCell<Closing>,
@@ -2491,6 +2495,8 @@ pub async fn start(data: &JsValue) {
         in_pieces: Cell::default(),
         packs: Cell::new(PACKS),
         stands: get(data, "stands").is_truthy(),
+        dense: get(data, "dense").as_f64().unwrap_or(0.0) as f32,
+        ends: get(data, "ends").as_f64().unwrap_or(1.0) as f32,
         to_open: RefCell::default(),
         bare: RefCell::default(),
         bare_ones: RefCell::default(),
