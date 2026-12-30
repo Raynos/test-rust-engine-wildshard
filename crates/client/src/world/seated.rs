@@ -931,7 +931,7 @@ impl World {
             Shaders::None => 0,
             _ => k.facts.never_far().filter(|_| tables.is_some()).map_or(0, |m| (m + 1) << 8 | CellRow::BY_NEAR),
         };
-        // A zone throws live shadows only on land in its own light: its own, and that of zones with the same sun.
+        // With `Params::own_sun` only on land in the zone's own light: its own, and that of zones with the same sun.
         let sun = glam::Vec3::from_slice(&k.brief.space.sun_dir[..3]);
         let throws = CellRow::throws(if takes_shadows(k.traits.looks.light_of(0)) { self.number_of(sun) } else { 0 });
         CellRow {

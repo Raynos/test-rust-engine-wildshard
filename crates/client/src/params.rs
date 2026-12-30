@@ -248,6 +248,9 @@ pub struct Params {
     pub wide: f32,
     /// The shadow picture: 0 never, 1 where a zone asks for it, 2 the same but drawn anew each time.
     pub sun: u32,
+    /// Live shadows fall only on land with the same sun as the zone that throws them: `World::number_of`. Off, `own_sun=1`, until its
+    /// pictures have been looked at. Without it every zone with live shadows throws them on all land that reads them.
+    pub own_sun: bool,
     /// The picture gets darker towards its corners, in zones whose original does.
     pub frame: bool,
     /// For trials: dark lines where things meet are so strong in every zone, or none with 0: `Look::contact`.
@@ -381,6 +384,7 @@ impl Default for Params {
             looks: 0,
             wide: 1.0,
             sun: 1,
+            own_sun: false,
             frame: true,
             contact: None,
             shafts: None,
@@ -741,6 +745,7 @@ impl Params {
             "looks" => self.looks = between(value, 0, 2)?,
             "wide" => self.wide = between(value, 0.0, 4.0)?,
             "sun" => self.sun = between(value, 0, 2)?,
+            "own_sun" => self.own_sun = on()?,
             "lacks" => self.lacks = Lacks::named(value)?,
             "makers" => self.makers = Some(between(value, 0, 8)?),
             "fresh" => self.fresh = between(value, 0, 9_999)?,
