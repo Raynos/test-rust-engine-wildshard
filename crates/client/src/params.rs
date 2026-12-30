@@ -1069,6 +1069,44 @@ mod tests {
         }
     }
 
+    /// Nothing changes for a page whose world has no `phone_` file: whoever comes asks for the same addresses as before there were any.
+    #[test]
+    fn without_a_file_for_phones_all_is_asked_as_before() {
+        // The rule as it was: one word for all who take the plainer files, and `lean_` the only plainer ones.
+        fn own<'a>(made: &'a str, stem: &str, ending: &str) -> Option<&'a str> {
+            made.split(' ').find(|n| {
+                let end = n.strip_prefix(stem).and_then(|n| n.strip_prefix('-')).and_then(|n| n.strip_suffix(ending)?.strip_suffix('.'));
+                end.is_some_and(|e| !e.contains('-'))
+            })
+        }
+        let beside_before = |made: &str, plainer: bool, name: &str, ending: &str| {
+            let name = name.strip_prefix("lean_").unwrap_or(name);
+            let lean = if plainer { own(made, &format!("lean_{name}"), ending) } else { None };
+            lean.or_else(|| own(made, name, ending)).map_or(format!("./data/{name}.{ending}"), |f| format!("./data/{f}"))
+        };
+        let zone_before = |made: &str, plainer: bool, name: &str| {
+            let is_plain = beside_before(made, plainer, name, "tables").starts_with("./data/lean_");
+            (format!("./data/{}{name}.wshard", if is_plain { "lean_" } else { "" }), is_plain)
+        };
+        let with_lean = "world-11.wsworld lean_world-22.wsworld world-33.kinds lean_world-44.kinds world-55.traits world-56.ways lean_world-57.ways \
+                         city-66.tables lean_city-77.tables city-88.floor sky-99.tables sky-reach-12.tables lean_sky-reach-13.tables phoneland-14.tables";
+        let without = "world-11.wsworld world-33.kinds world-55.traits city-66.tables city-88.floor sky-99.tables";
+        for made in ["", without, with_lean] {
+            for who in 0..16 {
+                let [low, phone, packed, small] = [1, 2, 4, 8].map(|bit| who & bit != 0);
+                let (now, plainer) = (files_for(made.into(), low, phone, packed, small), low || phone || small);
+                for name in ["world", "lean_world", "city", "lean_city", "sky", "sky-reach", "phoneland", "nobody"] {
+                    for ending in ["wsworld", "kinds", "traits", "ways", "tables", "floor", "winds"] {
+                        assert_eq!(beside(&now, name, ending), beside_before(made, plainer, name, ending), "{name}.{ending}, who {who:04b}");
+                    }
+                }
+                for name in ["city", "sky", "sky-reach", "phoneland", "nobody"] {
+                    assert_eq!((zone(&now, name), is_plain(&now, name)), zone_before(made, plainer, name), "{name}, who {who:04b}");
+                }
+            }
+        }
+    }
+
     #[test]
     fn reads_the_address() {
         assert_eq!(Params::parse("?mode=scene"), Ok(Params::default()));
