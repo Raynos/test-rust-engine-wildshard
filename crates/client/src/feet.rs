@@ -227,6 +227,8 @@ const UNDER: f32 = 3.0;
 const KEPT: usize = 128;
 /// Seconds of waiting that nobody needs to be told of.
 const SHORT: f32 = 0.3;
+/// Seconds after which they read what they wait for.
+const LONG: f32 = 1.0;
 
 /// See `Feet::own`.
 struct Own {
@@ -297,6 +299,9 @@ pub struct Feet {
     /// Seconds it was held of late, and whether that is worth saying.
     waited: f32,
     waits: bool,
+    /// The same for shapes that aren't here yet, and whether they read of it.
+    lacked: f32,
+    lacks: bool,
     /// Seconds since what couldn't be had was asked for again.
     since: f32,
     /// The end of the world stopped them in the last `walk`.
@@ -323,6 +328,7 @@ impl Feet {
         (self.left_at, self.ahead) = (None, None);
         (self.search, self.leaves) = (None, None);
         (self.holds, self.waited, self.waits) = (false, 0.0, false);
+        (self.lacked, self.lacks) = (0.0, false);
         let of = [
             self.walker.take().map(|w| w.counts),
             self.rider.take().map(|r| r.counts),
@@ -531,6 +537,11 @@ impl Feet {
     /// they can only leave by flying on.
     pub fn waits(&self) -> bool {
         self.waits || self.rider.is_none() && self.walker.is_some_and(|w| w.is_lost())
+    }
+    /// Shapes that they need have been missing for a while, and they read so. Whoever falls off the same edge again and
+    /// again lacks nothing.
+    pub fn lacks(&self) -> bool {
+        self.lacks
     }
 
     /// The winds of a kind of zone, which stay from then on. Only once `idle` was false.
@@ -859,6 +870,9 @@ impl Feet {
         let holds = std::mem::take(&mut self.holds) || self.way != self.wish;
         self.waited = (self.waited + if holds { dt } else { -dt }).clamp(0.0, 2.0 * SHORT);
         self.waits = self.waited > if self.waits { 0.0 } else { SHORT };
+        let lacks = holds && !self.walker.is_some_and(|w| w.has_no_ground());
+        self.lacked = (self.lacked + if lacks { dt } else { -dt }).clamp(0.0, LONG + SHORT);
+        self.lacks = self.lacked > if self.lacks { LONG - SHORT } else { LONG };
         self.look_round(places, at);
         let Some(touch) = &mut self.touch else { return };
         touch.at_most(usize::MAX);

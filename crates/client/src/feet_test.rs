@@ -376,9 +376,9 @@ fn stops_at_ground_that_cannot_be_had_and_may_turn_back() {
     g.press(Way::Walking);
     let [low, _] = g.go(Vec3::X, 20.0);
     assert!(low > 1.6 && g.at.pos.x < 10.0, "{low} {:?}", g.at);
-    assert!(g.feet.waits());
+    assert!(g.feet.waits() && g.feet.lacks());
     g.go(-Vec3::X, 2.0);
-    assert!(g.at.pos.x < 2.0 && !g.feet.waits(), "{:?}", g.at);
+    assert!(g.at.pos.x < 2.0 && !g.feet.waits() && !g.feet.lacks(), "{:?}", g.at);
 }
 
 #[test]
@@ -403,6 +403,30 @@ fn without_any_ground_nobody_falls_again_and_again() {
     g.go(Vec3::ZERO, 20.0);
     assert_eq!(g.feet.counts()[1], 1);
     assert!(g.feet.waits() && (g.at.pos.y - 1.7).abs() < 0.01);
+    assert!(!g.feet.lacks(), "nothing is on its way");
+}
+
+#[test]
+fn only_who_waits_for_ground_that_is_on_its_way_reads_so() {
+    // Off the end of an island, again and again: all of it is here.
+    let mut g = Game::new(&[ground(-90.0, 10.0)], Vec3::new(8.0, 1.7, 0.0), |_, _| (0.02, true));
+    g.press(Way::Walking);
+    let mut lost = false;
+    for _ in 0..3600 {
+        g.frame(Vec3::X, false);
+        lost |= g.feet.waits();
+        assert!(!g.feet.lacks(), "{} {:?}", g.now, g.at);
+    }
+    assert!(lost && g.feet.counts()[1] > 1, "{:?}", g.feet.counts());
+    // Ground that comes after 1.5 s, twice: they are held at once, and read of it after a second.
+    let mut g = Game::new(&zone(), Vec3::Y * 3.0, after_three_seconds);
+    g.press(Way::Walking);
+    let y = g.go(Vec3::ZERO, 0.9);
+    assert!(g.feet.waits() && !g.feet.lacks() && y == [3.0; 2], "{y:?}");
+    g.go(Vec3::ZERO, 0.3);
+    assert!(g.feet.lacks());
+    g.go(Vec3::ZERO, 4.0);
+    assert!(g.feet.stands() && !g.feet.lacks());
 }
 
 #[test]
