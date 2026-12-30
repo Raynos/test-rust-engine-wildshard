@@ -189,8 +189,10 @@ own copy of this repository, under `refs/kept/<name>`, so `git log refs/kept/<na
 |--------------------------------------------------|-------------------|
 | Finer land in Sky Reach on phones                | open              |
 | A start on phones that is about a second shorter | built             |
-| Mac app: every ride and move tried, no late frame | started          |
+| Mac app: every ride and move tried, no late frame | started, see below |
 | Two people in two homes                          | open              |
+
+The Mac app: started; the app hasn't started since 53.1.
 
 ## Rules
 
