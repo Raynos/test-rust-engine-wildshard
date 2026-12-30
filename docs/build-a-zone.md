@@ -15,6 +15,9 @@ npm init -y
 npm install ./engine2-sdk-0.1.0.tgz
 ```
 
+Type every command below in that folder. Anywhere else `npx` doesn't find the kit's program and asks the public package
+list for one called `wshard`, and that one isn't ours. `npx --no-install wshard ...` never asks.
+
 ## Make
 
 ```sh
