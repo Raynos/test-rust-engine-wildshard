@@ -76,13 +76,27 @@ What we take from it, for whoever goes on:
   100 m is sharp. People, voices and music may come a moment later.
 - **Now:** nothing but missing ground underfoot stops anybody. A journey by the map lets go after 10 s once the nearest 30 m stand. Nine Dragon City
   begins to load only 1.1 km before it. With the city stored, a jump there is sharp after 5.4 s on an iPhone 13. With nothing stored it isn't measured.
-- **Then,** each online by itself: a jump to the city measured on a real iPhone with nothing stored; the true percent; nobody gets in; the city and the others are
-  loaded ahead; the zone is built from its corners; the opening; sound; shaders on phones.
+- **Then,** each online by itself: a jump to the city measured on a real iPhone with nothing stored; the true percent; nobody gets in; on computers the city and the others are
+  loaded ahead, phones load nothing ahead; the zone is built from its corners; the opening; sound; shaders on phones.
 - **Costs:** to be reckoned anew for the new look. The numbers in the plan belong to the refused one.
 
+**Six new ideas, 30 December 2026, ours, nothing drawn or built, Jake hasn't picked.** All go from the four corners to the centre. In all of them there is no wall of light: where the zone isn't
+built yet there is no ground, only the open drop with clouds below, and one stands at its edge.
+
+1. **Every zone has its own builders.** Brasscap: four trains come in from the four corners, lay their own track, and the canyon rises behind them; they meet at the station. Driftwood: four tides bring it in.
+   Pine Hollow: it grows. The city: cranes.
+2. **The pieces land.** The zone flies in as big square pieces of ground with all that stands on them. Each drops into its place and throws up dust; the last is the centre.
+3. **The model on the table.** A small hologram of the whole zone turns in the centre. Four beams go from it to the corners, and what they pass over becomes real, until the model is swallowed by its own zone.
+4. **The pop-up book.** Four corners of a huge map fold open towards the centre, and cliffs, houses and trees stand up from the paper.
+5. **The storm runs backwards.** Four whirls of sand, leaves or rain walk in from the corners and leave the finished land behind them.
+6. **The mad god's hands.** Huge hands of light set the zone down piece by piece, like a model railway.
+
+Our proposal is 2 with 1 on top: the zone already comes in square pieces, so each landing piece is a true part of the download, and the builders make every zone its own. To find out: corners first, as above.
+
 The whole plan, with an audit of everything that loads: [barrier-plan.md](barrier-plan.md). Its chapters on the look (B4, B5) are out of
-date. **Of the five questions in its chapter B10 the look is answered: none of the three. Open are:** which zones are fractured pieces of the original
-world; whether the page may fetch the rest by itself, on mobile data too; where a jump lands; and whether one may "go in as it is" when nothing has moved for 60 s. That last one goes against "Don't let me in yet", so it only comes if Jake says so. **Nothing is built
+date. **Jake has answered three of the five questions in its chapter B10 (30 December 2026):** none of
+the three looks, "we need more ideas"; phones load no other zone by themselves, the city neither, so one waits at the barrier for all of it; and no "Go in as it is" button, the page keeps trying by itself
+and says so. **Open are:** which zones are fractured pieces of the original world (until then only the Village), and where a jump lands (until then on the road before the gate). **Nothing is built
 before Jake has picked from new pictures.**
 
 ## The nine objectives
