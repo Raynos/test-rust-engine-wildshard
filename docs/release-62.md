@@ -1,9 +1,6 @@
 # Release 62
 
-Built and checked on 31 December 2026, not yet online.
-
-**It waits for the owner's yes.** All checks of the release passed, but on an iPhone 13 it seems to take a little more graphics memory than 61.3, about
-4 MB in the mean at the start, and more memory doesn't go out without that. Figures below.
+Online since 31 December 2026: 08:20 with people, 08:32 at GitHub's address.
 
 All eight large zones and Nine Dragon City are cooked anew, from the sources on main. Before, what was online came from several places.
 
@@ -44,7 +41,12 @@ Low graphics, both releases on the same day, each visit begun at 36 °C. Three v
 - **The highest seen** was 238 MB with 62 and 211 with 61.3
 - **The program isn't the cause:** 62's program with 61.3's zone files held as much as 61.3. 62's own files keep more textures in low graphics, 38.7 % of
   the room for them at the start against 31.5. That can explain it in part; one visit of 62 had them all and still held less
+- More graphics memory went out with the owner's yes, on 31 December
 - **With the picture's size left to the page** it was one or two steps smaller at three of four places, one visit each. That can be chance
+
+**Online, one visit as a player:** in the game 45 s after opening, with 111 MB already stored. The loading number reached its end, 437.9 of 437.9 MB. 39 FPS at
+the start, 39 at the south gate, 44 in Cratefall and 40 in Nalati, page 916 and graphics 210 MB at the highest, no crash or reload. At the start the
+picture kept nine tenths of its size for 24 s and then fell to half within 4 s, at 30 FPS in the worst second. The cause isn't known
 
 ## Known
 

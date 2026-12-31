@@ -14,13 +14,12 @@ is off. What is open stands in section 5.
 
 | What | State |
 |---|---|
-| Page | release 61.3, `6a6c0c0d`, with a loading screen that tells the truth |
-| Release 62 | built and checked, not online: it waits for the owner's yes, [docs/release-62.md](docs/release-62.md) |
+| Page | release 62, `57286481`, all large zones cooked anew from `main` |
 | With people | <https://rust-engine-test.wildshard.io> |
 | Without | <https://raynos.github.io/test-rust-engine-wildshard/> |
 | Engine 2.6 | 47 of 54 rows done, [docs/engine-2.6.md](docs/engine-2.6.md) |
 | Engine 2.7 | 27 of 44 rows done, [docs/engine-2.7.md](docs/engine-2.7.md) |
-| Known faults | [docs/release-61.3.md](docs/release-61.3.md) |
+| Known faults | [docs/release-62.md](docs/release-62.md) |
 
 **Not reached, plainly:** 1,450 MB of graphics memory (online takes 3,262 in the Village and 3,502 on the way to the market), 120 FPS
 at the Night Market (about 56), and the full city on computers with less than 8 GB.
@@ -33,9 +32,9 @@ Jake asked for it on 30 December. All 27 zones stand there with their sizes, in 
 goes there. In a first visit with an empty store it said 526.4 MB on a computer and 529.1 came; on a phone 517.6 and 518.8.
 
 - **Still to do:** the total starts with a "+" and grows a little while it loads, because what the picture wants of the city is only known on the way.
-- **On `main`, not online yet:** two small faults that an iPhone 13 showed with 61.3. The number stopped at 486 of 490 MB, because it counted three files
-  that only a page without the people's server loads; and the list had shorter names than the menu. It goes out with the next page. Then one more look
-  on the iPhone: the number has to reach its end.
+- **Mended with 62:** two small faults that an iPhone 13 showed with 61.3. The number stopped at 486 of 490 MB, because it counted three files
+  that only a page without the people's server loads; and the list had shorter names than the menu. On the
+  iPhone it now reaches its end, 437.9 of 437.9 MB.
 - **Where:** `web/loading.js`, `crates/client/src/order.rs`, `crates/client/src/tally.rs`.
 
 ### 2.2 A zone that isn't loaded yet is beamed into the world
