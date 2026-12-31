@@ -2,8 +2,8 @@
 
 Built and checked on 31 December 2026, not yet online.
 
-**It waits for the owner's yes.** All checks of the release passed, but on an iPhone 13 it takes 5 to 7 MB more graphics memory than 61.3, and more
-memory doesn't go out without that. Figures below.
+**It waits for the owner's yes.** All checks of the release passed, but on an iPhone 13 it seems to take a little more graphics memory than 61.3, about
+4 MB in the mean at the start, and more memory doesn't go out without that. Figures below.
 
 All eight large zones and Nine Dragon City are cooked anew, from the sources on main. Before, what was online came from several places.
 
@@ -35,12 +35,15 @@ All eight large zones and Nine Dragon City are cooked anew, from the sources on 
 
 ## On an iPhone 13, against 61.3
 
-Low graphics, both releases on the same day, each visit begun at 36 °C. Three visits each, and no crash or reload in any of them.
+Low graphics, both releases on the same day, each visit begun at 36 °C. Three visits each and four shorter ones for the cause, and no crash or reload in any of them.
 
 - **Speed is the same.** With a fixed picture of 747 x 1337 both hold 36 to 40 FPS at the start, the south gate, Cratefall and Nalati
 - **The page's own memory is the same:** 905 to 940 MB at the highest, 913 to 957 with 61.3
-- **Graphics memory at rest is higher in nearly every pair,** by 5 to 7 MB in the mean of a place: 152 against 145 MB at the start, 200 against 196 in Nalati.
-  At the highest 209 to 238 against 197 to 211. Our reckoning: more textures stay in low graphics, and at the start the additional tiles make 7 MB. Not proven yet
+- **Graphics memory at rest is a little higher in the mean, but it strays.** At the start with a fixed picture four visits of 62 held 154, 155, 152 and
+  146 MB, and four with 61.3's zone files 148, 147, 148 and 148. In the first three pairs of whole visits it was 5 to 7 MB in the mean of a place
+- **The highest seen** was 238 MB with 62 and 211 with 61.3
+- **The program isn't the cause:** 62's program with 61.3's zone files held as much as 61.3. 62's own files keep more textures in low graphics, 38.7 % of
+  the room for them at the start against 31.5. That can explain it in part; one visit of 62 had them all and still held less
 - **With the picture's size left to the page** it was one or two steps smaller at three of four places, one visit each. That can be chance
 
 ## Known
