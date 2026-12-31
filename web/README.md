@@ -116,6 +116,9 @@ repeats what they say.
 | `road`          | 1        | the ring road has its lines, ruts and kerb     |
 |                 |          | stones in the painted look too, in the low     |
 |                 |          | graphics and where `own` is short; 0 to compare|
+| `parts`         | 0        | 1: each shader has only the parts it uses, so a|
+|                 |          | release renews fewer on phones. Turning it on  |
+|                 |          | renews all of them once                        |
 | `bench`         |          | 180: flies three minutes by itself, and shows  |
 |                 |          | what it measured. Any number: the page keeps   |
 |                 |          | its last 131,072 frames and not 16,384         |

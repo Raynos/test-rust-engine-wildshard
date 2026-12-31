@@ -178,8 +178,11 @@ impl Shapes {
         let mut texts = gpu.texts();
         texts.thin = 0;
         let code = if self.into_light { code().concat(&wgsl::HIDES.into()) } else { code() };
-        let module = crate::device::world_module(&gpu.device, texts, with_halves(gpu.has_f16, code).into());
-        let vertex = obj(&[("module", (&module).into()), ("entryPoint", "vs".into())]);
+        // What holds nothing but depth has one stage.
+        let has_holes = name != SOLID && !self.screen;
+        let pixels = if self.into_light { "fs_hides" } else if has_holes { "fs_sun" } else { "vs" };
+        let [corners, module] = crate::device::world_stages(&gpu.device, texts, with_halves(gpu.has_f16, code).into(), ["vs", pixels]);
+        let vertex = obj(&[("module", (&corners).into()), ("entryPoint", "vs".into())]);
         let shape = obj(&[("topology", "triangle-list".into()), ("cullMode", if self.screen { "back" } else { "none" }.into())]);
         let depth = obj(&[
             ("format", FORMAT.into()),
@@ -205,7 +208,7 @@ impl Shapes {
             crate::js::set(&d, "depthStencil", &crate::pipelines::depth_state(true, "greater"));
             crate::js::set(&d, "multisample", &obj(&[("count", crate::cover::SAMPLES.into())]));
         }
-        if name != SOLID && !self.screen {
+        if has_holes {
             let holes = obj(&[
                 ("module", (&module).into()),
                 ("entryPoint", "fs_sun".into()),

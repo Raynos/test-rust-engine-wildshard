@@ -260,6 +260,8 @@ pub(crate) struct Texts {
     pub thin: u32,
     /// `wgsl::signs`.
     signs: bool,
+    /// `Setup::parts`.
+    parts: bool,
 }
 
 /// `wgsl::for_graphics` with the page's own strings.
@@ -273,6 +275,40 @@ fn for_graphics(code: JsString, low: bool) -> JsString {
 
 /// A module of any shader that reads the world, as this card needs it.
 pub(crate) fn world_module(device: &GpuDevice, texts: Texts, code: JsValue) -> GpuShaderModule {
+    let [module] = modules_of(device, texts, code, [None]);
+    module
+}
+
+/// One for each stage of a pipeline: with `Setup::parts` what draws its corners is the same text in most zones, whatever their
+/// surfaces do. Without it all stages have the same module.
+pub(crate) fn world_stages<const N: usize>(device: &GpuDevice, texts: Texts, code: JsValue, entries: [&str; N]) -> [GpuShaderModule; N] {
+    let named = entries.each_ref().map(std::slice::from_ref);
+    modules_of(device, texts, code, named.map(Some))
+}
+
+fn modules_of<const N: usize>(device: &GpuDevice, texts: Texts, code: JsValue, each: [Option<&[&str]>; N]) -> [GpuShaderModule; N] {
+    let text = world_text(texts, code);
+    let made = |code: JsValue| device.create_shader_module(obj(&[("code", code)]).unchecked_ref());
+    match text.as_string().filter(|_| texts.parts) {
+        Some(text) => {
+            let mut last: Option<(String, GpuShaderModule)> = None;
+            crate::parts::only_each(&text, each).map(|text| match &last {
+                Some((same, module)) if *same == text => module.clone(),
+                _ => {
+                    let module = made(text.as_str().into());
+                    last = Some((text, module.clone()));
+                    module
+                }
+            })
+        }
+        None => {
+            let module = made(text);
+            each.map(|_| module.clone())
+        }
+    }
+}
+
+fn world_text(texts: Texts, code: JsValue) -> JsValue {
     // With the page's own strings: a zone's texts are none of ours, and a phone copies none for this.
     let less = |code: JsString, lines: &[(&str, &str)]| lines.iter().fold(code, |code, (from, to)| code.replace(from, to));
     let code = match code.dyn_into::<JsString>() {
@@ -294,11 +330,10 @@ pub(crate) fn world_module(device: &GpuDevice, texts: Texts, code: JsValue) -> G
         }
         Err(other) => other,
     };
-    let code = match code.as_string().filter(|_| texts.first_piece > 0) {
+    match code.as_string().filter(|_| texts.first_piece > 0) {
         Some(code) => crate::wgsl::in_two(&code, texts.first_piece).into(),
         None => code,
-    };
-    device.create_shader_module(obj(&[("code", code)]).unchecked_ref())
+    }
 }
 
 impl Card {
@@ -321,7 +356,7 @@ impl Card {
 impl Gpu {
     /// What `world_module` needs to know. Whoever makes shaders later keeps it.
     pub(crate) fn texts(&self) -> Texts {
-        Texts { first_piece: self.first_piece.0, sunless: self.setup.sunless, low: self.setup.low, one_mip: self.setup.one_mip(), tight: self.setup.tight, thin: self.setup.thin, signs: self.setup.signs }
+        Texts { first_piece: self.first_piece.0, sunless: self.setup.sunless, low: self.setup.low, one_mip: self.setup.one_mip(), tight: self.setup.tight, thin: self.setup.thin, signs: self.setup.signs, parts: self.setup.parts }
     }
 
     /// With `alpha` the light target can carry `ZoneRow::look` in its alpha. Tries for some

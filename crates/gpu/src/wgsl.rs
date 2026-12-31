@@ -2267,6 +2267,138 @@ mod tests {
         assert!(said.is_err_and(|e| e.contains("ExpressionAlreadyInScope")), "naga is cured: `override` may come back");
     }
 
+    /// Some of a zone's own, as `looks` in the client puts them together.
+    fn of_a_zone() -> Vec<(String, String)> {
+        let sky = ZoneShader { name: "dusk".into(), wgsl: "fn sky_dusk(ray: vec3f, z: ZoneRow) -> vec3f { return ray; }\nfn haze_dusk(light: vec3f, p: PixelIn, m: MaterialRow, z: ZoneRow) -> vec3f { return light * m.p[0].x; }".into(), moves: false };
+        let mut all = Vec::new();
+        for alpha in [Alpha::Solid, Alpha::Mask, Alpha::Blend, Alpha::Add] {
+            for (what, group) in [("one", vec![shader("rock", false)]), ("two", vec![shader("rock", false), shader("leaf", true)])] {
+                all.push((format!("{what}, {alpha:?}"), group_under(None, &group, alpha)));
+                all.push((format!("{what} in haze, {alpha:?}"), group_under(Some(&sky), &group, alpha)));
+            }
+        }
+        all
+    }
+
+    /// The program that one entry point is, without what it doesn't use: how often each word is in what naga says of its functions and
+    /// variables. Its lists begin with what the text says first, so their numbers don't count. And it keeps each constant and struct
+    /// with a name, used or not, so those are left out here: that each one stays word for word is looked at in the text.
+    fn program(code: &str, entry: &str) -> std::collections::BTreeMap<String, u32> {
+        of_module(check(code), entry)
+    }
+    fn of_module(mut module: naga::Module, entry: &str) -> std::collections::BTreeMap<String, u32> {
+        module.entry_points.retain(|e| e.name == entry);
+        naga::compact::compact(&mut module, naga::compact::KeepUnused::No);
+        let mut all = std::collections::BTreeMap::new();
+        let parts = format!("{:?} {:?} {:?}", module.functions, module.entry_points, module.global_variables);
+        let mut last = "";
+        for word in parts.split([' ', ',', '(', ')', '{', '}']).filter(|w| !w.is_empty() && !w.starts_with('[')) {
+            // Where in the text a statement stands isn't what it does.
+            if !matches!(last, "start:" | "end:") {
+                *all.entry(word.to_string()).or_default() += 1;
+            }
+            last = word;
+        }
+        all
+    }
+
+    /// Whether each piece of `less` stands word for word in `code`, in the same order.
+    fn only_left_out(code: &str, less: &str) -> bool {
+        let mut pieces = crate::parts::top_level(code).into_iter();
+        crate::parts::top_level(less).iter().all(|p| pieces.any(|q| q == *p))
+    }
+    /// The module of a text, if it is one at all: a broken cut mostly isn't.
+    fn fits(code: &str) -> Option<naga::Module> {
+        let module = naga::front::wgsl::parse_str(code).ok()?;
+        naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all()).validate(&module).ok()?;
+        Some(module)
+    }
+
+    /// The two looks of the test below see a cut that went wrong and still is a valid shader. On a real zone's text: one statement gone,
+    /// for each one that is a line of its own, and a constant with another value. And a function gone that has the name of a built-in one.
+    #[test]
+    fn a_wrong_cut_is_seen() {
+        let (name, code) = of_a_zone().swap_remove(0);
+        let (mut gone, mut unseen) = (0, Vec::new());
+        for entry in ["vs", "fs"] {
+            let (cut, is) = (crate::parts::only(&code, Some(&[entry])), program(&code, entry));
+            assert!(only_left_out(&code, &cut) && program(&cut, entry) == is, "{name}, {entry}: the cut itself is right");
+            let lines: Vec<&str> = cut.lines().collect();
+            for (i, line) in lines.iter().enumerate() {
+                let text = line.trim();
+                let sets = line.starts_with(' ') && text.ends_with(';') && text.matches(';').count() == 1 && text.split_once('=').is_some_and(|(to, _)| !to.contains([' ', '(']) || to.trim_end_matches([' ', '+', '*', '-', '/']).chars().all(|c| c.is_alphanumeric() || "_.[]".contains(c)));
+                if !sets {
+                    continue;
+                }
+                let less = [&lines[..i], &lines[i + 1..]].concat().join("\n");
+                if let Some(module) = fits(&less) {
+                    gone += 1;
+                    if of_module(module, entry) == is || only_left_out(&code, &less) {
+                        unseen.push(format!("{entry}, line {i}: {text}"));
+                    }
+                }
+            }
+        }
+        println!("{name}: {gone} statements taken out one by one, {} not seen", unseen.len());
+        assert!(gone >= 10 && unseen.is_empty(), "{name}: {gone} tried, not seen: {unseen:#?}");
+        // What a constant is, naga's functions don't say. That each piece is there word for word does.
+        let text = "const FAR: f32 = 2.0;\n@fragment fn fs(@location(0) x: f32) -> @location(0) vec4f { return vec4f(x * FAR); }";
+        assert!(only_left_out(text, text) && !only_left_out(text, &text.replace("2.0", "3.0")));
+        let own = "fn saturate(x: f32) -> f32 { return x * 2.0; }\n@fragment fn fs(@location(0) x: f32) -> @location(0) vec4f { return vec4f(saturate(x)); }";
+        let without = own.split_once('\n').unwrap().1;
+        assert!(only_left_out(own, without) && program(own, "fs") != program(without, "fs"), "the built-in one in its place");
+        assert_eq!(crate::parts::only(own, None).matches("fn saturate").count(), 1);
+    }
+
+    /// `parts::only` leaves out nothing that is used, and changes nothing else: what is left of every entry point is the same program.
+    #[test]
+    fn a_shader_with_only_its_parts_is_the_same_program() {
+        let ours = own().into_iter().map(|o| (o.name, o.code));
+        // What a phone changes turns whole pieces into comments.
+        let on_a_phone = |(name, code): (String, String)| (format!("{name}, on a phone"), tight(&with_one_mip(&with_cheap_haze(&without_sun(&code)))));
+        let phones: Vec<_> = of_a_zone().into_iter().chain([("every look".to_string(), every_look())]).map(on_a_phone).collect();
+        let (mut entries, mut before, mut after) = (0, 0, 0);
+        for (name, code) in ours.chain(of_a_zone()).chain(phones) {
+            let all = crate::parts::only(&code, None);
+            assert_eq!(all, crate::parts::only(&all, None), "{name}: there was more to leave out");
+            for e in &check(&code).entry_points {
+                let one = crate::parts::only(&code, Some(&[&e.name]));
+                let is = program(&code, &e.name);
+                for less in [&all, &one] {
+                    assert!(only_left_out(&code, less), "{name}, {}: a piece isn't as it was", e.name);
+                    let now = program(less, &e.name);
+                    let other: Vec<_> = is.keys().chain(now.keys()).filter(|w| is.get(*w) != now.get(*w)).map(|w| (w, is.get(w), now.get(w))).take(12).collect();
+                    assert!(other.is_empty(), "{name}, {}: {other:?}", e.name);
+                }
+                (entries, before, after) = (entries + 1, before + code.len(), after + one.len());
+            }
+        }
+        let (all, from) = (of_a_zone(), std::time::Instant::now());
+        for (_, code) in &all {
+            std::hint::black_box(crate::parts::only_each(code, [Some(&["vs"][..]), Some(&["fs"][..])]));
+        }
+        let each = from.elapsed().as_secs_f64() * 1000.0 / all.len() as f64;
+        println!("{entries} entry points, {before} letters before and {after} after, {each:.2} ms to cut one");
+        assert!(entries > 200 && after < before);
+    }
+
+    /// Whoever changes one thing makes only those anew that use it. Before, one more function was a new name for all after it.
+    #[test]
+    fn a_change_reaches_only_what_uses_it() {
+        let only = |code: &str, entry: &str| crate::parts::only(code, Some(&[entry]));
+        for (name, code) in of_a_zone() {
+            let more = format!("fn ws_nobody_asks(a: f32) -> f32 {{ let b = a * 2.0; return b; }} // new\n{code}");
+            for entry in ["vs", "fs"] {
+                assert_eq!(only(&code, entry), only(&more, entry), "{name}, {entry}");
+            }
+        }
+        // Whatever its surface is, what doesn't move has the same corners.
+        let corners = |shaders: &[ZoneShader], alpha| only(&group(shaders, alpha), "vs");
+        let rock = corners(&[shader("rock", false)], Alpha::Solid);
+        assert_eq!(rock, corners(&[shader("sand", false), shader("wood", false)], Alpha::Solid));
+        assert_ne!(rock, corners(&[shader("leaf", true)], Alpha::Solid));
+    }
+
     /// What stands there until a cut-out shader is ready goes by the word in the last picture's place, and stays while it comes in.
     #[test]
     fn a_material_says_what_stands_there_meanwhile() {

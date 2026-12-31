@@ -63,9 +63,12 @@ pub(crate) struct WorldDescriptor {
 }
 
 impl WorldDescriptor {
-    pub fn set_module(&self, module: &web_sys::GpuShaderModule) {
-        set(&self.vertex, "module", module);
-        set(&self.fragment, "module", module);
+    /// Its two entry points, for `world_stages`.
+    pub const ENTRIES: [&str; 2] = ["vs", "fs"];
+
+    pub fn set_modules(&self, [vertex, fragment]: &[web_sys::GpuShaderModule; 2]) {
+        set(&self.vertex, "module", vertex);
+        set(&self.fragment, "module", fragment);
     }
 
     /// Lets go of the last module. Safari keeps all that it read of one for as long as anybody holds it.
@@ -508,9 +511,9 @@ impl PipelineManager {
             false => code,
         };
         let b = &mut self.browser;
-        let module = crate::device::world_module(&b.device, b.texts, with_halves(b.halves, code).into());
+        let modules = crate::device::world_stages(&b.device, b.texts, with_halves(b.halves, code).into(), WorldDescriptor::ENTRIES);
         let d = &b.descriptors[(key.variant & ((1 << USES) - 1)) as usize];
-        d.set_module(&module);
+        d.set_modules(&modules);
         // So `makers.js` knows that it is a zone's own.
         set(&b.device, "zone", &true.into());
         let promise = b

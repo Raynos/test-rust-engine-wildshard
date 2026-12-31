@@ -2569,8 +2569,9 @@ fn road_look(gpu: &Gpu, layout: &GpuPipelineLayout, air: bool) -> Order<'static>
     let d = WorldDescriptor::new(gpu, layout, Variant::SOLID);
     Order::new(if air { "baked look of the road with air" } else { "baked look of the road" }, move || {
         let code = Uses { air, ..Uses::ALL }.code(&wgsl::road());
-        let m = crate::device::world_module(&device, texts, with_halves(has_f16, code.into()).into());
-        d.set_module(&m);
+        let modules = crate::device::world_stages(&device, texts, with_halves(has_f16, code.into()).into(), WorldDescriptor::ENTRIES);
+        d.set_modules(&modules);
+        let [_, m] = modules;
         (device.create_render_pipeline_async(d.whole.unchecked_ref()).unchecked_into(), m)
     })
 }
@@ -2595,6 +2596,16 @@ impl Engine {
         let module = {
             let (device, texts) = (device.clone(), gpu.texts());
             move |code: JsString| crate::device::world_module(&device, texts, code.into())
+        };
+        // Of a mistake in the text the second one tells.
+        let look = {
+            let (device, texts) = (device.clone(), gpu.texts());
+            move |d: &WorldDescriptor, code: JsString| {
+                let modules = crate::device::world_stages(&device, texts, code.into(), WorldDescriptor::ENTRIES);
+                d.set_modules(&modules);
+                let [_, fragment] = modules;
+                fragment
+            }
         };
         let pipeline_layout = layout_of(&pools.world_layout);
 
@@ -2661,11 +2672,10 @@ impl Engine {
             Uses { air: air.get(), ..Uses::ALL }.code(&code)
         }
         for bits in 0..if has_early { 8 } else { 0 } {
-            let (module, start, has_f16, air) = (module.clone(), start.clone(), gpu.has_f16, making.air.clone());
+            let (look, start, has_f16, air) = (look.clone(), start.clone(), gpu.has_f16, making.air.clone());
             let d = WorldDescriptor::new(gpu, &pipeline_layout, Variant::from_bits(bits));
             orders.push((When::First, Order::new(format!("painted look {bits}"), move || {
-                let m = module(with_halves(has_f16, shared(&air, wgsl::every_look()).into()));
-                d.set_module(&m);
+                let m = look(&d, with_halves(has_f16, shared(&air, wgsl::every_look()).into()));
                 start(&d.whole, m)
             })));
         }
@@ -2679,7 +2689,7 @@ impl Engine {
         // Of what isn't solid a pixel may be seen through in any case, so there one text is as fast as another.
         let single = (0..8).map(Variant::from_bits).filter(|v| !has_early || v.alpha == Alpha::Solid);
         for variant in single.clone() {
-            let (module, start, bits, air) = (module.clone(), start.clone(), variant.bits(), making.air.clone());
+            let (look, start, bits, air) = (look.clone(), start.clone(), variant.bits(), making.air.clone());
             let low = gpu.setup.floors;
             let (d, has_f16) = (WorldDescriptor::new(gpu, &pipeline_layout, variant), gpu.has_f16);
             let when = if has_early { When::Rest } else { When::First };
@@ -2690,17 +2700,15 @@ impl Engine {
                     Alpha::Mask => wgsl::cut_where_it_can(),
                     alpha => wgsl::group(&[], alpha),
                 };
-                let m = module(with_halves(has_f16, shared(&air, code).into()));
-                d.set_module(&m);
+                let m = look(&d, with_halves(has_f16, shared(&air, code).into()));
                 start(&d.whole, m)
             })));
         }
 
         let sky = |code: fn() -> String| {
-            let (module, start, d) = (module.clone(), start.clone(), WorldDescriptor::sky(gpu, &pipeline_layout));
+            let (look, start, d) = (look.clone(), start.clone(), WorldDescriptor::sky(gpu, &pipeline_layout));
             move || {
-                let m = module(code().into());
-                d.set_module(&m);
+                let m = look(&d, code().into());
                 start(&d.whole, m)
             }
         };

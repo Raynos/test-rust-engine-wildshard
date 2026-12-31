@@ -254,6 +254,8 @@ pub struct Params {
     pub floors: bool,
     /// The ring road has its lines in the painted look, where that is seen close by: `gpu::rows::Setup::road`. Off only to compare.
     pub road: bool,
+    /// Every shader has only the parts it uses: `gpu::rows::Setup::parts`. Off until a release renews the phones' shaders anyway.
+    pub parts: bool,
     /// They have a grain from close by: `format::coder::grain`.
     pub grain: bool,
     /// Leave out what near ground and buildings hide.
@@ -411,6 +413,7 @@ impl Default for Params {
             skies: 1,
             floors: false,
             road: true,
+            parts: false,
             grain: false,
             hiding: true,
             trunks: 20,
@@ -802,6 +805,7 @@ impl Params {
             "painted" => self.painted = between(value, 0, 4)?,
             "floors" => self.floors = on()?,
             "road" => self.road = on()?,
+            "parts" => self.parts = on()?,
             "grain" => self.grain = on()?,
             "skies" => self.skies = between(value, 1, 8)?,
             "hiding" => self.hiding = on()?,
