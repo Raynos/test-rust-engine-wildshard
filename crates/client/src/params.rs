@@ -268,7 +268,7 @@ pub struct Params {
     pub wide: f32,
     /// The shadow picture: 0 never, 1 where a zone asks for it, 2 the same but drawn anew each time.
     pub sun: u32,
-    /// Live shadows fall only on land with the same sun as the zone that throws them: `World::number_of`. Off, `own_sun=1`, until its
+    /// Live shadows fall only on land with the same sun as the zone that throws them, but for its rim: `World::number_of`. Off, `own_sun=1`, until its
     /// pictures have been looked at. Without it every zone with live shadows throws them on all land that reads them.
     pub own_sun: bool,
     /// The picture gets darker towards its corners, in zones whose original does.

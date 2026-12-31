@@ -533,8 +533,8 @@ pub struct CellRow {
 }
 
 impl CellRow {
-    /// In `open`: what stands in it throws shadows into the shadow picture of this sun, `View::sun_number`, and of no other. With 0 it
-    /// throws none, and past 1,023 suns, which is all there is room for, neither.
+    /// In `open`: what stands in it throws shadows into the shadow picture of this sun, `View::sun_number`, and into that of another only
+    /// from its rim, `ws_rim` in cut_pages.wgsl. With 0 it throws none, and past 1,023 suns, which is all there is room for, neither.
     pub const fn throws(sun: u32) -> u32 {
         if sun < 1 << 10 { sun << 22 } else { 0 }
     }
@@ -1349,7 +1349,7 @@ pub struct View {
     pub trunks: Option<f32>,
     /// To the sun of a zone that takes its shadows from the shadow picture, as its `ZoneRow` has it. None: no such picture.
     pub sun: Option<Vec3>,
-    /// Which of the world's suns that is, counted from 1: only zones with this one throw shadows into the picture, `CellRow::throws`.
+    /// Which of the world's suns that is, counted from 1: zones with another one throw shadows into the picture only from their rim, `CellRow::throws`.
     pub sun_number: u32,
     /// From how many metres towards that sun things still throw a shadow: `sun::ABOVE`, or less where that zone says so.
     pub sun_from: f32,

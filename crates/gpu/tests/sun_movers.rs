@@ -1,7 +1,7 @@
 //! What stays out of the shadow picture, checked on this machine's own card; without one the tests say so and pass.
 //! Things that move by themselves: the picture stays for seconds, so their shadow would stand still while they go on.
-//! And zones that don't read it, for they have no live shadows or another sun: their mountains would darken a neighbour's
-//! land up to the border.
+//! And zones that don't read it. Those without live shadows throw none, and those with another sun only from their rim: their
+//! mountains would darken a neighbour's land up to the border.
 
 use bytemuck::Zeroable;
 use gpu::rows::{CellRow, EntryRow, FrameRow, PoolSizes};
@@ -24,9 +24,23 @@ struct Zone {
 
 const HOME: Zone = Zone { cell: [0, 0], throws: SUN, eye: [0, 0], pos: [0.0; 3] };
 
+/// What the page holds: copies of models, or one cluster of the zone's own shape. Where all of it stands in the zone's cell, and
+/// metres from its middle to its side.
+#[derive(Clone, Copy)]
+struct Holds {
+    land: bool,
+    at: [f32; 3],
+    size: f32,
+}
+
 /// How many copies the cut takes from a page of them. `mover`: what carries it, -1 for the ground. `soft`: 1 for the
 /// eye, -1 for the sun. The rest: see `Zone`.
 fn takes(mover: i32, soft: f32, zone: Zone) -> Option<u32> {
+    takes_of(Holds { land: false, at: [0.0; 3], size: 0.0 }, mover, soft, zone)
+}
+
+/// The same of anything. Land is one cluster.
+fn takes_of(holds: Holds, mover: i32, soft: f32, zone: Zone) -> Option<u32> {
     let instance = wgpu::Instance::default();
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
     let limits = adapter.limits();
@@ -58,7 +72,20 @@ fn takes(mover: i32, soft: f32, zone: Zone) -> Option<u32> {
     page[7] = mover as u32;
     page[8] = 2; // copies of models
     page[17] = COPIES;
-    let mut tables = vec![0u32; 1 << 14];
+    page[4] |= 512 << 16; // and where the copies are
+    for copy in page[128..].chunks_exact_mut(8).take(COPIES as usize) {
+        copy[..3].copy_from_slice(&holds.at.map(f32::to_bits));
+        copy[5..7].copy_from_slice(&[0x3c00_3c00, 0x3c00]); // of size 1 each way
+    }
+    if holds.land {
+        page[8] = 0;
+        let [x, y, z] = holds.at;
+        page[16..20].copy_from_slice(&[x, y, z, holds.size].map(f32::to_bits));
+        page[30] = 99; // nothing finer stands in for it
+    }
+    let mut tables = vec![0u32; gpu::rows::TABLE_MODELS as usize + 8];
+    // The ball round the only model.
+    tables[gpu::rows::TABLE_MODELS as usize + 7] = holds.size.to_bits();
     let at = gpu::rows::TABLE_CELLS as usize;
     tables[at..][..size_of::<CellRow>() / 4].copy_from_slice(bytemuck::cast_slice(&[CellRow {
         cell: zone.cell,
@@ -72,8 +99,9 @@ fn takes(mover: i32, soft: f32, zone: Zone) -> Option<u32> {
         device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents, usage })
     };
     let store = |words: &[u32]| buffer(bytemuck::cast_slice(words), wgpu::BufferUsages::STORAGE);
-    let next = store(&[0; 8 + 128]);
-    let mut all = vec![
+    let [clusters, copies] = [(); 2].map(|_| store(&[0; 8 + 128]));
+    let next = if holds.land { clusters.clone() } else { copies.clone() };
+    let all = [
         (0, buffer(bytemuck::bytes_of(&frame), wgpu::BufferUsages::UNIFORM)),
         (1, store(&page)),
         (3, store(&EntryRow([0; 4]).0)),
@@ -81,9 +109,9 @@ fn takes(mover: i32, soft: f32, zone: Zone) -> Option<u32> {
         (5, store(&[0; 64])),
         (6, store(&[0; 64])),
         (7, store(&[0; 256])),
-        (8, store(&[0; 8 + 128])),
+        (8, clusters),
+        (9, copies),
     ];
-    all.push((9, next.clone()));
     let entries = all.iter().map(|(at, b)| wgpu::BindGroupEntry { binding: *at, resource: b.as_entire_binding() });
     let entries: Vec<_> = entries.collect();
     let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -144,7 +172,7 @@ fn what_moves_by_itself_throws_no_shadow() {
 }
 
 /// At the border, with the eye on either side of it. `ws_sun` in entry.wgsl reads the picture for land with that very sun, and
-/// whoever doesn't read it throws nothing into it: no shadow lies on land that is lit by another sun than what throws it.
+/// whoever doesn't read it throws nothing into it from the middle of their zone. The rim: the next test.
 #[test]
 fn only_a_zone_with_the_same_sun_throws_shadows_on_its_neighbour() {
     let here = Zone { pos: [225.0, 14.0, 225.0], ..HOME };
@@ -160,5 +188,33 @@ fn only_a_zone_with_the_same_sun_throws_shadows_on_its_neighbour() {
             assert_eq!(takes(-1, -1.0, neighbour), Some(falls), "a neighbour of sun {throws} in the picture of sun {SUN}");
         }
         assert_eq!(takes(-1, -1.0, eye), Some(COPIES), "the zone's own throw, wherever the eye is");
+    }
+}
+
+/// The trees along the ring road stand in the zones on either side of it, and shade all of it: 31 m and nearer to the border whatever is
+/// small, 23 m and nearer what is 8 m or more from its middle to its side. A cliff behind them doesn't.
+#[test]
+fn a_zone_with_another_sun_throws_shadows_only_from_its_rim() {
+    let half = gpu::rows::CELL_METRES / 2.0;
+    // Metres behind the border, its size, and whether it throws a shadow under the neighbour's sun.
+    let small = [(5.0, 1.0, true), (29.0, 1.0, true), (31.0, 1.0, false), (120.0, 1.0, false)];
+    let large = [(22.0, 8.0, true), (24.0, 8.0, false), (22.0, 40.0, true), (24.0, 40.0, false)];
+    for land in [false, true] {
+        let whole = if land { 1 } else { COPIES };
+        for (n, (behind, size, throws)) in small.into_iter().chain(large).enumerate() {
+            // At its four sides by turns.
+            let out = if n % 2 == 0 { half - behind } else { behind - half };
+            let at = if n % 4 < 2 { [out, 3.0, 40.0] } else { [40.0, 3.0, out] };
+            let from = |sun, soft| takes_of(Holds { land, at, size }, -1, soft, Zone { cell: [0, 1], throws: sun, ..HOME });
+            let Some(seen) = from(SUN + 1, 1.0) else {
+                println!("no card here");
+                return;
+            };
+            let what = format!("land {land}, {behind} m behind the border, {size} m wide, at {at:?}");
+            assert_eq!(seen, whole, "the eye sees it: {what}");
+            assert_eq!(from(SUN + 1, -1.0), Some(if throws { whole } else { 0 }), "under another sun: {what}");
+            assert_eq!(from(SUN, -1.0), Some(whole), "under its own: {what}");
+            assert_eq!(from(0, -1.0), Some(0), "without live shadows: {what}");
+        }
     }
 }

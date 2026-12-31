@@ -15,10 +15,12 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   var morph = e.kind >> 16u;
   let row = e.cell_space & 0xffffu;
   let cell = ws_cell_row(row);
-  // Into the shadow picture only zones throw shadows that read it too, `ws_sun`: those with this very sun. A neighbour's mountain
-  // would darken the land up to the border, and neither the originals nor the cook know of it.
+  // Into the shadow picture only zones throw shadows that have live ones themselves. And those with another sun than the picture's
+  // only from their rim, `ws_rim`: a neighbour's mountain would darken the land up to the border, and neither the originals nor the
+  // cook know of it, but the trees along its road shade the whole road.
   let throws = cell.open >> 22u;
-  if (ws_frame.soft.w < 0.0 && (throws == 0u || f32(throws) != ws_frame.sun[0].x)) { return; }
+  if (ws_frame.soft.w < 0.0 && throws == 0u) { return; }
+  let other = ws_frame.soft.w < 0.0 && f32(throws) != ws_frame.sun[0].x;
   // The second time round: what ranks from here on found no room.
   let end = atomicLoad(&ws_spots_next.of_copies);
   let rank = ws_rank(cell.cell, false);
@@ -60,6 +62,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
       let finer = ws_pages[c + 14u];
       if (finer < 32u && ((e.hidden >> finer) & 1u) == 1u) { continue; }
       let ball = vec4f(ws_f32(c), ws_f32(c + 1u), ws_f32(c + 2u), ws_f32(c + 3u));
+      if (other && !ws_rim(ball.xz, ball.w)) { continue; }
       let at = ball.xyz + stands;
       if (!ws_ball_in_view(at, ball.w + 2.0)) { continue; }   // a shader may move a point 2 m
       if (ws_hidden(at, ball.w + 2.0)) { atomicAdd(&ws_clusters_next.hidden, 1u); continue; }
@@ -90,7 +93,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     let run = records + r * 4u;
     let count = ws_pages[run + 1u] & 0xffffu;
     // Where a mover is isn't known in this step, so all that it carries goes on the list.
-    var some = Run(copies + (ws_pages[run] >> 16u) * 8u, corner, 0.0, 0.0, 0.0, 0.0);
+    var some = Run(copies + (ws_pages[run] >> 16u) * 8u, corner, 0.0, 0.0, 0.0, 0.0, other);
     if (stands) {
       let model = MODELS_AT + (cell.models + (ws_pages[run] & 0xffffu)) * 8u;
       let own = bitcast<vec4f>(vec4u(ws_tables[model + 4u], ws_tables[model + 5u], ws_tables[model + 6u], ws_tables[model + 7u]));
@@ -133,8 +136,14 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   }
 }
 
-// Copies of one model that stand still. `reach`: of a copy of size 1, from its foot to the far end of its ball.
-struct Run { records: u32, corner: vec3f, thin_from: f32, gone_at: f32, reach: f32, ball: f32 }
+// Whether a piece of a zone stands so near to its border that it throws shadows under a neighbour's sun too: 31 m for the smallest,
+// which is all of the ring road's half, down to 23 m for what is 8 m and more from its middle to its side. `at`: in the zone's cell.
+fn ws_rim(at: vec2f, size: f32) -> bool {
+  return CELL * 0.5 - max(abs(at.x), abs(at.y)) <= 31.0 - min(size, 8.0);
+}
+// Copies of one model that stand still. `reach`: of a copy of size 1, from its foot to the far end of its ball. `other`: the zone has
+// another sun than the shadow picture that is being drawn.
+struct Run { records: u32, corner: vec3f, thin_from: f32, gone_at: f32, reach: f32, ball: f32, other: bool }
 // Metres that a distance may come out different in the next step.
 const ROUNDED = 0.01;
 
@@ -142,12 +151,14 @@ const ROUNDED = 0.01;
 // `place` would draw: where the two may round differently, this one lets it pass.
 fn ws_may_show(run: Run, i: u32) -> bool {
   let r = run.records + i * 8u;
-  let at = vec3f(ws_f32(r), ws_f32(r + 1u), ws_f32(r + 2u)) + run.corner - ws_frame.cam_pos.xyz;
+  let stands = vec3f(ws_f32(r), ws_f32(r + 1u), ws_f32(r + 2u));
+  let at = stands + run.corner - ws_frame.cam_pos.xyz;
   let far = (length(at - ws_frame.detail.xyz) - ROUNDED) * ws_frame.right.w;
   if (run.gone_at > 0.0 && far >= run.gone_at) { return false; }
   let w6 = ws_pages[r + 6u];
   let size = vec3f(unpack2x16float(ws_pages[r + 5u]), unpack2x16float(w6).x);
   let big = max(size.x, max(size.y, size.z));
+  if (run.other && !ws_rim(stands.xz, big * run.ball)) { return false; }
   if (!ws_ball_in_view(at, run.reach * big + 2.0 + ROUNDED)) { return false; }
   // Less than half of one of the 255 steps is nothing in `place`, so what is nothing here is so there too.
   let rank = f32(ws_pages[r + 4u] >> 16u) / 65535.0;
