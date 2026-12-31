@@ -1,0 +1,16 @@
+# From views.ts: every closed place one can be in, and what one sees from it. Boxes of eyes or feet, low corner then high corner.
+
+room the-sunken-palace = 129,-245.8,144,204.6,-149.8,195.5
+the-sunken-palace : trench/trench: buildings and props @ 173.1,-241.1,159.1,173.7,-240.5,159.7
+the-sunken-palace : trench/trench: buildings and props @ 159.1,-241.1,173.1,159.7,-240.5,173.7
+
+room the-trench = 119.8,-245.9,143.1,202.5,-20.7,188.3
+the-trench : trench/trench: buildings and props @ 173,-240.5,173,173.6,-239.9,173.6
+
+room the-sunken-palace+the-trench = 119.8,-245.9,143.1,204.6,-20.7,195.5
+the-sunken-palace+the-trench : trench/trench: buildings and props @ 173.8,-237.7,174.7,174.4,-237.1,175.3
+place arrival = -62,4.5,122
+place camp = -71.4,3.4,114.8
+place port = 0,10.7,-216
+place deep-throne = 0,-199,60
+place deep-fleet = 41,-199,-130

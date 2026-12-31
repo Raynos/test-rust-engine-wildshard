@@ -14,7 +14,9 @@
   "solids": {
     "footing (solid), grass": [1, 53.8],
     "land, grass": [1, 382304],
+    "rims of the Canopy Walk (solid), wood": [1, 313],
     "root lift/root lift rail (solid), wood": [1, 19.4],
+    "slope of a ladder (solid), wood": [1, 54.9],
     "solid things (solid), stone": [1, 91936],
     "world/cave, stone": [120, 176564],
     "world/shaft, stone": [1, 7146]
@@ -133,6 +135,7 @@
     "world/hazel": [72036, 58],
     "world/hazel, plain": [24853, 29],
     "world/heather": [77418, 138],
+    "world/high beacon": [6334, 3],
     "world/oak": [318690, 204],
     "world/oak, plain": [31756, 102],
     "world/orchard-grass": [731304, 8706],
@@ -145,6 +148,7 @@
     "world/shrine-coppice": [60768, 24],
     "world/shrine-coppice, plain": [39312, 12],
     "world/smoke": [210, 15],
+    "world/stays": [912, 1],
     "world/tarnBoulder": [640, 4],
     "world/toadstool": [3828, 11],
     "world/under barrowroads": [71416, 124],

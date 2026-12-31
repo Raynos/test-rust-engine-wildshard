@@ -115,7 +115,7 @@
     "storm": [2304],
     "water": [4158],
     "whale": [16428],
-    "wind": [49028],
+    "wind": [57160],
     "wood": [1160095]
   },
   "meshes": {
@@ -138,7 +138,7 @@
     "world/Belfry • carriage #/metal": [48, 4],
     "world/Crown guide #/Mesh#/scenery copies": [768, 3],
     "world/Crown • vane/lamp": [16, 1],
-    "world/Echo • a singing pipe": [876, 6],
+    "world/Echo • a singing pipe": [1178, 6],
     "world/Echo • bell/Echo • clapper/Mesh#/metal": [168, 1],
     "world/Echo • bell/Echo • clapper/metal": [80, 1],
     "world/Echo • bell/Mesh#/hide": [36, 1],
@@ -478,7 +478,7 @@
     "world/soft light": [666, 4],
     "world/stone": [45208, 27],
     "world/storm": [2304, 3],
-    "world/wind": [1742, 39],
+    "world/wind": [9572, 39],
     "world/wind up close": [46410, 85],
     "world/wood": [56493, 54],
     "world/world copies": [49043, 781]

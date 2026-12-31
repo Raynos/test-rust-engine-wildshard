@@ -59,7 +59,7 @@ A cook with other land needs new lists, and the last step takes only so many: wi
     COOK_ALONE=1 cook comp.wspack sky-reach.wshard rounded shut pieces=zones/sky-reach/keep-computers.txt
 
 Release 61.2 (30 December) was made that way. `sooner=` held all its names in the 4 km step too. Today's cook holds only those there that `pieces=` names
-as well, in the same words: ninety small rocks had taken the room of whole islands. So the next file comes out different. `last-shape.txt` isn't used by it.
+as well, in the same words: ninety small rocks had taken the room of whole islands. So the next file comes out different: that of 30 December has 93,838,799 bytes, and 83,090,197 for phones, solids and all. `last-shape.txt` isn't used by it.
 
 | File             | Pack      | Bytes      | Sum         |
 |------------------|-----------|------------|-------------|
@@ -73,6 +73,8 @@ Bytes and sums are those of the files that go out. After the cook both get other
 four bridges open and a ramp from the road down onto each deck, as wide as the cutting. The ramp is only solid, nobody sees it. `openbridge` makes them:
 
     cargo run --release -p physics --example openbridge OLD.solid NEW.solid fence ramp wide
+
+OLD.solid comes out of the computers' pack (`solid`, crates/cook/examples), for both files: `samesolids` of the release compares them.
 
 Known gaps, phones, from about 1.6 to 1.7 km in front of a side and 1.8 km over a corner, at full detail: the islands at (69, -168, 162), (163, -178, 61), (-193, -1, -114) and (-173, -16, -93) are missing.
 

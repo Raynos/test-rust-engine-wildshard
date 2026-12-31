@@ -1,0 +1,52 @@
+# From views.ts: every closed place one can be in, and what one sees from it. Boxes of eyes or feet, low corner then high corner.
+
+room anglers-hollow = -249.2,-230.9,139.6,-138.1,-103.1,249.9
+anglers-hollow : dry deep/deep: ground @ -218.3,-194.2,155.7,-217.7,-193.6,156.3
+
+room emberroot-forge = 110.8,-222.2,-31.8,217.9,-98.3,75.4
+emberroot-forge : dry deep/deep: ground @ 217.2,-166.7,-31.8,217.8,-166.1,-31.2
+emberroot-forge : dry deep/deep: ground @ 216.8,-144.5,92.7,217.4,-143.9,93.3
+
+room maelstrom-keep = 88.6,-209.5,-199.4,193.5,-102.9,-92.2
+maelstrom-keep : dry deep/deep: ground @ 155.7,-170.4,-94.2,156.3,-169.8,-93.6
+
+room the-bonefields = 21.8,-215.2,6.4,129.5,-99.9,112.4
+the-bonefields : dry deep/deep: ground @ 92.6,-147.7,93.6,93.2,-147.1,94.2
+the-bonefields : dry deep/deep: ground @ 31.4,-185.7,93.6,32,-185.1,94.2
+
+room the-shell-dunes = -73.9,-224.8,113.6,42.8,-98.1,228.3
+the-shell-dunes : dry deep/deep: ground @ 31.1,-157.1,155.9,31.7,-156.5,156.5
+the-shell-dunes : dry deep/deep: ground @ 31.4,-166.4,217.3,32,-165.8,217.9
+the-shell-dunes : dry deep/deep: ground @ -94.3,-184.5,216.7,-93.7,-183.9,217.3
+
+room the-standing-kelp = -218.4,-229.3,-214.6,-82.3,-98.9,-80.8
+the-standing-kelp : dry deep/deep: ground @ -157.4,-184,-217.7,-156.8,-183.4,-217.1
+the-standing-kelp : dry deep/deep: ground @ -94.2,-192.9,-217.8,-93.6,-192.3,-217.2
+the-standing-kelp : dry deep/deep: ground @ -217.3,-166.5,-94.5,-216.7,-165.9,-93.9
+
+room emberroot-forge+the-bonefields = 21.8,-222.2,-31.8,217.9,-98.3,112.4
+emberroot-forge+the-bonefields : dry deep/deep: ground @ 156.1,-152.8,83.7,156.7,-152.2,84.3
+
+room maelstrom-keep+stormglass-quarry = 88.6,-224.5,-248.6,248,-102.9,-92.2
+maelstrom-keep+stormglass-quarry : dry deep/deep: ground @ 155.8,-169.2,-156.5,156.4,-168.6,-155.9
+maelstrom-keep+stormglass-quarry : dry deep/deep: ground @ 156.2,-184.8,-217.3,156.8,-184.2,-216.7
+
+room maelstrom-keep+the-drowned-fleet = -22.2,-209.5,-199.4,193.5,-102.9,-56.4
+maelstrom-keep+the-drowned-fleet : dry deep/deep: ground @ 93.7,-163.8,-156.1,94.3,-163.2,-155.5
+maelstrom-keep+the-drowned-fleet : dry deep/deep: ground @ 93.7,-170.8,-94.2,94.3,-170.2,-93.6
+
+room lanternroot+the-bonefields+the-drowned-fleet = -113.8,-215.2,-157.1,129.5,-99.8,128.8
+lanternroot+the-bonefields+the-drowned-fleet : dry deep/deep: buildings and props @ 11.9,-150.9,-33.8,12.5,-150.3,-33.2
+
+room emberroot-forge+glasswater-falls+lanternroot+maelstrom-keep+the-shell-dunes = -198.6,-227.7,-199.4,217.9,-97.4,228.3
+emberroot-forge+glasswater-falls+lanternroot+maelstrom-keep+the-shell-dunes : dry deep/deep: ceiling of the Deep @ -0.3,-67.4,-0.3,0.3,-66.8,0.3
+
+room anglers-hollow+emberroot-forge+maelstrom-keep+stormglass-quarry+the-shell-dunes+the-standing-kelp = -249.2,-230.9,-248.6,248,-98.1,249.9
+anglers-hollow+emberroot-forge+maelstrom-keep+stormglass-quarry+the-shell-dunes+the-standing-kelp : dry deep/deep: edge of the zone @ -0.3,-152.7,-0.3,0.3,-152.1,0.3
+place arrival = -62,4.5,122
+place lanternroot = -80,-166,111
+place throne = 0,-199,60
+place fleet = 41,-199,-130
+place keep = 112,-137,-169
+place hollow = -184,-195,241
+place quarry = 168,-200,-241

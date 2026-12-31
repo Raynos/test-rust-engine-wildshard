@@ -15,8 +15,16 @@ room's commit. What the zone changes in the room's code is marked `(ours: ...)`.
 - **Pictures** have one size each, in `src/pictures.ts`; none is stored twice.
 - **Lists of the mines**: each is a small neighbourhood (`src/ends.ts`), and its ball holds every place from which one
   sees something of it, so nothing is missing on a phone and little is loaded elsewhere. With every new pack run
-  `tools/sees.ts PACK`; it writes `rooms.txt`, for tools/balls after the cook and before `renew`.
-- **One list outdoors has a wider ball** than the cook gives it (`lists.txt`): the lodge's indoor wood.
+  `tools/sees.ts PACK`; it writes `rooms.txt`, for `tools/balls/balls.py` after the cook and before `renew`.
+- **How it is cooked** (30 December), `COOK_ALONE=1` for `renew` too. Without that the cook joins 1,575 things into 404 blocks and
+  undoes the sorting by room; without `spare` one lamp-lit cluster finds no ball and `renew` refuses the file. Two balls are wider
+  than the tool's usual 150 m, hence `--most`. The lodge's indoor wood once needed a wider ball by hand; now its list's own ball
+  holds the whole lodge.
+
+      COOK_ALONE=1 cook pine-hollow.ringed.wspack large.wshard rounded shut spare
+      python3 tools/balls/balls.py large.wshard pine-hollow.ringed.wspack zones/pine-hollow/rooms.txt rooms.wshard --joint --most 220
+      COOK_ALONE=1 cook renew rooms.wshard small.wshard pine-hollow.ringed.wspack; cook relink small.wshard pine-hollow.wshard
+
 - **Nothing grows** on what is built or in the ways down (`src/bare.ts`): the plants' maps have a point
   every 2 m and would spread there.
 

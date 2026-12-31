@@ -30,6 +30,7 @@ changes in it is marked `(ours: ...)`.
   out through the cut, if their floor is below 14 m: higher up the rock behind them is whole. The tunnel over the south road
   and the gap above it stay open. Its edges lie on the rock's own points on the line, the rest of it off the line. A small
   change to the rock can open a hair there at one far step, so run `cook border` after every build.
+  The file of 30 December has one: east side, at -190 m, under 2 m high and without any width, only from 735 m up.
 
 ## Pictures
 
