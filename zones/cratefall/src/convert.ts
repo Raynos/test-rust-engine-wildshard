@@ -29,6 +29,13 @@ export function placeOf(x: number, y: number, z: number): Place {
  * load the small ones past 100 m: there black holes stood in the wall. So the core glows by about half of what a stone has in the sun. Between the stones it still is the darker one. */
 const CORE = .3;
 const inCore = (x: number, z: number, nx: number): boolean => nx > .95 && Math.abs(x - BLAST_WALL.x1) < .012 && Math.abs(z) < 88;
+/**
+ * Pavers and freestone that lie on the land are materials of their own, by these numbers. Low graphics take all floors from one picture, and a material shares
+ * its fine part only if it lies flat on the rest of it: with the terraces and wall tops that wear the same stone, the lane in the middle of the road got a
+ * coarse part, and white rims. Both or neither: with the pavers alone, freestone takes the part that the vault's and the arena's floors need.
+ */
+const LAID: Record<number, number> = { [T.PAVER]: 63, [T.FREESTONE]: 62 }, FLUSH = .3;
+const layerOf = (given: number): number => Number(Object.keys(LAID).find((l) => LAID[Number(l)] === given) ?? given);
 const PAINT: Record<number, [Shader, Record<string, number>?]> = {
   [T.METAL]: [W.metal], [T.CONCRETE]: [W.concrete], [T.COBBLE]: [W.paving, { ruts: 1 }], [T.ROOF]: [W.worn, { kind: 2 }], [T.STRIPE]: [W.worn, { kind: 1 }], [T.ROCK]: [W.rock], [T.GRASS]: [W.paving], [T.DIRT]: [W.paving, { ruts: 1 }], [T.PLATE]: [W.plate], [T.GRAVEL]: [W.paving, { ruts: 1 }],
   [T.TILE]: [W.paving], [T.PAVER]: [W.paving], [T.PLASTER]: [W.worn], [T.PANEL]: [W.plate], [T.SAND]: [W.paving], [T.LITTER]: [W.paving], [T.BRASS]: [W.brass], [T.FREESTONE]: [W.paving], [T.YARD_CONCRETE]: [W.paving],
@@ -62,7 +69,9 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>,
   /** How wet a place's floors are, as the room says for each, and the lamps they mirror. */
   const wet = (at: Place): Record<string, any> => (at === 'outside' ? { streak: maps.white } : { ...maps.streaks[at], gloss: { vault: .1, locks: 1, workings: 1, arena: .16 }[at] });
   const DOUBLE = { side: 'double' }, CUT = { ...DOUBLE, alpha: 'mask' };
-  const paint = (layer: number, at: Place, sides: 1 | 2, sways: boolean): SurfaceMaterial => {
+  const paint = (given: number, at: Place, sides: 1 | 2, sways: boolean): SurfaceMaterial => {
+    // (the centimetre is there only so that it isn't one material with the same stone elsewhere: nothing lies at that depth)
+    const layer = layerOf(given), apart = layer === given ? {} : { under: -12.01 };
     if (layer >= 100) return material(W.leaf, { base: maps.leafSheet }, { ...CUT, cutoff: .42 });
     if (sways) return material(W.bough, { base: maps.base(layer), detail: maps.detail(layer), glow: light[at].glow }, DOUBLE);
     if (layer >= 80) return material(W.litter, { base: maps.base(T.LITTER), glow: light[at].glow }, { ...CUT, cutoff: .5 });
@@ -72,9 +81,9 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>,
     // were bare brown pipes. Both wear one shader, which the zone has anyway, so it needs no more than before.
     // The quarry's rock keeps its beds there in the same way: the material with the look from afar, all of it large rock but for 57 blocks.
     const walls = at === 'outside' && (layer === T.REDBRICK || layer === T.BRICK) ? { painted: false } : {};
-    const [own, more] = PAINT[layer] ?? [W.plain], s = own === W.plain && at !== 'outside' ? W.paving : own; return material(s, { base: maps.base(layer), detail: maps.detail(layer), ...lamps(at), ...(s === W.paving ? wet(at) : {}), ...more }, sides === 2 ? { ...DOUBLE, ...walls } : own === W.rock && at === 'outside' ? { painted: false, far: { look: 'rock', turns: { noise: .03 } } } : walls);
+    const [own, more] = PAINT[layer] ?? [W.plain], s = own === W.plain && at !== 'outside' ? W.paving : own; return material(s, { base: maps.base(layer), detail: maps.detail(layer), ...lamps(at), ...(s === W.paving ? wet(at) : {}), ...more, ...apart }, sides === 2 ? { ...DOUBLE, ...walls } : own === W.rock && at === 'outside' ? { painted: false, far: { look: 'rock', turns: { noise: .03 } } } : walls);
   };
-  const NAMES = Object.fromEntries(Object.entries(T).map(([k, v]) => [v, k.toLowerCase()])), nameOf = (l: number): string => (l >= 100 ? 'leaves' : l >= 80 ? 'fallen leaves' : l >= 64 ? 'marks' : NAMES[l] ?? `layer ${l}`);
+  const NAMES = Object.fromEntries(Object.entries(T).map(([k, v]) => [v, k.toLowerCase()])), nameOf = (l: number): string => (l >= 100 ? 'leaves' : l >= 80 ? 'fallen leaves' : l >= 64 ? 'marks' : NAMES[layerOf(l)] ?? `layer ${l}`);
   const setUv = (h: Heap, layer: number, u: number, v: number): void => { if (layer >= 64 && layer < 80) { const d = layer - 64; h.U.push((d % 4 + u) / 4, (Math.floor(d / 4) + 1 - v) / 4); } else { const k = layer === T.BRICK ? .52 : 1; h.U.push(u * k, v * k); } };
   const shape = (h: Heap): BufferGeometry => {
     const g = new BufferGeometry(), n = h.P.length / 3, put = (k: string, a: number[], size: number): void => void g.setAttribute(k, new BufferAttribute(Float32Array.from(a), size));
@@ -91,9 +100,13 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>,
       for (let t = part.from; t < part.from + part.count; t += 3) triangle(part, part.st, t, to, part.st.I[t], part.st.I[t + 1], part.st.I[t + 2]);
     } else for (let r = 0; r < part.run!.length; r += 5) { const [st, t, a, b, c] = part.run!.slice(r, r + 5); triangle(part, st, t, to, a, b, c); }
   }
+  /** Whether a triangle looks up and lies on the land. */
+  function lies({ P, NL }: any, ...of: [number, number, number]): boolean {
+    return of.every((i) => { const x = NL[i * 4], y = NL[i * 4 + 1], z = NL[i * 4 + 2], on = P[i * 3 + 1] - terrain.h(P[i * 3], P[i * 3 + 2]); return y > .8 * Math.hypot(x, y, z) && Math.abs(on) < FLUSH; });
+  }
   /** One triangle to the heap of its paint. `ids` are its points as the builder knew them, so that what was joined stays joined. */
   function triangle(part: { name?: string; dress?: boolean }, st: any, t: number, to: Map<string, Map<number, number>>, ...ids: [number, number, number]): void {
-    const { P, U, NL, CE, AO, SW, I } = st, a = I[t], b = I[t + 1], c = I[t + 2], w = NL[a * 4 + 3], layer = w < 0 ? -1 - w : w, at = part.name ? placeOf((P[a * 3] + P[b * 3] + P[c * 3]) / 3, (P[a * 3 + 1] + P[b * 3 + 1] + P[c * 3 + 1]) / 3, (P[a * 3 + 2] + P[b * 3 + 2] + P[c * 3 + 2]) / 3) : 'outside', key = `${at} ${layer} ${SW ? 1 : 0}${part.dress && at === 'outside' ? ' 0 dress' : ''}`;
+    const { P, U, NL, CE, AO, SW, I } = st, a = I[t], b = I[t + 1], c = I[t + 2], w = NL[a * 4 + 3], layer = w < 0 ? -1 - w : w, at = part.name ? placeOf((P[a * 3] + P[b * 3] + P[c * 3]) / 3, (P[a * 3 + 1] + P[b * 3 + 1] + P[c * 3 + 1]) / 3, (P[a * 3 + 2] + P[b * 3 + 2] + P[c * 3 + 2]) / 3) : 'outside', shown = layer in LAID && at === 'outside' && lies(st, a, b, c) ? LAID[layer]! : layer, key = `${at} ${shown} ${SW ? 1 : 0}${part.dress && at === 'outside' ? ' 0 dress' : ''}`;
     let h = heaps.get(key), m = to.get(key); if (!h) heaps.set(key, (h = new Heap())); if (!m) to.set(key, (m = new Map()));
     for (let n = 0; n < 3; n++) {
       const i = I[t + n]; let k = m.get(ids[n]);
