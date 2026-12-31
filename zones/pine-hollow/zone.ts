@@ -52,7 +52,8 @@ export default defineZone({ slug: 'pine-hollow', name: 'Pine Hollow', seed: 2026
   zone.underfoot('pine_ground', 'pine_heartwood');
   // Up to 250 m towards the sun things throw a live shadow: the bare wood of a giant tree 296 m away would lay the path at the cabin in the dark.
   // The room's own picture ends at 271 there. With 280 the giant's shade came in behind one who walks 20 m on towards it; with 250 not within 40.
-  zone.hero('hunter'); zone.look({ back: 0.75, lampFade: 1.6, sunShadows: true, shadowsFrom: 250, shafts: 1.3, air: { far: 1, light: 1, mist: 1 } });
+  zone.hero('hunter'); zone.look({ back: 0.75, lampFade: 1.6, sunShadows: true, shadowsFrom: 250, shafts: 1.3 });
+  // The world's air (`air: { far: 1, light: 1, mist: 1 }`) stays out: the wood's haze and light are to stay as they are online.
   zone.mustHave('shade', 'hides');
   // The room's plain light that nothing dims, and the dark corners of its last step, fitted to its own formula. Not decided yet: only with ?looks=1.
   zone.tryLook({ shade: 'undimmed', frame: { dark: 0.288, from: 0.15 } });

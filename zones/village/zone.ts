@@ -33,7 +33,9 @@ export default defineZone({
   zone.view([-74, 2.433, 88], -0.785, 0); zone.music(115.2);
   zone.underfoot('village_ground');
   zone.inside('in the village');
-  zone.look({ shade: 'sky', sunShadows: true, crowns: 0.8, air: { far: 1, light: 1, clouds: 1 } });
+  // Without the world's air, which is how the Village is online. `air: { far: 1, light: 1, clouds: 1 }` gives it warmer sun, cooler shade and the shade of clouds. It was built and measured in
+  // December 2026: about 0.4 ms a picture at the start and 0.75 in the meadow, and only a thinner meadow paid for that, which was plainer near the houses. So it waits until it costs less.
+  zone.look({ shade: 'sky', sunShadows: true, crowns: 0.8 });
 
   ground(zone);
   trees(zone);
