@@ -877,6 +877,54 @@ fn a_thing_loads_further_than_it_is_drawn_if_its_author_says_so() {
     assert!(plain == cooked(Some(128.0), Some(128.0)), "`loads` as far as `gone` is the same as none");
 }
 
+/// What loads further than it is drawn has the same steps as without that, to the triangle. A phone takes each step at a
+/// fraction of its metres, but a thing goes at the same place for everybody, so a step more would be seen there.
+#[test]
+fn loading_further_makes_nothing_coarser() {
+    use ::cook::wspack::Far;
+    let steps = |loads: Option<f32>| {
+        let mut b = PackBuilder::new("heap", [-281.25, -5.0, -281.25, 281.25, 40.0, 281.25]);
+        let (pos, tris, _) = cell();
+        let flat: Vec<[f32; 3]> = pos.iter().map(|p| [p[0], 0.0, p[2]]).collect();
+        let land = b.mesh("land", &flat, &tris, &vec![[0.05, 0.5, 0.05, 1.0]; pos.len()]);
+        b.place(land, 0, Kind::Static, &[IDENTITY]);
+        // 80 planks of three metres, crossed and in all heights.
+        let mut rng = Rng(7);
+        let (mut pos, mut tris): (Vec<[f32; 3]>, Vec<[u32; 3]>) = (vec![], vec![]);
+        for plank in 0..80 {
+            let at = Vec3::from([rng.range(-12.0, 12.0), rng.range(1.0, 14.0), rng.range(-12.0, 12.0)]);
+            let half = if plank % 2 == 0 { Vec3::new(1.5, 0.03, 0.1) } else { Vec3::new(0.1, 0.03, 1.5) };
+            let first = pos.len() as u32;
+            for k in 0..8 {
+                let side = Vec3::new([-1.0, 1.0][k & 1], [-1.0, 1.0][k >> 1 & 1], [-1.0, 1.0][k >> 2]);
+                pos.push((at + half * side).to_array());
+            }
+            let faces = [[0, 2, 1], [1, 2, 3], [4, 5, 6], [5, 7, 6], [0, 1, 4], [1, 5, 4], [2, 6, 3], [3, 6, 7], [0, 4, 2], [2, 4, 6], [1, 3, 5], [3, 7, 5]];
+            tris.extend(faces.map(|t: [u32; 3]| t.map(|v| v + first)));
+        }
+        let heap = b.mesh("planks", &pos, &tris, &[]);
+        let i = b.place(heap, 0, Kind::Static, &[IDENTITY]);
+        let s = &mut b.json.instances[i];
+        (s.far, s.gone, s.thin, s.loads) = (Some(Far::None), Some(200.0), Some(150.0), loads);
+        let file = cook_pack(&b.finish(), &Options::default()).expect("cook").file;
+        Prover::new(&file).and_then(|mut p| p.run(20, 3)).expect("no crack");
+        let shard = format::Shard::parse(&file).expect("file");
+        let model = shard.tables.models.iter().position(|m| m.name == format::name_hash("planks")).expect("model");
+        let mut out: Vec<(u32, u32, Vec<[[u32; 3]; 3]>)> = vec![];
+        for l in ::cook::levels::read(&file).expect("levels").0.iter().filter(|l| l.model as usize == model) {
+            let mut tris: Vec<_> = l.tris.iter().map(|t| t.map(|p| p.to_array().map(f32::to_bits))).collect();
+            tris.sort_unstable();
+            out.push((l.from.to_bits(), l.to.to_bits(), tris));
+        }
+        out.sort_unstable();
+        out
+    };
+    let (plain, far) = (steps(None), steps(Some(870.0)));
+    let from = |s: &[(u32, u32, Vec<[[u32; 3]; 3]>)]| s.iter().map(|l| (f32::from_bits(l.0).round(), l.2.len())).collect::<Vec<_>>();
+    assert!(plain.iter().filter(|l| l.0 == 0).map(|l| l.2.len()).sum::<usize>() >= 80 * 12, "{:?}", from(&plain));
+    assert!(plain == far, "steps from (m) and triangles: {:?} without `loads`, {:?} with it", from(&plain), from(&far));
+}
+
 /// A thing that is gone at a distance has no steps that begin past it: nobody would see them, and
 /// it would need a place under a group as coarse as the last one. A small copy takes each step
 /// nearer than a large one, so it has to have the steps that it reaches.

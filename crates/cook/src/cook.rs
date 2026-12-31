@@ -1791,8 +1791,10 @@ fn build_model(
     } else if fades(set) {
         // Steps that begin where the last copy is gone would never be drawn, and a model needs
         // a place under a group as coarse as its last step. The smallest copy takes each step
-        // first. One step is left over, for when the streamer has to save.
-        let gone = loaded_to(set).unwrap_or(gone_after(radius, height)) / K_OVER_LIMIT;
+        // first. One step is left over, for when the streamer has to save. How far it is loaded
+        // doesn't count here: with steps up to there a phone, which takes each step far sooner,
+        // showed heaps without half of their planks where it should show them whole.
+        let gone = set.leave.map_or_else(|| gone_after(radius, height), |l| l[1]) / K_OVER_LIMIT;
         let least = set.list.iter().map(|p| scales(p).min_element()).fold(scale, f32::min);
         // What step `s` makes is drawn from an error of `tier_error(s + 1)` on.
         let drawn = |s: &u8| tier_error(*s + 1) * set.rounder * least < gone * scale;
