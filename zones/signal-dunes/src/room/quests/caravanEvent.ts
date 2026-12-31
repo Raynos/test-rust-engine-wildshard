@@ -182,7 +182,7 @@ export class CaravanEvent {
     // neither spend a brace nor stretch a nine-second rush indefinitely.
     this.repairSafe -= defending;
     const waves = clock?.waves ?? PRESSURE_START;
-    const next = waves.findIndex((w) => w.at > this.defense);
+    const next = waves.findIndex((w: { at: number }) => w.at > this.defense);
     const wave = next === -1 ? waves.length - 1 : next - 1;
     this.timeToWave = next < 0 ? 0 : waves[next].at - this.defense;
     if (wave !== this.wave) {

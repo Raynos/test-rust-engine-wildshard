@@ -216,7 +216,7 @@ export class WorldScript {
     if (!this.ergRestReached || G.combat?.inCombat || G.threats?.count || G.trials?.current) return false;
     const { x, z } = ERG_REST;
     const y = groundY(x, z);
-    return !(G.actors?.inRadius?.(x, z, 19, (a) => a.faction === 'hostile' && a.alive && Math.abs(a.pos.y - y) < 8).length);
+    return !(G.actors?.inRadius?.(x, z, 19, (a: any) => a.faction === 'hostile' && a.alive && Math.abs(a.pos.y - y) < 8).length);
   }
 
   private followScout(): boolean {

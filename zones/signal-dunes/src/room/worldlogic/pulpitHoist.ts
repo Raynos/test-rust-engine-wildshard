@@ -32,7 +32,7 @@ export class PulpitHoist {
   }
 
   get guarded(): boolean {
-    return !!G.actors?.list?.some(a => a.alive && a.faction === 'hostile' && Math.abs(a.pos.y - board.y) < 3 &&
+    return !!G.actors?.list?.some((a: any) => a.alive && a.faction === 'hostile' && Math.abs(a.pos.y - board.y) < 3 &&
       Math.hypot(a.pos.x - board.x, a.pos.z - board.z) < 8);
   }
 
@@ -50,7 +50,7 @@ export class PulpitHoist {
 
   private safeLanding(): Spot | null {
     return findOpenGround(landing.x, G.terrain.heightAt(landing.x, landing.z), landing.z, 2.6, 0, p =>
-      onTerrain(p) && !G.actors?.list?.some(a => a.alive && a !== G.player && Math.abs(a.pos.y - p.y) < 3 &&
+      onTerrain(p) && !G.actors?.list?.some((a: any) => a.alive && a !== G.player && Math.abs(a.pos.y - p.y) < 3 &&
         Math.hypot(a.pos.x - p.x, a.pos.z - p.z) < (a.faction === 'hostile' ? 14 : a.radius + 1.5)));
   }
 

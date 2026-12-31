@@ -51,7 +51,7 @@ export function looseEgg(id: string, x: number, y: number, z: number) {
   return () => {
     const q = G.quests;
     const step: Step | undefined = q?.currentStep?.('side_kite_eggs');
-    const at = step?.objectives.findIndex(o => o.type === 'interact' && o.id === id) ?? -1;
+    const at = step?.objectives.findIndex((o: { type: string; id?: string }) => o.type === 'interact' && o.id === id) ?? -1;
     mesh.visible = !q?.isDone?.('side_kite_eggs') && step?.id !== 'return' &&
       !(at >= 0 && q?.objectiveDone('side_kite_eggs', at));
     return mesh;

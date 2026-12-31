@@ -48,8 +48,8 @@ export function addGold(n: number): void {
   if (n) G.rpg?.addGold?.(Math.round(n));
 }
 
-export function emit<K extends keyof import('../core/events').GameEvents>(
-  type: K, payload: import('../core/events').GameEvents[K],
+export function emit<K extends keyof import('../core/events.ts').GameEvents>(
+  type: K, payload: import('../core/events.ts').GameEvents[K],
 ): void {
   G.events?.emit(type, payload);
 }
@@ -259,7 +259,7 @@ export function evalCond(c: Cond | undefined): boolean {
   for (const f of arr(c.flag)) if (!s?.has(f)) return false;
   for (const f of arr(c.noFlag)) if (s?.has(f)) return false;
   if (c.flagIs) for (const [k, v] of Object.entries(c.flagIs)) if (s?.get(k) !== v) return false;
-  if (c.flagMin) for (const [k, v] of Object.entries(c.flagMin)) if ((Number(s?.get(k)) || 0) < v) return false;
+  if (c.flagMin) for (const [k, v] of Object.entries(c.flagMin)) if ((Number(s?.get(k)) || 0) < (v as number)) return false;
   if (c.level !== undefined && playerLevel() < c.level) return false;
   if (c.maxLevel !== undefined && playerLevel() > c.maxLevel) return false;
   if (c.item !== undefined && !inv.has(c.item)) return false;
