@@ -58,7 +58,7 @@ fn from_side(to: Vec3, fine: &[[Vec3; 3]], now: &[[Vec3; 3]], list: &[usize], sa
         return Vec::new();
     }
     // Every spot of the picture whose middle the triangle covers.
-    let draw = |t: &[Vec3; 3], put: &mut dyn FnMut(usize)| {
+    let draw = |t: &[Vec3; 3], rows: &[(usize, usize)], put: &mut dyn FnMut(usize)| {
         let q = flat(t).map(|p| p - lo + ROUND as f32);
         let area = (q[1] - q[0]).perp_dot(q[2] - q[0]);
         if area.abs() < 1e-6 {
@@ -66,8 +66,8 @@ fn from_side(to: Vec3, fine: &[[Vec3; 3]], now: &[[Vec3; 3]], list: &[usize], sa
         }
         let (a, b) = (q[0].min(q[1]).min(q[2]).max(Vec2::ZERO), q[0].max(q[1]).max(q[2]).ceil().max(Vec2::ZERO));
         for y in a.y as usize..(b.y as usize).min(h) {
-            let (from, to) = span(&q, area, y);
-            for x in from.max(a.x as usize)..to.min(b.x as usize).min(w) {
+            let ((from, to), row) = (span(&q, area, y), rows[y]);
+            for x in from.max(a.x as usize).max(row.0)..to.min(b.x as usize).min(row.1) {
                 let c = Vec2::new(x as f32 + 0.5, y as f32 + 0.5);
                 if (0..3).all(|k| (q[(k + 1) % 3] - q[k]).perp_dot(c - q[k]) * area >= 0.0) {
                     put(y * w + x);
@@ -75,12 +75,18 @@ fn from_side(to: Vec3, fine: &[[Vec3; 3]], now: &[[Vec3; 3]], list: &[usize], sa
             }
         }
     };
-    let mut there = vec![false; w * h];
-    now.iter().for_each(|t| draw(t, &mut |i| there[i] = true));
+    let all_of = vec![(0, w); h];
     // By spot the triangle that was there, counted from 1.
     let mut gone = vec![0u32; w * h];
-    list.iter().for_each(|&t| draw(&fine[t], &mut |i| gone[i] = t as u32 + 1));
+    list.iter().for_each(|&t| draw(&fine[t], &all_of, &mut |i| gone[i] = t as u32 + 1));
     let round = |v: usize, n: usize, by: usize| v.saturating_sub(by)..(v + by + 1).min(n);
+    // Of what is there now only that counts which lies beside such a spot, and a house has walls of millions of spots.
+    let own: Vec<(usize, usize)> = gone.chunks_exact(w).map(|r| {
+        r.iter().position(|g| *g != 0).map_or((w, 0), |a| (a.saturating_sub(ROUND), (r.iter().rposition(|g| *g != 0).unwrap_or(a) + ROUND + 1).min(w)))
+    }).collect();
+    let beside: Vec<(usize, usize)> = (0..h).map(|y| own[round(y, h, ROUND)].iter().fold((w, 0), |r, o| (r.0.min(o.0), r.1.max(o.1)))).collect();
+    let mut there = vec![false; w * h];
+    now.iter().for_each(|t| draw(t, &beside, &mut |i| there[i] = true));
     for i in (0..w * h).filter(|&i| there[i]) {
         gone[i] = 0;
     }

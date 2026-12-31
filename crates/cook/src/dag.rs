@@ -127,9 +127,9 @@ pub struct Options {
     pub places: bool,
     /// More than `MANY_SHAPES` shapes leave here, so pages are what is short. The cook sets it by itself.
     pub crowded: bool,
-    /// How far a list of copies may reach from its middle, as a part of the distance at which they are gone, and how many
-    /// times further may lie what fills it up. The tighter, the fewer shapes are held for copies that nobody sees, and the
-    /// more lists there are, each with a group and a page. See `cook::fill_up`.
+    /// How far what a list has of one shape may reach from its middle, as a part of the distance at which its copies are
+    /// gone. And how many pages may be held for nobody, on average, for each shape that a list takes in: the fewer, the more
+    /// lists there are, each with a group and a page. Only for zones with more than `MANY_SHAPES`. See `cook::fill_up`.
     pub lists: [f64; 2],
     /// Copies of one model become part of the zone's own shape at the step where they have so few triangles together, and those with fewer than
     /// the second number at their finest are part of it from the start. The lower, the smaller the file, since a copy costs only its place, and
@@ -186,7 +186,7 @@ impl Calm {
 
 impl Default for Options {
     fn default() -> Self {
-        Self { source_error: 0.002, color_tolerance: 0.12, progress: false, rounded: false, open: vec![], light: None, near: None, places: false, crowded: false, lists: [0.75, 1.3], merged: [crate::cook::MERGED_TRIANGLES, crate::cook::LIGHT_COPIES], calm: vec![], cliffs: false, ring: false, pieces: None, sooner: vec![], piece: 3.0, bodies: vec![] }
+        Self { source_error: 0.002, color_tolerance: 0.12, progress: false, rounded: false, open: vec![], light: None, near: None, places: false, crowded: false, lists: [0.75, 0.15], merged: [crate::cook::MERGED_TRIANGLES, crate::cook::LIGHT_COPIES], calm: vec![], cliffs: false, ring: false, pieces: None, sooner: vec![], piece: 3.0, bodies: vec![] }
     }
 }
 

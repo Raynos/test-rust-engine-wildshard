@@ -301,7 +301,7 @@ fn run(args: &[String]) -> Result<(), String> {
             println!("{report}");
             Ok(())
         }
-        _ => Err("usage: cook <in.wspack> <out.wshard> [rounded] [shut or shut=<the file it made before>] [held=<open borders>] [near=x,z,metres for a trial] [ring: holds the inner corners of the road ring in the zone's last shape, for land that doesn't reach it] [pieces or pieces=<a file with x y z and metres a line>: loose pieces of 8 m and more stay in the last ordinary step as far as there is room, those of the file first, then the longest] [bodies=<a file like it>: these keep their outline from all sides there, by a plain body if need be, or nothing is cooked] [sooner=<a file like it>: these stay in the steps before that, seen from 500 m on] [lists=0.75,1.3: how wide lists of copies are] [merged=60000,20000: with how few triangles together copies join the zone's shape, far off and at once] [calm=<how names of shapes begin>:<metres>[:<below this height>], shapes whose edges are cut from there on and not from 3 m] [cliffs: a cliff on the line where the road ring begins closes it in the zone's last shape, for zones with mountains] [outside: for a pack from somebody one doesn't know] | cook check <file.wshard> | cook border <file.wshard> | cook holes <in.wspack>... \
+        _ => Err("usage: cook <in.wspack> <out.wshard> [rounded] [shut or shut=<the file it made before>] [held=<open borders>] [near=x,z,metres for a trial] [ring: holds the inner corners of the road ring in the zone's last shape, for land that doesn't reach it] [pieces or pieces=<a file with x y z and metres a line>: loose pieces of 8 m and more stay in the last ordinary step as far as there is room, those of the file first, then the longest] [bodies=<a file like it>: these keep their outline from all sides there, by a plain body if need be, or nothing is cooked] [sooner=<a file like it>: these stay in the steps before that, seen from 500 m on] [lists=0.75,0.15: how wide lists of copies are, and what an addition may cost, in a zone of more than 1,500 shapes that leave] [merged=60000,20000: with how few triangles together copies join the zone's shape, far off and at once] [calm=<how names of shapes begin>:<metres>[:<below this height>], shapes whose edges are cut from there on and not from 3 m] [cliffs: a cliff on the line where the road ring begins closes it in the zone's last shape, for zones with mountains] [outside: for a pack from somebody one doesn't know] | cook check <file.wshard> | cook border <file.wshard> | cook holes <in.wspack>... \
                   | cook compare <old.wshard> <new.wshard> [anyway] \
                   | cook world <layout.json> <out.wsworld> | cook pieces <in.wspack> \
                   | cook repack <in.wshard> <out.wshard> [alone] | cook renew <in.wshard> <out.wshard> [its pack, for smaller pictures] [--near-first] \
@@ -313,11 +313,11 @@ fn run(args: &[String]) -> Result<(), String> {
     }
 }
 
-/// `lists=0.5,1.1`, or what is usual: see `cook::Options::lists`.
+/// `lists=0.5,0.2`, or what is usual: see `cook::Options::lists`.
 fn lists(how: &[String]) -> Result<[f64; 2], String> {
     let Some(said) = how.iter().find_map(|h| h.strip_prefix("lists=")) else { return Ok(cook::Options::default().lists) };
-    let two: Vec<f64> = said.split(',').map_while(|n| n.parse().ok()).filter(|n| (0.05..=4.0).contains(n)).collect();
-    <[f64; 2]>::try_from(two).map_err(|_| format!("lists={said}: two numbers from 0.05 to 4 are expected"))
+    let two: Vec<f64> = said.split(',').map_while(|n| n.parse().ok()).filter(|n| (0.0..=1000.0).contains(n)).collect();
+    <[f64; 2]>::try_from(two).map_err(|_| format!("lists={said}: two numbers from 0 to 1000 are expected"))
 }
 
 /// `merged=6000,2000`, or what is usual: see `cook::Options::merged`.
