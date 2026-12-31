@@ -213,12 +213,13 @@ pub struct ZoneShader {
 /// The painted look of a zone that has looks which keep their picture far away. `looks`: the shader of each, whose text
 /// also has `far_<name>`; one that has come in another's text already brings none.
 pub fn far(looks: &[ZoneShader]) -> String {
-    far_under(None, looks)
+    far_under(None, looks, false)
 }
 
 /// The same for a zone whose sky has a haze of its own (`hazes`): then every far shape of the zone is drawn with this, and
-/// `looks` may be empty.
-pub fn far_under(sky: Option<&ZoneShader>, looks: &[ZoneShader]) -> String {
+/// `looks` may be empty. `veiled`: the zone has a space with a veil, `ZoneRow::sun_fog`. What such a look gives has that in it already, as its
+/// own shader does, so the painted look's veil spares it. Other zones keep their text, and no phone makes theirs anew.
+pub fn far_under(sky: Option<&ZoneShader>, looks: &[ZoneShader], veiled: bool) -> String {
     assert!(looks.len() <= 2, "a zone has two such looks at most");
     if looks.is_empty() {
         return assemble(sky, &[], &[], Alpha::Solid, "");
@@ -236,7 +237,13 @@ pub fn far_under(sky: Option<&ZoneShader>, looks: &[ZoneShader]) -> String {
         )
         .unwrap();
     }
-    assemble(sky, &[], looks, Alpha::Solid, &wear)
+    if !veiled {
+        return assemble(sky, &[], looks, Alpha::Solid, &wear);
+    }
+    wear.push_str("\n  let worn = min(kept.x * step(1e-9, z.light.z) + kept.y * step(1e-9, z.light.w), 1.0);");
+    let code = assemble(sky, &[], looks, Alpha::Solid, &wear);
+    debug_assert_eq!(code.matches(VEIL).count(), 1);
+    code.replacen(VEIL, &VEIL.replacen("exp(z.sun_fog.w * p.air)", "mix(exp(z.sun_fog.w * p.air), 1.0, worn)", 1), 1)
 }
 
 /// How much a point is of each look. It slides as all else does, but each by itself.
@@ -1647,7 +1654,12 @@ mod tests {
             assert_eq!(code.matches("ws_wear(far_").count(), looks.len());
             // What still has its own material says by its bits which look it is.
             assert!(code.contains("(placed.bits >> 28u) & 1u"));
+            // Where there is a veil it spares them, and nowhere else is the text another one.
+            let veiled = far_under(None, looks, true);
+            check(&veiled);
+            assert!(veiled.contains("1.0, worn)") && !veiled.contains(VEIL) && !code.contains("worn"));
         }
+        assert_eq!(far_under(None, &[], true), far_under(None, &[], false));
         // The zone's own group has it as well, for the blend, and only for those that have a far function.
         let own = group(&[far("rock", true), shader("leaf", false)], Alpha::Solid);
         check(&own);
@@ -2190,10 +2202,10 @@ mod tests {
             let same = group_under(Some(&plain), own, alpha);
             assert!(!same.contains("ws_zone_fog") && (screen || same == group(own, alpha)));
         }
-        let far = far_under(Some(&dusk), &[]);
+        let far = far_under(Some(&dusk), &[], false);
         check(&far);
         assert!(far.contains("light = ws_zone_fog(light, p, z);"));
-        assert_eq!(far_under(Some(&plain), &[]), group(&[], Alpha::Solid));
+        assert_eq!(far_under(Some(&plain), &[], false), group(&[], Alpha::Solid));
     }
 
     #[test]

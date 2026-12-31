@@ -1182,7 +1182,7 @@ fn looks(shard: &Shard) -> Result<(Facts, Vec<String>), String> {
                 Some((g, f)) => Some(part(f, group_text(shard, &shard.shader_groups[g as usize])?)),
                 None => None,
             };
-            wgsl::far_under(sky.as_ref(), &looks)
+            wgsl::far_under(sky.as_ref(), &looks, shard.spaces.iter().any(|s| s.sun_fog[3] < 0.0))
         } else {
             let sky = match sky {
                 Some((group, f)) if group != p.group => {

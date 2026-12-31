@@ -34,10 +34,11 @@ pub fn take(pack: &Pack) -> Result<()> {
             }
             if skies.contains(&i) {
                 codes.push(wgsl::sky(Some(&own)));
-                codes.push(wgsl::far_under(Some(&own), &[]));
+                codes.push(wgsl::far_under(Some(&own), &[], false));
             }
             if s.wgsl.contains(&format!("fn far_{}(", s.name)) {
-                codes.push(wgsl::far_under(first_sky.as_ref().filter(|sky| sky.name != own.name), std::slice::from_ref(&own)));
+                let sky = first_sky.as_ref().filter(|sky| sky.name != own.name);
+                codes.extend([false, true].map(|veiled| wgsl::far_under(sky, std::slice::from_ref(&own), veiled)));
             }
             if codes.is_empty() {
                 codes.push(wgsl::group(std::slice::from_ref(&own), wgsl::Alpha::Solid));
