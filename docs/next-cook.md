@@ -71,9 +71,11 @@ finished file: Pine Hollow and Driftwood. It says how much light each model lose
 stands in shade. Nalati gets one with release 41; for 40 its tables are made without.
 
 1. The cook writes the zone's file.
-2. `<zone>.shade` is made from the unpacked `.wshard`, anew after every cook, since models
-   get other numbers each time.
-3. The zone is packed, and its tables are made after that, with the shade file beside it.
+2. `cargo run --release -p cook --example shade -- out/<zone>.ringed.wspack <zone>.wshard
+   <zone>.shade` makes it from the pack and the finished file, packed or not. Anew after every
+   cook, since models get other numbers each time.
+3. The tables are made after that, with the shade file beside the zone. `tools/world/next.ts`
+   stops if it is missing.
 
 Why Nalati from 41 on: the copies of its cliffs wear light that is painted for full sun, though
 they stand in the mountain's shade. At middle distances they were brown, and nearer and
