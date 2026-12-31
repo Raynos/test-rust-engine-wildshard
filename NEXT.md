@@ -152,10 +152,9 @@ The way buildings appear out of nothing gets better with 20 bundles and longer d
 
 - **The new file was refused by our own check** on 30 December: 16 far shapes stand 30 to 82 % outside the things they stand for. Near by each would
   show as a lump. They need finer cells, or have to come off the list.
-- **DON'T cook the city from `main` yet.** The far shapes that are online now came from work that is not on `main`. A cook from here would lose
-  them. First that work has to be joined by hand, in nine files of the city (section 5).
-- **Look there first:** the branch `in59-city`, kept outside this repository, holds the city as it was cooked for release 59, with plain far shapes
-  of its houses. It may be part of the missing work; nobody has compared it with what is online.
+- **The city that is online stands on `main`** since 30 December, in the evening: all 17 commits it was cooked from, joined with what `main` had since.
+  Types are clean and the city's 97 tests pass. **Nothing was cooked from the joined source yet.** The first cook has to be held against the city online,
+  above all its far shapes.
 - **Goes in with this cook:** paint and metal look up only the scans that they show (`shaders/things.ts`). Written, kept outside this repository.
   At the market about 0.25 of 17.9 ms, and no dot of the picture changed.
 - **Then count** the 977 street places again, for what vanishes against what is online.
@@ -218,7 +217,6 @@ what is online.
 
 | What | What is missing |
 |---|---|
-| The city's far shapes, as online | join by hand, nine files |
 | More far shapes for large buildings | 16 stand out of their things, see 2.9 |
 | The city's east edge, 4 m | one spot still red, test not compiled |
 | Fewer new shaders on phones | renews 55 once, 104 s on an iPhone 13 |
