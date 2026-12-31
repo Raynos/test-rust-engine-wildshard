@@ -51,6 +51,25 @@ node --max-old-space-size=60000 tools/light.ts <sums>             # everything p
 - **A house or a thing added or moved:** everything anew. The tool refuses sums that were made with another number of lamps,
   but it can't see that a house has moved.
 
+## The cook of the file online
+
+The file of release 60.4 (29 December 2026) was cooked with these words. Its cook came to main a day later. There `posts` was
+always on, here it's a word. A part of the city, 60 m round, comes out the same with both, but for the file's head.
+
+```sh
+cook city.wspack one.wshard far-grid=8 lists=0.75,0.15 single posts          # 20 to 34 minutes; the pack has its ring
+cargo run --release -p cook --example ways -- one.wshard two.wshard cloth=double
+cook renew two.wshard three.wshard city.wspack --places
+cook relink three.wshard four.wshard
+cargo run --release -p cook --example solid -- city.wspack city.solid
+cargo run --release -p cook --example swapsolid -- four.wshard city.solid nine-dragon-v2.wshard
+cook floor city.wspack nine-dragon-v2.wshard nine-dragon-v2.floor
+```
+
+`cook far city.wspack` says in advance whether the last shape has room. The pack was built with `NINE_BOTH=1`, which gives far
+houses a plainer form too. Then the far shapes of 44 of 106 houses were left out and 52 got the plainer form, so that the file
+fitted. The program that chose them isn't in this repository.
+
 ## The version before this one
 
 Until 26 December 2026 this folder rebuilt V2 piece for piece. Its last state is kept
