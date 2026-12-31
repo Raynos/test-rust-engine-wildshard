@@ -67,8 +67,8 @@ cook floor city.wspack nine-dragon-v2.wshard nine-dragon-v2.floor
 ```
 
 `cook far city.wspack` says in advance whether the last shape has room. The pack was built with `NINE_BOTH=1`, which gives far
-houses a plainer form too. Then the far shapes of 44 of 106 houses were left out and 52 got the plainer form, so that the file
-fitted. The program that chose them isn't in this repository.
+houses a plainer form too. Then `node tools/far.ts <pack> city.wspack` keeps only the far shapes that are online, so that the
+file fits: 44 of 106 houses have none, 52 the plainer form. `assets/far-kept.json` names them.
 
 ## The version before this one
 
