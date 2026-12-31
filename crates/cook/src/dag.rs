@@ -712,7 +712,10 @@ impl Builder<'_> {
         };
         let whole = last_step == NO_STEP && joining.is_empty() && fits(&pending, &open);
         let last_step = if last_step == NO_STEP { 1 } else { last_step };
-        while !whole {
+        loop {
+            if whole {
+                break;
+            }
             for j in joining.iter_mut().filter(|j| j.step <= step) {
                 // No shader opens the puffs of copies that merge once all is painted.
                 if step >= BAKED_STEP {

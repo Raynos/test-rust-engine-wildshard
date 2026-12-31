@@ -881,6 +881,8 @@ fn a_thing_loads_further_than_it_is_drawn_if_its_author_says_so() {
 /// fraction of its metres, but a thing goes at the same place for everybody, so a step more would be seen there.
 #[test]
 fn loading_further_makes_nothing_coarser() {
+    /// From and to where a step is drawn, and its triangles, all as bits.
+    type LevelOf = (u32, u32, Vec<[[u32; 3]; 3]>);
     use ::cook::wspack::Far;
     let steps = |loads: Option<f32>| {
         let mut b = PackBuilder::new("heap", [-281.25, -5.0, -281.25, 281.25, 40.0, 281.25]);
@@ -910,7 +912,7 @@ fn loading_further_makes_nothing_coarser() {
         Prover::new(&file).and_then(|mut p| p.run(20, 3)).expect("no crack");
         let shard = format::Shard::parse(&file).expect("file");
         let model = shard.tables.models.iter().position(|m| m.name == format::name_hash("planks")).expect("model");
-        let mut out: Vec<(u32, u32, Vec<[[u32; 3]; 3]>)> = vec![];
+        let mut out: Vec<LevelOf> = vec![];
         for l in ::cook::levels::read(&file).expect("levels").0.iter().filter(|l| l.model as usize == model) {
             let mut tris: Vec<_> = l.tris.iter().map(|t| t.map(|p| p.to_array().map(f32::to_bits))).collect();
             tris.sort_unstable();
@@ -920,7 +922,7 @@ fn loading_further_makes_nothing_coarser() {
         out
     };
     let (plain, far) = (steps(None), steps(Some(870.0)));
-    let from = |s: &[(u32, u32, Vec<[[u32; 3]; 3]>)]| s.iter().map(|l| (f32::from_bits(l.0).round(), l.2.len())).collect::<Vec<_>>();
+    let from = |s: &[LevelOf]| s.iter().map(|l| (f32::from_bits(l.0).round(), l.2.len())).collect::<Vec<_>>();
     assert!(plain.iter().filter(|l| l.0 == 0).map(|l| l.2.len()).sum::<usize>() >= 80 * 12, "{:?}", from(&plain));
     assert!(plain == far, "steps from (m) and triangles: {:?} without `loads`, {:?} with it", from(&plain), from(&far));
 }

@@ -65,8 +65,8 @@ fn from_side(to: Vec3, fine: &[[Vec3; 3]], now: &[[Vec3; 3]], list: &[usize], sa
             return;
         }
         let (a, b) = (q[0].min(q[1]).min(q[2]).max(Vec2::ZERO), q[0].max(q[1]).max(q[2]).ceil().max(Vec2::ZERO));
-        for y in a.y as usize..(b.y as usize).min(h) {
-            let ((from, to), row) = (span(&q, area, y), rows[y]);
+        for (y, row) in rows.iter().enumerate().take(b.y as usize).skip(a.y as usize) {
+            let (from, to) = span(&q, area, y);
             for x in from.max(a.x as usize).max(row.0)..to.min(b.x as usize).min(row.1) {
                 let c = Vec2::new(x as f32 + 0.5, y as f32 + 0.5);
                 if (0..3).all(|k| (q[(k + 1) % 3] - q[k]).perp_dot(c - q[k]) * area >= 0.0) {
