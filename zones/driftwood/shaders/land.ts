@@ -206,7 +206,7 @@ const BED = ['sand', 'rock', 'coral'] as const;
 /** What the land is under the sea: ribbed sand, reef, stone, and the walls of the Trench. */
 export const bed = shader({
   name: 'bed', place: 'sea', uses: ['hash', 'noise', 'tile'], extra: ['aRock'], textures: [...BED, ...DRAWN, 'noise', 'shade'],
-  code: STAND + tiles(BED) + SHADE(false) + BLOCKS(DAY.towards) + KIND + CLIFF + BANK + VN + /* wgsl */ `
+  code: STAND + tiles(BED) + SHADE(false) + BLOCKS(DAY.towards) + KIND + CLIFF + BANK + VN_SUM + /* wgsl */ `
 fn surface_bed(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let nn = @stand(p);
   // The large pictures of sand and stone lie on it only where they show through the water. An eye lower than the waves may see the bed bare,
