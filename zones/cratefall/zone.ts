@@ -45,7 +45,7 @@ export default defineZone({ slug: 'cratefall', name: 'Cratefall', seed: 5447, so
   for (const m of land) solid(m, { surface: 'ground' });
   const top = (x: number, z: number): number => room.terrain.h(x, z), shapes: RoomShape[] = [], stood = solids(spaces, room.physics, shapes);
   // The cook makes solid what is drawn, and at these drops the room holds people with walls that nobody sees: there they stand again.
-  const rims = unseenWalls(shapes, { name: 'walls at deep drops', surface: 'metal', ground: (x, z) => (Math.max(Math.abs(x), Math.abs(z)) > 249 ? [] : top(x, z)), only: DROPS.map(([x, y, z, radius]) => ({ at: [x, y, z], radius })) });
+  const rims = unseenWalls(shapes, { name: 'walls at deep drops', tall: 2.6, surface: 'metal', ground: (x, z) => (Math.max(Math.abs(x), Math.abs(z)) > 249 ? [] : top(x, z)), only: DROPS.map(([x, y, z, radius]) => ({ at: [x, y, z], radius })) });
   zone.add(rims.mesh!); console.log(`cratefall: ${rims.metres.toFixed(0)} m of the room's unseen walls at ${rims.places.length} places`);
   // Poles of 5 cm are too thin for the cook: people walked through the rails of the scaffolds and of the survey towers.
   const { decks, platforms, scaffoldRails } = await import('./src/rails.ts'), rails = scaffoldRails(room.physics); if (rails) zone.add(rails); console.log(`cratefall: rails at ${decks(room.physics).length} decks of scaffolds and ${platforms(room.physics).length} survey towers`);
