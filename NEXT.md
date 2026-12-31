@@ -118,7 +118,10 @@ triangle. Each corner is worked out once into a store of our own, and each dot r
 
 ### 2.7 The city on iPhones, with solid railings
 
-A new file for iPhones only. The first try was held back: bare walls where there are windows today, and 209 MB at the highest against 198.
+- **The railings are done:** drawn and solid, in the one file that all phones load, for 0.94 MB more to download. No second file is
+  needed for them. How: `zones/nine-dragon-v2/tools/phones`. Not yet online, and not yet seen on an iPhone.
+
+What follows is about windows and colours: a new file for phones. The first try was held back: bare walls where there are windows today, and 209 MB at the highest against 198.
 
 - **The cause:** plain stand-ins of the houses, meant for far away, stood close by too. For 201 fronts the real house is in the phone's file,
   the other 5,021 have to keep their stand-in, or there are holes.
@@ -131,7 +134,8 @@ A new file for iPhones only. The first try was held back: bare walls where there
 - **The loading screen knows them** since 30 December (`web/loading.js`, on `main`, not online yet): on an iPhone it adds up the `phone_` files if the
   release has a world file for them. A computer with little graphics memory loads the plainer city, and the engine tells the page so with the word
   `plainer` (`params::taken`), so its number is right there too. On `main`, not online yet.
-- **Then a question to Jake:** about 1.4 MB more memory on an iPhone, and 48 MB more on the site.
+- **It takes the place of today's file.** The 48 MB that stood here were a second whole city beside the first, not the railings. The
+  1.4 MB were a longer download, not memory.
 
 ### 2.8 The next cook of Sky Reach
 

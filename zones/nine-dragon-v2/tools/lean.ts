@@ -6,8 +6,8 @@
 // Low graphics draw nearly everything with the light and the colour that its points have, and never look at a picture. So small things
 // cost them pages and show as specks: those are left out here, others leave sooner, and the pictures get smaller.
 //
-// What never goes, or there would be a hole: the zone's own shape, the houses, walls, roofs, floors and railings, and what
-// stands in for a district from afar. Whatever leaves out something solid leaves out the solid shape as well.
+// What never goes, or there would be a hole: the zone's own shape, the houses, walls, roofs and floors, and what stands in for a
+// district from afar. Railings do go, for they are called `city small`: phones/README.md says how they come back. Whatever leaves out something solid leaves out the solid shape as well.
 // Then `cook`, `cook renew` and `tables` as for any other: docs/low.md says where the file goes.
 //
 // `--for-floor` makes the pack for `cook floor` and for nothing else: its wet paving mirrors no lamps. That picture is taken from straight

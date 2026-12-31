@@ -1,7 +1,45 @@
-# The phones' city: colours, windows, lamps
+# The phones' city: railings, colours, windows, lamps
 
-Phones have their own, leaner pack of this city. These tools change that pack before it is cooked. Nothing here is part
-of the page or of the zone's build.
+There is one phones' file of this city, `lean/nine-dragon-v2.wshard`. All phones load it, and computers with little graphics
+memory. It must stay under 44,870,000 bytes. Nothing here is part of the page or of the zone's build.
+
+## Railings: out of the computers' finished file
+
+`lean.ts` left out all that is called `city small`, and that is what the railings are called. So phones drew 232 of 9,601 rails
+and none of the 5,329 posts, and one walked through three of four rails that stand beside a floor. The phones' pack isn't kept
+anywhere, so the railings come straight out of the computers' finished file into the phones' finished file, without a cook:
+
+```sh
+P=nine-dragon-v2; A=before/lean; C=computers; N=new/lean
+node zones/$P/tools/phones/rails.ts rails.list
+cook borrow $A/$P.wshard $C/$P.wshard rails.list drawn.wshard rail=0.6 post=0.6 side=0.5 parapet=0.4
+cook holds drawn.wshard $C/$P.wshard rails.list $N/$P.wshard
+cook floor $A/$P.floor $A/$P.wshard $N/$P.wshard $N/$P.floor
+node tools/world/regrain.ts before/world.grain $A/$P.wshard $N/$P.wshard new/world.grain
+```
+
+Then `tools/world/next.ts` makes tables, ways and the world's file. `new/` needs the city's other files too, as they are.
+**`world.grain` goes along,** though it doesn't lie in `lean/`: it names the phones' file by its sum.
+
+- **Drawn:** each rail is a copy of one box of twelve triangles, as on computers, with its own size, colour and light. 22,434
+  copies take 240 KB. The shares behind the names let them fade sooner than on computers. With the full distances the south gate
+  had up to 5.3 % more pieces, with these it has 1.6 % at the most.
+- **Solid:** only what is drawn, and only railings and barriers beside a floor. All that is solid on computers and drawn here
+  would take 947 KB, and there is room for 760.
+- **Unseen walls:** what is solid here, drawn nowhere and not there on computers either goes. That was the shut south gate.
+  Some 16 km of unseen walls are left, for computers have something there: they may keep people out of a pit.
+- **Not there yet:** 315 parapets and 10 rails, which aren't copies on computers.
+
+## What was wrong about the 48 MB
+
+It was said that solid railings cost 48 MB. They never did. The number was a second whole phones' city, 48,076,893 bytes, that
+would have lain on the server beside the first: one for iPhones, one for Android and small computers. A railing in the file
+itself takes some 10 bytes to draw and 30 to hold people. All of it together takes 0.94 MB more to download, in the one file
+that all phones share.
+
+## The tools for the pack
+
+Phones have their own, leaner pack of this city. These tools change that pack before it is cooked.
 
 | File              | What it does                                            |
 |-------------------|---------------------------------------------------------|
@@ -13,8 +51,8 @@ of the page or of the zone's build.
 | `holes-l12.json`  | 231 points in 31 fronts where l12 has such holes        |
 | `bare-l10b.json`  | 549 spots that lost a window, lamp or sign in l10b      |
 
-The phones' pack itself (L10) isn't kept anywhere, only the file that was cooked from it and is online. Whoever goes on makes that pack
-anew from the computers' one first.
+The phones' pack itself (L10) isn't kept anywhere, only the file that was cooked from it. Whoever cooks the phones' city again makes
+that pack anew from the computers' one first, and puts the railings in once more afterwards.
 
 Build the rays once: `cc -O3 -shared -fPIC -o ray.dylib ray.c`. Python needs numpy.
 
@@ -33,8 +71,8 @@ Build the rays once: `cc -O3 -shared -fPIC -o ray.dylib ray.c`. Python needs num
   places on people's ways.
 - **l12** is for measuring only and never goes out. In 31 of the 143 fronts that step back one looks through the house
   where computers have a wall.
-- **l12b** is the one to go out: those fronts keep their stand-in, and lamps come back up to 40 m from a way. It has not
-  been cooked.
+- **l12b** was to follow it: those fronts keep their stand-in, and lamps come back up to 40 m from a way. It has not
+  been cooked. If it ever is, it takes the place of the one phones' file and doesn't lie beside it.
 
 ```sh
 EYES=ways.json python3 -I redress.py FULL L10 l12b-bare.wspack changed.json holes-l12.json
@@ -50,7 +88,6 @@ numbers.
 - On phones the real walls begin to shrink at 88 m and end at 110 m. So stand-ins come between 66 and 86 m, not between
   118 and 138 m as on computers.
 - What one sees from the south gate keeps its stand-ins. There is no room for more there.
-- The cooked file must stay under 44,870,000 bytes.
 
 ## Known
 
