@@ -6,14 +6,37 @@ import list from '../assets/towers.json' with { type: 'json' };
 /** what a block can be (the room: src/look/towers/clothe.ts) */
 export const KINDS: Record<number, string> = { 0: 'plain', 1: 'homes', 3: 'shop', 5: 'tin', 6: 'cloth', 7: 'glow', 8: 'cage', 10: 'leaves' };
 export const FACE = { round: 6 } as const;
-/** What a corner says, in whole numbers of 12 bits stored 2,048 lower, as in shaders/front.ts. The lowest bits first: kind (4), face (3: +x -x +y -y +z -z, round), how broad its floor is (2); the lower 12 bits of
+/** What a corner says, in whole numbers of 12 bits stored 2,048 lower, as in shaders/front.ts. The lowest bits first: kind (4), face (3: +x -x +y -y +z -z, round), how broad its floor is (2), whether this is a window (1); the lower 12 bits of
  *  its house's number; the upper 2 of those and its lamp (6, 0: none); half its height in 1/64 m */
-export interface Says { kind: number; face: number; /** m, the lesser of its half sizes along the ground */ broad: number; house: number; lamp: number; high: number }
+export interface Says { kind: number; face: number; /** m, the lesser of its half sizes along the ground */ broad: number; house: number; lamp: number; high: number; /** a window of `openings`, just before its wall */ pane?: boolean }
 const SMALLER = 2048;
 export function packed(s: Says): [number, number, number, number] {
   const t = Math.min(1, Math.max(0, (s.broad - 1) / .8)), broad = Math.round(t * t * (3 - 2 * t) * 3), high = Math.round(s.high * 64);
   for (const [v, most] of [[s.kind, 15], [s.face, 6], [s.house, 9173], [s.lamp, 63], [high, 4095]] as const) if (!Number.isInteger(v) || v < 0 || v > most) throw new Error(`a tower says ${JSON.stringify(s)}: ${v} is over ${most}`);
-  return [s.kind + s.face * 16 + broad * 128, s.house % 4096, Math.floor(s.house / 4096) + s.lamp * 4, high].map((v) => v - SMALLER) as [number, number, number, number];
+  return [s.kind + s.face * 16 + broad * 128 + (s.pane ? 512 : 0), s.house % 4096, Math.floor(s.house / 4096) + s.lamp * 4, high].map((v) => v - SMALLER) as [number, number, number, number];
+}
+const fround = Math.fround, fract = (v: number): number => fround(v - Math.floor(v)), clamp = (v: number, a: number, b: number): number => Math.min(b, Math.max(a, v));
+/** the shader's own dice, number for number */
+export function die(v: number): number { const s = (Math.imul(Math.trunc(v) >>> 0, 747796405) + 2891336453) >>> 0, w = Math.imul((((s >>> ((s >>> 28) + 4)) ^ s) >>> 0), 277803737) >>> 0; return fround(fround(((w >>> 22) ^ w) >>> 0) / 4294967296); }
+/** what tells a wall's dice from those of the house's other walls, by face (the room counts: its own x times two and z times five) */
+const WAY = [10.5, 6.5, 8.5, 8.5, 13.5, 3.5] as const;
+/** m: of a window at a wall's edge no less than this is a face */
+const LEAST = .25;
+/** The windows of one wall of a block of homes, dark ones too: from where to where, along the wall and up, both from the block's middle. Just where `surface_tower` paints them, by the same dice.
+ *  A look of a zone gives way from 112 m on and is gone at 168 m (crates/stream/src/shaders.rs), and what is left are the colours of the corners: a wall 50 m high was a blank board there. With a face for each window it keeps them.
+ *  `middle`: m, how high the block stands as the room counts; `along`, `up`: its half sizes on this wall */
+export function openings(house: number, face: number, middle: number, along: number, up: number): [number, number, number, number][] {
+  const seed = fround(house / 9173), broad = die(house + 5) * 1.6 + 1.8, room = broad * .5 - .16, side = Math.floor(WAY[face]!), own = (x: number, y: number, k: number): number => die((x + 400) * 37 + (y + 400) * 517 + house + side * 71 + k), out: [number, number, number, number][] = [];
+  for (let i = Math.floor(-along / broad + seed * 17); i <= Math.floor(along / broad + seed * 17); i++) {
+    if (own(i, 3, 31) < .12) continue; const column = own(i, 7, 61), small = column <= .17, tall = column >= .86, large = column >= .6 && !tall;
+    for (let j = Math.floor((middle - up) / 3); j <= Math.floor((middle + up) / 3); j++) {
+      if (own(i, j, 83) < .07) continue; const w1 = own(i, j, 0), w2 = fract(w1 * 97.3), w3 = fract(w1 * 391.7);
+      const hx = Math.min(small ? .25 : tall ? .42 : large ? room * (w3 * .2 + .76) : w3 * .12 + .48, room), hy = small ? .27 : tall ? .98 : w2 * .16 + .6;
+      const x = (i + .5 - seed * 17) * broad - (w2 - .5) * Math.max(room - hx, 0) * 1.5, y = j * 3 + (small ? 2.02 : tall ? 1.16 : 1.62) - middle, at = [clamp(x - hx, -along, along), clamp(y - hy, -up, up), clamp(x + hx, -along, along), clamp(y + hy, -up, up)] as [number, number, number, number];
+      if (at[2] - at[0] >= LEAST && at[3] - at[1] >= LEAST) out.push(at);
+    }
+  }
+  return out;
 }
 /** 1.6 times the open sky, as the room lights them all (its behind(..., CLOCK, 1.6)); from below comes .3 of that */
 const K = 2 / Math.PI * 1.6, SKY = DISTRICT.sky.map((v) => v * K), LAMPS = list.lamps as number[][];
@@ -144,7 +167,7 @@ fn surface_tower(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let homes = select(0.0, wall, kind == 1u);
   let blank = select(0.0, 1.0, kind == 0u);
   // (the room counts: its own x times two and z times five)
-  let w = @Wall(house, floor(array<f32, 6>(10.5, 6.5, 8.5, 8.5, 13.5, 3.5)[face]));
+  let w = @Wall(house, floor(array<f32, 6>(${WAY.join(', ')})[face]));
 
   // ---- what the wall is made of
   let stuff = @die(house + 77.0);
@@ -232,6 +255,13 @@ fn surface_tower(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
     let unit = @box(ac, vec2f(.38, .23), soft) * step(@own(w, id, 113.0), .3) * there * fine;
     let fan = @s(.19, .16, length(ac + vec2f(.12, 0.0))) * (near * .6 + .2);
     c = mix(stone, vec3f(.5, .49, .45) * (1.0 - fan * .75), unit * .85) * (falls + spill + lamped) * (mix(1.0, .34, hole * fine) * (1.0 - pane * fine * (1.0 - frame) * .9)) + windows + glass + vec3f(1.0, .7, .4) * (bulb * @s(.11, .05, length(to)) * 4.0);
+    // Past this shader a wall keeps what lies between its windows, and each window (src/towers.ts) its own mean: a lit room behind its curtain, or dark glass with a little sky in it
+    if (p.dist > 240.0) {
+      let hangs = mix(step(.7, w4) * saturate((fract(w4 * 11.0) * .9 - .3) / half.y * .5 + .5), saturate(.8 - fract(w4 * 7.0) * .75), drawn);
+      let burns = hue * ((w3 * w3 * 2.0 + .55) * 2.1) * mix(vec3f(.7), dye * .5, hangs);
+      let dark = mix(SKY * (w3 * w3 * .38 + .045), dye * falls * .2, hangs * step(.35, w2)) + stone * falls * .08;
+      c = select(stone * falls * .92, mix(dark, burns, on), ((said.x >> 9u) & 1u) == 1u);
+    }
   }
   if (level && great > 0.0 && kind < 2u) { c = mix(c, @floor(p, m, paint, falls, house, seed, face == 2u, wide), great); }
   // a cage: bars before a dark room that has a little light of its own

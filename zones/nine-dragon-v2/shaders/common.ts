@@ -253,6 +253,13 @@ fn @falls(air: vec4f, n: vec3f, sun: f32) -> vec3f {
   let all = mix(${v3(HOUR.ground)}, ${v3(HOUR.sky)}, n.y * .5 + .5) * mix(${n(HOUR.least)}, 1.0, air.a);
   return (all + air.rgb * ${n(HOUR.thrown)} + ${v3(HOUR.sun)} * (max(dot(n, ${SUN}), 0.0) * sun)) * ${n(1 / Math.PI)};
 }`,
+  /** The level way along a wall, in steps of 1.4 degrees. A normal comes to the shader in half floats, right to a 2,000th: straight from it, a place 200 m from the city's middle lay up to 10 cm off along its wall, each dot by another bit, and whatever is
+   *  painted there by metres was torn to grains */
+  along: `
+fn @along(n: vec3f) -> vec3f {
+  let turn = round(atan2(n.x, n.z) * ${n(128 / Math.PI)}) * ${n(Math.PI / 128)};
+  return vec3f(cos(turn), 0.0, -sin(turn));
+}`,
   /** The light on what stands past the border (src/outside.ts): the city's cells end there. So much day that its walls are as dark as the city behind them: with .25 they stood pale before it. Its faces to the city keep the city's own. */
   dayed: `
 fn @dayed(light: vec3f, at: vec3f, n: vec3f) -> vec3f {

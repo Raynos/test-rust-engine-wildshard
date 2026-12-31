@@ -7,7 +7,6 @@ import { castsShadow, far, throwsShade } from '@engine2/sdk';
 import { lookOf, sorted, type Look } from './builds.ts';
 import { EDGE, shapesOf, type LeafPicture, type Stuff } from './convert.ts';
 import { piecesOf, plainer, type Piece } from './dressed.ts';
-import { bayOf } from './overstairs.ts';
 import { hasFronts, room, type City } from './room.ts';
 import { NEAR } from './leaves.ts';
 
@@ -37,8 +36,7 @@ export function fronts(city: City, into: Group, materials: Record<Stuff, Materia
   for (const cell of list.cells) for (const f of list.in(cell)) {
     if (!built.has(room.keyOf(f))) { tell('fronts only painted'); continue; }
     const frame = new Matrix4().makeRotationY(f.turn * Math.PI / 180).setPosition(f.at[0], f.at[1], f.at[2]), edge = (x: number): boolean => { const a = f.turn * Math.PI / 180, r = 1.4; return Math.max(Math.abs(f.at[0] + x * Math.cos(a)), Math.abs(f.at[2] - x * Math.sin(a))) > EDGE - r; }, place = (x: number, y: number, z = 0): Matrix4 => frame.clone().multiply(turn.makeTranslation(x, y, z)); tell('fronts');
-    for (const own of f.bays) {
-      const b = bayOf(f, own);
+    for (const b of f.bays) {
       if (edge(b.x) || edge(b.x + b.wide)) continue; const m0 = place(b.x + b.wide / 2, b.y + b.high / 2).elements; if (!within(m0[12]!, m0[13]!, m0[14]!)) continue;
       const here = { level: 0 as 0 | 1, deep: .3, out: f.reach, up: b.y, street: !!b.walk, phone: false, wall: NIGHT }; tell('bays');
       if (b.fill.is !== 'wall' && b.fill.is !== 'own') {

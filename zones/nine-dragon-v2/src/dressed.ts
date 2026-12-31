@@ -55,6 +55,12 @@ export type Skin = 'scan' | 'leaf' | 'cloth' | 'awning' | 'goods' | 'rock';
 /** Districts that keep their paving damp (the `damp` in their look.ts): 1 so that lamps lie in it, 2 soaked and dark, slab by slab, 3 as wet as its paint says, and lighter while its lamps burn (`stone`, in the room the square's alone. All but the Night Market have their lamps lying in it, assets/lines.json). */
 const DAMP: Record<string, 1 | 2 | 3> = { ...Object.fromEntries('black-streets engine-row foundry-rolls foundry hum-street kitchen-line porters-row red-door riverside riverside-street station-road the-well west-market'.split(' ').map((k) => [k, 1])), 'night-market': 2, 'dragon-gate': 3 };
 export interface Piece extends Drawn { skin: Skin; /** the small goods of the rooms that stand open, which the room draws only close by */ goods?: boolean; /** how wet its paving is kept */ damp?: 1 | 2 | 3; /** m from the eye: its copies thin out and are gone, and not with their size */ leaves?: readonly [number, number]; /** all its places: its geometry is the first of them, and the others are not in it */ places?: Matrix4[]; /** and the dye of each */ dyes?: Float32Array; /** it wears the plain city's light, not a district's */ city?: true; district: string; /** its boxes, in the order they were drawn */ laid: readonly Laid[]; /** and its straight bars */ bars: readonly Bar[]; /** and its leaves, and the stems among them */ grown?: readonly Leafed[]; stems?: readonly Stemmed[] }
+/** Paving that the room leaves out where people walk. Lady Sung's street: right of her house its solid floor goes 1 m further than its stones, and through that strip one saw the quay 46 m below. One more row of the same stones, along (m) and across, by the street's own measures (its where.ts) */
+const PAVED: Record<string, (look: any) => void> = { 'riverside-street': ({ wet }) => {
+  const turn = 20.5 * Math.PI / 180, c = Math.cos(turn), s = Math.sin(turn), y = 110.03, [from, to, near, far] = [2.42, 6.9, -5.79, -6.86], at = (l: number, w: number, h: number): P3 => [-93.1 + c * l - s * w, h, -17.6 + s * l + c * w], lay = (l: number, m: number, h: number, paint: object, uv?: object): void => wet.quad(at(l, near, h), at(m, near, h), at(m, far, h), at(l, far, h), paint, uv);
+  lay(from, to, y - .012, { scan: 'plain', tint: [.012, .01, .009], wet: .5 });
+  [.93, .8, 1.08, .88].forEach((k, i) => { const wide = (to - from) / 4, l = from + i * wide; lay(l + .006, l + wide - .006, y, { scan: 'paving-granite', tint: [1.7 * k, 1.24 * k, .88 * k], wet: .12 + i * .05, grime: .4 + i * .1 }, { u0: i * 1.3, v0: i * .7 }); });
+} };
 export interface Dressed { pieces: Piece[]; lamps: Lamp[]; panes: any[]; boards: any[]; bills: any[]; prints: any[]; solids: any[]; /** what of a district stops light, by the room's own list (src/zone/city/dress.ts, relists): far less than what it draws, or a sign's own case would darken the wall it hangs on */ stops: any[]; /** all boxes of all districts */ boxes: Boxes }
 
 const SKINS: readonly (readonly [string, Skin])[] = [['near', 'scan'], ['wet', 'scan'], ['green', 'leaf'], ['cloth', 'cloth'], ['awnings', 'awning'], ['sails', 'awning'], ['goods', 'goods'], ['rock', 'rock']];
@@ -76,6 +82,8 @@ const hung = (all: readonly { name: string; at: Matrix4 }[]): { name: string; at
 ];
 /** Lamps that the room hangs in a district's look.ts and not where it draws its shapes: Black Streets has no others. Only those that burn all the time, with what they hang on where it stands here. In the city's metres */
 const MORE = more as unknown as Record<string, readonly Lamp[]>;
+/** The lamps before the rooms' doors. m: how far they reach (its src/zone/city/indoors.ts, REACH), and how near its lamp a door's pane begins; what is left of one before a door that is only ajar */
+const DOOR = { reach: 8, wide: 2.5, ajar: .3 } as const;
 /** `only`: some districts alone, for quick looks */
 export function dress(only?: (district: string) => boolean, boxes = new Boxes()): Dressed {
   plainer();
@@ -83,6 +91,7 @@ export function dress(only?: (district: string) => boolean, boxes = new Boxes())
   for (const [path, draw] of Object.entries(room.districts) as [string, (o: { phone: boolean }) => any][]) {
     const district = path.split('/').at(-2)!; if (only && !only(district)) continue;
     const d = draw({ phone: false }), at = [d.at?.x ?? 0, d.at?.y ?? 0, d.at?.z ?? 0] as const, moved = <T extends { at: P3 }>(l: T): T => ({ ...l, at: [l.at[0] + at[0], l.at[1] + at[1], l.at[2] + at[2]] });
+    PAVED[district]?.(d.look);
     const add = (skin: Skin, name: string, s: any, up = 0): void => {
       for (const k of ['panes', 'boards', 'bills'] as const) for (const q of s?.[k] ?? []) out[k].push(moved(q));
       if (!s?.triangles) return;
@@ -106,6 +115,11 @@ export function dress(only?: (district: string) => boolean, boxes = new Boxes())
     const there = (s: any): any => ({ ...s, x: s.x + at[0], y: s.y + at[1], z: s.z + at[2] }); out.stops.push(...(d.solids ?? []).map((s: any) => ({ ...there(s), district }))); /* (`d.solids` is what the light has, coarse and with doorways shut; people walk on `d.ground.solids` alone, as in the room's dress.ts) */ out.solids.push(...(d.ground?.solids ?? []).map(there));
   }
   // (the open doors of the rooms belong to no district: what one sees through them, and their signs. Their wood is in src/own.ts)
-  if (!only || only('the-city')) { const { panes, boards } = JSON.parse(readFileSync(new URL('../assets/doors.json', import.meta.url), 'utf8')) as { panes: object[]; boards: object[] }; out.panes.push(...panes); out.boards.push(...boards); }
+  if (!only || only('the-city')) {
+    const { panes, boards, lamps } = JSON.parse(readFileSync(new URL('../assets/doors.json', import.meta.url), 'utf8')) as { panes: { at: P3 }[]; boards: object[]; lamps: (Omit<Lamp, 'reach' | 'kind'> & { reach?: number })[] }; out.panes.push(...panes); out.boards.push(...boards);
+    // Before each of them burns a lamp, low, so that its light lies on the ground there (its src/zone/open/rooms.ts, `burns`: the room lights those within 30 m). A door that is only ajar shows no room, and its lamp has less than a third.
+    // (those with a reach of their own hang over the plain city's landings: its light has them)
+    for (const { at, colour, power, reach } of lamps) if (!reach) { const open = panes.some((p) => Math.hypot(p.at[0] - at[0], p.at[1] - at[1], p.at[2] - at[2]) < DOOR.wide); out.lamps.push({ at, colour, power: open ? power : power * DOOR.ajar, reach: DOOR.reach, kind: 'lamp' }); }
+  }
   return out;
 }

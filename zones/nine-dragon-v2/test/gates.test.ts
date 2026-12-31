@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { BoxGeometry, BufferAttribute, BufferGeometry, Group, InstancedMesh, Matrix4, Mesh } from 'three';
 import { BEAM, finer, pieces } from '../src/edges.ts';
 import { DISTRICT } from '../shaders/common.ts';
-import { HALL, HALL_SOLIDS, RAMP, cleared, gates, OPENING, ramped } from '../src/gates.ts';
+import { HALL, HALL_SOLIDS, RAMP, cleared, gates, inPass, OPENING, ramped } from '../src/gates.ts';
 
 /** the area of what stands steep, and of what lies level, inside the opening and in all */
 function areas(g: BufferGeometry) {
@@ -77,4 +77,13 @@ test('the evening sun does not shine through the western tunnel into the hall, a
   const [x, y] = DISTRICT.towards as unknown as [number, number, number], up = y / -x, lit = (at: number): number => BEAM.y[0] - up * (at - BEAM.x[1]);   // how high at this place the light still comes in under the beam
   assert.ok(x < -.9 && lit(RAMP.from[0]) < RAMP.from[1] - .3, `${lit(RAMP.from[0])}`); assert.ok(OPENING.high - up * (HALL.x[0] + 250) > HALL.floor);   // (without it, it did)
   assert.ok(BEAM.y[0] > 5 && BEAM.y[1] > OPENING.high && BEAM.z[0] < OPENING.z[0] && BEAM.z[1] > OPENING.z[1]);
+});
+test('the roads from the south and the north are open: as wide as the road, and past the gatehouse on the dam', () => {
+  // (the lengths as the room has them: origins of the copies, middles of the boxes)
+  const railing = [-6.78, -4.83, -2.89, -.94, 1, 2.94, 4.89, 6.83].map((x) => [x, 250.22, 249.32] as const), stays = railing.filter((p) => !inPass(...p)).map(([x]) => x);
+  assert.deepEqual(stays, [-6.78, 6.83]); assert.deepEqual([-6.78, -4.83, 4.89, 6.83].filter((x) => !inPass(x, 250.72, 249.32)), [-6.78, 6.83]);
+  assert.ok(inPass(9.12, 250.49, -242.37) && inPass(8.99, 250.49, -242.38)); for (const [x, z] of [[16.35, -241.57], [-9.82, -232.66], [3.63, -232.45], [-1.4, -239.9]] as const) assert.ok(!inPass(x, 250.49, z), `${x} ${z} stays`);
+  // (the kerb and the paving stay: they are the floor of the way)
+  assert.ok(!inPass(1, 249.91, 249.71) && !inPass(1, 249.87, 247.6));
+  const o = new InstancedMesh(new BoxGeometry(1.94, 1.2, .12), undefined, railing.length), of = new Group().add(o); railing.forEach((p, i) => o.setMatrixAt(i, new Matrix4().makeTranslation(...p))); assert.equal(cleared(of).copies, 6); assert.equal(o.count, 2);
 });

@@ -58,6 +58,11 @@ export const HALL_SOLIDS: readonly Box[] = (() => {
   const wall = (z: number): Box => ({ x: (HALL.x[0] - .5 + HALL.x[1]) / 2, y: MIDDLE + (HALL.floor + HALL.high) / 2, z, hx: (HALL.x[1] - .5 - HALL.x[0]) / 2, hy: (HALL.high - HALL.floor) / 2, hz: .2 });
   return [wall(HALL.z[0] - .2), wall(HALL.z[1] + .2), { x: (x0 + x1) / 2 + Math.sin(tilt * 2) * deep, y: MIDDLE + (y0 + y1) / 2 - Math.cos(tilt * 2) * deep, z: (RAMP.z[0] + RAMP.z[1]) / 2, hx: long / 2, hy: deep, hz: (RAMP.z[1] - RAMP.z[0]) / 2, rot: { x: 0, y: 0, z: Math.sin(tilt), w: Math.cos(tilt) } }];
 })();
+/** What stands across the roads from the south and the north: V2 ends there, so Shutter Street has a railing over the sea, and the dam's parapet goes on beside the gatehouse, which stands in the road's middle. On foot nobody came in or out.
+ *  Six lengths of the railing go, as wide as the road and its verges, and the one length of parapet right of the gatehouse (on its left the gatehouse and the next length leave no gap). Metres, by the middle of a copy or a box. */
+export const PASSES = [{ x: [-5.5, 5.5], z: [249.2, 249.45] }, { x: [8.3, 9.7], z: [-242.6, -242.1] }] as const;
+/** Does a thing that stands here stand in one of those two ways? m, heights as the room counts them */
+export const inPass = (x: number, y: number, z: number): boolean => y > MIDDLE + .15 && y < MIDDLE + 1.5 && PASSES.some((p) => x > p.x[0] && x < p.x[1] && z > p.z[0] && z < p.z[1]);
 const E = .03;
 /** Inside the hall and off its walls? m, heights as the room counts them */
 export const inHall = (x: number, y: number, z: number): boolean => x > HALL.x[0] - E && x < HALL.x[1] + .2 && z > HALL.z[0] + E && z < HALL.z[1] - E && y > MIDDLE + .1 && y < MIDDLE + HALL.high + E;
@@ -76,7 +81,7 @@ export function cleared(of: Object3D): { triangles: number; copies: number } {
   const m = new Matrix4(), e = m.elements, gone = { triangles: 0, copies: 0 };
   for (const o of [...of.children]) {
     if (o instanceof InstancedMesh) {
-      const stays: number[] = []; for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, m); if (!inHall(e[12]!, e[13]!, e[14]!)) stays.push(i); }
+      const stays: number[] = []; for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, m); if (!inHall(e[12]!, e[13]!, e[14]!) && !inPass(e[12]!, e[13]!, e[14]!)) stays.push(i); }
       if (stays.length === o.count) continue; gone.copies += o.count - stays.length; stays.forEach((i, n) => { o.getMatrixAt(i, m); o.setMatrixAt(n, m); if (o.instanceColor) o.instanceColor.copyAt(n, o.instanceColor, i); }); o.count = stays.length; if (!o.count) of.remove(o);
     } else if (o instanceof Mesh && !o.userData.panels && (o.geometry as BufferGeometry).index) {
       const g = o.geometry as BufferGeometry, p = g.getAttribute('position'), ix = g.index!.array, { x, y, z } = o.position, at = (i: number): [number, number, number] => [x + p.getX(i), y + p.getY(i), z + p.getZ(i)]; let left: number[] | undefined;

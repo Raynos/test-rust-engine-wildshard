@@ -18,10 +18,13 @@ export const within = (d: string): string => `${d} * max(${f(PAINTED[1] / .9)} /
 /** the mean of @front's far walls, and of the light in them: what a point keeps past 240 m, and what far_home divides by */
 const WALLS = v3([.2, .19, .155]), LAMPS = v3([.251, .179, .121]), DYE = [.42, .39, .33] as const;
 /** The same light on the houses past the border (src/outside.ts), as one sees it and not as it adds up: their lit windows are many times brighter than white, and the plain mean of that stood at 1,100 m twice as bright as the same houses at 700 m. In the city its own dark air lies before the walls, there the plain mean is right. */
-const OUTER_LAMPS = v3([.11, .1, .085]), lampsAt = (p: string): string => `select(${LAMPS}, ${OUTER_LAMPS}, max(abs(${p}.x), abs(${p}.z)) > 250.012)`;
+/** So much of their windows' light stays in the colour that the outer houses are painted with. With all of it the low ones, where little day falls, were more lamp than wall, and turned pale from 700 m on, where the far look goes and leaves that colour alone: 82 to 113 of 255 from 900 to 1,100 m.
+ *  far_home reckons with the same, so nothing changes before. */
+const GLOW = .2;
+const OUTER_LAMPS = v3([.11 * GLOW, .1 * GLOW, .085 * GLOW]), lampsAt = (p: string): string => `select(${LAMPS}, ${OUTER_LAMPS}, max(abs(${p}.x), abs(${p}.z)) > 250.012)`;
 
 export const home = shader({
-  name: 'home', uses: ['air', 'falls', 'dayed', 'odd', 'end', 'comes'], textures: ['suns', 'noise', 'colour', 'slope', 'streaks'], extra: ['aKind', 'aAcross', 'aUp', 'aOwn'], kinds: ['aKind'],
+  name: 'home', uses: ['air', 'falls', 'along', 'dayed', 'odd', 'end', 'comes'], textures: ['suns', 'noise', 'colour', 'slope', 'streaks'], extra: ['aKind', 'aAcross', 'aUp', 'aOwn'], kinds: ['aKind'],
   code: WALL + FIELDS + /* wgsl */ `${SUN_AT}
 ${TONES}
 fn @rained(c: vec3f, o: @Old, pores: f32) -> vec3f { return c * mix(vec3f(1.06, 1.05, 1.03), vec3f(.6, .6, .56), o.stain) * ((1.0 - o.runs * .42) * (o.mid.a * .16 + .92) * pores); }
@@ -175,7 +178,7 @@ fn surface_home(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   if (near > 0.0) {
     let all = array<f32, ${PLASTERS.length}>(${PLASTERS.map(f).join(', ')});
     let k = select(min(5, i32(@pcg(i32(round(H * 1000000.0))) * 6.0)), 6 + i32(@odd(vec2f(own, 3.0)) * 3.0), painted > 0.0) * 6;
-    let t = vec3f(n.z, 0.0, -n.x);
+    let t = @along(n);
     let on = vec2f(dot(p.pos, t), y);   // (along the wall itself: many a house stands askew)
     let size = vec2f(${f(ATLAS.size / W)}, ${f(ATLAS.size / H)});
     let scale = size / all[k + 2];

@@ -1,16 +1,16 @@
 {
- "rows": 383,
- "lamps": 9405,
+ "rows": 387,
+ "lamps": 9529,
  "form": "square roots up to 192",
  "sums": {
-  "light-back.br": "05aa28e28b19dd5f5bd8295209f05d609036935cb0e4eb24303c5ff4730d4c4f",
-  "light-far.br": "0ceeff335a18cf1cbf9cb27b593551fd3b8bdcbe6b212ac7dbaa8f1dfba47bd0",
-  "light-way.br": "930f242d08c80bfb102667003db76412f32d4280e64262f0a92d9aa3adf5ed2b",
+  "light-back.br": "0ea704dbde1c77a8f346698c8fbdf0b22dad4ef1003de311814f815131048782",
+  "light-far.br": "c98361c41921c87f36c2f0fc22f8a0b4381f2742d212ac930264db672587a5b7",
+  "light-way.br": "3e69678097ef84e796542ddf532c717e8b99eae2c797aefd3bd07f8feb78b0fb",
   "light-ours.png": "878bc2d6da9111c2f722e43cd0b1b90b7b45f395d8d9ccc9b4844f0a8b600247",
-  "light-names.br": "c035775b2290e69b6f753793aac42880b6138a0454833fdfc5d2e4784ab82b73",
-  "light-lamps.br": "376c6854e3a8717447006280224988486a8a4c38d383fb5d566254ecf24e1917",
-  "light-lists.png": "80ea9469bcb5314d45c2a793962f7474b8ca9fdf7258d4aca9f92a6b9c446e01",
-  "light-seen.png": "e314f3bb52b0f1bcc9c8812f16b3a59c58500772487e4bf34812cf5674f010cf",
-  "light-ends.png": "7771d2b661f0d175059c0cf7506655621436229e9aace8774cc1946a2ba132cb"
+  "light-names.br": "f5615418374d99398478d4338910b2ed62d1392e1c0a149a1bf21dd14cf47b70",
+  "light-lamps.br": "04d84b66b7a9dd92f198c016c8f64d2f549d93eeddce33c684f982f4f3cc521b",
+  "light-lists.png": "0183722e90a25bd19a3385dc04a7b08175b3ab84b6cca2323a012d61845203ad",
+  "light-seen.png": "37fa1ec51c6d1c249f11cdb7331d688fbef5550e196209a007b4c0e7f0a83ef5",
+  "light-ends.png": "b0ec3d52789f7c260979073e570419c88a8a77cc8b5d580356e12e6c2505276a"
  }
 }

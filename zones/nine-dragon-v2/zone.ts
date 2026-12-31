@@ -17,7 +17,7 @@ import { fronts } from './src/fronts.ts';
 import { own as byHand } from './src/own.ts';
 import { flat, type Pane } from './src/flat.ts';
 import { flats, SINKS } from './src/flats.ts';
-import { cleared, HALL_SOLIDS, ramped } from './src/gates.ts';
+import { cleared, HALL_SOLIDS, inPass, ramped } from './src/gates.ts';
 import { quarter } from './src/quarter.ts';
 import { whole, type Stood } from './src/whole.ts';
 import { dark } from './src/grade.ts';
@@ -32,6 +32,7 @@ import { besides, deep, opened, plain, stand, standIns, stays } from './src/plai
 import { plainCity, room } from './src/room.ts';
 import { counted } from './src/simpler.ts';
 import { bodies } from './src/bodies.ts';
+import { sideRails } from './src/side-rails.ts';
 import { besideWays, solids } from './src/solids.ts';
 import { towers } from './src/towers.ts';
 import { block, land, sign, water } from './shaders/city.ts';
@@ -111,7 +112,7 @@ export default defineZone({ slug: 'nine-dragon-v2', name: 'Nine Dragon City', se
   if (process.env.NINE_STAY) for (const o of [...world.children]) if (!/^(land|water|once|city (?!small))/.test(o.name)) world.remove(o);
   deep(world, drawn);
   // (NINE_RAILS=all: with the plain city's bicycles, pipes and other slight things too)
-  const rails = besides(city, process.env.NINE_RAILS === 'all'), under = [...new Set([...city.under, ...dressed.solids, ...opened(city, boxes), ...FILLED, ...HALL_SOLIDS])], middles = Object.values(ways as unknown as Record<string, [number, number, number][]>).map((w) => w.map(([x, y, z]) => [x, y + MIDDLE, z] as const));
+  const rails = [...besides(city, process.env.NINE_RAILS === 'all'), ...sideRails()], under = [...new Set([...city.under, ...dressed.solids, ...opened(city, boxes), ...FILLED, ...HALL_SOLIDS])].filter((b) => !inPass(b.x, b.y, b.z)), middles = Object.values(ways as unknown as Record<string, [number, number, number][]>).map((w) => w.map(([x, y, z]) => [x, y + MIDDLE, z] as const));
   // The balconies and coolers of the plain city's fronts that somebody walks into are solid too (src/bodies.ts), and drawn walls and things beside the main ways (src/standing.ts), in the whole city. In a trial of a part only with NINE_BODIES=1 and NINE_BESIDE=1; =0 leaves them out of the whole one.
   const all = !only && !reach && !process.env.NINE_QUARTER && !process.env.NINE_STAY, firm = (said: string | undefined): boolean => said ? said !== '0' : all;
   const jutting = firm(process.env.NINE_BODIES) ? bodies(city, [...city.solids, ...under, ...rails], middles) : undefined;
@@ -119,7 +120,7 @@ export default defineZone({ slug: 'nine-dragon-v2', name: 'Nine Dragon City', se
   const way = { ...cleared(world), ramp: ramped(world) }; if (!way.ramp && !process.env.NINE_NEAR && !process.env.NINE_ONLY && !process.env.NINE_SOLID) throw new Error('No paving found at the western road, so there is no ramp through the station: src/gates.ts');
   if (firm(process.env.NINE_BESIDE)) besideWays(world, middles, held);
   // (after all that puts something up or takes it away) Houses that the plain city has nothing whole for get a plain far shape, the largest hole for each KB first: whoever needs room cuts assets/calm.json from below, whoever has some takes the next from assets/calm-later.json
-  const plains = calmly(world, /* (a bundle whose large pieces stay needs none) */ calmed.flatMap((h) => h.things).filter((n) => !LARGE_OF.has(n)), all);
+  const plains = calmly(world, /* (a bundle whose large pieces stay needs none) */ calmed.flatMap((h) => h.things).filter((n) => !LARGE_OF.has(n)), all, new Set(calmed.flatMap((h) => ('hangs' in h ? h.things : []))), !!process.env.NINE_BOTH);
   // (the round tower at the back has lit windows past 1,100 m too)
   const farWindows = !all ? undefined : panes(city, world, glows);
   // (only what is solid, for walks: crates/physics/examples/routes.rs)

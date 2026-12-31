@@ -77,7 +77,7 @@ fn @laid(p: PixelIn, m: MaterialRow, layer: u32, wet: f32, n: vec3f, level: bool
   if (!plain) { w0 = ws_long(ws_once(m, $rough, 0u), middle, along, finest, reads).rg; } //dry
   let w0 = ws_long(ws_once(m, $rough, 0u), middle, along, finest, reads).rg; //lines
   let high = s0.b;
-  let on = select(vec2f(dot(P, normalize(vec3f(n.z, 0.0, -n.x) + 1e-4)), T.y), P.xz, level);
+  let on = select(vec2f(dot(P, @along(n)), T.y), P.xz, level);
   let grain = ws_once(m, $noise, 0u);
   let n1 = ws_wide(grain, on * .071, g * .071);
   let n2 = ws_wide(grain, vec2f(on.x + on.y * .3, on.y) * .61, g * .61);
@@ -271,7 +271,7 @@ const without = (marks: readonly string[], code: string): string => code.split('
 const LEAVES = { stuff: ['lines', 'pole', 'either', 'city'], outer: ['lines', 'pole', 'either', 'street'], bar: ['lines', 'walls', 'street'], paved: ['dry', 'street', 'pole', 'walls', 'either', 'city'] } as const;
 const cut = (name: keyof typeof LEAVES): string => { const all = without(LEAVES[name], SCAN), [first, rest] = all.split("  //only the city's ends here\n"); return name === 'outer' ? `${first}}` : first! + rest!; };
 const built = (name: keyof typeof LEAVES) => shader({
-  name, district: name === 'paved', uses: ['air', 'lit', 'falls', 'end'], textures: [...(name === 'paved' ? [] : ['suns']), 'colour', 'slope', 'rough', 'noise', 'streaks'], extra: ['aCode', 'aTop', 'aFoot', 'aYaw'], kinds: ['aCode'],
+  name, district: name === 'paved', uses: ['air', 'lit', 'falls', 'along', 'end'], textures: [...(name === 'paved' ? [] : ['suns']), 'colour', 'slope', 'rough', 'noise', 'streaks'], extra: ['aCode', 'aTop', 'aFoot', 'aYaw'], kinds: ['aCode'],
   code: /* wgsl */ `${name === 'paved' ? '' : SUN_AT}
 ${cut(name)}
 fn surface_${name}(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {

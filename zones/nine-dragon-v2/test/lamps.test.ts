@@ -16,3 +16,7 @@ test('every lantern that is drawn in Black Streets has its lamp', () => {
   for (const g of glass) assert.ok(lamps.some((l) => g.distanceTo(new Vector3(...l.at)) < .5), `no lamp at the lantern ${g.toArray().map((v) => v.toFixed(2))}`);
   for (const l of lamps) assert.ok(glass.some((g) => g.distanceTo(new Vector3(...l.at)) < .5), `no lantern at the lamp ${l.at}`);
 });
+test('before every room one can go into burns its lamp, and First Station has three beside whoever stands in its hall', () => {
+  const lamps = dress((id) => id === 'the-city').lamps; assert.equal(lamps.length, 124); assert.equal(lamps.filter((l) => l.power === 20).length, 114); assert.equal(lamps.filter((l) => l.power === 6).length, 10);
+  const here = lamps.filter((l) => new Vector3(-58.5, 8.85, -4).distanceTo(new Vector3(...l.at)) < l.reach); assert.equal(here.length, 3); assert.ok(lamps.every((l) => l.reach === 8 && l.kind === 'lamp'));
+});

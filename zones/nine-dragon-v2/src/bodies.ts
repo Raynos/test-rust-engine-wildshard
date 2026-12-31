@@ -67,6 +67,16 @@ export function clearOf(ways: readonly Line[], /** m: to each side of the middle
   };
 }
 
+/** m: a walker needs so much of a way beside a balcony, half of it to each side of the way's middle. By that rule all of V2's balconies stay, also the eight over a main way's stairs: 1.25 m is the least that is left there (29 December 2026) */
+export const NEEDS = .9;
+/** m: a balcony's railing, as the walled ones have it, and half its thickness */
+const RAIL = .95, BAR = .045;
+/** The railing round a balcony of which only the floor is broad: bars, which `broad` leaves out. Its front and its two sides, up from that floor */
+export function railed(floor: Box): Box[] {
+  const q = turned(floor), at = (x: number, y: number, z: number, hx: number, hz: number): Box => { const p = new Vector3(x, y, z).applyQuaternion(q); return { ...floor, x: floor.x + p.x, y: floor.y + p.y, z: floor.z + p.z, hx, hy: RAIL / 2, hz }; }, up = floor.hy + RAIL / 2;
+  return [at(0, up, floor.hz - BAR, floor.hx, BAR), ...[-1, 1].map((s) => at(s * (floor.hx - BAR), up, -BAR, BAR, floor.hz - BAR))];
+}
+
 /** The boxes that a thing is drawn as, without its knobs, bars and leaves. `m`: where it hangs */
 export function broad(block: any, is: string, m: Matrix4): Box[] {
   const out: Box[] = [], at = new Vector3(), size = new Vector3(), q = new Quaternion();
@@ -80,7 +90,7 @@ export function broad(block: any, is: string, m: Matrix4): Box[] {
 
 /** The boxes of the fronts' balconies and coolers that somebody on foot gets to. `solid`: all that is solid without them. `ways`: the main ways, which stay open. In the room's metres, as the other boxes are. */
 export function bodies(city: City, solid: Iterable<Box>, ways: readonly Line[]): { boxes: Box[]; told: Record<string, number> } {
-  plainer(); const around = new Around(solid), clear = clearOf(ways), told: Record<string, number> = {}, whole: Box[][] = [], tell = (k: string, n = 1): void => { told[k] = (told[k] ?? 0) + n; };
+  plainer(); const around = new Around(solid), clear = clearOf(ways), passes = clearOf(ways, NEEDS / 2), told: Record<string, number> = {}, whole: Box[][] = [], tell = (k: string, n = 1): void => { told[k] = (told[k] ?? 0) + n; };
   const list = new room.CityFronts(room.packFronts(city.solids, undefined, new Set(), room.feetOf(city.solids, (b: any): boolean => city.kind(b) === 'wall'))), built = new Set(city.solids.flatMap((b) => (b.paint && hasFronts(city, b) ? [room.nameOf(b)] : [])));
   const shift = new Matrix4();
   for (const cell of list.cells) for (const f of list.in(cell)) {
@@ -91,9 +101,9 @@ export function bodies(city: City, solid: Iterable<Box>, ways: readonly Line[]):
       const one = (is: string, x: number, y: number, draw: (block: any) => void): void => {
         if (!KINDS.has(is)) return; tell(is);
         const block = new room.Block(); draw(block); const m = frame.clone().multiply(shift.makeTranslation(x, y, 0)), own: Box[] = [];
-        own.push(...broad(block, is, m));
+        own.push(...broad(block, is, m)); if (is === 'balcony' && own.length === 1) own.push(...railed(own[0]!));
         // All of it or nothing: a balcony with one side open would catch whoever comes in there.
-        if (!own.some((o) => inTheWay(o, around))) return; if (!own.every(clear)) { tell(`${is} on a main way`); return; } tell(`${is} in the way`); whole.push(own);
+        if (!own.some((o) => inTheWay(o, around))) return; if (!own.every(is === 'balcony' ? passes : clear)) { tell(`${is} on a main way`); return; } tell(`${is} in the way`); whole.push(own);
       };
       if (b.fill.is === 'balcony') { const [x, y] = room.jointOf(b); one('balcony', x, y, (block) => room.fillerOf(b.fill.is)?.(block, b.fill, b, here)); }
       for (const it of b.hung) one(it.is, b.x + b.wide / 2 + it.x, b.y + it.y, (block) => room.hangerOf(it.is)?.(block, it, b, here));
