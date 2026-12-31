@@ -175,13 +175,26 @@ fn facing(t: &Tri) -> Vec3 {
 }
 
 /// Which of `own` hold people where neither file has anything: high steep ones, and then what lies on them, as the top of a wall does.
-pub fn unseen(seen: &Bvh, rich: &Bvh, own: &[Tri]) -> Vec<bool> {
+/// `rich` is all that is solid in the richer file. Not even a low wall of it may stand there: only the floor doesn't count.
+pub fn unseen(seen: &Bvh, rich: &[Tri], own: &[Tri]) -> Vec<bool> {
+    let steep: Vec<Tri> = rich
+        .iter()
+        .filter(|t| facing(t).y.abs() <= 0.7)
+        .copied()
+        .collect();
+    let (rich, steep) = (Bvh::new(rich), Bvh::new(&steep));
+    let alone = |t: &Tri| {
+        points_on(t)
+            .iter()
+            .all(|p| steep.nearest(*p, BARE).is_none())
+    };
     let wall = |t: &Tri| {
         let (low, high) = (t[0].min(t[1]).min(t[2]).y, t[0].max(t[1]).max(t[2]).y);
         let bare = |p: &Vec3| seen.nearest(*p, BARE).is_none() && rich.nearest(*p, BARE).is_none();
         high - low >= WALL
             && facing(t).y.abs() <= 0.35
             && points_on(t).iter().filter(|p| p.y >= low + FOOT).all(bare)
+            && alone(t)
     };
     let mut gone: Vec<bool> = own.par_iter().map(wall).collect();
     let walls = Bvh::new(
@@ -195,6 +208,7 @@ pub fn unseen(seen: &Bvh, rich: &Bvh, own: &[Tri]) -> Vec<bool> {
         let points = points_on(t);
         points.iter().all(|p| walls.nearest(*p, THIN).is_some())
             && points.iter().all(|p| seen.nearest(*p, SEEN).is_none())
+            && alone(t)
     };
     if !walls.is_empty() {
         gone.par_iter_mut()
@@ -458,7 +472,7 @@ pub fn put(file: &[u8], richer: &[u8], boxes: &[Wanted]) -> Result<(Vec<u8>, Str
     let (seen, there) = (Bvh::new(&drawn_in(file)?), Bvh::new(&plain(&theirs)));
     let gone: FxHashSet<[[u32; 3]; 3]> = own
         .iter()
-        .zip(unseen(&seen, &there, &plain(&own)))
+        .zip(unseen(&seen, &plain(&theirs), &plain(&own)))
         .filter(|t| t.1)
         .map(|(t, _)| bits(&t.0))
         .collect();

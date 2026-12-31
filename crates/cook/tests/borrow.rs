@@ -52,6 +52,9 @@ fn rails() -> Vec<Wanted> {
 const GATE: [[f32; 3]; 2] = [[-30.0, 0.0, 120.0], [30.0, 1.4, 120.1]];
 const PIT: [[f32; 3]; 2] = [[-30.0, 0.0, 140.0], [30.0, 1.4, 140.1]];
 
+/// An unseen wall of the plain file, at whose foot the rich one has a low one of its own.
+const KERB: [[f32; 3]; 2] = [[-30.0, 0.0, 190.0], [30.0, 1.4, 190.1]];
+const LOW: [[f32; 3]; 2] = [[-30.0, 0.0, 190.2], [30.0, 0.35, 190.3]];
 /// Both files draw a fence and a step, and only the rich one has them solid.
 const FENCE: [[f32; 3]; 2] = [[-30.0, 0.0, 160.0], [30.0, 1.2, 160.1]];
 const STEP: [[f32; 3]; 2] = [[-30.0, 0.0, 180.0], [30.0, 0.4, 180.1]];
@@ -84,7 +87,11 @@ fn zone(rich: bool) -> Vec<u8> {
         always: true,
         on_foot: false,
     };
-    let walls: &[_] = if rich { &[PIT] } else { &[GATE, PIT] };
+    let walls: &[_] = if rich {
+        &[PIT, LOW]
+    } else {
+        &[GATE, PIT, KERB]
+    };
     for [low, high] in walls {
         let wall = b.mesh("wall", &corners(*low, *high), &BOX, &[]);
         b.json.colliders.push(solid(wall));
@@ -279,6 +286,11 @@ fn an_unseen_wall_goes_if_the_rich_file_has_none() {
     assert!(solid_at(&PLAIN, gate, 0.1) && solid_at(&PLAIN, pit, 0.1));
     assert!(!solid_at(&held, gate, 0.1), "the gate stands open");
     assert!(solid_at(&held, pit, 0.1), "nobody falls into the pit");
+    let kerb = Vec3::new(3.0, 1.0, 190.0);
+    assert!(
+        solid_at(&PLAIN, kerb, 0.1) && solid_at(&held, kerb, 0.1),
+        "computers have a wall there too, if a low one"
+    );
     assert!(
         solid_at(&held, gate.with_y(0.0), 0.1),
         "the ground is still there"
