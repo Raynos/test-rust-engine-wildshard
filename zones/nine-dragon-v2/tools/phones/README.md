@@ -13,6 +13,9 @@ of the page or of the zone's build.
 | `holes-l12.json`  | 231 points in 31 fronts where l12 has such holes        |
 | `bare-l10b.json`  | 549 spots that lost a window, lamp or sign in l10b      |
 
+The phones' pack itself (L10) isn't kept anywhere, only the file that was cooked from it and is online. Whoever goes on makes that pack
+anew from the computers' one first.
+
 Build the rays once: `cc -O3 -shared -fPIC -o ray.dylib ray.c`. Python needs numpy.
 
 ## What went wrong in l10

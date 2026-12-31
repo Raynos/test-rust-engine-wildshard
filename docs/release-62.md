@@ -19,6 +19,7 @@ All eight large zones and Nine Dragon City are cooked anew, from the sources on 
 ## Loading again
 
 - All eight large zones, Nine Dragon City on computers, the page and the engine. The seventeen small zones stay as they are
+- **On an iPhone the first start takes up to about 40 seconds longer, once:** 22 of the zones' shaders are new, and it makes each of them once and keeps it
 
 ## Going online
 
@@ -60,6 +61,7 @@ All eight large zones and Nine Dragon City are cooked anew, from the sources on 
 - **On the roofs of Brasscap's front and tower** people can still get stuck behind the washing
 - **At the city's south border,** near its chute, two of 80 walks that press against it on purpose still fall out of the world (60.4: four), and one roof there has no way down
 - **Nine Dragon City's houses still come late from afar,** as in 60.4. Better outlines were built on 30 December and didn't pass our own check, so they aren't in
+- **Between things in Cratefall, at -70.6, 86.8,** one can get wedged. After about 8 seconds one is led out by itself
 - **Two of Brasscap's ways end at the shooting booth's painted wall,** which is solid in the original too; one gets round both ends
 - On two lifts in Sky Reach the hoverboard can still slide off.
 - On phones, big things can be missing from about 100 m away, such as two sections of the tower on Driftwood's island and trees in Nalati. The cause is found, the cure isn't in yet
