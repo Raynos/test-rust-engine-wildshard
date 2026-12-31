@@ -36,6 +36,7 @@ pub fn light_code() -> String {
         include_str!("wgsl/world.wgsl"),
         include_str!("wgsl/points.wgsl"),
         crate::wgsl::FILL_ROW,
+        include_str!("wgsl/begins.wgsl"),
         include_str!("wgsl/hero_row.wgsl"),
         include_str!("wgsl/hero_light.wgsl"),
     ]

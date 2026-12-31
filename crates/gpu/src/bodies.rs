@@ -194,7 +194,7 @@ impl Scene {
     }
     /// Looks for the light under it. False: it isn't their turn.
     pub fn ask(&mut self, row: u32, light: u32, first: bool) -> bool {
-        let there = self.asks.add(row, light);
+        let there = self.asks.add(row, light, &self.rows[row as usize]);
         if there {
             self.rows[row as usize].asks(first);
         }
@@ -1203,6 +1203,19 @@ mod tests {
         assert_eq!(sorted(&corners, &mut indexes, list, 64), 9);
         assert_eq!(sorted(&corners, &mut indexes, List { base: 3, first: 1, many: 3 }, 33), 0);
         assert_eq!(indexes, [9, 0, 1, 3, 0, 2, 3, 1, 2, 3, 4, 5, 9]);
+    }
+    /// Whoever looks for what is near goes by the steps that `cull` has written.
+    #[test]
+    fn a_seen_cluster_begins_where_its_step_says() {
+        let numbers = |code: &str, name: &str| -> Vec<f32> {
+            let from = code.find(name).unwrap() + name.len();
+            let list = &code[from..][..code[from..].find(')').unwrap()];
+            list.split(',').map(|n| n.trim().parse().unwrap()).collect()
+        };
+        let ends = numbers(include_str!("wgsl/cut.wgsl"), "const STEP_ENDS = vec3f(");
+        let begins = numbers(include_str!("wgsl/begins.wgsl"), "const BEGINS = vec4f(");
+        assert_eq!((begins[0], &begins[1..]), (0.0, &ends[..]));
+        naga::front::wgsl::parse_str(&falls_code()).unwrap();
     }
     /// The shader for phones is the crowd's own but for where the bones come from.
     #[test]

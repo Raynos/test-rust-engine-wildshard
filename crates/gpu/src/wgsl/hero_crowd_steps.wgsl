@@ -11,6 +11,7 @@
 @group(1) @binding(6) var<uniform> crowd_asks: CrowdAsks;
 
 // Whose light is looked for in this frame. `rows`: their rows, and in `lights` where theirs is kept; `many.x` of them.
+// `many.y`: an f32, metres from the eye. What begins beyond has no ground under any of them.
 struct CrowdAsks { many: vec4u, rows: array<vec4u, 2>, lights: array<vec4u, 2> }
 const ASKED = 8u;
 
@@ -100,6 +101,7 @@ fn crowd_find(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index)
   let id = (wg.y * FILL_ROW + wg.x) * 4u + thread + WARM_CLUSTERS;
   if (id >= min(WARM_CLUSTERS + ws_lists.seen, arrayLength(&ws_seen))) { return; }
   let seen = ws_seen[id];
+  if (ws_begins(seen.bits) > bitcast<f32>(crowd_asks.many.y)) { return; }
   let flags = ws_pages[seen.cluster + 15u];
   if ((seen.bits & 0x8008u) != 0u || (flags & (NOT_SOLID | DOUBLE_SIDED)) != 0u) { return; }
   let c = ws_cluster(seen.cluster);

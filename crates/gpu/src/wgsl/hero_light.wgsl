@@ -26,6 +26,9 @@ const POINTS = 9u;
 const AROUND = 0.7;      // metres from the feet to the outer points
 const ABOVE = 0.6;       // the ground may be this far above the feet, and
 const DEEP = 8.0;        // is looked for so many metres down from there
+// Nothing that counts is so far from the feet: neither ground, nor water, nor a dot of their shadow, which ends `HERO_LONG`
+// from their middle.
+const LOOKS_ROUND = 24.0;
 const SEEN_BITS = 19u;
 const OTHER = 1u << SEEN_BITS;
 const NOT_SOLID = 56u;   // cut out, blended or added: ws_cluster's flags. Ground that lights itself is ground
@@ -53,6 +56,7 @@ fn find(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) threa
   let id = (wg.y * FILL_ROW + wg.x) * 4u + thread + WARM_CLUSTERS;
   if (id >= min(WARM_CLUSTERS + ws_lists.seen, arrayLength(&ws_seen))) { return; }
   let seen = ws_seen[id];
+  if (ws_begins(seen.bits) > length(hero.rel.xyz) + LOOKS_ROUND) { return; }
   let flags = ws_pages[seen.cluster + 15u];
   let mirror = (seen.bits & MIRROR) != 0u;
   let wet = mirror || (flags & BLENDED) != 0u;

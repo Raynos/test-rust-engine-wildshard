@@ -15,6 +15,8 @@ fn living_falls(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_inde
   let id = (wg.y * FILL_ROW + wg.x) * 4u + thread + WARM_CLUSTERS;
   if (id >= min(WARM_CLUSTERS + ws_lists.seen, arrayLength(&ws_seen))) { return; }
   let seen = ws_seen[id];
+  // As below, but before it is opened: of all that is in sight most is farther away than any shadow of theirs.
+  if (ws_begins(seen.bits) > SUN_FAR) { return; }
   if ((seen.bits & 0x8008u) != 0u || (ws_pages[seen.cluster + 15u] & NOT_SOLID) != 0u) { return; }
   let c = ws_cluster(seen.cluster);
   let inst = ws_instances[seen.instance];

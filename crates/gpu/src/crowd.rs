@@ -23,6 +23,9 @@ const LISTS: usize = 2 * LEVELS + 1;
 const ORDERS: usize = ROWS * 4;
 /// Metres below the feet in which the ground is looked for.
 const DEEP: f32 = 9.0;
+/// No ground that is found for somebody is so many metres from their feet: `DEEP` below them, and `APART` in
+/// hero_crowd_steps.wgsl beside them, with some to spare.
+const LOOKS_ROUND: f32 = DEEP + 1.0;
 
 /// What works out the bones and the light: `crowd_bones`, `crowd_find` and `crowd_keep`.
 pub fn steps_code() -> String {
@@ -30,6 +33,7 @@ pub fn steps_code() -> String {
         include_str!("wgsl/world.wgsl"),
         include_str!("wgsl/points.wgsl"),
         crate::wgsl::FILL_ROW,
+        include_str!("wgsl/begins.wgsl"),
         include_str!("wgsl/hero_row.wgsl"),
         include_str!("wgsl/hero_crowd_row.wgsl"),
         include_str!("wgsl/hero_crowd_steps.wgsl"),
@@ -180,6 +184,7 @@ impl CrowdKind {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, Pod, Zeroable)]
 pub struct Asks {
+    /// How many, and then as an f32 how far from the eye anything may begin that is still looked at.
     many: [u32; 4],
     rows: [u32; ASKED],
     lights: [u32; ASKED],
@@ -190,13 +195,16 @@ impl Asks {
         self.many[0] == 0
     }
     /// False: there are enough for this frame.
-    pub(crate) fn add(&mut self, row: u32, light: u32) -> bool {
+    pub(crate) fn add(&mut self, row: u32, light: u32, of: &CrowdRow) -> bool {
         let n = self.many[0] as usize;
         if n == ASKED {
             return false;
         }
         (self.rows[n], self.lights[n]) = (row, light);
         self.many[0] += 1;
+        let [x, y, z, _] = of.rel;
+        let to = Vec3::new(x, y, z).length() + LOOKS_ROUND;
+        self.many[1] = f32::from_bits(self.many[1]).max(to).to_bits();
         true
     }
 }
@@ -286,14 +294,11 @@ impl Crowd {
     }
     /// Looks for the light under it. `first`: nothing is known there yet. False: it isn't their turn.
     pub fn ask(&mut self, row: u32, light: u32, first: bool) -> bool {
-        let n = self.asks.many[0] as usize;
-        if n == ASKED {
-            return false;
+        let there = self.asks.add(row, light, &self.rows[row as usize]);
+        if there {
+            self.rows[row as usize].place[3] = first as u32;
         }
-        (self.asks.rows[n], self.asks.lights[n]) = (row, light);
-        self.asks.many[0] += 1;
-        self.rows[row as usize].place[3] = first as u32;
-        true
+        there
     }
 
     /// All lists in one, and where each lies in it.
