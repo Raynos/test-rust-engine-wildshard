@@ -16,13 +16,21 @@
 //! of a ride that went wrong (`LAST=300` the last 30), `DECK=1` only what a film from the page needs to know, `HEIGHTS=1` only which floor it
 //! takes, `OLD=1` begins where it used to, on a cage perhaps on its roof. `SOLID=file`: the solids of another file, such
 //! as those of a zone that isn't cooked yet. `SEED=7`: other places on the deck, other moments, other ways round, always the
-//! same ones for the same number. Whoever rides the board stood there on foot for half a second before, as every
-//! player did; `THROWN=1` puts it down at rest in the world, also on a deck that goes at 5 m/s, as this program used to.
+//! same ones for the same number. Everybody begins with the deck's own speed, and whoever rides the board stood there on foot for
+//! half a second before, as every player did; `THROWN=1` puts them down at rest in the world, also on a deck that goes at 5 m/s,
+//! as this program used to.
+//! `YAW=180`: the way the board faces at the start, which matters where something passes its nose. `ENDS=1` tells to the
+//! millimetre where each ride ended, to compare two programs, and of the board on its next line, over the whole ride and ten
+//! times a second, how deep its rider was in something, how near to it they came, and how far its nose was in it.
+//! Nobody starts inside a hollow wall or a closed box; how many places that cost stands at the end of each line. A ride that
+//! went wrong is looked at again, on a line that begins with AGAIN: whoever ran or walked goes the same way on the lift
+//! standing still, step by step in its own metres. If they fall there as well, the lift did nothing to them.
 
 mod zone;
 
 use format::solid::{SLOT, Solid};
 use glam::Vec3;
+use physics::mover::Pose;
 use physics::{Ask, Body, Carries, EYES, Near, Rider, TALL, Touch, Walker, Winds, Wish};
 use zone::Zone;
 
@@ -39,6 +47,10 @@ struct World<'a> {
     backs: bool,
     /// Metres of its edge where nobody is put.
     rim: f32,
+    /// The triangles of each mover, in its own metres and in the order of the list.
+    shapes: Vec<Vec<[Vec3; 3]>>,
+    /// How many places `places` left out last, as they are inside a wall.
+    walled: usize,
     /// What `SEED` shifts, from 0 to 1 each: the places along and across, the moment, the ways. Without it the middles.
     shift: [f32; 4],
     touch: Touch,
@@ -74,6 +86,41 @@ impl World<'_> {
             .out_of(&[HERE], &body, feet + Vec3::Y * (TALL * 0.5))
             .length()
     }
+    /// Metres from the skin of somebody there to the nearest thing beside them, up to a metre.
+    fn clear(&self, feet: Vec3) -> f32 {
+        let middle = feet + Vec3::Y * (TALL * 0.5);
+        let meets = |k: &i32| {
+            let wider = Body::capsule(0.3 + *k as f32 * 0.01, TALL);
+            self.touch.out_of(&[HERE], &wider, middle).length() > 1e-4
+        };
+        (0..100).find(meets).unwrap_or(100) as f32 * 0.01
+    }
+    /// How far the nose of that board is in something, in metres.
+    fn nose_in(&self, r: &Rider) -> f32 {
+        let (yaw, long) = (r.riding().yaw, r.mount().nose);
+        let from = r.feet() + Vec3::Y * (TALL * 0.5 + 0.1);
+        let way = Vec3::new(yaw.sin(), 0.0, yaw.cos()) * long;
+        let hit = self.touch.sweep(&[HERE], &Body::capsule(0.3, TALL), from, way);
+        hit.map_or(0.0, |h| (1.0 - h.part) * long)
+    }
+    /// Somebody there has a wall in them. A wall is hollow: whoever stands in the middle of a thin one touches neither
+    /// side with their skin, and `in_things` finds nothing. So it looks from their middle outwards, and back.
+    fn in_a_wall(&self, feet: Vec3) -> bool {
+        const WITHIN: f32 = 0.27;
+        let ball = Body::ball(0.01);
+        [0.5, 0.9, 1.3].iter().any(|&high| {
+            let middle = feet + Vec3::Y * high;
+            (0..16).any(|k| {
+                let (sin, cos) = (k as f32 * std::f32::consts::TAU / 16.0).sin_cos();
+                let out = Vec3::new(sin, 0.0, cos) * WITHIN;
+                let steep = |from: Vec3, way: Vec3| {
+                    let hit = self.touch.sweep(&[HERE], &ball, from, way);
+                    hit.is_some_and(|h| h.normal.y.abs() < 0.64)
+                };
+                steep(middle, out) || steep(middle + out, -out)
+            })
+        })
+    }
     /// The same for all but the head, which a lift may carry into something low.
     fn without_head(&self, feet: Vec3) -> f32 {
         let body = Body::capsule(0.3, 1.4);
@@ -88,6 +135,7 @@ impl World<'_> {
         self.touch.set_time(seconds);
         self.fetch(pose.pos);
         let mut found = Vec::new();
+        self.walled = 0;
         let ball = Body::ball(0.25);
         for i in 0..13 {
             for k in 0..13 {
@@ -112,8 +160,12 @@ impl World<'_> {
                     };
                     let feet = Vec3::new(from.x, h.point.y + 0.01, from.z);
                     let own = h.on.is_some_and(|o| o.number() == index);
-                    if own && h.normal.y > 0.95 && self.in_things(feet) < 0.02 {
-                        let p = pose.turn.inverse() * (feet - pose.pos);
+                    let free = own && h.normal.y > 0.95 && self.in_things(feet) < 0.02;
+                    let p = pose.turn.inverse() * (feet - pose.pos);
+                    let closed = || is_closed_in(&self.shapes[index], p + Vec3::Y * 0.9);
+                    if free && (self.in_a_wall(feet) || closed()) {
+                        self.walled += 1;
+                    } else if free {
                         let aside = (p - (min + max) * 0.5).with_y(0.0).length();
                         let high = if self.backs { max.y - p.y } else { p.y - min.y };
                         found.push((aside * 0.3 + high, feet));
@@ -128,10 +180,19 @@ impl World<'_> {
 }
 
 impl World<'_> {
+    /// Somebody on foot on that mover, there, at that time, with its own speed: they came aboard before that. Set down at rest on a
+    /// deck that arrives with 5 m/s, somebody at its rim is behind it at once.
+    fn stands(&self, index: usize, seconds: f64, place: Vec3) -> Walker {
+        let pose = |s: f64| self.touch.carries(0).expect("its movers").list(s)[index].2;
+        let (now, soon) = (pose(seconds), pose(seconds + DT as f64));
+        let then = soon.pos + soon.turn * (now.turn.inverse() * (place - now.pos));
+        let goes = if std::env::var("THROWN").is_ok() { Vec3::ZERO } else { (then - place) / DT };
+        Walker::new(place + Vec3::Y * EYES, goes)
+    }
     /// The board under somebody who stood on that mover, there, at that time.
     fn boards(&mut self, index: usize, begin: f64, place: Vec3) -> Rider {
         if std::env::var("THROWN").is_ok() {
-            return Rider::new(place, Vec3::ZERO, 0.0);
+            return Rider::new(place, Vec3::ZERO, faces());
         }
         const STOOD: f64 = 0.5;
         let pose = |w: &Self, s: f64| w.touch.carries(0).expect("its movers").list(s)[index].2;
@@ -139,11 +200,11 @@ impl World<'_> {
         let from = then.pos + then.turn * (now.turn.inverse() * (place - now.pos));
         self.fetch(from);
         self.touch.set_time(begin - STOOD);
-        let mut w = Walker::new(from + Vec3::Y * EYES, Vec3::ZERO);
+        let mut w = self.stands(index, begin - STOOD, from);
         self.walk(&mut w, begin - STOOD, STOOD - DT as f64 * 0.5, Vec3::ZERO);
         self.touch.set_time(begin);
         self.fetch(place);
-        Rider::new(w.feet(), w.velocity(), 0.0).with_ride(w.ride())
+        Rider::new(w.feet(), w.velocity(), faces()).with_ride(w.ride())
     }
     /// Walks one way for `secs` seconds from a time on.
     fn walk(&mut self, w: &mut Walker, from: f64, secs: f64, way: Vec3) {
@@ -273,6 +334,122 @@ impl World<'_> {
     }
 }
 
+/// Which way they want to go on it, in its own metres: from the place towards the middle and back, or in a circle that
+/// begins there.
+fn steers(how: &str, secs: f32, first: Vec3, inner: Vec3, shift: f32, at: Vec3) -> Vec3 {
+    let to = match how {
+        "walks" if secs % 2.0 < 1.0 => first + inner,
+        "runs" => {
+            let round = if shift < 0.5 { -0.5 } else { 0.5 };
+            first
+                + inner * (0.5 - 0.5 * (secs * 3.0).cos())
+                + inner.cross(Vec3::Y) * round * (secs * 3.0).sin()
+        }
+        _ => first,
+    };
+    let way = (to - at).with_y(0.0);
+    match how {
+        "walks" => way.clamp_length_max(0.5),
+        "runs" => (way * 3.0).clamp_length_max(1.0),
+        _ => Vec3::ZERO,
+    }
+}
+
+/// How a second look at a ride goes: as in the count; on the lift standing still, with the very steps of the first,
+/// which are written down in the lift's own metres; or there, steering for the same course again.
+enum Look<'a> {
+    Rides,
+    Steps(&'a [Vec3]),
+    Course,
+}
+/// A ride of the count: on which lift, from when and where on, how, and the way from there towards the middle.
+struct Ride<'a> {
+    i: usize,
+    begin: f64,
+    place: Vec3,
+    how: &'a str,
+    inner: Vec3,
+}
+/// What came of it: the steps, when they left it for good, and how far they were from their place at most and last.
+struct Seen {
+    steps: Vec<Vec3>,
+    off: Option<f64>,
+    most: f32,
+    end: f32,
+}
+
+/// One ride again, for `secs` seconds, that no shove ends. Off it is who for half a second stands on something else, or
+/// falls a metre.
+fn look(world: &mut World, ride: &Ride, secs: f64, look: &Look) -> Seen {
+    let &Ride { i, begin, place, how, inner } = ride;
+    let pose = |w: &World, s: f64| w.touch.carries(0).expect("its movers").list(s)[i].2;
+    let local = |at: Pose, p: Vec3| at.turn.inverse() * (p - at.pos);
+    world.touch.set_time(begin);
+    world.fetch(place);
+    let mut who = if how == "board" {
+        Who::Board(Box::new(world.boards(i, begin, place)))
+    } else {
+        Who::Foot(Box::new(world.stands(i, begin, place)))
+    };
+    let first = local(pose(world, begin), place);
+    let mut seen = Seen { steps: vec![], off: None, most: 0.0, end: 0.0 };
+    let (mut t, mut last, mut away) = (0.0f64, place, None::<f64>);
+    while t < secs {
+        t += DT as f64;
+        let now = if matches!(look, Look::Rides) { begin + t } else { begin };
+        world.touch.set_time(now);
+        world.fetch(last);
+        let deck = pose(world, now);
+        let way = match look {
+            Look::Steps(all) => all.get(seen.steps.len()).copied().unwrap_or(Vec3::ZERO),
+            _ => steers(how, t as f32, first, inner, world.shift[3], local(deck, last)),
+        };
+        seen.steps.push(way);
+        let wish = Wish {
+            way: (deck.turn * way).with_y(0.0),
+            run: how == "runs",
+            ..Default::default()
+        };
+        let on = match &mut who {
+            Who::Foot(w) => {
+                w.go(&world.touch, &[HERE], wish, DT);
+                last = w.eyes() - Vec3::Y * EYES;
+                w.rides_on()
+            }
+            Who::Board(r) => {
+                r.go(&world.touch, &[HERE], wish, None, DT);
+                last = r.feet();
+                r.rides_on()
+            }
+        };
+        let p = local(deck, last);
+        seen.end = (p - first).with_y(0.0).length();
+        seen.most = seen.most.max(seen.end);
+        if on.is_some_and(|o| o.number() == i) && p.y > first.y - 1.0 {
+            away = None;
+        } else if t - *away.get_or_insert(t) > 0.5 || p.y < first.y - 1.0 {
+            seen.off = away;
+            break;
+        }
+    }
+    seen
+}
+
+/// A ride that went wrong once more. Whoever stood: off it or not, and how far they were shoved. Whoever walked or ran:
+/// whether the same way leads over the edge on the lift standing still, too.
+fn again(world: &mut World, ride: &Ride, secs: f64) -> String {
+    let tell = |s: &Seen| s.off.map_or("stays on".into(), |t| format!("off after {t:.1} s"));
+    let rides = look(world, ride, secs, &Look::Rides);
+    let mut told = format!("rides: {}, at most {:.2} m from its place, {:.2} m at the end", tell(&rides), rides.most, rides.end);
+    if matches!(ride.how, "walks" | "runs") {
+        let end = rides.steps.len() as f64 * DT as f64;
+        let steps = look(world, ride, end, &Look::Steps(&rides.steps));
+        let course = look(world, ride, end, &Look::Course);
+        told += &format!("; standing still, same steps: {}; same course: {}", tell(&steps), tell(&course));
+    }
+    told
+}
+
 /// Rides from `many` places spread over its floor, and then jumps on late. Says how often that went wrong.
 fn everywhere(
     world: &mut World,
@@ -289,6 +466,7 @@ fn everywhere(
         at.turn.inverse() * (p - at.pos)
     };
     let found = world.places(i, begin);
+    let (free, walled) = (found.len(), world.walled);
     // Its lowest floor alone, not a rim or a rail under or over it: at least a third as many places as the widest has.
     let wide = |y: f32| found.iter().filter(|p| (p.y - y).abs() < 0.15).count();
     let widest = found.iter().map(|p| wide(p.y)).max().expect("a place");
@@ -370,6 +548,7 @@ fn everywhere(
         );
         return 0;
     }
+    let ends = std::env::var("ENDS").is_ok();
     let (mut bad, mut rides, mut gave, mut before) = (0, 0, 0, 0);
     for place in &taken {
         for how in ["stands", "walks", "runs", "board"] {
@@ -395,7 +574,7 @@ fn everywhere(
                 );
                 h.is_some_and(|h| h.on.is_some_and(|o| o.number() == i))
             };
-            while how == "board" && !on_deck(world, from) && from.distance(middle) > 0.1 {
+            while how == "board" && !on_deck(world, from) && (from - middle).with_y(0.0).length() > 0.1 {
                 from += (middle - from).with_y(0.0).clamp_length_max(0.05);
             }
             // Without the rule about its start the board begins at the place itself. That ride counts only there.
@@ -407,13 +586,15 @@ fn everywhere(
                 let mut who = if how == "board" {
                     Who::Board(Box::new(world.boards(i, begin, *place)))
                 } else {
-                    Who::Foot(Box::new(Walker::new(*place + Vec3::Y * EYES, Vec3::ZERO)))
+                    Who::Foot(Box::new(world.stands(i, begin, *place)))
                 };
                 let first = local(world, begin, *place);
                 let inner = (local(world, begin, middle) - first)
                     .with_y(0.0)
                     .clamp_length_max(1.0);
                 let (mut t, mut last, mut head, mut why) = (0.0f64, *place, 0.0f32, None);
+                // Of the board, once it stands there: how far its rider was in something, how near to it, and its nose.
+                let mut board = [0.0f32, 1.0, 0.0];
                 let mut ring: Vec<String> = vec![];
                 let tells: usize = std::env::var("LAST").map_or(0, |n| n.parse().unwrap_or(0));
                 let mut settled = None;
@@ -425,23 +606,7 @@ fn everywhere(
                     world.touch.set_time(now);
                     world.fetch(last);
                     let secs = t as f32;
-                    // From the place towards the middle and back, and in a circle that begins there.
-                    let to = match how {
-                        "walks" if secs % 2.0 < 1.0 => first + inner,
-                        "runs" => {
-                            let round = if world.shift[3] < 0.5 { -0.5 } else { 0.5 };
-                            first
-                                + inner * (0.5 - 0.5 * (secs * 3.0).cos())
-                                + inner.cross(Vec3::Y) * round * (secs * 3.0).sin()
-                        }
-                        _ => first,
-                    };
-                    let way = (to - local(world, now, last)).with_y(0.0);
-                    let way = match how {
-                        "walks" => way.clamp_length_max(0.5),
-                        "runs" => (way * 3.0).clamp_length_max(1.0),
-                        _ => Vec3::ZERO,
-                    };
+                    let way = steers(how, secs, first, inner, world.shift[3], local(world, now, last));
                     let wish = Wish {
                         way: (pose(world, now).turn * way).with_y(0.0),
                         run: how == "runs",
@@ -458,6 +623,13 @@ fn everywhere(
                         }
                         Who::Board(r) => {
                             r.go(&world.touch, &[HERE], wish, None, DT);
+                            let tenth = ((t / DT as f64).round() as u32).is_multiple_of(6);
+                            if ends && tenth && secs > 1.0 {
+                                let nose = world.nose_in(r);
+                                board[0] = board[0].max(world.in_things(r.feet()));
+                                board[1] = board[1].min(world.clear(r.feet()));
+                                board[2] = board[2].max(nose);
+                            }
                             (r.feet(), r.counts.rescued + r.counts.freed, None)
                         }
                     };
@@ -540,6 +712,14 @@ fn everywhere(
                     continue;
                 }
                 rides += 1;
+                if ends {
+                    let to = local(world, begin + t, last);
+                    println!("END {name} {how} {first:.3} {t:.2} s {last:.3} {to:.3} {why:?}");
+                    if how == "board" {
+                        let [deep, near, nose] = board;
+                        println!("NEAR {name} {first:.3} in {deep:.3} near {near:.2} nose {nose:.2}");
+                    }
+                }
                 if let Some(why) = why {
                     bad += 1;
                     for line in &ring {
@@ -548,13 +728,17 @@ fn everywhere(
                     println!(
                         "{name:26} {how:8} from {place:.2} ({first:.2} on it): {why} after {t:.1} s at {last:.2}  <--"
                     );
+                    let whole = period * rounds + 2.0;
+                    let told = again(world, &Ride { i, begin, place: *place, how, inner }, whole);
+                    println!("AGAIN {name} {how} {first:.2} {told}");
                 }
             }
         }
     }
     println!(
-        "{name:26} {} places on its floor, {rides} rides of {rounds} rounds, {bad} wrong ({before} without the rules); {gave} times one gave way",
-        taken.len()
+        "{name:26} {} places on its floor, {rides} rides of {rounds} rounds, {bad} wrong ({before} without the rules); {gave} times one gave way; {walled} of {} places left out, inside a wall",
+        taken.len(),
+        free + walled
     );
     // The moments at which it leaves a stop.
     let still = |w: &World, s: f64| pose(w, s).pos.distance(pose(w, s + 0.1).pos) < 0.002;
@@ -683,6 +867,59 @@ fn everywhere(
     bad + lost
 }
 
+/// The triangles of each mover in a `.carries` file.
+fn shapes(text: &str) -> Vec<Vec<[Vec3; 3]>> {
+    let (mut all, mut points): (Vec<Vec<[Vec3; 3]>>, Vec<Vec3>) = (Vec::new(), Vec::new());
+    for line in text.lines() {
+        let mut words = line.split_whitespace();
+        match words.next() {
+            Some("mover") => all.push(Vec::new()),
+            Some("points") => {
+                let n: Vec<f32> = words.map(|w| w.parse().expect("a number")).collect();
+                points = n.as_chunks::<3>().0.iter().map(|p| Vec3::from(*p) / 100.0).collect();
+            }
+            // What it is of, and whether it counts from both sides, come first.
+            Some("faces") => {
+                let n: Vec<usize> = (words.skip(2)).map(|w| w.parse().expect("a number")).collect();
+                let mover = all.last_mut().expect("a mover");
+                mover.extend(n.as_chunks::<3>().0.iter().map(|t| t.map(|k| points[k])));
+            }
+            _ => {}
+        }
+    }
+    all
+}
+
+/// The place is inside something closed, such as a tank or a whole coach made of one box: on each of three ways out of
+/// there one leaves more than one enters. A roof over a cage is entered and left again.
+fn is_closed_in(shape: &[[Vec3; 3]], at: Vec3) -> bool {
+    // Not quite along the axes, or it would go through edges.
+    let ways = [Vec3::new(0.013, 1.0, 0.017), Vec3::new(1.0, 0.019, 0.011), Vec3::new(0.007, 0.023, 1.0)];
+    ways.iter().all(|way| {
+        let leaves = |t: &[Vec3; 3]| {
+            let (u, v) = (t[1] - t[0], t[2] - t[0]);
+            let across = way.cross(v);
+            let det = u.dot(across);
+            if det.abs() < 1e-9 {
+                return 0;
+            }
+            let from = at - t[0];
+            let a = from.dot(across) / det;
+            let q = from.cross(u);
+            let (b, far) = (way.dot(q) / det, v.dot(q) / det);
+            let meets = a >= 0.0 && b >= 0.0 && a + b <= 1.0 && far > 0.0;
+            if meets { det.signum() as i32 } else { 0 }
+        };
+        shape.iter().map(leaves).sum::<i32>() != 0
+    })
+}
+
+/// The way the board faces when a ride begins, from `YAW` in degrees: 0 is +Z, 90 is +X.
+fn faces() -> f32 {
+    let yaw = std::env::var("YAW").map_or(0.0, |y| y.parse::<f32>().expect("degrees"));
+    yaw.to_radians()
+}
+
 /// Four shares between 0.05 and 0.95 out of `SEED`, or the middles.
 fn shifts() -> [f32; 4] {
     let Some(mut n) = (std::env::var("SEED").ok()).map(|s| s.parse::<u64>().expect("a number"))
@@ -729,6 +966,8 @@ fn main() {
         } else {
             0.4
         },
+        shapes: shapes(&text),
+        walled: 0,
         shift: shifts(),
         touch,
         solid: zone.solid(),
@@ -846,7 +1085,7 @@ fn main() {
             let mut who = if how == "board" {
                 Who::Board(Box::new(world.boards(i, begin, place)))
             } else {
-                Who::Foot(Box::new(Walker::new(place + Vec3::Y * EYES, Vec3::ZERO)))
+                Who::Foot(Box::new(world.stands(i, begin, place)))
             };
             let first = local(&world, begin, place);
             let (mut t, mut on, mut near, mut all) = (0.0f64, 0, 0, 0);
