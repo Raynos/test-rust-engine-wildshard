@@ -55,11 +55,13 @@ The cook gets lists of loose pieces, one a line (middle and longest side in metr
 they stay in the zone's last ordinary step (`keep-phones.txt`, `keep-computers.txt`), with `sooner=` in the steps before it, from 500 m to 4 km (`sooner-phones.txt`, the 44 lamp posts too; computers have none).
 A cook with other land needs new lists, and the last step takes only so many: with 154 names for computers most of them were dropped, with 138 all stayed.
 
-    COOK_ALONE=1 cook phones.wspack sky-reach.wshard rounded shut "calm=cliff, round the zone:1000:-12" pieces=zones/sky-reach/keep-phones.txt sooner=zones/sky-reach/sooner-phones.txt
+    COOK_ALONE=1 cook phones.wspack sky-reach.wshard rounded shut "calm=cliff, round the zone:1000:-12" pieces=zones/sky-reach/keep-phones.txt sooner=zones/sky-reach/sooner-phones.txt bodies=zones/sky-reach/bodies-phones.txt
     COOK_ALONE=1 cook comp.wspack sky-reach.wshard rounded shut pieces=zones/sky-reach/keep-computers.txt
 
 Release 61.2 (30 December) was made that way. `sooner=` held all its names in the 4 km step too. Today's cook holds only those there that `pieces=` names
-as well, in the same words: ninety small rocks had taken the room of whole islands. So the next file comes out different: that of 30 December has 93,838,799 bytes, and 83,090,197 for phones, solids and all. `last-shape.txt` isn't used by it.
+as well, in the same words: ninety small rocks had taken the room of whole islands. So the next file comes out different: that of 30 December has 93,838,799 bytes, and 83,089,523 for phones, solids and all.
+`bodies=` (`bodies-phones.txt`) is new in it: 31 islands keep a plain body that shows at least 61% of their outline from each side, where the last step
+used to leave flakes of them. Six large names of `keep-phones.txt` are found no longer, since those rocks hang together with a gate or a neighbour now. `last-shape.txt` isn't used by it.
 
 | File             | Pack      | Bytes      | Sum         |
 |------------------|-----------|------------|-------------|
@@ -76,7 +78,7 @@ four bridges open and a ramp from the road down onto each deck, as wide as the c
 
 OLD.solid comes out of the computers' pack (`solid`, crates/cook/examples), for both files: `samesolids` of the release compares them.
 
-Known gaps, phones, from about 1.6 to 1.7 km in front of a side and 1.8 km over a corner, at full detail: the islands at (69, -168, 162), (163, -178, 61), (-193, -1, -114) and (-173, -16, -93) are missing.
+Known gaps of 61.2, phones, from about 1.6 to 1.7 km in front of a side and 1.8 km over a corner, at full detail: the islands at (69, -168, 162), (163, -178, 61), (-193, -1, -114) and (-173, -16, -93) are missing.
 
 ## How it stands (2026-12-27)
 

@@ -1,0 +1,32 @@
+# Islands of the phones' last shape that shall keep a body, by the plan of 30 December: x y z = middle in the step before the last ordinary one, then the longest side, metres.
+-58.06 146.69 -149.81 59.62 of the seven, 319 dots, 264 triangles, another at 12 m
+-131.25 -143.00 152.44 59.50 of the seven, 262 dots, 305 triangles
+-213.00 -30.97 179.06 43.12 of the seven, 207 dots, 75 triangles
+197.25 -15.26 -54.12 35.75 of the seven, 168 dots, 40 triangles
+153.50 -19.09 -210.72 42.50 of the seven, 165 dots, 144 triangles
+194.75 13.25 -199.25 30.50 of the seven, 144 dots, 142 triangles, another at 9 m
+-140.75 -12.00 -173.50 73.00 100 dots and more, 453 dots, 662 triangles
+104.22 -87.72 -222.12 58.44 100 dots and more, 325 dots, 180 triangles, another at 17 m
+-232.75 13.25 -222.00 45.50 100 dots and more, 243 dots, 351 triangles
+212.38 -64.25 176.00 44.75 100 dots and more, 169 dots, 83 triangles
+-223.50 -7.62 224.31 31.00 100 dots and more, 167 dots, 56 triangles
+221.62 -8.97 226.50 34.75 100 dots and more, 143 dots, 103 triangles
+-210.75 -171.88 -201.00 73.00 deep, 491 dots, 645 triangles, another at 15 m
+-122.50 -98.72 -183.01 62.00 deep, 369 dots, 220 triangles
+-167.94 -195.88 -60.38 71.88 deep, 354 dots, 556 triangles
+163.88 -185.00 -163.00 65.25 deep, 332 dots, 250 triangles
+162.75 -178.25 61.30 42.41 deep, 226 dots, 140 triangles
+-36.25 -156.88 -220.05 40.09 deep, 217 dots, 68 triangles
+222.88 -186.44 75.12 47.75 deep, 214 dots, 152 triangles
+-114.12 -183.12 -203.38 47.25 deep, 210 dots, 216 triangles
+68.98 -167.50 161.55 43.60 deep, 209 dots, 124 triangles
+-145.00 -197.54 -112.38 43.00 deep, 188 dots, 79 triangles
+-66.62 -172.25 205.50 35.00 deep, 186 dots, 181 triangles
+-158.75 -166.88 -224.12 29.00 deep, 127 dots, 198 triangles, another at 10 m
+-156.00 -96.24 -118.50 30.00 deep, 106 dots, 92 triangles
+-2.41 -160.08 220.50 27.00 deep, 102 dots, 128 triangles
+88.12 -164.36 -84.76 27.75 deep, 79 dots, 36 triangles
+63.77 -111.75 -198.94 24.47 deep, 75 dots, 41 triangles
+-108.98 -183.25 202.75 26.03 deep, 64 dots, 38 triangles
+142.00 -104.56 -215.50 21.00 deep, 54 dots, 53 triangles
+-162.38 -122.00 -30.81 18.75 deep, 51 dots, 71 triangles
