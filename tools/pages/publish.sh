@@ -424,5 +424,7 @@ done
 
 gh workflow run pages.yml --ref main
 echo "The new version is online in a few minutes."
+# What the checks built. Each run builds from another folder, so little of it serves the next one, and it only grew: 2 GB in two releases.
+for built in target-tables target-whole target-app; do cargo clean -q --target-dir "$root/$built" || true; done
 exit 0
 }
