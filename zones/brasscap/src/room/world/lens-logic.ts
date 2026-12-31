@@ -125,7 +125,7 @@ export class ShapeGrid<T = unknown> {
   private cells = new Map<number, number[]>();
   readonly shapes: LensShape[] = [];
   readonly refs: (T | undefined)[] = [];
-  readonly cell = 8;
+  readonly cell: number = 8;
   constructor(cell = 8) { this.cell = cell;}
 
   private key(ix: number, iz: number): number {

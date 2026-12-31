@@ -395,6 +395,9 @@ function boxOf(pieces: Piece[]): THREE.Box3 {
   return b;
 }
 
+/** (ours) Whether the zone builds the room's far blocks. */
+const OWN_BLOCKS: boolean = false;
+
 /** The far blocks of one kind of world (props and scatter, or the terrain). */
 export class Blocks {
   private open = new Map<string, Piece[]>();
@@ -405,7 +408,7 @@ export class Blocks {
    *   on the canyon floor and the town on the rim over it would share a box; not for the rock,
    *   whose chunks run up the canyon walls (split by storey, it makes more blocks for nothing)
    */
-  private readonly storeys = true;
+  private readonly storeys: boolean = true;
   constructor(storeys = true) { this.storeys = storeys;}
 
   /** Note a piece. Pieces of one `group` must be able to make one whole (same material, same geometry kind). */
@@ -437,7 +440,7 @@ export class Blocks {
    */
   build(how: (group: string) => Make): THREE.Object3D[] {
     // (ours: the zone has no far blocks. They are second copies, drawn instead of the pieces from afar, which is the engine's work here.)
-    if (how) return [];
+    if (!OWN_BLOCKS) return [];
     const made: THREE.Object3D[] = [];
     // pieces into blocks within blocks; a block's pieces end up side by side in `order`
     const nest = (pieces: Piece[], level: number, order: Piece[]): Node => {

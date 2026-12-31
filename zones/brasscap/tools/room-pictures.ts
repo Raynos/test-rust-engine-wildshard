@@ -24,7 +24,7 @@ try {
   await chrome.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
   if (process.env.SOFT) {
     await chrome.goto(`http://127.0.0.1:${(server.address() as any).port}/blank.html`);
-    const made = await chrome.evaluate(`(async () => { const a = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' }), g = document.createElement('canvas').getContext('webgl2'), e = g?.getExtension('WEBGL_debug_renderer_info'); return (a?.info.architecture ?? 'none') + ' ' + (g ? g.getParameter(e.UNMASKED_RENDERER_WEBGL) : 'none'); })()`);
+    const made = await chrome.evaluate<string>(`(async () => { const a = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' }), g = document.createElement('canvas').getContext('webgl2'), e = g?.getExtension('WEBGL_debug_renderer_info'); return (a?.info.architecture ?? 'none') + ' ' + (g ? g.getParameter(e.UNMASKED_RENDERER_WEBGL) : 'none'); })()`);
     if (!/^(swiftshader|none) (none|.*SwiftShader)/.test(made)) throw new Error(`SOFT=1 was asked for, and the page gets '${made}'`);
     console.log(made);
   }

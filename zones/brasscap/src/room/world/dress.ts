@@ -9,7 +9,6 @@ import { Retire } from './retire.ts';
 import type { Stock } from '../chars/creaturesHerd.ts';
 import type { Fence } from '../../cuts/types.ts';
 import { GROUPS_LENS, GROUPS_RAIL, GROUPS_WORLD } from '../../cuts/solids.ts';
-import type { Physics } from '../../cuts/types.ts';
 import { makeLit } from '../render/lit.ts';
 import { casting } from '../chars/cast.ts';
 import { castsDynamic, castsFarOnly, castsStatic } from '../render/shadows.ts';
@@ -39,7 +38,7 @@ export const CELL = 50;
 const COST_APART = typeof location !== 'undefined' && new URLSearchParams(location.search).has('cost') && new URLSearchParams(location.search).get('cost') !== 'inline';
 
 /** Construction only places solids. No builder needs a live Rapier handle. */
-export type StaticSolids = { [K in 'addBox' | 'addHull' | 'addCylinder' | 'addTrimesh']: (...args: Parameters<Physics[K]>) => unknown };
+export type StaticSolids = { [K in 'addBox' | 'addHull' | 'addCylinder' | 'addTrimesh']: (...args: any[]) => unknown };
 
 /** Ground a builder lays over the baked land, in the land's own attributes. finishWorld draws it. */
 export interface Apron {

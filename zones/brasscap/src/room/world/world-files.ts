@@ -21,7 +21,7 @@ export function farSizes(f: FarManifest) {
   return {
     'far.pos.bin': f.verts * 16 + f.plain.v * 12,
     'far.att.bin': f.verts * 4,
-    'far.idx.bin': (f.indices + f.plain.sectors.reduce((n, s) => n + s.i, 0)) * 2,
+    'far.idx.bin': (f.indices + f.plain.sectors.reduce((n: number, s: { i: number }) => n + s.i, 0)) * 2,
     'far.map.bin': MAP_N * MAP_N * 4,
   };
 }
