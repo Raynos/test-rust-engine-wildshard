@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { MOST_TILES, join as joined, only, rootOf } from '../src/grain.ts';
+import { MOST_TILES, join as joined, moved, only, rootOf } from '../src/grain.ts';
 import { lacksWays, laid, markOf, marksIn } from '../src/ways.ts';
 
 const root = (n: number): Buffer => Buffer.alloc(32, n);
@@ -13,6 +13,12 @@ function grain(rows: [number, number][]): Buffer {
   return Buffer.concat([head, ...rows.map(([of], i) => { const b = Buffer.alloc(8); b.writeUInt32LE(7, 0); b.writeUInt32LE(i, 4); return Buffer.concat([root(of), b]); }), ...rows.map(([, tile]) => Buffer.alloc(16384, tile))]);
 }
 const said = (file: Buffer): [number, number][] => Array.from({ length: file.readUInt32LE(8) }, (_, i) => [file[16 + 40 * i]!, file[16 + 40 * file.readUInt32LE(8) + 16384 * file.readUInt32LE(16 + 40 * i + 36)]!]);
+
+test('a file with the same ground takes the grain of the one that it was made from', () => {
+  const base = grain([[1, 11], [2, 12], [2, 13]]), own = moved(base, root(2), root(7))!;
+  assert.deepEqual(own, grain([[7, 12], [7, 13]]));
+  assert.equal(moved(base, root(5), root(7)), null);
+});
 
 test('the grain of a new file takes the place of the old one, and no tile stays that nobody uses', () => {
   const base = grain([[1, 11], [2, 12], [3, 13]]), own = only(grain([[9, 19], [4, 14]]), root(4))!;

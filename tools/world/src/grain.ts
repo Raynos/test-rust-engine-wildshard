@@ -36,6 +36,11 @@ export function only(file: Buffer, root: Buffer): Buffer | null {
   const g = read(file), rows = g.rows.filter((r) => r.of.equals(root));
   return rows.length ? write({ ...g, rows }) : null;
 }
+/** The rows of one zone file alone, for a file that was made from it and has the same ground, or null if there is none. */
+export function moved(file: Buffer, from: Buffer, to: Buffer): Buffer | null {
+  const g = read(file), rows = g.rows.filter((r) => r.of.equals(from)).map((r) => ({ ...r, of: to }));
+  return rows.length ? write({ ...g, rows }) : null;
+}
 /** One file of several, with the rows of these zone files and no others. */
 export function join(files: Buffer[], roots: Buffer[]): Buffer {
   const all: Grain = { head: files[0]!.subarray(0, 8), rows: [], tiles: [] };
