@@ -55,6 +55,8 @@ const PIT: [[f32; 3]; 2] = [[-30.0, 0.0, 140.0], [30.0, 1.4, 140.1]];
 /// An unseen wall of the plain file, at whose foot the rich one has a low one of its own.
 const KERB: [[f32; 3]; 2] = [[-30.0, 0.0, 190.0], [30.0, 1.4, 190.1]];
 const LOW: [[f32; 3]; 2] = [[-30.0, 0.0, 190.2], [30.0, 0.35, 190.3]];
+/// The ground's own edge at the foot of the gate, in both files: no wall.
+const EDGE: [[f32; 3]; 2] = [[-30.0, -0.4, 120.2], [30.0, 0.05, 120.3]];
 /// Both files draw a fence and a step, and only the rich one has them solid.
 const FENCE: [[f32; 3]; 2] = [[-30.0, 0.0, 160.0], [30.0, 1.2, 160.1]];
 const STEP: [[f32; 3]; 2] = [[-30.0, 0.0, 180.0], [30.0, 0.4, 180.1]];
@@ -88,9 +90,9 @@ fn zone(rich: bool) -> Vec<u8> {
         on_foot: false,
     };
     let walls: &[_] = if rich {
-        &[PIT, LOW]
+        &[PIT, LOW, EDGE]
     } else {
-        &[GATE, PIT, KERB]
+        &[GATE, PIT, KERB, EDGE]
     };
     for [low, high] in walls {
         let wall = b.mesh("wall", &corners(*low, *high), &BOX, &[]);

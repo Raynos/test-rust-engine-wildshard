@@ -39,6 +39,8 @@ const AROUND: f32 = 0.25;
 const BARE: f32 = 0.3;
 const WALL: f32 = 0.7;
 const FOOT: f32 = 0.4;
+/// Metres over that foot up to which something steep is the edge of the floor, such as a kerb, and no wall.
+const KERB: f32 = 0.1;
 
 fn text(e: format::Error) -> String {
     e.to_string()
@@ -175,7 +177,7 @@ fn facing(t: &Tri) -> Vec3 {
 }
 
 /// Which of `own` hold people where neither file has anything: high steep ones, and then what lies on them, as the top of a wall does.
-/// `rich` is all that is solid in the richer file. Not even a low wall of it may stand there: only the floor doesn't count.
+/// `rich` is all that is solid in the richer file. Not even a low wall of it may stand there: only the floor and its edge don't count.
 pub fn unseen(seen: &Bvh, rich: &[Tri], own: &[Tri]) -> Vec<bool> {
     let steep: Vec<Tri> = rich
         .iter()
@@ -183,10 +185,11 @@ pub fn unseen(seen: &Bvh, rich: &[Tri], own: &[Tri]) -> Vec<bool> {
         .copied()
         .collect();
     let (rich, steep) = (Bvh::new(rich), Bvh::new(&steep));
-    let alone = |t: &Tri| {
-        points_on(t)
-            .iter()
-            .all(|p| steep.nearest(*p, BARE).is_none())
+    // Whatever ends at or below the kerb's height is further from each place than that place is over it.
+    let alone = |t: &Tri, low: f32| {
+        let near = |p: &Vec3| (p.y - low - KERB).min(BARE);
+        let bare = |p: &Vec3| near(p) <= 0.0 || steep.nearest(*p, near(p)).is_none();
+        points_on(t).iter().all(bare)
     };
     let wall = |t: &Tri| {
         let (low, high) = (t[0].min(t[1]).min(t[2]).y, t[0].max(t[1]).max(t[2]).y);
@@ -194,7 +197,7 @@ pub fn unseen(seen: &Bvh, rich: &[Tri], own: &[Tri]) -> Vec<bool> {
         high - low >= WALL
             && facing(t).y.abs() <= 0.35
             && points_on(t).iter().filter(|p| p.y >= low + FOOT).all(bare)
-            && alone(t)
+            && alone(t, low)
     };
     let mut gone: Vec<bool> = own.par_iter().map(wall).collect();
     let walls = Bvh::new(
@@ -208,7 +211,7 @@ pub fn unseen(seen: &Bvh, rich: &[Tri], own: &[Tri]) -> Vec<bool> {
         let points = points_on(t);
         points.iter().all(|p| walls.nearest(*p, THIN).is_some())
             && points.iter().all(|p| seen.nearest(*p, SEEN).is_none())
-            && alone(t)
+            && alone(t, f32::MIN)
     };
     if !walls.is_empty() {
         gone.par_iter_mut()
