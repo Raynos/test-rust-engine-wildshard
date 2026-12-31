@@ -10,6 +10,7 @@
 // What a part of a shader costs, without cooking anything: the page swaps text in it before the card gets it. Each one is a load of its own.
 //   With the name of a file in place of the patterns, that script runs in the page first; what it fetches as /data/steps-... is printed.
 //   SWAPS=file.json    { "no lamps": [["fn (\\w+)_near\\(([^{]*)\\{", "fn $1_near($2{ return vec3f(0.0);"]], ... }, patterns and what comes for them
+import { stayInside } from '../flight/src/inside.ts';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { loadavg, tmpdir } from 'node:os';
@@ -44,7 +45,7 @@ const VARIANTS = (process.env.VARIANTS ?? 'moving={"still":false};as it is={};no
   .split(';').map((v) => { const at = v.indexOf('='); return [v.slice(0, at), JSON.parse(v.slice(at + 1))] as [string, object]; });
 const [page, data] = (process.env.PAGE ?? process.env.PAIR!.split(';')[0]!.replace(/^[^=]*=/, '')).split(':') as [string, string], world = readFileSync(lying(data, 'world.wsworld')), { url, asked: heard } = await plain(fronted(page), data), card = clock(); await card.lap();
 const prof = mkdtempSync(join(tmpdir(), 'cost-')), port = 9400 + Math.floor(Math.random() * 400);
-const chrome = spawn(CHROME, ['--headless=new', '--mute-audio', '--use-mock-keychain', '--password-store=basic', '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1', '--no-first-run', '--no-default-browser-check', '--disable-gpu-vsync', '--disable-frame-rate-limit', `--user-data-dir=${prof}`, `--remote-debugging-port=${port}`, 'about:blank'], { stdio: 'ignore' }); running.add(chrome);
+const chrome = spawn(CHROME, ['--headless=new', '--mute-audio', '--use-mock-keychain', '--password-store=basic', ...stayInside(), '--no-first-run', '--no-default-browser-check', '--disable-gpu-vsync', '--disable-frame-rate-limit', `--user-data-dir=${prof}`, `--remote-debugging-port=${port}`, 'about:blank'], { stdio: 'ignore' }); running.add(chrome);
 let bad = 0;
 try {
   let l: any[] = []; for (let i = 0; i < 150 && !l.length; i++) { l = await fetch(`http://127.0.0.1:${port}/json`).then((r) => r.json() as any).catch(() => []); await sleep(100); }
