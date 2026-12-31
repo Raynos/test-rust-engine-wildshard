@@ -23,6 +23,7 @@ const SKY: &str = include_str!("wgsl/sky.wgsl");
 const SMALL_SKY: &str = include_str!("wgsl/small_sky.wgsl");
 const HEAVEN: &str = include_str!("wgsl/heaven.wgsl");
 const FLOOR: &str = include_str!("wgsl/floor.wgsl");
+const ROAD: &str = include_str!("wgsl/road.wgsl");
 const CUT: &str = include_str!("wgsl/cut.wgsl");
 const CELL_TABLE: &str = include_str!("wgsl/cells.wgsl");
 const OFFER: &str = include_str!("wgsl/offer.wgsl");
@@ -283,6 +284,14 @@ pub fn floored() -> String {
     let code = group(&[], Alpha::Solid);
     debug_assert_eq!(code.matches(plain).count(), 1);
     code.replace(plain, "ws_baked(ws_floor(v, p, unlit), ") + FLOOR
+}
+
+/// The painted look of the ring road, with its lines: `Setup::road`. A text of its own, so no other pixel asks whether it is road.
+pub fn road() -> String {
+    let plain = "ws_baked(v.baked, ";
+    let code = group(&[], Alpha::Solid);
+    debug_assert_eq!(code.matches(plain).count(), 1);
+    code.replace(plain, "ws_baked(ws_road(v, p, live), ") + ROAD
 }
 
 /// A group whose mirrors show `sky`, the sky shader of its zone.
@@ -1239,6 +1248,7 @@ pub fn own() -> Vec<Own> {
     for (air, of) in [(true, ""), (false, ", without air")] {
         let shared = |code: String| Uses { air, ..Uses::ALL }.code(&code);
         put(format!("painted look with floors{of}"), shared(floored()), Painter::Floors);
+        put(format!("painted look of the ring road{of}"), shared(road()), Painter::World);
         put(format!("painted look, cut out by its picture{of}"), shared(cut_by_picture()), Painter::Floors);
         put(format!("painted look, cut out where a picture says so{of}"), shared(cut_where_it_can()), Painter::World);
         put(format!("painted look of everything{of}"), shared(every_look()), Painter::Floors);
@@ -1905,6 +1915,55 @@ mod tests {
         check(&code);
     }
 
+    /// The road's own shader is in every zone's file, and the engine's is a second copy of it. If they drift apart, a line jumps
+    /// where a zone with its own shaders meets one without.
+    #[test]
+    fn the_painted_road_has_the_lines_of_its_own_shader() {
+        let kit = include_str!("../../../zones/roads/parts/shaders.ts");
+        let cut = |text: &str, from: &str, to: &str| -> Vec<String> {
+            let (_, rest) = text.split_once(from).unwrap_or_else(|| panic!("no '{from}'"));
+            let (body, _) = rest.split_once(to).unwrap_or_else(|| panic!("no '{to}' after '{from}'"));
+            body.lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect()
+        };
+        // The two helpers, with nothing changed.
+        let helpers = |text: &str, to: &str| cut(text, "fn road_tar_line(", to);
+        assert_eq!(helpers(ROAD, "fn ws_road_tar("), helpers(kit, "fn surface_road_tar("));
+        // The rest, but for the grain of the tar and what it gives back.
+        let theirs = cut(kit, "fn surface_road_tar(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {", "return Surface(c, ");
+        let mut grain = 0;
+        let theirs: Vec<String> = theirs
+            .into_iter()
+            .filter_map(|l| match l.as_str() {
+                "let near = 1.0 - smoothstep(10.0, 60.0, p.dist);" => {
+                    grain += 1;
+                    None
+                }
+                "let n1 = ws_fbm2(q * 0.31, 3); let n4 = mix(0.5, ws_noise2(q * 41.0), near);" => {
+                    grain += 1;
+                    Some("let n1 = 0.5; let n4 = 0.5;".into())
+                }
+                "return Surface(grey, 1.0, p.nrm, 0.9, vec3f(0.0), 0.0, 0.0);" => {
+                    grain += 1;
+                    Some("return grey;".into())
+                }
+                _ => Some(l.replace("$round", "is_round")),
+            })
+            .collect();
+        assert_eq!(grain, 3, "the kit's shader has changed: look at road.wgsl too");
+        assert_eq!(cut(ROAD, "fn ws_road_tar(p: PixelIn, is_round: f32) -> vec3f {", "return c;"), theirs);
+    }
+
+    /// Nobody else pays for the road.
+    #[test]
+    fn only_the_roads_program_knows_the_road() {
+        check(&halved(&road()));
+        assert_eq!(check(&road()).entry_points.iter().filter(|e| e.name == "fs").count(), 1);
+        assert_eq!(road().matches("ws_road(v, p, live)").count(), 1);
+        for code in [group(&[], Alpha::Solid), super::floored(), cut_by_picture(), cut_where_it_can(), every_look()] {
+            assert!(!code.contains("ws_road"));
+        }
+    }
+
     #[test]
     fn engine_shaders_are_valid() {
         let floored = super::floored();
@@ -2182,7 +2241,7 @@ mod tests {
     fn every_shader_of_the_engine_becomes_a_pipeline() {
         let all = own();
         let one = all.iter().filter(|o| !o.name.ends_with("pages in two")).count();
-        assert_eq!(one, 178,"a text more or less than before: is every one that the engine makes a module of in `own`?");
+        assert_eq!(one, 180, "a text more or less than before: is every one that the engine makes a module of in `own`?");
         for Own { name, code, given, .. } in all {
             pipeline(&code, given).unwrap_or_else(|e| panic!("{name}: {e}"));
         }

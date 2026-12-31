@@ -302,6 +302,12 @@ impl Facts {
         self.grounds = all.map(|(i, _)| i as u32).collect();
     }
 
+    /// Is this material the asphalt of the ring road, or a kerb of it? Every zone's file has its own half of that road, made by one kit
+    /// (zones/roads), so its shader has the same name in all.
+    pub fn is_road(&self, material: usize) -> bool {
+        self.shaders.get(material) == Some(&number_of("road_tar"))
+    }
+
     /// Hands over each part as its length in bytes and then its bytes.
     pub fn pack(&self, out: &mut dyn FnMut(&[u8])) {
         let mut put = |bytes: &[u8]| {
@@ -1005,7 +1011,7 @@ fn lamps(shard: &Shard) -> (Vec<LampRow>, Vec<i32>) {
 }
 
 /// A shader's name as a number, FNV-1a. Never 0, which stands for none.
-fn number_of(name: &str) -> u32 {
+pub(crate) fn number_of(name: &str) -> u32 {
     let put = |h: u32, b: u8| (h ^ u32::from(b)).wrapping_mul(0x0100_0193);
     name.bytes().fold(0x811c_9dc5, put).max(1)
 }

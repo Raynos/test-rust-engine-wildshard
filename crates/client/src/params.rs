@@ -252,6 +252,8 @@ pub struct Params {
     pub skies: u32,
     /// Painted floors take their colours from a picture of them: `floors.rs`.
     pub floors: bool,
+    /// The ring road has its lines in the painted look, where that is seen close by: `gpu::rows::Setup::road`. Off only to compare.
+    pub road: bool,
     /// They have a grain from close by: `format::coder::grain`.
     pub grain: bool,
     /// Leave out what near ground and buildings hide.
@@ -408,6 +410,7 @@ impl Default for Params {
             painted: 0,
             skies: 1,
             floors: false,
+            road: true,
             grain: false,
             hiding: true,
             trunks: 20,
@@ -798,6 +801,7 @@ impl Params {
             "own" => self.own = Some(between(value, 1, format::limits::SHADERS.most)?),
             "painted" => self.painted = between(value, 0, 4)?,
             "floors" => self.floors = on()?,
+            "road" => self.road = on()?,
             "grain" => self.grain = on()?,
             "skies" => self.skies = between(value, 1, 8)?,
             "hiding" => self.hiding = on()?,

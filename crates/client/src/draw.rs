@@ -243,6 +243,8 @@ fn setup_of(p: &Params, taken: &Taken, has_world: bool) -> Setup {
     Setup {
         sky_smaller: p.skies,
         floors: p.floors,
+        // Only where the road may lack its own shader close by.
+        road: p.road && (p.low || p.own.is_some()),
         between: p.between > 1,
         passes: p.passes > 0 && taken.has_room_for_passes(),
         once: if p.passes > 0 && taken.has_room_for_passes() { p.once } else { 0 },
@@ -271,6 +273,7 @@ fn fill(r: &mut Renderer, p: &Params, groups: &[Option<Handle>]) -> Result<u32, 
         .iter()
         .map(|&group| DrawList {
             idle: false,
+            road: false,
             group,
             variant: Variant::SOLID,
             of: gpu::rows::NONE,

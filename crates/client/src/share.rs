@@ -292,6 +292,7 @@ impl Taken {
             passes: false,
             once: 0,
             floors: false,
+            road: false,
             lacks: Default::default(),
             reads: false,
             fresh: 0,

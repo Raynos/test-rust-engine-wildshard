@@ -701,6 +701,9 @@ pub struct Setup {
     pub once: u32,
     /// Has room for `FLOOR_LAYERS` pictures of floors, and the painted look wears them: `format::coder::floor`.
     pub floors: bool,
+    /// The ring road has its lines in the painted look too, by a program of the engine's own for that road alone: `DrawList::road`.
+    /// Where zones' own shaders all have room nobody needs it.
+    pub road: bool,
     /// So many helpers make every pipeline before this card does, each on a card of its own. See `makers.js`.
     pub makers: u32,
     /// For tests: what the card has and we do as if it hadn't.

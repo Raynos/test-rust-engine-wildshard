@@ -255,6 +255,58 @@ fn shaders_of_all_sorts_stay_within_one_budget() {
     assert!(all <= MAY && all > MAY / 2 && each.iter().all(|n| *n > 0), "{each:?}");
 }
 
+/// The painted ring road takes one of the 82 draw lists for solid things: `Tables::new` in crates/client. Shaders seen through count
+/// against the same budget and have lists of their own, so 81 are enough. Here the zones of December 2026 stand anywhere, seats
+/// change hands late and tables get lost, and still nobody finds the lists taken, and nobody is left waiting.
+#[test]
+fn solid_shaders_leave_a_list_for_the_road() {
+    /// How many shaders each zone has: solid ones that draw far away, those seen through, and plain ones. The last 17 are small.
+    const ZONES: [[u32; 3]; 27] = [
+        [0, 1, 3], [1, 3, 15], [2, 2, 8], [2, 7, 12], [0, 1, 5], [3, 1, 5], [8, 1, 10], [1, 3, 6], [1, 3, 11], [1, 5, 10], [0, 1, 1], [0, 1, 1], [0, 1, 2], [0, 1, 2],
+        [0, 1, 2], [0, 1, 1], [0, 1, 2], [0, 1, 2], [0, 1, 1], [0, 1, 2], [0, 1, 1], [0, 1, 2], [0, 1, 2], [0, 1, 2], [0, 1, 2], [0, 1, 1], [0, 1, 2],
+    ];
+    const OWN: [usize; 3] = [SHADERS, THROUGH, PLAIN];
+    const LISTS: u32 = 82 - 1;
+    let mut most = [0; 2];
+    for (seed, own) in (0..12u64).map(|s| (s, if s % 3 == 2 { 40 } else { 82 })) {
+        let mut world = world_of(27, 8);
+        for (z, all) in world.zones.iter_mut().zip(ZONES) {
+            OWN.iter().zip(all).for_each(|(&rung, n)| z.kind.needs[rung][0] = n);
+        }
+        // Every seed another map. In half of them the large zones stand together, which is the worst for the lists.
+        for (i, p) in world.places.iter_mut().enumerate() {
+            p.content = (mix(seed * 1000 + i as u64) % if seed % 2 == 0 { 27 } else { 10 }) as u32;
+        }
+        let mut budgets = Needs::default();
+        OWN.iter().for_each(|&rung| budgets[rung][0] = own);
+        let net = Net { latency_s: 0.02, jitter_s: 0.3, lost: 0.05, broken: 0.05, gpu_delay: 6, ..Net::local() };
+        let mut rig = Rig::new(Config { budgets, ..config([81, 24, 12, 81, 24, 24, 24]) }, net, &world, seed);
+        let flight = jumpy(seed, 24, 8);
+        let mut cam = Camera::new(&flight);
+        for f in 0..2500 {
+            cam.step(rig.world.surface(&cam.pos));
+            rig.frame(cam.pos, cam.vel, cam.jumped, &mut |work| work());
+            rig.check().unwrap_or_else(|e| panic!("seed {seed}, frame {f}: {e}"));
+            let solid = rig.host.gpu.seat_of.keys().map(|k| match usize::from(k.1) {
+                rung @ (SHADERS | PLAIN) => ZONES[k.0 as usize][if rung == SHADERS { 0 } else { 2 }],
+                _ => 0,
+            });
+            let solid: u32 = solid.sum();
+            assert!(solid <= LISTS, "seed {seed}, frame {f}: {solid} lists for solid things, and {LISTS} are there");
+            most[usize::from(own < 82)] = solid.max(most[usize::from(own < 82)]);
+            if cam.done {
+                break;
+            }
+        }
+        rig.settle(WorldPos::new(0, 0, [20.0, 60.0, 20.0]), 60.0);
+        for (c, rung) in (0..27).flat_map(|c| OWN.map(|rung| (c, rung))) {
+            assert!(!rig.brain.lacks_seat(c, rung), "seed {seed}: zone {c} still waits on rung {rung}");
+        }
+    }
+    println!("lists for solid things at once: {} of {LISTS}, and {} where 40 shaders may sit", most[0], most[1]);
+    assert!(most[0] > 40, "nothing was crowded, so this proves nothing: {most:?}");
+}
+
 /// Four kinds that meet at a corner and take a ninth of a budget each all sit there.
 #[test]
 fn a_corner_of_heavy_kinds() {

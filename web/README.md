@@ -113,6 +113,9 @@ repeats what they say.
 | `worn`          | 0        | with `painted`: 1 loads no picture that no     |
 |                 |          | shader reads, and has room for half as many,   |
 |                 |          | 2 no near page either; 2 in the low graphics   |
+| `road`          | 1        | the ring road has its lines, ruts and kerb     |
+|                 |          | stones in the painted look too, in the low     |
+|                 |          | graphics and where `own` is short; 0 to compare|
 | `bench`         |          | 180: flies three minutes by itself, and shows  |
 |                 |          | what it measured. Any number: the page keeps   |
 |                 |          | its last 131,072 frames and not 16,384         |

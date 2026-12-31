@@ -45,6 +45,16 @@ const QUIET: u32 = 8;
 /// What filling a seat is called where somebody measures it, for each rung.
 const NAMES: [&str; RUNGS] = ["picture", "tables", "plants", "models", "shaders", "see-through shaders", "plain shaders"];
 
+/// The draw lists of the painted look, which all zones share.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Painted {
+    /// By `Variant::bits`.
+    baked: [u32; 8],
+    /// The ring road's, with its lines, or `NONE`: `gpu::rows::Setup::road`. It is one of `OWN_LISTS`, and nobody misses that: what is
+    /// seen through counts against the same budget and has lists of its own. If ever one is short, a zone waits and asks again.
+    road: u32,
+}
+
 /// The rows of all tables, and who has them.
 pub(super) struct Tables {
     files: Held<1>,
@@ -60,8 +70,7 @@ pub(super) struct Tables {
     lists: [Vec<u32>; 2],
     /// The same for looks from afar.
     far: Vec<u32>,
-    /// The draw list of each baked look, by `Variant::bits`.
-    baked: [u32; 8],
+    painted: Painted,
     /// Plants whose maps are on their way to the card.
     filling: maps::Waits<Filling, Blocks>,
     /// Seats for plants whose zone was opened without them, and hasn't got them yet.
@@ -189,7 +198,7 @@ fn solid(v: Variant) -> bool {
 
 impl Tables {
     /// `plant_slots`: the first page slot for shapes of plants.
-    pub fn new(sizes: &gpu::rows::PoolSizes, plant_slots: u32) -> Self {
+    pub fn new(sizes: &gpu::rows::PoolSizes, plant_slots: u32, has_road: bool) -> Self {
         let all = needs::budgets(None, sizes);
         let [t, p] = [all[TABLES], all[PLANTS]];
         // The solid baked lists come first, then as many of the zones' own as may be, and then the same
@@ -201,6 +210,7 @@ impl Tables {
             baked[bits as usize] = *next;
             *next += 1;
         }
+        let road = if has_road { next[0] } else { NONE };
         let blocks = sizes.map_blocks().min(p[needs::MAP_BLOCKS]);
         let most = SEATS.iter().sum::<u32>() as usize;
         let shapes = Rows {
@@ -248,11 +258,11 @@ impl Tables {
             ),
             blocks: (0..blocks).rev().collect(),
             lists: [
-                (next[0]..next[0] + OWN_LISTS[0] - FAR_LISTS).rev().collect(),
+                (next[0] + u32::from(has_road)..next[0] + OWN_LISTS[0] - FAR_LISTS).rev().collect(),
                 (next[1]..next[1] + OWN_LISTS[1]).rev().collect(),
             ],
             far: (next[0] + OWN_LISTS[0] - FAR_LISTS..next[0] + OWN_LISTS[0]).rev().collect(),
-            baked,
+            painted: Painted { baked, road },
             filling: maps::Waits::new(2 * SEATS[PLANTS] as usize),
             bare: Vec::new(),
             later: Later::new(most),
@@ -266,7 +276,7 @@ impl Tables {
     }
 
     /// All draw lists, with nobody's shaders yet.
-    pub fn all_lists() -> Vec<DrawList> {
+    pub fn all_lists(has_road: bool) -> Vec<DrawList> {
         let mut lists = Vec::new();
         for see_through in [false, true] {
             let mut own = Variant::SOLID;
@@ -278,6 +288,7 @@ impl Tables {
                     group: None,
                     variant: v,
                     idle: false,
+                    road: false,
                     of: NONE,
                 });
                 own = v;
@@ -286,16 +297,25 @@ impl Tables {
                 group: None,
                 variant: own,
                 idle: true,
+                road: false,
                 of: NONE,
             };
-            let own_lists = OWN_LISTS[see_through as usize];
+            let mut own_lists = OWN_LISTS[see_through as usize];
+            if has_road && !see_through {
+                lists.push(DrawList { variant: Variant::SOLID, idle: false, road: true, ..own });
+                own_lists -= 1;
+            }
             lists.extend(std::iter::repeat_n(own, own_lists as usize));
         }
         lists
     }
 
     pub fn baked(&self) -> &[u32; 8] {
-        &self.baked
+        &self.painted.baked
+    }
+
+    pub fn painted(&self) -> &Painted {
+        &self.painted
     }
 
     /// Kinds that sit on this rung.
@@ -528,7 +548,7 @@ impl World {
             k.show_far(r, s.content, &mut self.tables.far);
         }
         k.light(self.lean);
-        k.write_bits(r, &self.tables.baked);
+        k.write_bits(r, self.tables.painted());
         self.tables.change(s.content, true);
         Some(())
     }
@@ -724,6 +744,7 @@ impl World {
                 group: job.copied().filter(|&h| h != Handle::NONE),
                 variant: Variant::from_bits(look.variant as u8),
                 idle: false,
+                road: false,
                 of: n as u32,
             };
             r.set_list(k.through[i], list);
@@ -738,6 +759,7 @@ impl World {
                 group: Some(k.jobs[i]).filter(|&h| h != Handle::NONE),
                 variant,
                 idle: false,
+                road: false,
                 of: n as u32,
             };
             r.set_list(k.lists[i], list);
@@ -747,7 +769,7 @@ impl World {
             k.show_far(r, n as u32, &mut self.tables.far);
             self.tables.change(n as u32, false);
         }
-        k.write_bits(r, &self.tables.baked);
+        k.write_bits(r, self.tables.painted());
         Some(())
     }
 
@@ -844,6 +866,7 @@ impl World {
                             group: None,
                             variant,
                             idle: true,
+                            road: false,
                             of: NONE,
                         },
                     );
@@ -856,13 +879,14 @@ impl World {
                             group: None,
                             variant: Variant::from_bits(look.variant as u8),
                             idle: true,
+                            road: false,
                             of: NONE,
                         };
                         r.set_list(list, list_of_none);
                         self.tables.lists[1].push(list);
                     }
                 }
-                k.write_bits(r, &self.tables.baked);
+                k.write_bits(r, self.tables.painted());
                 self.forget_shaders(r, n, rung);
             }
         }
@@ -1070,7 +1094,7 @@ impl Kind {
             && let Some(list) = lists.pop()
         {
             self.lists[i] = list;
-            r.set_list(list, DrawList { group: Some(self.jobs[i]), variant: Variant::SOLID, idle: false, of });
+            r.set_list(list, DrawList { group: Some(self.jobs[i]), variant: Variant::SOLID, idle: false, road: false, of });
         }
     }
 
@@ -1078,7 +1102,7 @@ impl Kind {
         let Some(i) = self.far_job() else { return };
         let list = std::mem::replace(&mut self.lists[i], NONE);
         if list != NONE {
-            r.set_list(list, DrawList { group: None, variant: Variant::SOLID, idle: true, of: NONE });
+            r.set_list(list, DrawList { group: None, variant: Variant::SOLID, idle: true, road: false, of: NONE });
             lists.push(list);
         }
     }
@@ -1093,10 +1117,10 @@ impl Kind {
     }
 
     /// Puts on this picture of its floors, or takes it off.
-    pub(super) fn wear(&mut self, r: &Renderer, floor: Option<Worn>, baked: &[u32; 8]) {
+    pub(super) fn wear(&mut self, r: &Renderer, floor: Option<Worn>, painted: &Painted) {
         self.floor = floor;
         self.write_materials(&r.pools);
-        self.write_bits(r, baked);
+        self.write_bits(r, painted);
     }
 
     fn write_materials(&self, pools: &Pools) {
@@ -1161,7 +1185,7 @@ impl Kind {
     }
 
     /// Which draw list each material is on: that of its own shader, or a baked one.
-    fn write_bits(&self, r: &Renderer, baked: &[u32; 8]) {
+    fn write_bits(&self, r: &Renderer, painted: &Painted) {
         let Some(tables) = self.at.tables else {
             return;
         };
@@ -1183,7 +1207,9 @@ impl Kind {
                 // Without a word of the seat: before a visit and after it a zone has to look the same from afar.
                 let ends = l.bits & PlacedRow::ENDS != 0 && self.own.ends(&self.facts, i, r.shares_cuts && self.is_cut_by_picture(l.job as usize));
                 let bits = if ends { l.bits } else { l.bits & !PlacedRow::ENDS };
-                bits | floor | list.unwrap_or(baked[l.variant as usize & 7]) << 4
+                let is_road = painted.road != NONE && is_painted && l.variant as u8 == Variant::SOLID.bits() && self.facts.is_road(i);
+                let list = if is_road { Some(painted.road) } else { list };
+                bits | floor | list.unwrap_or(painted.baked[l.variant as usize & 7]) << 4
             });
         r.pools
             .write_material_bits(tables.materials, &bits.collect::<Vec<_>>());

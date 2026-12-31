@@ -181,6 +181,13 @@ impl Making {
         self.misses.get() == 0
     }
 
+    /// One more of the rest, asked for before `go_on`, or after it: then with the next one.
+    pub fn later(&mut self, order: Order<'static>) -> Later {
+        let to = Later::default();
+        self.rest.push((order, to.clone(), When::Rest));
+        to
+    }
+
     /// From now on the rest is made too.
     pub fn go_on(&mut self) {
         for (order, to, when) in std::mem::take(&mut self.rest) {

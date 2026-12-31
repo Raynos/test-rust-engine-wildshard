@@ -762,7 +762,7 @@ impl World {
             lean: r.pools.sizes.trials.lean,
             apart: p.apart,
             here: here.unwrap_or(0),
-            tables: Tables::new(&r.pools.sizes, plant_slots(r)),
+            tables: Tables::new(&r.pools.sizes, plant_slots(r), r.has_road()),
             was_near: vec![false; zones_of.len()],
             wants_pages: p.late >= LATE_AT_ONCE,
             zones_of,
@@ -1118,7 +1118,7 @@ impl World {
         self.brain.mist_over(mist, far_errors(&self.layout));
         self.most_rows = r.pools.sizes.rows();
         self.keep_open = keep_open(r);
-        self.tables = Tables::new(&r.pools.sizes, plant_slots(r));
+        self.tables = Tables::new(&r.pools.sizes, plant_slots(r), r.has_road());
         self.stand_whole();
         for k in &mut self.kinds {
             k.at = At::default();
@@ -1418,7 +1418,7 @@ impl World {
             material: PlacedRow::material(0),
             ..Default::default()
         };
-        r.set_lists(&Tables::all_lists(), warm)?;
+        r.set_lists(&Tables::all_lists(r.has_road()), warm)?;
         let copies = self.poses.first + self.poses.len;
         r.show_cut(self.brain.entries().len() as u32, copies);
         Ok(())
@@ -2451,11 +2451,11 @@ impl World {
         }
         let Some(came) = came else { return };
         if let Some(left) = came.left {
-            self.kinds[left as usize].wear(r, None, self.tables.baked());
+            self.kinds[left as usize].wear(r, None, self.tables.painted());
         }
         if let Some(floor) = format::coder::floor::read(&came.file) {
             r.pools.write_floor(came.worn.layer, floor.blocks);
-            self.kinds[came.kind as usize].wear(r, Some(came.worn), self.tables.baked());
+            self.kinds[came.kind as usize].wear(r, Some(came.worn), self.tables.painted());
         }
     }
 

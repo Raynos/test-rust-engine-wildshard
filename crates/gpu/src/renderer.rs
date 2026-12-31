@@ -100,6 +100,8 @@ pub struct DrawList {
     pub variant: Variant,
     /// Nobody has this list just now, so there is nothing on it.
     pub idle: bool,
+    /// The ring road in the painted look, of all zones: `wgsl::road`.
+    pub road: bool,
     /// The kind of zone whose shaders these are, for its picture of numbers that is always whole. NONE for the engine's own.
     pub of: u32,
 }
@@ -265,6 +267,10 @@ struct Engine {
     first_cut: Vec<Later>,
     /// The baked look, one for each `Variant::bits`.
     baked: Vec<Later>,
+    /// The same for the ring road, with its lines. Only with `Setup::road`.
+    road: Option<Later>,
+    /// And with the world's air, only if some zone has it: `Renderer::wants_air`.
+    road_aired: Option<Later>,
     /// The same from one text, only where that one has to do for the first pictures: `wgsl::every_look`.
     early: Vec<Later>,
     /// Even without its zone's shader what is cut out has its holes.
@@ -465,6 +471,11 @@ impl Renderer {
         .await
     }
 
+    /// The ring road has a list of its own in the painted look: `Setup::road`.
+    pub fn has_road(&self) -> bool {
+        self.engine.road.is_some()
+    }
+
     /// Shaders are made while pictures are drawn, and by a helper, so that no picture waits: `Setup::makers`.
     pub fn makes_aside(&self) -> bool {
         self.making.is_aside()
@@ -481,8 +492,13 @@ impl Renderer {
     }
 
     /// What the world says of it, before `make_rest`: the shared look that stays is made there, and without air that is faster.
-    pub fn wants_air(&self, some: bool) {
+    pub fn wants_air(&mut self, some: bool) {
         self.making.air.set(self.has_air() && some);
+        // The road's look is among the first ones, before the world has said anything: without air, and here once more with it.
+        if self.has_air() && self.engine.road.is_some() && self.engine.road_aired.is_none() {
+            let look = road_look(&self.gpu, &self.engine.pipeline_layout, true);
+            self.engine.road_aired = Some(self.making.later(look));
+        }
     }
 
     /// Are the shaders there without which there is no picture? If not, `draw` sends nothing but what was written.
@@ -557,6 +573,7 @@ impl Renderer {
         fresh.pipelines.says_flies();
         fresh.most_in_flight = ahead;
         (fresh.reads, fresh.edges, fresh.skip, fresh.shares_cuts, fresh.small) = (reads, edges, skip, shares, small);
+        fresh.wants_air(air);
         if gently {
             fresh.reports.be_patient();
         }
@@ -609,7 +626,7 @@ impl Renderer {
             .configure(d.unchecked_ref())
             .map_err(|e| message(&e))?;
         let has_trunks = Trunks::fit(&pools);
-        let own = engine.cut.len() + engine.baked.len() + engine.glow.len() + 2;
+        let own = engine.cut.len() + engine.baked.len() + engine.road.iter().count() + engine.glow.len() + 2;
         let few = own + Cover::pipelines(&gpu) + if has_trunks { Trunks::PIPELINES } else { 0 };
         let all = few + if Shown::fit(&pools) { Shown::PIPELINES } else { 0 };
         let cover = Cover::new(&gpu, &pools, &timers, &mut making, [own, all]).await?;
@@ -1989,7 +2006,9 @@ impl Renderer {
             let bits = l.variant.bits() as usize;
             let early = self.engine.early.get(bits).and_then(Later::get);
             let baked = self.engine.baked[bits].get().filter(|_| early.is_none() || with(part::SINGLE));
-            let Some(pipeline) = ready.or(baked).or(early) else { continue };
+            let road = self.engine.road.as_ref().filter(|_| l.road);
+            let road = road.and_then(|r| self.engine.road_aired.as_ref().and_then(Later::get).or(r.get()));
+            let Some(pipeline) = ready.or(road).or(baked).or(early) else { continue };
             Self::wear(&self.pools, &main, l.of, &mut worn, false);
             main.set_pipeline(pipeline);
             main.draw_indexed_indirect_with_u32(&self.pools.args, (i * ARGS) as u32);
@@ -2544,6 +2563,18 @@ impl Targets {
     }
 }
 
+/// The look that all zones share, for the ring road with its lines: `Engine::road`. `air`: with the world's air.
+fn road_look(gpu: &Gpu, layout: &GpuPipelineLayout, air: bool) -> Order<'static> {
+    let (device, texts, has_f16) = (gpu.device.clone(), gpu.texts(), gpu.has_f16);
+    let d = WorldDescriptor::new(gpu, layout, Variant::SOLID);
+    Order::new(if air { "baked look of the road with air" } else { "baked look of the road" }, move || {
+        let code = Uses { air, ..Uses::ALL }.code(&wgsl::road());
+        let m = crate::device::world_module(&device, texts, with_halves(has_f16, code.into()).into());
+        d.set_module(&m);
+        (device.create_render_pipeline_async(d.whole.unchecked_ref()).unchecked_into(), m)
+    })
+}
+
 impl Engine {
     /// Are all steps there that leave out what is hidden? Those of the first pictures draw it all.
     fn asks_what_hides(&self) -> bool {
@@ -2639,6 +2670,11 @@ impl Engine {
             })));
         }
         let early = orders.len() - cut;
+        // PLAY waits for it, as for all of the first ones: nobody sees lines come.
+        let has_road = gpu.setup.road;
+        if has_road {
+            orders.push((When::First, road_look(gpu, &pipeline_layout, false)));
+        }
 
         // Of what isn't solid a pixel may be seen through in any case, so there one text is as fast as another.
         let single = (0..8).map(Variant::from_bits).filter(|v| !has_early || v.alpha == Alpha::Solid);
@@ -2753,7 +2789,8 @@ impl Engine {
         let all = orders.len() + Cover::pipelines(gpu) + trunks + shown;
         let mut steps = making.make(orders, 0, all).await?;
         let betters = steps.split_off(steps.len() - whole_ones.len());
-        let mut done = steps.split_off(cut + early);
+        let mut done = steps.split_off(cut + early + usize::from(has_road));
+        let road = steps.pop_if(|_| has_road);
         let early = steps.split_off(cut);
         let mut first_cut = vec![Later::default(); cut];
         whole_ones.into_iter().zip(betters).for_each(|(at, whole)| first_cut[at] = std::mem::replace(&mut steps[at], whole));
@@ -2786,6 +2823,8 @@ impl Engine {
             cut: steps,
             first_cut,
             baked,
+            road,
+            road_aired: None,
             early,
             cuts: gpu.setup.floors,
             sky,
