@@ -42,6 +42,7 @@ export default defineZone({ slug: 'brasscap', name: 'Brasscap', seed: 1881, sour
   // As the zone's own cut edge has it (src/convert.ts): no lamp's light, open sky, and the sun wherever it reaches.
   zone.cliffs({ rock: 'wall', colour: [0, 0, 0, 1], extra: { aTone: [.5], aWest: [0], aSky: [.62], aShade: [0] } });
   zone.underfoot('flat', 'soils', 'slope', 'slabs', 'corral', 'street', 'channel', 'under'); // all of shaders/land.ts that one stands on; its 'wall' stands upright
+  zone.steepest(54); // as in the original: its player climbs that much, game/player.ts
   zone.hero('drifter'); zone.look({ sunShadows: true, shadowsFrom: 250 }); zone.tryLook({ frame: { dark: .18, from: 0 } });
   zone.add(world);
   const { report, rock } = convert(room, world, T);

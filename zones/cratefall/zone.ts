@@ -40,6 +40,7 @@ export default defineZone({ slug: 'cratefall', name: 'Cratefall', seed: 5447, so
   zone.underfoot('land', 'paving', 'thing'); // the square's top layer wears 'thing', as signs do
   // As in the room, nothing but the zone's own shaders dims the light of sky and ground. Without this a shadow is black where the cook found no open sky.
   zone.look({ shade: 'undimmed', sunShadows: true });
+  zone.steepest(52); // as in the original: entities/player.ts
   zone.hero('rook'); zone.tryLook({ frame: { dark: .166, from: .2 } });
   const { report, land, loose, dress, material, picture, board } = convert(room, maps, worlds, spaces);
   const moving = movers(zone, spaces, room, loose, dress);

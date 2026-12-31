@@ -31,6 +31,7 @@ export default defineZone({ slug: 'nalati', name: 'Nalati', seed: 2026, source: 
   zone.view([30, 24, 120], 0.359, -0.039); zone.music(120);
   zone.cliffs({ rock: 'rock', colour: [.75, .5, .15, 1], wall: { near: 'cliffs', far: 'far cliffs', kinds: 2, ribs: .8, strata: true }, tuft: 'ledge grass', flank: true });
   zone.underfoot('ground');
+  zone.steepest(54.4); // as in the original, 0.95 rad: actors/player.ts
   zone.hero('rider'); zone.look({ shade: 'undimmed', sunShadows: true, frame: { dark: .354, from: .2 } });
   const height = (x: number, z: number): number => room.world.zone.heightAt(x, z);
   const land = zone.ground(height, { step: 2, surface: 'grass', name: 'valley', material: surface(ground, { level: WATER_Y, meadow: T.meadow, cover: T.cover, lines: T.lines, soil: T.soil, relief: T.relief, stones: T.stones, noise: T.noise, clouds: T.clouds }) });

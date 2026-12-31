@@ -34,6 +34,7 @@ export default defineZone({ slug: 'mossgate', name: 'Mossgate', seed: 2026, sour
   // The room has no pieces of wall: the land's own shader paints big jointed blocks wherever it is steep, by place and slope alone.
   zone.cliffs({ rock: 'ground' });
   zone.underfoot('ground');
+  zone.steepest(56); // as in the original: game/physics.ts
   zone.hero('lamplighter'); zone.look({ sunShadows: true, frame: { dark: .037, from: .3 } });
   const earth = surface(ground, Object.fromEntries(ground.textures.map((t) => [t, land.textures[t as keyof typeof land.textures]])) as any, { far: { look: 'cliffs', turns: {} } });
   const top = zone.ground((x, z) => H.h(x, z) - UP, { step: 500 / 320, surface: 'grass', name: 'land', material: earth });

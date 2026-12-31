@@ -69,6 +69,7 @@ export default defineZone({ slug: 'sky-reach', name: 'Sky Reach', seed: 4177, so
   zone.view([15.7, 1.6, 212.5], -0.927, 0); zone.music(91.4285625);
   zone.cliffs({ clouds: 'ground' });
   zone.underfoot('ground');
+  zone.steepest(52); // as in the original: core/physics.ts
   zone.hero('windrider'); zone.tryLook({ frame: { dark: .118, from: .3 } });
   zone.look({ sunShadows: true, below: true, evenGlow: true });   // The sea of cloud under the islands is its own.
   // evenGlow: its ground hands over finished light. Without it Low mixed colour and strength apart where the floor picture ends, and a line far too bright ran round every lawn.
