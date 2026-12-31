@@ -9,6 +9,3 @@ node_modules/
 *.wsworld
 .DS_Store
 .wrangler/
-# baked light, made by tools/light.ts of its zone; the sums are in assets/light.json
-/zones/nine-dragon-v2/assets/light*.br
-/zones/nine-dragon-v2/assets/light*.png

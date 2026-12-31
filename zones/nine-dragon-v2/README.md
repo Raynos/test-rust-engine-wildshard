@@ -29,20 +29,13 @@ the four gates. Without it a click on the map sets people down by the river, 187
 
 ## The full list of things
 
-The commits hold the things of the Night Market quarter only: 517 of 5,817. The full list is 32 MB and is kept apart from
-this repository; whoever builds the whole city lays its three files over those in `assets/`. The build refuses the
-whole city without them. Their SHA-256:
-
-| File          | Begins with                        |
-|---------------|------------------------------------|
-| `things.bin`  | `f1c95ddc0541a9ee72ed273daff5934b` |
-| `things.jpg`  | `4bba837809e04d76a7883ecef2bf31ad` |
-| `things.json` | `b0ad9edec02d22fedb140d2d6c694c12` |
+All 5,817 are in `assets/things.bin`, `things.jpg` and `things.json`, 32 MB, since 30 December 2026. `tools/import-things.ts` and
+`tools/pack-things.ts` made them from the room.
 
 ## The finished light
 
-`assets/light*.br` and `assets/light*.png`, 19 MB, are kept apart from this repository too. `assets/light.json` is in it
-and holds their SHA-256. The city can't be packed without them. They come from `tools/light.ts`, which needs the full list
+`assets/light*.br` and `assets/light*.png`, 19 MB, are in this repository since 30 December 2026. `assets/light.json` holds their SHA-256.
+They come from `tools/light.ts`, which needs the full list
 of things, 2 GB of disk for its sums, and 37 minutes on an M5 Max. In this folder, with `<sums>` an empty folder:
 
 ```sh
