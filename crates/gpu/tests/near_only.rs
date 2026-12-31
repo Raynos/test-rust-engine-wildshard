@@ -333,7 +333,7 @@ impl World {
 
 /// Somewhere so far from the eye, on a hillside: up to a third of the way below it or above.
 fn somewhere(dice: &mut Dice, near: f32, far: f32) -> Vec3 {
-    let (turn, up) = (dice.from(0.0, 6.28), dice.from(-0.35, 0.2));
+    let (turn, up) = (dice.from(0.0, std::f32::consts::TAU), dice.from(-0.35, 0.2));
     Vec3::new(turn.cos(), up, turn.sin()).normalize() * dice.from(near, far)
 }
 /// Sea level, a cliff, and Sky Reach.
@@ -354,7 +354,7 @@ fn the_ground_under_a_few_people_is_the_same() {
             _ => somewhere(&mut dice, 1.5, 9.0),
         });
         if case % 3 == 1 {
-            feet.iter_mut().for_each(|f| *f = *f * 0.15);
+            feet.iter_mut().for_each(|f| *f *= 0.15);
         }
         let world = World::new(&mut dice, eye, &feet);
         let mut crowd = Crowd::default();

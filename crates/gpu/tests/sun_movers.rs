@@ -73,7 +73,7 @@ fn takes_of(holds: Holds, mover: i32, soft: f32, zone: Zone) -> Option<u32> {
     page[8] = 2; // copies of models
     page[17] = COPIES;
     page[4] |= 512 << 16; // and where the copies are
-    for copy in page[128..].chunks_exact_mut(8).take(COPIES as usize) {
+    for copy in page[128..].as_chunks_mut::<8>().0.iter_mut().take(COPIES as usize) {
         copy[..3].copy_from_slice(&holds.at.map(f32::to_bits));
         copy[5..7].copy_from_slice(&[0x3c00_3c00, 0x3c00]); // of size 1 each way
     }
