@@ -32,7 +32,7 @@ async function page(phones: string, pools: string, browser: string, what: (chrom
       answer.end(file === '/index.html' ? String(body).replace('</head>', `<script type="application/json" id="zones">${zones(phones)}</script></head>`) : body);
     } catch { answer.writeHead(404).end(); }
   });
-  await new Promise<void>((up) => server.listen(0, '127.0.0.1', up));
+  await new Promise<void>((up) => server.unref().listen(0, '127.0.0.1', up));
   const chrome = await Chrome.start({ headed: false, width: 390, height: 844, flags: ['--disable-gpu', ...(browser ? [`--user-agent=${browser}`] : [])] });
   const until = async (expression: string) => {
     for (const end = Date.now() + 15_000; Date.now() < end; await sleep(50)) if (await chrome.evaluate(`!!(${expression})`)) return;

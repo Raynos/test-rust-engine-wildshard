@@ -62,7 +62,7 @@ test('the menu says what the page waits for', async (t) => {
       answer.end(file === '/index.html' ? String(body).replace('<head>', `<head>${HEARS}`).replace('</head>', `${LIST}${searchParams.has('weighed') ? WEIGHTS : searchParams.has('versions') ? VERSIONS : ''}</head>`) : file === '/loading.js' ? String(body).replace(STANDS, `SHARP_MS = ${LONG}`) : body);
     } catch { answer.writeHead(404).end(); }
   });
-  await new Promise<void>((up) => server.listen(0, '127.0.0.1', up));
+  await new Promise<void>((up) => server.unref().listen(0, '127.0.0.1', up));
   const chrome = await Chrome.start({ headed: false, width: 402, height: 699, flags: ['--disable-gpu', '--mute-audio', `--user-agent=${PHONE}`] });
   const ask = <T>(what: string) => chrome.evaluate<T>(what);
   const tell = (step: string, value: unknown, zone = 0) => ask(`tells(${JSON.stringify(step)}, ${JSON.stringify(value)}, ${zone}), 0`);

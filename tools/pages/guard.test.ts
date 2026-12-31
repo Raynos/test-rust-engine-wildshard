@@ -43,7 +43,7 @@ async function site(gone: { is: boolean }) {
       answer.writeHead(200, { ...(odd ? isolation('/') : {}), 'content-type': TYPES[extname(file)] ?? 'application/octet-stream', 'cache-control': file === FRESH ? 'no-store' : 'max-age=600' }).end(body);
     } catch { answer.writeHead(404).end(); }
   });
-  await new Promise<void>((up) => server.listen(0, '127.0.0.1', up));
+  await new Promise<void>((up) => server.unref().listen(0, '127.0.0.1', up));
   return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/`, asked, close: () => { server.closeAllConnections(); server.close(); } };
 }
 

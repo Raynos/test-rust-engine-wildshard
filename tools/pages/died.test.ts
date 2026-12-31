@@ -44,7 +44,7 @@ test('a phone tells what went wrong, whatever that was', async (t) => {
       answer.end(file === '/index.html' ? String(body).replace('<head>', HEARS) : body);
     } catch { answer.writeHead(404).end(); }
   });
-  await new Promise<void>((up) => server.listen(0, '127.0.0.1', up));
+  await new Promise<void>((up) => server.unref().listen(0, '127.0.0.1', up));
   const chrome = await Chrome.start({ headed: false, width: 412, height: 800, flags: ['--disable-gpu', `--user-agent=${PHONE}`] });
   const until = async (is: () => boolean | Promise<boolean>, what: string) => {
     for (const end = Date.now() + 20_000; !(await is()); await sleep(50)) if (Date.now() > end) assert.fail(`${what}. Reports: ${reports.map((r) => r.kind).join(', ') || 'none'}`);

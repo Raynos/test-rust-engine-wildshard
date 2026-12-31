@@ -22,6 +22,12 @@ mkdirSync(data);
 cpSync(WEB, dist, { recursive: true });
 for (const [name, text] of [['client.js', 'export default async () => {}; export const page_main = () => { window.engine2 = { state: () => "loading", canFly: () => false, overlay() {}, stop() {} }; };'], ['worker.js', 'postMessage({ here: true });'], ['client_bg.wasm', '']] as const) writeFileSync(join(dist, name), text);
 
+/** What the running test has opened. `check` closes it, however the test ends. */
+let opened: (() => unknown)[] = [];
+const closes = <T extends { close(): unknown }>(it: T) => { opened.push(() => it.close()); return it; };
+/** So long a test may take. Alone the longest takes about 12 s; beside all the others one ran into 63 s. */
+const LIMIT = Number(process.env.LIMIT ?? 300_000), LATE = `not done after ${LIMIT / 1000} s`;
+
 /** A line of 1 Mbit/s with 300 ms to the server, or one on which only the service worker's own file comes 10 s late. */
 type Line = 'fast' | 'slow' | 'late worker';
 /** GitHub's server: no headers for shared memory. It counts what it was asked for, and the bytes. */
@@ -45,9 +51,9 @@ async function site(line: Line = 'fast') {
     sent.bytes += body.length;
     answer.end(line === 'slow' ? undefined : body);
   });
-  await new Promise<void>((up) => server.listen(0, '127.0.0.1', up));
+  await new Promise<void>((up) => server.unref().listen(0, '127.0.0.1', up));
   // Under this name the page sends its reports. Nothing leaves this computer all the same, and `SEES` hears them.
-  return { url: `http://app.localhost:${(server.address() as AddressInfo).port}/`, asked, sent, close: () => { server.closeAllConnections(); server.close(); } };
+  return closes({ url: `http://app.localhost:${(server.address() as AddressInfo).port}/`, asked, sent, close: () => { server.closeAllConnections(); server.close(); } });
 }
 
 /** Goes ahead of every page: whether the screen was ever up, even for a moment, in any load; what was reported; and what was copied. */
@@ -65,11 +71,22 @@ const WEBVIEW = ['--disable-features=BackForwardCache,Translate,MediaRouter,Opti
 const HUNG = 'the browser gives no answer';
 /** Chrome without a window hangs now and then when a tab goes to a second address, on an empty page as well (159, about one time in eight). */
 const answers = <T>(asked: Promise<T>) => Promise.race([asked, sleep(6000).then((): never => { throw new Error(HUNG); })]);
-/** A test that begins anew when the browser gives no answer at all, and for no other reason. Four times without one is red. */
+/** A test that begins anew when the browser gives no answer at all, and for no other reason. Four times without one is red, and so is one that isn't
+ *  done in time. Its browser and its server are closed in every case, else this file would never end. */
 const check = (name: string, how: { skip?: string | false }, run: () => Promise<void>) => test(name, how, async () => {
-  for (let turn = 1; ; turn++) try { return await run(); } catch (e) {
-    if ((e as Error).message !== HUNG || turn === 4) throw e;
-    console.error(`${name}: ${HUNG}, once more`);
+  for (let turn = 1; ; turn++) {
+    let late: NodeJS.Timeout | undefined;
+    const work = run();
+    work.catch(() => {});
+    try { return await Promise.race([work, new Promise<never>((_, no) => { late = setTimeout(() => no(new Error(LATE)), LIMIT); })]); } catch (e) {
+      if ((e as Error).message !== HUNG || turn === 4) throw e;
+      console.error(`${name}: ${HUNG}, once more`);
+    } finally {
+      clearTimeout(late);
+      const all = opened;
+      opened = [];
+      await Promise.all(all.map(async (close) => close()).map((done) => Promise.race([done.catch(() => {}), new Promise<void>((r) => { setTimeout(r, 10_000).unref(); })])));
+    }
   }
 });
 
@@ -80,11 +97,13 @@ async function tab({ ua, first = '', flags = [], brands, engine = 'chrome' }: Ho
   const [width, height] = /iPhone/.test(ua ?? '') ? [402, 714] : [412, 780], phone = /Mobile/.test(ua ?? ''), init = SEES + first;
   if (engine === 'safari') {
     const { webkit } = createRequire(import.meta.url)(process.env.PLAYWRIGHT!), browser = await webkit.launch(noWayOut());
+    closes(browser);
     const context = await browser.newContext({ ...(ua ? { userAgent: ua } : {}), ...(phone ? { viewport: { width, height }, deviceScaleFactor: 3, isMobile: true, hasTouch: true } : {}) }), page = await context.newPage();
     await page.addInitScript(init);
     return { goto: (url) => page.goto(url, { waitUntil: 'commit' }), evaluate: (what) => page.evaluate(what), picture: (name) => page.screenshot({ path: join(PICTURES!, name) }), close: () => browser.close() };
   }
   const chrome = await Chrome.start({ headed: false, width: 800, height: 900, flags: ['--disable-gpu', ...flags] });
+  closes(chrome);
   await chrome.send('Page.addScriptToEvaluateOnNewDocument', { source: init });
   if (phone) await chrome.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 3, mobile: true });
   if (ua) await chrome.send('Emulation.setUserAgentOverride', { userAgent: ua, ...(brands ? { userAgentMetadata: { brands: brands.map((brand) => ({ brand, version: '159' })), platform: 'Android', platformVersion: '16.0.0', architecture: '', model: '', mobile: true } } : {}) });
@@ -92,7 +111,7 @@ async function tab({ ua, first = '', flags = [], brands, engine = 'chrome' }: Ho
     picture: async (name) => writeFileSync(join(PICTURES!, name), Buffer.from((await answers(chrome.send('Page.captureScreenshot', { format: 'png' })) as { data: string }).data, 'base64')) };
 }
 async function until(t: Tab, what: string, ms = 20_000) {
-  for (const end = Date.now() + ms; Date.now() < end; await sleep(25)) if (await t.evaluate(`!!(${what})`).catch((e: Error) => { if (e.message === HUNG) throw e; return false; })) return;
+  for (const end = Date.now() + ms; Date.now() < end; await sleep(25)) if (await t.evaluate(`!!(${what})`).catch((e: Error) => { if (e.message === HUNG || /closed/.test(e.message)) throw e; return false; })) return;
   assert.fail(`it never came to: ${what}, but to ${await t.evaluate('JSON.stringify([crossOriginIsolated, localStorage.getItem("shown"), document.body?.innerText.slice(0, 300)])').catch(String)}`);
 }
 const list = <T>(t: Tab, name: string) => t.evaluate<T[]>(`JSON.parse(localStorage.getItem(${JSON.stringify(name)}) ?? "[]")`);

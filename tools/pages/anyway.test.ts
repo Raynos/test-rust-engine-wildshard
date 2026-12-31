@@ -49,7 +49,7 @@ async function heard(controlled: boolean, missing = '') {
     if (own === null || path === missing) return void answer.writeHead(404).end();
     answer.writeHead(200, { ...(controlled || ['/', '/draw.js'].includes(path) ? isolation(path) : {}), 'content-type': path === '/' ? 'text/html' : path.endsWith('.js') ? 'text/javascript' : 'application/octet-stream' }).end(own);
   });
-  await new Promise<void>((up) => server.listen(0, '127.0.0.1', up));
+  await new Promise<void>((up) => server.unref().listen(0, '127.0.0.1', up));
   const t = await tab();
   try {
     await t.goto(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`);

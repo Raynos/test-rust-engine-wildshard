@@ -35,7 +35,7 @@ test('a slow computer tells us once', async (t) => {
       answer.end(file === '/index.html' ? String(body).replace('<head>', HEARS) : body);
     } catch { answer.writeHead(404).end(); }
   });
-  await new Promise<void>((up) => server.listen(0, '127.0.0.1', up));
+  await new Promise<void>((up) => server.unref().listen(0, '127.0.0.1', up));
   const chrome = await Chrome.start({ headed: false, width: 1280, height: 800, flags: ['--disable-gpu', `--user-agent=${WINDOWS}`] });
   t.after(async () => { await chrome.close(); server.close(); });
   /** Flies for 30 looks at the speed, with `frames` new pictures at each, on a card of that name. Gives the hint. */

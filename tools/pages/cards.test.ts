@@ -35,7 +35,7 @@ async function page(kinds: number, more: { browser?: string; width: number; heig
       answer.end(file === '/index.html' ? String(body).replace('</head>', `${more.head ?? ''}<script type="application/json" id="zones">${world(kinds)}</script></head>`) : body);
     } catch { answer.writeHead(404).end(); }
   });
-  await new Promise<void>((up) => server.listen(0, '127.0.0.1', up));
+  await new Promise<void>((up) => server.unref().listen(0, '127.0.0.1', up));
   const chrome = await Chrome.start({ headed: false, width: more.width, height: more.height, flags: ['--disable-gpu', ...(more.browser ? [`--user-agent=${more.browser}`] : [])] });
   const until = async (expression: string) => {
     for (const end = Date.now() + 15_000; Date.now() < end; await sleep(50)) if (await chrome.evaluate(`!!(${expression})`)) return;

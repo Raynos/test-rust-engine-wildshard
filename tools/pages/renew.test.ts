@@ -48,7 +48,7 @@ async function site(how: How = {}) {
       answer.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream', 'cache-control': 'no-store' }).end(body);
     } catch { answer.writeHead(404).end(); }
   });
-  await new Promise<void>((up) => server.listen(0, '127.0.0.1', up));
+  await new Promise<void>((up) => server.unref().listen(0, '127.0.0.1', up));
   return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/`, asked, is, close: () => { server.closeAllConnections(); server.close(); } };
 }
 type Site = Awaited<ReturnType<typeof site>>;

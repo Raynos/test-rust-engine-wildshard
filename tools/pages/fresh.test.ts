@@ -50,7 +50,7 @@ async function likeOnline(missing = '', edit = (text: string) => text) {
       answer.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream', 'cache-control': 'max-age=600' }).end(body);
     } catch { answer.writeHead(404).end(); }
   });
-  await new Promise<void>((up) => server.listen(0, '127.0.0.1', up));
+  await new Promise<void>((up) => server.unref().listen(0, '127.0.0.1', up));
   return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/`, asked, close: () => { server.closeAllConnections(); server.close(); } };
 }
 
@@ -122,7 +122,7 @@ test('it is dark before anything of it is read, and goes on although its picture
     if (/\.webp$/.test(path)) return;
     answer.writeHead(200, { 'content-type': 'text/html' }).end(path === `/${FRESH}` ? html : '<title>next</title>');
   });
-  await new Promise<void>((up) => server.listen(0, '127.0.0.1', up));
+  await new Promise<void>((up) => server.unref().listen(0, '127.0.0.1', up));
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`, chrome = await Chrome.start({ headed: false, width: 390, height: 844, flags: ['--disable-gpu'] });
   try {
     await chrome.goto(`${url}${FRESH}${QUERY}`).catch(() => {});

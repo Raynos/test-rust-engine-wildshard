@@ -19,6 +19,6 @@ export async function serve(folder: string): Promise<{ url: string; close: () =>
       res.end(body);
     } catch { res.writeHead(404); res.end("not found"); }
   });
-  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  await new Promise<void>((r) => server.unref().listen(0, "127.0.0.1", r));
   return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/`, close: () => { server.closeAllConnections(); server.close(); } };
 }

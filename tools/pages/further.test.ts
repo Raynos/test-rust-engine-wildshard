@@ -25,7 +25,7 @@ test('one is in once the far part of the first view is here too', async (t) => {
       answer.end(file === '/loading.js' ? String(body).replace('SHARP_MS = 30_000', `SHARP_MS = ${LONG}`) : body);
     } catch { answer.writeHead(404).end(); }
   });
-  await new Promise<void>((up) => server.listen(0, '127.0.0.1', up));
+  await new Promise<void>((up) => server.unref().listen(0, '127.0.0.1', up));
   const chrome = await Chrome.start({ headed: false, width: 900, height: 700, flags: ['--disable-gpu'] });
   const opens = async () => {
     await chrome.goto(`http://demo.localhost:${(server.address() as AddressInfo).port}/?menu=0`);

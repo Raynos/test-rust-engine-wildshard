@@ -40,7 +40,7 @@ async function page(agent: string, see: (p: Page) => Promise<void>) {
       answer.end(file === '/index.html' ? String(body).replace('<head>', HEARS + files) : body);
     } catch { answer.writeHead(404).end(); }
   });
-  await new Promise<void>((up) => server.listen(0, '127.0.0.1', up));
+  await new Promise<void>((up) => server.unref().listen(0, '127.0.0.1', up));
   const chrome = await Chrome.start({ headed: false, width: 412, height: 800, flags: ['--disable-gpu', ...(agent ? [`--user-agent=${agent}`] : [])] });
   try { await see(new Page(chrome, `http://demo.localhost:${(server.address() as AddressInfo).port}/?menu=0&x=somebody`, told, is)); } finally { await chrome.close(); server.closeAllConnections(); server.close(); }
 }

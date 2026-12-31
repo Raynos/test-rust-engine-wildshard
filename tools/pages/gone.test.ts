@@ -30,7 +30,7 @@ test('files that the server no longer gives are reported once, by name and by wh
       answer.end(file === '/index.html' ? String(body).replace('<head>', HEARS) : body);
     } catch { answer.writeHead(404).end(); }
   });
-  await new Promise<void>((up) => server.listen(0, '127.0.0.1', up));
+  await new Promise<void>((up) => server.unref().listen(0, '127.0.0.1', up));
   const chrome = await Chrome.start({ headed: false, width: 800, height: 600, flags: ['--disable-gpu'] });
   try {
     // On this computer's own name the page sends nothing.

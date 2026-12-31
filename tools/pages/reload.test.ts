@@ -30,7 +30,7 @@ test('a page that loads itself again says why on the next one, and reports it on
       answer.end(file === '/index.html' ? String(body).replace('<head>', HEARS) : body);
     } catch { answer.writeHead(404).end(); }
   });
-  await new Promise<void>((up) => server.listen(0, '127.0.0.1', up));
+  await new Promise<void>((up) => server.unref().listen(0, '127.0.0.1', up));
   const chrome = await Chrome.start({ headed: false, width: 800, height: 600, flags: ['--disable-gpu'] });
   const opens = async () => { for (const until = Date.now() + 10_000; Date.now() < until && !(await chrome.evaluate('!window.old && !!window.loadingScreen?.port').catch(() => false)); ) await sleep(50); };
   const again = async (before: string) => { await chrome.evaluate(`window.old = true; ${before}; setTimeout(() => location.reload(), 0); 1`); await sleep(300); await opens(); await sleep(1000); };

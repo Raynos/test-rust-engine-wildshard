@@ -38,7 +38,7 @@ test('the way to another place', async (t) => {
       answer.end(file === '/menu.js' ? String(body).replace('TRIP_MOST_MS = 10_000, LAST_MS = 30_000', `TRIP_MOST_MS = ${MOST}, LAST_MS = ${LONG}`) : body);
     } catch { answer.writeHead(404).end(); }
   });
-  await new Promise<void>((up) => server.listen(0, '127.0.0.1', up));
+  await new Promise<void>((up) => server.unref().listen(0, '127.0.0.1', up));
   const chrome = await Chrome.start({ headed: false, width: 1000, height: 700, flags: ['--disable-gpu'] });
   const ask = <T>(what: string) => chrome.evaluate<T>(what);
   const until = async (what: string, why: string) => { for (const end = Date.now() + 20_000; !(await ask<boolean>(what).catch(() => false)); await sleep(40)) if (Date.now() > end) assert.fail(why); };

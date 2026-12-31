@@ -31,7 +31,7 @@ async function page(what: (chrome: Chrome, until: (expression: string) => Promis
       answer.end(file === '/index.html' ? String(body).replace('<head>', HEARS) : body);
     } catch { answer.writeHead(404).end(); }
   });
-  await new Promise<void>((up) => server.listen(0, '127.0.0.1', up));
+  await new Promise<void>((up) => server.unref().listen(0, '127.0.0.1', up));
   const chrome = await Chrome.start({ headed: false, width: 800, height: 600, flags: ['--disable-gpu'] });
   const until = async (expression: string) => {
     for (const end = Date.now() + 10_000; Date.now() < end; await sleep(50)) if (await chrome.evaluate(`!!(${expression})`)) return;

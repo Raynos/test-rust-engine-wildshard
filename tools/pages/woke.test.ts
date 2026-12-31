@@ -36,7 +36,7 @@ test('a phone wakes up while the world loads', async (t) => {
       answer.end(file === '/index.html' ? String(body).replace('<head>', HEARS) : body);
     } catch { answer.writeHead(404).end(); }
   });
-  await new Promise<void>((up) => server.listen(0, '127.0.0.1', up));
+  await new Promise<void>((up) => server.unref().listen(0, '127.0.0.1', up));
   const chrome = await Chrome.start({ headed: false, width: 412, height: 800, flags: ['--disable-gpu', `--user-agent=${PHONE}`] });
   const ask = <T>(what: string) => chrome.evaluate<T>(what).catch(() => null);
   const until = async (what: string, ms: number) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(50)) if (await ask<boolean>(`!!(${what})`)) return true; return false; };

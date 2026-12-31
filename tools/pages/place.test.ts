@@ -49,7 +49,7 @@ const server = createServer((ask, answer) => {
 let grid = '';
 let chrome: Chrome, home = '';
 before(async () => {
-  await new Promise<void>((up) => server.listen(0, '127.0.0.1', up));
+  await new Promise<void>((up) => server.unref().listen(0, '127.0.0.1', up));
   home = `http://127.0.0.1:${(server.address() as AddressInfo).port}/?menu=1`;
   chrome = await Chrome.start({ headed: false, width: 1000, height: 700, flags: ['--disable-gpu'] });
 });
