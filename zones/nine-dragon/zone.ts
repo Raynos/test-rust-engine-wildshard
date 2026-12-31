@@ -27,7 +27,7 @@ function air(space: Space, level: number): void {
 }
 
 export default defineZone({ slug: 'nine-dragon', name: 'Nine Dragon', seed: 9, source: source.commit, ground: 0 }, async (zone) => {
-  travel.on = zone.travel;
+  // (the kit has no travel version any more, so `travel.on` stays off)
   // NINE_DRAGON_LEVELS=5,6 builds only those, for quick looks.
   const only = process.env.NINE_DRAGON_LEVELS?.split(',').map(Number);
   const letters = image('textures/signs.png', { srgb: false, wrap: 'clamp' }), city = await buildCity(letters, only);
@@ -43,13 +43,13 @@ export default defineZone({ slug: 'nine-dragon', name: 'Nine Dragon', seed: 9, s
       world.add(...groups, solids);
       space.add(world);
       if (level === 7) monorail(space, world);
-      if (level === 5) { cableCar(space, world); if (zone.travel) throatLifts(space, world); }
+      if (level === 5) { cableCar(space, world); if (travel.on) throatLifts(space, world); }
       if (level === 9) veinLift(space, world);
     });
   }
   openings(zone, city.levels.map((l) => l.level));
   zone.spawn([0, 0.2, 104], 0);
-  if (zone.travel) {
+  if (travel.on) {
     hoverboards(zone);
     zone.route('dragon road north', { from: 'north', to: 'south', width: 12, points: [[0, 0, -H], [0, 0, 0], [0, 0, H]] });
     zone.route('dragon road west', { from: 'west', to: 'east', width: 12, points: [[-H, 0, 0], [0, 0, 0], [H, 0, 0]] });
