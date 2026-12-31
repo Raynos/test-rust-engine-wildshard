@@ -73,6 +73,8 @@ pub enum Sabotage {
     LampsWait,
     /// A sweep takes as long as it takes, however little a slow processor leaves it.
     SweepAsItComes,
+    /// A page that finds no room side by side holds up all that has come after it, for good.
+    WaitBehindLongOnes,
 }
 
 #[derive(Clone, Copy, Debug)]

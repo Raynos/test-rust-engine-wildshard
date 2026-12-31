@@ -9,7 +9,7 @@ use stream::pos::WorldPos;
 use stream::sim::flight::Rig;
 use stream::sim::host::Net;
 use stream::sim::model::{Kind, LIGHT, World, Zone};
-use stream::{Config, Fill, check};
+use stream::{Config, Fill, Sabotage, check};
 
 const COUNTS: [u32; 10] = [3000, 1200, 2400, 700, 1000, 300, 400, 80, 30, 1];
 const FEW: [u32; 10] = [40, 20, 30, 10, 20, 8, 10, 4, 6, 1];
@@ -275,4 +275,30 @@ fn who_stands_there_loads_nothing_for_ever() {
         hands.into_iter().flat_map(|h| h.join().unwrap()).collect()
     });
     assert!(bad.is_empty(), "loads at rest in {} of {}:\n{}", bad.len(), stays.len(), bad.join("\n"));
+}
+
+/// Where each page takes only its pieces, what is free may lie in gaps too short for the next one. That one waits, but what has come after it
+/// and fits goes in: on a phone 296 groups stood in line behind 32, some of them all there was of a thing. These stores are a little too
+/// small even for the least detail, so some wait in any case.
+#[test]
+fn what_fits_goes_in_before_what_finds_no_place() {
+    let world = world();
+    let wait = |sabotage: Sabotage| {
+        let mut left = 0;
+        for pages in [1650, 1700, 1750] {
+            let mut r = rig_with(&world, pages, 12.0, 5500, true);
+            (r.brain.cfg.begins_least, r.brain.cfg.sabotage) = (false, sabotage);
+            for _ in 0..120 {
+                r.frame(FROM, [0.0; 3], false, &mut |work| work());
+            }
+            for turn in 0..4 {
+                let end = stay(&mut r, turn as f32 * std::f32::consts::FRAC_PI_2, turn == 0, if turn == 0 { 40.0 } else { 20.0 }, [0.0; 2], 1.0);
+                left += end.left;
+            }
+        }
+        left
+    };
+    let [now, before] = [Sabotage::None, Sabotage::WaitBehindLongOnes].map(wait);
+    println!("{now} groups wait in twelve stays, and {before} if each waits behind the one before it");
+    assert!(before > 0 && now * 10 < before * 9, "{now} wait, {before} before");
 }

@@ -1484,8 +1484,11 @@ impl Brain {
         for k in 0..self.held.len() {
             self.rescore(self.held[k]);
         }
+        // Pieces that found no room side by side, so nothing that needs as many has to try.
+        let mut too_long = u8::MAX;
         while room > 0 {
-            let Some(h) = self.held.iter().copied().min_by(|&a, &b| self.rank(a).total_cmp(&self.rank(b))) else { return };
+            let next = |h: &u32| too_long == u8::MAX || h & TILE != 0 || self.takes_next(*h) < too_long;
+            let Some(h) = self.held.iter().copied().filter(next).min_by(|&a, &b| self.rank(a).total_cmp(&self.rank(b))) else { return };
             let mut last = false;
             while room > 0 && !last {
                 let a = self.asset(h);
@@ -1495,7 +1498,13 @@ impl Brain {
                 if !a.whole {
                     if self.pool(h).slots.free() == 0 { return }
                     if h & TILE == 0 && let Some(b) = &mut self.pages.slots.blocks {
-                        let Some(place) = b.place(ticket as usize, part as usize) else { return };
+                        let Some(place) = b.place(ticket as usize, part as usize) else {
+                            // Old pages go for it. Where there are none left it may wait for good, and what fits into the gaps
+                            // mustn't wait behind it: 296 groups stood in line behind 32 on a phone, some of them all there was of a thing.
+                            if self.pages.spare > 0 || self.cfg.sabotage == Sabotage::WaitBehindLongOnes { return }
+                            too_long = b.ticket[ticket as usize][part as usize];
+                            break;
+                        };
                         at = place;
                     }
                     let Some(free) = self.pool_mut(h).slots.take() else { return };
@@ -1518,6 +1527,12 @@ impl Brain {
                 self.finish(h);
             }
         }
+    }
+
+    /// So many KiB takes the next page of a group that has come.
+    fn takes_next(&self, h: u32) -> u8 {
+        let a = self.asset(h);
+        self.pages.slots.blocks.as_ref().map_or(0, |b| b.ticket[a.ticket as usize][usize::from(a.copied)])
     }
 
     fn finish(&mut self, h: u32) {
