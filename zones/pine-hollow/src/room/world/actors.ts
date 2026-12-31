@@ -218,7 +218,7 @@ export class Actors {
   private readonly rides: { it: Interactable; obj: THREE.Group }[] = [];
   private t = 0; private moteT = 0;
   /** lane F hook: an NPC on its rounds (src/game/life/town.ts) gives its facing and pace here */
-  walk: ((ref: string) => import('../game/life/stations').WorkPose | null) | null = null;
+  walk: ((ref: string) => import('../../cuts/types.ts').WorkPose | null) | null = null;
   /** lane R: the NPC the player is talking with (ref): faces the player and talks with a hand */
   talking: string | null = null;
   restored = false;

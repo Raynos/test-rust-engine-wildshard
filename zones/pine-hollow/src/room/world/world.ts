@@ -184,7 +184,7 @@ export class World {
   /** Creatures stand on the terrain, the mine and Heartwood shells and authored decks; never on roofs, rocks or props. */
   walkable(handle: number, tag: unknown): boolean {
     let w = this.walk.get(handle);
-    if (w === undefined) { w = tag === 'ground' || DECKS.has(handle) || this.physics.isMesh(handle); this.walk.set(handle, w); }
+    if (w === undefined) { w = tag === 'ground' || DECKS.has(handle) || !!this.physics.isMesh(handle); this.walk.set(handle, w); }
     return w;
   }
   private readonly walk = new Map<number, boolean>();

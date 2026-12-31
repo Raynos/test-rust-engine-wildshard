@@ -781,4 +781,5 @@ function buildRig0(a: Exclude<Archetype, 'human'>, tint: number, boss: boolean):
     case 'owl': return buildFlyer(f, 'fur', true);
     case 'wisp': return buildWisp(c);
   }
+  throw new Error(`there is no rig for ${String(a)}`);
 }

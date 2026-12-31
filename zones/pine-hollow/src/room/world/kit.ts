@@ -348,7 +348,7 @@ export class Kit {
   readonly x: number;
   readonly y: number;
   readonly z: number;
-  readonly yaw = 0;
+  readonly yaw: number = 0;
   constructor(x: number, y: number, z: number, yaw = 0) { this.x = x; this.y = y; this.z = z; this.yaw = yaw;
     this.baseQ.setFromAxisAngle(_up, yaw);
     this.base.compose(new THREE.Vector3(x, y, z), this.baseQ, new THREE.Vector3(1, 1, 1));
