@@ -6,7 +6,7 @@ use crate::dag::{BAKED_STEP, Builder, Dag, GroupOut, Joining, LAST_TIER, Options
 use crate::ground::Ground;
 use crate::light::{Instead, Shade};
 use crate::look::Looks;
-use crate::mesh::{Cluster, Grid, Mesh, Piece, UV_LOG2, Vert, morton, pack_normal, pos_key, sphere_around};
+use crate::mesh::{Cluster, FINEST, Grid, Mesh, Piece, UV_LOG2, Vert, morton, pack_normal, pos_key, sphere_around};
 use crate::pages::{BATCH_INSTANCES, Batch, pack, segments};
 use crate::report::Report;
 use crate::scene::{Baker, FACE_OFF, Placement, Set, Source, THIN_FROM, sets, shade, sources};
@@ -272,7 +272,9 @@ pub fn cook_again(bytes: &[u8], options: &Options, again: &mut dyn FnMut(&[u8]) 
     let one = [Placement { to: Affine3A::IDENTITY, tint: Vec4::ONE }];
     for (s, parts) in models.iter().zip(&parts) {
         if parts.is_empty() {
-            let grid = Grid::fit(src[s.mesh].min, src[s.mesh].max);
+            // What stands in from afar is never seen from near by.
+            let finest = if s.starts.is_some() { options.far_grid } else { FINEST };
+            let grid = Grid::fit_to(src[s.mesh].min, src[s.mesh].max, finest);
             if options.places && s.leave.is_some() && src[s.mesh].leaf.is_none() {
                 shapes.push((grid, (bare_shape(&[(s, &one[..])], &src, grid, &body_mesh), vec![])));
                 grown.push(None);
