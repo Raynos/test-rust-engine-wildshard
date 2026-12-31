@@ -150,8 +150,9 @@ pub struct Options {
     /// Loose pieces of 8 m and more stay in the last ordinary step as far as there is room, the longest first: see `Builder::with_pieces`.
     /// Before them come those whose middle and longest side are named here, x, y, z and metres. For a zone that is many islands.
     pub pieces: Option<Vec<[f32; 4]>>,
-    /// Loose pieces that stay in the steps before that, from `SOONER` on, named like those of `pieces`. Those steps aren't one group, so
-    /// all find room. Only what `pieces` names too stays in the last ordinary step as well.
+    /// Loose pieces that stay in the steps from `SOONER` up to the one with an error of 2 m, named like those of `pieces`. Those steps
+    /// aren't one group, so all find room. In the next one, with 4 m, only those stay that `pieces` names in the same words: small ones
+    /// have to stay as fine as they came there, and many such would take the room of `pieces` in the last ordinary step.
     pub sooner: Vec<[f32; 4]>,
     /// What stays by `pieces` or `sooner` gets simpler until it's wrong by its longest side through this. 3: some ten triangles are left of an island.
     pub piece: f64,
@@ -1018,9 +1019,10 @@ impl Builder<'_> {
 
     /// A far step before the last ordinary one, with the loose pieces that `Options::sooner` names.
     fn with_sooner(&self, all: Vec<Cluster>, groups: &mut Vec<GroupOut>, step: &Step, open: &mut Open) -> Vec<Cluster> {
-        let asked = &self.options.sooner;
+        let last_too = |a: &&[f32; 4]| step.tier + 2 < LAST_TIER || self.options.pieces.as_ref().is_some_and(|p| p.contains(a));
+        let asked: Vec<[f32; 4]> = self.options.sooner.iter().filter(last_too).copied().collect();
         let error = f64::from(step.error * self.scale);
-        let (pieces, first) = self.loose_pieces(&all, asked, error);
+        let (pieces, first) = self.loose_pieces(&all, &asked, error);
         let mut keeps: Vec<u64> = pieces[..first].iter().flat_map(|p| p.keys.iter().copied()).collect();
         keeps.sort_unstable();
         keeps.dedup();
