@@ -240,7 +240,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         } else if entry.kind == page_kind::GEOMETRY {
             for c in Page::parse(page).map_err(|e| e.to_string())?.clusters {
                 let model = groups[c.group as usize].model as usize;
-                if model == 0 || model >= count || c.flags as u32 & cluster_flags::UNLIT as u32 == 0 {
+                if model == 0 || model >= count || c.flags & cluster_flags::UNLIT == 0 {
                     continue;
                 }
                 unlit[model] = true;
