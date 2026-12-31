@@ -167,6 +167,9 @@ pub struct Options {
     /// Off unless asked for. A roof's posts stay as long as the roof up to the step for 2 km, however slim they are: see
     /// `simplify::Goal::carries`. It is off because it adds triangles far away, and nobody has counted them for each zone.
     pub posts: bool,
+    /// Off unless asked for. A cluster keeps one of its places for points free, so that `renew` can always give it a ball that the
+    /// same lamps reach (`keep_lamps`). For a zone that `renew` refuses because a cluster gets other lamps.
+    pub spare: bool,
     /// How finely the places of a stand-in that starts far away are stored, as `Grid::log2`. 8 is 4 mm, which nobody sees from
     /// there, and makes them smaller. `FINEST`, as for all else, unless asked for.
     pub far_grid: i32,
@@ -204,6 +207,10 @@ impl Calm {
 }
 
 impl Options {
+    /// Points in a cluster at most.
+    pub fn most_points(&self) -> usize {
+        format::MAX_CLUSTER_POINTS - usize::from(self.spare)
+    }
     /// `alone`, by the word or by the variable.
     pub fn apart(&self) -> bool {
         self.alone || std::env::var_os("COOK_ALONE").is_some()
@@ -211,7 +218,7 @@ impl Options {
 }
 impl Default for Options {
     fn default() -> Self {
-        Self { source_error: 0.002, color_tolerance: 0.12, progress: false, rounded: false, open: vec![], light: None, near: None, places: false, far: false, crowded: false, lists: [0.75, 0.15], merged: [crate::cook::MERGED_TRIANGLES, crate::cook::LIGHT_COPIES], calm: vec![], cliffs: false, ring: false, pieces: None, sooner: vec![], piece: 3.0, bodies: vec![], single: false, posts: false, far_grid: crate::mesh::FINEST, alone: false }
+        Self { source_error: 0.002, color_tolerance: 0.12, progress: false, rounded: false, open: vec![], light: None, near: None, places: false, far: false, crowded: false, lists: [0.75, 0.15], merged: [crate::cook::MERGED_TRIANGLES, crate::cook::LIGHT_COPIES], calm: vec![], cliffs: false, ring: false, pieces: None, sooner: vec![], piece: 3.0, bodies: vec![], single: false, posts: false, spare: false, far_grid: crate::mesh::FINEST, alone: false }
     }
 }
 
@@ -639,7 +646,7 @@ impl Builder<'_> {
     }
     /// The finest level: the source with what can't be seen taken out.
     pub fn finest(&self, mesh: &Mesh) -> Vec<Cluster> {
-        let clusters = clusterize(mesh, self.wide(0.0));
+        let clusters = clusterize(mesh, self.wide(0.0), self.options.most_points());
         if self.options.source_error <= 0.0 {
             return clusters;
         }
@@ -1909,7 +1916,7 @@ impl Builder<'_> {
             if m.tris.len() != 188 {
                 return None;
             }
-            let mut coarse = clusterize(&m, f64::INFINITY);
+            let mut coarse = clusterize(&m, f64::INFINITY, self.options.most_points());
             if coarse.len() > 6 {
                 return None;
             }
@@ -2206,7 +2213,7 @@ impl Builder<'_> {
         if m.tris.len() < faces.len() || m.tris.len() >= tris_len {
             return None;
         }
-        let mut coarse = clusterize(&m, f64::INFINITY);
+        let mut coarse = clusterize(&m, f64::INFINITY, self.options.most_points());
         for c in &mut coarse {
             c.crown = true;
         }
@@ -2259,7 +2266,7 @@ impl Builder<'_> {
                     .zip(&targets)
                     .flat_map(|(c, t)| c.tris.iter().map(move |tr| tr.map(|k| t[k as usize]))),
             );
-            let coarse = clusterize(&m, f64::INFINITY);
+            let coarse = clusterize(&m, f64::INFINITY, self.options.most_points());
             if coarse.len() * 10 > pending.len() * 8 || m.tris.len() * 10 > tris_len * 8 {
                 return None;
             }
@@ -2340,7 +2347,7 @@ impl Builder<'_> {
         if t.tris.len() != if broad { 8 } else { 4 } {
             return None;
         }
-        let mut tiny = clusterize(&t, self.wide(error * 2.));
+        let mut tiny = clusterize(&t, self.wide(error * 2.), self.options.most_points());
         for c in &mut tiny {
             c.crown = true;
         }
@@ -2668,7 +2675,7 @@ impl Builder<'_> {
         }
         let (targets, m) = fit?;
         let uid = leaf.groups.len();
-        let mut trunk = clusterize(&m, f64::INFINITY);
+        let mut trunk = clusterize(&m, f64::INFINITY, self.options.most_points());
         let mut both = top.clusters.clone();
         both.extend(trunk.iter().cloned());
         let coarse = Mesh::build(both.iter().flat_map(|c| c.tris.iter().map(|t| t.map(|i| c.verts[i as usize]))));
@@ -3077,7 +3084,7 @@ impl Builder<'_> {
             s.points.iter().for_each(|&v| to[v as usize] = end);
         }
         let left = mesh.tris.iter().zip(&gone).filter(|t| !t.1).map(|t| t.0.map(|v| to[v as usize]));
-        let coarse = clusterize(&Mesh::build(left), self.wide(step.error));
+        let coarse = clusterize(&Mesh::build(left), self.wide(step.error), self.options.most_points());
         let bytes = |l: &mut dyn Iterator<Item = usize>| l.sum::<usize>();
         if bytes(&mut coarse.iter().map(Cluster::bytes)) * 100 > bytes(&mut members.iter().map(|c| c.bytes())) * 85 {
             return None;
@@ -3213,7 +3220,7 @@ impl Builder<'_> {
         }
         let coarse_mesh = Mesh::build(s.tris.iter().map(|t| t.map(|v| verts[v as usize])));
         let crown = members.iter().all(|c| c.crown);
-        let coarse = clusterize(&coarse_mesh, self.wide(step.error));
+        let coarse = clusterize(&coarse_mesh, self.wide(step.error), self.options.most_points());
         let coarse: Vec<Cluster> = coarse.into_iter().map(|c| Cluster { crown, ..c }).collect();
         let bytes = |l: &mut dyn Iterator<Item = usize>| l.sum::<usize>();
         let fine_bytes = bytes(&mut members.iter().map(|c| c.bytes()));

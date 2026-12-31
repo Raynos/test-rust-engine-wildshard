@@ -12,10 +12,10 @@ const BLOCK_TRIANGLES: usize = 8_192;
 const BLOCK_CLUSTERS: usize = 1_024;
 
 /// Cuts a mesh into clusters of one surface each. Large meshes are first split into blocks
-/// by place. The blocks depend only on the mesh, never on how many threads there are.
-pub fn clusterize(mesh: &Mesh, wide: f64) -> Vec<Cluster> {
+/// by place. The blocks depend only on the mesh, never on how many threads there are. No cluster gets more than `most` points.
+pub fn clusterize(mesh: &Mesh, wide: f64, most: usize) -> Vec<Cluster> {
     if mesh.tris.len() <= BLOCK_TRIANGLES * 2 {
-        return clusterize_block(mesh, wide);
+        return clusterize_block(mesh, wide, most);
     }
     let mut order: Vec<(u32, u64, u32)> = mesh
         .tris
@@ -45,7 +45,7 @@ pub fn clusterize(mesh: &Mesh, wide: f64) -> Vec<Cluster> {
                     })
                 }));
             }
-            clusterize_block(&m, wide)
+            clusterize_block(&m, wide, most)
         })
         .collect::<Vec<_>>()
         .concat()
@@ -82,7 +82,7 @@ fn by_place<T>(list: &[T], place: impl Fn(&T) -> u64, most: usize) -> Vec<&[T]> 
 
 /// Grows clusters from triangle to triangle. `source_*` and `own_error` are left for the
 /// caller.
-fn clusterize_block(mesh: &Mesh, wide: f64) -> Vec<Cluster> {
+fn clusterize_block(mesh: &Mesh, wide: f64, most: usize) -> Vec<Cluster> {
     let n = mesh.tris.len();
     let surface = |t: usize| mesh.verts[mesh.tris[t][0] as usize].surface;
     let centers: Vec<DVec3> = mesh
@@ -152,7 +152,7 @@ fn clusterize_block(mesh: &Mesh, wide: f64) -> Vec<Cluster> {
                 .iter()
                 .copied()
                 .filter(|&o| surface(o as usize) == s)
-                .filter(|&o| verts.len() + fresh(o) <= MAX_CLUSTER_POINTS)
+                .filter(|&o| verts.len() + fresh(o) <= most)
                 .min_by(|&a, &b| {
                     let score = |o: u32| {
                         let near = centers[o as usize].distance(middle) / size;
@@ -175,7 +175,7 @@ fn clusterize_block(mesh: &Mesh, wide: f64) -> Vec<Cluster> {
                     .take_while(|&o| surface(o as usize) == s)
                     .find(|&o| {
                         !used[o as usize]
-                            && verts.len() + fresh(o) <= MAX_CLUSTER_POINTS
+                            && verts.len() + fresh(o) <= most
                             && centers[o as usize].distance(middle) <= wide
                     });
                 pick = near;
@@ -202,7 +202,7 @@ fn clusterize_block(mesh: &Mesh, wide: f64) -> Vec<Cluster> {
             fine: false,
         });
     }
-    merge_small(&mut out, wide);
+    merge_small(&mut out, wide, most);
     out
 }
 
@@ -241,7 +241,7 @@ pub fn clusterize_leaves(mut list: Vec<Piece>) -> Vec<Cluster> {
 }
 
 /// Joins leftovers of the same surface that are close together.
-fn merge_small(list: &mut Vec<Cluster>, wide: f64) {
+fn merge_small(list: &mut Vec<Cluster>, wide: f64, most: usize) {
     let mut i = 0;
     while i < list.len() {
         if list[i].tris.len() < MAX_CLUSTER_TRIANGLES / 3 {
@@ -251,7 +251,7 @@ fn merge_small(list: &mut Vec<Cluster>, wide: f64) {
                     && list[j].tris.len() + list[i].tris.len() <= MAX_CLUSTER_TRIANGLES
                     && list[j].verts.len()
                         + list[i].verts.iter().filter(|v| !list[j].verts.contains(v)).count()
-                        <= MAX_CLUSTER_POINTS
+                        <= most
             });
             let c = list[i].center();
             let near = near.filter(|&j| c.distance(list[j].center()) <= wide);

@@ -56,11 +56,12 @@ const RING: u32 = 1 << 12;
 const RING_TOLD: &str = "a ring's inner corners held in the last shape";
 /// Each further one: its bit, its words, and whether a cook has it on.
 type More = (u32, &'static str, fn(&crate::Options) -> bool);
-const MORE: [More; 4] = [
+const MORE: [More; 5] = [
     (1 << 10, "one step for what fits a page", |o| o.single),
     (1 << 13, "posts stay as long as their roof", |o| o.posts),
     (1 << 14, "what stands in from afar on a coarser grid", |o| o.far_grid != crate::mesh::FINEST),
     (1 << 15, "nothing shares a shape", |o| o.apart()),
+    (1 << 16, "a place for points free in each cluster", |o| o.spare),
 ];
 const NAMES: [&str; 8] =
     ["rounded", "light of another pack", "borders held", "another source_error or color_tolerance", "A TRIAL round one place, not for a release", "lists of copies of another width", "copies merge under another number of triangles", "longer edges on some shapes"];
@@ -195,6 +196,7 @@ mod tests {
         let all = [
             crate::Options { single: true, ..usual() },
             crate::Options { posts: true, ..usual() },
+            crate::Options { spare: true, ..usual() },
             crate::Options { far_grid: 8, ..usual() },
             crate::Options { alone: true, ..usual() },
             crate::Options { ring: true, ..usual() },

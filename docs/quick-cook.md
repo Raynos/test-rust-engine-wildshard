@@ -117,6 +117,12 @@ used, and without them a cook writes what it wrote before.
 - **`lists=0.75,0.15`:** how wide a list of copies may be, as a share of the distance where they are gone, and what one more
   copy may cost, in pages. These two are the usual ones. They count only in a zone of more than 1,500 shapes that leave.
 
+## Where `renew` says that a cluster gets other lamps: `spare`
+
+The first eight lamps that reach a cluster's ball light it, and `renew` writes each ball anew. Where many lamps hang close together
+it needs room for one point more to keep the same eight, and a cluster of 64 points has none. `spare` cooks no cluster fuller than
+63. Pine Hollow is cooked with it. It costs less than half a percent of the file.
+
 ## Things that share a shape: `alone`
 
 Small things that stand once, close together, and leave at about the same distance become one shape, which saves a page for

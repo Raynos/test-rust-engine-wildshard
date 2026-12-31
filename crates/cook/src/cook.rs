@@ -2663,7 +2663,7 @@ fn make_batch(
     own_error += 2.0 * grid.step() as f32;
     let mut clusters = Vec::new();
     for (crown, corners) in [false, true].into_iter().zip(corners) {
-        let list = clusterize(&Mesh::build(corners.into_iter()), width(error) / grid.step());
+        let list = clusterize(&Mesh::build(corners.into_iter()), width(error) / grid.step(), format::MAX_CLUSTER_POINTS);
         clusters.extend(list.into_iter().map(|c| Cluster { crown, ..c }));
     }
     let clusters: Vec<Cluster> = clusters
