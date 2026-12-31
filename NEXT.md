@@ -8,7 +8,7 @@ cells, where one flies, walks, rides, swims and meets others. The [README](READM
 [docs/architecture.md](docs/architecture.md) how it works.
 
 **There is only `main`.** No other branches, no worktrees, no open pull requests. What is half done lies on `main` behind a switch that
-is off. What could not lie there stands in section 5, in words.
+is off. What is open stands in section 5.
 
 ## 1. Where it stands
 
@@ -135,26 +135,18 @@ A new file for iPhones only. The first try was held back: bare walls where there
 
 ### 2.8 The next cook of Sky Reach
 
-In this order: the seven islands that lose rock from about 750 m on, on phones; the deep islands; a bridge that reaches the road, a lighter
-land in the west. The cook can keep the islands' rock (off, named with `bodies=`). On a phone the file may grow by at most 1 MB.
-
-- **Ready for it:** the script, its pack and its program are kept outside this repository, with sums. It has never run in full.
-- **Goes in with this cook if it is built by then:** small pieces push no island out of the last step. Written, kept as a patch, not on `main`.
-- **Done when** each of the seven islands keeps 60 % of its outline, with a picture beside the old one, and somebody has walked it on the final file.
+- **Done on 30 December, in the evening:** 31 islands keep a body on phones (`bodies=`, `zones/sky-reach/bodies-phones.txt`), at least 61 % of
+  their outline from each side, and the file didn't grow. The solids come out of the zone's own pack now, so nothing outside the repository goes in.
+- **Still open:** the deep islands on computers from about 4.5 km on; a bridge that reaches the road; a lighter land in the west. Six large rocks
+  of `keep-phones.txt` hang together with a gate or a neighbour now, so the list no longer finds them: the cook says what stands there.
 - **After any cook, of any zone:** look at the far land again. The cook works in a chain, so a small change near by can change the land far away.
 
 ### 2.9 The next cook of the city on computers
 
-The way buildings appear out of nothing gets better with 20 bundles and longer distances for 20 kinds of things. Both are on `main`.
-
-- **The new file was refused by our own check** on 30 December: 16 far shapes stand 30 to 82 % outside the things they stand for. Near by each would
-  show as a lump. They need finer cells, or have to come off the list.
-- **The city that is online stands on `main`** since 30 December, in the evening: all 17 commits it was cooked from, joined with what `main` had since.
-  Types are clean and the city's 97 tests pass. **Nothing was cooked from the joined source yet.** The first cook has to be held against the city online,
-  above all its far shapes.
-- **Goes in with this cook:** paint and metal look up only the scans that they show (`shaders/things.ts`). Written, kept outside this repository.
-  At the market about 0.25 of 17.9 ms, and no dot of the picture changed.
-- **Then count** the 977 street places again, for what vanishes against what is online.
+- **Cooked from `main` on 30 December, in the evening**, with everything the city online had and the cheaper paint. The far shapes that stand
+  30 to 82 % outside their things stayed out.
+- **Open:** those 16 shapes need finer cells. The city's east edge has a slit of 4 m in one spot. Then count the 977 street places again, for what
+  vanishes against what is online.
 
 ### 2.10 120 FPS at the Night Market
 
@@ -190,7 +182,8 @@ The world's files aren't in git. `get-world.ts` takes what is online out of this
 2. `node tools/pages/names.ts note <data online now> <its release> <its page's commit>` gives the names of the world's files. After a change in
    `web/loading.js` also run `cargo test --release -p client --lib`: the client's tests read that file.
 3. Write `docs/release-NN.md`. Its numbers are measured on the final files.
-4. `web/build.sh`, make the tables with that build, then `tools/pages/publish.sh dist out/world world --try`. It runs its checks and uploads nothing.
+4. `web/build.sh`, and the programs `cook`, `tables` and `ways` of the same commit. `node tools/world/next.ts <world online> <new world> --programs <folder>
+   <zone>=<its folder>` lays the new world with its tables, grain and ways. Then `tools/pages/publish.sh dist <new world> world --try`. It runs its checks and uploads nothing.
 5. The same without `--try`. It fills the release `online-demo` and starts the workflow that puts the page online. The people's server goes up right
    before it: it lets in only pages with the same `crates/net` and `crates/physics` ([docs/people.md](docs/people.md)).
 6. Put what is online now into a release of its own, `online-NN`. Without that copy there is no quick way back.
@@ -207,45 +200,27 @@ and start our own address's page with its own world.
 - Five minutes of smoke test before a release, until 2.7 is done.
 - Not wanted: Android, Firefox, enemies, quests, shops, more than one version of a zone.
 
-## 5. What isn't on `main`, and how to do it again
+## 5. What is still open
 
-Everything here is kept as source outside this repository, on Jake's Mac, with the commit it stands on. Nothing of it is needed to build
-what is online.
-
-| What | What is missing |
-|---|---|
-| More far shapes for large buildings | 16 stand out of their things, see 2.9 |
-| The city's east edge, 4 m | one spot still red, test not compiled |
-| Flames, beams, waterfall on phones | no picture shows a difference |
-| Smaller store for plants' pictures, 21 MB | check of the tables, one look |
-| The board starts with the deck's speed | never joined to `main` |
+**There is no other place any more.** Until 30 December source, patches and old packs lay in folders outside this repository. What was good is
+on `main`; the rest is gone. So whatever isn't here has to be written anew.
 
 **On main behind a switch that is off:** parts=1 gives each shader only the parts that it uses, so later releases renew fewer of them on phones.
 To switch it on renews 55 once, 104 s on an iPhone 13: do it in a release that renews them anyway. The program shaders of crates/client says how
 many a release renews.
 
-**The zones, in this order.** "Written" means that the source exists and is in no file that's online.
+**The zones.** All of them were built and cooked anew from `main` on 30 December, but Signal Dunes and the 17 small ones. How each is cooked stands in
+its README. What that left open:
 
-1. **Mossgate:** rims so that nobody walks off eight decks of the Canopy Walk, and a longer wait of the root lift at its open shaft; people fall 11 to 17 m
-   there, and 86 m in the shaft. Written. Missing: a new finished file and a walk through both places.
-2. **Pine Hollow:** the mines keep their rock on phones, and the giant tree looks like a tree from afar. Written. The last build had five heaps of wood that
-   were too coarse; the cure in the cook is one line, and its test still has to run.
-3. **Cratefall:** the fourth version of its original, with rails and walls that hold people. Partly built. Missing: a new finished file and a walk through
-   it; the mast and the cranes need a plainer form for far away.
-4. **Sky Reach:** the original starts at the west gate, which is too heavy for phones today. At the north gate, on computers, an island throws a jagged
-   shadow on the Village's half of the road.
-5. **Brasscap:** the trim along both platforms no longer holds anybody, and the train is solid where one sees it. Written. Missing: a build and a count of rides.
-6. **Village:** the far meadows are still too yellow. The cure is written and needs a new build.
-7. **Driftwood:** the hut's cloth loses its dark patches, boulders keep their cracks on phones, the sea bed gets cheaper. Partly unfinished.
-8. **Nalati:** wet river stones, mist at the waterfall, things to find. Written. Missing: a build whose far view has nothing hanging in the air.
-9. **Signal Dunes:** a neighbour's towers darken the place of arrival. The cure is on main behind own_sun=1, which is off: the
+1. **Sky Reach:** the original starts at the west gate, which is too heavy for phones today. On its largest lift 46 of the test rides still slip off.
+2. **Brasscap:** 54 of the test rides on its trains end beside them.
+3. **Signal Dunes:** a neighbour's towers darken the place of arrival. The cure is on main behind own_sun=1, which is off: the
    tests are green, Chrome shows the hard shadow gone from the cliffs, and it costs nothing that can be measured at three places. Missing: a
    look at the other borders, then switch it on.
-10. **Six zones:** ground as steep as in the originals should be walkable. The engine can do it; the zones don't say it yet, and walks are missing.
-11. **The 17 small zones** have no residents and no voices yet.
-12. **Roads** have no painted lines on phones: cured on main and seen in Chrome in low graphics. Not online yet, and not seen on a phone.
-13. **Village:** in the Mac app its trees stand as green boxes, also when all is loaded. In Chrome they are right, in high and in low graphics.
-    Cause not known.
+4. **Six zones:** ground as steep as in the originals should be walkable. The engine can do it; the zones don't say it yet, and walks are missing.
+5. **The 17 small zones** have no residents and no voices yet.
+6. **Village:** in the Mac app its trees stand as green boxes, also when all is loaded. In Chrome they are right, in high and in low graphics.
+   Cause not known.
 
 The smaller things that go along with each zone's next cook stand in [docs/zones-next.md](docs/zones-next.md).
 
@@ -256,7 +231,5 @@ picture drawn anew (jumps), far things painted into pictures of their own nearer
 
 1. Light worked out beforehand at the Night Market, and a smaller picture there: section 2.10.
 2. The phones' city, once it is proven: section 2.7.
-3. May the zones' old copies of the project and their old measuring files on the Mac go, about 9.5 GB? What was finished in them is on `main`.
-   Listed by name in the zones' hand-over. Until a yes they stay. *Done when* answered, and then cleared.
-4. May Sky Reach's south bridge be lifted by 12 cm, against the original?
-5. May the big voice model run on the Mac although the memory check says no? About 440 lines for the zones' residents wait for it.
+3. May Sky Reach's south bridge be lifted by 12 cm, against the original?
+4. May the big voice model run on the Mac although the memory check says no? About 440 lines for the zones' residents wait for it.
