@@ -30,6 +30,8 @@ use stream::meta::{MAX_KIDS, MAX_PARENTS};
 pub struct Cooked {
     pub file: Vec<u8>,
     pub report: Report,
+    /// The zone's last shape.
+    pub last: Box<FarRecord>,
 }
 
 /// Merged copies of one model may add this many triangles to the zone's own shape before
@@ -75,6 +77,14 @@ pub fn places(bytes: &[u8], options: &Options) -> Result<()> {
     cook(bytes, &Options { places: true, ..options.clone() }).map(|_| ())
 }
 
+/// The zone's last shape, and nothing else. It has room for few points, and a zone that can't be brought down to them has no
+/// file. Without this a cook says so only once all its models are done: 11 minutes in one city, with nearly all shapes from
+/// the store. What leaves with distance or moves is never part of the land, so it is left out. All the rest is the cook
+/// itself, so the shape is the one that the file gets.
+pub fn far(bytes: &[u8], options: &Options) -> Result<Box<FarRecord>> {
+    cook(bytes, &Options { far: true, ..options.clone() }).map(|c| c.last)
+}
+
 /// The same, but `again` looks at the finished file and may name borders to hold. Then what hangs on them is made anew.
 pub fn cook_again(bytes: &[u8], options: &Options, again: &mut dyn FnMut(&[u8]) -> Result<Vec<crate::prove::Gap>>) -> Result<Cooked> {
     let start = Instant::now();
@@ -114,6 +124,11 @@ pub fn cook_again(bytes: &[u8], options: &Options, again: &mut dyn FnMut(&[u8]) 
     };
     let all = marked(&pack_file, &src)?;
     crate::stand_ins::starts(&src, &all, |s| pack_file.json.meshes[s.mesh].name.clone())?;
+    if !options.far && !options.places && options.near.is_none() && all.iter().filter(|s| s.leave.is_some()).count() > MANY_SHAPES {
+        // Its shapes are in the store then, so the cook doesn't make them again.
+        far(bytes, options)?;
+        lap("last shape");
+    }
     // Of a quick look only the light sees the whole zone.
     let mut shadows = match (&options.light, options.near) {
         (None, Some(_)) => Some(shade(&pack_file, &src, &all).unkept()),
@@ -244,8 +259,13 @@ pub fn cook_again(bytes: &[u8], options: &Options, again: &mut dyn FnMut(&[u8]) 
         whole.push(set.clone());
         parts.push(list.iter().map(|&i| &few.single[i]).collect());
     }
+    let options = &Options { crowded: whole.iter().filter(|s| s.leave.is_some()).count() > MANY_SHAPES, ..options.clone() };
+    if options.far {
+        // What stands on painted ground leaves its colour there, and the last shape wears that.
+        let paints = |s: &Set| ground.as_ref().is_some_and(|g| standing_copies(s, g, &src[s.mesh], &pack_file).is_some());
+        (whole, parts) = whole.into_iter().zip(parts).filter(|(s, _)| s.mover.is_none() && !fades(s) || paints(s)).unzip();
+    }
     let mut models: Vec<&Set> = whole.iter().collect();
-    let options = &Options { crowded: models.iter().filter(|s| s.leave.is_some()).count() > MANY_SHAPES, ..options.clone() };
     let mut shapes = Vec::new();
     // Steps that are there already: leaves that came as numbers.
     let mut grown: Vec<Option<Dag>> = Vec::new();
@@ -464,6 +484,10 @@ pub fn cook_again(bytes: &[u8], options: &Options, again: &mut dyn FnMut(&[u8]) 
         finest.extend(leaves.iter().cloned());
         let (mut batches, built) = (batches.clone(), built.clone());
         let mut zone_dag = zone.build(finest, joining, groups, LAST_TIER - 1, true)?;
+        if options.far {
+            lap("last shape");
+            return Ok(Cooked { file: vec![], report: Report::default(), last: Box::new(far_record(&zone_dag, &surfaces)) });
+        }
         // What ends far away hangs from the zone's last group, together with the models it places,
         // so it has to end well within that group's reach. Larger movers are in the world file.
         if let Some(top) = zone_dag.top_group {
@@ -637,7 +661,7 @@ pub fn cook_again(bytes: &[u8], options: &Options, again: &mut dyn FnMut(&[u8]) 
             )]);
         }
         report.finish(&shard, &file, clock);
-        return Ok(Cooked { file, report });
+        return Ok(Cooked { file, report, last: Box::new(far) });
     }
 }
 

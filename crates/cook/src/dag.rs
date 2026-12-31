@@ -127,6 +127,8 @@ pub struct Options {
     pub near: Option<crate::near::Near>,
     /// Only asks whether everything finds a place to hang from, and writes no file: see `cook::places`.
     pub places: bool,
+    /// Only makes the zone's last shape, and writes no file: see `cook::far`.
+    pub far: bool,
     /// More than `MANY_SHAPES` shapes leave here, so pages are what is short. The cook sets it by itself.
     pub crowded: bool,
     /// How far what a list has of one shape may reach from its middle, as a part of the distance at which its copies are
@@ -192,7 +194,7 @@ impl Calm {
 
 impl Default for Options {
     fn default() -> Self {
-        Self { source_error: 0.002, color_tolerance: 0.12, progress: false, rounded: false, open: vec![], light: None, near: None, places: false, crowded: false, lists: [0.75, 0.15], merged: [crate::cook::MERGED_TRIANGLES, crate::cook::LIGHT_COPIES], calm: vec![], cliffs: false, ring: false, pieces: None, sooner: vec![], piece: 3.0, bodies: vec![], single: false }
+        Self { source_error: 0.002, color_tolerance: 0.12, progress: false, rounded: false, open: vec![], light: None, near: None, places: false, far: false, crowded: false, lists: [0.75, 0.15], merged: [crate::cook::MERGED_TRIANGLES, crate::cook::LIGHT_COPIES], calm: vec![], cliffs: false, ring: false, pieces: None, sooner: vec![], piece: 3.0, bodies: vec![], single: false }
     }
 }
 
@@ -1170,15 +1172,36 @@ impl Builder<'_> {
             });
             format!("{west} west, {east} east, {north} north, {south} south")
         };
+        let lies = self.keep_last(all).map_or(String::new(), |to| format!(". That step lies in {to}"));
         format!(
             "the zone's far record can't be brought down to {FAR_POINTS} points and {FAR_TRIANGLES} \
              triangles. Its last step has {} triangles, points on the border of its cell: {}, \
-             and on the line at {} m where the ring begins: {}",
+             and on the line at {} m where the ring begins: {}{lies}",
             all.iter().map(|c| c.tris.len()).sum::<usize>(),
             counts(self.squares[0]),
             crate::cook::HALF_LAND,
             counts(self.squares[1])
         )
+    }
+
+    /// What can't be brought down, beside the finished shapes, to look into: in metres, as any 3D program reads it.
+    fn keep_last(&self, all: &[&Cluster]) -> Option<String> {
+        use std::fmt::Write;
+        let to = std::path::Path::new(&std::env::var_os("COOK_STORE")?).join("refused-last.obj");
+        let (mut text, mut first) = (String::new(), 1);
+        for c in all {
+            for v in &c.verts {
+                let p = self.grid.decode(v.pos);
+                writeln!(text, "v {} {} {}", p.x, p.y, p.z).ok()?;
+            }
+            for t in &c.tris {
+                let [a, b, c] = t.map(|v| v as usize + first);
+                writeln!(text, "f {a} {b} {c}").ok()?;
+            }
+            first += c.verts.len();
+        }
+        std::fs::write(&to, text).ok()?;
+        Some(to.display().to_string())
     }
 
     /// Brings everything down to one far record. All of it moves together, so nothing

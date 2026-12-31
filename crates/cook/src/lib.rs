@@ -68,7 +68,7 @@ pub mod wspack;
 
 pub use format::zone::half;
 
-pub use cook::{Cooked, cook, cooked_by, places, streamable};
+pub use cook::{Cooked, cook, cooked_by, far, places, streamable};
 pub use dag::{Calm, Options};
 pub use pieces::pieces;
 pub use repack::{repack, repack_alone};

@@ -68,6 +68,12 @@ fn run(args: &[String]) -> Result<(), String> {
             println!("{path}: everything has a place");
             Ok(())
         }
+        // Can the zone's own shape be brought down to its last one? The first thing to ask of a new pack.
+        [cmd, path] if cmd == "far" => {
+            cook::far(&read(path)?, &cook::Options { progress: true, ..Default::default() })?;
+            println!("{path}: its last shape has room");
+            Ok(())
+        }
         [cmd, path] if cmd == "check" => {
             let file = read(path)?;
             println!("{}", cook::cooked_by(&file)?);
@@ -301,7 +307,7 @@ fn run(args: &[String]) -> Result<(), String> {
             println!("{report}");
             Ok(())
         }
-        _ => Err("usage: cook <in.wspack> <out.wshard> [rounded] [shut or shut=<the file it made before>] [held=<open borders>] [near=x,z,metres for a trial] [ring: holds the inner corners of the road ring in the zone's last shape, for land that doesn't reach it] [pieces or pieces=<a file with x y z and metres a line>: loose pieces of 8 m and more stay in the last ordinary step as far as there is room, those of the file first, then the longest] [bodies=<a file like it>: these keep their outline from all sides there, by a plain body if need be, or nothing is cooked] [sooner=<a file like it>: these stay in the steps before that, seen from 500 m on] [lists=0.75,0.15: how wide lists of copies are, and what an addition may cost, in a zone of more than 1,500 shapes that leave] [merged=60000,20000: with how few triangles together copies join the zone's shape, far off and at once] [calm=<how names of shapes begin>:<metres>[:<below this height>], shapes whose edges are cut from there on and not from 3 m] [cliffs: a cliff on the line where the road ring begins closes it in the zone's last shape, for zones with mountains] [single: one step for what leaves and fits a page, for a zone of thousands of small things] [outside: for a pack from somebody one doesn't know] | cook check <file.wshard> | cook border <file.wshard> | cook holes <in.wspack>... \
+        _ => Err("usage: cook <in.wspack> <out.wshard> [rounded] [shut or shut=<the file it made before>] [held=<open borders>] [near=x,z,metres for a trial] [ring: holds the inner corners of the road ring in the zone's last shape, for land that doesn't reach it] [pieces or pieces=<a file with x y z and metres a line>: loose pieces of 8 m and more stay in the last ordinary step as far as there is room, those of the file first, then the longest] [bodies=<a file like it>: these keep their outline from all sides there, by a plain body if need be, or nothing is cooked] [sooner=<a file like it>: these stay in the steps before that, seen from 500 m on] [lists=0.75,0.15: how wide lists of copies are, and what an addition may cost, in a zone of more than 1,500 shapes that leave] [merged=60000,20000: with how few triangles together copies join the zone's shape, far off and at once] [calm=<how names of shapes begin>:<metres>[:<below this height>], shapes whose edges are cut from there on and not from 3 m] [cliffs: a cliff on the line where the road ring begins closes it in the zone's last shape, for zones with mountains] [single: one step for what leaves and fits a page, for a zone of thousands of small things] [outside: for a pack from somebody one doesn't know] | cook far <in.wspack> | cook check <file.wshard> | cook border <file.wshard> | cook holes <in.wspack>... \
                   | cook compare <old.wshard> <new.wshard> [anyway] \
                   | cook world <layout.json> <out.wsworld> | cook pieces <in.wspack> \
                   | cook repack <in.wshard> <out.wshard> [alone] | cook renew <in.wshard> <out.wshard> [its pack, for smaller pictures] [--near-first] \
