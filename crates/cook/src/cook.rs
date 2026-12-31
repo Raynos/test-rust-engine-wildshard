@@ -258,7 +258,7 @@ pub fn cook_again(bytes: &[u8], options: &Options, again: &mut dyn FnMut(&[u8]) 
                 grown.push(None);
                 continue;
             }
-            if lit_in_place(s, json.meshes[s.mesh].leaves.is_some()) {
+            if lit_in_place(s, json.meshes[s.mesh].leaves.is_some()) || painted_in_place(s) {
                 baker.crown_at = Some(s.list[0].to);
             }
             let shape = baker.shape(&[(s, &one[..])], grid, false)?;
@@ -1670,6 +1670,12 @@ fn joins_at(error: f32) -> u8 {
 /// a crown of leaves, or a block that ends far away, such as the inside of a mountain.
 fn lit_in_place(s: &Set, crown: bool) -> bool {
     s.list.len() == 1 && s.mover.is_none() && (crown || s.kind == Kind::Static && s.far == Far::None)
+}
+
+/// A stand-in whose shader makes its own light is asked for its paint where it stands, like the block whose place it takes.
+/// Asked at the zone's middle it would have the lamps of another place, or none, and the house would change colour.
+fn painted_in_place(s: &Set) -> bool {
+    s.list.len() == 1 && s.mover.is_none() && s.kind == Kind::Static && s.starts.is_some() && s.own_light
 }
 
 /// Metres from its middle to its corners from which such a block stays whole until it ends.
