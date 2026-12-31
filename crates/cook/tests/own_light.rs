@@ -20,6 +20,7 @@ fn floor_of(color: &str, lit: f32, own: Option<bool>, gone: Option<f32>) -> Resu
         textures: 0,
         max_offset: 0.0,
         uses_extra: vec![],
+        kinds: None,
         animated: false,
     });
     let base = b.json.materials[0].clone();
@@ -103,6 +104,7 @@ fn a_shader_with_its_own_light_is_painted_in_the_shade_it_stands_in() {
         textures: 0,
         max_offset: 0.0,
         uses_extra: vec![],
+        kinds: None,
         animated: false,
     });
     let base = b.json.materials[0].clone();

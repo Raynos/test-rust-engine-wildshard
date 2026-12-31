@@ -10,7 +10,7 @@ fn zone(calm: Vec<Calm>) -> Vec<u8> {
     let mut b = PackBuilder::new("calm", [-48.0, -100.0, 0.0, 48.0, 20.0, 96.0]);
     let base = b.json.materials[0].clone();
     let wgsl = "fn surface_stripes(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface { let s = 0.5 + 0.5 * sin((p.pos.x + p.pos.y * 1.3 + p.pos.z * 1.7) * 2.1); return Surface(vec3f(s * s), 1.0, p.nrm, 1.0, vec3f(0.0), 0.0, 0.0); }";
-    b.json.shaders.push(ShaderModule { name: "stripes".into(), wgsl: wgsl.into(), hash: "stripes".into(), nodes: 10, textures: 0, max_offset: 0.0, uses_extra: vec![], animated: false });
+    b.json.shaders.push(ShaderModule { name: "stripes".into(), wgsl: wgsl.into(), hash: "stripes".into(), nodes: 10, textures: 0, max_offset: 0.0, uses_extra: vec![], kinds: None, animated: false });
     b.json.materials.push(Material { name: "stripes".into(), standard: None, surface: Some(SurfaceUse { shader: 0, params: vec![], textures: vec![] }), side: Side::Double, ..base });
     for (name, down) in [("lawn", false), ("wall, south", true)] {
         let points: Vec<[f32; 3]> = (0..17 * 17).map(|i| [(i % 17) as f32 * 6.0 - 48.0, (i / 17) as f32 * 6.0]).map(|[x, d]| if down { [x, -d, 0.0] } else { [x, 0.0, d] }).collect();

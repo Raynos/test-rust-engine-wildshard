@@ -20,6 +20,7 @@ fn surface_paint(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface { return Sur
         textures: 0,
         max_offset: 1.0,
         uses_extra: vec![],
+        kinds: None,
         animated: true,
     });
     let surface = Some(SurfaceUse { shader: 0, params: vec![], textures: vec![] });
@@ -124,6 +125,7 @@ fn surface_sway(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface { return Surf
         textures: 0,
         max_offset: 1.0,
         uses_extra: vec![],
+        kinds: None,
         animated: true,
     });
     let surface = Some(SurfaceUse { shader: 0, params: vec![], textures: vec![] });

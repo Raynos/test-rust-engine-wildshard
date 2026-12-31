@@ -37,6 +37,7 @@ fn zone(reach: f32, by_place: bool) -> Vec<u8> {
         textures: 1,
         max_offset: 0.0,
         uses_extra: vec![],
+        kinds: None,
         animated: false,
     });
     let base = b.json.materials[0].clone();

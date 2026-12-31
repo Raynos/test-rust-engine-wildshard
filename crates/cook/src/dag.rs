@@ -438,6 +438,10 @@ pub struct Surfaces {
     pub more: Vec<[i8; 3]>,
     /// By `Vert::near`: whether its author made it brighter than `BRIGHT`.
     pub bright: Vec<bool>,
+    /// By material: which of its shader's extra numbers name a kind (`kinds` in the zone).
+    pub named: Vec<[bool; 4]>,
+    /// By `Vert::near`: its extra numbers, as stored.
+    pub extra: Vec<[u16; 4]>,
 }
 impl Surfaces {
     /// Whether something in a cluster is brighter than `BRIGHT`.
@@ -479,6 +483,17 @@ impl Surfaces {
     fn more_of(&self, points: &[Vert]) -> Vec<[i8; 3]> {
         let of = |v: &Vert| self.more.get(v.near as usize).copied().unwrap_or_default();
         if points.iter().all(|v| of(v) == [0; 3]) { vec![] } else { points.iter().map(of).collect() }
+    }
+    /// What kinds this point's own numbers name, or 0 if none does: a shader may choose its picture by such a number, and
+    /// between two of them lie all the others.
+    fn kind_of(&self, v: &Vert) -> u64 {
+        let named = self.named.get(self.list[v.surface as usize].material as usize).copied().unwrap_or_default();
+        let extra = self.extra.get(v.near as usize).copied().unwrap_or_default();
+        (0..4).fold(0, |all, k| all << 16 | if named[k] { extra[k] as u64 } else { 0 })
+    }
+    /// `kind_of` these points, or nothing if none has any.
+    fn kinds_of(&self, points: &[Vert]) -> Vec<u64> {
+        if points.iter().all(|v| self.kind_of(v) == 0) { vec![] } else { points.iter().map(|v| self.kind_of(v)).collect() }
     }
     /// The baked twin of a surface, or one that stands for several: 1 for all that look
     /// alike, 2 for a whole space, 3 for everything.
@@ -3037,6 +3052,7 @@ impl Builder<'_> {
     ) -> Option<Result_> {
         let (mut mesh, places) = self.one_mesh(members, step);
         mesh.more = self.surfaces.more_of(&mesh.verts);
+        mesh.kinds = self.surfaces.kinds_of(&mesh.verts);
         let grid = self.grid.step();
         let own = members.iter().map(|c| c.own_error).fold(0.0, f32::max);
         let before = members.iter().map(|c| c.source_error).fold(0.0, f32::max);

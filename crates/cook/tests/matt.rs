@@ -18,7 +18,7 @@ fn cooked(land: u32, leaves: u32, rounded: bool) -> Result<Vec<u8>, String> {
     for (i, name) in ["dull", "shiny", "leaf"].into_iter().enumerate() {
         let own = format!("fn surface_{name}(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {{ return Surface(p.col.rgb, 1.0, p.nrm, 1.0, vec3f(0.0), 0.0, 0.0); }}");
         let wgsl = match [land, 0, leaves][i] { 0 => own, n => format!("{own}\n{}", matt_text(name, n)) };
-        b.json.shaders.push(ShaderModule { name: name.into(), wgsl, hash: name.into(), nodes: 10, textures: 0, max_offset: 0.0, uses_extra: vec![], animated: false });
+        b.json.shaders.push(ShaderModule { name: name.into(), wgsl, hash: name.into(), nodes: 10, textures: 0, max_offset: 0.0, uses_extra: vec![], kinds: None, animated: false });
         let surface = Some(SurfaceUse { shader: i, params: vec![], textures: vec![] });
         b.json.materials.push(Material { name: name.into(), standard: None, surface, side: Side::Double, ..base.clone() });
     }

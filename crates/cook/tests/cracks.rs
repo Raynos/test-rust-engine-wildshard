@@ -1938,6 +1938,7 @@ fn a_block_that_ends_is_painted_in_place() {
         textures: 0,
         max_offset: 0.0,
         uses_extra: vec![],
+        kinds: None,
         animated: false,
     });
     let look = Material {
@@ -1987,6 +1988,7 @@ fn dim_corners_beside_a_flame_keep_their_light() {
         textures: 0,
         max_offset: 0.0,
         uses_extra: vec!["lamps".into()],
+        kinds: None,
         animated: false,
     });
     let look = Material {
@@ -2091,6 +2093,7 @@ fn a_near_part_leaves_out_what_its_group_has() {
         textures: 0,
         max_offset: 0.0,
         uses_extra: vec!["lamps".into()],
+        kinds: None,
         animated: false,
     });
     let look = Material {
@@ -2147,6 +2150,7 @@ fn a_dark_place_that_only_shows_from_near_stays_dark() {
         textures: 0,
         max_offset: 0.0,
         uses_extra: vec![],
+        kinds: None,
         animated: false,
     });
     let look = Material {

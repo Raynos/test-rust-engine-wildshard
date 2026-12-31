@@ -329,6 +329,24 @@ impl Raw<'_> {
     }
 }
 
+/// By material: which of its shader's extra numbers name a kind. A mesh says in what order it has them.
+fn named(pack: &Pack) -> Vec<[bool; 4]> {
+    let mut out = vec![[false; 4]; pack.json.materials.len()];
+    for i in &pack.json.instances {
+        let shader = pack.json.materials[i.material].surface.as_ref().map(|s| &pack.json.shaders[s.shader]);
+        let Some(kinds) = shader.and_then(|s| s.kinds.as_ref()) else { continue };
+        let mut at = 0;
+        for e in pack.json.meshes[i.mesh].extra.iter().flatten() {
+            let size = e.size as usize;
+            if kinds.contains(&e.name) {
+                out[i.material].iter_mut().skip(at).take(size).for_each(|k| *k = true);
+            }
+            at += size;
+        }
+    }
+    out
+}
+
 /// Everything shape building needs to know about the zone.
 pub struct Baker<'a> {
     pub pack: &'a Pack,
@@ -370,6 +388,8 @@ impl<'a> Baker<'a> {
         shade: &'a Shade,
         stand_ins: &'a StandIns,
     ) -> Self {
+        let mut surfaces = Surfaces::new(crate::marks::puffs(pack, sources), pack.far_looks().unwrap_or_default());
+        surfaces.named = named(pack);
         Self {
             pack,
             sources,
@@ -377,7 +397,7 @@ impl<'a> Baker<'a> {
             shade,
             stand_ins,
             faces: Faces::default(),
-            surfaces: Surfaces::new(crate::marks::puffs(pack, sources), pack.far_looks().unwrap_or_default()),
+            surfaces,
             stuck: Default::default(),
             near: Vec::new(),
             crown_at: None,
@@ -649,6 +669,7 @@ impl<'a> Baker<'a> {
     fn near_of(&mut self, key: [u16; 8], more: [i8; 3]) -> u32 {
         *self.near_index.entry((key, more)).or_insert_with(|| {
             self.surfaces.more.push(more);
+            self.surfaces.extra.push([key[4], key[5], key[6], key[7]]);
             self.surfaces.bright.push(key[..3].iter().any(|&c| half::decode(c) > crate::dag::BRIGHT));
             self.near.push(NearPoint { color: [key[0], key[1], key[2], key[3]], extra: [key[4], key[5], key[6], key[7]] });
             self.near.len() as u32 - 1

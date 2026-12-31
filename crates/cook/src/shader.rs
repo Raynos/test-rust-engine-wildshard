@@ -454,6 +454,7 @@ mod tests {
                 textures: 0,
                 max_offset: 0.0,
                 uses_extra: vec![],
+                kinds: None,
                 animated: false,
             })
             .collect();
@@ -474,6 +475,7 @@ mod tests {
                 textures: 0,
                 max_offset: 0.0,
                 uses_extra: vec![],
+                kinds: None,
                 animated: false,
             }];
             group_shaders(&Pack::read(&b.finish())?, &mut ShardParts::default()).map(|_| ())
@@ -498,6 +500,7 @@ mod tests {
                 textures: 0,
                 max_offset: 0.0,
                 uses_extra: vec![],
+                kinds: None,
                 animated: false,
             }];
             group_shaders(&Pack::read(&b.finish())?, &mut ShardParts::default()).map(|_| ())
@@ -538,6 +541,7 @@ mod tests {
                 textures: 0,
                 max_offset: 0.0,
                 uses_extra: vec![],
+                kinds: None,
                 animated: false,
             });
             let mut m = plain.clone();

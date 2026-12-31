@@ -130,6 +130,8 @@ pub struct Mesh {
     pub tris: Vec<[u32; 3]>,
     /// By point `Surfaces::more`, for the simplifier. Empty where none has any.
     pub more: Vec<[i8; 3]>,
+    /// By point `Surfaces::kind_of`, for the simplifier. Empty where none has any.
+    pub kinds: Vec<u64>,
 }
 
 impl Mesh {

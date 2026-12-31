@@ -310,22 +310,25 @@ struct Work<'a> {
 /// `simplify`, or what it once made of the same: see `store`. It is given nothing but what the key is made of. So numbers
 /// that change with things elsewhere in the zone, those of surfaces, materials and near points, go in as their order here.
 /// `simplify` may ask a surface for its flags alone.
+/// Two kinds of one surface (`Mesh::kinds`) are two surfaces here: they meet at a line, and no triangle joins them.
 /// Without a store it goes the same way, so that the two can't differ.
 pub fn simplify_kept(mesh: &Mesh, surfaces: &[Surface], locked: &dyn Fn(u64) -> bool, held: &dyn Fn(u64) -> bool, keeps: &dyn Fn(u64) -> bool, goal: Goal) -> Option<Simplified> {
-    let order = |of: &dyn Fn(&Vert) -> u32| {
-        let mut l: Vec<u32> = mesh.verts.iter().map(of).collect();
+    let order = |mut l: Vec<(u32, u64)>| {
         l.sort_unstable();
         l.dedup();
         l
     };
-    let (wear, near) = (order(&|v| v.surface), order(&|v| v.near));
-    let place = |l: &[u32], n: u32| l.binary_search(&n).unwrap_or_default() as u32;
+    let worn_by = |i: usize| (mesh.verts[i].surface, mesh.kinds.get(i).copied().unwrap_or_default());
+    let wear = order((0..mesh.verts.len()).map(worn_by).collect());
+    let near = order(mesh.verts.iter().map(|v| (v.near, 0)).collect());
+    let place = |l: &[(u32, u64)], n: (u32, u64)| l.binary_search(&n).unwrap_or_default() as u32;
     let own = Mesh {
-        verts: mesh.verts.iter().map(|v| Vert { surface: place(&wear, v.surface), near: place(&near, v.near), ..*v }).collect(),
+        verts: mesh.verts.iter().enumerate().map(|(i, v)| Vert { surface: place(&wear, worn_by(i)), near: place(&near, (v.near, 0)), ..*v }).collect(),
         tris: mesh.tris.clone(),
         more: mesh.more.clone(),
+        kinds: vec![],
     };
-    let worn: Vec<Surface> = wear.iter().map(|&s| Surface { material: 0, space: 0, flags: surfaces[s as usize].flags }).collect();
+    let worn: Vec<Surface> = wear.iter().map(|&(s, _)| Surface { material: 0, space: 0, flags: surfaces[s as usize].flags }).collect();
     // More than there are is no limit at all.
     let goal = Goal { aim: goal.aim.min(mesh.tris.len()), fair: goal.fair.min(mesh.tris.len()), ..goal };
     let stay: Vec<u8> = own.verts.iter().map(|v| v.key()).map(|k| u8::from(locked(k)) | u8::from(held(k)) << 1 | u8::from(keeps(k)) << 2).collect();
@@ -2314,7 +2317,7 @@ mod tests {
         let verts = (0..2).flat_map(|surface| spots.map(|p| Vert { surface, ..plain(p) })).collect();
         // One, the same from its next corner on, its back, the same of another surface, and a neighbour.
         let tris = vec![[0, 1, 2], [1, 2, 0], [0, 2, 1], [4, 5, 6], [1, 3, 2]];
-        let mesh = Mesh { verts, tris, more: vec![] };
+        let mesh = Mesh { verts, tris, more: vec![], kinds: vec![] };
         let surfaces = [Surface { material: 0, space: 0, flags: 0 }, Surface { material: 0, space: 1, flags: 0 }];
         let mut w = Work::new(&mesh, &surfaces, &|_| false, Goal { whole: true, target: Some((9, 9)), ..goal(10.0, false) });
         w.drop_twins(w.place[0] as usize);
@@ -2694,6 +2697,28 @@ mod tests {
             println!("{budget}: sinks by {:.2} errors with {} triangles, before {:.2} with {}, of {}", with.0, with.1, without.0, without.1, mesh.tris.len());
             assert!(with.0 <= 1.001, "{budget}: {with:?}");
         }
+    }
+
+    #[test]
+    fn no_triangle_joins_two_kinds() {
+        // A floor of slabs in one colour, of which every third is kept damper: its shader chooses the picture by that number.
+        const SIZE: u32 = 200;
+        let slab = |(x, y): (u32, u32)| {
+            let c = |i: u32, j: u32| Vert { near: u32::from((x + y).is_multiple_of(3)), ..plain([WIDE + (x + i) * SIZE, WIDE, WIDE + (y + j) * SIZE]) };
+            [[c(0, 0), c(1, 1), c(1, 0)], [c(0, 0), c(0, 1), c(1, 1)]]
+        };
+        let mut mesh = Mesh::build((0..12).flat_map(|y| (0..12).map(move |x| (x, y))).flat_map(slab));
+        let mixed = |mesh: &Mesh| {
+            let surfaces = [Surface { material: 0, space: 0, flags: 0 }];
+            let s = simplify_kept(mesh, &surfaces, &|_| false, &|_| false, &|_| false, goal(600.0, false)).expect("it gets simpler");
+            let kinds = |t: &&[u32; 3]| t.iter().any(|&v| mesh.verts[v as usize].near != mesh.verts[t[0] as usize].near);
+            (s.tris.iter().filter(kinds).count(), s.tris.len())
+        };
+        let before = mixed(&mesh);
+        assert!(before.0 > 0, "the fault this is about: {before:?}");
+        mesh.kinds = mesh.verts.iter().map(|v| v.near as u64).collect();
+        let after = mixed(&mesh);
+        assert!(after.0 == 0 && after.1 < mesh.tris.len(), "{after:?} of {}", mesh.tris.len());
     }
 
     #[test]

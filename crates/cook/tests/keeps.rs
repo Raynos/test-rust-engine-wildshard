@@ -22,6 +22,7 @@ fn surface_cliff(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface { return Sur
         textures: 0,
         max_offset: 0.0,
         uses_extra: vec![],
+        kinds: None,
         animated: false,
     });
     let base = b.json.materials[0].clone();
