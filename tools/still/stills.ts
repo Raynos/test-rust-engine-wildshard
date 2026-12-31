@@ -11,8 +11,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { heldByParent, takeTurn } from '../flight/src/steps.ts';
 import { stayInside } from '../flight/src/inside.ts';
+import { pictureOf, sizeOf, sizeWindow } from './window.ts';
 const ROOT = join(import.meta.dirname, '../..'), RUN = process.env.RUNNING ?? join(ROOT, 'out/flight/running'), SERVER = process.env.SERVER ?? join(ROOT, 'target/release/server'), CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', [out, ...sides] = process.argv.slice(2) as [string, ...string[]];
-const shots = JSON.parse(readFileSync(process.env.SHOTS!, 'utf8')) as { name: string; at?: number; poses: (number[] | null)[]; plants?: boolean }[], sizeOf = (side = '') => (process.env['SIZE_' + side] ?? process.env.SIZE ?? '2938x1670').split('x').map(Number) as [number, number], sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+const shots = JSON.parse(readFileSync(process.env.SHOTS!, 'utf8')) as { name: string; at?: number; poses: (number[] | null)[]; plants?: boolean }[], sizeFor = (side = '') => sizeOf(process.env['SIZE_' + side] ?? process.env.SIZE ?? '2938x1670'), sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 if (!heldByParent(RUN) && !heldByParent(RUN, process.ppid)) while (takeTurn(RUN, undefined, 'picture')) await sleep(1000);
 const running = new Set<ChildProcess>(), t0 = Date.now(); process.on('exit', () => { for (const c of running) c.kill('SIGKILL'); }); for (const s of ['SIGINT', 'SIGTERM'] as const) process.on(s, () => process.exit(143));
 setTimeout(() => { console.log('OVER TIME'); process.exit(1); }, Number(process.env.LIMIT ?? 290) * 1000).unref();
@@ -34,7 +35,7 @@ try {
   const ev = async (expression: string): Promise<any> => { const m = await Promise.race([send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }), sleep(20_000)]) as any; if (m?.result?.exceptionDetails) throw new Error(m.result.exceptionDetails.exception?.description ?? 'fault'); return m?.result?.result?.value; };
   await send('Page.enable'); await send('Runtime.enable'); await send('Log.enable');
   for (const side of sides) {
-    const [name, rest] = side.split('=') as [string, string], [W, H] = sizeOf(name); await send('Emulation.setDeviceMetricsOverride', { width: W / 2, height: H / 2, deviceScaleFactor: 2, mobile: false });
+    const [name, rest] = side.split('=') as [string, string], [W, H] = sizeFor(name); await sizeWindow(send, [W, H]);
     const [page, data] = rest.split(':') as [string, string];
     const server = spawn(SERVER, ['--port', '0', '--dir', page, '--data', data], { stdio: ['ignore', 'pipe', 'inherit'] }); running.add(server);
     // Server and page have 60 s in all to come up. Two folders that don't belong together must not keep the card for nothing.
@@ -73,7 +74,7 @@ try {
         const counts = i === 0 || i === s.poses.length - 1; if (counts) { await ev('engine2.reset()'); await sleep(400); }
         const r = JSON.parse(await ev('JSON.stringify(engine2.results(true))')); lost = r.stream.numbers_lost; blocks = r.stream.plant_blocks; if (counts) tri.push((r.frames.triangles?.p50 / 1e6).toFixed(2)); if (process.env.TELL && i === 0) console.log(`${name} ${s.name}: ${JSON.stringify(r.stream).slice(0, 1800)}`);
         if (s.plants && !r.stream.plant_blocks) { console.log(`BARE ${name} ${s.name}: no field of plants grows here`); bad++; }
-        writeFileSync(`${out}/${s.name}-${String(i).padStart(3, '0')}-${name}.png`, Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).result.data, 'base64'));
+        writeFileSync(`${out}/${s.name}-${String(i).padStart(3, '0')}-${name}.png`, await pictureOf(send, [W, H]));
       }
       if (lost !== 0) { console.log(`WRONG ${name} ${s.name}: ${lost} tiles of exact pictures found no place on the card since the page began`); bad++; }
       console.log(`${name} ${s.name}: ${s.poses.length} pictures, ${rough} not at rest, triangles M first and last ${tri.join(' ')}, plants in ${blocks} blocks, ${((Date.now() - t0) / 1000).toFixed(0)} s`);

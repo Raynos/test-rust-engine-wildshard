@@ -14,10 +14,14 @@
 // and is lighter than it is:
 // then nothing is weighed. If the folder of the new page has none for the one online, give that one a folder of its own.
 //
+// It keeps to the ten lines of ../still/rules.ts, or weighs nothing (exit 4). MEASURE has to say which builds and worlds these are, and whether it is quiet:
+//   MEASURE='build.new=61:1a2b3c4d; world.new=..; build.old=..; world.old=..; quiet=no', from `node tools/still/rules.ts sums <page> <shard files>`.
+// The raw numbers of each run lie in a folder of their own, in --raw=<folder> or out/weight of the repo.
+//
 // macOS only: it reads `footprint`. The place on the card is the one of the repo in REPO, or of the one that this file lies in.
 // Ends with 0 if all six weighings are good. With --out the single runs of both pages lie in that file.
 import { execFile } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { loadavg } from 'node:os';
 import { join } from 'node:path';
 import { Chrome, SHARP, sleep } from '../flight/src/chrome.ts';
@@ -27,6 +31,7 @@ import { misfits, strangeKinds, withoutTables } from './fits.ts';
 import { lying, madeOf } from './names.ts';
 import { plain } from './plain.ts';
 import { atRest, type Stream } from '../still/rest.ts';
+import { asked, begin, built, fresh, type Measured } from '../still/rules.ts';
 
 /** The graphics memory without corners, the page's own process, and the corners as they are reckoned, all in MB. */
 export type Weight = { card: number; page: number; handed: number };
@@ -53,14 +58,16 @@ export function handedOn(code: string): number {
 
 const middle = (a: number[]) => [...a].sort((x, y) => x - y)[a.length >> 1]!;
 const footprint = (pid: number) => new Promise<string>((go) => execFile('footprint', ['-v', '-f', 'bytes', '-p', String(pid)], { encoding: 'utf8', timeout: 30_000, maxBuffer: 1 << 28 }, (_, out) => go(out ?? '')));
+const HOOKED = "weight.ts's own round createShaderModule, tried 40 times in the worker's first second";
 /** Keeps the code of the world's shaders, in the worker that makes them. */
 const HOOK = `(() => { const D = self.GPUDevice?.prototype; if (!D || self.__codes) return; const codes = self.__codes = new Set(), make = D.createShaderModule;
   D.createShaderModule = function (d) { if (/@vertex\\s+fn vs\\(@builtin\\(vertex_index\\) index: u32\\)/.test(d.code)) codes.add(d.code.replace(/\\/\\/.*$/gm, '').match(/alias Half4[^;]*|struct \\w+ \\{[^}]*\\}|@vertex\\s+fn vs\\([^{]*/g).join('\\n')); return make.call(this, d); }; })()`;
 
-async function weigh(url: string, pose: number[] | null): Promise<{ weight: Weight; corners: number; pictures: number; bytes: number; triangles: number }> {
+async function weigh(url: string, pose: number[] | null, m: Measured, what: string): Promise<{ weight: Weight; corners: number; pictures: number; bytes: number; triangles: number }> {
   const chrome = await Chrome.start({ headed: false, width: 1728, height: 1117, flags: [SHARP] });
   try {
     await chrome.exactSize(3456, 2234);
+    m.put(HOOKED);
     const { cdp } = chrome, workers: string[] = [];
     const run = async (id: string, expression: string) => (await cdp.send('Runtime.evaluate', { expression, returnByValue: true }, id, 20_000)).result?.value;
     const watch = { autoAttach: true, waitForDebuggerOnStart: true, flatten: true };
@@ -76,22 +83,27 @@ async function weigh(url: string, pose: number[] | null): Promise<{ weight: Weig
       })();
     });
     await chrome.send('Target.setAutoAttach', watch);
+    const settled = () => chrome.evaluate<Stream & { picture: number }>('(({ detail, brain, picture }) => ({ detail, brain, picture }))(engine2.results(true).stream)').then((s) => { m.drawn(s.picture); return s; });
+    const { rest, rests, detail } = await m.moves(async () => {
     await chrome.goto(`${url}?menu=0&ms=0&world=world`);
     if (await chrome.waitFor(`["running", "error"].find((s) => s === window.engine2?.state())`, 90_000) !== 'running') throw new Error('the page does not run after 90 s');
     if (!await chrome.waitFor('!window.loadingScreen || !!window.loadingScreen.progress().ready', 120_000)) throw new Error('not all is here after 120 s');
     // Somewhere else than where the world begins, such as in a wood.
     if (pose) await chrome.evaluate(`void engine2.pose(${JSON.stringify(pose)})`);
+    m.placed(true);
     // The page's own memory takes its time as well: 20 s at least.
-    const rest = Date.now(), { rests, detail } = await atRest(() => chrome.evaluate<Stream>('(({ detail, brain }) => ({ detail, brain }))(engine2.results(true).stream)'));
+    return { rest: Date.now(), ...await atRest(settled) };
+    });
     if (!rests) throw new Error(`it doesn't come to rest: detail ${detail}`);
-    await sleep(Math.max(0, 20_000 - (Date.now() - rest)));
+    while (Date.now() - rest < 20_000) { await settled(); await sleep(500); }
     await chrome.evaluate('void engine2.reset()');           // the triangles are counted from here on
     const all = await chrome.processes(), card = all.find((p) => p.type === 'GPU')!.id, pages = all.filter((p) => p.type === 'renderer').map((p) => p.id);
     const seen: (ReturnType<typeof lots> & { page: number })[] = [];
-    for (let i = 0; i < 5; i++) {
+    m.first(what);
+    await m.lists(async () => { for (let i = 0; i < 5; i++) {
       seen.push({ ...lots(await footprint(card)), page: (await Promise.all(pages.map(footprint))).reduce((sum, t) => sum + ledger(t), 0) });
       await sleep(500);
-    }
+    } });
     const codes: string[] = (await Promise.all(workers.map((w) => run(w, '[...(self.__codes ?? [])]').catch(() => null)))).flatMap((c) => c ?? []);
     const bytes = Math.max(0, ...codes.map(handedOn)), r = await chrome.evaluate<{ triangles: number; bad: number }>('(({ frames, gpu_errors, device_losses }) => ({ triangles: frames.triangles.p50, bad: gpu_errors + device_losses }))(engine2.results(true))');
     const of = (k: 'card' | 'page' | 'corners' | 'pictures') => middle(seen.map((s) => s[k]));
@@ -107,20 +119,28 @@ if (import.meta.main) {
   const place = of('place') ?? 'start', poseIn = (files: string) => (place === 'start' ? null : poseOf(place, readFileSync(lying(files, 'world.wsworld')))), poses = { new: poseIn(data), old: poseIn(before) };
   const sides = { new: [now, data], old: [old, before] } as const, strange = [...new Set(Object.values(sides).flatMap(([page, files]) => [strangeKinds(page, files), ...misfits(files, madeOf(page) || undefined), ...withoutTables(page, files)]))].filter(Boolean);
   if (strange.length) { console.log(`NOT WEIGHED: ${strange.join('\n')}`); process.exit(2); }
+  const given = asked(), order = ['old', 'new', 'new', 'old', 'old', 'new'] as const, out = of('out'), root = process.env.REPO ?? join(import.meta.dirname, '../..');
+  if (out && existsSync(out) && statSync(out).size) { console.log(`NO NUMBER: ${out} is there already`); process.exit(4); }
+  const m = begin({ tool: `weight at ${place}`, builds: [built('old', old, before, given), built('new', now, data, given)], scripts: [HOOKED], switches: '?menu=0&ms=0&world=world: the scale of the picture is held', window: '3456x2234', way: 'hard jump',
+    parts: order.map((n, i) => `${i + 1} ${n}`), order: given.order.length ? given.order : [...order], quiet: given.quiet, clock: 'no ms', raw: join(fresh(of('raw') ?? join(root, 'out/weight'), `${place}-`), 'weight.json') });
   for (let said = ''; ;) {
-    const first = takeTurn(join(process.env.REPO ?? join(import.meta.dirname, '../..'), 'out/flight/running'), undefined, 'timing');
+    const first = takeTurn(join(root, 'out/flight/running'), undefined, 'timing');
     if (!first) break;
     if (first.other !== said) console.log(`waiting for the graphics card: ${(said = first.other).slice(0, 100)}`);
     await sleep(1000);
   }
+  m.atTheCard();
   const runs = { old: [] as Weight[], new: [] as Weight[] };
-  for (const which of ['old', 'new', 'new', 'old', 'old', 'new'] as const) {
+  for (const [i, which] of order.entries()) {
+    m.turn(which);
     const site = await plain(...sides[which]);
     try {
-      const w = await weigh(site.url, poses[which]), mb = (n: number) => `${n.toFixed(0)} MB`;
+      const w = await weigh(site.url, poses[which], m, `${i + 1} ${which}`), mb = (n: number) => `${n.toFixed(0)} MB`;
       runs[which].push(w.weight);
-      console.log(`${which}: graphics without corners ${mb(w.weight.card)}, page ${mb(w.weight.page)}, corners reckoned ${mb(w.weight.handed)} (${w.bytes} bytes, ${(w.triangles / 1e6).toFixed(2)} M triangles); not judged: corners ${mb(w.corners)}, finished pictures ${mb(w.pictures)}; load ${loadavg()[0]!.toFixed(0)}`);
-    } finally { site.close(); }
+      m.ran(`${i + 1} ${which}`);
+      m.say(`${which}: graphics without corners ${mb(w.weight.card)}, page ${mb(w.weight.page)}, corners reckoned ${mb(w.weight.handed)} (${w.bytes} bytes, ${(w.triangles / 1e6).toFixed(2)} M triangles); not judged: corners ${mb(w.corners)}, finished pictures ${mb(w.pictures)}; load ${loadavg()[0]!.toFixed(0)}`);
+    } catch (e) { m.broke(e); break; } finally { site.close(); }
   }
-  if (of('out')) writeFileSync(of('out')!, JSON.stringify({ place, ...runs }));
+  m.end(runs);
+  if (out) writeFileSync(out, JSON.stringify({ place, ...runs }));
 }

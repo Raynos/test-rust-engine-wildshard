@@ -348,16 +348,22 @@ every_zone() {
 # Both pages in turns, one turn at the card for each place and tool, so that others get theirs in between. What was measured for exactly these
 # two pages is kept in out/worse, also when a later place fails.
 no_worse() {
-  local place kept said=() files=("$work/page.sums" "$work/data.sums" "$work/tools.sums" "$work/online.sums")
-  kept=$root/out/worse/$({ cat "${files[@]}" && cd "$work/commit/tools" && shasum -a 256 still/price.ts still/clock.ts still/clock.c still/rest.ts world/src/stands.ts ../zones/*/stands.json flight/src/others.ts; } | shasum -a 256 | cut -c1-16)
+  local place kept rules=$work/commit/tools/still/rules.ts said=() files=("$work/page.sums" "$work/data.sums" "$work/tools.sums" "$work/online.sums")
+  kept=$root/out/worse/$({ cat "${files[@]}" && cd "$work/commit/tools" && shasum -a 256 still/price.ts still/clock.ts still/clock.c still/rest.ts still/rules.ts still/window.ts world/src/stands.ts ../zones/*/stands.json flight/src/others.ts; } | shasum -a 256 | cut -c1-16)
   mkdir -p "$kept"
   node "$work/commit/tools/pages/download.ts" "$was" "$work/was/data" "$work/site" "$work/data" "$kept/download.json" || true
+  # Which builds these are, for the ten lines of rules.ts: by name, and by what lies in these four folders now. A tool that finds something else there gives no number.
+  # It says "not quiet" always: nobody keeps the Mac quiet for a release.
+  local a=() b=()
+  read -ra a < <(node --no-warnings "$rules" sums "$was" "$work/was/data"); read -ra b < <(node --no-warnings "$rules" sums "$work/site" "$work/data")
+  [ "${#a[@]}" = 4 ] && [ "${#b[@]}" = 4 ] || { echo "Not uploaded: no checksum of the pages."; exit 1; }
+  export MEASURE="build.old=${named:-online}:${a[1]}; world.old=${named:-online}:${a[3]}; build.new=$commit:${b[1]}; world.new=$commit:${b[3]}; quiet=no"
   # All in the card's line at once, or each would begin to wait only when the one before it is through. They still take their turns one by one.
   # A price may take 800 s: the city needs 50 s to come to rest, so its six loads took 441 s on 28 December, and one or two that somebody disturbed
   # have to be made up for. A load begins in the first 680.
   for place in start pine-hollow-wood nine-dragon-v2-market; do
-    [ -s "$kept/weight-$place.json" ] || { REPO=$root node "$work/commit/tools/pages/weight.ts" "$work/site" "$was" "$work/data" "$work/was/data" --place=$place --out="$kept/weight-$place.json" >> "$work/weight-$place.txt" 2>&1 || true; } &
-    [ -s "$kept/price-$place.json" ] || { LIMIT=800 LAST=680 JSON_OUT=$kept RUNNING=$root/out/flight/running OLD=$was:$work/was/data NEW=$work/site:$work/data node --no-warnings "$work/commit/tools/still/price.ts" "$place" "$work/price-$place" >> "$work/price-$place.txt" 2>&1 || true; } &
+    [ -s "$kept/weight-$place.json" ] || { REPO=$root node "$work/commit/tools/pages/weight.ts" "$work/site" "$was" "$work/data" "$work/was/data" --place=$place --raw="$root/out/weight" --out="$kept/weight-$place.json" >> "$work/weight-$place.txt" 2>&1 || true; } &
+    [ -s "$kept/price-$place.json" ] || { LIMIT=800 LAST=680 JSON_OUT=$kept RUNNING=$root/out/flight/running OLD=$was:$work/was/data NEW=$work/site:$work/data node --no-warnings "$work/commit/tools/still/price.ts" "$place" "$root/out/price" >> "$work/price-$place.txt" 2>&1 || true; } &
   done
   wait
   for place in start pine-hollow-wood nine-dragon-v2-market; do cat "$work/weight-$place.txt" "$work/price-$place.txt" 2>/dev/null || true; done

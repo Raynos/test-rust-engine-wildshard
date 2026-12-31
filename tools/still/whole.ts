@@ -10,9 +10,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { heldByParent, takeTurn } from '../flight/src/steps.ts';
 import { stayInside } from '../flight/src/inside.ts';
+import { pictureOf, sizeOf, sizeWindow } from './window.ts';
 const ROOT = join(import.meta.dirname, '../..'), RUN = process.env.RUNNING ?? join(ROOT, 'out/flight/running'), SERVER = process.env.SERVER ?? join(ROOT, 'target/release/server');
 const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', [out, side] = process.argv.slice(2) as [string, string], [page, data] = side.split(':') as [string, string];
-const shots = JSON.parse(readFileSync(process.env.SHOTS!, 'utf8')) as { name: string; poses: number[][] }[], [W, H] = (process.env.SIZE ?? '780x1688').split('x').map(Number) as [number, number];
+const shots = JSON.parse(readFileSync(process.env.SHOTS!, 'utf8')) as { name: string; poses: number[][] }[], [W, H] = sizeOf(process.env.SIZE ?? '780x1688');
 const PHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Mobile/15E148 Safari/604.1';
 /** The whole steps are asked for after 60 s, and a slow machine takes some more. After they are there it looks on for so long. */
 const COMES_MS = 100_000, AFTER_MS = 3000;
@@ -41,10 +42,10 @@ try {
     if (m?.result?.exceptionDetails) throw new Error(m.result.exceptionDetails.exception?.description ?? 'fault');
     return m?.result?.result?.value;
   };
-  const picture = async () => String((await send('Page.captureScreenshot', { format: 'png' })).result.data);
+  const picture = async () => (await pictureOf(send, [W, H])).toString('base64');
   const stream = async () => JSON.parse(await ev('JSON.stringify(engine2.results(true))')).stream;
   await send('Page.enable');
-  await send('Emulation.setDeviceMetricsOverride', { width: W / 2, height: H / 2, deviceScaleFactor: 2, mobile: true });
+  await sizeWindow(send, [W, H], true);
   await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
   await send('Emulation.setUserAgentOverride', { userAgent: PHONE, platform: 'iPhone' });
   const server = spawn(SERVER, ['--port', '0', '--dir', page, '--data', data], { stdio: ['ignore', 'pipe', 'inherit'] });

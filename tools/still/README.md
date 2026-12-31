@@ -8,6 +8,45 @@ A side is `page:data`: the folder of a built page and the folder with its zone f
 The pages are served as fast as the disk (`tools/pages/plain.ts`). `JSON_OUT=<folder>`
 writes the good loads of each place there, for `tools/pages/worse.ts`.
 
+## Ten lines, or no number
+
+Whoever measures FPS, ms, MB or detail begins and ends with `rules.ts`. If one of its
+ten lines isn't met, the tool prints which one, and no number (exit 4):
+
+1. The page is as a player has it; every script and switch of ours in it is named.
+2. Memory is never listed while anything moves, loads or jumps.
+3. The drawn size stood still for 7 s before the first number.
+   A visit that measures only memory may leave it unread (`unread`). It then
+   names the drawn size of the visit beside it, and what a step is worth in MB.
+4. The right build and the right world, by name and checksum, above every result.
+5. In as a player gets in, from the title or by the map, or it says "hard jump".
+6. What was skipped or didn't run is red.
+7. Old against new in both orders, and it says how many pairs.
+8. Quiet or not quiet, and the load.
+9. The ms are "measured" or "reckoned at 1,490 MHz".
+10. No raw file is ever written over: each run has a folder of its own.
+
+Two more are for single numbers:
+
+11. The card's total is no more than its parts together, nor than the time from
+    picture to picture. `no glow` and `no last step` break it: a pass that a
+    switch leaves out keeps old time stamps, and the total grows and grows.
+12. A peak is read from outside the page, without any listing in the whole
+    visit, at least ten times a second. It is told as "at least".
+
+What a tool can't know it asks for, in `MEASURE`. The checksums come first:
+
+```sh
+node rules.ts sums <page> <data>          # page 3638fd4f  world aa369d24
+export MEASURE='build.old=60.8:4f56fa28; world.old=60.8:f9b72143;
+  build.new=60.9:3638fd4f; world.new=60.9:aa369d24; quiet=no'
+```
+
+A script in another language writes its run down as JSON, and
+`node rules.ts check <run.json>` prints its numbers or the broken line.
+
+## How to call them
+
 ```sh
 cd tools/still
 
@@ -53,6 +92,7 @@ FLY=1 PAGE=<page>:<data> node cost.ts '' <folder>
 | `ORDER`          | such as `old,new,new,old` for two pairs       |
 | `BLOCKS`         | clean measurements for each visit, usually 5  |
 | `SIZE`           | the picture, usually `2938x1670`              |
+|                  | (two even numbers, else it stops)             |
 | `LIMIT`, `LAST`  | seconds at the card, last start of a load     |
 | `RUNNING`        | the file that says who has the card           |
 
