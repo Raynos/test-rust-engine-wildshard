@@ -36,8 +36,6 @@ goes there. In a first visit with an empty store it said 526.4 MB on a computer 
   that only a page without the people's server loads; and the list had shorter names than the menu. It goes out with the next page. Then one more look
   on the iPhone: the number has to reach its end.
 - **Where:** `web/loading.js`, `crates/client/src/order.rs`, `crates/client/src/tally.rs`.
-- **Found on 30 December, open:** in a run of all page tests at once, one test of `tools/pages/inside.test.ts` (Reddit on Android) ran into its 63 s, and then the file never
-  ended, so the whole run stood still. Alone it is green, 49 of 49. Done when a test that runs out of time closes its browser and the file ends red.
 
 ### 2.2 A zone that isn't loaded yet is beamed into the world
 
@@ -218,10 +216,13 @@ what is online.
 |---|---|
 | More far shapes for large buildings | 16 stand out of their things, see 2.9 |
 | The city's east edge, 4 m | one spot still red, test not compiled |
-| Fewer new shaders on phones | renews 55 once, 104 s on an iPhone 13 |
-| Flames, beams, waterfall on phones | never seen on a real phone |
+| Flames, beams, waterfall on phones | no picture shows a difference |
 | Smaller store for plants' pictures, 21 MB | check of the tables, one look |
 | The board starts with the deck's speed | never joined to `main` |
+
+**On main behind a switch that is off:** parts=1 gives each shader only the parts that it uses, so later releases renew fewer of them on phones.
+To switch it on renews 55 once, 104 s on an iPhone 13: do it in a release that renews them anyway. The program shaders of crates/client says how
+many a release renews.
 
 **The zones, in this order.** "Written" means that the source exists and is in no file that's online.
 
@@ -237,10 +238,14 @@ what is online.
 6. **Village:** the far meadows are still too yellow. The cure is written and needs a new build.
 7. **Driftwood:** the hut's cloth loses its dark patches, boulders keep their cracks on phones, the sea bed gets cheaper. Partly unfinished.
 8. **Nalati:** wet river stones, mist at the waterfall, things to find. Written. Missing: a build whose far view has nothing hanging in the air.
-9. **Signal Dunes:** a neighbour's towers darken the place of arrival. A cure in the engine is written. Missing: tests, pictures and what it costs.
+9. **Signal Dunes:** a neighbour's towers darken the place of arrival. The cure is on main behind own_sun=1, which is off: the
+   tests are green, Chrome shows the hard shadow gone from the cliffs, and it costs nothing that can be measured at three places. Missing: a
+   look at the other borders, then switch it on.
 10. **Six zones:** ground as steep as in the originals should be walkable. The engine can do it; the zones don't say it yet, and walks are missing.
 11. **The 17 small zones** have no residents and no voices yet.
-12. **Roads** have no painted lines on phones. Written; one test is red.
+12. **Roads** have no painted lines on phones: cured on main and seen in Chrome in low graphics. Not online yet, and not seen on a phone.
+13. **Village:** in the Mac app its trees stand as green boxes, also when all is loaded. In Chrome they are right, in high and in low graphics.
+    Cause not known.
 
 The smaller things that go along with each zone's next cook stand in [docs/zones-next.md](docs/zones-next.md).
 
