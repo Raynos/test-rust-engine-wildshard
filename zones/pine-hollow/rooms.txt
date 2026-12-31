@@ -1,37 +1,745 @@
-# Made by tools/rooms.ts from src/rooms.ts: change that one. Walkable boxes of the mines, and in which boxes the things have their middle that one sees from there.
-room hall = 88,-34,-128,136,-31,-32
-room stair = 104,-58,-50,120,-32,-6
-room market = 20,-58,-52,126,-48,16
-room lift = 14,-84,20,53,-80,63
-room forge = -52,-84,34,-8,-80,70
-room foundry = -6,-86,93,42,-82,139
-room gallery = 4,-168,24,48,-164,58
-room stope = 36,-196,-30,84,-174,18
-room arena = -28,-222,-28,28,-218,28
-room glimmer = -126,-104,-96,-54,-92,-28
-room batroost = -184,-78,-40,-126,-70,10
-room tarn = -162,-92,64,-94,-86,128
-room nest = -76,-66,-192,-5,-60,-146
-hall : mines.* @ 72,-50,-144,152,-1,-16
-hall : mines.* @ 80,-60,-24,130,-40,10
-stair : mines.* @ 88,-74,-66,136,-2,10
-market : mines.* @ 4,-74,-68,142,-18,32
-market : mines.* @ 90,-30,-115,134,-20,-80
-market : mines.* @ 0,-84,-4,44,-58,34
-lift : mines.* @ -2,-100,4,69,-58,79
-lift : mines.* @ -60,-145,20,55,-50,90
-forge : mines.* @ -68,-100,18,8,-58,86
-forge : mines.* @ -68,-90,20,56,-68,70
-foundry : mines.* @ -22,-102,77,58,-60,155
-foundry : mines.* @ -30,-92,30,24,-68,92
-gallery : mines.* @ -12,-184,8,64,-112,74
-stope : mines.* @ 20,-212,-46,100,-144,34
-arena : mines.* @ -44,-238,-44,44,-184,44
-glimmer : mines.* @ -142,-120,-112,-38,-62,-12
-batroost : mines.* @ -200,-94,-56,-110,-10,26
-batroost : mines.* @ -155,-90,25,-140,-70,40
-tarn : mines.* @ -178,-108,48,-78,-64,144
-nest : mines.* @ -92,-82,-208,11,-24,-130
+# Made by tools/sees.ts from the pack: don't write in it, make it anew with every pack. For tools/balls, after the cook and before `renew`.
+# A room here is all places from which one sees something of ONE list of the mines, as a box; after the colon stand the things in that list.
+room list1 = -77.8,-71.5,-190.3,43.3,52.0,-28.8
+list1 : mines/brakkenhold/mines:chunk:5,6,0|mines/brakkenhold/mines:chunk:6,6,0|mines/brakkenhold/mines:chunk:7,6,0|mines/brakkenhold/mines:chunk:6,7,0|mines/brakkenhold/mines:chunk:7,7,0|mines/brakkenhold/mines:chunk:6,6,1|mines/brakkenhold/mines:chunk:6,7,1|mines/brakkenhold/mines:chunk:7,7,1
+room list2 = -77.8,-71.5,-192.0,-6.3,52.0,-132.3
+list2 : mines/brakkenhold/mines:chunk:5,7,0|mines/brakkenhold/mines:chunk:5,8,0|mines/brakkenhold/mines:chunk:6,8,0|mines/brakkenhold/mines:chunk:5,9,0|mines/brakkenhold/mines:chunk:6,9,0
+room list3 = -122.8,-102.4,-190.3,-6.3,-44.0,-37.8
+list3 : mines/brakkenhold/mines:chunk:4,6,1|mines/brakkenhold/mines:chunk:5,6,1|mines/brakkenhold/mines:chunk:4,7,1|mines/brakkenhold/mines:chunk:5,7,1|mines/brakkenhold/mines:chunk:4,6,2|mines/brakkenhold/mines:chunk:5,6,2|mines/brakkenhold/mines:chunk:5,7,2
+room list4 = -76.3,-64.4,-190.3,66.1,-49.1,17.8
+list4 : mines/brakkenhold/mines:chunk:7,6,1|mines/brakkenhold/mines:chunk:7,6,2|mines/brakkenhold/mines:chunk:7,7,2
+room list5 = 87.3,-55.7,-142.3,136.3,5.1,16.1
+list5 : mines/brakkenhold/mines:chunk:12,8,2|mines/brakkenhold/mines:chunk:12,8,3
+room list6 = 76.7,-32.4,-142.3,136.3,13.4,-51.3
+list6 : mines/brakkenhold/mines:chunk:13,8,2|mines/brakkenhold/mines:chunk:12,9,2|mines/brakkenhold/mines:chunk:13,9,2|mines/brakkenhold/mines:chunk:13,8,3|mines/brakkenhold/mines:chunk:12,9,3|mines/brakkenhold/mines:chunk:13,9,3|mines/brakkenhold/mines:chunk:12,10,3|mines/brakkenhold/mines:chunk:13,10,3
+room list7 = -131.8,-102.4,-152.8,-58.8,-65.6,-33.3
+list7 : mines/brakkenhold/mines:chunk:4,5,3|mines/brakkenhold/mines:chunk:4,6,3|mines/brakkenhold/mines:chunk:5,6,3|mines/brakkenhold/mines:chunk:4,5,4|mines/brakkenhold/mines:chunk:5,5,4|mines/brakkenhold/mines:chunk:4,6,4|mines/brakkenhold/mines:chunk:5,6,4
+room list8 = -26.8,-165.3,-190.3,67.3,-45.1,26.8
+list8 : mines/brakkenhold/mines:chunk:7,6,3|mines/brakkenhold/mines:chunk:8,6,3|mines/brakkenhold/mines:chunk:7,7,3|mines/brakkenhold/mines:chunk:8,7,3|mines/brakkenhold/mines:chunk:7,7,4|mines/brakkenhold/mines:chunk:8,7,4
+room list9 = 87.3,-38.7,-141.7,136.3,-20.7,-30.0
+list9 : mines/brakkenhold/mines:chunk:11,8,3|mines/brakkenhold/mines:chunk:11,8,4
+room list10 = -149.8,-102.4,-133.3,-58.8,-72.8,-33.3
+list10 : mines/brakkenhold/mines:chunk:2,5,4|mines/brakkenhold/mines:chunk:3,5,4|mines/brakkenhold/mines:chunk:3,6,4|mines/brakkenhold/mines:chunk:3,5,5|mines/brakkenhold/mines:chunk:3,6,5
+room list11 = -182.8,-102.4,-133.3,-58.8,-64.1,14.8
+list11 : mines/brakkenhold/mines:chunk:2,6,4|mines/brakkenhold/mines:chunk:1,5,5|mines/brakkenhold/mines:chunk:2,5,5|mines/brakkenhold/mines:chunk:2,6,5|mines/brakkenhold/mines:chunk:1,5,6|mines/brakkenhold/mines:chunk:2,5,6|mines/brakkenhold/mines:chunk:2,6,6
+room list12 = 87.3,-57.1,-140.8,136.3,-18.1,19.3
+list12 : mines/brakkenhold/mines:chunk:12,8,4|mines/brakkenhold/mines:chunk:12,8,5
+room list13 = 87.3,-51.7,-133.3,136.3,-20.7,-12.3
+list13 : mines/brakkenhold/mines:chunk:13,8,4|mines/brakkenhold/mines:chunk:11,8,5|mines/brakkenhold/mines:chunk:13,8,5
+room list14 = -140.8,-102.4,-113.8,-58.8,-75.3,-33.3
+list14 : mines/brakkenhold/mines:chunk:4,5,5
+room list15 = -136.3,-102.4,-101.8,-3.3,-67.4,-4.8
+list15 : mines/brakkenhold/mines:chunk:5,5,5|mines/brakkenhold/mines:chunk:4,6,5|mines/brakkenhold/mines:chunk:5,6,5|mines/brakkenhold/mines:chunk:5,6,6
+room list16 = -26.8,-64.4,-187.3,124.9,-28.7,35.8
+list16 : mines/brakkenhold/mines:chunk:8,7,5|mines/brakkenhold/mines:chunk:9,7,5|mines/brakkenhold/mines:chunk:8,7,6|mines/brakkenhold/mines:chunk:9,7,6|mines/brakkenhold/mines:chunk:9,8,6
+room list17 = 19.8,-62.3,-55.3,122.8,-28.7,41.8
+list17 : mines/brakkenhold/mines:chunk:10,7,5|mines/brakkenhold/mines:chunk:11,7,5|mines/brakkenhold/mines:chunk:9,8,5|mines/brakkenhold/mines:chunk:10,8,5|mines/brakkenhold/mines:chunk:10,7,6|mines/brakkenhold/mines:chunk:11,7,6|mines/brakkenhold/mines:chunk:10,8,6|mines/brakkenhold/mines:chunk:11,8,6
+room list18 = -112.3,-220.3,-67.3,28.3,-102.3,38.8
+list18 : mines/brakkenhold/mines:chunk:7,1,6|mines/brakkenhold/mines:chunk:8,1,6|mines/brakkenhold/mines:chunk:6,0,7|mines/brakkenhold/mines:chunk:7,0,7|mines/brakkenhold/mines:chunk:6,1,7|mines/brakkenhold/mines:chunk:7,1,7|mines/brakkenhold/mines:chunk:6,0,8|mines/brakkenhold/mines:chunk:6,1,8
+room list19 = -74.8,-220.3,-56.8,94.3,-50.3,38.8
+list19 : mines/brakkenhold/mines:chunk:9,1,6|mines/brakkenhold/mines:chunk:10,1,6|mines/brakkenhold/mines:chunk:9,2,6|mines/brakkenhold/mines:chunk:10,2,6|mines/brakkenhold/mines:chunk:10,3,6|mines/brakkenhold/mines:chunk:9,1,7|mines/brakkenhold/mines:chunk:10,1,7|mines/brakkenhold/mines:chunk:9,2,7
+room list20 = -140.8,-102.4,-101.8,14.8,-57.3,8.8
+list20 : mines/brakkenhold/mines:chunk:6,4,6|mines/brakkenhold/mines:chunk:7,4,6|mines/brakkenhold/mines:chunk:5,5,6|mines/brakkenhold/mines:chunk:6,5,6|mines/brakkenhold/mines:chunk:5,4,7|mines/brakkenhold/mines:chunk:6,4,7|mines/brakkenhold/mines:chunk:5,5,7
+room list21 = -145.3,-102.4,-133.3,-58.8,-72.8,-33.3
+list21 : mines/brakkenhold/mines:chunk:3,5,6|mines/brakkenhold/mines:chunk:4,5,6|mines/brakkenhold/mines:chunk:3,6,6|mines/brakkenhold/mines:chunk:4,6,6|mines/brakkenhold/mines:chunk:3,5,7|mines/brakkenhold/mines:chunk:4,5,7
+room list22 = -16.3,-73.0,-10.3,-7.8,-70.2,-4.8
+list22 : mines/brakkenhold/mines:chunk:7,5,6|mines/brakkenhold/mines:chunk:7,4,7|mines/brakkenhold/mines:chunk:7,5,7|mines/brakkenhold/mines:chunk:6,5,8
+room list23 = -182.8,-94.0,-62.8,-115.8,-49.3,104.8
+list23 : mines/brakkenhold/mines:chunk:0,6,6|mines/brakkenhold/mines:chunk:1,6,6|mines/brakkenhold/mines:chunk:0,6,7
+room list24 = -149.8,-102.3,-95.8,-3.3,-67.4,-4.8
+list24 : mines/brakkenhold/mines:chunk:6,6,6|mines/brakkenhold/mines:chunk:6,7,6|mines/brakkenhold/mines:chunk:6,5,7|mines/brakkenhold/mines:chunk:5,6,7|mines/brakkenhold/mines:chunk:6,6,7|mines/brakkenhold/mines:chunk:6,7,7
+room list25 = -113.8,-102.3,-97.3,84.2,-49.2,18.0
+list25 : mines/brakkenhold/mines:chunk:7,6,6|mines/brakkenhold/mines:chunk:7,6,7|mines/brakkenhold/mines:chunk:7,7,7|mines/brakkenhold/mines:chunk:7,5,8|mines/brakkenhold/mines:chunk:6,6,8|mines/brakkenhold/mines:chunk:7,6,8|mines/brakkenhold/mines:chunk:8,6,8|mines/brakkenhold/mines:chunk:7,7,8
+room list26 = -182.8,-90.3,-38.8,-127.8,-49.3,79.3
+list26 : mines/brakkenhold/mines:chunk:0,7,6|mines/brakkenhold/mines:chunk:1,7,6|mines/brakkenhold/mines:chunk:0,7,7|mines/brakkenhold/mines:chunk:1,7,7|mines/brakkenhold/mines:chunk:2,7,7|mines/brakkenhold/mines:chunk:0,8,7|mines/brakkenhold/mines:chunk:0,7,8|mines/brakkenhold/mines:chunk:1,7,8
+room list27 = 6.3,-58.4,-121.3,127.3,-18.1,19.3
+list27 : mines/brakkenhold/mines:chunk:12,7,6|mines/brakkenhold/mines:chunk:12,7,7|mines/brakkenhold/mines:chunk:13,7,7|mines/brakkenhold/mines:chunk:12,7,8|mines/brakkenhold/mines:chunk:13,7,8
+room list28 = -5.8,-82.2,-85.3,125.8,-28.7,53.8
+list28 : mines/brakkenhold/mines:chunk:8,8,6|mines/brakkenhold/mines:chunk:8,7,7|mines/brakkenhold/mines:chunk:9,7,7|mines/brakkenhold/mines:chunk:8,8,7|mines/brakkenhold/mines:chunk:9,8,7|mines/brakkenhold/mines:chunk:9,7,8|mines/brakkenhold/mines:chunk:9,8,8
+room list29 = 33.3,-57.8,-137.8,136.3,-18.1,19.3
+list29 : mines/brakkenhold/mines:chunk:12,8,6|mines/brakkenhold/mines:chunk:12,8,7|mines metal_rust in all tints 39|mines metal_rust in all tints 40|mines plain colours 47|mines metal_plate in all tints 54
+room list30 = -29.8,-220.3,-29.8,28.3,-192.7,38.8
+list30 : mines/brakkenhold/mines:chunk:8,0,7|mines/brakkenhold/mines:chunk:8,1,7
+room list31 = -49.3,-220.3,-31.3,85.3,-56.3,52.3
+list31 : mines/brakkenhold/mines:chunk:9,0,7|mines/brakkenhold/mines:chunk:8,0,8|mines/brakkenhold/mines:chunk:9,0,8|mines/brakkenhold/mines:chunk:8,1,8|mines/brakkenhold/mines:chunk:9,1,8|mines/brakkenhold/mines:chunk:9,0,9|mines/brakkenhold/mines:chunk:8,1,9|mines/brakkenhold/mines:chunk:9,1,9
+room list32 = 28.8,-200.9,-31.3,85.3,-56.3,34.3
+list32 : mines/brakkenhold/mines:chunk:11,1,7|mines/brakkenhold/mines:chunk:11,2,7|mines/brakkenhold/mines:chunk:10,1,8|mines/brakkenhold/mines:chunk:11,1,8
+room list33 = 12.3,-209.5,-31.3,85.3,-156.2,38.8
+list33 : mines/brakkenhold/mines:chunk:10,2,7|mines/brakkenhold/mines:chunk:9,3,7|mines/brakkenhold/mines:chunk:10,3,7
+room list34 = 19.8,-198.3,-31.3,106.3,-56.3,34.3
+list34 : mines/brakkenhold/mines:chunk:11,3,7|mines/brakkenhold/mines:chunk:9,2,8|mines/brakkenhold/mines:chunk:10,2,8|mines/brakkenhold/mines:chunk:11,2,8|mines/brakkenhold/mines:chunk:9,3,8|mines/brakkenhold/mines:chunk:10,3,8|mines/brakkenhold/mines:chunk:11,3,8|mines/brakkenhold/mines:chunk:10,2,9
+room list35 = -182.8,-91.9,-58.3,-109.8,-49.3,118.3
+list35 : mines/brakkenhold/mines:chunk:1,6,7|mines/brakkenhold/mines:chunk:0,6,8|mines/brakkenhold/mines:chunk:1,6,8|mines/brakkenhold/mines:chunk:2,6,8
+room list36 = -182.8,-89.9,-53.8,-127.8,-49.3,8.8
+list36 : mines/brakkenhold/mines:chunk:2,6,7
+room list37 = -10.3,-70.5,-146.0,125.8,-28.7,41.8
+list37 : mines/brakkenhold/mines:chunk:10,7,7|mines/brakkenhold/mines:chunk:10,8,7|mines/brakkenhold/mines:chunk:10,7,8
+room list38 = 6.3,-70.5,-73.3,125.8,-18.1,41.8
+list38 : mines/brakkenhold/mines:chunk:11,7,7|mines/brakkenhold/mines:chunk:11,8,7|mines/brakkenhold/mines:chunk:11,7,8|mines/brakkenhold/mines:chunk:10,8,8|mines/brakkenhold/mines:chunk:11,8,8
+room list39 = -178.3,-79.1,-35.8,-133.8,-49.3,5.8
+list39 : mines/brakkenhold/mines:chunk:1,8,7
+room list40 = -29.8,-220.3,-31.3,68.8,-84.3,110.8
+list40 : mines/brakkenhold/mines:chunk:7,0,8|mines/brakkenhold/mines:chunk:7,1,8|mines/brakkenhold/mines:chunk:7,0,9|mines/brakkenhold/mines:chunk:8,0,9|mines/brakkenhold/mines:chunk:7,1,9
+room list41 = -58.3,-92.3,-55.3,125.8,-28.7,140.8
+list41 : mines/brakkenhold/mines:chunk:8,7,8|mines/brakkenhold/mines:chunk:8,6,9
+room list42 = 7.8,-178.4,-8.8,85.3,-74.9,110.8
+list42 : mines/brakkenhold/mines:chunk:7,2,9|mines/brakkenhold/mines:chunk:8,2,9|mines/brakkenhold/mines:chunk:9,2,9|mines/brakkenhold/mines:chunk:8,2,10|mines/brakkenhold/mines:chunk:9,2,10|mines/brakkenhold/mines:chunk:9,3,10
+room list43 = -169.3,-90.9,-38.8,-58.8,-65.0,127.3
+list43 : mines/brakkenhold/mines:chunk:1,5,9|mines/brakkenhold/mines:chunk:2,5,9|mines/brakkenhold/mines:chunk:2,6,9|mines/brakkenhold/mines:chunk:1,5,10|mines/brakkenhold/mines:chunk:2,5,10|mines/brakkenhold/mines:chunk:1,6,10|mines/brakkenhold/mines:chunk:1,5,11|mines/brakkenhold/mines:chunk:1,6,11
+room list44 = -175.3,-90.9,-38.8,-93.3,-65.0,127.3
+list44 : mines/brakkenhold/mines:chunk:1,6,9|mines/brakkenhold/mines:chunk:2,6,10
+room list45 = -91.3,-87.7,33.3,53.8,-64.0,80.8
+list45 : mines/brakkenhold/mines:chunk:5,6,9|mines/brakkenhold/mines:chunk:6,6,9|mines/brakkenhold/mines:chunk:5,7,9|mines/brakkenhold/mines:chunk:6,7,9|mines/brakkenhold/mines:chunk:6,6,10|mines/brakkenhold/mines:chunk:5,7,10|mines/brakkenhold/mines:chunk:6,6,11|mines/brakkenhold/mines:chunk:5,7,11
+room list46 = -154.3,-90.9,33.3,53.8,-64.0,109.3
+list46 : mines/brakkenhold/mines:chunk:7,6,9|mines/brakkenhold/mines:chunk:7,7,9|mines/brakkenhold/mines:chunk:7,6,10|mines/brakkenhold/mines:chunk:6,7,10|mines/brakkenhold/mines:chunk:7,7,10|mines/brakkenhold/mines:chunk:7,6,11|mines/brakkenhold/mines:chunk:6,7,11|mines/brakkenhold/mines:chunk:7,7,11
+room list47 = -62.8,-166.3,-91.3,97.3,-28.7,64.3
+list47 : mines/brakkenhold/mines:chunk:9,6,9|mines/brakkenhold/mines:chunk:10,6,9|mines/brakkenhold/mines:chunk:8,7,9|mines/brakkenhold/mines:chunk:9,7,9|mines/brakkenhold/mines:chunk:10,7,9|mines/brakkenhold/mines:chunk:9,6,10|mines/brakkenhold/mines:chunk:10,6,10
+room list48 = 25.8,-166.3,45.3,50.8,-73.3,64.3
+list48 : mines/brakkenhold/mines:chunk:9,4,10
+room list49 = -161.8,-90.9,-7.3,-13.8,-72.2,127.3
+list49 : mines/brakkenhold/mines:chunk:3,5,10|mines/brakkenhold/mines:chunk:3,6,10|mines/brakkenhold/mines:chunk:2,5,11|mines/brakkenhold/mines:chunk:3,5,11|mines/brakkenhold/mines:chunk:2,6,11|mines/brakkenhold/mines:chunk:3,6,11
+room list50 = -161.8,-90.9,33.3,53.8,-64.0,124.3
+list50 : mines/brakkenhold/mines:chunk:4,5,10|mines/brakkenhold/mines:chunk:5,5,10|mines/brakkenhold/mines:chunk:4,6,10|mines/brakkenhold/mines:chunk:5,6,10|mines/brakkenhold/mines:chunk:4,5,11|mines/brakkenhold/mines:chunk:5,5,11|mines/brakkenhold/mines:chunk:4,6,11|mines/brakkenhold/mines:chunk:5,6,11
+room list51 = -73.3,-166.3,19.8,53.8,-54.7,140.8
+list51 : mines/brakkenhold/mines:chunk:9,5,10|mines/brakkenhold/mines:chunk:8,6,10
+room list52 = -7.3,-84.4,42.3,43.3,-75.2,140.8
+list52 : mines/brakkenhold/mines:chunk:8,5,11|mines/brakkenhold/mines:chunk:8,6,11|mines/brakkenhold/mines:chunk:7,5,12|mines/brakkenhold/mines:chunk:8,5,12|mines/brakkenhold/mines:chunk:9,5,12|mines/brakkenhold/mines:chunk:7,6,12|mines/brakkenhold/mines:chunk:8,6,12|mines/brakkenhold/mines:chunk:9,6,12
+room list53 = -161.8,-90.9,37.8,-10.8,-72.2,127.3
+list53 : mines/brakkenhold/mines:chunk:1,5,12|mines/brakkenhold/mines:chunk:1,6,12|mines/brakkenhold/mines:chunk:1,5,13|mines/brakkenhold/mines:chunk:1,6,13
+room list54 = -169.3,-90.9,-37.3,-36.3,-72.2,127.3
+list54 : mines/brakkenhold/mines:chunk:2,5,12|mines/brakkenhold/mines:chunk:3,5,12|mines/brakkenhold/mines:chunk:2,6,12|mines/brakkenhold/mines:chunk:3,6,12|mines/brakkenhold/mines:chunk:2,5,13|mines/brakkenhold/mines:chunk:3,5,13|mines/brakkenhold/mines:chunk:2,6,13|mines/brakkenhold/mines:chunk:3,6,13
+room list55 = -7.3,-84.4,42.3,43.3,-75.2,140.8
+list55 : mines/brakkenhold/mines:chunk:7,5,13|mines/brakkenhold/mines:chunk:8,5,13|mines/brakkenhold/mines:chunk:9,5,13|mines/brakkenhold/mines:chunk:7,6,13|mines/brakkenhold/mines:chunk:8,6,13|mines/brakkenhold/mines:chunk:9,6,13
+room list56 = 87.3,-47.3,-142.3,136.3,1.7,10.3
+list56 : mines stone_blocks:grey in all tints 0|mines metal_plate in all tints 6
+room list57 = 87.3,-57.1,-141.7,136.3,-18.1,13.3
+list57 : mines stone_blocks:grey in all tints 1
+room list58 = 87.3,-47.3,-142.3,136.3,1.7,11.8
+list58 : mines stone_blocks:grey in all tints 2
+room list59 = 87.3,-57.1,-137.8,136.3,-18.1,19.3
+list59 : mines stone_blocks:grey in all tints 3
+room list60 = 87.3,-36.1,-142.3,136.3,-18.1,-6.3
+list60 : mines metal_plate in all tints 4
+room list61 = 87.3,-57.1,-140.8,136.3,-18.1,19.3
+list61 : mines metal_plate in all tints 5|mines metal_plate in all tints 7
+room list62 = 87.3,-36.9,-137.8,136.3,-18.1,-6.3
+list62 : mines metal_plate in all tints 8|mines metal_plate in all tints 9
+room list63 = 21.3,-47.3,-52.3,118.0,-20.7,1.3
+list63 : mines metal_plate in all tints 10
+room list64 = 21.3,-57.3,-50.8,118.3,-20.7,12.2
+list64 : mines metal_plate in all tints 12|mines lamplit kitrope 135|mines lamplit kitrope 136|mines wood_pale in all tints 143
+room list65 = 87.3,-32.3,-130.3,133.3,-31.3,-88.8
+list65 : mines metal_plate in all tints 13
+room list66 = 87.3,-57.0,-140.8,136.3,-18.1,13.3
+list66 : mines plain colours 14|mines plain colours 15
+room list67 = 102.3,-32.9,-142.3,134.8,-23.3,-6.3
+list67 : mines plain colours 16
+room list68 = 90.3,-32.9,-142.3,134.8,13.4,-6.3
+list68 : mines plain colours 17
+room list69 = 87.3,-33.7,-137.8,136.3,-23.3,-30.0
+list69 : mines metal_rust in all tints 18|mines plain colours 22
+room list70 = 87.3,-33.7,-127.3,136.3,-23.3,-45.3
+list70 : mines metal_rust in all tints 19
+room list71 = 87.3,-32.9,-130.0,136.3,-23.3,-42.0
+list71 : mines metal_rust in all tints 20|mines wood_old in all tints 28|mines wood_planks in all tints 30
+room list72 = 87.3,-57.1,-137.8,136.3,-18.9,12.1
+list72 : mines metal_rust in all tints 21
+room list73 = 90.3,-33.7,-133.3,136.3,-23.3,-30.0
+list73 : mines plain colours 23
+room list74 = 87.3,-40.3,-134.9,136.3,-20.7,-33.3
+list74 : mines lamplit kitclothcv 24
+room list75 = 87.3,-45.1,-133.3,136.3,-23.3,-24.3
+list75 : mines lamplit kitclothcv 25
+room list76 = 87.3,-32.3,-140.8,136.3,-23.3,-94.8
+list76 : mines wood_old in all tints 26|mines wood_old in all tints 27
+room list77 = 87.3,-33.7,-133.3,136.3,-23.3,-30.0
+list77 : mines wood_old in all tints 29|mines wood_planks in all tints 31
+room list78 = 22.8,-57.8,-64.3,125.8,-18.1,19.3
+list78 : mines stone_blocks:grey in all tints 32
+room list79 = 21.3,-57.8,-55.3,110.8,-28.7,35.8
+list79 : mines stone_blocks:grey in all tints 33
+room list80 = 19.8,-57.8,-53.8,125.8,-18.1,19.3
+list80 : mines stone_blocks:grey in all tints 34
+room list81 = 21.3,-57.8,-55.3,112.6,-28.7,35.8
+list81 : mines stone_blocks:grey in all tints 35
+room list82 = 21.3,-57.8,-73.3,125.8,-18.1,19.3
+list82 : mines stone_blocks:grey in all tints 36
+room list83 = 10.8,-57.8,-73.3,125.8,-18.1,19.3
+list83 : mines stone_blocks:grey in all tints 37|mines wood_planks in all tints 63|mines wood_old in all tints 66|mines metal_plate in all tints 156
+room list84 = 21.3,-58.3,-109.3,125.8,-18.1,35.8
+list84 : mines metal_rust in all tints 38
+room list85 = 21.3,-57.8,-73.3,125.8,-18.1,19.3
+list85 : mines metal_rust in all tints 41|mines metal_rust in all tints 43|mines metal_plate in all tints 56|mines metal_plate in all tints 58|mines wood_planks in all tints 65|mines wood_old in all tints 68
+room list86 = 10.8,-58.3,-55.3,125.8,-20.7,35.8
+list86 : mines metal_rust in all tints 42|mines wood_old in all tints 86|mines wood_planks in all tints 92
+room list87 = 21.3,-57.8,-55.3,125.8,-27.1,19.3
+list87 : mines metal_rust in all tints 44|mines plain colours 52
+room list88 = 27.3,-57.6,-47.8,125.8,-21.5,19.3
+list88 : mines metal_rust in all tints 45|mines plain colours 53|mines lamplit kitclothhd 104|mines wood_pale in all tints 128|mines stone_wall:grey in all tints 146|mines wood_old in all tints 158
+room list89 = 19.8,-58.3,-109.3,133.3,-18.1,35.8
+list89 : mines plain colours 46
+room list90 = 10.8,-58.1,-55.3,125.8,-18.1,35.8
+list90 : mines plain colours 48|mines stone_blocks:grey in all tints 74|mines metal_plate in all tints 75|mines metal_rust in all tints 118
+room list91 = 10.8,-57.5,-73.3,125.8,-20.7,19.3
+list91 : mines plain colours 49
+room list92 = 19.8,-58.3,-101.8,133.3,-18.1,35.8
+list92 : mines plain colours 50
+room list93 = 38.0,-57.6,-122.8,124.9,-18.1,19.3
+list93 : mines plain colours 51
+room list94 = 19.8,-57.8,-133.3,133.3,-18.1,35.8
+list94 : mines metal_plate in all tints 55
+room list95 = -1.3,-59.4,-115.3,125.8,-18.1,35.8
+list95 : mines metal_plate in all tints 57|mines plain colours 59|mines lamplit kitclothcv 105
+room list96 = 21.3,-57.5,-52.3,125.8,-18.1,18.0
+list96 : mines plain colours 60|mines lamplit kitclothcv 61|mines rock_mossy in all tints 137|mines stone_wall:grey in all tints 147
+room list97 = 19.8,-57.6,-50.8,125.8,-20.7,19.3
+list97 : mines lamplit kitclothcv 62
+room list98 = 10.8,-57.6,-73.3,125.8,-18.1,19.3
+list98 : mines wood_planks in all tints 64
+room list99 = 16.8,-57.8,-73.3,125.8,-18.1,23.8
+list99 : mines wood_old in all tints 67
+room list100 = 21.3,-57.8,-67.3,124.9,-28.7,35.8
+list100 : mines stone_blocks:grey in all tints 69
+room list101 = 18.3,-58.0,-76.0,124.9,-28.7,35.8
+list101 : mines stone_blocks:grey in all tints 70
+room list102 = -16.3,-70.5,-161.8,125.8,-28.7,41.8
+list102 : mines stone_blocks:grey in all tints 71
+room list103 = -73.3,-102.6,-55.3,88.3,-28.7,140.8
+list103 : mines stone_blocks:grey in all tints 72
+room list104 = -13.3,-69.2,-149.8,125.8,-28.7,41.8
+list104 : mines stone_blocks:grey in all tints 73|mines lamplit kitclothcv 107
+room list105 = 1.8,-59.6,-119.8,122.8,-28.7,31.3
+list105 : mines metal_plate in all tints 76
+room list106 = 21.3,-57.8,-55.3,118.3,-28.7,35.8
+list106 : mines metal_plate in all tints 77|mines wood_old in all tints 89|mines crystal 148
+room list107 = 27.3,-56.9,-55.3,112.3,-28.7,12.3
+list107 : mines metal_plate in all tints 78
+room list108 = -17.8,-63.5,-167.8,124.3,-28.7,31.3
+list108 : mines metal_plate in all tints 79
+room list109 = 19.8,-57.8,-55.3,125.8,-29.3,31.3
+list109 : mines metal_plate in all tints 80|mines wood_planks in all tints 93
+room list110 = -20.8,-63.9,-172.3,125.8,-28.7,35.8
+list110 : mines plain colours 81|mines lamplit kitclothdr 98|mines lamplit kitclothdy 131
+room list111 = -2.8,-60.0,-122.8,124.3,-28.7,35.8
+list111 : mines plain colours 82
+room list112 = -26.8,-73.0,-187.3,124.9,-28.7,35.8
+list112 : mines wood_old in all tints 83
+room list113 = -17.8,-63.5,-167.8,125.8,-28.7,35.8
+list113 : mines wood_old in all tints 84|mines lamplit kitclothdr 99|mines lamplit kitclothdt 122
+room list114 = 19.8,-57.8,-55.3,120.0,-29.3,26.8
+list114 : mines wood_old in all tints 85|mines wood_old in all tints 88|mines wood_planks in all tints 94
+room list115 = 19.8,-58.3,-55.3,125.8,-28.7,35.8
+list115 : mines wood_old in all tints 87|mines lamplit kitclothdy 129
+room list116 = -5.8,-60.4,-127.3,125.8,-28.7,35.8
+list116 : mines wood_planks in all tints 90|mines lamplit kitclothdt 123
+room list117 = 18.3,-58.3,-85.3,121.3,-29.3,35.8
+list117 : mines wood_planks in all tints 91|mines plain colours 161
+room list118 = 21.3,-57.8,-55.3,118.3,-28.7,35.8
+list118 : mines wood_planks in all tints 95|mines stone_floor:grey in all tints 138
+room list119 = 21.3,-57.8,-55.3,119.8,-29.3,26.8
+list119 : mines wood_planks in all tints 96|mines wood_rough in all tints 145|mines crystal 152
+room list120 = 21.3,-56.9,-55.3,110.8,-28.7,35.8
+list120 : mines wood_planks in all tints 97
+room list121 = 1.8,-59.6,-119.8,124.3,-28.7,31.3
+list121 : mines lamplit kitclothdr 100|mines lamplit kitclothdr 101|mines lamplit kitclothdt 124|mines lamplit kitclothdt 125|mines wood_pale in all tints 126|mines wood_rough in all tints 144|mines crystal 153
+room list122 = 12.3,-58.8,-97.3,125.8,-29.3,31.3
+list122 : mines lamplit kitclothhd 102
+room list123 = 10.8,-57.8,-55.3,125.8,-28.7,23.8
+list123 : mines lamplit kitclothhd 103|mines lamplit kitrope 134|mines wood_old in all tints 157
+room list124 = 21.3,-57.8,-74.8,125.8,-28.7,23.0
+list124 : mines lamplit kitclothcv 106
+room list125 = 10.8,-58.3,-55.3,125.8,-28.7,28.3
+list125 : mines lamplit kitclothcv 108|mines wood_pale in all tints 127|mines wood_pale in all tints 140|mines wood_planks in all tints 159
+room list126 = 1.8,-59.6,-119.8,124.9,-28.7,35.8
+list126 : mines plain colours 109
+room list127 = -16.3,-73.0,-133.3,124.3,-29.3,35.8
+list127 : mines plain colours 110
+room list128 = -16.3,-73.0,-127.3,124.9,-28.7,31.3
+list128 : mines plain colours 111
+room list129 = 21.3,-58.1,-55.3,116.8,-29.3,32.8
+list129 : mines plain colours 112
+room list130 = 1.8,-69.4,-59.8,122.8,-28.7,41.8
+list130 : mines plain colours 113
+room list131 = 1.8,-70.5,-85.3,119.0,-28.7,41.8
+list131 : mines plain colours 114
+room list132 = -7.3,-67.4,-92.8,122.8,-28.7,35.8
+list132 : mines metal_rust in all tints 115
+room list133 = -16.3,-73.0,-94.0,95.8,-28.7,17.8
+list133 : mines metal_rust in all tints 116
+room list134 = 21.3,-57.8,-65.8,121.2,-28.7,31.3
+list134 : mines metal_rust in all tints 117
+room list135 = 21.3,-57.8,-58.0,120.0,-28.7,26.8
+list135 : mines metal_rust in all tints 120
+room list136 = 1.8,-69.4,-59.8,122.8,-29.3,38.8
+list136 : mines metal_rust in all tints 121
+room list137 = 21.3,-57.8,-55.3,124.3,-28.7,20.8
+list137 : mines lamplit kitclothdy 130|mines crystal 149
+room list138 = -14.8,-62.6,-155.8,121.2,-28.7,31.3
+list138 : mines lamplit kitclothdy 132
+room list139 = 21.3,-58.1,-55.3,125.8,-36.0,32.8
+list139 : mines lamplit kitrope 133
+room list140 = 21.3,-57.0,-55.3,124.3,-28.7,19.3
+list140 : mines wood_old in all tints 139
+room list141 = 21.3,-57.6,-55.3,125.8,-28.7,20.8
+list141 : mines wood_pale in all tints 141|mines metal_plate in all tints 154
+room list142 = 24.3,-56.3,-47.8,101.8,-28.7,13.3
+list142 : mines wood_pale in all tints 142
+room list143 = 21.3,-57.0,-43.3,59.8,-41.3,17.8
+list143 : mines crystal 150
+room list144 = 21.3,-57.0,-50.8,82.3,-28.7,31.3
+list144 : mines crystal 151
+room list145 = 31.8,-57.8,-37.3,116.8,-28.7,8.0
+list145 : mines metal_plate in all tints 155
+room list146 = 24.3,-57.1,-40.3,122.8,-36.0,19.3
+list146 : mines metal_rust in all tints 160
+room list147 = -53.8,-153.1,-55.3,88.3,-29.3,64.3
+list147 : mines metal_plate in all tints 162
+room list148 = -53.8,-166.3,-17.8,82.3,-29.3,64.3
+list148 : mines metal_rust in all tints 163
+room list149 = -53.8,-166.3,-55.3,125.8,-28.7,64.3
+list149 : mines metal_rust in all tints 164
+room list150 = -67.3,-119.1,-5.8,53.8,-54.7,137.8
+list150 : mines plain colours 165
+room list151 = -67.3,-166.3,-5.8,53.8,-54.7,113.8
+list151 : mines plain colours 166
+room list152 = -7.3,-166.3,19.8,53.8,-60.3,140.8
+list152 : mines wood_old in all tints 167
+room list153 = -58.3,-166.3,-55.3,124.3,-28.7,64.3
+list153 : mines wood_old in all tints 168
+room list154 = -53.8,-82.3,28.8,52.3,-64.3,71.8
+list154 : mines wood_old in all tints 169|mines metal_plate in all tints 468|mines wood_pale in all tints 486
+room list155 = 7.8,-173.1,22.0,63.0,-138.1,64.3
+list155 : mines wood_old in all tints 170
+room list156 = 7.8,-166.3,25.8,49.3,-143.7,63.7
+list156 : mines wood_old in all tints 171
+room list157 = -7.3,-89.4,19.8,53.8,-60.3,140.8
+list157 : mines stone_blocks:grey in all tints 172
+room list158 = -7.3,-166.3,19.8,53.8,-58.1,140.8
+list158 : mines metal_rust in all tints 173
+room list159 = -20.8,-171.2,19.8,61.3,-58.1,64.3
+list159 : mines metal_rust in all tints 174
+room list160 = 7.8,-166.3,19.8,53.8,-58.1,64.3
+list160 : mines metal_rust in all tints 175
+room list161 = -7.3,-166.3,19.8,53.8,-58.1,140.8
+list161 : mines metal_rust in all tints 176
+room list162 = 7.8,-170.6,22.8,56.8,-74.9,64.3
+list162 : mines metal_rust in all tints 177
+room list163 = 15.3,-166.3,22.8,49.3,-74.9,64.3
+list163 : mines metal_rust in all tints 178
+room list164 = -7.3,-111.8,27.3,53.8,-63.7,140.8
+list164 : mines plain colours 179
+room list165 = -7.3,-112.5,27.3,53.8,-63.7,140.8
+list165 : mines plain colours 180
+room list166 = 15.3,-166.3,28.8,49.3,-79.0,64.3
+list166 : mines plain colours 181
+room list167 = 15.3,-166.3,33.3,50.8,-80.0,64.3
+list167 : mines plain colours 182
+room list168 = 7.8,-169.6,22.8,56.0,-92.3,64.3
+list168 : mines plain colours 183
+room list169 = 7.8,-171.2,22.8,61.3,-73.3,64.3
+list169 : mines plain colours 184
+room list170 = -58.3,-100.8,19.8,53.8,-54.7,64.3
+list170 : mines wood_planks in all tints 185
+room list171 = -73.3,-84.6,25.8,53.8,-54.7,71.8
+list171 : mines lamplit kitclothcv 186|mines lamplit kitclothhd 481|mines wood_pale in all tints 485
+room list172 = 15.3,-166.3,28.8,49.3,-102.8,64.3
+list172 : mines crystal 187
+room list173 = 15.3,-166.3,28.8,49.3,-106.6,64.3
+list173 : mines crystal 188
+room list174 = 30.3,-127.6,45.3,49.3,-79.0,64.3
+list174 : mines crystal 189
+room list175 = 19.8,-166.3,28.8,49.3,-88.0,64.3
+list175 : mines crystal 190
+room list176 = -7.3,-84.4,52.8,43.3,-75.2,140.8
+list176 : mines stone_blocks:grey in all tints 191
+room list177 = -67.3,-84.3,33.3,50.8,-64.0,140.8
+list177 : mines stone_blocks:grey in all tints 192
+room list178 = -7.3,-84.4,42.3,43.3,-75.2,140.8
+list178 : mines stone_blocks:grey in all tints 193|mines plain colours 206
+room list179 = -7.3,-84.4,42.3,43.3,-75.2,140.8
+list179 : mines metal_plate in all tints 194
+room list180 = -7.3,-84.4,42.3,43.3,-75.2,140.8
+list180 : mines metal_plate in all tints 195|mines stone_floor:grey in all tints 220|mines stone_wall:grey in all tints 224
+room list181 = -7.3,-84.4,46.8,43.3,-75.2,140.8
+list181 : mines metal_plate in all tints 196
+room list182 = -7.3,-84.4,64.8,43.3,-75.2,140.8
+list182 : mines metal_plate in all tints 197|mines metal_rust in all tints 205|mines plain colours 211
+room list183 = -67.3,-84.3,33.3,43.3,-64.0,140.8
+list183 : mines metal_plate in all tints 198|mines stone_floor:grey in all tints 218|mines stone_wall:grey in all tints 222
+room list184 = -7.3,-84.3,82.8,43.3,-75.2,140.8
+list184 : mines metal_plate in all tints 199
+room list185 = -7.3,-84.4,42.3,43.3,-75.2,140.8
+list185 : mines metal_rust in all tints 200
+room list186 = -62.8,-84.3,33.3,43.3,-64.0,140.8
+list186 : mines metal_rust in all tints 201|mines plain colours 207
+room list187 = -7.3,-84.3,82.8,43.3,-75.2,140.8
+list187 : mines metal_rust in all tints 202
+room list188 = -7.3,-84.3,82.8,43.3,-75.2,140.8
+list188 : mines metal_rust in all tints 203
+room list189 = -67.3,-84.3,33.3,37.3,-64.0,119.8
+list189 : mines metal_rust in all tints 204
+room list190 = -7.3,-84.3,82.8,43.3,-75.3,140.8
+list190 : mines plain colours 208
+room list191 = -7.3,-84.3,52.8,43.3,-75.3,140.8
+list191 : mines plain colours 209
+room list192 = -62.8,-84.3,33.3,41.8,-64.0,139.3
+list192 : mines plain colours 210
+room list193 = -7.3,-84.3,91.8,43.3,-75.2,140.8
+list193 : mines wood_planks in all tints 212|mines lamplit kitclothcv 216
+room list194 = -7.3,-84.3,76.8,43.3,-75.3,140.8
+list194 : mines wood_planks in all tints 213|mines wood_old in all tints 214|mines wood_rough in all tints 225
+room list195 = -7.3,-84.3,76.8,43.3,-75.2,140.8
+list195 : mines wood_old in all tints 215|mines stone_floor:grey in all tints 217|mines stone_wall:grey in all tints 221
+room list196 = -7.3,-84.4,42.3,43.3,-75.2,140.8
+list196 : mines stone_floor:grey in all tints 219|mines stone_wall:grey in all tints 223
+room list197 = -7.3,-84.3,115.8,1.3,-75.3,139.3
+list197 : mines wood_rough in all tints 226
+room list198 = 31.8,-198.3,-31.3,85.3,-156.2,34.3
+list198 : mines wood_old in all tints 228
+room list199 = 7.8,-166.3,48.3,49.3,-165.4,59.8
+list199 : mines wood_old in all tints 229|mines wood_old in all tints 230|mines stone_blocks:grey in all tints 236
+room list200 = 7.8,-166.3,22.8,49.3,-138.1,64.3
+list200 : mines wood_planks in all tints 232
+room list201 = 15.3,-166.3,22.8,49.3,-165.4,62.8
+list201 : mines metal_plate in all tints 233
+room list202 = 15.3,-166.3,33.3,43.3,-166.3,62.8
+list202 : mines metal_plate in all tints 234
+room list203 = 7.8,-166.3,22.8,49.3,-152.6,64.3
+list203 : mines lamplit kitclothcv 235
+room list204 = -29.8,-220.3,-29.8,28.3,-192.7,36.8
+list204 : mines stone_blocks:grey in all tints 237
+room list205 = 28.8,-203.6,-31.3,85.3,-156.2,34.3
+list205 : mines wood_planks in all tints 238|mines wood_old in all tints 242|mines plain colours 257|mines crystal 268
+room list206 = 31.8,-198.3,-31.3,85.3,-156.2,20.8
+list206 : mines wood_planks in all tints 239|mines wood_planks in all tints 241
+room list207 = 19.0,-207.2,-31.3,85.3,-156.2,35.8
+list207 : mines wood_planks in all tints 240
+room list208 = 19.0,-207.2,-31.3,85.3,-156.2,35.8
+list208 : mines wood_old in all tints 245
+room list209 = 31.8,-198.3,-31.3,85.3,-156.2,31.3
+list209 : mines wood_old in all tints 247|mines crystal 269
+room list210 = 33.3,-197.2,-31.3,85.3,-156.2,34.3
+list210 : mines metal_rust in all tints 249
+room list211 = 31.8,-198.5,-31.3,85.3,-156.2,34.3
+list211 : mines metal_rust in all tints 250|mines crystal 277
+room list212 = 12.3,-209.5,-31.3,85.3,-156.2,38.8
+list212 : mines metal_rust in all tints 251
+room list213 = 19.0,-207.2,-31.3,85.3,-156.2,35.8
+list213 : mines metal_rust in all tints 252|mines crystal 271
+room list214 = 19.8,-207.2,-31.3,85.3,-156.2,35.8
+list214 : mines metal_rust in all tints 253
+room list215 = -29.8,-220.3,-31.3,85.3,-156.2,35.8
+list215 : mines metal_rust in all tints 254
+room list216 = 34.8,-194.9,-31.3,83.8,-156.2,20.8
+list216 : mines metal_rust in all tints 255
+room list217 = -28.3,-220.3,-31.3,85.3,-156.2,34.3
+list217 : mines metal_rust in all tints 256
+room list218 = 28.8,-200.9,-31.3,85.3,-156.2,26.0
+list218 : mines plain colours 258
+room list219 = -29.8,-220.3,-31.3,85.3,-156.2,38.8
+list219 : mines plain colours 259|mines metal_plate in all tints 265
+room list220 = -29.8,-220.3,-31.3,85.3,-156.2,29.8
+list220 : mines plain colours 260
+room list221 = 34.8,-194.3,-31.3,85.3,-156.2,20.8
+list221 : mines plain colours 261
+room list222 = 12.3,-209.5,-31.3,85.3,-156.2,38.8
+list222 : mines plain colours 262
+room list223 = -29.8,-220.3,-31.3,82.3,-156.2,29.8
+list223 : mines plain colours 263
+room list224 = -28.3,-220.3,-31.3,83.8,-156.2,34.3
+list224 : mines plain colours 264
+room list225 = 33.3,-195.9,-31.3,83.8,-156.2,19.3
+list225 : mines metal_plate in all tints 266
+room list226 = 33.3,-195.9,-31.3,85.3,-156.2,26.0
+list226 : mines lamplit kitclothcv 267|mines crystal 273
+room list227 = 34.8,-197.2,-31.3,85.3,-156.2,20.8
+list227 : mines crystal 270
+room list228 = 31.8,-199.4,-31.3,85.3,-156.2,20.8
+list228 : mines crystal 272
+room list229 = 34.8,-194.3,-31.3,85.3,-156.2,20.8
+list229 : mines crystal 274|mines crystal 278
+room list230 = 34.8,-194.3,-31.3,85.3,-156.2,19.3
+list230 : mines crystal 275
+room list231 = 34.8,-194.3,-29.8,82.3,-156.2,19.3
+list231 : mines crystal 276|mines metal_rust in all tints 291
+room list232 = -29.8,-220.3,-29.8,28.3,-192.7,38.8
+list232 : mines stone_blocks:grey in all tints 279
+room list233 = -140.8,-220.3,-29.8,28.3,-76.3,41.8
+list233 : mines stone_blocks:grey in all tints 280|mines metal_plate in all tints 282|mines metal_plate in all tints 283|mines metal_plate in all tints 284|mines plain colours 292|mines bark_old in all tints 296
+room list234 = -29.8,-220.3,-29.8,28.3,-192.7,38.8
+list234 : mines stone_blocks:grey in all tints 281|mines metal_rust in all tints 289
+room list235 = -29.8,-220.3,-29.8,28.3,-192.7,38.8
+list235 : mines metal_plate in all tints 285|mines metal_plate in all tints 286|mines metal_plate in all tints 287|mines metal_plate in all tints 288|mines plain colours 303
+room list236 = -29.8,-220.3,-29.8,28.3,-192.7,38.8
+list236 : mines metal_rust in all tints 290|mines plain colours 293
+room list237 = -29.8,-220.3,-29.8,28.3,-192.7,29.8
+list237 : mines plain colours 294
+room list238 = -29.8,-220.3,-29.8,28.3,-192.7,38.8
+list238 : mines bark_old in all tints 295
+room list239 = -26.8,-220.3,-7.3,22.3,-193.3,20.8
+list239 : mines bark_old in all tints 297
+room list240 = -1.3,-220.3,-28.3,19.3,-211.3,-16.8
+list240 : mines bark_old in all tints 298
+room list241 = -29.8,-220.3,-29.8,28.3,-192.7,34.3
+list241 : mines molten metal 299
+room list242 = 3.3,-192.7,-19.3,7.3,-192.7,-15.3
+list242 : mines molten metal 300|mines molten metal 301
+room list243 = -29.8,-220.3,-29.8,28.3,-192.7,29.8
+list243 : mines molten metal 302
+room list244 = -10.3,-61.8,-145.3,66.1,-49.2,17.8
+list244 : mines metal_rust in all tints 304|mines plain colours 314
+room list245 = -77.8,-71.5,-185.8,49.3,-50.3,-13.8
+list245 : mines metal_rust in all tints 305|mines metal_rust in all tints 308|mines plain colours 315|mines plain colours 318|mines bark_old in all tints 331|mines wood_old in all tints 346|mines crystal 359
+room list246 = -50.0,-64.4,-182.0,13.3,-56.0,-88.8
+list246 : mines metal_rust in all tints 306
+room list247 = -65.8,-64.4,-190.3,25.3,-26.0,-63.3
+list247 : mines metal_rust in all tints 307|mines plain colours 317|mines wood_old in all tints 344
+room list248 = -22.3,-64.3,-184.3,67.3,-50.3,26.8
+list248 : mines plain colours 309
+room list249 = -16.3,-63.1,-161.8,38.8,-50.3,-39.3
+list249 : mines plain colours 310
+room list250 = -70.3,-64.4,-190.3,62.8,-56.0,14.8
+list250 : mines plain colours 311
+room list251 = -77.8,-71.5,-190.3,5.8,-32.0,-115.8
+list251 : mines plain colours 312|mines wood_old in all tints 343|mines webs 500
+room list252 = -77.8,-71.5,-190.3,-33.3,-56.0,-132.3
+list252 : mines plain colours 313|mines wood_old in all tints 345|mines crystal 363
+room list253 = -67.3,-64.3,-190.3,22.3,-56.0,-78.3
+list253 : mines plain colours 316
+room list254 = -8.8,-60.0,-122.8,19.3,-50.3,-87.3
+list254 : mines bark_old in all tints 319
+room list255 = -8.8,-60.0,-122.8,19.3,-50.4,-88.8
+list255 : mines bark_old in all tints 320|mines bark_old in all tints 322
+room list256 = -8.8,-60.5,-128.0,38.8,-50.3,-39.3
+list256 : mines bark_old in all tints 321|mines crystal 356
+room list257 = -8.8,-61.3,-139.3,37.3,-50.3,-45.3
+list257 : mines bark_old in all tints 323|mines crystal 354
+room list258 = -8.8,-60.0,-122.8,19.3,-57.0,-87.3
+list258 : mines bark_old in all tints 324
+room list259 = -77.8,-71.5,-190.3,-6.3,-56.0,-132.3
+list259 : mines bark_old in all tints 325
+room list260 = -77.8,-71.5,-190.3,17.8,-38.0,-78.3
+list260 : mines bark_old in all tints 326
+room list261 = -77.8,-71.5,-190.3,-6.3,-56.0,-132.3
+list261 : mines bark_old in all tints 327|mines webs 498
+room list262 = -77.8,-71.5,-190.3,-6.3,-56.0,-132.3
+list262 : mines bark_old in all tints 328|mines webs 499
+room list263 = -77.8,-69.8,-190.3,-15.3,-61.9,-138.3
+list263 : mines bark_old in all tints 329
+room list264 = -73.3,-66.8,-190.3,-6.3,-61.4,-142.8
+list264 : mines bark_old in all tints 330
+room list265 = -76.3,-70.5,-190.3,-9.3,-61.4,-135.3
+list265 : mines bark_old in all tints 332
+room list266 = -77.8,-69.8,-172.3,-30.3,-62.4,-138.3
+list266 : mines bark_old in all tints 333
+room list267 = -77.8,-73.5,-190.3,-6.3,-56.0,-126.3
+list267 : mines bark_old in all tints 334|mines webs 496
+room list268 = -77.8,-71.5,-190.3,-6.3,-26.0,-132.3
+list268 : mines lamplit kitclothcv 335|mines wood_planks in all tints 347
+room list269 = -76.0,-70.5,-190.3,-6.3,10.0,-136.0
+list269 : mines lamplit kitclothcv 336|mines wood_planks in all tints 348
+room list270 = -59.8,-64.4,-190.3,-6.3,-50.0,-153.3
+list270 : mines lamplit kitclothcv 337
+room list271 = -77.8,-71.5,-190.3,-6.3,-50.0,-132.3
+list271 : mines lamplit kitclothcv 338|mines webs 497
+room list272 = -73.3,-64.3,-192.0,-6.3,28.0,-150.3
+list272 : mines wood_old in all tints 339
+room list273 = -57.5,-64.3,-192.0,-25.8,28.0,-169.8
+list273 : mines wood_old in all tints 340|mines wood_planks in all tints 351
+room list274 = -57.1,8.9,-189.1,-40.0,10.5,-172.0
+list274 : mines wood_old in all tints 341
+room list275 = -65.8,-64.4,-190.3,-6.3,52.0,-145.8
+list275 : mines wood_old in all tints 342|mines wood_planks in all tints 352
+room list276 = -76.0,-70.5,-190.3,-16.8,46.0,-136.0
+list276 : mines wood_planks in all tints 349
+room list277 = -62.8,-64.4,-190.3,-15.3,52.0,-156.3
+list277 : mines wood_planks in all tints 350
+room list278 = -8.8,-60.5,-128.0,31.3,-50.3,-61.8
+list278 : mines crystal 353
+room list279 = -8.8,-60.0,-122.8,37.3,-50.3,-45.3
+list279 : mines crystal 355
+room list280 = -20.8,-64.0,-190.3,43.3,-50.3,-28.8
+list280 : mines crystal 357
+room list281 = -14.8,-62.6,-155.8,31.3,-50.3,-61.8
+list281 : mines crystal 358
+room list282 = -76.3,-64.4,-190.3,38.8,-50.3,-39.3
+list282 : mines crystal 360
+room list283 = -76.3,-65.6,-190.3,-6.3,52.0,-145.8
+list283 : mines crystal 361
+room list284 = -76.3,-68.1,-190.3,-6.3,-56.0,-142.8
+list284 : mines crystal 362
+room list285 = -136.3,-102.4,-104.0,-58.8,-75.3,-33.3
+list285 : mines wood_planks in all tints 364
+room list286 = -136.3,-102.4,-122.8,-58.8,-75.3,-33.3
+list286 : mines wood_old in all tints 365
+room list287 = -124.3,-102.4,-98.8,-58.8,-75.3,-34.8
+list287 : mines wood_old in all tints 366|mines metal_rust in all tints 368|mines plain colours 372
+room list288 = -136.3,-102.4,-98.8,-58.8,-75.3,-33.5
+list288 : mines metal_rust in all tints 367|mines metal_rust in all tints 436
+room list289 = -124.3,-102.4,-101.8,-58.8,-75.3,-33.3
+list289 : mines plain colours 369|mines plain colours 445
+room list290 = -124.3,-102.4,-97.3,-58.8,-75.3,-33.3
+list290 : mines plain colours 370
+room list291 = -131.8,-102.4,-104.0,-58.8,-75.3,-34.8
+list291 : mines plain colours 371|mines plain colours 447
+room list292 = -136.3,-102.4,-133.3,-58.8,-72.8,-33.3
+list292 : mines crystal 373
+room list293 = -130.0,-102.3,-97.3,-58.8,-75.3,-33.3
+list293 : mines crystal 374
+room list294 = -182.8,-102.4,-133.3,-58.8,-49.3,8.8
+list294 : mines crystal 375
+room list295 = -145.3,-102.4,-133.3,-58.8,-72.8,-33.3
+list295 : mines crystal 376
+room list296 = -124.3,-102.4,-104.8,-58.8,-75.3,-33.3
+list296 : mines crystal 377
+room list297 = -124.3,-102.3,-92.8,-58.8,-75.3,-33.3
+list297 : mines crystal 378
+room list298 = -130.0,-102.4,-104.0,-58.8,-75.3,-33.3
+list298 : mines crystal 379
+room list299 = -182.8,-102.4,-104.8,-58.8,-49.3,8.8
+list299 : mines crystal 380
+room list300 = -127.3,-102.3,-92.8,5.8,-60.0,2.8
+list300 : mines crystal 381
+room list301 = -182.8,-80.9,-38.8,-129.3,-49.3,8.8
+list301 : mines lamplit kitclothcv 382|mines wood_old in all tints 401
+room list302 = -182.8,-77.8,-38.8,-127.8,-49.3,8.8
+list302 : mines lamplit kitclothcv 383
+room list303 = -182.8,-77.2,-38.8,-127.8,-49.3,7.3
+list303 : mines lamplit kitclothcv 384|mines plain colours 389|mines plain colours 393|mines wood_old in all tints 403|mines metal_rust in all tints 411|mines metal_rust in all tints 413
+room list304 = -182.8,-77.2,-38.8,-127.8,-58.3,7.3
+list304 : mines lamplit kitclothcv 385|mines plain colours 390
+room list305 = -182.8,-82.8,-38.8,-127.8,-49.3,37.3
+list305 : mines plain colours 386|mines plain colours 392
+room list306 = -182.8,-77.2,-38.8,-127.8,-49.3,7.3
+list306 : mines plain colours 387|mines crystal 424
+room list307 = -182.8,-82.5,-38.8,-127.8,-49.3,16.0
+list307 : mines plain colours 388|mines metal_rust in all tints 410
+room list308 = -182.8,-80.9,-38.8,-127.8,-49.3,7.3
+list308 : mines plain colours 391|mines metal_rust in all tints 412
+room list309 = -163.3,-90.9,-11.8,-31.8,-72.2,127.3
+list309 : mines plain colours 394
+room list310 = -161.8,-90.9,28.0,-70.0,-72.2,127.3
+list310 : mines plain colours 395|mines wood_old in all tints 405|mines crystal 429
+room list311 = -161.8,-90.9,43.8,-90.3,-72.3,127.3
+list311 : mines plain colours 396|mines plain colours 398|mines wood_old in all tints 409|mines metal_rust in all tints 416|mines metal_rust in all tints 417|mines crystal 432
+room list312 = -161.8,-90.9,58.8,-96.3,-72.2,127.3
+list312 : mines plain colours 397|mines plain colours 399|mines crystal 431
+room list313 = -182.8,-82.5,-38.8,-127.8,-49.3,23.8
+list313 : mines wood_old in all tints 400
+room list314 = -182.8,-77.2,-38.8,-127.8,-64.1,7.3
+list314 : mines wood_old in all tints 402
+room list315 = -161.8,-90.9,12.0,-31.8,-72.2,127.3
+list315 : mines wood_old in all tints 404
+room list316 = -161.8,-90.9,33.3,-93.3,-72.2,127.3
+list316 : mines wood_old in all tints 406
+room list317 = -109.3,-89.9,103.8,-100.8,-87.9,116.8
+list317 : mines wood_old in all tints 407
+room list318 = -161.8,-90.9,58.0,-90.3,-72.3,127.3
+list318 : mines wood_old in all tints 408
+room list319 = -161.8,-90.9,19.8,-64.8,-72.2,127.3
+list319 : mines metal_rust in all tints 414
+room list320 = -161.8,-90.9,44.0,-82.0,-72.2,125.8
+list320 : mines metal_rust in all tints 415
+room list321 = -161.8,-90.9,-7.3,-31.8,-72.2,127.3
+list321 : mines stone_blocks:grey in all tints 418|mines crystal 426
+room list322 = -161.8,-90.9,19.8,-27.3,-72.2,127.3
+list322 : mines metal_plate in all tints 419
+room list323 = -158.8,-90.9,67.8,-96.3,-72.2,127.3
+list323 : mines metal_plate in all tints 420
+room list324 = -178.3,-87.8,-38.8,-130.8,-58.3,62.8
+list324 : mines crystal 421
+room list325 = -181.3,-81.7,-38.8,-132.3,-49.3,29.8
+list325 : mines crystal 422
+room list326 = -182.8,-77.2,-38.8,-130.8,-65.0,7.3
+list326 : mines crystal 423
+room list327 = -161.8,-90.9,58.8,-90.3,-72.2,127.3
+list327 : mines crystal 425
+room list328 = -161.8,-90.9,25.8,-69.3,-72.2,127.3
+list328 : mines crystal 427
+room list329 = -161.8,-90.9,4.8,-60.0,-72.2,127.3
+list329 : mines crystal 428
+room list330 = -161.8,-90.9,28.0,-73.8,-72.2,127.3
+list330 : mines crystal 430
+room list331 = -124.3,-101.9,-101.8,10.3,-58.4,5.8
+list331 : mines metal_rust in all tints 433
+room list332 = -104.8,-101.3,-92.8,10.3,-58.4,5.8
+list332 : mines metal_rust in all tints 434
+room list333 = -140.8,-102.4,-118.3,-58.8,-75.3,-33.3
+list333 : mines metal_rust in all tints 435|mines wood_old in all tints 439
+room list334 = -136.3,-102.4,-122.8,-58.8,-75.3,-33.3
+list334 : mines metal_rust in all tints 437
+room list335 = -124.3,-100.4,-101.8,14.8,-57.3,8.8
+list335 : mines wood_old in all tints 438
+room list336 = -16.3,-73.0,-10.3,-12.3,-73.0,-6.3
+list336 : mines wood_old in all tints 441
+room list337 = -113.8,-102.3,-92.8,10.3,-58.4,5.8
+list337 : mines plain colours 444
+room list338 = -109.3,-93.3,-95.8,5.8,-60.0,2.8
+list338 : mines plain colours 446
+room list339 = -16.3,-73.0,-10.3,-12.3,-73.0,-6.3
+list339 : mines crystal 448
+room list340 = -16.3,-73.0,-10.3,-12.3,-73.0,-6.3
+list340 : mines crystal 449
+room list341 = -16.3,-73.0,-10.3,-3.3,-67.4,-4.8
+list341 : mines crystal 450
+room list342 = 107.3,-32.3,-142.3,133.8,13.4,-93.7
+list342 : mines stone_blocks:grey in all tints 451
+room list343 = 116.2,-5.0,-142.3,133.8,13.4,-105.3
+list343 : mines metal_rust in all tints 453|mines plain colours 458
+room list344 = 87.3,-32.9,-142.3,134.8,13.4,-46.8
+list344 : mines metal_rust in all tints 454
+room list345 = 106.8,-32.4,-142.3,134.8,11.3,-109.8
+list345 : mines metal_rust in all tints 455
+room list346 = 103.8,-32.4,-142.3,133.8,-23.3,-12.3
+list346 : mines metal_rust in all tints 456|mines plain colours 460
+room list347 = 115.8,-8.3,-142.3,133.8,13.4,-106.0
+list347 : mines plain colours 457
+room list348 = 87.3,-32.4,-142.3,134.8,13.4,-36.3
+list348 : mines plain colours 459
+room list349 = 103.8,-32.3,-142.3,134.8,-23.3,-54.0
+list349 : mines metal_rust in all tints 461
+room list350 = -154.3,-90.9,33.3,53.8,-64.0,106.3
+list350 : mines stone_blocks:grey in all tints 462
+room list351 = -73.3,-84.4,33.3,22.3,-64.0,71.8
+list351 : mines metal_rust in all tints 463
+room list352 = -73.3,-84.6,33.3,47.8,-64.0,71.8
+list352 : mines metal_rust in all tints 464|mines wood_old in all tints 475
+room list353 = -97.3,-88.5,33.3,50.8,-64.0,82.3
+list353 : mines plain colours 465
+room list354 = -88.3,-87.2,33.3,53.8,-64.0,77.8
+list354 : mines plain colours 466
+room list355 = -154.3,-90.9,33.3,53.8,-64.0,106.3
+list355 : mines metal_plate in all tints 467|mines stone_floor:grey in all tints 488|mines stone_wall:grey in all tints 489
+room list356 = -68.8,-84.6,33.3,22.3,-64.0,71.8
+list356 : mines wood_rough in all tints 469|mines molten metal 494
+room list357 = -73.3,-84.6,33.3,53.8,-64.0,71.8
+list357 : mines wood_rough in all tints 470
+room list358 = -47.8,-82.3,33.3,-1.8,-64.0,70.3
+list358 : mines wood_rough in all tints 471|mines molten metal 491
+room list359 = -73.3,-84.4,33.3,25.3,-64.0,71.8
+list359 : mines wood_planks in all tints 472
+room list360 = -73.3,-84.4,33.3,53.8,-64.0,71.8
+list360 : mines wood_planks in all tints 473
+room list361 = -47.8,-82.4,33.3,8.8,-64.0,71.8
+list361 : mines wood_planks in all tints 474|mines lamplit kitclothhd 480|mines wood_old in all tints 482
+room list362 = -73.3,-84.6,33.3,53.8,-64.0,71.8
+list362 : mines wood_old in all tints 476
+room list363 = -49.3,-82.3,33.3,32.8,-64.3,70.3
+list363 : mines wood_old in all tints 477
+room list364 = -67.3,-84.0,33.3,25.3,-64.3,70.3
+list364 : mines lamplit kitclothhd 478
+room list365 = -139.3,-90.3,33.3,16.3,-64.0,100.3
+list365 : mines lamplit kitclothhd 479|mines metal_plate in all tints 484
+room list366 = -62.8,-83.8,33.3,-3.3,-64.0,71.8
+list366 : mines lamplit kitclothcv 483
+room list367 = -58.3,-83.1,33.3,50.8,-64.3,71.8
+list367 : mines lamplit kitrope 487|mines rock_mossy in all tints 490
+room list368 = -53.8,-82.4,33.3,-1.8,-64.0,70.3
+list368 : mines molten metal 492
+room list369 = -62.8,-83.4,33.3,-10.8,-73.3,64.3
+list369 : mines molten metal 493
+room list370 = -77.8,-71.5,-190.3,-6.3,52.0,-132.3
+list370 : mines webs 495
 place camp = 60,12.28,204
 place mill = 130.8,8.4,28.4
 place falls = 144,9.5,-146
