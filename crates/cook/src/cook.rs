@@ -249,7 +249,7 @@ pub fn cook_again(bytes: &[u8], options: &Options, again: &mut dyn FnMut(&[u8]) 
     let mut ground = Ground::find(&pack_file, &src, &all, &looks);
     lap("ground");
     // What stands on ground that is painted around it stays a model: the paint asks for the foot of each.
-    let few = Few::find(&models, real, json, options.single, |s| ground.as_ref().is_some_and(|g| standing_copies(s, g, &src[s.mesh], &pack_file).is_some()));
+    let few = Few::find(&models, real, json, [options.single, options.apart()], |s| ground.as_ref().is_some_and(|g| standing_copies(s, g, &src[s.mesh], &pack_file).is_some()));
     if options.progress && few.things > 0 {
         eprintln!("cook: {}", few.told());
     }
@@ -1357,7 +1357,7 @@ impl Few {
         (step, (Self::STEP.powi(step) * Self::BLOCK[0]).clamp(Self::BLOCK[1], Self::BLOCK[2]))
     }
 
-    fn find(models: &[&Set], src: &[Source], json: &crate::wspack::Json, single: bool, stands: impl Fn(&Set) -> bool) -> Self {
+    fn find(models: &[&Set], src: &[Source], json: &crate::wspack::Json, [single, off]: [bool; 2], stands: impl Fn(&Set) -> bool) -> Self {
         // A shader that asks where its thing stands would get another answer.
         let asks: Vec<bool> = json.materials.iter().map(|m| {
             let code = m.surface.as_ref().map(|s| json.shaders[s.shader].wgsl.as_str());
@@ -1365,7 +1365,6 @@ impl Few {
         }).collect();
         let many = models.iter().filter(|s| s.leave.is_some()).count() > MANY_SHAPES;
         let (worth, often) = if many { (Self::WORTH_OF_MANY, Self::FEW_OF_MANY) } else { (Self::WORTH, usize::MAX) };
-        let off = std::env::var_os("COOK_ALONE").is_some(); // (for a test of what it brings)
         // The page pairs a stand-in with what it stands for by their place, and a block stands elsewhere.
         let taken_over: FxHashSet<_> = models.iter().filter(|s| s.starts.is_some()).flat_map(|s| s.list.iter().map(|p| place_key(s.space, &p.to))).collect();
         let alone = |s: &Set| {

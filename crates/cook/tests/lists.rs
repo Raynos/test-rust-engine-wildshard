@@ -132,6 +132,10 @@ fn what_fits_a_page_has_one_step_only_if_asked() {
 /// Six boxes of different widths close together, each standing once, gone at `gone`. From afar a plainer shape stands in
 /// for the first `plain` of them. How many copies the lists hold.
 fn alone(gone: f32, plain: usize, single: bool) -> usize {
+    asked(gone, plain, &Options { single, ..Default::default() }).0
+}
+/// The same with any switches, and what the file says of them.
+fn asked(gone: f32, plain: usize, options: &Options) -> (usize, String) {
     let mut b = PackBuilder::new("near", [-200.0, -20.0, -200.0, 200.0, 40.0, 200.0]);
     hills(&mut b);
     for n in 0..6 {
@@ -148,7 +152,7 @@ fn alone(gone: f32, plain: usize, single: bool) -> usize {
             (b.json.instances[i].starts, b.json.instances[i].shade) = (Some(gone * 0.8), Some(false));
         }
     }
-    let file = cook(&b.finish(), &Options { single, ..Default::default() }).unwrap().file;
+    let file = cook(&b.finish(), options).unwrap().file;
     let shard = Shard::parse(&file).unwrap();
     let pages = shard.decode_all_pages().unwrap();
     let mut copies = 0;
@@ -156,10 +160,18 @@ fn alone(gone: f32, plain: usize, single: bool) -> usize {
         let page = &pages[g.first_page as usize * format::PAGE_SIZE..][..format::PAGE_SIZE];
         let (runs, list) = format::read::Page::parse_instances(page).unwrap();
         // Alone, each goes the way that its author gave it.
-        assert!(gone > 33.0 || !single || runs.iter().all(|r| r.thin_from == gone * 0.8 && r.gone_at == gone));
+        assert!(gone > 33.0 || !options.single || runs.iter().all(|r| r.thin_from == gone * 0.8 && r.gone_at == gone));
         copies += list.len();
     }
-    copies
+    (copies, ::cook::cooked_by(&file).unwrap())
+}
+
+#[test]
+fn nothing_is_joined_if_the_cook_is_asked_so_and_the_file_says_it() {
+    let (copies, said) = asked(60.0, 0, &Options { alone: true, ..Default::default() });
+    assert_eq!(copies, 6, "each by itself");
+    assert!(said.contains("nothing shares a shape"), "{said}");
+    assert!(!asked(60.0, 0, &Options::default()).1.contains("nothing shares a shape"));
 }
 
 #[test]

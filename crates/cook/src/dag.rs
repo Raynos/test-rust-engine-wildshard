@@ -170,6 +170,9 @@ pub struct Options {
     /// How finely the places of a stand-in that starts far away are stored, as `Grid::log2`. 8 is 4 mm, which nobody sees from
     /// there, and makes them smaller. `FINEST`, as for all else, unless asked for.
     pub far_grid: i32,
+    /// Small things that leave by themselves never share a shape, see `cook::Few`: for packs whose things lie in blocks already.
+    /// The variable COOK_ALONE says the same, also to `renew`: see `Options::apart`.
+    pub alone: bool,
 }
 /// Shapes that keep long edges where their look changes along them. The points that such a cut makes are only for the
 /// painted look, which begins far off, but they lie in the finest step, which is drawn close by. A wall that falls away
@@ -200,9 +203,15 @@ impl Calm {
     }
 }
 
+impl Options {
+    /// `alone`, by the word or by the variable.
+    pub fn apart(&self) -> bool {
+        self.alone || std::env::var_os("COOK_ALONE").is_some()
+    }
+}
 impl Default for Options {
     fn default() -> Self {
-        Self { source_error: 0.002, color_tolerance: 0.12, progress: false, rounded: false, open: vec![], light: None, near: None, places: false, far: false, crowded: false, lists: [0.75, 0.15], merged: [crate::cook::MERGED_TRIANGLES, crate::cook::LIGHT_COPIES], calm: vec![], cliffs: false, ring: false, pieces: None, sooner: vec![], piece: 3.0, bodies: vec![], single: false, posts: false, far_grid: crate::mesh::FINEST }
+        Self { source_error: 0.002, color_tolerance: 0.12, progress: false, rounded: false, open: vec![], light: None, near: None, places: false, far: false, crowded: false, lists: [0.75, 0.15], merged: [crate::cook::MERGED_TRIANGLES, crate::cook::LIGHT_COPIES], calm: vec![], cliffs: false, ring: false, pieces: None, sooner: vec![], piece: 3.0, bodies: vec![], single: false, posts: false, far_grid: crate::mesh::FINEST, alone: false }
     }
 }
 

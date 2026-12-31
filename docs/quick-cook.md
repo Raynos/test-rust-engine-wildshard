@@ -97,3 +97,28 @@ place nearest to each corner of the cell on every such inner edge, so it stays o
 slide along it: across the road to its outer edge would pinch it shut there. The outer edge lies on the cell's border, which
 is held in every cook. Only the last shape changes and the slide into it, all finer steps are the same. Without it a cook writes the same bytes as before. The file's head says
 that it was used. A zone whose land reaches the road has no such edge, and `ring` does nothing there.
+
+## Whether the last shape has room: `cook far`
+
+A zone's last shape has 156 points for all. One that can't be brought down to them has no file, and in a large zone the cook
+used to say so only after all its models. `cook far <in>` makes that shape alone, from the land and what merges with it, and
+says whether it has room. A zone from which more than 1,500 shapes leave is asked before each cook.
+
+## A zone of thousands of small things: `single`, `posts`, `far-grid=`, `lists=`
+
+A dense city has thousands of shapes that leave on their own. Four words are for such a zone. The file's head says which were
+used, and without them a cook writes what it wrote before.
+
+- **`single`:** what leaves, fits a page and has at most 5,000 triangles in all its copies gets its finest step alone. Its
+  coarser ones cost bytes and pages, and it's gone before they would save much.
+- **`posts`:** what stands upright under something large stays as long as that, up to the step for 2 km, however slim it is.
+  Else the posts under a roof go first, and the roof hangs in the air. It adds triangles far away; count them.
+- **`far-grid=8`:** what stands in from afar has its places in steps of 1/256 m. 6 to 13, for 1/64 to 1/8192 m.
+- **`lists=0.75,0.15`:** how wide a list of copies may be, as a share of the distance where they are gone, and what one more
+  copy may cost, in pages. These two are the usual ones. They count only in a zone of more than 1,500 shapes that leave.
+
+## Things that share a shape: `alone`
+
+Small things that stand once, close together, and leave at about the same distance become one shape, which saves a page for
+each. Where a pack's things lie in blocks already, that can cost pages instead. `alone` leaves each by itself, and the file's
+head says so. The variable `COOK_ALONE=1` does the same, also for `renew`, which has no words.
