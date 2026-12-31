@@ -15,6 +15,7 @@ is off. What is open stands in section 5.
 | What | State |
 |---|---|
 | Page | release 61.3, `6a6c0c0d`, with a loading screen that tells the truth |
+| Release 62 | built and checked, not online: it waits for the owner's yes, [docs/release-62.md](docs/release-62.md) |
 | With people | <https://rust-engine-test.wildshard.io> |
 | Without | <https://raynos.github.io/test-rust-engine-wildshard/> |
 | Engine 2.6 | 47 of 54 rows done, [docs/engine-2.6.md](docs/engine-2.6.md) |

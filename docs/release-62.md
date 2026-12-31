@@ -2,6 +2,9 @@
 
 Built and checked on 31 December 2026, not yet online.
 
+**It waits for the owner's yes.** All checks of the release passed, but on an iPhone 13 it takes 5 to 7 MB more graphics memory than 61.3, and more
+memory doesn't go out without that. Figures below.
+
 All eight large zones and Nine Dragon City are cooked anew, from the sources on main. Before, what was online came from several places.
 
 ## New for players
@@ -29,6 +32,16 @@ All eight large zones and Nine Dragon City are cooked anew, from the sources on 
 ## Not run before the release
 
 - Nobody has walked through the changed places by hand. Pictures of 38 places were held against 61.3, on high and on low
+
+## On an iPhone 13, against 61.3
+
+Low graphics, both releases on the same day, each visit begun at 36 °C. Three visits each, and no crash or reload in any of them.
+
+- **Speed is the same.** With a fixed picture of 747 x 1337 both hold 36 to 40 FPS at the start, the south gate, Cratefall and Nalati
+- **The page's own memory is the same:** 905 to 940 MB at the highest, 913 to 957 with 61.3
+- **Graphics memory at rest is higher in nearly every pair,** by 5 to 7 MB in the mean of a place: 152 against 145 MB at the start, 200 against 196 in Nalati.
+  At the highest 209 to 238 against 197 to 211. Our reckoning: more textures stay in low graphics, and at the start the additional tiles make 7 MB. Not proven yet
+- **With the picture's size left to the page** it was one or two steps smaller at three of four places, one visit each. That can be chance
 
 ## Known
 
