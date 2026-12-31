@@ -1,6 +1,6 @@
 // Sky Reach for phones: a plainer pack out of the whole one, for a file of its own that phones load, in low and high graphics.
 //
-//   node zones/sky-reach/tools/lean.ts IN.wspack OUT.wspack [METRES[,UNDER40] [SMALLEST [COARSER [WITHOUT]]]]
+//   node zones/sky-reach/tools/lean.ts IN.wspack OUT.wspack [METRES[,UNDER40] [SMALLEST [COARSER [WITHOUT [LEDGES [APART]]]]]]
 //
 // What the zone gathers as small or near (src/leave.ts) ends at METRES, and pieces under 40 cm at UNDER40. Without them both stay at the zone's own 350 m.
 // An iPhone loads a thing to a sixth of its distance, counted from the thing's box, in low and high graphics alike (8,192 pages / 25 = 328 rows):
@@ -40,8 +40,8 @@ interface Pack {
   instances: { mesh: number; material: number; xf: Ref; kind: string; far?: string; gone?: number; thin?: number; starts?: number; mover?: number; rounder?: number; shade?: boolean; solid?: boolean }[];
 }
 
-const [from, to, metres, smallest, coarser, without] = process.argv.slice(2);
-if (!from || !to) throw new Error('Usage: lean.ts IN.wspack OUT.wspack [METRES[,UNDER40] [SMALLEST [COARSER [WITHOUT]]]]');
+const [from, to, metres, smallest, coarser, without, ledges, apart] = process.argv.slice(2);
+if (!from || !to) throw new Error('Usage: lean.ts IN.wspack OUT.wspack [METRES[,UNDER40] [SMALLEST [COARSER [WITHOUT [LEDGES [APART]]]]]]');
 /** m: small things end here, unless their block is so wide that somebody at its end would see it shrink nearer than half of this */
 const [GONE, UNDER40] = (metres ?? '350').split(',').map(Number) as [number, number | undefined];
 /** Pieces under so many metres may end sooner still, if UNDER40 says so. Blocks get this only for so many triangles or more */
@@ -61,6 +61,12 @@ const EVEN = .95;
 const LEAST = Number(smallest ?? .5);
 /** m: how far a shape may move, see above. 0 leaves all as it is */
 const COARSER = Number(coarser ?? 0);
+/** A group of trees (src/crowns.ts) has one closed shell from afar, which spans the air between them as well. A computer shows it from 1 km on, a phone from 170 m, and there it was a balloon.
+ * So here trees more than APART metres from the others of their group get a shape of their own, unless they have fewer than so many SHOOTS. LINK as in src/crowns.ts */
+const CROWNS = { name: 'Wind in the canopy', link: 2, apart: Number(apart ?? 7), shoots: 8, corners: 12 } as const;
+/** m: where an island's plain ledges begin to go, and as a share of it, where they are gone. The room lets them shrink into the rock from 205 m on, and an iPhone draws a thing to a
+ * sixth of its distance: 1230. What ends can't also wait for the fine ledges to go, so then they are there near by too, a little smaller, inside the fine ones. 0: they stay for good */
+const PLAIN = { thin: Number(ledges ?? 0), gone: 1.25, small: .94 } as const;
 /** Names of things that are left out, see above */
 const WITHOUT = new Set((without ?? '').split(',').filter(Boolean));
 
@@ -137,6 +143,34 @@ const only = (m: Shape, triangle: (t: number) => boolean): Shape => {
 };
 const solid = new Set(pack.colliders.flatMap((c) => c.mesh ?? [])), wearers = new Map<number, number>(); for (const i of pack.instances) wearers.set(i.mesh, (wearers.get(i.mesh) ?? 0) + 1);
 const plain = (k: number): boolean => { const m = pack.meshes[k]!; return !solid.has(k) && !m.leaves && !m.foliage && !m.panels; };
+
+// 0. Groups of trees come apart where there is much air between them.
+const woods = { of: 0, into: 0 };
+for (const i of [...pack.instances]) {
+  const m = pack.meshes[i.mesh]!; if (!CROWNS.apart || m.name.split('/').at(-1) !== CROWNS.name || i.mover !== undefined || !m.leaves) continue;
+  if (wearers.get(i.mesh) !== 1 || i.xf.n !== 1 || solid.has(i.mesh) || m.idx.n % CROWNS.corners) throw new Error(`${m.name} isn't one group of whole shoots`);
+  interface Tree { shoots: number[]; lo: number[]; hi: number[] }
+  const p = floats(m.pos, 3), ix = numbers(m.idx), n = ix.length / CROWNS.corners, up = Array.from({ length: n }, (_, k) => k), top = (k: number): number => { while (up[k] !== k) k = up[k] = up[up[k]!]!; return k; };
+  const at = up.map((k) => [0, 1, 2].map((c) => { let sum = 0; for (let q = 0; q < CROWNS.corners; q++) sum += p[ix[k * CROWNS.corners + q]! * 3 + c]!; return sum / CROWNS.corners; }));
+  const parts = (): Tree[] => { const by = new Map<number, Tree>(); at.forEach((v, k) => { const id = top(k); let t = by.get(id); if (!t) by.set(id, (t = { shoots: [], lo: [...v], hi: [...v] })); t.shoots.push(k); for (let c = 0; c < 3; c++) { t.lo[c] = Math.min(t.lo[c]!, v[c]!); t.hi[c] = Math.max(t.hi[c]!, v[c]!); } }); return [...by.values()]; };
+  const away = (a: Tree, b: Tree): number => Math.hypot(...[0, 1, 2].map((c) => Math.max(0, a.lo[c]! - b.hi[c]!, b.lo[c]! - a.hi[c]!)));
+  for (let a = 0; a < n; a++) for (let b = a + 1; b < n; b++) if (Math.hypot(...less(at[a]!, at[b]!)) < CROWNS.link) up[top(a)] = top(b);
+  for (;;) {
+    const list = parts().sort((a, b) => a.shoots.length - b.shoots.length || a.shoots[0]! - b.shoots[0]!); let joined = false;
+    for (const small of list) {
+      const near = list.filter((t) => t !== small).sort((a, b) => away(small, a) - away(small, b) || a.shoots[0]! - b.shoots[0]!)[0];
+      if (near && (small.shoots.length < CROWNS.shoots || away(small, near) < CROWNS.apart)) { up[top(small.shoots[0]!)] = top(near.shoots[0]!); joined = true; break; }
+    }
+    if (!joined) break;
+  }
+  const list = parts(); woods.of++; woods.into += list.length; if (list.length === 1) continue;
+  list.forEach((t, k) => {
+    const its = new Set(t.shoots), shape = only(m, (q) => its.has(Math.floor(q * 3 / CROWNS.corners)));
+    if (!k) { pack.meshes[i.mesh] = shape; return; }
+    wearers.set(pack.meshes.length, 1); pack.instances.push({ ...i, mesh: pack.meshes.length }); pack.meshes.push(shape);
+  });
+}
+console.log(`${woods.of} groups of trees became ${woods.into}`);
 
 // 00. What a phone does without.
 const gone = { shapes: 0, triangles: 0 };
@@ -256,7 +290,8 @@ for (const i of shelves) {
   const boxes = (l: Uint32Array): Map<number, number[]> => { const its = new Map<number, number[]>(); for (const k of l) { const r = top(k); let q = its.get(r); if (!q) its.set(r, (q = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity])); for (let c = 0; c < 3; c++) { q[c] = Math.min(q[c]!, p[k * 3 + c]!); q[c + 3] = Math.max(q[c + 3]!, p[k * 3 + c]!); } } return its; }, was = boxes(all), is = boxes(less);
   for (const k of new Set(less)) { const a = was.get(top(k))!, b = is.get(top(k))!; for (let c = 0; c < 3; c++) { const wide = b[c + 3]! - b[c]!; if (wide > 1e-4) v[k * 3 + c] = a[c]! + (p[k * 3 + c]! - b[c]!) / wide * (a[c + 3]! - a[c]!); } }
   coarse.of += m.idx.n / 3; coarse.into += less.length / 3; const { gone: _, thin, rounder: __, ...rest } = i;
-  pack.instances.push({ ...rest, mesh: pack.meshes.length, far: 'auto', starts: thin! * EVEN, shade: false, solid: false }); pack.meshes.push({ ...only({ ...m, pos: put(v, 3), idx: put(less, 1) }, () => true), name: m.name.replace(/ledges$/, 'plain ledges') });
+  if (PLAIN.thin) for (const r of new Set([...less].map(top))) { const b = was.get(r)!; for (const k of new Set(less)) if (top(k) === r) for (let c = 0; c < 3; c++) { const mid = (b[c]! + b[c + 3]!) / 2; v[k * 3 + c] = mid + (v[k * 3 + c]! - mid) * PLAIN.small; } }
+  pack.instances.push({ ...rest, mesh: pack.meshes.length, ...(PLAIN.thin ? { far: 'none', thin: PLAIN.thin, gone: Math.ceil(PLAIN.thin * PLAIN.gone) } : { far: 'auto', starts: thin! * EVEN }), shade: false, solid: false }); pack.meshes.push({ ...only({ ...m, pos: put(v, 3), idx: put(less, 1) }, () => true), name: m.name.replace(/ledges$/, 'plain ledges') });
 }
 
 // 3. The smallest loose pieces of what rides are left out.
