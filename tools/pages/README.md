@@ -24,7 +24,7 @@ that it was worked out from beside it, and is changed only by more such runs.
 - **New shaders:** an iPhone makes each shader once and keeps it, about 2 s apiece, and one with another
   text is a new one. Ask before a release: `cargo run --release -p client --bin shaders -- <data of the
   release> --against tools/pages/before.shaders`. It ends red if one is new, and says whose. `publish.sh`
-  doesn't ask by itself. `before.shaders` is the list of 62; after a release the program of the commit that is
+  doesn't ask by itself. `before.shaders` is the list of 62.1; after a release the program of the commit that is
   online writes the next one: `shaders <data online> > tools/pages/before.shaders`.
 - What somebody measured on a real iPhone comes in with `--phone=<file>`. Without it the log says
   that nobody looked.

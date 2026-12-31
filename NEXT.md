@@ -14,12 +14,12 @@ is off. What is open stands in section 5.
 
 | What | State |
 |---|---|
-| Page | release 62, `57286481`, all large zones cooked anew from `main` |
+| Page | release 62.1, `8ce9d28b`, the city's railings on phones |
 | With people | <https://rust-engine-test.wildshard.io> |
 | Without | <https://raynos.github.io/test-rust-engine-wildshard/> |
 | Engine 2.6 | 47 of 54 rows done, [docs/engine-2.6.md](docs/engine-2.6.md) |
 | Engine 2.7 | 27 of 44 rows done, [docs/engine-2.7.md](docs/engine-2.7.md) |
-| Known faults | [docs/release-62.md](docs/release-62.md) |
+| Known faults | [docs/release-62.1.md](docs/release-62.1.md), [docs/release-62.md](docs/release-62.md) |
 
 **Not reached, plainly:** 1,450 MB of graphics memory (online takes 3,262 in the Village and 3,502 on the way to the market), 120 FPS
 at the Night Market (about 56), and the full city on computers with less than 8 GB.
@@ -118,8 +118,8 @@ triangle. Each corner is worked out once into a store of our own, and each dot r
 
 ### 2.7 The city on iPhones, with solid railings
 
-- **The railings are done:** drawn and solid, in the one file that all phones load, for 0.94 MB more to download. No second file is
-  needed for them. How: `zones/nine-dragon-v2/tools/phones`. Not yet online, and not yet seen on an iPhone.
+- **The railings are online:** drawn and solid, in the one file that all phones load, for 0.94 MB more to download. No second file is
+  needed for them. How: `zones/nine-dragon-v2/tools/phones`. Online since 62.1.
 
 What follows is about windows and colours: a new file for phones. The first try was held back: bare walls where there are windows today, and 209 MB at the highest against 198.
 

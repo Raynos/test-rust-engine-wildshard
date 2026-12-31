@@ -1,6 +1,6 @@
 # Release 62.1
 
-Not yet online.
+Online since 31 December 2026: 12:48 with people, 12:52 at GitHub's address.
 
 The city's railings on phones. The engine is that of 62 to the byte, and so are all other zones.
 
@@ -18,6 +18,24 @@ The city's railings on phones. The engine is that of 62 to the byte, and so are 
 ## Going online
 
 - The way back is 62 with its world
+
+## On an iPhone 13, against 62
+
+Fixed picture of 702 x 1256, order 62, 62.1, 62.1, 62, each visit begun at 36 °C or below. Seven visits in all, and no crash, reload or error in any.
+
+| Mean of five places in the city | 62    | 62.1  |
+|---------------------------------|-------|-------|
+| FPS                             | 45.9  | 45.8  |
+| 95th percentile, ms             | 28.7  | 28.9  |
+| The page's memory at rest, MB   | 859   | 827   |
+| Graphics memory at rest, MB     | 177.1 | 172.2 |
+
+- **Memory:** 62 differed from itself by up to 141 MB of page memory at one place, so 62.1 isn't proven lighter. No rise is to be seen
+- **On foot, straight at the railings of two stairs, four times:** stopped each time. With 62 one went through each time and fell
+- **On foot through the south gate:** open. With 62 one stood still 7 m before the border
+- **Five minutes on foot with the picture's size left to the page:** 41 FPS in the middle, page 823 and graphics 184 MB at the highest. 5 of the 300 seconds were
+  under 30 FPS, all within 8 s in the south street, while the picture fell from nine tenths to half its size. 62 did the same this morning at the start in the Village,
+  where the city's railings aren't. 62 wasn't walked, so the railings may still have a part in it
 
 ## Known
 

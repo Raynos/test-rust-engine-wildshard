@@ -240,6 +240,7 @@ The parts below were written on 27 and 28 December, and their numbers are of tha
 11. **Release 61.2:** online since 30 December. Sky Reach's original, the last of the nine zones. [What is in it](release-61.2.md)
 12. **Release 61.3:** online since 30 December. A loading screen that tells the truth, and a stuck hoverboard frees itself. [What is in it](release-61.3.md)
 13. **Release 62:** online since 31 December. All large zones and the city cooked anew from `main`. [What is in it](release-62.md)
+14. **Release 62.1:** online since 31 December. The city's railings on phones, drawn and solid. [What is in it](release-62.1.md)
 
 **Beside all of these runs [the 1 GB plan](memory-1gb-plan.md).** Its steps ride with whichever release they are ready for.
 
