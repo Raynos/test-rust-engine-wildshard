@@ -20,6 +20,7 @@ export const MAY_LACK: Record<string, string> = {
   'client_bg.js': 'the name by which the built engine asks for its functions, and no file',
   'life_bg.js': 'the name by which the built engine asks for its functions, and no file',
   'isolate.js': 'online.ts writes it as the page goes online, and loading.js asks for it only where it is',
+  'phone_world.wsworld': 'loading.js only looks whether the list of files has it: a release without files of the iPhones\' own has none',
   'page.html': 'online.ts writes it as the page goes online, and states.js asks for it only where it is',
 };
 
