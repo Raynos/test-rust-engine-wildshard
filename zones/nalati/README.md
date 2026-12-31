@@ -22,6 +22,7 @@ commit in `source.json`; the room's code is in `src/room`.
 | --- | ---: | --- |
 | Trees | 122 to 203 m | the room's own far cards, for good |
 | Cliffs | 95 m | the room's own far build, for good |
+| Scree | 95 m | the room's own far build, to 1.1 km |
 | Loose rocks | 300 m | a plain rock of about 50 points, to 1.1 km |
 | Ferns, herbs, reeds, ledge grass, fallen blocks | 500 m | nothing |
 

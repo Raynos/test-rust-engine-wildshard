@@ -135,7 +135,9 @@ export async function convert(room: Room, zone: Zone, maps: Meadow, world: Objec
       if (full) far(full, 'none', WALL);
     }
     // Past that the room has a plain build at the very same places, 140 triangles a wall. The shader hides it as far as the full one stands.
-    const rest = copies('far cliffs', plain(s.far.geometry, 'aColor'), material(land.rock, { ...kindOf, shown: WALL.shown }, { ...sides, alpha: 'mask', cutoff: .5 }), list); if (rest) throwsShade(rest, false);
+    const rest = copies('far cliffs', plain(s.far.geometry, 'aColor'), material(land.rock, { ...kindOf, shown: WALL.shown }, { ...sides, alpha: 'mask', cutoff: .5 }), list); if (!rest) continue;
+    // Scree is patches of small stones, up to four metres wide. From very far the summit under them sinks to a few triangles, and one patch hung 43 m over it. They end like the lying rocks, at 1.1 km. The walls stay.
+    throwsShade(rest, false); if (!wall) far(rest, 'none', ROCK_LAST);
   }
   // (the room never draws these from more than its middle build)
   copies('fallen blocks', plain((kit as any).block.mid, 'aColor'), loose, w.cliffs.talusAt.map((t: any) => t.m));
