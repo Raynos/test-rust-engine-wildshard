@@ -13,7 +13,7 @@ committed last (`--here`: as they lie in the folder), and opens the cooked file 
 - somebody on foot can't get along a walk, there and back.
 
 It ends with 0 if all is there, 1 if something is missing, 2 if a file can't be read. `tools/pages/publish.sh` runs it
-over the ten files before it uploads anything.
+over all files before it uploads anything.
 
 **It needs** `zones/<zone>/fingerprint.json`, which `wshard build <zone>` writes. The file has to be called `<zone>.wshard`, or
 `<something>-<zone>.wshard`. `lean_<zone>.wshard`, the plainer file for phones (docs/low.md), is held to the same list: what is

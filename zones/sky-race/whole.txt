@@ -1,0 +1,8 @@
+# What has to be in this zone's cooked file. tools/whole/README.md says how it is read.
+space outside
+walk north-south | 0.00,0.01,-246.00 0.00,0.01,-200.00 0.00,0.01,-120.00 0.00,0.04,-60.00 0.00,0.03,60.00 0.00,0.01,120.00 0.00,0.01,200.00 0.00,0.01,246.00
+walk west-east | -246.00,0.01,0.00 -200.00,0.01,0.00 -120.00,0.01,0.00 -60.00,0.04,0.00 60.00,0.03,0.00 120.00,0.00,0.00 200.00,0.00,0.00 246.00,0.00,0.00
+place the north lane | 0.00,0.01,-120.00 | outside
+place the south lane | 0.00,0.01,120.00 | outside
+place the west lane | -120.00,0.01,0.00 | outside
+place the east lane | 120.00,0.00,0.00 | outside

@@ -11,6 +11,9 @@ const CELL: f32 = format::GROUND_CELL;
 const DT: f32 = 1.0 / 60.0;
 /// Above or below a point by more than this, somebody is on another floor.
 const HIGH: f32 = 2.5;
+/// As far round somebody as the game asks for what is solid, `AROUND` in `feet.rs`. Within the 200 m of `physics::ROUND`
+/// Nine Dragon City has more than fits at once, and the asking never ends.
+const AROUND: f32 = 150.0;
 
 pub struct Ground<'a> {
     zone: &'a Zone,
@@ -40,7 +43,7 @@ impl<'a> Ground<'a> {
         let mut asks = [Ask::Tables { zone: 0 }; 8];
         let mut quiet = 0;
         while quiet < self.near.len() {
-            let n = self.touch.plan(&self.near, at, velocity, &mut asks);
+            let n = self.touch.plan_round(&self.near, at, velocity, AROUND, &mut asks);
             quiet = if n == 0 { quiet + 1 } else { 0 };
             for a in &asks[..n] {
                 match *a {
