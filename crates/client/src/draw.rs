@@ -2614,6 +2614,7 @@ async fn run(
         params.trials.tight = false;
     }
     params.made = crate::params::files_for(params.made, params.low, phone, params.trials.tight, plainer);
+    tell(scope, "plainer", &crate::params::taken(&params.made));
     crate::looks::try_out(&params);
     if params.real() {
         params.pipelines = 0;

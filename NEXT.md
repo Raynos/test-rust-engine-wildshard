@@ -131,9 +131,8 @@ A new file for iPhones only. The first try was held back: bare walls where there
 - **The bar:** whatever has windows, light or a sign today has them in the new file too. At rest at most 160 MB, at the highest 198, and
   the south gate no heavier than today (396,000 triangles). Measured on a real iPhone 13, the south gate first.
 - **The loading screen knows them** since 30 December (`web/loading.js`, on `main`, not online yet): on an iPhone it adds up the `phone_` files if the
-  release has a world file for them. Still wrong on a computer with little graphics memory: it loads the plainer city, and the page adds up the full
-  one. The page already listens to a word of the engine, `plainer`; the engine doesn't say it yet. Its few lines were written but never compiled,
-  so they aren't in `main`: `params.rs`, next to `is_plain`, and `draw.rs`, right after `files_for`.
+  release has a world file for them. A computer with little graphics memory loads the plainer city, and the engine tells the page so with the word
+  `plainer` (`params::taken`), so its number is right there too. On `main`, not online yet.
 - **Then a question to Jake:** about 1.4 MB more memory on an iPhone, and 48 MB more on the site.
 
 ### 2.8 The next cook of Sky Reach

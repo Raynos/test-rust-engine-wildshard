@@ -1022,6 +1022,11 @@ pub fn files_for(made: String, low: bool, phone: bool, packed: bool, plainer: bo
     }
 }
 
+/// Which versions a page takes that goes by these names, the best first, for the loading screen: it adds up the same files.
+pub fn taken(made: &str) -> String {
+    versions(made).collect::<Vec<_>>().join(",")
+}
+
 /// Whether a page that goes by these names takes a plainer file for this zone. It is there if its tables are.
 pub fn is_plain(made: &str, name: &str) -> bool {
     plainer(made, name).is_some()
@@ -1150,6 +1155,7 @@ mod tests {
             });
             for (low, phone, packed, small, v) in ways {
                 let made = files_for(names.clone(), low, phone, packed, small);
+                assert_eq!(taken(&made).split(',').next(), Some(v), "the loading screen hears of it");
                 let at = beside(&made, "world", "wsworld");
                 assert_eq!(at, format!("./data/{v}world-1.wsworld"), "{there:?}, low {low}, phone {phone}, packed {packed}, small {small}");
                 assert_eq!(with(&at, &made, "kinds"), format!("./data/{v}world-2.kinds"), "a world and its kinds go together");
