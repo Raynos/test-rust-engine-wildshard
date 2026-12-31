@@ -552,6 +552,11 @@ impl From<String> for JsString {
         JsString(s.into())
     }
 }
+impl From<&JsString> for String {
+    fn from(s: &JsString) -> String {
+        s.as_string().unwrap_or_default()
+    }
+}
 
 /// What a closure may be called with.
 pub trait FromJs {

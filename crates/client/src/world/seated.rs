@@ -1073,7 +1073,7 @@ impl Kind {
             // One like the sea shows its own colours there: the world's sky is far above it.
             let known = sky != NONE && sky == f.skies[0] && i == 0;
             row.amb_down[3] = self.at.tables.map_or(0.0, |t| {
-                ZoneRow::own(t.live, known.then_some(t.materials + s.sky_material))
+                ZoneRow::own(t.live, known.then(|| t.materials + s.sky_material))
             });
             row
         });
