@@ -101,7 +101,8 @@ Bones in a compute step, weighing in the vertex shader; whether a pool of finish
 Brasscap has 566 recorded lines, Driftwood 505, Pine Hollow 374, Nine Dragon 2,890. Usable without quests: 92 in Driftwood, 108 in
 Pine Hollow. Brasscap has 112 such lines, but only 35 of them are recorded (matched by number and words), so its quest lines come first. The other five rooms have none: text there, and the mouth follows the letters as in Sky Reach's room. `AudioDecoder` takes bare
 Opus in Chrome and in Safari from 26; where it is missing, the line stays text. Decode at play, keep a few lines, never a whole set (a
-minute is 11.5 MB). No sound file goes into git, and nothing goes online before the licences of the voice tools are read.
+minute is 11.5 MB). The recordings are in git, in each zone's
+`people/voices` (since 30 December).
 
 ### Never silent on E
 

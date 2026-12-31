@@ -921,6 +921,10 @@ impl Feet {
                 None => touch.plan_here(near, here, wide, down, asks),
             };
         }
+        // Whoever was put back and found no ground may wait for a piece that isn't right below them.
+        if let Some(needs) = self.walker.filter(|_| rides.is_none()).and_then(|w| w.looks_for()) {
+            n += touch.plan_way(near, needs, &mut asks[n..]);
+        }
         // Who falls needs all that is below, long before they are there.
         if falls && rides.is_none() {
             n += touch.plan_here(near, here, wide, DROP, &mut asks[n..]);

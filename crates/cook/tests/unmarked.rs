@@ -45,6 +45,7 @@ fn surface_land(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {{
         textures: 2,
         max_offset: 0.0,
         uses_extra: vec![],
+        kinds: None,
         animated: false,
     });
     let base = b.json.materials[0].clone();

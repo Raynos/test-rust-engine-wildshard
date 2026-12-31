@@ -34,6 +34,52 @@ fn whoever_falls_before_they_ever_stood_comes_to_the_nearest_ground() {
     }
 }
 
+/// Somebody begins high over an island, as after flying there, and never stood anywhere. They run off its edge while they still fall, or
+/// they began beside it already. The ground lies deeper under where they began than the search round that place looks.
+#[test]
+fn whoever_begins_high_up_and_misses_the_ground_comes_down_to_it() {
+    for high in [40.0, 70.0, 100.0, 150.0, 400.0] {
+        let t = land(&block(Vec3::new(-5., -20., -5.), Vec3::new(5., 0., 5.)), false);
+        for (x, runs) in [(0.0, Vec3::X), (20.0, Vec3::ZERO)] {
+            let mut w = on(Vec3::new(x, high, 0.0));
+            let mut secs = 0.0;
+            while w.counts.rescued == 0 {
+                go(&t, &mut w, runs, DT);
+                secs += DT;
+                assert!(secs < 30.0, "{high} {x}: {w:?}");
+            }
+            go(&t, &mut w, Vec3::ZERO, 3.0);
+            assert!(w.stands_on().is_some() && !w.is_lost() && w.feet().y.abs() < 0.05 && w.counts.rescued == 1, "{high} {x}: {w:?}");
+        }
+    }
+}
+
+/// Far from all ground there is nothing to be put back onto. They wait where they began and don't fall again and again. But whoever
+/// steers falls again after a little while, and gets on. All the while it is known that they are lost.
+#[test]
+fn whoever_finds_no_ground_far_and_wide_is_not_held_for_ever() {
+    let t = land(&block(Vec3::new(-5., -400., -5.), Vec3::new(5., 0., 5.)), false);
+    let mut w = on(Vec3::new(300.0, 120.0, 0.0));
+    while w.counts.rescued == 0 {
+        go(&t, &mut w, Vec3::ZERO, DT);
+        assert!(w.feet().y > -500.0, "{w:?}");
+    }
+    let there = w.feet();
+    for _ in 0..1200 {
+        go(&t, &mut w, Vec3::ZERO, DT);
+        assert!(w.feet() == there && w.is_lost() && w.counts.rescued == 1, "{w:?}");
+    }
+    let (mut moved, mut far) = (0, 0.0_f32);
+    for _ in 0..1200 {
+        let from = w.feet();
+        go(&t, &mut w, Vec3::X, DT);
+        moved += u32::from(w.feet() != from);
+        far = far.max(w.feet().x - 300.0);
+        assert!(w.is_lost(), "{w:?}");
+    }
+    assert!(moved > 400 && far > 5.0, "{moved} of 1200 frames, {far} m: {w:?}");
+}
+
 /// Land that is one sheet with nothing under it but a rock far off and 150 m down, as hills are from inside. A bridge
 /// stands on it, 40 m up, and another one 120 m up.
 fn hill() -> Touch {

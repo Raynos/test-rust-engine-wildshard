@@ -80,10 +80,17 @@ pub struct Grid {
     pub log2: i32,
 }
 
+/// The finest grid there is, as `Grid::log2`: 1/8192 m.
+pub const FINEST: i32 = 13;
+
 impl Grid {
     /// The finest grid (at most 1/8192 m) that holds the box.
     pub fn fit(min: Vec3, max: Vec3) -> Self {
-        for log2 in (-4..=13).rev() {
+        Self::fit_to(min, max, FINEST)
+    }
+    /// The same, but no finer than `finest` says, as `Grid::log2`: 8 is 1/256 m.
+    pub fn fit_to(min: Vec3, max: Vec3, finest: i32) -> Self {
+        for log2 in (-4..=finest).rev() {
             // Whole metres (or steps, if larger), so that adding the origin is exact.
             let unit = 2f64.powi((-log2).max(if log2 > 9 { 9 - log2 } else { 0 }));
             let origin = min.as_dvec3().to_array().map(|v| (v / unit).floor() * unit);
@@ -130,6 +137,8 @@ pub struct Mesh {
     pub tris: Vec<[u32; 3]>,
     /// By point `Surfaces::more`, for the simplifier. Empty where none has any.
     pub more: Vec<[i8; 3]>,
+    /// By point `Surfaces::kind_of`, for the simplifier. Empty where none has any.
+    pub kinds: Vec<u64>,
 }
 
 impl Mesh {

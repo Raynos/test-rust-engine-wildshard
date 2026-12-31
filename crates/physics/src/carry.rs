@@ -998,6 +998,8 @@ fn gives_way(
         .then(|| still.sweep(near, &roomy, at, up))
         .flatten()
         .filter(meets)
+        // What a lift takes them close past is no reason to go: only what they themselves would meet.
+        .filter(|_| !passes || still.sweep(near, body, at, up).is_some_and(|h| meets(&h)))
     else {
         return (Vec3::ZERO, false);
     };

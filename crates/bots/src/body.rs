@@ -283,6 +283,10 @@ impl Body {
             None => {
                 let round = Vec3::splat(wide + REACH);
                 world.fetch(touch, &self.near, at, Vec3::Y * -down, round);
+                // Whoever was put back and found no ground may wait for a piece that isn't right below them.
+                if let Some([at, way, wide]) = self.walker.looks_for() {
+                    world.fetch(touch, &self.near, at, way, wide);
+                }
             }
         }
         if std::mem::take(&mut self.is_new) {

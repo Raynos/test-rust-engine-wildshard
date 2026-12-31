@@ -281,7 +281,7 @@ fn simpler(list: &[(Tri, u8)], error: f64, tiles: bool) -> Vec<(Tri, u8)> {
             ring: false,
             carry: false,
             rough: true,
-            parts: false, faint: 0.0, stays: false, near: false, tells: false, strip: 0.0, own: 0.0, least: 0.0, seen: 0.0, beads: 0.0, together: false, piece: 1.0 / 3.0,
+            parts: false, faint: 0.0, stays: false, near: false, tells: false, strip: 0.0, own: 0.0, least: 0.0, seen: 0.0, beads: 0.0, together: false, carries: false, piece: 1.0 / 3.0,
         };
         let groups: Vec<_> = groups.into_values().collect();
         let done: Vec<Vec<[Vert; 3]>> = groups

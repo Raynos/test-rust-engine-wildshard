@@ -21,6 +21,7 @@ fn zone(shaders: &[(&str, Alpha, String)]) -> PackBuilder {
             textures: 0,
             max_offset: 0.0,
             uses_extra: vec![],
+            kinds: None,
             animated: false,
         });
         b.json.materials.push(Material {

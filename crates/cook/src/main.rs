@@ -68,6 +68,12 @@ fn run(args: &[String]) -> Result<(), String> {
             println!("{path}: everything has a place");
             Ok(())
         }
+        // Can the zone's own shape be brought down to its last one? The first thing to ask of a new pack.
+        [cmd, path] if cmd == "far" => {
+            cook::far(&read(path)?, &cook::Options { progress: true, ..Default::default() })?;
+            println!("{path}: its last shape has room");
+            Ok(())
+        }
         [cmd, path] if cmd == "check" => {
             let file = read(path)?;
             println!("{}", cook::cooked_by(&file)?);
@@ -263,7 +269,7 @@ fn run(args: &[String]) -> Result<(), String> {
             println!("{}", world.report);
             Ok(())
         }
-        [input, output, how @ ..] if how.iter().all(|h| h == "rounded" || h == "shut" || h == "outside" || h == "cliffs" || h == "ring" || h.starts_with("bodies=") || h == "pieces" || h.starts_with("pieces=") || h.starts_with("piece=") || h.starts_with("sooner=") || h.starts_with("near=") || h.starts_with("shut=") || h.starts_with("held=") || h.starts_with("light=") || h.starts_with("lists=") || h.starts_with("merged=") || h.starts_with("calm=")) => {
+        [input, output, how @ ..] if how.iter().all(|h| h == "rounded" || h == "shut" || h == "outside" || h == "cliffs" || h == "ring" || h.starts_with("bodies=") || h == "pieces" || h.starts_with("pieces=") || h.starts_with("piece=") || h.starts_with("sooner=") || h.starts_with("near=") || h.starts_with("shut=") || h.starts_with("held=") || h.starts_with("light=") || h.starts_with("lists=") || h.starts_with("merged=") || h.starts_with("calm=") || h == "single" || h == "posts" || h == "alone" || h.starts_with("far-grid=")) => {
             let light = how.iter().find_map(|h| h.strip_prefix("light=")).map(read).transpose()?.map(std::sync::Arc::new);
             let pack = read(input)?;
             // Before anything else reads them: `shut` looks at the pack's border even before the cook begins.
@@ -272,7 +278,7 @@ fn run(args: &[String]) -> Result<(), String> {
                 cook::shader::may_stand(&cook::wspack::Pack::read(&pack)?)?;
                 light.iter().try_for_each(|l| cook::room::may_cook(l).map_err(|e| format!("light=: {e}")))?;
             }
-            let mut options = cook::Options { progress: true, rounded: how.iter().any(|h| h == "rounded"), light, lists: lists(how)?, merged: merged(how)?, cliffs: how.iter().any(|h| h == "cliffs"), ring: how.iter().any(|h| h == "ring"), pieces: pieces(how)?, ..Default::default() };
+            let mut options = cook::Options { progress: true, rounded: how.iter().any(|h| h == "rounded"), light, lists: lists(how)?, merged: merged(how)?, cliffs: how.iter().any(|h| h == "cliffs"), ring: how.iter().any(|h| h == "ring"), pieces: pieces(how)?, single: how.iter().any(|h| h == "single"), posts: how.iter().any(|h| h == "posts"), alone: how.iter().any(|h| h == "alone"), ..Default::default() };
             if let Some(path) = how.iter().find_map(|h| h.strip_prefix("bodies=")) {
                 options.bodies = named(path)?;
             }
@@ -282,6 +288,10 @@ fn run(args: &[String]) -> Result<(), String> {
             // `piece=6`: how finely the kept ones stay, see `Options::piece`.
             if let Some(n) = how.iter().find_map(|h| h.strip_prefix("piece=")) {
                 options.piece = n.parse().ok().filter(|v| (1.0..=100.0).contains(v)).ok_or(format!("piece={n}: a number from 1 to 100"))?;
+            }
+            // `far-grid=8`: what stands in from afar has its places on a grid of 1/256 m, see `Options::far_grid`.
+            if let Some(n) = how.iter().find_map(|h| h.strip_prefix("far-grid=")) {
+                options.far_grid = n.parse().ok().filter(|n| (6..=cook::mesh::FINEST).contains(n)).ok_or(format!("far-grid={n}: 6 to 13, for steps of 1/64 to 1/8192 m"))?;
             }
             // `near=x,z,60`: a quick look at what lies round that place, see `near`. The borders of so little don't matter.
             options.near = how.iter().find_map(|h| h.strip_prefix("near=")).map(cook::near::Near::read).transpose()?;
@@ -301,7 +311,7 @@ fn run(args: &[String]) -> Result<(), String> {
             println!("{report}");
             Ok(())
         }
-        _ => Err("usage: cook <in.wspack> <out.wshard> [rounded] [shut or shut=<the file it made before>] [held=<open borders>] [near=x,z,metres for a trial] [ring: holds the inner corners of the road ring in the zone's last shape, for land that doesn't reach it] [pieces or pieces=<a file with x y z and metres a line>: loose pieces of 8 m and more stay in the last ordinary step as far as there is room, those of the file first, then the longest] [bodies=<a file like it>: these keep their outline from all sides there, by a plain body if need be, or nothing is cooked] [sooner=<a file like it>: these stay in the steps before that, seen from 500 m on] [lists=0.75,1.3: how wide lists of copies are] [merged=60000,20000: with how few triangles together copies join the zone's shape, far off and at once] [calm=<how names of shapes begin>:<metres>[:<below this height>], shapes whose edges are cut from there on and not from 3 m] [cliffs: a cliff on the line where the road ring begins closes it in the zone's last shape, for zones with mountains] [outside: for a pack from somebody one doesn't know] | cook check <file.wshard> | cook border <file.wshard> | cook holes <in.wspack>... \
+        _ => Err("usage: cook <in.wspack> <out.wshard> [rounded] [shut or shut=<the file it made before>] [held=<open borders>] [near=x,z,metres for a trial] [ring: holds the inner corners of the road ring in the zone's last shape, for land that doesn't reach it] [pieces or pieces=<a file with x y z and metres a line>: loose pieces of 8 m and more stay in the last ordinary step as far as there is room, those of the file first, then the longest] [bodies=<a file like it>: these keep their outline from all sides there, by a plain body if need be, or nothing is cooked] [sooner=<a file like it>: these stay in the steps before that, seen from 500 m on] [lists=0.75,0.15: how wide lists of copies are, and what an addition may cost, in a zone of more than 1,500 shapes that leave] [merged=60000,20000: with how few triangles together copies join the zone's shape, far off and at once] [calm=<how names of shapes begin>:<metres>[:<below this height>], shapes whose edges are cut from there on and not from 3 m] [cliffs: a cliff on the line where the road ring begins closes it in the zone's last shape, for zones with mountains] [single: one step for what leaves and fits a page, for a zone of thousands of small things] [posts: a roof's posts stay as long as the roof, up to 2 km] [alone: small things that leave never share a shape] [far-grid=8: what stands in from afar is stored in steps of 1/256 m] [outside: for a pack from somebody one doesn't know] | cook far <in.wspack> | cook check <file.wshard> | cook border <file.wshard> | cook holes <in.wspack>... \
                   | cook compare <old.wshard> <new.wshard> [anyway] \
                   | cook world <layout.json> <out.wsworld> | cook pieces <in.wspack> \
                   | cook repack <in.wshard> <out.wshard> [alone] | cook renew <in.wshard> <out.wshard> [its pack, for smaller pictures] [--near-first] \
@@ -313,11 +323,11 @@ fn run(args: &[String]) -> Result<(), String> {
     }
 }
 
-/// `lists=0.5,1.1`, or what is usual: see `cook::Options::lists`.
+/// `lists=0.5,0.2`, or what is usual: see `cook::Options::lists`.
 fn lists(how: &[String]) -> Result<[f64; 2], String> {
     let Some(said) = how.iter().find_map(|h| h.strip_prefix("lists=")) else { return Ok(cook::Options::default().lists) };
-    let two: Vec<f64> = said.split(',').map_while(|n| n.parse().ok()).filter(|n| (0.05..=4.0).contains(n)).collect();
-    <[f64; 2]>::try_from(two).map_err(|_| format!("lists={said}: two numbers from 0.05 to 4 are expected"))
+    let two: Vec<f64> = said.split(',').map_while(|n| n.parse().ok()).filter(|n| (0.0..=1000.0).contains(n)).collect();
+    <[f64; 2]>::try_from(two).map_err(|_| format!("lists={said}: two numbers from 0 to 1000 are expected"))
 }
 
 /// `merged=6000,2000`, or what is usual: see `cook::Options::merged`.

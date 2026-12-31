@@ -36,6 +36,7 @@ fn surface_puff(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface { return Surf
         textures: 0,
         max_offset: 1.0,
         uses_extra: vec![],
+        kinds: None,
         animated: false,
     });
     let surface = Some(SurfaceUse { shader: 0, params: vec![], textures: vec![] });

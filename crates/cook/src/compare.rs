@@ -40,6 +40,7 @@ pub fn switches(o: &crate::Options) -> String {
     if o.ring {
         on.push(RING_TOLD.to_string());
     }
+    on.extend(MORE.iter().filter(|m| (m.2)(o)).map(|m| m.1.to_string()));
     if let Some(n) = &o.near {
         on.push(format!("A TRIAL: only {} m round {}, {}", n.reach, n.at.x, n.at.y));
     }
@@ -53,6 +54,14 @@ const CLIFFS: u32 = 1 << 11;
 /// `Options::ring`.
 const RING: u32 = 1 << 12;
 const RING_TOLD: &str = "a ring's inner corners held in the last shape";
+/// Each further one: its bit, its words, and whether a cook has it on.
+type More = (u32, &'static str, fn(&crate::Options) -> bool);
+const MORE: [More; 4] = [
+    (1 << 10, "one step for what fits a page", |o| o.single),
+    (1 << 13, "posts stay as long as their roof", |o| o.posts),
+    (1 << 14, "what stands in from afar on a coarser grid", |o| o.far_grid != crate::mesh::FINEST),
+    (1 << 15, "nothing shares a shape", |o| o.apart()),
+];
 const NAMES: [&str; 8] =
     ["rounded", "light of another pack", "borders held", "another source_error or color_tolerance", "A TRIAL round one place, not for a release", "lists of copies of another width", "copies merge under another number of triangles", "longer edges on some shapes"];
 /// The fifth of them: see `near`.
@@ -63,13 +72,13 @@ pub fn bits(o: &crate::Options) -> u32 {
     let usual = crate::Options::default();
     let other = (o.source_error, o.color_tolerance) != (usual.source_error, usual.color_tolerance);
     let on = [o.rounded, o.light.is_some(), !o.open.is_empty(), other, o.near.is_some(), o.lists != usual.lists, o.merged != usual.merged, !o.calm.is_empty()];
-    let told = TOLD | if o.cliffs { CLIFFS } else { 0 } | if o.ring { RING } else { 0 };
+    let told = TOLD | if o.cliffs { CLIFFS } else { 0 } | if o.ring { RING } else { 0 } | MORE.iter().filter(|m| (m.2)(o)).map(|m| m.0).sum::<u32>();
     on.into_iter().enumerate().fold(told, |all, (i, on)| all | u32::from(on) << (i + 2))
 }
 
 /// The same in words. None: the file is from before they said so.
 pub fn told(bits: u32) -> Option<String> {
-    let on: Vec<&str> = (0..NAMES.len()).filter(|i| bits >> (i + 2) & 1 == 1).map(|i| NAMES[i]).chain((bits & CLIFFS != 0).then_some("cliffs close the ring's line")).chain((bits & RING != 0).then_some(RING_TOLD)).collect();
+    let on: Vec<&str> = (0..NAMES.len()).filter(|i| bits >> (i + 2) & 1 == 1).map(|i| NAMES[i]).chain((bits & CLIFFS != 0).then_some("cliffs close the ring's line")).chain((bits & RING != 0).then_some(RING_TOLD)).chain(MORE.iter().filter(|m| bits & m.0 != 0).map(|m| m.1)).collect();
     (bits & TOLD != 0).then(|| if on.is_empty() { "none".into() } else { on.join(", ") })
 }
 
@@ -178,5 +187,24 @@ mod tests {
         assert!(x == "without `rounded`" && y == "with `rounded`");
         let light = own(crate::Options { rounded: true, light: Some(Default::default()), ..Default::default() });
         assert_eq!(held([&round, &light], [Some(true); 2]), ["rounded", "rounded, light of another pack"]);
+    }
+
+    #[test]
+    fn a_file_tells_each_further_switch_and_no_other() {
+        let usual = crate::Options::default;
+        let all = [
+            crate::Options { single: true, ..usual() },
+            crate::Options { posts: true, ..usual() },
+            crate::Options { far_grid: 8, ..usual() },
+            crate::Options { alone: true, ..usual() },
+            crate::Options { ring: true, ..usual() },
+        ];
+        let words: Vec<String> = all.iter().map(|o| told(bits(o)).expect("it says so")).collect();
+        for (o, w) in all.iter().zip(&words) {
+            assert_eq!(&switches(o), w, "the report and the file say the same");
+            assert!(w != "none" && !w.contains(','), "one switch and no other: {w}");
+            assert_eq!(bits(o) & TRIAL, 0, "that would keep it out of every world");
+        }
+        assert_eq!(words.iter().collect::<std::collections::BTreeSet<_>>().len(), all.len());
     }
 }

@@ -238,6 +238,9 @@ json! {
         textures: u32,
         max_offset: f32,
         uses_extra: Vec<String>,
+        /// Those of them that name a kind, such as the number of a picture: no triangle joins two.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        kinds: Option<Vec<String>>,
         animated: bool,
     }
     Texture {

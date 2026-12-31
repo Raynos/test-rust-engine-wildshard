@@ -6,6 +6,7 @@
 //   ... run.ts --query 'pools=tiny&hiding=0' --name tiny                         the page's own options, and a name
 //   ... run.ts --does fly --trials 'as it is;held={hold:1};more={writes:119}'    one flight after another, each with a trial of `testMode`
 //   ... run.ts --empty                                                           a first visit: nothing of the world is on the phone yet
+//   ... run.ts --zones brasscap --eye 'brasscap=-1,1,-18.1,1.6,-154.9,2.487,-0.12'  another place: cell x and z, x, y, z, yaw, pitch
 //   ... run.ts --empty --query 'low=1&fresh=17'                                  and no shader either: another number each time
 //
 // The phone is shared. A run started by hand only puts itself into the phone's queue, whose keeper cools the phone, holds
@@ -24,7 +25,7 @@ const ROOT = resolve(import.meta.dirname, "../..");
 const { values: o } = parseArgs({ options: {
   zones: { type: "string", default: "village" }, query: { type: "string", default: "" }, name: { type: "string", default: "run" },
   out: { type: "string" }, seconds: { type: "string", default: "8" }, radius: { type: "string", default: "90" }, start: { type: "string", default: "180" }, does: { type: "string", default: "stand,fly,walk" }, trials: { type: "string" },
-  wait: { type: "string", default: "10" }, empty: { type: "boolean", default: false },
+  eye: { type: "string", default: "" }, wait: { type: "string", default: "10" }, empty: { type: "boolean", default: false },
 } });
 const zones = o.zones.split(","), secs = Number(o.seconds), does = o.does.split(",");
 const out = resolve(ROOT, o.out ?? join("out/iphone", `${new Date().toISOString().slice(5, 19).replace(/[-:]/g, "").replace("T", "-")}-${o.name}`));
@@ -55,7 +56,7 @@ function cells(file: string): Record<string, [number, number]> {
 
 /** What stands before the page's first line. */
 const BEFORE = `
-  try { localStorage.setItem("engine2-settings", JSON.stringify({ ...JSON.parse(localStorage.getItem("engine2-settings") ?? "{}"), music: 0, numbers: false })); } catch {}
+  try { localStorage.setItem("engine2-settings", JSON.stringify({ ...JSON.parse(localStorage.getItem("engine2-settings") ?? "{}"), music: 0, voices: 0, numbers: false })); } catch {}
   Object.defineProperty(navigator, "webdriver", { get: () => true });
   // With "fresh=" in the address: every pipeline that was made, and when pictures were sent. See crates/gpu/src/fresh.js.
   window.made = []; new BroadcastChannel("engine2-made").onmessage = (e) => { made.push(e.data); };
@@ -71,6 +72,16 @@ function round([cx, cz]: [number, number], [x, y, z]: number[]) {
     return [(i / steps) * lap, cx, cz, x! + r * (Math.cos(a) - 1), y! + 25, z! - r * Math.sin(a), a, -0.15];
   });
   return { name: "round", poses, laps: 50, lapSeconds: lap };
+}
+
+/** Straight through the middle of the world from one corner towards the other, at 40 m/s and 40 m up: three minutes are 7.2 km. */
+function straight(seconds: number) {
+  const CELL = 562.5, side = (40 * seconds) / Math.SQRT2;
+  const poses = Array.from({ length: seconds + 1 }, (_, t) => {
+    const at = (t / seconds - 0.5) * side, cell = Math.round(at / CELL);
+    return [t, cell, cell, at - cell * CELL, 40, at - cell * CELL, -0.75 * Math.PI, -0.15];
+  });
+  return { name: "straight", poses, laps: 1, lapSeconds: seconds };
 }
 
 /** `results()` of web/README.md, as far as `say` reads it. */
@@ -183,7 +194,9 @@ async function tour(page: Page, origin: string, at: Record<string, [number, numb
     return;
   }
   for (const zone of zones) {
-    const cell = at[zone], spot = SPOTS[zone];
+    const eye = o.eye.split(";").find((e) => e.startsWith(`${zone}=`))?.slice(zone.length + 1).split(",").map(Number);
+    if (eye && (eye.length !== 7 || eye.some(Number.isNaN))) throw new Error(`--eye wants 7 numbers for ${zone}: cell x and z, x, y, z, yaw, pitch`);
+    const cell = eye ? eye.slice(0, 2) as [number, number] : at[zone], spot = eye?.slice(2) ?? SPOTS[zone];
     if (!cell || !spot) throw new Error(`no zone ${zone}`);
     const go = `engine2.pose(${JSON.stringify([0, ...cell, ...spot])}).catch(() => {}), 1`;
     await page.ask(go);
@@ -199,6 +212,17 @@ async function tour(page: Page, origin: string, at: Record<string, [number, numb
       await page.ask(`engine2.play(${JSON.stringify(round(cell, spot))}).catch(() => {}), 1`);
       await measure(`${zone}: fly`, secs * 1000);
       await shoot(`${zone}-fly`);
+      await page.ask("engine2.stop(), 1");
+    }
+    if (does.includes("line")) {
+      // Half a minute more than is measured, so that it never ends too early.
+      const line = straight(secs + 30);
+      await page.ask(`engine2.pose(${JSON.stringify(line.poses[0])}).catch(() => {}), 1`);
+      await sleep(8000);
+      await page.ask(`engine2.play(${JSON.stringify(line)}).catch(() => {}), 1`);
+      await sleep(1000);
+      await measure(`${zone}: line fly`, secs * 1000);
+      await shoot(`${zone}-line`);
       await page.ask("engine2.stop(), 1");
     }
     // The same flight again and again in the same page, each time with something else: `engine2.testMode`. One whose name begins

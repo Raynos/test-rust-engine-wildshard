@@ -196,7 +196,8 @@ impl StandIns {
                     Some(l) => LightOf::Copy(mean(l.into_iter(), &shares.of(&seen, sets))),
                     None => LightOf::Without(Instead {
                         gone: others.iter().map(|&(i, _)| Thing::new(sets[i].mesh, p.to, sets[i].casts)).collect(),
-                        here: Thing::new(s.mesh, p.to, s.casts),
+                        // (on itself it throws the shade that these threw on themselves, though by day it throws none on others)
+                        here: Thing::new(s.mesh, p.to, s.casts || s.own_light && others.iter().any(|&(i, _)| sets[i].casts)),
                     }),
                 };
                 Some(((s.mesh, to), light))

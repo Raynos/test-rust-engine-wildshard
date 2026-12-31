@@ -6,7 +6,7 @@ use crate::dag::{BAKED_STEP, Builder, Dag, GroupOut, Joining, LAST_TIER, Options
 use crate::ground::Ground;
 use crate::light::{Instead, Shade};
 use crate::look::Looks;
-use crate::mesh::{Cluster, Grid, Mesh, Piece, UV_LOG2, Vert, morton, pack_normal, pos_key, sphere_around};
+use crate::mesh::{Cluster, FINEST, Grid, Mesh, Piece, UV_LOG2, Vert, morton, pack_normal, pos_key, sphere_around};
 use crate::pages::{BATCH_INSTANCES, Batch, pack, segments};
 use crate::report::Report;
 use crate::scene::{Baker, FACE_OFF, Placement, Set, Source, THIN_FROM, sets, shade, sources};
@@ -30,6 +30,8 @@ use stream::meta::{MAX_KIDS, MAX_PARENTS};
 pub struct Cooked {
     pub file: Vec<u8>,
     pub report: Report,
+    /// The zone's last shape.
+    pub last: Box<FarRecord>,
 }
 
 /// Merged copies of one model may add this many triangles to the zone's own shape before
@@ -75,6 +77,14 @@ pub fn places(bytes: &[u8], options: &Options) -> Result<()> {
     cook(bytes, &Options { places: true, ..options.clone() }).map(|_| ())
 }
 
+/// The zone's last shape, and nothing else. It has room for few points, and a zone that can't be brought down to them has no
+/// file. Without this a cook says so only once all its models are done: 11 minutes in one city, with nearly all shapes from
+/// the store. What leaves with distance or moves is never part of the land, so it is left out. All the rest is the cook
+/// itself, so the shape is the one that the file gets.
+pub fn far(bytes: &[u8], options: &Options) -> Result<Box<FarRecord>> {
+    cook(bytes, &Options { far: true, ..options.clone() }).map(|c| c.last)
+}
+
 /// The same, but `again` looks at the finished file and may name borders to hold. Then what hangs on them is made anew.
 pub fn cook_again(bytes: &[u8], options: &Options, again: &mut dyn FnMut(&[u8]) -> Result<Vec<crate::prove::Gap>>) -> Result<Cooked> {
     let start = Instant::now();
@@ -114,6 +124,11 @@ pub fn cook_again(bytes: &[u8], options: &Options, again: &mut dyn FnMut(&[u8]) 
     };
     let all = marked(&pack_file, &src)?;
     crate::stand_ins::starts(&src, &all, |s| pack_file.json.meshes[s.mesh].name.clone())?;
+    if !options.far && !options.places && options.near.is_none() && all.iter().filter(|s| s.leave.is_some()).count() > MANY_SHAPES {
+        // Its shapes are in the store then, so the cook doesn't make them again.
+        far(bytes, options)?;
+        lap("last shape");
+    }
     // Of a quick look only the light sees the whole zone.
     let mut shadows = match (&options.light, options.near) {
         (None, Some(_)) => Some(shade(&pack_file, &src, &all).unkept()),
@@ -234,7 +249,7 @@ pub fn cook_again(bytes: &[u8], options: &Options, again: &mut dyn FnMut(&[u8]) 
     let mut ground = Ground::find(&pack_file, &src, &all, &looks);
     lap("ground");
     // What stands on ground that is painted around it stays a model: the paint asks for the foot of each.
-    let few = Few::find(&models, real, json, |s| ground.as_ref().is_some_and(|g| standing_copies(s, g, &src[s.mesh], &pack_file).is_some()));
+    let few = Few::find(&models, real, json, [options.single, options.apart()], |s| ground.as_ref().is_some_and(|g| standing_copies(s, g, &src[s.mesh], &pack_file).is_some()));
     if options.progress && few.things > 0 {
         eprintln!("cook: {}", few.told());
     }
@@ -244,21 +259,28 @@ pub fn cook_again(bytes: &[u8], options: &Options, again: &mut dyn FnMut(&[u8]) 
         whole.push(set.clone());
         parts.push(list.iter().map(|&i| &few.single[i]).collect());
     }
+    let options = &Options { crowded: whole.iter().filter(|s| s.leave.is_some()).count() > MANY_SHAPES, ..options.clone() };
+    if options.far {
+        // What stands on painted ground leaves its colour there, and the last shape wears that.
+        let paints = |s: &Set| ground.as_ref().is_some_and(|g| standing_copies(s, g, &src[s.mesh], &pack_file).is_some());
+        (whole, parts) = whole.into_iter().zip(parts).filter(|(s, _)| s.mover.is_none() && !fades(s) || paints(s)).unzip();
+    }
     let mut models: Vec<&Set> = whole.iter().collect();
-    let options = &Options { crowded: models.iter().filter(|s| s.leave.is_some()).count() > MANY_SHAPES, ..options.clone() };
     let mut shapes = Vec::new();
     // Steps that are there already: leaves that came as numbers.
     let mut grown: Vec<Option<Dag>> = Vec::new();
     let one = [Placement { to: Affine3A::IDENTITY, tint: Vec4::ONE }];
     for (s, parts) in models.iter().zip(&parts) {
         if parts.is_empty() {
-            let grid = Grid::fit(src[s.mesh].min, src[s.mesh].max);
+            // What stands in from afar is never seen from near by.
+            let finest = if s.starts.is_some() { options.far_grid } else { FINEST };
+            let grid = Grid::fit_to(src[s.mesh].min, src[s.mesh].max, finest);
             if options.places && s.leave.is_some() && src[s.mesh].leaf.is_none() {
                 shapes.push((grid, (bare_shape(&[(s, &one[..])], &src, grid, &body_mesh), vec![])));
                 grown.push(None);
                 continue;
             }
-            if lit_in_place(s, json.meshes[s.mesh].leaves.is_some()) {
+            if lit_in_place(s, json.meshes[s.mesh].leaves.is_some()) || painted_in_place(s) {
                 baker.crown_at = Some(s.list[0].to);
             }
             let shape = baker.shape(&[(s, &one[..])], grid, false)?;
@@ -426,7 +448,7 @@ pub fn cook_again(bytes: &[u8], options: &Options, again: &mut dyn FnMut(&[u8]) 
     }
     let lists = batch_up(placed, &models, &built, options.lists);
     if options.progress {
-        eprintln!("cook: {} lists of {} copies, which may reach {} of the way to where they end, and {} times that when filled up", lists.len(), lists.iter().map(Vec::len).sum::<usize>(), options.lists[0], options.lists[1]);
+        eprintln!("cook: {} lists of {} copies, which may reach {} of the way to where they end, and an addition cost {} pages", lists.len(), lists.iter().map(Vec::len).sum::<usize>(), options.lists[0], options.lists[1]);
     }
     let touches = touching(&lists, &models, &src, grid);
     let made: Vec<_> = lists
@@ -464,6 +486,10 @@ pub fn cook_again(bytes: &[u8], options: &Options, again: &mut dyn FnMut(&[u8]) 
         finest.extend(leaves.iter().cloned());
         let (mut batches, built) = (batches.clone(), built.clone());
         let mut zone_dag = zone.build(finest, joining, groups, LAST_TIER - 1, true)?;
+        if options.far {
+            lap("last shape");
+            return Ok(Cooked { file: vec![], report: Report::default(), last: Box::new(far_record(&zone_dag, &surfaces)) });
+        }
         // What ends far away hangs from the zone's last group, together with the models it places,
         // so it has to end well within that group's reach. Larger movers are in the world file.
         if let Some(top) = zone_dag.top_group {
@@ -637,7 +663,7 @@ pub fn cook_again(bytes: &[u8], options: &Options, again: &mut dyn FnMut(&[u8]) 
             )]);
         }
         report.finish(&shard, &file, clock);
-        return Ok(Cooked { file, report });
+        return Ok(Cooked { file, report, last: Box::new(far) });
     }
 }
 
@@ -1318,6 +1344,10 @@ impl Few {
     /// A model ends in one group however far it has to be simplified for that, and then needs a place under one as coarse.
     /// So a block has no more triangles than such a group holds without that.
     const MOST: usize = 6_000;
+    /// What is gone this near stays alone, in metres. A block goes whole within half a metre, and so close by that is seen: a
+    /// table and its stools stood there from one step to the next. Alone, each takes the way that its author gave it. Only with
+    /// `Options::single`: without that each of them would take two pages where one does.
+    const NEAR: f32 = 33.0;
     /// Things that leave at distances no further apart than this go together, with the last.
     const STEP: f32 = 1.4;
 
@@ -1327,7 +1357,7 @@ impl Few {
         (step, (Self::STEP.powi(step) * Self::BLOCK[0]).clamp(Self::BLOCK[1], Self::BLOCK[2]))
     }
 
-    fn find(models: &[&Set], src: &[Source], json: &crate::wspack::Json, stands: impl Fn(&Set) -> bool) -> Self {
+    fn find(models: &[&Set], src: &[Source], json: &crate::wspack::Json, [single, off]: [bool; 2], stands: impl Fn(&Set) -> bool) -> Self {
         // A shader that asks where its thing stands would get another answer.
         let asks: Vec<bool> = json.materials.iter().map(|m| {
             let code = m.surface.as_ref().map(|s| json.shaders[s.shader].wgsl.as_str());
@@ -1335,7 +1365,6 @@ impl Few {
         }).collect();
         let many = models.iter().filter(|s| s.leave.is_some()).count() > MANY_SHAPES;
         let (worth, often) = if many { (Self::WORTH_OF_MANY, Self::FEW_OF_MANY) } else { (Self::WORTH, usize::MAX) };
-        let off = std::env::var_os("COOK_ALONE").is_some(); // (for a test of what it brings)
         // The page pairs a stand-in with what it stands for by their place, and a block stands elsewhere.
         let taken_over: FxHashSet<_> = models.iter().filter(|s| s.starts.is_some()).flat_map(|s| s.list.iter().map(|p| place_key(s.space, &p.to))).collect();
         let alone = |s: &Set| {
@@ -1344,7 +1373,7 @@ impl Few {
             }
             let half = (src[s.mesh].max - src[s.mesh].min).length() / 2.0;
             let wide = s.list.iter().map(|p| scales(p).max_element() * half * 2.0).fold(0.0, f32::max);
-            s.mover.is_some() || s.kind != Kind::Static || s.far != Far::None || s.leave.is_none() || s.diameter > 0.0
+            s.mover.is_some() || s.kind != Kind::Static || s.far != Far::None || s.leave.is_none_or(|l| single && l[1] <= Self::NEAR) || s.diameter > 0.0
                 || s.hidden || s.small || s.hangs || s.cards || json.meshes[s.mesh].leaves.is_some()
                 // (leaves that came as numbers bring their own steps, which a block made of several things couldn't keep)
                 || json.meshes[s.mesh].foliage.is_some()
@@ -1668,6 +1697,12 @@ fn lit_in_place(s: &Set, crown: bool) -> bool {
     s.list.len() == 1 && s.mover.is_none() && (crown || s.kind == Kind::Static && s.far == Far::None)
 }
 
+/// A stand-in whose shader makes its own light is asked for its paint where it stands, like the block whose place it takes.
+/// Asked at the zone's middle it would have the lamps of another place, or none, and the house would change colour.
+fn painted_in_place(s: &Set) -> bool {
+    s.list.len() == 1 && s.mover.is_none() && s.kind == Kind::Static && s.starts.is_some() && s.own_light
+}
+
 /// Metres from its middle to its corners from which such a block stays whole until it ends.
 /// Smaller things thin out one by one, as plants do.
 const BLOCK: f32 = 10.0;
@@ -1722,6 +1757,15 @@ fn rock_cost(b: &Built, set: &Set, surfaces: &Surfaces) -> [f64; 3] {
     [clusters, triangles, pages]
 }
 
+/// Triangles that all copies of a shape together may have, for it to do without coarser steps, see `Options::single`. (At 20,000
+/// a city drew 12 to 20 % more triangles at rest: posts and rails 200 m off, a box each, thousands of them in view.)
+const SINGLE_TRIANGLES: usize = 5_000;
+
+/// Whether these clusters take one page and no more. (An eighth is left over, for what the packing adds.)
+fn fits_a_page(clusters: &[Cluster]) -> bool {
+    clusters.iter().map(Cluster::room).sum::<usize>() <= crate::dag::PAGE_ROOM / 8 * 7
+}
+
 fn build_model(
     set: &Set,
     grid: Grid,
@@ -1746,8 +1790,10 @@ fn build_model(
     } else if fades(set) {
         // Steps that begin where the last copy is gone would never be drawn, and a model needs
         // a place under a group as coarse as its last step. The smallest copy takes each step
-        // first. One step is left over, for when the streamer has to save.
-        let gone = loaded_to(set).unwrap_or(gone_after(radius, height)) / K_OVER_LIMIT;
+        // first. One step is left over, for when the streamer has to save. How far it is loaded
+        // doesn't count here: with steps up to there a phone, which takes each step far sooner,
+        // showed heaps without half of their planks where it should show them whole.
+        let gone = set.leave.map_or_else(|| gone_after(radius, height), |l| l[1]) / K_OVER_LIMIT;
         let least = set.list.iter().map(|p| scales(p).min_element()).fold(scale, f32::min);
         // What step `s` makes is drawn from an error of `tier_error(s + 1)` on.
         let drawn = |s: &u8| tier_error(*s + 1) * set.rounder * least < gone * scale;
@@ -1760,12 +1806,16 @@ fn build_model(
     if large_rock(set, mesh.tris.len()) && !islands {
         last = BAKED_STEP;
     }
+    let single = options.single && fades(set) && leaves.is_empty() && fits_a_page(&finest) && mesh.tris.len() * set.list.len() <= SINGLE_TRIANGLES;
+    if single {
+        last = 1;
+    }
     let mut capped = false;
     let mut dag = 'fits: loop {
         if let Some(dag) = grown.take() {
             break dag;
         }
-        let dag = builder.build(finest.clone(), vec![], vec![], last, false)?;
+        let dag = builder.build(finest.clone(), vec![], vec![], if single { crate::dag::NO_STEP } else { last }, false)?;
         let left: usize = dag.top_group.map_or(0, |g| dag.groups[g].triangles());
         // Never hold a dense cloud until the shell when its own schedule
         // already makes it cheaper near the eye. A wide spray that has not
@@ -2069,24 +2119,46 @@ const MANY_SHAPES: usize = 1_500;
 /// Copies in one list are gone at distances that differ by this factor at most. Each shape keeps its own.
 const LIST_BAND: f32 = 1.15;
 
-/// Lists by shape first: the copies of each are parted by place, and up to eight such parts that lie together share a
-/// list. A wide list holds the coarsest step of all its shapes wherever one of its copies is near.
+/// So many places a zone is seen from to weigh what a list costs.
+const VIEWS: usize = 128;
+/// Which of them something is seen from.
+type Seen = [u64; VIEWS / 64];
+/// They are where things stand: one in each cube of so many metres, and of those as many as there are views, evenly.
+const VIEW_CELL: f32 = 24.0;
+/// Copies are asked for so many metres before they show.
+const VIEW_SOONER: f32 = 16.0;
+
+/// Lists by shape first: the copies of each are parted by place, and up to eight such parts share a list.
 ///
-/// `list_reach` and `list_fills` are `Options::lists`. Without the second a list of wide parts found others only where their
-/// middles are one, and 16,000 lists of a city were a sixth full. With 1.3 there are 8,900.
-fn fill_up(placed: Vec<Placed>, models: &[&Set], built: &[Built], [list_reach, list_fills]: [f64; 2], out: &mut Vec<Vec<Placed>>) {
-    let mut by: std::collections::BTreeMap<usize, Vec<Placed>> = Default::default();
+/// A list holds the last step of all its shapes wherever one of its copies can be seen. So each list takes what costs
+/// least with it: the pages held for nobody that this adds, counted from `VIEWS` places all over the zone, less the page
+/// that one list fewer saves. What stands all over the zone is held everywhere as it is, and costs nothing beside a wide
+/// list. What stands in one place goes with its neighbours.
+///
+/// `Options::lists` has how far a part may reach, and how many pages an addition may cost on average.
+fn fill_up(placed: Vec<Placed>, models: &[&Set], built: &[Built], [list_reach, most]: [f64; 2], out: &mut Vec<Vec<Placed>>) {
+    if placed.is_empty() {
+        return;
+    }
+    let foot = |p: &Placed| Vec3::from(p.to.translation);
+    let mut cells: BTreeMap<[i32; 3], Vec3> = BTreeMap::new();
+    for p in &placed {
+        cells.entry((foot(p) / VIEW_CELL).floor().as_ivec3().to_array()).or_insert(foot(p));
+    }
+    let cells: Vec<Vec3> = cells.into_values().collect();
+    let views: Vec<Vec3> = (0..VIEWS).map(|i| cells[(2 * i + 1) * cells.len() / (2 * VIEWS)]).collect();
+
+    let mut by: BTreeMap<usize, Vec<Placed>> = BTreeMap::new();
     for p in placed {
         by.entry(p.model).or_default().push(p);
     }
     struct Part {
-        ball: [f64; 4],
+        seen: Seen,
         model: usize,
         list: Vec<Placed>,
     }
     let ball = |l: &[Placed]| sphere_around(&l.iter().map(|p| p.sphere).collect::<Vec<_>>());
-    let mut bands: std::collections::BTreeMap<i32, Vec<Part>> = Default::default();
-    for (model, list) in by {
+    let cut: Vec<(i32, usize, Vec<Part>)> = by.into_iter().collect::<Vec<_>>().into_par_iter().map(|(model, list)| {
         let gone = loaded_to(models[model]).expect("they have a distance");
         let mut parts = Vec::new();
         let mut open = vec![list];
@@ -2104,36 +2176,65 @@ fn fill_up(placed: Vec<Placed>, models: &[&Set], built: &[Built], [list_reach, l
             let n = list.len().div_ceil(BATCH_INSTANCES).max(built[model].batches);
             share(list, n, &mut parts);
         }
-        let band = bands.entry((gone.ln() / LIST_BAND.ln()).round() as i32).or_default();
-        band.extend(parts.into_iter().map(|list| Part { ball: ball(&list), model, list }));
+        let parts = parts.into_iter().map(|list| {
+            let mut seen = Seen::default();
+            for (i, v) in views.iter().enumerate() {
+                seen[i / 64] |= u64::from(list.iter().any(|p| foot(p).distance(*v) <= gone + VIEW_SOONER)) << (i % 64);
+            }
+            Part { seen, model, list }
+        });
+        ((gone.ln() / LIST_BAND.ln()).round() as i32, model, parts.collect())
+    }).collect();
+
+    // From where the last step of each model is held, and its pages.
+    let mut held = vec![Seen::default(); models.len()];
+    let pages: Vec<i64> = built.iter().map(|b| {
+        let last = b.dag.top_group.map_or(0, |t| b.dag.groups[t].clusters.iter().map(Cluster::room).sum::<usize>());
+        last.div_ceil(crate::dag::PAGE_ROOM).max(1) as i64
+    }).collect();
+    let mut bands: BTreeMap<i32, Vec<Part>> = BTreeMap::new();
+    for (band, model, parts) in cut {
+        parts.iter().for_each(|p| (0..VIEWS / 64).for_each(|w| held[model][w] |= p.seen[w]));
+        bands.entry(band).or_default().extend(parts);
     }
-    for (band, mut parts) in bands {
-        let reach = list_reach * LIST_BAND.powi(band) as f64;
-        // The widest first: what is small finds a place anywhere. Ties by what they are, for the same file every time.
-        parts.sort_by(|a, b| b.ball[3].total_cmp(&a.ball[3]).then(a.model.cmp(&b.model)).then_with(|| a.ball[0].total_cmp(&b.ball[0])));
+    let count = |s: Seen| s.iter().map(|w| i64::from(w.count_ones())).sum::<i64>();
+    // What is seen from `all` and wasn't from `had`.
+    let more = |all: &Seen, had: &Seen| count(std::array::from_fn(|w| all[w] & !had[w]));
+    let limit = (most * VIEWS as f64) as i64;
+    for mut parts in bands.into_values() {
+        // What is seen from most places first. The sort keeps those alike in the order of their models and places.
+        parts.sort_by_key(|p| std::cmp::Reverse(count(p.seen)));
         let mut parts: Vec<Option<Part>> = parts.into_iter().map(Some).collect();
+        let mut left: Vec<usize> = (0..parts.len()).collect();
         for i in 0..parts.len() {
             let Some(first) = parts[i].take() else { continue };
-            let off = |b: &[f64; 4]| DVec3::new(b[0], b[1], b[2]).distance(DVec3::new(first.ball[0], first.ball[1], first.ball[2])) + b[3];
-            let mut near: Vec<(f64, usize)> = parts[i + 1..]
-                .iter()
-                .enumerate()
-                .filter_map(|(k, p)| p.as_ref().map(|p| (off(&p.ball), i + 1 + k)))
-                .filter(|n| n.0 <= list_fills * reach.max(first.ball[3]))
-                .collect();
-            near.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-            let (mut list, mut kinds) = (first.list, vec![first.model]);
-            for (_, k) in near {
-                let p = parts[k].as_ref().expect("still there");
-                let new = !kinds.contains(&p.model);
-                if new && kinds.len() == MAX_PARENTS || list.len() + p.list.len() > BATCH_INSTANCES {
-                    continue;
-                }
+            if left.len() > 64 && left.iter().filter(|k| parts[**k].is_none()).count() * 8 > left.len() {
+                left.retain(|k| parts[*k].is_some());
+            }
+            let (mut seen, mut kinds, mut list) = (first.seen, vec![first.model], first.list);
+            loop {
+                let cost = |p: &Part| {
+                    let new = !kinds.contains(&p.model);
+                    if new && kinds.len() == MAX_PARENTS || list.len() + p.list.len() > BATCH_INSTANCES {
+                        return None;
+                    }
+                    let all: Seen = std::array::from_fn(|w| seen[w] | p.seen[w]);
+                    let both: Seen = std::array::from_fn(|w| seen[w] & p.seen[w]);
+                    let mut cost = more(&all, &held[p.model]) * pages[p.model] - count(both);
+                    if all != seen {
+                        cost += kinds.iter().filter(|m| **m != p.model).map(|&m| more(&all, &held[m]) * pages[m]).sum::<i64>();
+                    }
+                    (cost <= limit).then_some(cost)
+                };
+                let best = left.par_iter().with_min_len(512).filter_map(|&k| Some((parts[k].as_ref().and_then(cost)?, k))).min();
+                let Some((_, k)) = best else { break };
                 let p = parts[k].take().expect("still there");
-                if new {
+                seen = std::array::from_fn(|w| seen[w] | p.seen[w]);
+                if !kinds.contains(&p.model) {
                     kinds.push(p.model);
                 }
                 list.extend(p.list);
+                kinds.iter().for_each(|&m| (0..VIEWS / 64).for_each(|w| held[m][w] |= seen[w]));
             }
             out.push(list);
         }

@@ -22,6 +22,8 @@ pub const PAGE_ROOM: usize = PAGE_SIZE - size_of::<format::PageHeader>();
 /// Steps at or past this one make shapes that are first seen from at least 250 m, where
 /// only the baked look is drawn. So their surfaces can be joined.
 pub const BAKED_STEP: u8 = 4;
+/// As the last step of `Builder::build`: no step at all, if what there is fits one group.
+pub const NO_STEP: u8 = u8::MAX;
 /// From here on, seen from at least 500 m, only space and light tell surfaces apart: flat
 /// and smooth, one side and two, become one.
 const JOIN_STEP: u8 = 5;
@@ -57,7 +59,8 @@ const LIT_UNTIL: f32 = 2.0;
 /// Up to this one everything slim is looked after, see `Goal::near`: such a step is drawn up to 1 km.
 const NEAR: f32 = 0.5;
 /// From this step on, which is drawn from 500 m, only parts and gaps at least two pixels wide are looked after. With all of
-/// them a zone alone took up to 43 % more clusters from 1 km than release 37, and nobody could tell what they were.
+/// them a zone alone took up to 43 % more clusters from 1 km than release 37, and nobody could tell what they were. With
+/// `Options::posts` what carries something large stays with it, however slim, or a roof hangs in the air: see `Goal::carries`.
 const FAR_CARE: f32 = 0.5;
 /// The same for a model that stands once or a few times, and whether what lies side by side counts as one there. With 1.0 and
 /// `true` a hall's rings of beams stay, 26 m wide and made of faces of 0.4 m, but a fan of beams went but for its hub and
@@ -125,11 +128,13 @@ pub struct Options {
     pub near: Option<crate::near::Near>,
     /// Only asks whether everything finds a place to hang from, and writes no file: see `cook::places`.
     pub places: bool,
+    /// Only makes the zone's last shape, and writes no file: see `cook::far`.
+    pub far: bool,
     /// More than `MANY_SHAPES` shapes leave here, so pages are what is short. The cook sets it by itself.
     pub crowded: bool,
-    /// How far a list of copies may reach from its middle, as a part of the distance at which they are gone, and how many
-    /// times further may lie what fills it up. The tighter, the fewer shapes are held for copies that nobody sees, and the
-    /// more lists there are, each with a group and a page. See `cook::fill_up`.
+    /// How far what a list has of one shape may reach from its middle, as a part of the distance at which its copies are
+    /// gone. And how many pages may be held for nobody, on average, for each shape that a list takes in: the fewer, the more
+    /// lists there are, each with a group and a page. Only for zones with more than `MANY_SHAPES`. See `cook::fill_up`.
     pub lists: [f64; 2],
     /// Copies of one model become part of the zone's own shape at the step where they have so few triangles together, and those with fewer than
     /// the second number at their finest are part of it from the start. The lower, the smaller the file, since a copy costs only its place, and
@@ -145,8 +150,9 @@ pub struct Options {
     /// Loose pieces of 8 m and more stay in the last ordinary step as far as there is room, the longest first: see `Builder::with_pieces`.
     /// Before them come those whose middle and longest side are named here, x, y, z and metres. For a zone that is many islands.
     pub pieces: Option<Vec<[f32; 4]>>,
-    /// Loose pieces that stay in the steps before that, from `SOONER` on, named like those of `pieces`. Those steps aren't one group, so
-    /// all find room. Only what `pieces` names too stays in the last ordinary step as well.
+    /// Loose pieces that stay in the steps from `SOONER` up to the one with an error of 2 m, named like those of `pieces`. Those steps
+    /// aren't one group, so all find room. In the next one, with 4 m, only those stay that `pieces` names in the same words: small ones
+    /// have to stay as fine as they came there, and many such would take the room of `pieces` in the last ordinary step.
     pub sooner: Vec<[f32; 4]>,
     /// What stays by `pieces` or `sooner` gets simpler until it's wrong by its longest side through this. 3: some ten triangles are left of an island.
     pub piece: f64,
@@ -154,6 +160,19 @@ pub struct Options {
     /// of trees on them. Where less than `bodies::LEAST` of one is left in the last ordinary step it gets a plain body of a few of its
     /// own points, and a zone that loses one all the same isn't cooked. For a rock whose trees stay while it goes.
     pub bodies: Vec<[f32; 4]>,
+    /// Off unless asked for. What leaves by itself and fits one page has no coarser step, however far off it is: a step more
+    /// would take a page more, and draw a few triangles less. Not for shapes whose copies come to many triangles. And what is
+    /// gone near by isn't joined with its neighbours, see `cook::Few::NEAR`. For a zone of thousands of different small things.
+    pub single: bool,
+    /// Off unless asked for. A roof's posts stay as long as the roof up to the step for 2 km, however slim they are: see
+    /// `simplify::Goal::carries`. It is off because it adds triangles far away, and nobody has counted them for each zone.
+    pub posts: bool,
+    /// How finely the places of a stand-in that starts far away are stored, as `Grid::log2`. 8 is 4 mm, which nobody sees from
+    /// there, and makes them smaller. `FINEST`, as for all else, unless asked for.
+    pub far_grid: i32,
+    /// Small things that leave by themselves never share a shape, see `cook::Few`: for packs whose things lie in blocks already.
+    /// The variable COOK_ALONE says the same, also to `renew`: see `Options::apart`.
+    pub alone: bool,
 }
 /// Shapes that keep long edges where their look changes along them. The points that such a cut makes are only for the
 /// painted look, which begins far off, but they lie in the finest step, which is drawn close by. A wall that falls away
@@ -184,9 +203,15 @@ impl Calm {
     }
 }
 
+impl Options {
+    /// `alone`, by the word or by the variable.
+    pub fn apart(&self) -> bool {
+        self.alone || std::env::var_os("COOK_ALONE").is_some()
+    }
+}
 impl Default for Options {
     fn default() -> Self {
-        Self { source_error: 0.002, color_tolerance: 0.12, progress: false, rounded: false, open: vec![], light: None, near: None, places: false, crowded: false, lists: [0.75, 1.3], merged: [crate::cook::MERGED_TRIANGLES, crate::cook::LIGHT_COPIES], calm: vec![], cliffs: false, ring: false, pieces: None, sooner: vec![], piece: 3.0, bodies: vec![] }
+        Self { source_error: 0.002, color_tolerance: 0.12, progress: false, rounded: false, open: vec![], light: None, near: None, places: false, far: false, crowded: false, lists: [0.75, 0.15], merged: [crate::cook::MERGED_TRIANGLES, crate::cook::LIGHT_COPIES], calm: vec![], cliffs: false, ring: false, pieces: None, sooner: vec![], piece: 3.0, bodies: vec![], single: false, posts: false, far_grid: crate::mesh::FINEST, alone: false }
     }
 }
 
@@ -432,6 +457,10 @@ pub struct Surfaces {
     pub more: Vec<[i8; 3]>,
     /// By `Vert::near`: whether its author made it brighter than `BRIGHT`.
     pub bright: Vec<bool>,
+    /// By material: which of its shader's extra numbers name a kind (`kinds` in the zone).
+    pub named: Vec<[bool; 4]>,
+    /// By `Vert::near`: its extra numbers, as stored.
+    pub extra: Vec<[u16; 4]>,
 }
 impl Surfaces {
     /// Whether something in a cluster is brighter than `BRIGHT`.
@@ -473,6 +502,17 @@ impl Surfaces {
     fn more_of(&self, points: &[Vert]) -> Vec<[i8; 3]> {
         let of = |v: &Vert| self.more.get(v.near as usize).copied().unwrap_or_default();
         if points.iter().all(|v| of(v) == [0; 3]) { vec![] } else { points.iter().map(of).collect() }
+    }
+    /// What kinds this point's own numbers name, or 0 if none does: a shader may choose its picture by such a number, and
+    /// between two of them lie all the others.
+    fn kind_of(&self, v: &Vert) -> u64 {
+        let named = self.named.get(self.list[v.surface as usize].material as usize).copied().unwrap_or_default();
+        let extra = self.extra.get(v.near as usize).copied().unwrap_or_default();
+        (0..4).fold(0, |all, k| all << 16 | if named[k] { extra[k] as u64 } else { 0 })
+    }
+    /// `kind_of` these points, or nothing if none has any.
+    fn kinds_of(&self, points: &[Vert]) -> Vec<u64> {
+        if points.iter().all(|v| self.kind_of(v) == 0) { vec![] } else { points.iter().map(|v| self.kind_of(v)).collect() }
     }
     /// The baked twin of a surface, or one that stands for several: 1 for all that look
     /// alike, 2 for a whole space, 3 for everything.
@@ -670,7 +710,12 @@ impl Builder<'_> {
             let (from, bytes) = room(pending, open);
             from <= most && bytes <= GROUP_BYTES
         };
+        let whole = last_step == NO_STEP && joining.is_empty() && fits(&pending, &open);
+        let last_step = if last_step == NO_STEP { 1 } else { last_step };
         loop {
+            if whole {
+                break;
+            }
             for j in joining.iter_mut().filter(|j| j.step <= step) {
                 // No shader opens the puffs of copies that merge once all is painted.
                 if step >= BAKED_STEP {
@@ -986,9 +1031,10 @@ impl Builder<'_> {
 
     /// A far step before the last ordinary one, with the loose pieces that `Options::sooner` names.
     fn with_sooner(&self, all: Vec<Cluster>, groups: &mut Vec<GroupOut>, step: &Step, open: &mut Open) -> Vec<Cluster> {
-        let asked = &self.options.sooner;
+        let last_too = |a: &&[f32; 4]| step.tier + 2 < LAST_TIER || self.options.pieces.as_ref().is_some_and(|p| p.contains(a));
+        let asked: Vec<[f32; 4]> = self.options.sooner.iter().filter(last_too).copied().collect();
         let error = f64::from(step.error * self.scale);
-        let (pieces, first) = self.loose_pieces(&all, asked, error);
+        let (pieces, first) = self.loose_pieces(&all, &asked, error);
         let mut keeps: Vec<u64> = pieces[..first].iter().flat_map(|p| p.keys.iter().copied()).collect();
         keeps.sort_unstable();
         keeps.dedup();
@@ -1147,15 +1193,36 @@ impl Builder<'_> {
             });
             format!("{west} west, {east} east, {north} north, {south} south")
         };
+        let lies = self.keep_last(all).map_or(String::new(), |to| format!(". That step lies in {to}"));
         format!(
             "the zone's far record can't be brought down to {FAR_POINTS} points and {FAR_TRIANGLES} \
              triangles. Its last step has {} triangles, points on the border of its cell: {}, \
-             and on the line at {} m where the ring begins: {}",
+             and on the line at {} m where the ring begins: {}{lies}",
             all.iter().map(|c| c.tris.len()).sum::<usize>(),
             counts(self.squares[0]),
             crate::cook::HALF_LAND,
             counts(self.squares[1])
         )
+    }
+
+    /// What can't be brought down, beside the finished shapes, to look into: in metres, as any 3D program reads it.
+    fn keep_last(&self, all: &[&Cluster]) -> Option<String> {
+        use std::fmt::Write;
+        let to = std::path::Path::new(&std::env::var_os("COOK_STORE")?).join("refused-last.obj");
+        let (mut text, mut first) = (String::new(), 1);
+        for c in all {
+            for v in &c.verts {
+                let p = self.grid.decode(v.pos);
+                writeln!(text, "v {} {} {}", p.x, p.y, p.z).ok()?;
+            }
+            for t in &c.tris {
+                let [a, b, c] = t.map(|v| v as usize + first);
+                writeln!(text, "f {a} {b} {c}").ok()?;
+            }
+            first += c.verts.len();
+        }
+        std::fs::write(&to, text).ok()?;
+        Some(to.display().to_string())
     }
 
     /// Brings everything down to one far record. All of it moves together, so nothing
@@ -3029,6 +3096,7 @@ impl Builder<'_> {
     ) -> Option<Result_> {
         let (mut mesh, places) = self.one_mesh(members, step);
         mesh.more = self.surfaces.more_of(&mesh.verts);
+        mesh.kinds = self.surfaces.kinds_of(&mesh.verts);
         let grid = self.grid.step();
         let own = members.iter().map(|c| c.own_error).fold(0.0, f32::max);
         let before = members.iter().map(|c| c.source_error).fold(0.0, f32::max);
@@ -3085,6 +3153,7 @@ impl Builder<'_> {
             seen: if wide > 0.0 { wide } else if far >= HALF_CARE * 0.999 { 1.0 } else { 0.5 },
             beads: if beads { BEADS } else { 0.0 },
             together: FEW_TOGETHER && wide > 0.0 && self.few,
+            carries: wide > 0.0 && self.options.posts,
             carry: !step.whole,
             rough: false,
             // The far record has only so many points for a whole zone. A post that keeps its width there takes them from the land.

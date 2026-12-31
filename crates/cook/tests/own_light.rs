@@ -20,6 +20,7 @@ fn floor_of(color: &str, lit: f32, own: Option<bool>, gone: Option<f32>) -> Resu
         textures: 0,
         max_offset: 0.0,
         uses_extra: vec![],
+        kinds: None,
         animated: false,
     });
     let base = b.json.materials[0].clone();
@@ -103,6 +104,7 @@ fn a_shader_with_its_own_light_is_painted_in_the_shade_it_stands_in() {
         textures: 0,
         max_offset: 0.0,
         uses_extra: vec![],
+        kinds: None,
         animated: false,
     });
     let base = b.json.materials[0].clone();
@@ -134,4 +136,58 @@ fn a_shader_with_its_own_light_is_painted_in_the_shade_it_stands_in() {
     let [under, open] = seen;
     assert!(under.len() >= 4 && under.iter().all(|l| (l - 0.05).abs() < 0.02), "under the roof: {under:?}");
     assert!(open.len() >= 4 && open.iter().all(|l| (l - 0.55).abs() < 0.05), "in the open: {open:?}");
+}
+
+/// A stand-in is painted where it stands, as the thing is whose place it takes: a shader may go by its place, as a city's does for its lamps.
+#[test]
+fn a_stand_in_with_its_own_light_is_painted_at_its_place() {
+    let mut b = PackBuilder::new("own", [-100.0, -1.0, -100.0, 100.0, 40.0, 100.0]);
+    b.json.shaders.push(ShaderModule {
+        name: "east".into(),
+        wgsl: "fn surface_east(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface { return Surface(vec3f(0.05 + 0.5 * step(0.0, p.pos.x - 40.0)), 1.0, p.nrm, 1.0, vec3f(0.0), 0.0, 1.0); }".into(),
+        hash: "east".into(),
+        nodes: 5,
+        textures: 0,
+        max_offset: 0.0,
+        uses_extra: vec![],
+        kinds: None,
+        animated: false,
+    });
+    let base = b.json.materials[0].clone();
+    let surface = Some(SurfaceUse { shader: 0, params: vec![], textures: vec![] });
+    b.json.materials.push(Material { name: "house".into(), standard: None, surface, own_light: Some(true), ..base });
+    let (pos, tris) = (vec![[-8.0, 0.0, -8.0], [8.0, 0.0, -8.0], [8.0, 0.0, 8.0], [-8.0, 0.0, 8.0]], vec![[0u32, 2, 1], [0, 3, 2]]);
+    let stands = [1.0, 0.0, 0.0, 50.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
+    for name in ["house", "plain house"] {
+        let mesh = b.mesh(name, &pos, &tris, &[]);
+        let i = b.place(mesh, 1, Kind::Static, &[stands]);
+        if name == "house" {
+            (b.json.instances[i].far, b.json.instances[i].thin, b.json.instances[i].gone) = (Some(Far::None), Some(180.0), Some(225.0));
+        } else {
+            // (from 187 m on what stands once is part of the land's shape)
+            (b.json.instances[i].starts, b.json.instances[i].shade) = (Some(180.0), Some(false));
+        }
+    }
+    let hills: Vec<_> = (0..31 * 31).map(|i| [i % 31, i / 31]).map(|[x, z]| [40.0 + x as f32 * 2.0, 12.0 + ((x * 7 + z * 11) % 13) as f32, 40.0 + z as f32 * 2.0]).collect();
+    let of: Vec<_> = (0..30 * 30u32).map(|i| i / 30 * 31 + i % 30).flat_map(|a| [[a, a + 31, a + 32], [a, a + 32, a + 1]]).collect();
+    let hills = b.mesh("hills", &hills, &of, &[]);
+    b.place(hills, 0, Kind::Static, &[IDENTITY]);
+    let file = cook_pack(&b.finish(), &Options::default()).expect("cook").file;
+    let s = Shard::parse(&file).expect("shard");
+    let bytes = s.decode_all_pages().expect("pages");
+    let mut seen = std::collections::BTreeMap::<u32, Vec<f32>>::new();
+    for (page, _) in bytes.as_chunks::<PAGE_SIZE>().0.iter().zip(s.tables.pages.iter()).filter(|(_, e)| e.kind == page_kind::GEOMETRY) {
+        let p = Page::parse(page).expect("page");
+        for c in p.clusters.iter().filter(|c| c.source == format::NONE) {
+            let model = s.tables.groups.get(c.group).expect("a group").model as u32;
+            for q in &p.points[c.first_point as usize..][..c.point_count as usize] {
+                let [r, _, _, glow] = q.color().map(|v| (v as f32 / 255.0).powi(2));
+                if model > 0 {
+                    seen.entry(model).or_default().push(r * glow * 16.0);
+                }
+            }
+        }
+    }
+    assert_eq!(seen.len(), 2, "the house and what stands in for it: {seen:?}");
+    assert!(seen.values().flatten().all(|l| (l - 0.55).abs() < 0.05), "painted for another place: {seen:?}");
 }

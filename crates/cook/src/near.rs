@@ -71,8 +71,9 @@ impl Near {
                 for t in &m.tris {
                     top = top.max(height(self.at, t.map(|v| pos[v as usize])));
                 }
-                // The leaves of a crown are told apart by their order, so a crown stays whole.
-                if pack.json.meshes[i.mesh].leaves.is_none() {
+                // The leaves of a crown are told apart by their order, and panels stand beside their triangles as numbers:
+                // both stay whole.
+                if pack.json.meshes[i.mesh].leaves.is_none() && pack.json.meshes[i.mesh].panels.is_none() {
                     let tris: Vec<[u32; 3]> = m.tris.iter().filter(of).copied().collect();
                     if tris.is_empty() {
                         stay.clear();

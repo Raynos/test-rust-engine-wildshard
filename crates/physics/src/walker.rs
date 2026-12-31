@@ -3,7 +3,7 @@
 //! It moves in steps of a fixed length, and what is shown lies between the last two, so it
 //! goes the same way and as smoothly at any number of pictures a second.
 
-use crate::body::Body;
+use crate::body::{Body, Hit};
 use crate::carry::{Carried, On, Ride};
 use crate::climb::{Climb, Climbing, How, Leads};
 use crate::free::{Found, LEGS, PASSES, Quest, Sure, Way};
@@ -90,6 +90,10 @@ const OFTEN: u32 = 2;
 const HOMES: f32 = 8.0;
 /// Whoever was put back and stands nowhere for so many seconds hangs, and goes to an older place too.
 const LETS_STAND: f32 = 2.0;
+/// Whoever has no ground to go to waits so many seconds for some to arrive, and then falls again if they press a key.
+const NO_GROUND: f32 = 2.0;
+/// The same if a piece is known to be missing where there may be some. What couldn't be had is asked for again after 5 s.
+const MISSING: f32 = 6.0;
 /// Whoever has found no real ground for so many seconds, within so many metres, bobs up and down between rocks.
 const BOBS: (f32, f32) = (10.0, 5.0);
 /// Whoever stays within so many metres gets nowhere. After so many seconds of trying it is looked at whether anything
@@ -297,6 +301,20 @@ impl Crumbs {
     }
 }
 
+/// They found no ground to be put back onto, and wait where they began.
+#[derive(Clone, Copy, Debug)]
+struct NoGround {
+    /// Where they were when they were put back.
+    at: Vec3,
+    /// `Touch` had changed so many times then.
+    changes: u32,
+    secs: f32,
+    /// On this way a piece is missing, and there may be ground: `Below::Unknown`.
+    looks: Option<[Vec3; 3]>,
+    /// They don't wait any longer.
+    falls: bool,
+}
+
 /// Whoever gets no real ground under them where they were put back to.
 #[derive(Clone, Copy, Debug)]
 struct Hung {
@@ -361,8 +379,8 @@ pub struct Walker {
     began: Vec3,
     /// Where it was last put back to, and how many times on end that was the same place.
     back: Option<(Vec3, u32)>,
-    /// There was no ground at all when `Touch` had changed so many times.
-    no_ground: Option<u32>,
+    /// Nothing was found to put them back onto.
+    no_ground: Option<NoGround>,
     blown: Blown,
     glide: Glide,
     climb: Climb,
@@ -460,18 +478,86 @@ pub(crate) fn nearest(touch: Here, near: &[Near], at: Vec3, began: Vec3) -> Opti
 /// off an edge or into a hole before they ever stood firmly. `up`: no more than so much higher.
 fn beside(touch: Here, near: &[Near], from: Vec3, least: f32, up: Option<f32>) -> Option<Vec3> {
     let ball = Body::ball(RADIUS);
-    let rings = std::iter::successors(Some(least), |far| Some(far * 2.0));
-    rings.take_while(|far| *far <= 64.0).find_map(|far| {
-        (0..8).find_map(|side| {
+    round(least).find_map(|(far, by)| {
+        let high = up.unwrap_or(4.0 + far);
+        stand_below(touch, near, &ball, from + by.with_y(high), high + 4.0 + far)
+    })
+}
+
+/// Eight places on each ring round one, the first ring `least` metres off and each next one twice as far, up to 64 m.
+fn round(least: f32) -> impl Iterator<Item = (f32, Vec3)> {
+    let rings = std::iter::successors(Some(least), |far| Some(far * 2.0)).take_while(|far| *far <= 64.0);
+    rings.flat_map(|far| {
+        (0..8).map(move |side| {
             let (s, c) = (side as f32 * std::f32::consts::FRAC_PI_4).sin_cos();
-            let high = up.unwrap_or(4.0 + far);
-            let above = from + Vec3::new(c * far, high, s * far);
-            let hit = touch.sweep(near, &ball, above, Vec3::Y * -(high + 4.0 + far))?;
-            let to = Vec3::new(above.x, hit.point.y + 0.1, above.z);
-            let free = hit.part > 0.0 && hit.normal.y > touch.stands(near, to) && !touch.inside(near, middle(to));
-            free.then_some(to)
+            (far, Vec3::new(c * far, 0.0, s * far))
         })
     })
+}
+
+/// Where somebody can stand under a place, at most `deep` metres down.
+fn stand_below(touch: Here, near: &[Near], ball: &Body, above: Vec3, deep: f32) -> Option<Vec3> {
+    let hit = touch.sweep(near, ball, above, Vec3::Y * -deep)?;
+    stand_on(touch, near, above, &hit)
+}
+
+/// Whether what was touched under a place is something to stand on, and where that is.
+fn stand_on(touch: Here, near: &[Near], above: Vec3, hit: &Hit) -> Option<Vec3> {
+    let to = Vec3::new(above.x, hit.point.y + 0.1, above.z);
+    let free = hit.part > 0.0 && hit.normal.y > touch.stands(near, to) && !touch.inside(near, middle(to));
+    free.then_some(to)
+}
+
+/// What there is under a place.
+enum Below {
+    Ground(Vec3),
+    Nothing,
+    /// Not known yet. On this way, as `Touch::has` takes it, a piece is missing.
+    Unknown([Vec3; 3]),
+}
+
+/// As `nearest`, but it says so if a piece is missing where that one looks before it finds anything, or over what it finds: else
+/// somebody would come under an island or a cliff that is still on its way. Only where all of that is known and has no ground, it looks
+/// further down: `far_below`.
+fn nearest_known(touch: Here, near: &[Near], at: Vec3, began: Vec3) -> Below {
+    let ball = Body::ball(RADIUS);
+    let over = std::iter::once((at + Vec3::Y * 1000.0, 1100.0));
+    let ways = over.chain(round(1.0).map(|(far, by)| (began + by.with_y(4.0 + far), 8.0 + 2.0 * far)));
+    for (i, (above, deep)) in ways.enumerate() {
+        let hit = touch.sweep(near, &ball, above, Vec3::Y * -deep);
+        let needs = [above, Vec3::Y * -(deep * hit.map_or(1.0, |h| h.part)), Vec3::splat(RADIUS)];
+        if !touch.has(near, needs[0], needs[1], needs[2]) {
+            return Below::Unknown(needs);
+        }
+        // The first one is `top`, the others are `beside`.
+        let to = hit.and_then(|h| if i == 0 { Some(above.with_y(h.point.y + 0.1)) } else { stand_on(touch, near, above, &h) });
+        if let Some(to) = to {
+            return Below::Ground(to);
+        }
+    }
+    far_below(touch, near, began)
+}
+
+/// The ground under a place, however deep it lies: straight down first, then round it, as far as `beside` looks. That one looks
+/// no deeper than 68 m, and whoever began higher over an island and ran off its edge found nothing.
+/// A floor counts only if all that lies above it is here: else it may be the one under the real one.
+fn far_below(touch: Here, near: &[Near], from: Vec3) -> Below {
+    let ball = Body::ball(RADIUS);
+    let above = middle(from);
+    let Some(low) = touch.lowest(near).filter(|low| *low < above.y) else { return Below::Nothing };
+    let down = Vec3::Y * -(above.y - low + 1.0);
+    for by in std::iter::once(Vec3::ZERO).chain(round(1.0).map(|r| r.1)) {
+        let above = above + by;
+        let hit = touch.sweep(near, &ball, above, down);
+        let needs = [above, down * hit.map_or(1.0, |h| h.part), Vec3::splat(RADIUS)];
+        if !touch.has(near, needs[0], needs[1], needs[2]) {
+            return Below::Unknown(needs);
+        }
+        if let Some(to) = hit.and_then(|h| stand_on(touch, near, above, &h)) {
+            return Below::Ground(to);
+        }
+    }
+    Below::Nothing
 }
 
 /// As high over the feet, m, the rest of a step's way goes over the lip.
@@ -761,13 +847,19 @@ impl Walker {
         (middle(self.feet), RADIUS + 1.0, 3.0 + falls)
     }
 
+    /// The way on which it waits for a piece that may be ground: a place, a way from there and how far round it, as `Touch::plan_way`
+    /// takes them. It need not lie right below, so nobody else would ask for it.
+    pub fn looks_for(&self) -> Option<[Vec3; 3]> {
+        self.no_ground.and_then(|n| n.looks)
+    }
+
     /// It was put back to the same place again and again, or has no ground at all to go to.
     pub fn is_lost(&self) -> bool {
-        self.has_no_ground() || self.back.is_some_and(|b| b.1 > 1)
+        self.no_ground.is_some() || self.back.is_some_and(|b| b.1 > 1)
     }
-    /// All that is here has been looked at, and there is no ground far and wide.
+    /// All of it is here and has been looked at, and there is no ground far and wide.
     pub fn has_no_ground(&self) -> bool {
-        self.no_ground.is_some()
+        self.no_ground.is_some_and(|n| n.looks.is_none())
     }
 
     /// Goes on for `dt` seconds.
@@ -879,11 +971,27 @@ impl Walker {
         self.lag_before = self.lag;
         self.lag *= (-STEP / EYE_EASE).exp();
         let changes = touch.changes();
-        if self.no_ground == Some(changes) {
-            self.hold();
-            return;
+        if let Some(mut none) = self.no_ground.filter(|n| !n.falls) {
+            let came = none.changes != changes;
+            (none.changes, none.secs) = (changes, none.secs + STEP);
+            // What arrives may be ground.
+            if came && none.looks.is_some() {
+                none.looks = match nearest_known(touch, near, none.at, self.began) {
+                    Below::Ground(to) => return self.put_back(to),
+                    Below::Unknown(needs) => Some(needs),
+                    Below::Nothing => None,
+                };
+            }
+            // If nothing does, whoever tries to get away falls again after a while, and may steer: held on, they would hang there
+            // for ever. Whoever does nothing would only fall again and again. That they are lost is known all the same.
+            let tries = wish.way != Vec3::ZERO || wish.jump || wish.holds;
+            none.falls = tries && none.secs > if none.looks.is_some() { MISSING } else { NO_GROUND };
+            self.no_ground = (!came || none.looks.is_some()).then_some(none);
+            if self.no_ground.is_some() && !none.falls {
+                self.hold();
+                return;
+            }
         }
-        self.no_ground = None;
         self.carried.wants = wish.way;
         self.carried.leads = (self.velocity * STEP + wish.way * 0.1).with_y(0.0);
         let own = self.body();
@@ -1517,6 +1625,7 @@ impl Walker {
             }
         }
         if self.ground.is_some() {
+            self.no_ground = None;
             self.fell |= self.drops.secs > FALLS;
             self.glide = Glide::default();
             self.jumps = 0;
@@ -1635,14 +1744,24 @@ impl Walker {
             // No older one is known, as after a page was loaded anew: then as for somebody who never stood firmly.
             self.firm = None;
         }
-        let nearest = || nearest(touch, near, self.feet, self.began);
-        match self.firm.or_else(nearest) {
+        let mut looks = None;
+        let at = self.feet;
+        let known = || match nearest_known(touch, near, at, self.began) {
+            Below::Ground(to) => Some(to),
+            Below::Unknown(needs) => {
+                looks = Some(needs);
+                None
+            }
+            Below::Nothing => None,
+        };
+        let found = self.firm.or_else(known);
+        match found {
             Some(to) if self.firm.is_none() && self.back.is_some_and(|b| b.1 >= OFTEN && b.0.distance(to) < AGAIN) => self.put_back(self.began),
             Some(to) => self.put_back(to),
             None => {
                 // Nothing to stand on far and wide.
                 self.put_back(self.began);
-                self.no_ground = Some(touch.changes());
+                self.no_ground = Some(NoGround { at, changes: touch.changes(), secs: 0.0, looks, falls: false });
             }
         }
     }

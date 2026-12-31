@@ -96,9 +96,46 @@ fn many_equal_movers_share_as_few_models_as_can_hold_them() {
     assert_eq!(shard.tables.models.len(), 1 + 3, "the zone, and three models for 70 shirts");
 }
 
+/// Balls of 480 triangles that leave by themselves. How many groups with a shape of their own there are, and how many triangles in the finest.
+fn balls(copies: usize, single: bool) -> (usize, usize) {
+    let mut b = PackBuilder::new("single", [-200.0, -20.0, -200.0, 200.0, 40.0, 200.0]);
+    hills(&mut b);
+    let (rings, sides) = (13u32, 20u32);
+    let pos: Vec<[f32; 3]> = (0..rings * sides).map(|i| {
+        let (up, round) = ((i / sides) as f32 / (rings - 1) as f32 * std::f32::consts::PI, (i % sides) as f32 / sides as f32 * std::f32::consts::TAU);
+        [up.sin() * round.cos(), up.cos() + 2.0, up.sin() * round.sin()]
+    }).collect();
+    let tris: Vec<[u32; 3]> = (0..(rings - 1) * sides).flat_map(|i| {
+        let next = i / sides * sides + (i + 1) % sides;
+        [[i, next, i + sides], [next, next + sides, i + sides]]
+    }).collect();
+    let mesh = b.mesh("ball", &pos, &tris, &[]);
+    let at: Vec<[f32; 12]> = (0..copies).map(|k| [1.0, 0.0, 0.0, k as f32 * 3.0 - 100.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 5.0]).collect();
+    let i = b.place(mesh, 0, Kind::Static, &at);
+    (b.json.instances[i].far, b.json.instances[i].thin, b.json.instances[i].gone) = (Some(Far::None), Some(140.0), Some(176.0));
+    let file = cook(&b.finish(), &Options { single, ..Default::default() }).unwrap().file;
+    let shard = Shard::parse(&file).unwrap();
+    let m = shard.tables.models.len() - 1;
+    let of: Vec<_> = shard.tables.groups.iter().filter(|g| g.model as usize == m && g.flags & group_flags::BATCH == 0).collect();
+    (of.len(), of.iter().map(|g| g.triangle_count as usize).max().unwrap_or(0))
+}
+
+#[test]
+fn what_fits_a_page_has_one_step_only_if_asked() {
+    let (usual, finest) = balls(3, false);
+    let (one, whole) = balls(3, true);
+    assert!(usual > 1, "without the switch it has coarser steps: {usual} groups");
+    assert_eq!((one, whole), (1, finest), "with it the finest form is the only one");
+    assert_eq!(balls(60, true).0, balls(60, false).0, "many copies keep their coarser steps");
+}
+
 /// Six boxes of different widths close together, each standing once, gone at `gone`. From afar a plainer shape stands in
 /// for the first `plain` of them. How many copies the lists hold.
-fn alone(gone: f32, plain: usize) -> usize {
+fn alone(gone: f32, plain: usize, single: bool) -> usize {
+    asked(gone, plain, &Options { single, ..Default::default() }).0
+}
+/// The same with any switches, and what the file says of them.
+fn asked(gone: f32, plain: usize, options: &Options) -> (usize, String) {
     let mut b = PackBuilder::new("near", [-200.0, -20.0, -200.0, 200.0, 40.0, 200.0]);
     hills(&mut b);
     for n in 0..6 {
@@ -115,23 +152,40 @@ fn alone(gone: f32, plain: usize) -> usize {
             (b.json.instances[i].starts, b.json.instances[i].shade) = (Some(gone * 0.8), Some(false));
         }
     }
-    let file = cook(&b.finish(), &Options::default()).unwrap().file;
+    let file = cook(&b.finish(), options).unwrap().file;
     let shard = Shard::parse(&file).unwrap();
     let pages = shard.decode_all_pages().unwrap();
     let mut copies = 0;
     for g in shard.tables.groups.iter().filter(|g| g.flags & group_flags::BATCH != 0) {
         let page = &pages[g.first_page as usize * format::PAGE_SIZE..][..format::PAGE_SIZE];
-        let (_, list) = format::read::Page::parse_instances(page).unwrap();
+        let (runs, list) = format::read::Page::parse_instances(page).unwrap();
+        // Alone, each goes the way that its author gave it.
+        assert!(gone > 33.0 || !options.single || runs.iter().all(|r| r.thin_from == gone * 0.8 && r.gone_at == gone));
         copies += list.len();
     }
-    copies
+    (copies, ::cook::cooked_by(&file).unwrap())
+}
+
+#[test]
+fn nothing_is_joined_if_the_cook_is_asked_so_and_the_file_says_it() {
+    let (copies, said) = asked(60.0, 0, &Options { alone: true, ..Default::default() });
+    assert_eq!(copies, 6, "each by itself");
+    assert!(said.contains("nothing shares a shape"), "{said}");
+    assert!(!asked(60.0, 0, &Options::default()).1.contains("nothing shares a shape"));
+}
+
+#[test]
+fn what_goes_near_by_is_joined_unless_each_has_one_step() {
+    assert_eq!(alone(30.0, 0, true), 6, "each by itself");
+    assert_eq!(alone(60.0, 0, true), 1, "one block of all");
+    assert_eq!(alone(30.0, 0, false), 1, "one block of all, as in every zone that doesn't ask");
 }
 
 /// The page finds a stand-in's partner by its place. In a block a thing stands at the block's middle, and its stand-in would be drawn near by too.
 #[test]
 fn what_has_a_stand_in_is_not_joined() {
-    assert_eq!(alone(60.0, 0), 1, "one block of all");
-    assert_eq!(alone(60.0, 2), 5, "two alone, the two that stand in for them, and one block of the other four");
+    assert_eq!(alone(60.0, 0, false), 1, "one block of all");
+    assert_eq!(alone(60.0, 2, false), 5, "two alone, the two that stand in for them, and one block of the other four");
 }
 
 /// A ball of `n` rows of faces, or for `n` = 2 something with eight, `r` metres round.

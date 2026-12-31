@@ -1,4 +1,4 @@
-// What the page's process and the graphics process of an iPhone's Safari hold, twice a second, and why iOS ended one.
+// What the page's process and the graphics process of an iPhone's Safari hold, every two seconds, and why iOS ended one.
 // `physFootprint` is the number that iOS itself compares with its limit. Read over the cable by pymobiledevice3 and
 // libimobiledevice, so the page does nothing for it.
 import { type ChildProcess, execFile, spawn, spawnSync } from "node:child_process";
@@ -47,7 +47,7 @@ export function watchMemory(udid: string, out: string, seconds: number, onKill: 
   // and after a reload it can be the other way round. So both are read, and `ours` says which is the page.
   for (const [key, name, which] of [["page", NAMES.page, "last"], ["page-oldest", NAMES.page, "first"], ["card", NAMES.card, "last"]] as const) {
     kids.push(spawn("uvx", ["--python", ">=3.11", "--from", "pymobiledevice3", "pymobiledevice3", "developer", "dvt", "sysmon", "process", "monitor", "process",
-      "--filter", `name=${name}`, "--key", "name", "--key", "pid", "--key", "physFootprint", "--key", "cpuUsage", "--choose", which, "--keep-monitoring", "--interval", "500",
+      "--filter", `name=${name}`, "--key", "name", "--key", "pid", "--key", "physFootprint", "--key", "cpuUsage", "--choose", which, "--keep-monitoring", "--interval", "2000",
       "--duration", String(seconds * 1000), "--output", file(key), "--udid", udid], { stdio: "ignore" }));
   }
   const busy: Busy[] = [];
@@ -72,6 +72,11 @@ export function watchMemory(udid: string, out: string, seconds: number, onKill: 
     if (kill) onKill(`iOS killed ${kill[1] === "GPU" ? "the graphics process" : "the page"} for its memory`);
   });
   kids.push(log);
+  // They would go on for ever if this run is stopped from outside, and each takes the phone a part of a processor core: one left behind took
+  // a third of the pictures for an hour.
+  const sweep = () => { for (const kid of kids) kid.kill("SIGINT"); };
+  process.once("exit", sweep);
+  for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143], ["SIGHUP", 129]] as const) process.once(signal, () => { sweep(); process.exit(code); });
   const read = (file: string): Sample[] => {
     let text = "";
     try { text = readFileSync(file, "utf8"); } catch { return []; }

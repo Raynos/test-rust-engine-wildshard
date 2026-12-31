@@ -190,7 +190,7 @@ fn rocks() -> Vec<([f32; 3], f32, [f32; 2])> {
 fn a_named_rock_stays_one_step_sooner_and_nothing_else_changes_without_it() {
     let islands: Vec<_> = all().into_iter().step_by(4).chain(rocks()).collect();
     let pack = zone(&islands);
-    let cooked = |sooner: Vec<[f32; 4]>| cook(&pack, &Options { ring: true, sooner, progress: true, ..Default::default() }).unwrap().file;
+    let cooked = |sooner: Vec<[f32; 4]>, pieces| cook(&pack, &Options { ring: true, sooner, pieces, progress: true, ..Default::default() }).unwrap().file;
     // Those of the rocks that have a triangle of their own in the step that a place so far away sees.
     let high = |file: &[u8], at: f32| -> Vec<f32> {
         let steps: Vec<_> = levels::read(file).unwrap().0.into_iter().filter(|l| l.model == 0).collect();
@@ -202,7 +202,7 @@ fn a_named_rock_stays_one_step_sooner_and_nothing_else_changes_without_it() {
     let stand = |file: &[u8], at: f32| -> Vec<bool> { high(file, at).iter().map(|h| *h >= 0.0).collect() };
     // A place that sees the step with an error of 2 m, and one that sees the step with 4 m.
     let places = [2_300.0, 4_600.0];
-    let plain = cooked(vec![]);
+    let plain = cooked(vec![], None);
     let [before, without] = places.map(|at| stand(&plain, at));
     let asked: Vec<[f32; 4]> = (0..rocks().len())
         .filter(|&i| before[i] && !without[i])
@@ -212,7 +212,7 @@ fn a_named_rock_stays_one_step_sooner_and_nothing_else_changes_without_it() {
     assert!(asked.len() > 8);
     // Every other one is named, so the rest shows that the rule holds for those alone.
     let named: Vec<[f32; 4]> = asked.iter().copied().step_by(2).collect();
-    let made = cooked(named.clone());
+    let made = cooked(named.clone(), Some(named.clone()));
     let with = stand(&made, places[1]);
     assert!(stand(&made, places[0]).iter().zip(&before).all(|(now, was)| *now || !was));
     let stays = |list: &[[f32; 4]]| rocks().iter().zip(&with).filter(|(r, w)| **w && list.iter().any(|a| a[0] == r.0[0] && a[2] == r.0[2])).count();
@@ -225,6 +225,12 @@ fn a_named_rock_stays_one_step_sooner_and_nothing_else_changes_without_it() {
         println!("LOOK from {at} m the lowest named one has {least:.2} of its height");
         assert!(least > 0.5);
     }
+    // What `pieces` doesn't name goes in the step with 4 m, as without a name, and stands in those before.
+    let only = cooked(named.clone(), None);
+    let [near, far] = places.map(|at| stand(&only, at));
+    let of = |list: &[bool]| rocks().iter().zip(list).filter(|(r, w)| **w && named.iter().any(|a| a[0] == r.0[0] && a[2] == r.0[2])).count();
+    println!("LOOK named for the near steps alone: {} stand there, {} in the step with 4 m", of(&near), of(&far));
+    assert!(of(&near) == named.len() && of(&far) < named.len());
     assert!(stays(&asked) < asked.len());
 }
 

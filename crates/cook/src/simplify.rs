@@ -83,6 +83,8 @@ pub struct Goal {
     /// What is faint alone isn't where it lies beside others of its kind and all of them together are as wide as what is
     /// looked after: the boards of a walkway, see `Work::together`.
     pub together: bool,
+    /// Nor is what carries something large that would hang in the air without it: the posts under a roof. See `Work::carriers`.
+    pub carries: bool,
     /// A piece that stays (`keeps` in `simplify`) gets simpler until the error is this share of its length.
     pub piece: f64,
 }
@@ -116,6 +118,10 @@ const LONG: f64 = 3.0;
 /// What lies side by side is looked after from this share of the width on that a single part needs: the faces of a beam that
 /// aren't joined, each of them narrower than the beam.
 const TOGETHER: f64 = 0.75;
+/// What is carried is large if it is this many errors wide both ways, some seven pixels.
+const CARRIED: f64 = 4.0;
+/// A post is at least this many times as high as it is wide.
+const UPRIGHT: f64 = 3.0;
 /// An edge is a ridge if both sides together go down from it by this much, as a slope.
 const RIDGE: f64 = 0.35;
 /// What a triangle shows from each side, by its normal times twice its area.
@@ -310,22 +316,25 @@ struct Work<'a> {
 /// `simplify`, or what it once made of the same: see `store`. It is given nothing but what the key is made of. So numbers
 /// that change with things elsewhere in the zone, those of surfaces, materials and near points, go in as their order here.
 /// `simplify` may ask a surface for its flags alone.
+/// Two kinds of one surface (`Mesh::kinds`) are two surfaces here: they meet at a line, and no triangle joins them.
 /// Without a store it goes the same way, so that the two can't differ.
 pub fn simplify_kept(mesh: &Mesh, surfaces: &[Surface], locked: &dyn Fn(u64) -> bool, held: &dyn Fn(u64) -> bool, keeps: &dyn Fn(u64) -> bool, goal: Goal) -> Option<Simplified> {
-    let order = |of: &dyn Fn(&Vert) -> u32| {
-        let mut l: Vec<u32> = mesh.verts.iter().map(of).collect();
+    let order = |mut l: Vec<(u32, u64)>| {
         l.sort_unstable();
         l.dedup();
         l
     };
-    let (wear, near) = (order(&|v| v.surface), order(&|v| v.near));
-    let place = |l: &[u32], n: u32| l.binary_search(&n).unwrap_or_default() as u32;
+    let worn_by = |i: usize| (mesh.verts[i].surface, mesh.kinds.get(i).copied().unwrap_or_default());
+    let wear = order((0..mesh.verts.len()).map(worn_by).collect());
+    let near = order(mesh.verts.iter().map(|v| (v.near, 0)).collect());
+    let place = |l: &[(u32, u64)], n: (u32, u64)| l.binary_search(&n).unwrap_or_default() as u32;
     let own = Mesh {
-        verts: mesh.verts.iter().map(|v| Vert { surface: place(&wear, v.surface), near: place(&near, v.near), ..*v }).collect(),
+        verts: mesh.verts.iter().enumerate().map(|(i, v)| Vert { surface: place(&wear, worn_by(i)), near: place(&near, (v.near, 0)), ..*v }).collect(),
         tris: mesh.tris.clone(),
         more: mesh.more.clone(),
+        kinds: vec![],
     };
-    let worn: Vec<Surface> = wear.iter().map(|&s| Surface { material: 0, space: 0, flags: surfaces[s as usize].flags }).collect();
+    let worn: Vec<Surface> = wear.iter().map(|&(s, _)| Surface { material: 0, space: 0, flags: surfaces[s as usize].flags }).collect();
     // More than there are is no limit at all.
     let goal = Goal { aim: goal.aim.min(mesh.tris.len()), fair: goal.fair.min(mesh.tris.len()), ..goal };
     let stay: Vec<u8> = own.verts.iter().map(|v| v.key()).map(|k| u8::from(locked(k)) | u8::from(held(k)) << 1 | u8::from(keeps(k)) << 2).collect();
@@ -793,6 +802,11 @@ impl<'a> Work<'a> {
             if goal.together && w.faint.contains(&true) {
                 for p in w.together(limit) {
                     (w.faint[p], w.dust[p]) = (false, false);
+                }
+            }
+            if goal.carries && w.faint.contains(&true) {
+                for p in w.carriers() {
+                    (w.faint[p], w.dust[p], w.some_slim) = (false, false, true);
                 }
             }
             w.slim = (0..keys.len()).map(|p| goal.near || all[p].2 || w.board(p)).collect();
@@ -1345,26 +1359,11 @@ impl<'a> Work<'a> {
     /// two parts together that are seen, as the pole does a lamp, or if it goes on in another group. Not what is slimmer than
     /// half of what can't be made out: a zone has thousands of fence posts, and from afar each would take its six triangles.
     fn hold_together(&mut self) {
-        fn find(root: &mut [u32], mut i: u32) -> u32 {
-            while root[i as usize] != i {
-                root[i as usize] = root[root[i as usize] as usize];
-                i = root[i as usize];
-            }
-            i
-        }
-        // What hangs together of the faint, and of the rest.
-        let mut root: Vec<u32> = (0..self.at.len() as u32).collect();
         let edges = |t: u32| {
             let c = self.corners(t);
             [[c[0], c[1]], [c[1], c[2]], [c[2], c[0]]]
         };
-        for [a, b] in (0..self.tris.len() as u32).flat_map(edges) {
-            if self.faint[a] == self.faint[b] {
-                let (a, b) = (find(&mut root, a as u32), find(&mut root, b as u32));
-                root[a.max(b) as usize] = a.min(b);
-            }
-        }
-        let root: Vec<u32> = (0..root.len() as u32).map(|p| find(&mut root, p)).collect();
+        let root = self.parted();
         // By faint part: the one part beside it, whether there are more, and its box.
         let mut parts: FxHashMap<u32, (u32, bool, DVec3, DVec3)> = FxHashMap::default();
         for p in (0..self.at.len()).filter(|&p| self.faint[p]) {
@@ -1388,6 +1387,63 @@ impl<'a> Work<'a> {
                 self.faint[p] = !holds && (beside != u32::MAX || (hi - lo).length() < budget) || self.dust[p];
             }
         }
+    }
+    /// What hangs together of the faint, and of the rest: for each place the number of its part.
+    fn parted(&self) -> Vec<u32> {
+        fn find(root: &mut [u32], mut i: u32) -> u32 {
+            while root[i as usize] != i {
+                root[i as usize] = root[root[i as usize] as usize];
+                i = root[i as usize];
+            }
+            i
+        }
+        let mut root: Vec<u32> = (0..self.at.len() as u32).collect();
+        let edges = |t: u32| {
+            let c = self.corners(t);
+            [[c[0], c[1]], [c[1], c[2]], [c[2], c[0]]]
+        };
+        for [a, b] in (0..self.tris.len() as u32).flat_map(edges) {
+            if self.faint[a] == self.faint[b] {
+                let (a, b) = (find(&mut root, a as u32), find(&mut root, b as u32));
+                root[a.max(b) as usize] = a.min(b);
+            }
+        }
+        (0..root.len() as u32).map(|p| find(&mut root, p)).collect()
+    }
+    /// The faint places of posts that carry something large, which has nothing else under it: it lies higher than half their height
+    /// with all of itself. They need not be joined, since a post is mostly a box that ends in the roof. What stands on a wall
+    /// or on the land isn't carried, and neither is a rail by its fence posts, for that is faint itself.
+    fn carriers(&self) -> Vec<usize> {
+        let (root, budget) = (self.parted(), self.goal.budget);
+        let mut parts: FxHashMap<u32, (DVec3, DVec3)> = FxHashMap::default();
+        for p in (0..self.at.len()).filter(|&p| !self.around[p].is_empty()) {
+            let e = parts.entry(root[p]).or_insert((DVec3::INFINITY, DVec3::NEG_INFINITY));
+            *e = (e.0.min(self.pos[p]), e.1.max(self.pos[p]));
+        }
+        let large = |(lo, hi): (DVec3, DVec3)| (hi - lo).x.min((hi - lo).z) >= CARRIED * budget;
+        let roofs: Vec<([DVec3; 3], u32)> = (0..self.tris.len() as u32)
+            .map(|t| self.corners(t))
+            .filter(|c| c.iter().all(|&p| !self.faint[p]) && large(parts[&root[c[0]]]))
+            .map(|c| (c.map(|p| self.pos[p]), root[c[0]]))
+            .collect();
+        // Whether a face goes over or under this spot, no further than an error from it.
+        let meets = |[a, b, c]: &[DVec3; 3], at: DVec3| {
+            let side = |p: DVec3, q: DVec3| (q.x - p.x) * (at.z - p.z) - (q.z - p.z) * (at.x - p.x);
+            let (u, v, w) = (side(*b, *c), side(*c, *a), side(*a, *b));
+            let all = u + v + w;
+            let inside = u.min(v).min(w) >= 0.0 || u.max(v).max(w) <= 0.0;
+            inside && all != 0.0 && ((a.y * u + b.y * v + c.y * w) / all - at.y).abs() <= budget
+        };
+        let posts: FxHashSet<u32> = (0..self.at.len()).filter(|&p| self.faint[p] && !self.around[p].is_empty()).map(|p| root[p]).collect();
+        let posts: Vec<u32> = posts.into_iter().collect();
+        let carry = posts.into_par_iter().filter(|r| {
+            let (lo, hi) = parts[r];
+            let size = hi - lo;
+            let top = ((lo + hi) / 2.0).with_y(hi.y);
+            size.y >= UPRIGHT * size.x.max(size.z) && roofs.iter().any(|(face, of)| parts[of].0.y > (lo.y + hi.y) / 2.0 && meets(face, top))
+        });
+        let carry: FxHashSet<u32> = carry.collect();
+        (0..self.at.len()).filter(|&p| self.faint[p] && carry.contains(&root[p])).collect()
     }
     /// The faint places where what lies side by side, no more than a sixth of `limit` apart or so, is wide enough all
     /// together. Each board of a walkway is slimmer than that, and one after the other would go until none is left.
@@ -2216,6 +2272,7 @@ mod tests {
             seen: 0.5,
             beads: 0.0,
             together: false,
+            carries: false,
             piece: 1.0 / 3.0,
         }
     }
@@ -2314,7 +2371,7 @@ mod tests {
         let verts = (0..2).flat_map(|surface| spots.map(|p| Vert { surface, ..plain(p) })).collect();
         // One, the same from its next corner on, its back, the same of another surface, and a neighbour.
         let tris = vec![[0, 1, 2], [1, 2, 0], [0, 2, 1], [4, 5, 6], [1, 3, 2]];
-        let mesh = Mesh { verts, tris, more: vec![] };
+        let mesh = Mesh { verts, tris, more: vec![], kinds: vec![] };
         let surfaces = [Surface { material: 0, space: 0, flags: 0 }, Surface { material: 0, space: 1, flags: 0 }];
         let mut w = Work::new(&mesh, &surfaces, &|_| false, Goal { whole: true, target: Some((9, 9)), ..goal(10.0, false) });
         w.drop_twins(w.place[0] as usize);
@@ -2445,6 +2502,35 @@ mod tests {
         let mesh = boxes(&[[[0, 0, 0], [900, 7, 30]], [[0, 0, 400], [900, 7, 430]]]);
         let left = made(&mesh, &|_| false, Goal { stays: false, faint: 2.0 / 1.7, strip: 2.0, seen: 2.0, together: true, ..goal(50.0, true) });
         assert!(left.len() < mesh.tris.len() / 2, "{} of {}", left.len(), mesh.tris.len());
+    }
+    /// The posts of a pavilion are a third as wide as what can be made out from so far. They went, and its roof hung in the air.
+    /// Now they stay as long as they carry it. Posts that carry nothing go as before, and so do those under a narrow beam.
+    #[test]
+    fn posts_stay_as_long_as_the_roof_that_they_carry() {
+        const LONG: u32 = 500;
+        let post = |x: u32, z: u32| [[x, 10, z], [x + 20, 310, z + 20]];
+        let posts = [[40, 40], [440, 40], [40, 440], [440, 440]].map(|[x, z]| post(x, z));
+        let floor = [[0, 0, 0], [LONG, 20, LONG]];
+        let (roof, beam) = ([[0, 300, 0], [LONG, 330, LONG]], [[0, 300, 30], [LONG, 330, 70]]);
+        // The narrowest of the four, halfway up.
+        let left = |top: Option<[[u32; 3]; 2]>, carries: bool, budget: f64| {
+            let list: Vec<_> = posts.into_iter().chain([floor]).chain(top).collect();
+            let left = made(&boxes(&list), &|_| false, Goal { stays: false, faint: 2.0 / 1.7, strip: 2.0, seen: 2.0, carries, ..goal(budget, true) });
+            let corner = |[x, z]: [u32; 2]| {
+                let here = |v: u32, of: u32| v.abs_diff(WIDE + of + 10) < 100;
+                let own: Vec<_> = left.iter().filter(|t| t.iter().all(|v| here(v.pos[0], x) && here(v.pos[2], z))).copied().collect();
+                let [a, b] = width(&own, WIDE as f64 + 150.3);
+                a.min(b)
+            };
+            [[40, 40], [440, 40], [40, 440], [440, 440]].map(corner).into_iter().fold(f64::MAX, f64::min)
+        };
+        for budget in [50.0, 100.0] {
+            let [with, without] = [true, false].map(|carries| left(Some(roof), carries, budget));
+            println!("at {budget}: {with} of 20 left of a post under a roof, {without} before");
+            assert!(without < 5.0, "at {budget} they stayed before too, so this tests nothing");
+            assert!(with >= 10.0, "at {budget} only {with} of 20 is left of a post, and the roof hangs in the air");
+            assert!(left(None, true, budget) < 5.0 && left(Some(beam), true, budget) < 5.0, "at {budget} posts stay that carry nothing large");
+        }
     }
     /// How much of a rectangle has something in front of it along x (0), y (1) or z (2), looked at every so many steps, but not
     /// nearer to its edge than `inside`.
@@ -2694,6 +2780,28 @@ mod tests {
             println!("{budget}: sinks by {:.2} errors with {} triangles, before {:.2} with {}, of {}", with.0, with.1, without.0, without.1, mesh.tris.len());
             assert!(with.0 <= 1.001, "{budget}: {with:?}");
         }
+    }
+
+    #[test]
+    fn no_triangle_joins_two_kinds() {
+        // A floor of slabs in one colour, of which every third is kept damper: its shader chooses the picture by that number.
+        const SIZE: u32 = 200;
+        let slab = |(x, y): (u32, u32)| {
+            let c = |i: u32, j: u32| Vert { near: u32::from((x + y).is_multiple_of(3)), ..plain([WIDE + (x + i) * SIZE, WIDE, WIDE + (y + j) * SIZE]) };
+            [[c(0, 0), c(1, 1), c(1, 0)], [c(0, 0), c(0, 1), c(1, 1)]]
+        };
+        let mut mesh = Mesh::build((0..12).flat_map(|y| (0..12).map(move |x| (x, y))).flat_map(slab));
+        let mixed = |mesh: &Mesh| {
+            let surfaces = [Surface { material: 0, space: 0, flags: 0 }];
+            let s = simplify_kept(mesh, &surfaces, &|_| false, &|_| false, &|_| false, goal(600.0, false)).expect("it gets simpler");
+            let kinds = |t: &&[u32; 3]| t.iter().any(|&v| mesh.verts[v as usize].near != mesh.verts[t[0] as usize].near);
+            (s.tris.iter().filter(kinds).count(), s.tris.len())
+        };
+        let before = mixed(&mesh);
+        assert!(before.0 > 0, "the fault this is about: {before:?}");
+        mesh.kinds = mesh.verts.iter().map(|v| v.near as u64).collect();
+        let after = mixed(&mesh);
+        assert!(after.0 == 0 && after.1 < mesh.tris.len(), "{after:?} of {}", mesh.tris.len());
     }
 
     #[test]
