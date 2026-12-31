@@ -1,0 +1,8 @@
+{
+  "name": "quarry-tarn-repo",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "@engine2/sdk": "file:engine2-sdk-0.1.0.tgz"
+  }
+}

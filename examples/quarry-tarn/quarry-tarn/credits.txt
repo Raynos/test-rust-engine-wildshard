@@ -1,0 +1,6 @@
+QUARRY TARN
+Made by the zone's author. Its land, its buildings, its light, its people with their movements and words, and its music are all made
+in code for this zone. No picture, no sound, no model and no text in it comes from anybody else.
+quarry-tarn/music/score.ts: the piece, by the zone's author, worked out note by note. music-quarry-tarn.m4a is made of it.
+slate-splitter.wshero: whom one is here, by the zone's author.
+The rounded bodies of its people and of its hero are built with the starter figures that `wshard new` puts into every zone.

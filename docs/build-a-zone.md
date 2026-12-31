@@ -25,6 +25,8 @@ npx wshard new mill
 npx wshard build mill
 ```
 
+`examples/quarry-tarn` is a whole zone made this way, with its people, its music and a hero of its own.
+
 `mill/zone.ts` is a small zone that works: hills, trees, a tower, a lift. Change it.
 [All calls](../packages/sdk/README.md) has the rest: water, plants, doors, movers, mounts, light.
 What is built goes into `out/`.

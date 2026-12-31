@@ -243,8 +243,7 @@ what is online.
 11. **The 17 small zones** have no residents and no voices yet.
 12. **Roads** have no painted lines on phones. Written; one test is red.
 
-The smaller things that go along with each zone's next cook stand in the zones' own list, `next-cooks.md`. It is kept outside this repository
-with the zones' hand-over, their patches and the last built packs of the large zones.
+The smaller things that go along with each zone's next cook stand in [docs/zones-next.md](docs/zones-next.md).
 
 **Tried and out for good:** near things first with a second look at every step (things went missing on foot), a smaller canvas (plainer), every second
 picture drawn anew (jumps), far things painted into pictures of their own nearer than 40 m, and more memory for the store of corners by steps.
