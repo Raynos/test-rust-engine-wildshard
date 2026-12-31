@@ -1,0 +1,2202 @@
+{
+ "signal-dunes__imra__00": {
+  "zone": "signal-dunes",
+  "id": "imra",
+  "says": "The leg is healing. The rest of me is still on the Salt Road."
+ },
+ "signal-dunes__imra__01": {
+  "zone": "signal-dunes",
+  "id": "imra",
+  "says": "What else?"
+ },
+ "signal-dunes__imra__02": {
+  "zone": "signal-dunes",
+  "id": "imra",
+  "says": "Twenty years on the Salt Road. My mother ran it before me. Never lost more than two camels a year."
+ },
+ "signal-dunes__imra__03": {
+  "zone": "signal-dunes",
+  "id": "imra",
+  "says": "This year I lost forty in a morning."
+ },
+ "signal-dunes__rahe__00": {
+  "zone": "signal-dunes",
+  "id": "rahe",
+  "says": "You are not from the caravans I am expecting. Then again, they are not coming."
+ },
+ "signal-dunes__rahe__01": {
+  "zone": "signal-dunes",
+  "id": "rahe",
+  "says": "Anything else? The count does not keep itself."
+ },
+ "signal-dunes__rahe__02": {
+  "zone": "signal-dunes",
+  "id": "rahe",
+  "says": "Every soul who leaves this well with a caravan, I write down. Every one who comes back, I tick."
+ },
+ "signal-dunes__rahe__03": {
+  "zone": "signal-dunes",
+  "id": "rahe",
+  "says": "This season I have more names than ticks. I have had more names than ticks for six years."
+ },
+ "signal-dunes__rahe__04": {
+  "zone": "signal-dunes",
+  "id": "rahe",
+  "says": "Before the spires went quiet? My mother kept the count. She ticked nearly every name.\nShe said the Singers were weather."
+ },
+ "signal-dunes__rahe__05": {
+  "zone": "signal-dunes",
+  "id": "rahe",
+  "says": "Four roads, one well. Every caravan in the zone waters here or dies trying."
+ },
+ "signal-dunes__rahe__06": {
+  "zone": "signal-dunes",
+  "id": "rahe",
+  "says": "The Hollow Banner would like it. The Singers would like to swallow it. I would like a quiet year."
+ },
+ "signal-dunes__nettle__00": {
+  "zone": "signal-dunes",
+  "id": "nettle",
+  "says": "Do not touch the braids. They bite."
+ },
+ "signal-dunes__nettle__01": {
+  "zone": "signal-dunes",
+  "id": "nettle",
+  "says": "Well?"
+ },
+ "signal-dunes__nettle__02": {
+  "zone": "signal-dunes",
+  "id": "nettle",
+  "says": "Dry strands off a dead Singer. The bonepickers sell it to me by the arm-length."
+ },
+ "signal-dunes__nettle__03": {
+  "zone": "signal-dunes",
+  "id": "nettle",
+  "says": "Braid it right and it remembers being alive. That is why it listens. Mostly."
+ },
+ "signal-dunes__nettle__04": {
+  "zone": "signal-dunes",
+  "id": "nettle",
+  "says": "Once. From the wall, when I was a girl. It came up under the Bone Road and just sang.\nThen it went down. Nobody was hurt."
+ },
+ "signal-dunes__brask__00": {
+  "zone": "signal-dunes",
+  "id": "brask",
+  "says": "Hm. Needs a better grip."
+ },
+ "signal-dunes__brask__01": {
+  "zone": "signal-dunes",
+  "id": "brask",
+  "says": "What else?"
+ },
+ "signal-dunes__brask__02": {
+  "zone": "signal-dunes",
+  "id": "brask",
+  "says": "Road-takers. Used to fly a proper flag. Cut the middle out the year the spires went quiet."
+ },
+ "signal-dunes__brask__03": {
+  "zone": "signal-dunes",
+  "id": "brask",
+  "says": "Said there was nothing left in the middle worth flying for. Then they started tolling the Red Road."
+ },
+ "signal-dunes__brask__04": {
+  "zone": "signal-dunes",
+  "id": "brask",
+  "says": "I make the barrels. Bored on a lathe Hask's grandfather pulled out of the Hull.\nEverything here came out of something older."
+ },
+ "signal-dunes__fenn__00": {
+  "zone": "signal-dunes",
+  "id": "fenn",
+  "says": "Water! Cold water!"
+ },
+ "signal-dunes__hask__00": {
+  "zone": "signal-dunes",
+  "id": "hask",
+  "says": "They bite. They are worth it."
+ },
+ "signal-dunes__hask__01": {
+  "zone": "signal-dunes",
+  "id": "hask",
+  "says": "Well?"
+ },
+ "signal-dunes__hask__02": {
+  "zone": "signal-dunes",
+  "id": "hask",
+  "says": "Not the Singers. Camels walk over Singer-sand all day. They feel them under their feet."
+ },
+ "signal-dunes__hask__03": {
+  "zone": "signal-dunes",
+  "id": "hask",
+  "says": "What they fear is the mountain. Always have. Ever tried to lead a camel toward the Sleeper?"
+ },
+ "signal-dunes__onnoway__00": {
+  "zone": "signal-dunes",
+  "id": "onnoway",
+  "says": "The wall again. Always the wall. Eleven years."
+ },
+ "signal-dunes__onnoway__01": {
+  "zone": "signal-dunes",
+  "id": "onnoway",
+  "says": "What else would you know?"
+ },
+ "signal-dunes__onnoway__02": {
+  "zone": "signal-dunes",
+  "id": "onnoway",
+  "says": "A carving from under the well-house. Old script. The builders called themselves Hymnwrights."
+ },
+ "signal-dunes__onnoway__03": {
+  "zone": "signal-dunes",
+  "id": "onnoway",
+  "says": "Five lines of song. I can read four of them. The fifth is worn smooth by hands."
+ },
+ "signal-dunes__onnoway__04": {
+  "zone": "signal-dunes",
+  "id": "onnoway",
+  "says": "Touching it. People touch what they want to remember.\nOr what they are afraid of."
+ },
+ "signal-dunes__onnoway__05": {
+  "zone": "signal-dunes",
+  "id": "onnoway",
+  "says": "The oldest maps draw it with its eyes shut. I assumed a joke.\nMapmakers did not have many jokes, in my experience."
+ },
+ "signal-dunes__ysolde__00": {
+  "zone": "signal-dunes",
+  "id": "ysolde",
+  "says": "Nobody climbs up here unless they want something."
+ },
+ "signal-dunes__ysolde__01": {
+  "zone": "signal-dunes",
+  "id": "ysolde",
+  "says": "Well?"
+ },
+ "signal-dunes__ysolde__02": {
+  "zone": "signal-dunes",
+  "id": "ysolde",
+  "says": "Like standing on a storm that has decided to like you. For a while."
+ },
+ "signal-dunes__ysolde__03": {
+  "zone": "signal-dunes",
+  "id": "ysolde",
+  "says": "It sings the whole time. Through your feet. One long note. You never stop hearing it."
+ },
+ "signal-dunes__ysolde__04": {
+  "zone": "signal-dunes",
+  "id": "ysolde",
+  "says": "Kites eat the dead. They do not lie, and they do not visit. Ideal neighbours."
+ },
+ "signal-dunes__jun__00": {
+  "zone": "signal-dunes",
+  "id": "jun",
+  "says": "Six, seven. Strike. Stand still while I count."
+ },
+ "signal-dunes__jun__01": {
+  "zone": "signal-dunes",
+  "id": "jun",
+  "says": "Four, five..."
+ },
+ "signal-dunes__jun__02": {
+  "zone": "signal-dunes",
+  "id": "jun",
+  "says": "Flash, then crack. Count between. Under three, the next one is yours. Lie flat."
+ },
+ "signal-dunes__jun__03": {
+  "zone": "signal-dunes",
+  "id": "jun",
+  "says": "My father counted. His father counted. The ones who did not count are under the salt."
+ },
+ "signal-dunes__kesh__00": {
+  "zone": "signal-dunes",
+  "id": "kesh",
+  "says": "Hands where I can see them."
+ },
+ "signal-dunes__kesh__01": {
+  "zone": "signal-dunes",
+  "id": "kesh",
+  "says": "What?"
+ },
+ "signal-dunes__kesh__02": {
+  "zone": "signal-dunes",
+  "id": "kesh",
+  "says": "The Banner cut the middle out when the spires went quiet. Nothing left worth flying for, Rusk said."
+ },
+ "signal-dunes__kesh__03": {
+  "zone": "signal-dunes",
+  "id": "kesh",
+  "says": "I cut out the rest. Same reason."
+ },
+ "signal-dunes__pilgrim__00": {
+  "zone": "signal-dunes",
+  "id": "pilgrim",
+  "says": "Shh. Listen."
+ },
+ "signal-dunes__pilgrim__01": {
+  "zone": "signal-dunes",
+  "id": "pilgrim",
+  "says": "Listen."
+ },
+ "signal-dunes__pilgrim__02": {
+  "zone": "signal-dunes",
+  "id": "pilgrim",
+  "says": "Someone set them leaning toward the mountain, long ago. So they would know if it moved."
+ },
+ "signal-dunes__pilgrim__03": {
+  "zone": "signal-dunes",
+  "id": "pilgrim",
+  "says": "It has not moved. It breathes. That is a different thing. I hope."
+ },
+ "signal-dunes__orun__00": {
+  "zone": "signal-dunes",
+  "id": "orun",
+  "says": "I was on the string before Imra’s. I’ll watch the side you can’t see, if you want company."
+ },
+ "signal-dunes__mira__00": {
+  "zone": "signal-dunes",
+  "id": "mira",
+  "says": "My sister runs a stall. I run between people who forgot to take water. You look like my kind of customer."
+ },
+ "signal-dunes__jem__00": {
+  "zone": "signal-dunes",
+  "id": "jem",
+  "says": "Every road is two journeys. Let me know when you want the quieter one."
+ },
+ "signal-dunes__nara__00": {
+  "zone": "signal-dunes",
+  "id": "nara",
+  "says": "I can keep one eye on the dunes while you keep yours on the quarry."
+ },
+ "signal-dunes__safi__00": {
+  "zone": "signal-dunes",
+  "id": "safi",
+  "says": "A fresh branch is cloudy on top. Glass only gets clear once the heat has gone."
+ },
+ "signal-dunes__tavi__00": {
+  "zone": "signal-dunes",
+  "id": "tavi",
+  "says": "I mend the places where a wheel drops. I carry water for those who fall farther."
+ },
+ "signal-dunes__adel__00": {
+  "zone": "signal-dunes",
+  "id": "adel",
+  "says": "I used to carry the Banner’s orders. Now I carry word of which road is clear."
+ },
+ "signal-dunes__sava__00": {
+  "zone": "signal-dunes",
+  "id": "sava",
+  "says": "I have a book of marks that all point somewhere. Most of the places look different now."
+ },
+ "signal-dunes__tessel__00": {
+  "zone": "signal-dunes",
+  "id": "tessel",
+  "says": "I bring things to people who can’t leave their posts. I know that feeling myself."
+ },
+ "signal-dunes__kettle-drover-5__00": {
+  "zone": "signal-dunes",
+  "id": "kettle-drover-5",
+  "says": "Keep to the right of the road. The camels do."
+ },
+ "signal-dunes__kettle-drover-5__01": {
+  "zone": "signal-dunes",
+  "id": "kettle-drover-5",
+  "says": "Water at Lastwater, then out again. That is the whole trade."
+ },
+ "signal-dunes__kettle-drover-5__02": {
+  "zone": "signal-dunes",
+  "id": "kettle-drover-5",
+  "says": "If the sand starts humming, you walk. You do not run. Running sounds like food."
+ },
+ "signal-dunes__kettle-drover-5__03": {
+  "zone": "signal-dunes",
+  "id": "kettle-drover-5",
+  "says": "The lead camel knows the road better than I do. I just hold the rope."
+ },
+ "signal-dunes__kettle-drover-5__04": {
+  "zone": "signal-dunes",
+  "id": "kettle-drover-5",
+  "says": "We rest at the camps. Fires out before dark, or the jackals come and sit with you."
+ },
+ "signal-dunes__kettle-drover-5__05": {
+  "zone": "signal-dunes",
+  "id": "kettle-drover-5",
+  "says": "Riders on the Red Road last week. Took the salt and left the camels. Strange men."
+ },
+ "signal-dunes__kettle-drover-5__06": {
+  "zone": "signal-dunes",
+  "id": "kettle-drover-5",
+  "says": "Six camels, two drovers, one guard who sleeps. Best string on the roads."
+ },
+ "signal-dunes__kettle-drover-6__00": {
+  "zone": "signal-dunes",
+  "id": "kettle-drover-6",
+  "says": "Keep to the right of the road. The camels do."
+ },
+ "signal-dunes__kettle-drover-6__01": {
+  "zone": "signal-dunes",
+  "id": "kettle-drover-6",
+  "says": "Water at Lastwater, then out again. That is the whole trade."
+ },
+ "signal-dunes__kettle-drover-6__02": {
+  "zone": "signal-dunes",
+  "id": "kettle-drover-6",
+  "says": "If the sand starts humming, you walk. You do not run. Running sounds like food."
+ },
+ "signal-dunes__kettle-drover-6__03": {
+  "zone": "signal-dunes",
+  "id": "kettle-drover-6",
+  "says": "The lead camel knows the road better than I do. I just hold the rope."
+ },
+ "signal-dunes__kettle-drover-6__04": {
+  "zone": "signal-dunes",
+  "id": "kettle-drover-6",
+  "says": "We rest at the camps. Fires out before dark, or the jackals come and sit with you."
+ },
+ "signal-dunes__kettle-drover-6__05": {
+  "zone": "signal-dunes",
+  "id": "kettle-drover-6",
+  "says": "Riders on the Red Road last week. Took the salt and left the camels. Strange men."
+ },
+ "signal-dunes__kettle-drover-6__06": {
+  "zone": "signal-dunes",
+  "id": "kettle-drover-6",
+  "says": "Six camels, two drovers, one guard who sleeps. Best string on the roads."
+ },
+ "signal-dunes__kettle-guard-7__00": {
+  "zone": "signal-dunes",
+  "id": "kettle-guard-7",
+  "says": "Keep to the right of the road. The camels do."
+ },
+ "signal-dunes__kettle-guard-7__01": {
+  "zone": "signal-dunes",
+  "id": "kettle-guard-7",
+  "says": "Water at Lastwater, then out again. That is the whole trade."
+ },
+ "signal-dunes__kettle-guard-7__02": {
+  "zone": "signal-dunes",
+  "id": "kettle-guard-7",
+  "says": "If the sand starts humming, you walk. You do not run. Running sounds like food."
+ },
+ "signal-dunes__kettle-guard-7__03": {
+  "zone": "signal-dunes",
+  "id": "kettle-guard-7",
+  "says": "The lead camel knows the road better than I do. I just hold the rope."
+ },
+ "signal-dunes__kettle-guard-7__04": {
+  "zone": "signal-dunes",
+  "id": "kettle-guard-7",
+  "says": "We rest at the camps. Fires out before dark, or the jackals come and sit with you."
+ },
+ "signal-dunes__kettle-guard-7__05": {
+  "zone": "signal-dunes",
+  "id": "kettle-guard-7",
+  "says": "Riders on the Red Road last week. Took the salt and left the camels. Strange men."
+ },
+ "signal-dunes__kettle-guard-7__06": {
+  "zone": "signal-dunes",
+  "id": "kettle-guard-7",
+  "says": "Six camels, two drovers, one guard who sleeps. Best string on the roads."
+ },
+ "signal-dunes__ochre-drover-6__00": {
+  "zone": "signal-dunes",
+  "id": "ochre-drover-6",
+  "says": "Keep to the right of the road. The camels do."
+ },
+ "signal-dunes__ochre-drover-6__01": {
+  "zone": "signal-dunes",
+  "id": "ochre-drover-6",
+  "says": "Water at Lastwater, then out again. That is the whole trade."
+ },
+ "signal-dunes__ochre-drover-6__02": {
+  "zone": "signal-dunes",
+  "id": "ochre-drover-6",
+  "says": "If the sand starts humming, you walk. You do not run. Running sounds like food."
+ },
+ "signal-dunes__ochre-drover-6__03": {
+  "zone": "signal-dunes",
+  "id": "ochre-drover-6",
+  "says": "The lead camel knows the road better than I do. I just hold the rope."
+ },
+ "signal-dunes__ochre-drover-6__04": {
+  "zone": "signal-dunes",
+  "id": "ochre-drover-6",
+  "says": "We rest at the camps. Fires out before dark, or the jackals come and sit with you."
+ },
+ "signal-dunes__ochre-drover-6__05": {
+  "zone": "signal-dunes",
+  "id": "ochre-drover-6",
+  "says": "Riders on the Red Road last week. Took the salt and left the camels. Strange men."
+ },
+ "signal-dunes__ochre-drover-6__06": {
+  "zone": "signal-dunes",
+  "id": "ochre-drover-6",
+  "says": "Six camels, two drovers, one guard who sleeps. Best string on the roads."
+ },
+ "signal-dunes__ochre-drover-7__00": {
+  "zone": "signal-dunes",
+  "id": "ochre-drover-7",
+  "says": "Keep to the right of the road. The camels do."
+ },
+ "signal-dunes__ochre-drover-7__01": {
+  "zone": "signal-dunes",
+  "id": "ochre-drover-7",
+  "says": "Water at Lastwater, then out again. That is the whole trade."
+ },
+ "signal-dunes__ochre-drover-7__02": {
+  "zone": "signal-dunes",
+  "id": "ochre-drover-7",
+  "says": "If the sand starts humming, you walk. You do not run. Running sounds like food."
+ },
+ "signal-dunes__ochre-drover-7__03": {
+  "zone": "signal-dunes",
+  "id": "ochre-drover-7",
+  "says": "The lead camel knows the road better than I do. I just hold the rope."
+ },
+ "signal-dunes__ochre-drover-7__04": {
+  "zone": "signal-dunes",
+  "id": "ochre-drover-7",
+  "says": "We rest at the camps. Fires out before dark, or the jackals come and sit with you."
+ },
+ "signal-dunes__ochre-drover-7__05": {
+  "zone": "signal-dunes",
+  "id": "ochre-drover-7",
+  "says": "Riders on the Red Road last week. Took the salt and left the camels. Strange men."
+ },
+ "signal-dunes__ochre-drover-7__06": {
+  "zone": "signal-dunes",
+  "id": "ochre-drover-7",
+  "says": "Six camels, two drovers, one guard who sleeps. Best string on the roads."
+ },
+ "signal-dunes__ochre-guard-8__00": {
+  "zone": "signal-dunes",
+  "id": "ochre-guard-8",
+  "says": "Keep to the right of the road. The camels do."
+ },
+ "signal-dunes__ochre-guard-8__01": {
+  "zone": "signal-dunes",
+  "id": "ochre-guard-8",
+  "says": "Water at Lastwater, then out again. That is the whole trade."
+ },
+ "signal-dunes__ochre-guard-8__02": {
+  "zone": "signal-dunes",
+  "id": "ochre-guard-8",
+  "says": "If the sand starts humming, you walk. You do not run. Running sounds like food."
+ },
+ "signal-dunes__ochre-guard-8__03": {
+  "zone": "signal-dunes",
+  "id": "ochre-guard-8",
+  "says": "The lead camel knows the road better than I do. I just hold the rope."
+ },
+ "signal-dunes__ochre-guard-8__04": {
+  "zone": "signal-dunes",
+  "id": "ochre-guard-8",
+  "says": "We rest at the camps. Fires out before dark, or the jackals come and sit with you."
+ },
+ "signal-dunes__ochre-guard-8__05": {
+  "zone": "signal-dunes",
+  "id": "ochre-guard-8",
+  "says": "Riders on the Red Road last week. Took the salt and left the camels. Strange men."
+ },
+ "signal-dunes__ochre-guard-8__06": {
+  "zone": "signal-dunes",
+  "id": "ochre-guard-8",
+  "says": "Six camels, two drovers, one guard who sleeps. Best string on the roads."
+ },
+ "sky-reach__oda__00": {
+  "zone": "sky-reach",
+  "id": "oda",
+  "says": "Warden.\nI've held this gate twenty years. Never seen the wind this thin. Never."
+ },
+ "sky-reach__oda__01": {
+  "zone": "sky-reach",
+  "id": "oda",
+  "says": "Back on the west road, are we?\nWestgate Rest. Not much rest, not much gate. Still, it's the road in."
+ },
+ "sky-reach__oda__02": {
+  "zone": "sky-reach",
+  "id": "oda",
+  "says": "Still in one piece. Good.\nI've held this gate twenty years. Never seen the wind this thin. Never."
+ },
+ "sky-reach__oda__03": {
+  "zone": "sky-reach",
+  "id": "oda",
+  "says": "Warden.\nWestgate Rest. Not much rest, not much gate. Still, it's the road in."
+ },
+ "sky-reach__oda__04": {
+  "zone": "sky-reach",
+  "id": "oda",
+  "says": "Back on the west road, are we?\nI've held this gate twenty years. Never seen the wind this thin. Never."
+ },
+ "sky-reach__oda__05": {
+  "zone": "sky-reach",
+  "id": "oda",
+  "says": "Still in one piece. Good.\nWestgate Rest. Not much rest, not much gate. Still, it's the road in."
+ },
+ "sky-reach__oda__06": {
+  "zone": "sky-reach",
+  "id": "oda",
+  "says": "I've held this gate twenty years. Never seen the wind this thin. Never."
+ },
+ "sky-reach__oda__07": {
+  "zone": "sky-reach",
+  "id": "oda",
+  "says": "Westgate Rest. Not much rest, not much gate. Still, it's the road in."
+ },
+ "sky-reach__corwin__00": {
+  "zone": "sky-reach",
+  "id": "corwin",
+  "says": "HO, warden!"
+ },
+ "sky-reach__corwin__01": {
+  "zone": "sky-reach",
+  "id": "corwin",
+  "says": "Ahoy! Mind the ropes."
+ },
+ "sky-reach__corwin__02": {
+  "zone": "sky-reach",
+  "id": "corwin",
+  "says": "Ferries run to Anchorhold and back. When the raiders let them."
+ },
+ "sky-reach__corwin__03": {
+  "zone": "sky-reach",
+  "id": "corwin",
+  "says": "Forty years on this dock. Forty! And I've only fallen off it nine times."
+ },
+ "sky-reach__maren__00": {
+  "zone": "sky-reach",
+  "id": "maren",
+  "says": "Warden! Sit, sit. Well, stand, then.\nWhen the wind is good, the whole town flies kites at sunset. Since it is always sunset, that is a lot of kites."
+ },
+ "sky-reach__maren__01": {
+  "zone": "sky-reach",
+  "id": "maren",
+  "says": "There you are.\nKitewick was built by people who fell. They caught themselves on a rock and decided to stay."
+ },
+ "sky-reach__maren__02": {
+  "zone": "sky-reach",
+  "id": "maren",
+  "says": "The bells told me you were coming.\nWhen the wind is good, the whole town flies kites at sunset. Since it is always sunset, that is a lot of kites."
+ },
+ "sky-reach__maren__03": {
+  "zone": "sky-reach",
+  "id": "maren",
+  "says": "Warden! Sit, sit. Well, stand, then.\nKitewick was built by people who fell. They caught themselves on a rock and decided to stay."
+ },
+ "sky-reach__maren__04": {
+  "zone": "sky-reach",
+  "id": "maren",
+  "says": "There you are.\nWhen the wind is good, the whole town flies kites at sunset. Since it is always sunset, that is a lot of kites."
+ },
+ "sky-reach__maren__05": {
+  "zone": "sky-reach",
+  "id": "maren",
+  "says": "The bells told me you were coming.\nKitewick was built by people who fell. They caught themselves on a rock and decided to stay."
+ },
+ "sky-reach__maren__06": {
+  "zone": "sky-reach",
+  "id": "maren",
+  "says": "When the wind is good, the whole town flies kites at sunset. Since it is always sunset, that is a lot of kites."
+ },
+ "sky-reach__maren__07": {
+  "zone": "sky-reach",
+  "id": "maren",
+  "says": "Kitewick was built by people who fell. They caught themselves on a rock and decided to stay."
+ },
+ "sky-reach__tam__00": {
+  "zone": "sky-reach",
+  "id": "tam",
+  "says": "Oh! Hi! Don't step on that."
+ },
+ "sky-reach__tam__01": {
+  "zone": "sky-reach",
+  "id": "tam",
+  "says": "Warden! How's the board? Don't tell me if it's bad."
+ },
+ "sky-reach__tam__02": {
+  "zone": "sky-reach",
+  "id": "tam",
+  "says": "Hello hello hello."
+ },
+ "sky-reach__tam__03": {
+  "zone": "sky-reach",
+  "id": "tam",
+  "says": "A good board wants to fly. A great board wants to fly and also not throw you off."
+ },
+ "sky-reach__ilse__00": {
+  "zone": "sky-reach",
+  "id": "ilse",
+  "says": "Ah. You again. Hold your fan properly."
+ },
+ "sky-reach__ilse__01": {
+  "zone": "sky-reach",
+  "id": "ilse",
+  "says": "Welcome to my workshop. Touch nothing."
+ },
+ "sky-reach__ilse__02": {
+  "zone": "sky-reach",
+  "id": "ilse",
+  "says": "Good evening, warden."
+ },
+ "sky-reach__ilse__03": {
+  "zone": "sky-reach",
+  "id": "ilse",
+  "says": "A fan is not a weapon. It is an argument with the air, and I always win."
+ },
+ "sky-reach__wick__00": {
+  "zone": "sky-reach",
+  "id": "wick",
+  "says": "Warden. You're here. I've noted it.\nQuill? Never heard of Quill. Who's Quill? Write that down. No, don't."
+ },
+ "sky-reach__wick__01": {
+  "zone": "sky-reach",
+  "id": "wick",
+  "says": "Warden. You're here. I've noted it.\nEvery bounty is a story with a price on the end. I only care about the end."
+ },
+ "sky-reach__wick__02": {
+  "zone": "sky-reach",
+  "id": "wick",
+  "says": "Quill? Never heard of Quill. Who's Quill? Write that down. No, don't."
+ },
+ "sky-reach__wick__03": {
+  "zone": "sky-reach",
+  "id": "wick",
+  "says": "Every bounty is a story with a price on the end. I only care about the end."
+ },
+ "sky-reach__ora__00": {
+  "zone": "sky-reach",
+  "id": "ora",
+  "says": "Hello, love! In you come."
+ },
+ "sky-reach__ora__01": {
+  "zone": "sky-reach",
+  "id": "ora",
+  "says": "There's my favourite warden. Have a berry."
+ },
+ "sky-reach__ora__02": {
+  "zone": "sky-reach",
+  "id": "ora",
+  "says": "That sergeant on the wanted posters is NOT my relation. Pell is a very common name."
+ },
+ "sky-reach__ora__03": {
+  "zone": "sky-reach",
+  "id": "ora",
+  "says": "Gustberries grow on the Orchard Steps. They fizz because they're full of wind. Probably."
+ },
+ "sky-reach__dell__00": {
+  "zone": "sky-reach",
+  "id": "dell",
+  "says": "Evenin'.\nMillstone grinds the flour for all of Kitewick. Needs wind, though. Everything needs wind."
+ },
+ "sky-reach__dell__01": {
+  "zone": "sky-reach",
+  "id": "dell",
+  "says": "Oh. It's you. Good.\nMillstone grinds the flour for all of Kitewick. Needs wind, though. Everything needs wind."
+ },
+ "sky-reach__dell__02": {
+  "zone": "sky-reach",
+  "id": "dell",
+  "says": "Mill's turning. Slow, but turning.\nMillstone grinds the flour for all of Kitewick. Needs wind, though. Everything needs wind."
+ },
+ "sky-reach__fenn__00": {
+  "zone": "sky-reach",
+  "id": "fenn",
+  "says": "Hm? Oh! Hello, hello.\nI've lit these lamps for sixty years. Every one has a name. Most of them have opinions."
+ },
+ "sky-reach__fenn__01": {
+  "zone": "sky-reach",
+  "id": "fenn",
+  "says": "Is it evening? It's always evening.\nI've lit these lamps for sixty years. Every one has a name. Most of them have opinions."
+ },
+ "sky-reach__fenn__02": {
+  "zone": "sky-reach",
+  "id": "fenn",
+  "says": "Mind Marigold, she's hot.\nI've lit these lamps for sixty years. Every one has a name. Most of them have opinions."
+ },
+ "sky-reach__pim__00": {
+  "zone": "sky-reach",
+  "id": "pim",
+  "says": "Warden! Hi!\nFrom up here you can see EVERY island. Well. Most of them. Some of them are behind other ones."
+ },
+ "sky-reach__pim__01": {
+  "zone": "sky-reach",
+  "id": "pim",
+  "says": "Lookout Pim reporting!\nFrom up here you can see EVERY island. Well. Most of them. Some of them are behind other ones."
+ },
+ "sky-reach__pim__02": {
+  "zone": "sky-reach",
+  "id": "pim",
+  "says": "You came back! Nobody comes back up here.\nFrom up here you can see EVERY island. Well. Most of them. Some of them are behind other ones."
+ },
+ "sky-reach__brisa__00": {
+  "zone": "sky-reach",
+  "id": "brisa",
+  "says": "What.\nEastgate road runs off the edge of the map. I've run it. Nothing out there but more post."
+ },
+ "sky-reach__brisa__01": {
+  "zone": "sky-reach",
+  "id": "brisa",
+  "says": "You again. Faster this time?\nEastgate road runs off the edge of the map. I've run it. Nothing out there but more post."
+ },
+ "sky-reach__brisa__02": {
+  "zone": "sky-reach",
+  "id": "brisa",
+  "says": "Talk fast.\nEastgate road runs off the edge of the map. I've run it. Nothing out there but more post."
+ },
+ "sky-reach__nan__00": {
+  "zone": "sky-reach",
+  "id": "nan",
+  "says": "Minnow.\nCloud-fish taste like nothing much. Like a cold breath. Good with butter."
+ },
+ "sky-reach__nan__01": {
+  "zone": "sky-reach",
+  "id": "nan",
+  "says": "Ah. The topsider.\nDown here the light comes from the mushrooms. Up there it comes from the sun. Both of 'em lie."
+ },
+ "sky-reach__nan__02": {
+  "zone": "sky-reach",
+  "id": "nan",
+  "says": "Sit. No. Don't sit there. That's bait.\nCloud-fish taste like nothing much. Like a cold breath. Good with butter."
+ },
+ "sky-reach__nan__03": {
+  "zone": "sky-reach",
+  "id": "nan",
+  "says": "Minnow.\nDown here the light comes from the mushrooms. Up there it comes from the sun. Both of 'em lie."
+ },
+ "sky-reach__nan__04": {
+  "zone": "sky-reach",
+  "id": "nan",
+  "says": "Ah. The topsider.\nCloud-fish taste like nothing much. Like a cold breath. Good with butter."
+ },
+ "sky-reach__nan__05": {
+  "zone": "sky-reach",
+  "id": "nan",
+  "says": "Sit. No. Don't sit there. That's bait.\nDown here the light comes from the mushrooms. Up there it comes from the sun. Both of 'em lie."
+ },
+ "sky-reach__nan__06": {
+  "zone": "sky-reach",
+  "id": "nan",
+  "says": "Cloud-fish taste like nothing much. Like a cold breath. Good with butter."
+ },
+ "sky-reach__nan__07": {
+  "zone": "sky-reach",
+  "id": "nan",
+  "says": "Down here the light comes from the mushrooms. Up there it comes from the sun. Both of 'em lie."
+ },
+ "sky-reach__jory__00": {
+  "zone": "sky-reach",
+  "id": "jory",
+  "says": "Well, well."
+ },
+ "sky-reach__jory__01": {
+  "zone": "sky-reach",
+  "id": "jory",
+  "says": "Ah, my favourite warden. My only warden."
+ },
+ "sky-reach__jory__02": {
+  "zone": "sky-reach",
+  "id": "jory",
+  "says": "Do come in. Shut the door. There is no door. Shut it anyway."
+ },
+ "sky-reach__jory__03": {
+  "zone": "sky-reach",
+  "id": "jory",
+  "says": "Everything in the Hollow is legal. Somewhere. In some sky."
+ },
+ "sky-reach__jory__04": {
+  "zone": "sky-reach",
+  "id": "jory",
+  "says": "Red Jory? Ugh. No relation. The name's been ruined by a man with a kite and no manners."
+ },
+ "sky-reach__hesk__00": {
+  "zone": "sky-reach",
+  "id": "hesk",
+  "says": "Peace, warden.\nThe Heights are where the wind is born. It is noisy up here, as nurseries are."
+ },
+ "sky-reach__hesk__01": {
+  "zone": "sky-reach",
+  "id": "hesk",
+  "says": "Breathe.\nThe Heights are where the wind is born. It is noisy up here, as nurseries are."
+ },
+ "sky-reach__hesk__02": {
+  "zone": "sky-reach",
+  "id": "hesk",
+  "says": "You climbed well.\nThe Heights are where the wind is born. It is noisy up here, as nurseries are."
+ },
+ "cratefall__weapons__00": {
+  "zone": "cratefall",
+  "id": "weapons",
+  "says": "A blade is a promise. A rifle is a very loud promise."
+ },
+ "cratefall__tinker__00": {
+  "zone": "cratefall",
+  "id": "tinker",
+  "says": "Careful, that one is still warm. So is that one. Most of them, really."
+ },
+ "cratefall__folk1__00": {
+  "zone": "cratefall",
+  "id": "folk1",
+  "says": "Sweep the step, the dust comes back. Fight the robots, the robots come back. I like the step better."
+ },
+ "cratefall__quest2__00": {
+  "zone": "cratefall",
+  "id": "quest2",
+  "says": "If it hums, sparks or hovers, I probably designed its grandmother."
+ },
+ "cratefall__quest2__01": {
+  "zone": "cratefall",
+  "id": "quest2",
+  "says": "Measure twice, hit once. Or hit eight times. I am an engineer, not a duellist."
+ },
+ "cratefall__quest2__02": {
+  "zone": "cratefall",
+  "id": "quest2",
+  "says": "The yard is a machine. Somebody left it running."
+ },
+ "cratefall__stable__00": {
+  "zone": "cratefall",
+  "id": "stable",
+  "says": "Biscuit likes apples, gentle hands and jumping things she should not."
+ },
+ "cratefall__stable__01": {
+  "zone": "cratefall",
+  "id": "stable",
+  "says": "The lake track is quiet this time of day. Good for a lap."
+ },
+ "cratefall__folk13__00": {
+  "zone": "cratefall",
+  "id": "folk13",
+  "says": "Biscuit jumps anything you point her at. Fences, hay bales, me once."
+ },
+ "cratefall__folk8__00": {
+  "zone": "cratefall",
+  "id": "folk8",
+  "says": "When I was your age the Titan was one crate. One! We should have recycled it."
+ },
+ "cratefall__folk9__00": {
+  "zone": "cratefall",
+  "id": "folk9",
+  "says": "There is a crack in the Rock just wide enough to squeeze through. Somebody left something inside."
+ },
+ "cratefall__folk9__01": {
+  "zone": "cratefall",
+  "id": "folk9",
+  "says": "The amber grass is prettiest right at sunset. Stand on the wall-walk and look west."
+ },
+ "cratefall__folk9__02": {
+  "zone": "cratefall",
+  "id": "folk9",
+  "says": "It was not me."
+ },
+ "cratefall__folk9__03": {
+  "zone": "cratefall",
+  "id": "folk9",
+  "says": "Take the stairs by the gates."
+ },
+ "cratefall__quest1__00": {
+  "zone": "cratefall",
+  "id": "quest1",
+  "says": "Brasswick runs on scrap and stubbornness. You are supplying both."
+ },
+ "cratefall__quest1__01": {
+  "zone": "cratefall",
+  "id": "quest1",
+  "says": "Still in one piece? Then there is still work."
+ },
+ "cratefall__quest3__00": {
+  "zone": "cratefall",
+  "id": "quest3",
+  "says": "Stand straight. The far bands do not forgive a slouch."
+ },
+ "cratefall__quest3__01": {
+  "zone": "cratefall",
+  "id": "quest3",
+  "says": "I have buried braver recruits than you. Prove me wrong."
+ },
+ "cratefall__folk2__00": {
+  "zone": "cratefall",
+  "id": "folk2",
+  "says": "I rigged the long zipline myself."
+ },
+ "cratefall__folk2__01": {
+  "zone": "cratefall",
+  "id": "folk2",
+  "says": "There is a bench on top of the Rock, out in the north-west corner. Sit on it once before you die."
+ },
+ "cratefall__folk2__02": {
+  "zone": "cratefall",
+  "id": "folk2",
+  "says": "Starts at the top of the grapple towers, north of the wall, and lands you right on the roofs."
+ },
+ "cratefall__folk2__03": {
+  "zone": "cratefall",
+  "id": "folk2",
+  "says": "Preferably long before."
+ },
+ "cratefall__folk5__00": {
+  "zone": "cratefall",
+  "id": "folk5",
+  "says": "Mind your toes. This crate is heavier than it looks and I am clumsier than I look."
+ },
+ "cratefall__folk7__00": {
+  "zone": "cratefall",
+  "id": "folk7",
+  "says": "West is the quiet side. Courses, the lake, the Rock. Nothing out there wants you dead. Probably."
+ },
+ "cratefall__folk10__00": {
+  "zone": "cratefall",
+  "id": "folk10",
+  "says": "I wind the tower clock every morning. It has never once been right, but it has always been confident."
+ },
+ "cratefall__folk14__00": {
+  "zone": "cratefall",
+  "id": "folk14",
+  "says": "I file the incident reports. \"Forklift, unprovoked.\" \"Forklift, provoked.\" It is mostly forklifts."
+ },
+ "cratefall__folk15__00": {
+  "zone": "cratefall",
+  "id": "folk15",
+  "says": "The orrery over the fountain shows the whole yard. Town in the middle, trouble to the east."
+ },
+ "cratefall__folk15__01": {
+  "zone": "cratefall",
+  "id": "folk15",
+  "says": "They say when the storm hour comes, four beacons hold the weather back."
+ },
+ "cratefall__folk15__02": {
+  "zone": "cratefall",
+  "id": "folk15",
+  "says": "I would rather not find out if they still light."
+ },
+ "cratefall__quest_b1__00": {
+  "zone": "cratefall",
+  "id": "quest_b1",
+  "says": "Four hundred and twelve crates. Four hundred and eleven. Something is eating my inventory."
+ },
+ "cratefall__quest_b1__01": {
+  "zone": "cratefall",
+  "id": "quest_b1",
+  "says": "If a number is not written down, it did not happen. Write things down."
+ },
+ "cratefall__vend_b1__00": {
+  "zone": "cratefall",
+  "id": "vend_b1",
+  "says": "Brock counts my stock twice a day. I let him. Keeps him off the mites."
+ },
+ "cratefall__quest_b2__00": {
+  "zone": "cratefall",
+  "id": "quest_b2",
+  "says": "Berth Nine works. The rest of the docks belong to the forklifts now."
+ },
+ "cratefall__quest_b2__01": {
+  "zone": "cratefall",
+  "id": "quest_b2",
+  "says": "Short shifts, hard hats, no heroes. Except you. You are allowed."
+ },
+ "cratefall__quest_b2__02": {
+  "zone": "cratefall",
+  "id": "quest_b2",
+  "says": "Hob is good people. Slow to anger, fast on his feet."
+ },
+ "cratefall__quest_b3__00": {
+  "zone": "cratefall",
+  "id": "quest_b3",
+  "says": "Everything up here is slightly out of level. It keeps me employed."
+ },
+ "cratefall__quest_b3__01": {
+  "zone": "cratefall",
+  "id": "quest_b3",
+  "says": "The drones measure too. Badly. They round."
+ },
+ "cratefall__quest_b3__02": {
+  "zone": "cratefall",
+  "id": "quest_b3",
+  "says": "I have surveyed this hill eleven times. It is still a hill."
+ },
+ "cratefall__quest_b4__00": {
+  "zone": "cratefall",
+  "id": "quest_b4",
+  "says": "A foundry is a promise kept at fourteen hundred degrees."
+ },
+ "cratefall__quest_b4__01": {
+  "zone": "cratefall",
+  "id": "quest_b4",
+  "says": "Slag was a shift boss before he was a robot. Some things carry over."
+ },
+ "cratefall__quest_b5__00": {
+  "zone": "cratefall",
+  "id": "quest_b5",
+  "says": "Copy. Line's quiet. Too quiet. Over."
+ },
+ "cratefall__vend_b5__00": {
+  "zone": "cratefall",
+  "id": "vend_b5",
+  "says": "I have sold kits to three generations of linemen. Two of them came back."
+ },
+ "cratefall__quest_b6__00": {
+  "zone": "cratefall",
+  "id": "quest_b6",
+  "says": "Everything out here is charged, angry, or both. Mostly both."
+ },
+ "cratefall__quest_b6__01": {
+  "zone": "cratefall",
+  "id": "quest_b6",
+  "says": "My hair stood up in the spring and never came down. Occupational."
+ },
+ "cratefall__folk18__00": {
+  "zone": "cratefall",
+  "id": "folk18",
+  "says": "Fresh loaves at dawn, stale by the time the forklifts wake. Buy early."
+ },
+ "cratefall__folk18__01": {
+  "zone": "cratefall",
+  "id": "folk18",
+  "says": "The movers run is all lifts and belts. Do not fight the belt. Let it carry you and jump late."
+ },
+ "cratefall__folk19__00": {
+  "zone": "cratefall",
+  "id": "folk19",
+  "says": "A hundred and sixteen lanterns, and I light every one. The cyan ones light themselves. Show-offs."
+ },
+ "cratefall__folk19__01": {
+  "zone": "cratefall",
+  "id": "folk19",
+  "says": "From the top of the Blast Wall you can see the whole east at night."
+ },
+ "cratefall__folk19__02": {
+  "zone": "cratefall",
+  "id": "folk19",
+  "says": "Every little eye glowing back at you."
+ },
+ "nalati__elder__00": {
+  "zone": "nalati",
+  "id": "elder",
+  "says": "Sit, sit. The tea is never so hot that it cannot wait for a guest."
+ },
+ "nalati__elder__01": {
+  "zone": "nalati",
+  "id": "elder",
+  "says": "My grandfather said the mounds were only hills. My grandfather was a hopeful man."
+ },
+ "nalati__elder__02": {
+  "zone": "nalati",
+  "id": "elder",
+  "says": "Tengri sees the whole steppe at once. We have to ride it one hill at a time."
+ },
+ "nalati__elder__03": {
+  "zone": "nalati",
+  "id": "elder",
+  "says": "When the grass is this tall in summer, the winter will ask for it back."
+ },
+ "nalati__smith__00": {
+  "zone": "nalati",
+  "id": "smith",
+  "says": "Hear that? Good iron rings. Bad iron argues."
+ },
+ "nalati__smith__01": {
+  "zone": "nalati",
+  "id": "smith",
+  "says": "Your stirrup leathers are too long. No, do not argue. Too long."
+ },
+ "nalati__healer__00": {
+  "zone": "nalati",
+  "id": "healer",
+  "says": "Drink. No, all of it. Kumis does not work if you sip it like a guest."
+ },
+ "nalati__healer__01": {
+  "zone": "nalati",
+  "id": "healer",
+  "says": "The snow lotus only opens for those who climb. That is the medicine."
+ },
+ "nalati__healer__02": {
+  "zone": "nalati",
+  "id": "healer",
+  "says": "Juniper smoke for the bad dreams. Everyone in the camp is asking for it this summer."
+ },
+ "nalati__hunter__00": {
+  "zone": "nalati",
+  "id": "hunter",
+  "says": "Breathe out, then loose. The arrow leaves on the quiet part."
+ },
+ "nalati__hunter__01": {
+  "zone": "nalati",
+  "id": "hunter",
+  "says": "Wolves watch the wind. Keep it in your face and the grass will hide you."
+ },
+ "nalati__hunter__02": {
+  "zone": "nalati",
+  "id": "hunter",
+  "says": "A horse archer shoots when all four hooves are off the ground. That is the still moment."
+ },
+ "nalati__hunter__03": {
+  "zone": "nalati",
+  "id": "hunter",
+  "says": "Leopards do not chase. They wait. Look up when the rocks get quiet."
+ },
+ "nalati__bard__00": {
+  "zone": "nalati",
+  "id": "bard",
+  "says": "Every mound out there is a song somebody stopped singing. I am trying to remember them."
+ },
+ "nalati__bard__01": {
+  "zone": "nalati",
+  "id": "bard",
+  "says": "Two strings, a hundred horses. That is all a dombra needs."
+ },
+ "nalati__bard__02": {
+  "zone": "nalati",
+  "id": "bard",
+  "says": "Sit by the fire. The night is long and I know all of its stories."
+ },
+ "nalati__bard__03": {
+  "zone": "nalati",
+  "id": "bard",
+  "says": "The kui of the running horse goes like this. No, faster. Faster."
+ },
+ "nalati__trader__00": {
+  "zone": "nalati",
+  "id": "trader",
+  "says": "A good trader knows the price of everything and the worth of tea."
+ },
+ "nalati__child_aruzhan__00": {
+  "zone": "nalati",
+  "id": "child_aruzhan",
+  "says": "Can your horse jump the river? Erbol's horse can. Nearly."
+ },
+ "nalati__child_aruzhan__01": {
+  "zone": "nalati",
+  "id": "child_aruzhan",
+  "says": "I tied a ribbon for a white foal. Do you think Tengri got it?"
+ },
+ "nalati__child_aruzhan__02": {
+  "zone": "nalati",
+  "id": "child_aruzhan",
+  "says": "Grandfather says not to go near the mounds. So I only look at them."
+ },
+ "nalati__shepherd__00": {
+  "zone": "nalati",
+  "id": "shepherd",
+  "says": "Four hundred sheep and every one of them thinks it is the clever one."
+ },
+ "nalati__shepherd__01": {
+  "zone": "nalati",
+  "id": "shepherd",
+  "says": "Heard the wolves again last night. Closer than last week."
+ },
+ "nalati__shepherd__02": {
+  "zone": "nalati",
+  "id": "shepherd",
+  "says": "The dogs are good dogs. But they are only dogs."
+ },
+ "nalati__shepherd__03": {
+  "zone": "nalati",
+  "id": "shepherd",
+  "says": "If you see a lamb on its own, it is mine. They are all mine."
+ },
+ "nalati__child_timur__00": {
+  "zone": "nalati",
+  "id": "child_timur",
+  "says": "I can play asyk better than anyone. Anyone under eight."
+ },
+ "nalati__child_timur__01": {
+  "zone": "nalati",
+  "id": "child_timur",
+  "says": "The stone men moved. I saw it. Nobody believes me."
+ },
+ "nalati__child_timur__02": {
+  "zone": "nalati",
+  "id": "child_timur",
+  "says": "Saule says the ghost riders have no faces. How do they see?"
+ },
+ "nalati__kokpar_master__00": {
+  "zone": "nalati",
+  "id": "kokpar_master",
+  "says": "Kokpar is not a game. It is a game that teaches you not to fall off."
+ },
+ "nalati__kokpar_master__01": {
+  "zone": "nalati",
+  "id": "kokpar_master",
+  "says": "Lean low, grab the goat, and let your horse do the thinking."
+ },
+ "nalati__kokpar_master__02": {
+  "zone": "nalati",
+  "id": "kokpar_master",
+  "says": "The goal is the kazan. Everything between you and it is a negotiation."
+ },
+ "nalati__kokpar_master__03": {
+  "zone": "nalati",
+  "id": "kokpar_master",
+  "says": "I have broken eleven bones and three whips. The whips I miss."
+ },
+ "nalati__race_steward__00": {
+  "zone": "nalati",
+  "id": "race_steward",
+  "says": "In the baiga, the horse wins. The rider only gets to keep the prize."
+ },
+ "nalati__race_steward__01": {
+  "zone": "nalati",
+  "id": "race_steward",
+  "says": "Keep his head straight on the downhill and he will thank you at the finish."
+ },
+ "nalati__race_steward__02": {
+  "zone": "nalati",
+  "id": "race_steward",
+  "says": "I time every race with this stick and the sun. I have never been wrong."
+ },
+ "nalati__horsemaster__00": {
+  "zone": "nalati",
+  "id": "horsemaster",
+  "says": "A horse is the wind with a heart in it."
+ },
+ "nalati__horsemaster__01": {
+  "zone": "nalati",
+  "id": "horsemaster",
+  "says": "Up here the herd belongs to nobody, and to Tengri. You only borrow one."
+ },
+ "nalati__horsemaster__02": {
+  "zone": "nalati",
+  "id": "horsemaster",
+  "says": "The storms walk this summer. I have counted lightning that did not come from cloud."
+ },
+ "nalati__horsemaster__03": {
+  "zone": "nalati",
+  "id": "horsemaster",
+  "says": "Never stand behind a stallion and never stand in front of a storm."
+ },
+ "nalati__eagle_hunter__00": {
+  "zone": "nalati",
+  "id": "eagle_hunter",
+  "says": "An eagle is never yours. She allows you, for a few winters, then you let her go."
+ },
+ "nalati__eagle_hunter__01": {
+  "zone": "nalati",
+  "id": "eagle_hunter",
+  "says": "From up there she sees a fox blink at a thousand paces."
+ },
+ "nalati__eagle_hunter__02": {
+  "zone": "nalati",
+  "id": "eagle_hunter",
+  "says": "Feed her from your hand, speak low, and never look away first."
+ },
+ "nalati__eagle_hunter__03": {
+  "zone": "nalati",
+  "id": "eagle_hunter",
+  "says": "The valley is listening tonight. So am I."
+ },
+ "mossgate__wren__00": {
+  "zone": "mossgate",
+  "id": "wren",
+  "says": "The sun! On my face! I keep standing in it like a cat."
+ },
+ "mossgate__wren__01": {
+  "zone": "mossgate",
+  "id": "wren",
+  "says": "I’ve nothing to light. I don’t know what to do with my hands."
+ },
+ "mossgate__teasel__00": {
+  "zone": "mossgate",
+  "id": "teasel",
+  "says": "The hens are laying! Six eggs! Six! I nearly fainted on the step."
+ },
+ "mossgate__teasel__01": {
+  "zone": "mossgate",
+  "id": "teasel",
+  "says": "Sunshine on my washing at last. It smells of sunshine. You can’t buy that."
+ },
+ "mossgate__teasel__02": {
+  "zone": "mossgate",
+  "id": "teasel",
+  "says": "You look peaky. Have a cake. Have two. Have you eaten? You haven’t. I can tell."
+ },
+ "mossgate__teasel__03": {
+  "zone": "mossgate",
+  "id": "teasel",
+  "says": "Wipe your feet, dear. Not here, there’s no mat. Just in general. As a habit."
+ },
+ "mossgate__fennick__00": {
+  "zone": "mossgate",
+  "id": "fennick",
+  "says": "Sun. Hm. Good."
+ },
+ "mossgate__fennick__01": {
+  "zone": "mossgate",
+  "id": "fennick",
+  "says": "Boars are lying in it like pigs. Which they nearly are."
+ },
+ "mossgate__fennick__02": {
+  "zone": "mossgate",
+  "id": "fennick",
+  "says": "Hm."
+ },
+ "mossgate__ashby__00": {
+  "zone": "mossgate",
+  "id": "ashby",
+  "says": "The stones are warm. They like it. One of them is purring. Do not tell anyone."
+ },
+ "mossgate__ashby__01": {
+  "zone": "mossgate",
+  "id": "ashby",
+  "says": "The stones speak to those who listen. Mostly about moss. Sometimes about weather."
+ },
+ "mossgate__ashby__02": {
+  "zone": "mossgate",
+  "id": "ashby",
+  "says": "What has a face but no mouth, and talks all day? A stone. Or a clock. Stones are older."
+ },
+ "mossgate__ashby__03": {
+  "zone": "mossgate",
+  "id": "ashby",
+  "says": "I read the stones. The stones read me. We are both slow readers."
+ },
+ "mossgate__maeve__00": {
+  "zone": "mossgate",
+  "id": "maeve",
+  "says": "Kiln’s hot. Always hot. I’ve not let it go out in twenty years. Snuffers won’t come near it."
+ },
+ "mossgate__maeve__01": {
+  "zone": "mossgate",
+  "id": "maeve",
+  "says": "Smoke in my eyes. Not crying. Never crying."
+ },
+ "mossgate__bryony__00": {
+  "zone": "mossgate",
+  "id": "bryony",
+  "says": "Mind Parsnip, he bites. Not hard. Affectionately. Mostly."
+ },
+ "mossgate__bryony__01": {
+  "zone": "mossgate",
+  "id": "bryony",
+  "says": "A boar’s not a pony. A pony goes where you say. A boar goes where it’s going, and you come too."
+ },
+ "mossgate__osier__00": {
+  "zone": "mossgate",
+  "id": "osier",
+  "says": "Baskets! Bigger baskets carry more. That’s the whole of basketry, really. That and willow."
+ },
+ "mossgate__dunmow__00": {
+  "zone": "mossgate",
+  "id": "dunmow",
+  "says": "Welcome to the Kettle and Wick! Sit by the hearth. Mind the dog. We don’t have a dog. Mind it anyway."
+ },
+ "mossgate__dunmow__01": {
+  "zone": "mossgate",
+  "id": "dunmow",
+  "says": "Trophies on the wall, tea on the hob. That’s an inn."
+ },
+ "mossgate__tuft__00": {
+  "zone": "mossgate",
+  "id": "tuft",
+  "says": "Hello. Tuft is small. Tuft is mossy. Tuft trades."
+ },
+ "mossgate__pip__00": {
+  "zone": "mossgate",
+  "id": "pip",
+  "says": "I can see the far butts! In actual daylight! My scores are going to be enormous!"
+ },
+ "mossgate__hobb__00": {
+  "zone": "mossgate",
+  "id": "hobb",
+  "says": "Hobb watched the morning come from the bench. Hobb sighed six times. A record."
+ },
+ "mossgate__hobb__01": {
+  "zone": "mossgate",
+  "id": "hobb",
+  "says": "Hobb sees you. Hobb sees everything, from up here."
+ },
+ "mossgate__hobb__02": {
+  "zone": "mossgate",
+  "id": "hobb",
+  "says": "The crag is Hobb’s. The view is everyone’s. Hobb is generous like that."
+ },
+ "mossgate__sedge__00": {
+  "zone": "mossgate",
+  "id": "sedge",
+  "says": "Saw the wheel, did you? Big, isn’t it. Never stops. Like me."
+ },
+ "mossgate__sedge__01": {
+  "zone": "mossgate",
+  "id": "sedge",
+  "says": "Bog’s quiet today. That’s when you worry."
+ },
+ "mossgate__flint__00": {
+  "zone": "mossgate",
+  "id": "flint",
+  "says": "Look at the old fellow, beacon on his head like a candle on a cake."
+ },
+ "mossgate__flint__01": {
+  "zone": "mossgate",
+  "id": "flint",
+  "says": "Last quarryman, that’s me. Talk to the stone, the stone talks back. Usually by falling on you."
+ },
+ "mossgate__miller__00": {
+  "zone": "mossgate",
+  "id": "miller",
+  "says": "Sun on the mill pond! The barrels are positively eager this morning."
+ },
+ "mossgate__miller__01": {
+  "zone": "mossgate",
+  "id": "miller",
+  "says": "Flour everywhere! Mind your boots. Mind your hair. Too late. You’re a ghost now."
+ },
+ "mossgate__miller__02": {
+  "zone": "mossgate",
+  "id": "miller",
+  "says": "Wheel turns, stones grind, bread rises. Sometimes I do too."
+ },
+ "mossgate__rootwhistle__00": {
+  "zone": "mossgate",
+  "id": "rootwhistle",
+  "says": "Your morning came through the roof-roots. We felt it. Warm in the toes."
+ },
+ "mossgate__rootwhistle__01": {
+  "zone": "mossgate",
+  "id": "rootwhistle",
+  "says": "Hm-hm. Up-top walks down. Down here walks up. All of us walk round."
+ },
+ "mossgate__rootwhistle__02": {
+  "zone": "mossgate",
+  "id": "rootwhistle",
+  "says": "Sit, sprout. Floor is honest. Chairs lie."
+ },
+ "mossgate__rootwhistle__03": {
+  "zone": "mossgate",
+  "id": "rootwhistle",
+  "says": "A lantern tells where you are. A hearth tells who you are. Hear me sideways."
+ },
+ "mossgate__burdock__00": {
+  "zone": "mossgate",
+  "id": "burdock",
+  "says": "She’s awake, the lift. Creaky, but awake. Like me."
+ },
+ "mossgate__burdock__01": {
+  "zone": "mossgate",
+  "id": "burdock",
+  "says": "Up or down? Lift goes both. Never sideways. I asked it once."
+ },
+ "mossgate__burdock__02": {
+  "zone": "mossgate",
+  "id": "burdock",
+  "says": "Hold the rail. The rail holds back. Fair."
+ },
+ "mossgate__nettle__00": {
+  "zone": "mossgate",
+  "id": "nettle",
+  "says": "Rafts. Rafts are my business. Business is wet."
+ },
+ "mossgate__nettle__01": {
+  "zone": "mossgate",
+  "id": "nettle",
+  "says": "Don’t touch that one, it’s drying. Don’t touch that one, it’s sinking."
+ },
+ "mossgate__morel__00": {
+  "zone": "mossgate",
+  "id": "morel",
+  "says": "Shh. They’re listening. The herd. Glowworms. Shh."
+ },
+ "mossgate__morel__01": {
+  "zone": "mossgate",
+  "id": "morel",
+  "says": "Hello. Sorry. Hello. I don’t get many visitors. Hello."
+ },
+ "brasscap__fitch__00": {
+  "zone": "brasscap",
+  "id": "fitch",
+  "says": "Clean it, oil it, and it will outlive you. That is the idea, anyhow."
+ },
+ "brasscap__fitch__01": {
+  "zone": "brasscap",
+  "id": "fitch",
+  "says": "A gun is a promise. Make sure it is one you can keep."
+ },
+ "brasscap__fitch__02": {
+  "zone": "brasscap",
+  "id": "fitch",
+  "says": "The Tin Hand buy rifles by the crate. I sell them one at a time, to the right sort."
+ },
+ "brasscap__odalys__00": {
+  "zone": "brasscap",
+  "id": "odalys",
+  "says": "Dynamite is behind the counter. You sign the book."
+ },
+ "brasscap__odalys__01": {
+  "zone": "brasscap",
+  "id": "odalys",
+  "says": "Credit died with my husband. Cash on the counter."
+ },
+ "brasscap__mags__00": {
+  "zone": "brasscap",
+  "id": "mags",
+  "says": "Whiskey, beans, or the news. The first two cost money."
+ },
+ "brasscap__mags__01": {
+  "zone": "brasscap",
+  "id": "mags",
+  "says": "Break a glass, buy a glass. Break a man, take it outside."
+ },
+ "brasscap__mags__02": {
+  "zone": "brasscap",
+  "id": "mags",
+  "says": "There's rye under the bar for folks I like. Keep at it."
+ },
+ "brasscap__mags__03": {
+  "zone": "brasscap",
+  "id": "mags",
+  "says": "The piano player quit. Tin Hand shot the piano."
+ },
+ "brasscap__tobias__00": {
+  "zone": "brasscap",
+  "id": "tobias",
+  "says": "Every stall is full, and nobody has asked me for a fast one."
+ },
+ "brasscap__tobias__01": {
+  "zone": "brasscap",
+  "id": "tobias",
+  "says": "A good horse will carry you anywhere but out of your own mistakes."
+ },
+ "brasscap__tobias__02": {
+  "zone": "brasscap",
+  "id": "tobias",
+  "says": "Saddlebags hold more than men think. Pack them proper."
+ },
+ "brasscap__tobias__03": {
+  "zone": "brasscap",
+  "id": "tobias",
+  "says": "Lazy K stock is the best on the mesa. Kessler would tell you so himself."
+ },
+ "brasscap__tobias__04": {
+  "zone": "brasscap",
+  "id": "tobias",
+  "says": "Don't run her down the Devil's Staircase. She'll do it, mind. She just won't forgive you."
+ },
+ "brasscap__wicks__00": {
+  "zone": "brasscap",
+  "id": "wicks",
+  "says": "I hear everything that comes over the wire. Most of it I wish I did not."
+ },
+ "brasscap__wicks__01": {
+  "zone": "brasscap",
+  "id": "wicks",
+  "says": "Telegraph wire runs clean down to the halt. Strong enough to ride, some say."
+ },
+ "brasscap__pruitt__00": {
+  "zone": "brasscap",
+  "id": "pruitt",
+  "says": "Bottles on the fence. Shoot them or leave them, but do not shoot the fence."
+ },
+ "brasscap__pruitt__01": {
+  "zone": "brasscap",
+  "id": "pruitt",
+  "says": "Coyotes took three hens this week. The rustlers took the rest."
+ },
+ "brasscap__pruitt__02": {
+  "zone": "brasscap",
+  "id": "pruitt",
+  "says": "My husband proved up this claim. I am proving I can keep it."
+ },
+ "brasscap__pruitt__03": {
+  "zone": "brasscap",
+  "id": "pruitt",
+  "says": "You can see the whole mesa from Telegraph Hill. You can see them coming, too."
+ },
+ "brasscap__kessler__00": {
+  "zone": "brasscap",
+  "id": "kessler",
+  "says": "My hands rode off or got buried. June and me are what is left of the Lazy K."
+ },
+ "brasscap__kessler__01": {
+  "zone": "brasscap",
+  "id": "kessler",
+  "says": "You pay for a horse in sweat on this ranch, not silver."
+ },
+ "brasscap__june__00": {
+  "zone": "brasscap",
+  "id": "june",
+  "says": "Pa thinks I am too young to ride the canyon. Pa is wrong about most things lately."
+ },
+ "brasscap__june__01": {
+  "zone": "brasscap",
+  "id": "june",
+  "says": "Nobody has beaten me since the spring. Nobody tries much anymore."
+ },
+ "brasscap__ignacio__00": {
+  "zone": "brasscap",
+  "id": "ignacio",
+  "says": "Every cross on this hill has a name. I know most of them."
+ },
+ "brasscap__ignacio__01": {
+  "zone": "brasscap",
+  "id": "ignacio",
+  "says": "Silas Mourn was a deacon once. Then he learned what men would pay for."
+ },
+ "brasscap__ignacio__02": {
+  "zone": "brasscap",
+  "id": "ignacio",
+  "says": "Walk softly among the graves, friend. Some are not as quiet as they look."
+ },
+ "brasscap__jubal__00": {
+  "zone": "brasscap",
+  "id": "jubal",
+  "says": "Perdition had six hundred souls once. Now it has me and the wind."
+ },
+ "brasscap__jubal__01": {
+  "zone": "brasscap",
+  "id": "jubal",
+  "says": "A wyrm does not hunt you. It hunts the shake of your boots."
+ },
+ "brasscap__jubal__02": {
+  "zone": "brasscap",
+  "id": "jubal",
+  "says": "Silver does not grow in a vein that shape. I have said it for twenty years."
+ },
+ "brasscap__jubal__03": {
+  "zone": "brasscap",
+  "id": "jubal",
+  "says": "Keep a stick of powder dry and a mule close. That is all the advice I have got."
+ },
+ "brasscap__rosa__00": {
+  "zone": "brasscap",
+  "id": "rosa",
+  "says": "The rope is not a weapon. It is an argument you win before it starts."
+ },
+ "brasscap__rosa__01": {
+  "zone": "brasscap",
+  "id": "rosa",
+  "says": "The Tin Hand ride like men who bought their horses yesterday."
+ },
+ "brasscap__rosa__02": {
+  "zone": "brasscap",
+  "id": "rosa",
+  "says": "My father roped grizzlies in Sonora. I only rope outlaws. They are slower."
+ },
+ "brasscap__wen__00": {
+  "zone": "brasscap",
+  "id": "wen",
+  "says": "Crowe needed someone who could read rock. He did not need me to like it."
+ },
+ "brasscap__wen__01": {
+  "zone": "brasscap",
+  "id": "wen",
+  "says": "The pumps are the only thing keeping the lower galleries dry. Mind them."
+ },
+ "brasscap__wen__02": {
+  "zone": "brasscap",
+  "id": "wen",
+  "says": "Every shaft I surveyed for him leads to the same place."
+ },
+ "brasscap__agnes__00": {
+  "zone": "brasscap",
+  "id": "agnes",
+  "says": "Company store, company prices. The company is me, now."
+ },
+ "brasscap__agnes__01": {
+  "zone": "brasscap",
+  "id": "agnes",
+  "says": "Lamp lit, cap on, eyes open. That is the whole of the safety talk."
+ },
+ "brasscap__agnes__02": {
+  "zone": "brasscap",
+  "id": "agnes",
+  "says": "We used to mine silver. Now we mostly mine trouble."
+ },
+ "brasscap__pim__00": {
+  "zone": "brasscap",
+  "id": "pim",
+  "says": "Buttercup is singing. That means we are alive. Probably."
+ },
+ "brasscap__pim__01": {
+  "zone": "brasscap",
+  "id": "pim",
+  "says": "I can run to the Pump House and back before a fuse burns down. Agnes timed me."
+ },
+ "brasscap__pim__02": {
+  "zone": "brasscap",
+  "id": "pim",
+  "says": "Are you a real gunfighter? Like in the books?"
+ },
+ "brasscap__doc__00": {
+  "zone": "brasscap",
+  "id": "doc",
+  "says": "Sit down before you fall down. It saves us both trouble."
+ },
+ "brasscap__doc__01": {
+  "zone": "brasscap",
+  "id": "doc",
+  "says": "Tonics close the holes. They do not stop you collecting new ones."
+ },
+ "brasscap__doc__02": {
+  "zone": "brasscap",
+  "id": "doc",
+  "says": "I have dug more lead out of this town than the Consolidated has dug silver."
+ },
+ "brasscap__doc__03": {
+  "zone": "brasscap",
+  "id": "doc",
+  "says": "The snake oils are honest. Mostly. The labels lie a little."
+ },
+ "brasscap__dance-1__00": {
+  "zone": "brasscap",
+  "id": "dance-1",
+  "says": "I’m walking this one. Walking. Ask anybody."
+ },
+ "brasscap__claps-1__00": {
+  "zone": "brasscap",
+  "id": "claps-1",
+  "says": "That stew fought back. I’ve had easier shifts."
+ },
+ "brasscap__claps-4__00": {
+  "zone": "brasscap",
+  "id": "claps-4",
+  "says": "My cousin sold you that mule? My mule."
+ },
+ "brasscap__found-him__00": {
+  "zone": "brasscap",
+  "id": "found-him",
+  "says": "Both mules got hats. I’m still waiting."
+ },
+ "brasscap__comes-him__00": {
+  "zone": "brasscap",
+  "id": "comes-him",
+  "says": "They called my name at Underhalt. I’d half lost it."
+ },
+ "brasscap__at-the-rail-too__00": {
+  "zone": "brasscap",
+  "id": "at-the-rail-too",
+  "says": "I said you’d be dead by Tuesday. I owe Mags a dollar."
+ },
+ "brasscap__bread__00": {
+  "zone": "brasscap",
+  "id": "bread",
+  "says": "Whoever came up on that train eats free. So do you."
+ },
+ "brasscap__teacher__00": {
+  "zone": "brasscap",
+  "id": "teacher",
+  "says": "I called the roll this morning. Every name answered."
+ },
+ "brasscap__stall-buyer-home__00": {
+  "zone": "brasscap",
+  "id": "stall-buyer-home",
+  "says": "Salt. Taste it. No, taste it again."
+ },
+ "brasscap__together-1__00": {
+  "zone": "brasscap",
+  "id": "together-1",
+  "says": "Red, yellow, red. Let anybody stop me."
+ },
+ "brasscap__rim-cook__00": {
+  "zone": "brasscap",
+  "id": "rim-cook",
+  "says": "You went down all six ladders shooting. I’ve done two, with a kettle."
+ },
+ "brasscap__gate-keeper__00": {
+  "zone": "brasscap",
+  "id": "gate-keeper",
+  "says": "The best sound that bell ever made was you stopping it."
+ },
+ "brasscap__home-6__00": {
+  "zone": "brasscap",
+  "id": "home-6",
+  "says": "You’re favouring the left. Sit down."
+ },
+ "brasscap__home-7__00": {
+  "zone": "brasscap",
+  "id": "home-7",
+  "says": "Eleven keys gone. I play around them."
+ },
+ "brasscap__home-9__00": {
+  "zone": "brasscap",
+  "id": "home-9",
+  "says": "It’s a porch. Nothing sits on top."
+ },
+ "brasscap__home-11__00": {
+  "zone": "brasscap",
+  "id": "home-11",
+  "says": "I found scissors. Nobody’s been safe since."
+ },
+ "brasscap__home-15__00": {
+  "zone": "brasscap",
+  "id": "home-15",
+  "says": "They clapped, darling. I’d only bought an onion."
+ },
+ "brasscap__home-19__00": {
+  "zone": "brasscap",
+  "id": "home-19",
+  "says": "Somebody wants a well. I’m thinking it over."
+ },
+ "brasscap__home-20__00": {
+  "zone": "brasscap",
+  "id": "home-20",
+  "says": "Sixty dollars in. Sixty out. Beautiful."
+ },
+ "brasscap__home-22__00": {
+  "zone": "brasscap",
+  "id": "home-22",
+  "says": "Found something shiny Monday. Buried it again."
+ },
+ "brasscap__home-23__00": {
+  "zone": "brasscap",
+  "id": "home-23",
+  "says": "Five languages. Every one has breakfast in it."
+ },
+ "brasscap__home-25__00": {
+  "zone": "brasscap",
+  "id": "home-25",
+  "says": "Read me the sign. Yes. Lau first."
+ },
+ "brasscap__home-26__00": {
+  "zone": "brasscap",
+  "id": "home-26",
+  "says": "This was a mine prop. Now listen."
+ },
+ "brasscap__cass__00": {
+  "zone": "brasscap",
+  "id": "cass",
+  "says": "Long walk from Fort Mercy."
+ },
+ "brasscap__cass__01": {
+  "zone": "brasscap",
+  "id": "cass",
+  "says": "Stage left without me. Again."
+ },
+ "brasscap__hoyt__00": {
+  "zone": "brasscap",
+  "id": "hoyt",
+  "says": "Silver in them hills. Somewhere."
+ },
+ "brasscap__hoyt__01": {
+  "zone": "brasscap",
+  "id": "hoyt",
+  "says": "Mind the drop past the hill."
+ },
+ "brasscap__dutch__00": {
+  "zone": "brasscap",
+  "id": "dutch",
+  "says": "Hester makes a fine pie."
+ },
+ "brasscap__dutch__01": {
+  "zone": "brasscap",
+  "id": "dutch",
+  "says": "Coyotes thick out west."
+ },
+ "brasscap__keeper-saloon__00": {
+  "zone": "brasscap",
+  "id": "keeper-saloon",
+  "says": "Standing room, and they're singing in it. I've one clean glass. Guess whose."
+ },
+ "brasscap__keeper-bank__00": {
+  "zone": "brasscap",
+  "id": "keeper-bank",
+  "says": "They've come for their wages. Some of it's here. I'm finding the rest."
+ },
+ "brasscap__keeper-bank__01": {
+  "zone": "brasscap",
+  "id": "keeper-bank",
+  "says": "Nobody's asked me for a loan. They ask how I am."
+ },
+ "pine-hollow__warden__00": {
+  "zone": "pine-hollow",
+  "id": "warden",
+  "says": "Keep your kit dry and your eyes on the treeline."
+ },
+ "pine-hollow__quartermaster__00": {
+  "zone": "pine-hollow",
+  "id": "quartermaster",
+  "says": "Tonics, rounds, a bit of luck on a string. Take your pick."
+ },
+ "pine-hollow__quartermaster__01": {
+  "zone": "pine-hollow",
+  "id": "quartermaster",
+  "says": "Coin's coin, ranger. I don't ask where the pelts came from."
+ },
+ "pine-hollow__quartermaster__02": {
+  "zone": "pine-hollow",
+  "id": "quartermaster",
+  "says": "Mind the stew. Aldo burned it again."
+ },
+ "pine-hollow__cook__00": {
+  "zone": "pine-hollow",
+  "id": "cook",
+  "says": "Stew again. If you want it different, bring me something that isn't wolf."
+ },
+ "pine-hollow__skinner__00": {
+  "zone": "pine-hollow",
+  "id": "skinner",
+  "says": "Bring them whole if you can. Holes let the cold in and the price out."
+ },
+ "pine-hollow__woodcutter__00": {
+  "zone": "pine-hollow",
+  "id": "woodcutter",
+  "says": "Split, stack, burn. The woods give it back by spring."
+ },
+ "pine-hollow__stablehand__00": {
+  "zone": "pine-hollow",
+  "id": "stablehand",
+  "says": "The horses smell wolves before we hear them. Listen to the horses."
+ },
+ "pine-hollow__fletcher__00": {
+  "zone": "pine-hollow",
+  "id": "fletcher",
+  "says": "Goose for the lodge, turkey for the sawmill. Don't ask me why. Aldo knows."
+ },
+ "pine-hollow__tanner__00": {
+  "zone": "pine-hollow",
+  "id": "tanner",
+  "says": "Leg's mending. Pride's taking longer."
+ },
+ "pine-hollow__tanner__01": {
+  "zone": "pine-hollow",
+  "id": "tanner",
+  "says": "Hides used to smell of smoke and salt. Now they smell of sap."
+ },
+ "pine-hollow__tanner__02": {
+  "zone": "pine-hollow",
+  "id": "tanner",
+  "says": "I owe you a drink, ranger. Maybe two."
+ },
+ "pine-hollow__brewer__00": {
+  "zone": "pine-hollow",
+  "id": "brewer",
+  "says": "Black loaf, hard cheese, small beer. A delver wants nothing else, and I sell nothing else."
+ },
+ "pine-hollow__brewer__01": {
+  "zone": "pine-hollow",
+  "id": "brewer",
+  "says": "The amber got into a cask last spring. We poured it down the Long Drop and did not look."
+ },
+ "pine-hollow__brewer__02": {
+  "zone": "pine-hollow",
+  "id": "brewer",
+  "says": "Eat before the Deep Lift, not after. Trust me on that."
+ },
+ "pine-hollow__orefactor__00": {
+  "zone": "pine-hollow",
+  "id": "orefactor",
+  "says": "Copper from the Gallery, tin from under the Tarn. Silver when the crawlers let us at it."
+ },
+ "pine-hollow__orefactor__01": {
+  "zone": "pine-hollow",
+  "id": "orefactor",
+  "says": "Weigh it yourself if you doubt me. The scales were my grandmother's."
+ },
+ "pine-hollow__orefactor__02": {
+  "zone": "pine-hollow",
+  "id": "orefactor",
+  "says": "With the forge cold I am selling stones to people who cannot melt them."
+ },
+ "pine-hollow__lampwright__00": {
+  "zone": "pine-hollow",
+  "id": "lampwright",
+  "says": "A lamp is the only friend you take below. Buy a good one."
+ },
+ "pine-hollow__lampwright__01": {
+  "zone": "pine-hollow",
+  "id": "lampwright",
+  "says": "The crystals in Glimmerdeep give light for nothing. Bad for trade, that cavern."
+ },
+ "pine-hollow__lampwright__02": {
+  "zone": "pine-hollow",
+  "id": "lampwright",
+  "says": "If your flame leans with no wind, walk back the way you came."
+ },
+ "pine-hollow__fishwife__00": {
+  "zone": "pine-hollow",
+  "id": "fishwife",
+  "says": "Blindfish, smoked this morning. They never saw it coming."
+ },
+ "pine-hollow__fishwife__01": {
+  "zone": "pine-hollow",
+  "id": "fishwife",
+  "says": "Nobody nets the Undertarn since the Mother woke. These are from the shallows."
+ },
+ "pine-hollow__fishwife__02": {
+  "zone": "pine-hollow",
+  "id": "fishwife",
+  "says": "You surface folk salt everything. Taste it first."
+ },
+ "pine-hollow__porter__00": {
+  "zone": "pine-hollow",
+  "id": "porter",
+  "says": "Forty years carrying other folk's goods up the Thanes' Stair. My knees have opinions."
+ },
+ "pine-hollow__porter__01": {
+  "zone": "pine-hollow",
+  "id": "porter",
+  "says": "The carts run to Glimmerdeep again. Thank whoever cleared the line."
+ },
+ "pine-hollow__porter__02": {
+  "zone": "pine-hollow",
+  "id": "porter",
+  "says": "Warm yourself. The fire bowl has not gone out since my father was a boy."
+ },
+ "pine-hollow__oldminer__00": {
+  "zone": "pine-hollow",
+  "id": "oldminer",
+  "says": "I broke my pick on the seal door the day they shut the deep mine. Kept the half."
+ },
+ "pine-hollow__oldminer__01": {
+  "zone": "pine-hollow",
+  "id": "oldminer",
+  "says": "You hear the pumps? No? That is the trouble. They used to sing."
+ },
+ "pine-hollow__oldminer__02": {
+  "zone": "pine-hollow",
+  "id": "oldminer",
+  "says": "The engine down there was built to dig. Nobody told it to stop."
+ },
+ "pine-hollow__carter__00": {
+  "zone": "pine-hollow",
+  "id": "carter",
+  "says": "Ore in at the east door, bread out at the west. The hall eats more than the forge."
+ },
+ "pine-hollow__sweeper__00": {
+  "zone": "pine-hollow",
+  "id": "sweeper",
+  "says": "Soot falls from the vault all day. I go round all day. We are even."
+ },
+ "pine-hollow__tinker__00": {
+  "zone": "pine-hollow",
+  "id": "tinker",
+  "says": "Kettles, lamps, locks. If it bent, I can unbend it. If it broke, see Dorrik."
+ },
+ "pine-hollow__runner__00": {
+  "zone": "pine-hollow",
+  "id": "runner",
+  "says": "The thane's word to the forge, the forge's word to the carts. My boots never cool."
+ },
+ "pine-hollow__striker__00": {
+  "zone": "pine-hollow",
+  "id": "striker",
+  "says": "Dorrik calls the blow, I land it. Twenty years and I have not hit his thumb."
+ },
+ "pine-hollow__striker__01": {
+  "zone": "pine-hollow",
+  "id": "striker",
+  "says": "Cold iron rings wrong. You can hear a bad heat before you see it."
+ },
+ "pine-hollow__striker__02": {
+  "zone": "pine-hollow",
+  "id": "striker",
+  "says": "Mind the runs. Slag does not care whose boots those are."
+ },
+ "pine-hollow__bellowshand__00": {
+  "zone": "pine-hollow",
+  "id": "bellowshand",
+  "says": "The great bellows takes two of us, or one of me."
+ },
+ "pine-hollow__bellowshand__01": {
+  "zone": "pine-hollow",
+  "id": "bellowshand",
+  "says": "A furnace is a beast. Feed it air and it forgives you most things."
+ },
+ "pine-hollow__bellowshand__02": {
+  "zone": "pine-hollow",
+  "id": "bellowshand",
+  "says": "When the chain sticks, do not pull harder. Pull straighter."
+ },
+ "pine-hollow__prentice__00": {
+  "zone": "pine-hollow",
+  "id": "prentice",
+  "says": "I sort the charcoal. Big to the furnace, small to the hearth, dust to me."
+ },
+ "pine-hollow__prentice__01": {
+  "zone": "pine-hollow",
+  "id": "prentice",
+  "says": "Dorrik says I can strike when my beard reaches my belt. I measure it most days."
+ },
+ "pine-hollow__prentice__02": {
+  "zone": "pine-hollow",
+  "id": "prentice",
+  "says": "Is it true the trees up there are taller than the vault?"
+ },
+ "pine-hollow__weaver__00": {
+  "zone": "pine-hollow",
+  "id": "weaver",
+  "says": "Spider silk, combed and twisted. It holds a bridge and it holds a dress."
+ },
+ "pine-hollow__weaver__01": {
+  "zone": "pine-hollow",
+  "id": "weaver",
+  "says": "The Broodmothers spin faster than we can gather. That used to be a blessing."
+ },
+ "pine-hollow__weaver__02": {
+  "zone": "pine-hollow",
+  "id": "weaver",
+  "says": "You climbed the whole lift in those boots? The boards will remember you."
+ },
+ "pine-hollow__herbalist__00": {
+  "zone": "pine-hollow",
+  "id": "herbalist",
+  "says": "Moss from the north side of the bough, never the south. The south side dreams."
+ },
+ "pine-hollow__herbalist__01": {
+  "zone": "pine-hollow",
+  "id": "herbalist",
+  "says": "Your tonics are resin and hope. I could show you better, if you had a century."
+ },
+ "pine-hollow__herbalist__02": {
+  "zone": "pine-hollow",
+  "id": "herbalist",
+  "says": "The amber is not a poison. A poison wants you dead. This wants you kept."
+ },
+ "pine-hollow__songkeeper__00": {
+  "zone": "pine-hollow",
+  "id": "songkeeper",
+  "says": "Each songleaf holds one voice. Some of them I knew."
+ },
+ "pine-hollow__songkeeper__01": {
+  "zone": "pine-hollow",
+  "id": "songkeeper",
+  "says": "Listen at the Stones before you speak at them. They answer the quiet first."
+ },
+ "pine-hollow__songkeeper__02": {
+  "zone": "pine-hollow",
+  "id": "songkeeper",
+  "says": "We sang the Heartpine up from a seed. It was a long song."
+ },
+ "pine-hollow__sentinel__00": {
+  "zone": "pine-hollow",
+  "id": "sentinel",
+  "says": "From here I can count the lamps of your lodge. There are fewer each season."
+ },
+ "pine-hollow__sentinel__01": {
+  "zone": "pine-hollow",
+  "id": "sentinel",
+  "says": "The Dawnward Bridge is sound. What crosses it at night is another matter."
+ },
+ "pine-hollow__sentinel__02": {
+  "zone": "pine-hollow",
+  "id": "sentinel",
+  "says": "Keep to the lit boards after dusk."
+ },
+ "pine-hollow__silkgatherer__00": {
+  "zone": "pine-hollow",
+  "id": "silkgatherer",
+  "says": "The webs come in wet at dawn. By noon they sing when you pluck them."
+ },
+ "pine-hollow__lamptender__00": {
+  "zone": "pine-hollow",
+  "id": "lamptender",
+  "says": "Every lamp on the boards, every dusk, for ninety years. I have not missed one."
+ },
+ "pine-hollow__acolyte__00": {
+  "zone": "pine-hollow",
+  "id": "acolyte",
+  "says": "Thaenor says I sing like a bough in a gale. He means it kindly. I think."
+ },
+ "pine-hollow__boughwarden__00": {
+  "zone": "pine-hollow",
+  "id": "boughwarden",
+  "says": "Walk on the inlay, not the leaves. The leaves are listening."
+ },
+ "pine-hollow__sorrel__00": {
+  "zone": "pine-hollow",
+  "id": "sorrel",
+  "says": "Hold the line, watch the wind, loose on the breath out."
+ },
+ "pine-hollow__sorrel__01": {
+  "zone": "pine-hollow",
+  "id": "sorrel",
+  "says": "The sentinels were our friends. Shoot the knot. It is quicker for them."
+ },
+ "pine-hollow__sorrel__02": {
+  "zone": "pine-hollow",
+  "id": "sorrel",
+  "says": "You shoot well for someone who lives on the ground."
+ }
+}

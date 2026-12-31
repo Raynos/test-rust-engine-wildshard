@@ -1,0 +1,762 @@
+[
+ {
+  "id": "signal-dunes__imra",
+  "text": "Twenty years on the Salt Road. My mother ran it before me. Never lost more than two camels a year. The leg is healing. The rest of me is still on the Salt Road.",
+  "instruct": "A woman of about forty, a caravan master, warm low voice, brisk and wry, used to being obeyed, light desert accent"
+ },
+ {
+  "id": "signal-dunes__rahe",
+  "text": "Before the spires went quiet? My mother kept the count. She ticked nearly every name. She said the Singers were weather. The Hollow Banner would like it. The Singers would like to swallow it. I would like a quiet year.",
+  "instruct": "A woman in her fifties, warden of a town, firm deep voice, calm authority, measured, light desert accent"
+ },
+ {
+  "id": "signal-dunes__nettle",
+  "text": "Once. From the wall, when I was a girl. It came up under the Bone Road and just sang. Then it went down. Nobody was hurt. Dry strands off a dead Singer. The bonepickers sell it to me by the arm-length.",
+  "instruct": "An old craftsperson of seventy, cracked dry voice, sharp tongue, amused, slow"
+ },
+ {
+  "id": "signal-dunes__brask",
+  "text": "I make the barrels. Bored on a lathe Hask's grandfather pulled out of the Hull. Everything here came out of something older. Said there was nothing left in the middle worth flying for. Then they started tolling the Red Road.",
+  "instruct": "A big man of fifty, weaponsmith, rough booming bass, blunt, good humoured"
+ },
+ {
+  "id": "signal-dunes__fenn",
+  "text": "Water! Cold water! I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "A woman of thirty, waterseller, clear bright voice, friendly, a street seller's lilt"
+ },
+ {
+  "id": "signal-dunes__hask",
+  "text": "What they fear is the mountain. Always have. Ever tried to lead a camel toward the Sleeper? Not the Singers. Camels walk over Singer-sand all day. They feel them under their feet.",
+  "instruct": "A man of forty five, camel drover, hoarse baritone, laconic, dusty, slow"
+ },
+ {
+  "id": "signal-dunes__onnoway",
+  "text": "The oldest maps draw it with its eyes shut. I assumed a joke. Mapmakers did not have many jokes, in my experience. A carving from under the well-house. Old script. The builders called themselves Hymnwrights.",
+  "instruct": "A man of sixty, archivist, light precise tenor, scholarly, gently distracted"
+ },
+ {
+  "id": "signal-dunes__ysolde",
+  "text": "It sings the whole time. Through your feet. One long note. You never stop hearing it. Kites eat the dead. They do not lie, and they do not visit. Ideal neighbours.",
+  "instruct": "An old woman, hermit on a cliff, thin windblown voice, dreamy, kind, slow"
+ },
+ {
+  "id": "signal-dunes__jun",
+  "text": "My father counted. His father counted. The ones who did not count are under the salt. Flash, then crack. Count between. Under three, the next one is yours. Lie flat.",
+  "instruct": "A man of forty, foreman of salt cutters, strong dry voice, plain, tired"
+ },
+ {
+  "id": "signal-dunes__kesh",
+  "text": "The Banner cut the middle out when the spires went quiet. Nothing left worth flying for, Rusk said. I cut out the rest. Same reason.",
+  "instruct": "A man of twenty eight, a deserter, low guarded voice, quick, uneasy"
+ },
+ {
+  "id": "signal-dunes__pilgrim",
+  "text": "Someone set them leaning toward the mountain, long ago. So they would know if it moved. It has not moved. It breathes. That is a different thing. I hope.",
+  "instruct": "An ageless pilgrim, soft hushed voice, very slow, listening between the words"
+ },
+ {
+  "id": "signal-dunes__orun",
+  "text": "I was on the string before Imra's. I'll watch the side you can't see, if you want company. I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "A man of sixty five, retired outrider, gravelly, relaxed, fond of old stories"
+ },
+ {
+  "id": "signal-dunes__mira",
+  "text": "My sister runs a stall. I run between people who forgot to take water. You look like my kind of customer. I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "A girl of sixteen, well runner, light quick voice, out of breath, cheerful"
+ },
+ {
+  "id": "signal-dunes__jem",
+  "text": "Every road is two journeys. Let me know when you want the quieter one. I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "A man of thirty five, wayfinder, even quiet baritone, sure of himself"
+ },
+ {
+  "id": "signal-dunes__nara",
+  "text": "I can keep one eye on the dunes while you keep yours on the quarry. I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "A woman of thirty, scout, low alert voice, short sentences"
+ },
+ {
+  "id": "signal-dunes__safi",
+  "text": "A fresh branch is cloudy on top. Glass only gets clear once the heat has gone. I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "A woman of twenty five, glass salvager, bright raspy voice, playful"
+ },
+ {
+  "id": "signal-dunes__tavi",
+  "text": "I mend the places where a wheel drops. I carry water for those who fall farther. I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "A man of fifty, track mender, soft worn voice, patient"
+ },
+ {
+  "id": "signal-dunes__adel",
+  "text": "I used to carry the Banner's orders. Now I carry word of which road is clear. I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "A man of twenty two, gate runner, eager tenor, fast"
+ },
+ {
+  "id": "signal-dunes__sava",
+  "text": "I have a book of marks that all point somewhere. Most of the places look different now. I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "A woman of forty, finder of old tablets, thoughtful alto, curious"
+ },
+ {
+  "id": "signal-dunes__tessel",
+  "text": "I bring things to people who can't leave their posts. I know that feeling myself. I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "A man of thirty, porter, deep easy voice, a little breathless under a load"
+ },
+ {
+  "id": "signal-dunes__kettle-drover-5",
+  "text": "We rest at the camps. Fires out before dark, or the jackals come and sit with you. Riders on the Red Road last week. Took the salt and left the camels. Strange men.",
+  "instruct": "A man of fifty, caravan drover, rough warm voice, easygoing, desert accent"
+ },
+ {
+  "id": "signal-dunes__kettle-drover-6",
+  "text": "We rest at the camps. Fires out before dark, or the jackals come and sit with you. Riders on the Red Road last week. Took the salt and left the camels. Strange men.",
+  "instruct": "A man of twenty five, caravan drover, light nasal voice, talkative, desert accent"
+ },
+ {
+  "id": "signal-dunes__kettle-guard-7",
+  "text": "We rest at the camps. Fires out before dark, or the jackals come and sit with you. Riders on the Red Road last week. Took the salt and left the camels. Strange men.",
+  "instruct": "A man of thirty five, caravan guard, flat low voice, watchful"
+ },
+ {
+  "id": "signal-dunes__ochre-drover-6",
+  "text": "We rest at the camps. Fires out before dark, or the jackals come and sit with you. Riders on the Red Road last week. Took the salt and left the camels. Strange men.",
+  "instruct": "A man of sixty, caravan drover, thin creaking voice, dry humour, desert accent"
+ },
+ {
+  "id": "signal-dunes__ochre-drover-7",
+  "text": "We rest at the camps. Fires out before dark, or the jackals come and sit with you. Riders on the Red Road last week. Took the salt and left the camels. Strange men.",
+  "instruct": "A man of forty, caravan drover, round mellow bass, slow, content, desert accent"
+ },
+ {
+  "id": "signal-dunes__ochre-guard-8",
+  "text": "We rest at the camps. Fires out before dark, or the jackals come and sit with you. Riders on the Red Road last week. Took the salt and left the camels. Strange men.",
+  "instruct": "A man of twenty eight, caravan guard, hard clear baritone, bored"
+ },
+ {
+  "id": "sky-reach__oda",
+  "text": "Back on the west road, are we? I've held this gate twenty years. Never seen the wind this thin. Never. Back on the west road, are we? Westgate Rest. Not much rest, not much gate. Still, it's the road in.",
+  "instruct": "A broad woman of fifty five, marshal with a missing arm, low steady commanding voice, gruff warmth"
+ },
+ {
+  "id": "sky-reach__corwin",
+  "text": "Forty years on this dock. Forty! And I've only fallen off it nine times. Ferries run to Anchorhold and back. When the raiders let them.",
+  "instruct": "An old barrel-chested sky sailor with a white beard, big rolling bass, hearty, salty"
+ },
+ {
+  "id": "sky-reach__maren",
+  "text": "Warden! Sit, sit. Well, stand, then. When the wind is good, the whole town flies kites at sunset. Since it is always sunset, that is a lot of kites.",
+  "instruct": "A small old woman, village elder, silvery gentle voice, wise, unhurried"
+ },
+ {
+  "id": "sky-reach__tam",
+  "text": "A good board wants to fly. A great board wants to fly and also not throw you off. Warden! How's the board? Don't tell me if it's bad.",
+  "instruct": "A lanky young man of twenty two, woodworker, quick excited tenor, friendly, stumbles over his own ideas"
+ },
+ {
+  "id": "sky-reach__ilse",
+  "text": "A fan is not a weapon. It is an argument with the air, and I always win. Ah. You again. Hold your fan properly. Welcome to my workshop. Touch nothing.",
+  "instruct": "A woman of forty, precise craftswoman, crisp cool alto, exact"
+ },
+ {
+  "id": "sky-reach__wick",
+  "text": "Warden. You're here. I've noted it. Every bounty is a story with a price on the end. I only care about the end. Warden. You're here. I've noted it. Quill? Never heard of Quill. Who's Quill? Write that down. No, don't.",
+  "instruct": "A thin nervous man of fifty, bookkeeper, dry reedy voice, pedantic"
+ },
+ {
+  "id": "sky-reach__ora",
+  "text": "Gustberries grow on the Orchard Steps. They fizz because they're full of wind. Probably. That sergeant on the wanted posters is NOT my relation. Pell is a very common name.",
+  "instruct": "A round rosy shopkeeper woman of forty five, merry warm voice, chatty"
+ },
+ {
+  "id": "sky-reach__dell",
+  "text": "Mill's turning. Slow, but turning. Millstone grinds the flour for all of Kitewick. Needs wind, though. Everything needs wind. Oh. It's you. Good. Millstone grinds the flour for all of Kitewick. Needs wind, though. Everything needs wind.",
+  "instruct": "A stout farmer man of fifty, slow broad country accent, good natured"
+ },
+ {
+  "id": "sky-reach__fenn",
+  "text": "Is it evening? It's always evening. I've lit these lamps for sixty years. Every one has a name. Most of them have opinions. Mind Marigold, she's hot. I've lit these lamps for sixty years. Every one has a name. Most of them have opinions.",
+  "instruct": "A stooped old lamplighter man of seventy five, soft humming voice, mild, slow"
+ },
+ {
+  "id": "sky-reach__pim",
+  "text": "You came back! Nobody comes back up here. From up here you can see EVERY island. Well. Most of them. Some of them are behind other ones.",
+  "instruct": "A small child of nine, a lookout, bright excited voice, taking the job very seriously"
+ },
+ {
+  "id": "sky-reach__brisa",
+  "text": "You again. Faster this time? Eastgate road runs off the edge of the map. I've run it. Nothing out there but more post. Talk fast. Eastgate road runs off the edge of the map. I've run it. Nothing out there but more post.",
+  "instruct": "A wiry young woman of twenty six, courier, fast sharp voice, competitive, grinning"
+ },
+ {
+  "id": "sky-reach__nan",
+  "text": "Sit. No. Don't sit there. That's bait. Down here the light comes from the mushrooms. Up there it comes from the sun. Both of 'em lie.",
+  "instruct": "A weathered old woman, cloud fisher with a pipe, smoky cracked voice, sly humour"
+ },
+ {
+  "id": "sky-reach__jory",
+  "text": "Red Jory? Ugh. No relation. The name's been ruined by a man with a kite and no manners. Do come in. Shut the door. There is no door. Shut it anyway.",
+  "instruct": "An elegant smuggler of thirty five, a man, silky lazy tenor, charming, amused"
+ },
+ {
+  "id": "sky-reach__hesk",
+  "text": "You climbed well. The Heights are where the wind is born. It is noisy up here, as nurseries are. Peace, warden. The Heights are where the wind is born. It is noisy up here, as nurseries are.",
+  "instruct": "A bald calm monk of fifty, a man, soft resonant voice, serene, slow"
+ },
+ {
+  "id": "cratefall__weapons",
+  "text": "A blade is a promise. A rifle is a very loud promise. I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "A bald bearded armourer, a man of forty five, thick deep voice, dry jokes said gravely"
+ },
+ {
+  "id": "cratefall__tinker",
+  "text": "Careful, that one is still warm. So is that one. Most of them, really. I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "A young tinker woman of twenty four, quick bright voice, scatterbrained, cheerful"
+ },
+ {
+  "id": "cratefall__folk1",
+  "text": "Sweep the step, the dust comes back. Fight the robots, the robots come back. I like the step better. I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "A woman of forty five, innkeeper, warm practical voice, amused"
+ },
+ {
+  "id": "cratefall__quest2",
+  "text": "Measure twice, hit once. Or hit eight times. I am an engineer, not a duellist. If it hums, sparks or hovers, I probably designed its grandmother.",
+  "instruct": "A woman of thirty eight, chief engineer, confident clear alto, quick, dry wit"
+ },
+ {
+  "id": "cratefall__stable",
+  "text": "Biscuit likes apples, gentle hands and jumping things she should not. The lake track is quiet this time of day. Good for a lap.",
+  "instruct": "A young stable hand woman of twenty, soft country voice, fond of animals"
+ },
+ {
+  "id": "cratefall__folk13",
+  "text": "Biscuit jumps anything you point her at. Fences, hay bales, me once. I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "A stablehand, a man of thirty, slow amiable baritone, rueful"
+ },
+ {
+  "id": "cratefall__folk8",
+  "text": "When I was your age the Titan was one crate. One! We should have recycled it. I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "An old woman of eighty, thin wavering voice, feisty, amused"
+ },
+ {
+  "id": "cratefall__folk9",
+  "text": "There is a crack in the Rock just wide enough to squeeze through. Somebody left something inside. The amber grass is prettiest right at sunset. Stand on the wall-walk and look west.",
+  "instruct": "A woman of thirty five, herbalist, low quiet voice, a little mysterious"
+ },
+ {
+  "id": "cratefall__quest1",
+  "text": "Brasswick runs on scrap and stubbornness. You are supplying both. Still in one piece? Then there is still work.",
+  "instruct": "An old yard marshal, a man of sixty five, gravelly commanding voice, patient"
+ },
+ {
+  "id": "cratefall__quest3",
+  "text": "I have buried braver recruits than you. Prove me wrong. Stand straight. The far bands do not forgive a slouch.",
+  "instruct": "An old warden captain, a man of sixty, hard clipped baritone, weary"
+ },
+ {
+  "id": "cratefall__folk2",
+  "text": "There is a bench on top of the Rock, out in the north-west corner. Sit on it once before you die. Starts at the top of the grapple towers, north of the wall, and lands you right on the roofs.",
+  "instruct": "A bearded retired rigger, a man of seventy, wheezy warm voice, storyteller"
+ },
+ {
+  "id": "cratefall__folk5",
+  "text": "Mind your toes. This crate is heavier than it looks and I am clumsier than I look. I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "A young porter, a man of twenty two, relaxed tenor, joking"
+ },
+ {
+  "id": "cratefall__folk7",
+  "text": "West is the quiet side. Courses, the lake, the Rock. Nothing out there wants you dead. Probably. I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "A gate guard, a man of thirty five, plain firm voice, a bit bored"
+ },
+ {
+  "id": "cratefall__folk10",
+  "text": "I wind the tower clock every morning. It has never once been right, but it has always been confident. I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "A bearded clockwinder, a man of forty five, exact measured voice, content"
+ },
+ {
+  "id": "cratefall__folk14",
+  "text": "I file the incident reports. \"Forklift, unprovoked.\" \"Forklift, provoked.\" It is mostly forklifts. I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "A yard clerk, a woman of thirty, neat quick voice, businesslike"
+ },
+ {
+  "id": "cratefall__folk15",
+  "text": "The orrery over the fountain shows the whole yard. Town in the middle, trouble to the east. They say when the storm hour comes, four beacons hold the weather back.",
+  "instruct": "An elderly fountain keeper, a man of sixty five, courteous mellow voice, proud of his fountain"
+ },
+ {
+  "id": "cratefall__quest_b1",
+  "text": "Four hundred and twelve crates. Four hundred and eleven. Something is eating my inventory. If a number is not written down, it did not happen. Write things down.",
+  "instruct": "A slight stock clerk of twenty five, a woman, light hurried voice, precise"
+ },
+ {
+  "id": "cratefall__vend_b1",
+  "text": "Brock counts my stock twice a day. I let him. Keeps him off the mites. I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "A stocky quartermaster with a moustache, a man of forty five, round jovial voice"
+ },
+ {
+  "id": "cratefall__quest_b2",
+  "text": "Berth Nine works. The rest of the docks belong to the forklifts now. Short shifts, hard hats, no heroes. Except you. You are allowed.",
+  "instruct": "A big old dock boss, a man of sixty, deep rumbling voice, slow, unimpressed"
+ },
+ {
+  "id": "cratefall__quest_b3",
+  "text": "Everything up here is slightly out of level. It keeps me employed. I have surveyed this hill eleven times. It is still a hill. The drones measure too. Badly. They round.",
+  "instruct": "A woman of thirty six, surveyor, calm educated voice, observant"
+ },
+ {
+  "id": "cratefall__quest_b4",
+  "text": "Slag was a shift boss before he was a robot. Some things carry over. A foundry is a promise kept at fourteen hundred degrees.",
+  "instruct": "A big foundry steward, a man of forty, deep rich voice, steady, light West African accent"
+ },
+ {
+  "id": "cratefall__quest_b5",
+  "text": "Copy. Line's quiet. Too quiet. Over. I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "An old signal warden, a man of sixty five, lonely quiet hoarse voice, kind"
+ },
+ {
+  "id": "cratefall__vend_b5",
+  "text": "I have sold kits to three generations of linemen. Two of them came back. I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "An old woman of seventy, selling spare parts, creaky sweet voice, sly"
+ },
+ {
+  "id": "cratefall__quest_b6",
+  "text": "My hair stood up in the spring and never came down. Occupational. Everything out here is charged, angry, or both. Mostly both.",
+  "instruct": "A woman of thirty, arc technician at the last outpost, cool low voice, sleepless, ironic"
+ },
+ {
+  "id": "cratefall__folk18",
+  "text": "The movers run is all lifts and belts. Do not fight the belt. Let it carry you and jump late. Fresh loaves at dawn, stale by the time the forklifts wake. Buy early.",
+  "instruct": "A baker, a man of fifty, cheerful round voice, floury and warm"
+ },
+ {
+  "id": "cratefall__folk19",
+  "text": "A hundred and sixteen lanterns, and I light every one. The cyan ones light themselves. Show-offs. From the top of the Blast Wall you can see the whole east at night.",
+  "instruct": "A lamplighter, a man of forty, gentle soft tenor, whimsical"
+ },
+ {
+  "id": "nalati__elder",
+  "text": "My grandfather said the mounds were only hills. My grandfather was a hopeful man. Tengri sees the whole steppe at once. We have to ride it one hill at a time.",
+  "instruct": "An old Kazakh man of seventy five, village elder, deep slow gentle voice, Kazakh accent"
+ },
+ {
+  "id": "nalati__smith",
+  "text": "Your stirrup leathers are too long. No, do not argue. Too long. Hear that? Good iron rings. Bad iron argues. I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "A strong Kazakh man of forty five, smith, rough bass, few words, Kazakh accent"
+ },
+ {
+  "id": "nalati__healer",
+  "text": "Juniper smoke for the bad dreams. Everyone in the camp is asking for it this summer. Drink. No, all of it. Kumis does not work if you sip it like a guest.",
+  "instruct": "An old Kazakh woman of seventy, healer, soft warm voice, Kazakh accent"
+ },
+ {
+  "id": "nalati__hunter",
+  "text": "A horse archer shoots when all four hooves are off the ground. That is the still moment. Wolves watch the wind. Keep it in your face and the grass will hide you.",
+  "instruct": "A lean Kazakh man of thirty five, hunter, quiet low voice, watchful, Kazakh accent"
+ },
+ {
+  "id": "nalati__bard",
+  "text": "Every mound out there is a song somebody stopped singing. I am trying to remember them. Sit by the fire. The night is long and I know all of its stories.",
+  "instruct": "A Kazakh woman of twenty eight, singer and storyteller, melodic clear voice, thoughtful, Kazakh accent"
+ },
+ {
+  "id": "nalati__trader",
+  "text": "A good trader knows the price of everything and the worth of tea. I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "A Kazakh man of forty, travelling trader, lively smooth voice, Kazakh accent"
+ },
+ {
+  "id": "nalati__child_aruzhan",
+  "text": "Grandfather says not to go near the mounds. So I only look at them. I tied a ribbon for a white foal. Do you think Tengri got it? Can your horse jump the river? Erbol's horse can. Nearly.",
+  "instruct": "A Kazakh girl of nine, bright curious voice, light Kazakh accent"
+ },
+ {
+  "id": "nalati__shepherd",
+  "text": "Four hundred sheep and every one of them thinks it is the clever one. If you see a lamb on its own, it is mine. They are all mine.",
+  "instruct": "A Kazakh man of thirty, shepherd, easy calm voice, Kazakh accent"
+ },
+ {
+  "id": "nalati__child_timur",
+  "text": "Saule says the ghost riders have no faces. How do they see? I can play asyk better than anyone. Anyone under eight. The stone men moved. I saw it. Nobody believes me.",
+  "instruct": "A Kazakh boy of eight, excited boastful voice, light Kazakh accent"
+ },
+ {
+  "id": "nalati__kokpar_master",
+  "text": "The goal is the kazan. Everything between you and it is a negotiation. Kokpar is not a game. It is a game that teaches you not to fall off.",
+  "instruct": "A big Kazakh man of fifty, champion rider, loud proud voice, Kazakh accent"
+ },
+ {
+  "id": "nalati__race_steward",
+  "text": "Keep his head straight on the downhill and he will thank you at the finish. I time every race with this stick and the sun. I have never been wrong.",
+  "instruct": "A Kazakh man of fifty five, race steward, clear carrying voice, fair, Kazakh accent"
+ },
+ {
+  "id": "nalati__horsemaster",
+  "text": "The storms walk this summer. I have counted lightning that did not come from cloud. Up here the herd belongs to nobody, and to Tengri. You only borrow one.",
+  "instruct": "A Kazakh man of sixty, horse master, low patient voice, Kazakh accent"
+ },
+ {
+  "id": "nalati__eagle_hunter",
+  "text": "An eagle is never yours. She allows you, for a few winters, then you let her go. Feed her from your hand, speak low, and never look away first.",
+  "instruct": "An old Kazakh man of seventy, eagle hunter, dry thin voice, dignified, Kazakh accent"
+ },
+ {
+  "id": "mossgate__wren",
+  "text": "I've nothing to light. I don't know what to do with my hands. The sun! On my face! I keep standing in it like a cat.",
+  "instruct": "A tall woman of fifty, lamplighter, warm smoky alto, calm, British country accent"
+ },
+ {
+  "id": "mossgate__teasel",
+  "text": "You look peaky. Have a cake. Have two. Have you eaten? You haven't. I can tell. Wipe your feet, dear. Not here, there's no mat. Just in general. As a habit.",
+  "instruct": "A plump old woman of seventy five, granny in a rocking chair, cosy quavering voice, British country accent"
+ },
+ {
+  "id": "mossgate__fennick",
+  "text": "Boars are lying in it like pigs. Which they nearly are. Sun. Hm. Good. Hm. I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "A red-bearded drover, a man of thirty five, cheerful loud voice, teasing, Irish accent"
+ },
+ {
+  "id": "mossgate__ashby",
+  "text": "What has a face but no mouth, and talks all day? A stone. Or a clock. Stones are older. The stones speak to those who listen. Mostly about moss. Sometimes about weather.",
+  "instruct": "An old bearded man of eighty, reader of stones, faint papery voice, very slow, British accent"
+ },
+ {
+  "id": "mossgate__maeve",
+  "text": "Kiln's hot. Always hot. I've not let it go out in twenty years. Snuffers won't come near it. Smoke in my eyes. Not crying. Never crying.",
+  "instruct": "A sturdy woman of forty, charcoal burner, husky low voice, dry, Irish accent"
+ },
+ {
+  "id": "mossgate__bryony",
+  "text": "A boar's not a pony. A pony goes where you say. A boar goes where it's going, and you come too. Mind Parsnip, he bites. Not hard. Affectionately. Mostly.",
+  "instruct": "A woman of twenty five, keeper of boars, open friendly voice, British country accent"
+ },
+ {
+  "id": "mossgate__osier",
+  "text": "Baskets! Bigger baskets carry more. That's the whole of basketry, really. That and willow. I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "A thin man of fifty, basket weaver, soft absent-minded tenor, British country accent"
+ },
+ {
+  "id": "mossgate__dunmow",
+  "text": "Welcome to the Kettle and Wick! Sit by the hearth. Mind the dog. We don't have a dog. Mind it anyway. Trophies on the wall, tea on the hob. That's an inn.",
+  "instruct": "A fat jovial innkeeper, a man of fifty, booming round voice, British country accent"
+ },
+ {
+  "id": "mossgate__tuft",
+  "text": "Hello. Tuft is small. Tuft is mossy. Tuft trades. I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "A tiny moss spirit, high small breathy voice, playful, childlike"
+ },
+ {
+  "id": "mossgate__pip",
+  "text": "I can see the far butts! In actual daylight! My scores are going to be enormous! I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "A lively boy of fourteen, archer, clear proud voice, British country accent"
+ },
+ {
+  "id": "mossgate__hobb",
+  "text": "Hobb watched the morning come from the bench. Hobb sighed six times. A record. The crag is Hobb's. The view is everyone's. Hobb is generous like that.",
+  "instruct": "A small bearded hob, grumpy gravelly little old voice, muttering"
+ },
+ {
+  "id": "mossgate__sedge",
+  "text": "Saw the wheel, did you? Big, isn't it. Never stops. Like me. Bog's quiet today. That's when you worry. I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "A tall gaunt ferryman of the bog, a man of sixty, low damp slow voice, British accent"
+ },
+ {
+  "id": "mossgate__flint",
+  "text": "Last quarryman, that's me. Talk to the stone, the stone talks back. Usually by falling on you. Look at the old fellow, beacon on his head like a candle on a cake.",
+  "instruct": "A broad old quarryman, a man of sixty five, deep stony voice, sparing with words, British northern accent"
+ },
+ {
+  "id": "mossgate__miller",
+  "text": "Flour everywhere! Mind your boots. Mind your hair. Too late. You're a ghost now. Sun on the mill pond! The barrels are positively eager this morning.",
+  "instruct": "A fat merry miller, a man of fifty five, wheezing jolly voice, British country accent"
+ },
+ {
+  "id": "mossgate__rootwhistle",
+  "text": "A lantern tells where you are. A hearth tells who you are. Hear me sideways. Your morning came through the roof-roots. We felt it. Warm in the toes.",
+  "instruct": "A tiny old elder of the root folk, creaky woody voice, solemn, kind, slow"
+ },
+ {
+  "id": "mossgate__burdock",
+  "text": "Up or down? Lift goes both. Never sideways. I asked it once. She's awake, the lift. Creaky, but awake. Like me. Hold the rail. The rail holds back. Fair.",
+  "instruct": "A stout bearded lift keeper of the root folk, thick earthy voice, unhurried"
+ },
+ {
+  "id": "mossgate__nettle",
+  "text": "Don't touch that one, it's drying. Don't touch that one, it's sinking. Rafts. Rafts are my business. Business is wet.",
+  "instruct": "A small quick raft builder of the root folk, a young woman, sharp chirping voice, handy"
+ },
+ {
+  "id": "mossgate__morel",
+  "text": "Hello. Sorry. Hello. I don't get many visitors. Hello. Shh. They're listening. The herd. Glowworms. Shh. I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "A gentle glowworm herder of the root folk, a woman, soft drowsy voice"
+ },
+ {
+  "id": "brasscap__dance-1",
+  "text": "I'm walking this one. Walking. Ask anybody. I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "A woman of twenty four at a dance, merry breathless voice, American"
+ },
+ {
+  "id": "brasscap__claps-1",
+  "text": "That stew fought back. I've had easier shifts. I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "A huge man of forty five, roaring friendly bass, German accent"
+ },
+ {
+  "id": "brasscap__claps-4",
+  "text": "My cousin sold you that mule? My mule. I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "A man of thirty five, drover, warm humorous voice, Mexican accent"
+ },
+ {
+  "id": "brasscap__found-him",
+  "text": "Both mules got hats. I'm still waiting. I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "A man of forty, mule driver, slow dry voice, western drawl"
+ },
+ {
+  "id": "brasscap__comes-him",
+  "text": "They called my name at Underhalt. I'd half lost it. I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "A man of thirty, just off the train, polite uncertain voice, American"
+ },
+ {
+  "id": "brasscap__at-the-rail-too",
+  "text": "I said you'd be dead by Tuesday. I owe Mags a dollar. I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "A man of fifty five leaning at a rail, lazy gravelly voice, American"
+ },
+ {
+  "id": "brasscap__bread",
+  "text": "Whoever came up on that train eats free. So do you. I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "A woman of thirty five, baker, soft bright voice, Greek accent"
+ },
+ {
+  "id": "brasscap__teacher",
+  "text": "I called the roll this morning. Every name answered. I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "A woman of thirty, schoolteacher, clear patient voice, American"
+ },
+ {
+  "id": "brasscap__stall-buyer-home",
+  "text": "Salt. Taste it. No, taste it again. I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "A man of forty, cook, dry cheerful voice, slight Chinese accent"
+ },
+ {
+  "id": "brasscap__together-1",
+  "text": "Red, yellow, red. Let anybody stop me. I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "A woman of forty five, contented low voice, American"
+ },
+ {
+  "id": "brasscap__rim-cook",
+  "text": "You went down all six ladders shooting. I've done two, with a kettle. I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "A man of fifty, camp cook, hoarse shouting voice, joking, western drawl"
+ },
+ {
+  "id": "brasscap__gate-keeper",
+  "text": "The best sound that bell ever made was you stopping it. I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "A man of thirty five, gatekeeper, steady plain voice, new at it, American"
+ },
+ {
+  "id": "brasscap__home-6",
+  "text": "You're favouring the left. Sit down. I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "A woman of thirty, calm rich voice, slight Nigerian accent"
+ },
+ {
+  "id": "brasscap__home-7",
+  "text": "Eleven keys gone. I play around them. I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "A man of sixty five, thin gentlemanly voice, old-fashioned, American"
+ },
+ {
+  "id": "brasscap__home-9",
+  "text": "It's a porch. Nothing sits on top. I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "A man of twenty eight, shy light baritone, American"
+ },
+ {
+  "id": "brasscap__home-11",
+  "text": "I found scissors. Nobody's been safe since. I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "A man of fifty, grim deep voice, softened, American"
+ },
+ {
+  "id": "brasscap__home-15",
+  "text": "They clapped, darling. I'd only bought an onion. I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "A woman of forty, lively voice, Louisiana French accent"
+ },
+ {
+  "id": "brasscap__home-19",
+  "text": "Somebody wants a well. I'm thinking it over. I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "A man of forty five, broad cheerful voice, American"
+ },
+ {
+  "id": "brasscap__home-20",
+  "text": "Sixty dollars in. Sixty out. Beautiful. I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "A woman of seventy, brittle precise voice, slight German accent"
+ },
+ {
+  "id": "brasscap__home-22",
+  "text": "Found something shiny Monday. Buried it again. I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "A man of seventy five, toothless mumbling warm voice, western drawl"
+ },
+ {
+  "id": "brasscap__home-23",
+  "text": "Five languages. Every one has breakfast in it. I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "A man of forty five, quiet even voice, plain American speech"
+ },
+ {
+  "id": "brasscap__home-25",
+  "text": "Read me the sign. Yes. Lau first. I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "A man of thirty five, light calm voice, slight Chinese accent"
+ },
+ {
+  "id": "brasscap__home-26",
+  "text": "This was a mine prop. Now listen. I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "A woman of twenty eight, soft firm voice, Mexican accent"
+ },
+ {
+  "id": "brasscap__cass",
+  "text": "Stage left without me. Again. Long walk from Fort Mercy. I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "A man of thirty, drifter, low lazy voice, wary, western drawl"
+ },
+ {
+  "id": "brasscap__hoyt",
+  "text": "Silver in them hills. Somewhere. Mind the drop past the hill. I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "A man of seventy, prospector, dry whistling voice, stubborn, western drawl"
+ },
+ {
+  "id": "brasscap__dutch",
+  "text": "Hester makes a fine pie. Coyotes thick out west. I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "A man of forty, drifter, deep smooth voice, amused, American"
+ },
+ {
+  "id": "pine-hollow__quartermaster",
+  "text": "Coin's coin, ranger. I don't ask where the pelts came from. Tonics, rounds, a bit of luck on a string. Take your pick. Mind the stew. Aldo burned it again.",
+  "instruct": "A woman of fifty, quartermaster, strong practical voice, Scottish accent"
+ },
+ {
+  "id": "pine-hollow__cook",
+  "text": "Stew again. If you want it different, bring me something that isn't wolf. I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "A woman of forty five, cook, tired joking voice, British northern accent"
+ },
+ {
+  "id": "pine-hollow__skinner",
+  "text": "Bring them whole if you can. Holes let the cold in and the price out. I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "A man of fifty, skinner, low rough voice, plain, British northern accent"
+ },
+ {
+  "id": "pine-hollow__woodcutter",
+  "text": "Split, stack, burn. The woods give it back by spring. I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "A man of forty five, woodcutter, deep slow voice, British northern accent"
+ },
+ {
+  "id": "pine-hollow__stablehand",
+  "text": "The horses smell wolves before we hear them. Listen to the horses. I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "A woman of twenty two, stable hand, quiet alert voice, British northern accent"
+ },
+ {
+  "id": "pine-hollow__fletcher",
+  "text": "Goose for the lodge, turkey for the sawmill. Don't ask me why. Aldo knows. I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "A boy of twelve, quick puzzled voice, British northern accent"
+ },
+ {
+  "id": "pine-hollow__tanner",
+  "text": "Hides used to smell of smoke and salt. Now they smell of sap. Leg's mending. Pride's taking longer. I owe you a drink, ranger. Maybe two.",
+  "instruct": "A man of forty, tanner, hoarse friendly voice, British northern accent"
+ },
+ {
+  "id": "pine-hollow__brewer",
+  "text": "Black loaf, hard cheese, small beer. A delver wants nothing else, and I sell nothing else. The amber got into a cask last spring. We poured it down the Long Drop and did not look.",
+  "instruct": "A dwarf woman of middle age, hearty laughing contralto, Scottish accent"
+ },
+ {
+  "id": "pine-hollow__orefactor",
+  "text": "Copper from the Gallery, tin from under the Tarn. Silver when the crawlers let us at it. With the forge cold I am selling stones to people who cannot melt them.",
+  "instruct": "A dwarf man of middle age, hard bargaining bass, Scottish accent"
+ },
+ {
+  "id": "pine-hollow__lampwright",
+  "text": "The crystals in Glimmerdeep give light for nothing. Bad for trade, that cavern. If your flame leans with no wind, walk back the way you came.",
+  "instruct": "A dwarf woman, clear warm voice, careful, Scottish accent"
+ },
+ {
+  "id": "pine-hollow__fishwife",
+  "text": "Nobody nets the Undertarn since the Mother woke. These are from the shallows. Blindfish, smoked this morning. They never saw it coming.",
+  "instruct": "An old dwarf fish seller, loud raw market voice, cheeky, Scottish accent"
+ },
+ {
+  "id": "pine-hollow__porter",
+  "text": "Forty years carrying other folk's goods up the Thanes' Stair. My knees have opinions. Warm yourself. The fire bowl has not gone out since my father was a boy.",
+  "instruct": "A dwarf man, heavy panting bass, good natured, Scottish accent"
+ },
+ {
+  "id": "pine-hollow__oldminer",
+  "text": "I broke my pick on the seal door the day they shut the deep mine. Kept the half. You hear the pumps? No? That is the trouble. They used to sing.",
+  "instruct": "A very old dwarf man, cracked rumbling voice, full of stories, Scottish accent"
+ },
+ {
+  "id": "pine-hollow__carter",
+  "text": "Ore in at the east door, bread out at the west. The hall eats more than the forge. I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "A dwarf man, gruff loud bass, Scottish accent"
+ },
+ {
+  "id": "pine-hollow__sweeper",
+  "text": "Soot falls from the vault all day. I go round all day. We are even. I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "A dwarf woman of sixty, dry resigned voice, Scottish accent"
+ },
+ {
+  "id": "pine-hollow__tinker",
+  "text": "Kettles, lamps, locks. If it bent, I can unbend it. If it broke, see Dorrik. I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "A dwarf man, quick tinny baritone, cheerful, Scottish accent"
+ },
+ {
+  "id": "pine-hollow__runner",
+  "text": "The thane's word to the forge, the forge's word to the carts. My boots never cool. I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "A young dwarf, breathless quick voice, Scottish accent"
+ },
+ {
+  "id": "pine-hollow__striker",
+  "text": "Dorrik calls the blow, I land it. Twenty years and I have not hit his thumb. Cold iron rings wrong. You can hear a bad heat before you see it.",
+  "instruct": "A young strong dwarf, bold ringing voice, Scottish accent"
+ },
+ {
+  "id": "pine-hollow__bellowshand",
+  "text": "A furnace is a beast. Feed it air and it forgives you most things. When the chain sticks, do not pull harder. Pull straighter. The great bellows takes two of us, or one of me.",
+  "instruct": "A dwarf man with huge lungs, very deep slow voice, Scottish accent"
+ },
+ {
+  "id": "pine-hollow__prentice",
+  "text": "Dorrik says I can strike when my beard reaches my belt. I measure it most days. I sort the charcoal. Big to the furnace, small to the hearth, dust to me.",
+  "instruct": "A young dwarf man, eager cracking voice, Scottish accent"
+ },
+ {
+  "id": "pine-hollow__weaver",
+  "text": "The Broodmothers spin faster than we can gather. That used to be a blessing. Spider silk, combed and twisted. It holds a bridge and it holds a dress.",
+  "instruct": "An elf woman, cool silken voice, unhurried, refined accent"
+ },
+ {
+  "id": "pine-hollow__herbalist",
+  "text": "Moss from the north side of the bough, never the south. The south side dreams. Your tonics are resin and hope. I could show you better, if you had a century.",
+  "instruct": "An elf woman, soft earthy voice, kind, refined accent"
+ },
+ {
+  "id": "pine-hollow__songkeeper",
+  "text": "Listen at the Stones before you speak at them. They answer the quiet first. We sang the Heartpine up from a seed. It was a long song.",
+  "instruct": "An elf man, very low resonant voice, almost singing, slow, refined accent"
+ },
+ {
+  "id": "pine-hollow__sentinel",
+  "text": "From here I can count the lamps of your lodge. There are fewer each season. The Dawnward Bridge is sound. What crosses it at night is another matter.",
+  "instruct": "An elf woman, clear cold alert voice, refined accent"
+ },
+ {
+  "id": "pine-hollow__silkgatherer",
+  "text": "The webs come in wet at dawn. By noon they sing when you pluck them. I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "An elf woman, light airy voice, refined accent"
+ },
+ {
+  "id": "pine-hollow__lamptender",
+  "text": "Every lamp on the boards, every dusk, for ninety years. I have not missed one. I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "An old elf man, gentle fading voice, patient, refined accent"
+ },
+ {
+  "id": "pine-hollow__acolyte",
+  "text": "Thaenor says I sing like a bough in a gale. He means it kindly. I think. I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "A young elf, light unsure voice, sweet, refined accent"
+ },
+ {
+  "id": "pine-hollow__boughwarden",
+  "text": "Walk on the inlay, not the leaves. The leaves are listening. I have been here since early this morning, and I will be here a good while yet.",
+  "instruct": "An elf man, hushed grave voice, refined accent"
+ },
+ {
+  "id": "pine-hollow__sorrel",
+  "text": "The sentinels were our friends. Shoot the knot. It is quicker for them. Hold the line, watch the wind, loose on the breath out. You shoot well for someone who lives on the ground.",
+  "instruct": "An elf woman, captain, firm clear voice, dry, refined accent"
+ }
+]

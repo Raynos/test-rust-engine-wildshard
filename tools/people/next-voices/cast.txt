@@ -1,0 +1,171 @@
+# zone/id | the voice, for the model that makes one from words. Read off each one's own body, name, trade and lines in their room
+signal-dunes/imra | A woman of about forty, a caravan master, warm low voice, brisk and wry, used to being obeyed, light desert accent
+signal-dunes/rahe | A woman in her fifties, warden of a town, firm deep voice, calm authority, measured, light desert accent
+signal-dunes/nettle | An old craftsperson of seventy, cracked dry voice, sharp tongue, amused, slow
+signal-dunes/brask | A big man of fifty, weaponsmith, rough booming bass, blunt, good humoured
+signal-dunes/fenn | A woman of thirty, waterseller, clear bright voice, friendly, a street seller's lilt
+signal-dunes/hask | A man of forty five, camel drover, hoarse baritone, laconic, dusty, slow
+signal-dunes/onnoway | A man of sixty, archivist, light precise tenor, scholarly, gently distracted
+signal-dunes/ysolde | An old woman, hermit on a cliff, thin windblown voice, dreamy, kind, slow
+signal-dunes/jun | A man of forty, foreman of salt cutters, strong dry voice, plain, tired
+signal-dunes/kesh | A man of twenty eight, a deserter, low guarded voice, quick, uneasy
+signal-dunes/pilgrim | An ageless pilgrim, soft hushed voice, very slow, listening between the words
+signal-dunes/orun | A man of sixty five, retired outrider, gravelly, relaxed, fond of old stories
+signal-dunes/mira | A girl of sixteen, well runner, light quick voice, out of breath, cheerful
+signal-dunes/jem | A man of thirty five, wayfinder, even quiet baritone, sure of himself
+signal-dunes/nara | A woman of thirty, scout, low alert voice, short sentences
+signal-dunes/safi | A woman of twenty five, glass salvager, bright raspy voice, playful
+signal-dunes/tavi | A man of fifty, track mender, soft worn voice, patient
+signal-dunes/adel | A man of twenty two, gate runner, eager tenor, fast
+signal-dunes/sava | A woman of forty, finder of old tablets, thoughtful alto, curious
+signal-dunes/tessel | A man of thirty, porter, deep easy voice, a little breathless under a load
+signal-dunes/kettle-drover-5 | A man of fifty, caravan drover, rough warm voice, easygoing, desert accent
+signal-dunes/kettle-drover-6 | A man of twenty five, caravan drover, light nasal voice, talkative, desert accent
+signal-dunes/kettle-guard-7 | A man of thirty five, caravan guard, flat low voice, watchful
+signal-dunes/ochre-drover-6 | A man of sixty, caravan drover, thin creaking voice, dry humour, desert accent
+signal-dunes/ochre-drover-7 | A man of forty, caravan drover, round mellow bass, slow, content, desert accent
+signal-dunes/ochre-guard-8 | A man of twenty eight, caravan guard, hard clear baritone, bored
+sky-reach/oda | A broad woman of fifty five, marshal with a missing arm, low steady commanding voice, gruff warmth
+sky-reach/corwin | An old barrel-chested sky sailor with a white beard, big rolling bass, hearty, salty
+sky-reach/maren | A small old woman, village elder, silvery gentle voice, wise, unhurried
+sky-reach/tam | A lanky young man of twenty two, woodworker, quick excited tenor, friendly, stumbles over his own ideas
+sky-reach/ilse | A woman of forty, precise craftswoman, crisp cool alto, exact
+sky-reach/wick | A thin nervous man of fifty, bookkeeper, dry reedy voice, pedantic
+sky-reach/ora | A round rosy shopkeeper woman of forty five, merry warm voice, chatty
+sky-reach/dell | A stout farmer man of fifty, slow broad country accent, good natured
+sky-reach/fenn | A stooped old lamplighter man of seventy five, soft humming voice, mild, slow
+sky-reach/pim | A small child of nine, a lookout, bright excited voice, taking the job very seriously
+sky-reach/brisa | A wiry young woman of twenty six, courier, fast sharp voice, competitive, grinning
+sky-reach/nan | A weathered old woman, cloud fisher with a pipe, smoky cracked voice, sly humour
+sky-reach/jory | An elegant smuggler of thirty five, a man, silky lazy tenor, charming, amused
+sky-reach/hesk | A bald calm monk of fifty, a man, soft resonant voice, serene, slow
+cratefall/weapons | A bald bearded armourer, a man of forty five, thick deep voice, dry jokes said gravely
+cratefall/tinker | A young tinker woman of twenty four, quick bright voice, scatterbrained, cheerful
+cratefall/folk1 | A woman of forty five, innkeeper, warm practical voice, amused
+cratefall/quest2 | A woman of thirty eight, chief engineer, confident clear alto, quick, dry wit
+cratefall/stable | A young stable hand woman of twenty, soft country voice, fond of animals
+cratefall/folk13 | A stablehand, a man of thirty, slow amiable baritone, rueful
+cratefall/folk8 | An old woman of eighty, thin wavering voice, feisty, amused
+cratefall/folk9 | A woman of thirty five, herbalist, low quiet voice, a little mysterious
+cratefall/quest1 | An old yard marshal, a man of sixty five, gravelly commanding voice, patient
+cratefall/quest3 | An old warden captain, a man of sixty, hard clipped baritone, weary
+cratefall/folk2 | A bearded retired rigger, a man of seventy, wheezy warm voice, storyteller
+cratefall/folk5 | A young porter, a man of twenty two, relaxed tenor, joking
+cratefall/folk7 | A gate guard, a man of thirty five, plain firm voice, a bit bored
+cratefall/folk10 | A bearded clockwinder, a man of forty five, exact measured voice, content
+cratefall/folk14 | A yard clerk, a woman of thirty, neat quick voice, businesslike
+cratefall/folk15 | An elderly fountain keeper, a man of sixty five, courteous mellow voice, proud of his fountain
+cratefall/quest_b1 | A slight stock clerk of twenty five, a woman, light hurried voice, precise
+cratefall/vend_b1 | A stocky quartermaster with a moustache, a man of forty five, round jovial voice
+cratefall/quest_b2 | A big old dock boss, a man of sixty, deep rumbling voice, slow, unimpressed
+cratefall/quest_b3 | A woman of thirty six, surveyor, calm educated voice, observant
+cratefall/quest_b4 | A big foundry steward, a man of forty, deep rich voice, steady, light West African accent
+cratefall/quest_b5 | An old signal warden, a man of sixty five, lonely quiet hoarse voice, kind
+cratefall/vend_b5 | An old woman of seventy, selling spare parts, creaky sweet voice, sly
+cratefall/quest_b6 | A woman of thirty, arc technician at the last outpost, cool low voice, sleepless, ironic
+cratefall/folk18 | A baker, a man of fifty, cheerful round voice, floury and warm
+cratefall/folk19 | A lamplighter, a man of forty, gentle soft tenor, whimsical
+nalati/elder | An old Kazakh man of seventy five, village elder, deep slow gentle voice, Kazakh accent
+nalati/smith | A strong Kazakh man of forty five, smith, rough bass, few words, Kazakh accent
+nalati/healer | An old Kazakh woman of seventy, healer, soft warm voice, Kazakh accent
+nalati/hunter | A lean Kazakh man of thirty five, hunter, quiet low voice, watchful, Kazakh accent
+nalati/bard | A Kazakh woman of twenty eight, singer and storyteller, melodic clear voice, thoughtful, Kazakh accent
+nalati/trader | A Kazakh man of forty, travelling trader, lively smooth voice, Kazakh accent
+nalati/child_aruzhan | A Kazakh girl of nine, bright curious voice, light Kazakh accent
+nalati/shepherd | A Kazakh man of thirty, shepherd, easy calm voice, Kazakh accent
+nalati/child_timur | A Kazakh boy of eight, excited boastful voice, light Kazakh accent
+nalati/kokpar_master | A big Kazakh man of fifty, champion rider, loud proud voice, Kazakh accent
+nalati/race_steward | A Kazakh man of fifty five, race steward, clear carrying voice, fair, Kazakh accent
+nalati/horsemaster | A Kazakh man of sixty, horse master, low patient voice, Kazakh accent
+nalati/eagle_hunter | An old Kazakh man of seventy, eagle hunter, dry thin voice, dignified, Kazakh accent
+mossgate/wren | A tall woman of fifty, lamplighter, warm smoky alto, calm, British country accent
+mossgate/teasel | A plump old woman of seventy five, granny in a rocking chair, cosy quavering voice, British country accent
+mossgate/fennick | A red-bearded drover, a man of thirty five, cheerful loud voice, teasing, Irish accent
+mossgate/ashby | An old bearded man of eighty, reader of stones, faint papery voice, very slow, British accent
+mossgate/maeve | A sturdy woman of forty, charcoal burner, husky low voice, dry, Irish accent
+mossgate/bryony | A woman of twenty five, keeper of boars, open friendly voice, British country accent
+mossgate/osier | A thin man of fifty, basket weaver, soft absent-minded tenor, British country accent
+mossgate/dunmow | A fat jovial innkeeper, a man of fifty, booming round voice, British country accent
+mossgate/tuft | A tiny moss spirit, high small breathy voice, playful, childlike
+mossgate/pip | A lively boy of fourteen, archer, clear proud voice, British country accent
+mossgate/hobb | A small bearded hob, grumpy gravelly little old voice, muttering
+mossgate/sedge | A tall gaunt ferryman of the bog, a man of sixty, low damp slow voice, British accent
+mossgate/flint | A broad old quarryman, a man of sixty five, deep stony voice, sparing with words, British northern accent
+mossgate/miller | A fat merry miller, a man of fifty five, wheezing jolly voice, British country accent
+mossgate/rootwhistle | A tiny old elder of the root folk, creaky woody voice, solemn, kind, slow
+mossgate/burdock | A stout bearded lift keeper of the root folk, thick earthy voice, unhurried
+mossgate/nettle | A small quick raft builder of the root folk, a young woman, sharp chirping voice, handy
+mossgate/morel | A gentle glowworm herder of the root folk, a woman, soft drowsy voice
+brasscap/fitch | A man of fifty, gunsmith, flat exact voice, careful, plain American speech
+brasscap/odalys | A woman of forty five, keeper of a general store, quick warm voice, shrewd, slight Caribbean accent
+brasscap/mags | A big woman of fifty, saloon keeper, loud husky laughing voice, plain American speech
+brasscap/tobias | A man of forty, stable master, soft low drawl, gentle
+brasscap/wicks | A thin man of thirty, telegraph operator, fast nervous tenor, American
+brasscap/pruitt | A woman of sixty, homesteader, stern dry voice, kind underneath, American
+brasscap/kessler | A man of fifty five, rancher, heavy slow baritone, proud, western drawl
+brasscap/june | A woman of twenty three, wrangler, bold clear voice, western drawl
+brasscap/ignacio | An old friar of seventy, gentle deep voice, Mexican accent
+brasscap/jubal | An old prospector, a man of seventy, cackling cracked voice, western drawl
+brasscap/rosa | A woman of thirty, vaquera, warm confident voice, Mexican accent
+brasscap/wen | A man of forty, mine engineer, quiet exact voice, slight Chinese accent
+brasscap/agnes | A woman of fifty, shift boss in a mine, coarse strong voice, blunt, American
+brasscap/pim | A boy of eleven, canary boy in a mine, clear earnest voice, American
+brasscap/doc | A man of sixty, doctor, tired whisky voice, ironic, American
+brasscap/dance-1 | A woman of twenty four at a dance, merry breathless voice, American
+brasscap/claps-1 | A huge man of forty five, roaring friendly bass, German accent
+brasscap/claps-4 | A man of thirty five, drover, warm humorous voice, Mexican accent
+brasscap/found-him | A man of forty, mule driver, slow dry voice, western drawl
+brasscap/comes-him | A man of thirty, just off the train, polite uncertain voice, American
+brasscap/at-the-rail-too | A man of fifty five leaning at a rail, lazy gravelly voice, American
+brasscap/bread | A woman of thirty five, baker, soft bright voice, Greek accent
+brasscap/teacher | A woman of thirty, schoolteacher, clear patient voice, American
+brasscap/stall-buyer-home | A man of forty, cook, dry cheerful voice, slight Chinese accent
+brasscap/together-1 | A woman of forty five, contented low voice, American
+brasscap/rim-cook | A man of fifty, camp cook, hoarse shouting voice, joking, western drawl
+brasscap/gate-keeper | A man of thirty five, gatekeeper, steady plain voice, new at it, American
+brasscap/home-6 | A woman of thirty, calm rich voice, slight Nigerian accent
+brasscap/home-7 | A man of sixty five, thin gentlemanly voice, old-fashioned, American
+brasscap/home-9 | A man of twenty eight, shy light baritone, American
+brasscap/home-11 | A man of fifty, grim deep voice, softened, American
+brasscap/home-15 | A woman of forty, lively voice, Louisiana French accent
+brasscap/home-19 | A man of forty five, broad cheerful voice, American
+brasscap/home-20 | A woman of seventy, brittle precise voice, slight German accent
+brasscap/home-22 | A man of seventy five, toothless mumbling warm voice, western drawl
+brasscap/home-23 | A man of forty five, quiet even voice, plain American speech
+brasscap/home-25 | A man of thirty five, light calm voice, slight Chinese accent
+brasscap/home-26 | A woman of twenty eight, soft firm voice, Mexican accent
+brasscap/cass | A man of thirty, drifter, low lazy voice, wary, western drawl
+brasscap/hoyt | A man of seventy, prospector, dry whistling voice, stubborn, western drawl
+brasscap/dutch | A man of forty, drifter, deep smooth voice, amused, American
+brasscap/keeper-saloon | A woman of thirty five behind a bar, smoky teasing voice, American
+brasscap/keeper-bank | A man of fifty, banker, smooth dry voice, fussy, American
+pine-hollow/warden | (has a voice: his or her recordings in the room)
+pine-hollow/quartermaster | A woman of fifty, quartermaster, strong practical voice, Scottish accent
+pine-hollow/cook | A woman of forty five, cook, tired joking voice, British northern accent
+pine-hollow/skinner | A man of fifty, skinner, low rough voice, plain, British northern accent
+pine-hollow/woodcutter | A man of forty five, woodcutter, deep slow voice, British northern accent
+pine-hollow/stablehand | A woman of twenty two, stable hand, quiet alert voice, British northern accent
+pine-hollow/fletcher | A boy of twelve, quick puzzled voice, British northern accent
+pine-hollow/tanner | A man of forty, tanner, hoarse friendly voice, British northern accent
+pine-hollow/brewer | A dwarf woman of middle age, hearty laughing contralto, Scottish accent
+pine-hollow/orefactor | A dwarf man of middle age, hard bargaining bass, Scottish accent
+pine-hollow/lampwright | A dwarf woman, clear warm voice, careful, Scottish accent
+pine-hollow/fishwife | An old dwarf fish seller, loud raw market voice, cheeky, Scottish accent
+pine-hollow/porter | A dwarf man, heavy panting bass, good natured, Scottish accent
+pine-hollow/oldminer | A very old dwarf man, cracked rumbling voice, full of stories, Scottish accent
+pine-hollow/carter | A dwarf man, gruff loud bass, Scottish accent
+pine-hollow/sweeper | A dwarf woman of sixty, dry resigned voice, Scottish accent
+pine-hollow/tinker | A dwarf man, quick tinny baritone, cheerful, Scottish accent
+pine-hollow/runner | A young dwarf, breathless quick voice, Scottish accent
+pine-hollow/striker | A young strong dwarf, bold ringing voice, Scottish accent
+pine-hollow/bellowshand | A dwarf man with huge lungs, very deep slow voice, Scottish accent
+pine-hollow/prentice | A young dwarf man, eager cracking voice, Scottish accent
+pine-hollow/weaver | An elf woman, cool silken voice, unhurried, refined accent
+pine-hollow/herbalist | An elf woman, soft earthy voice, kind, refined accent
+pine-hollow/songkeeper | An elf man, very low resonant voice, almost singing, slow, refined accent
+pine-hollow/sentinel | An elf woman, clear cold alert voice, refined accent
+pine-hollow/silkgatherer | An elf woman, light airy voice, refined accent
+pine-hollow/lamptender | An old elf man, gentle fading voice, patient, refined accent
+pine-hollow/acolyte | A young elf, light unsure voice, sweet, refined accent
+pine-hollow/boughwarden | An elf man, hushed grave voice, refined accent
+pine-hollow/sorrel | An elf woman, captain, firm clear voice, dry, refined accent
