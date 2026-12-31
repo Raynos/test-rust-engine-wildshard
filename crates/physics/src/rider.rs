@@ -53,6 +53,10 @@ const THIN: f32 = 0.03;
 /// It is kept off walls softly.
 const SOFT: f32 = 0.08;
 const PUSHES: f32 = 1.5;
+/// A wall this near behind a rider, in metres, that faces the one before the nose to within 32 degrees, leaves no room to push
+/// them back.
+const WEDGE: f32 = 0.05;
+const FACING: f32 = 0.85;
 /// Whoever steers into a wall goes along it, unless they face it this squarely (cosine of 10 degrees). It is still
 /// beside them within so many metres more than the nose reaches.
 const FACES: f32 = 0.985;
@@ -538,6 +542,7 @@ impl Rider {
             self.yaw = apart(0.0, self.yaw + by.yaw());
             (self.anchor, self.hangs) = (by.of(self.anchor), by.of(self.hangs));
         }
+        let steers = wish.way != Vec3::ZERO;
         let mut wish = wish;
         if !wish.jump && self.rides {
             wish.way = self.carried.keeps_out(wish.way);
@@ -576,7 +581,7 @@ impl Rider {
         } else {
             let along = self.along_the_wall(touch, near, wish);
             self.steer(along, run, short, f32::INFINITY);
-            self.rise(touch, near, floor.as_ref());
+            self.rise(touch, near, floor.as_ref(), steers);
             self.keep_off(touch, near);
         }
         if let Some(least) = self.least(water).filter(|l| self.at.y >= *l) {
@@ -736,7 +741,7 @@ impl Rider {
     }
 
     /// Up and down: over the ground on a spring, else it falls.
-    fn rise(&mut self, touch: Here, near: &[Near], floor: Option<&Floor>) {
+    fn rise(&mut self, touch: Here, near: &[Near], floor: Option<&Floor>, steers: bool) {
         self.leapt += STEP;
         self.rides = false;
         let v = self.velocity.y;
@@ -747,11 +752,13 @@ impl Rider {
         };
         let level = self.velocity.with_y(0.0);
         let speed = level.length();
-        let ahead = if speed > 0.5 {
-            level / speed
-        } else {
-            way_of(self.yaw)
-        };
+        // A board on something that carries it, left alone. The push that keeps its nose off a wall leads backwards and
+        // isn't a way that it goes: it would look behind it for steps, and climb what stands there.
+        let nose = way_of(self.yaw);
+        let alone = !steers && self.on.paces.is_none() && floor.on.is_some();
+        let pushed = alone && speed <= PUSHES && level.dot(nose) < 0.0;
+        let goes = speed > 0.5 && !pushed;
+        let ahead = if goes { level / speed } else { nose };
         // It is up before a step is there.
         let far = (speed * AHEAD).clamp(SEES[0], SEES[1]);
         let slope = (-self.face.dot(ahead) / self.face.y.max(STANDS)).clamp(-1.2, 1.2);
@@ -761,7 +768,16 @@ impl Rider {
         let down = Vec3::Y * -(up + self.on.hovers + 1.5 + (slope * far).abs());
         let next = touch.sweep(near, &ball, from, down);
         // Whoever stands on a lift goes down with it, though the landing stays before them.
-        let next = next.filter(|h| speed > 0.5 || floor.on.is_none() || h.on == floor.on);
+        let next = next.filter(|h| goes || floor.on.is_none() || h.on == floor.on);
+        // At rest a step is as high as it stands over the floor, not over where the board hovers: else it goes up on the
+        // lowest bar of a railing, and from there on the next. Up to the rider's head, for a roof is no railing.
+        let next = next.filter(|_| {
+            let head = floor.high + self.on.hovers + TALL - ball.radius;
+            let tall = |from| touch.sweep(near, &ball, from, Vec3::Y * -(TALL - CLIMBS - 2.0 * ball.radius));
+            goes || !alone || tall((self.at + ahead * far).with_y(head)).is_none_or(|h| h.on != floor.on)
+        });
+        // Nor does whoever is only pushed go up on what is higher than a step, counted from the floor: the low side of a cage.
+        let next = next.filter(|h| !pushed || h.point.y - floor.high < CLIMBS + (slope * far).max(0.0));
         let next = next.filter(|h| h.normal.y > STANDS).map(|h| h.point.y);
         // Over water the ground ahead only counts if it comes out of it.
         let next = next.filter(|n| floor.face != Vec3::Y || *n > floor.high || floor.kind != 0);
@@ -886,7 +902,13 @@ impl Rider {
         let left = (h.part * long - self.on.nose) * meets;
         // What a deck carries its rider past doesn't push the nose back out, or it would push them over the edge.
         let passes = self.rides && self.carried.is_on() && h.on != self.carried.on();
-        let most = (left / SOFT).max(if passes { 0.0 } else { -PUSHES });
+        // With another wall of a lift right behind them there is no way out: pushed against that one they would creep along it.
+        let wedged = left < 0.0
+            && self.carried.is_on()
+            && (touch.sweep(near, &body(), middle(self.at), n * WEDGE))
+                .is_some_and(|back| back.normal.dot(n) < -FACING);
+        let pushes = if passes || wedged { 0.0 } else { PUSHES };
+        let most = (left / SOFT).max(-pushes);
         let into = -self.velocity.dot(n);
         if into > most {
             self.velocity += n * (into - most);

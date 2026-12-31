@@ -1216,3 +1216,132 @@ fn a_deck_takes_nobody_on_the_board_through_a_wall_or_a_beam_or_a_deck_beside_it
         });
     }
 }
+
+/// A deck 4 m wide and long goes 40 m along X past a wall that hangs over its middle, 0.8 m long, whose near side is
+/// at that Z. The board that stands there and faces it, after three rounds, counted from the deck.
+fn passes(wall: f32, from: Vec3, yaw: f32, also: &[Tri]) -> Rider {
+    let keys = way(Vec3::new(-20., 1., 0.), Vec3::new(20., 1., 0.));
+    let mut world = floor(0.0);
+    world.extend(block(Vec3::new(-0.4, 1.1, wall), Vec3::new(0.4, 4., wall + 0.2)));
+    world.extend_from_slice(also);
+    let mut t = zone(&world, mover(&keys), &keys, false);
+    let mut last = None;
+    let start = Vec3::from(keys[0].pos) + from.with_y(0.45);
+    board(&mut t, start, yaw, rests, 60.0, |r, now| {
+        let on_it = r.feet() - place(&keys, now);
+        assert!(r.rides_along(), "from {from}, yaw {yaw}: off it at {now}, {on_it} on it: {r:?}");
+        assert!(on_it.x.abs() < 2.0 && on_it.z.abs() < 2.0, "from {from}, yaw {yaw}: {on_it} at {now}");
+        last = Some((*r, on_it));
+    });
+    let (mut r, on_it) = last.expect("a ride");
+    r.shift(r.feet() - on_it);
+    r
+}
+
+#[test]
+fn a_wall_that_a_deck_passes_pushes_nobody_over_its_edge_or_its_corner_or_into_a_gap() {
+    // Behind them the deck ends after 0.05 to 0.5 m.
+    for back in [0.05, 0.12, 0.2, 0.3, 0.5] {
+        for x in [-1.9, 0.0, 1.9] {
+            for yaw in [0.0, 0.7, -0.7] {
+                let z = -2.0 + back;
+                let ends = passes(z + 0.4, Vec3::new(x, 0., z), yaw, &[]).feet();
+                assert!(ends.z > -2.0 && (ends.x - x).abs() < 0.3, "{back} m, {x}, yaw {yaw}: {ends:?}");
+                // The same with a kerb beside its way, 10 cm off its edge and as high: that is no floor of its own.
+                let kerb = block(Vec3::new(-30., 0.7, -6.), Vec3::new(30., 1., -2.1));
+                let ends = passes(z + 0.4, Vec3::new(x, 0., z), yaw, &kerb).feet();
+                assert!(ends.z > -2.0 && (ends.x - x).abs() < 0.3, "kerb, {back} m, {x}, yaw {yaw}: {ends:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_board_between_two_walls_that_leave_no_room_for_its_nose_stays_where_it_is() {
+    // Both stand on the deck itself, and the one behind them is a little askew: along it they crept off the deck.
+    let keys = way(Vec3::new(-20., 1., 0.), Vec3::new(20., 1., 0.));
+    for front in [0.4, 0.5, 0.6] {
+        let mut shape = block(Vec3::new(-2., -0.3, -2.), Vec3::new(2., 0., 2.));
+        shape.extend(block(Vec3::new(-2., 0., front), Vec3::new(2., 2., front + 0.2)));
+        let behind = block(Vec3::new(-2., 0., -0.57), Vec3::new(2., 2., -0.33));
+        for askew in [0.05, 0.02, -0.02, -0.05] {
+            let slot: Vec<Tri> = behind.iter().map(|t| t.map(|p| p + Vec3::Z * (p.x * askew))).collect();
+            let text = listed(keys[0].pos.into(), &[shape.clone(), slot].concat());
+            for yaw in [0.0, 0.3] {
+                let mut t = with(&floor(0.0), &text, &[mover(&keys)], &keys);
+                let mut stood = None;
+                board(&mut t, Vec3::new(-20., 1.45, 0.), yaw, rests, 60.0, |r, now| {
+                    let on_it = r.feet() - place(&keys, now);
+                    if now > 1.0 {
+                        let off = on_it.distance(*stood.get_or_insert(on_it));
+                        assert!(off < 0.1 && r.rides_along(), "{front}, askew {askew}, yaw {yaw}: {off} m off at {now}: {r:?}");
+                    }
+                });
+            }
+        }
+    }
+}
+
+#[test]
+fn who_stands_on_a_plank_that_only_just_clears_a_post_stays_where_they_are() {
+    // It sways 6 cm towards the post and back, and 1 cm is left between that and their body.
+    let keys = way(Vec3::new(0., 1., 0.), Vec3::new(0., 1., 0.06));
+    let mut world = floor(0.0);
+    world.extend(block(Vec3::new(-0.1, 0., 1.07), Vec3::new(0.1, 6., 1.3)));
+    let mut t = zone(&world, mover(&keys), &keys, false);
+    let mut w = on(Vec3::new(0., 1.02, 0.7));
+    go(&mut t, &mut w, Wish::default(), 0.0, 60.0, |w, now| {
+        let off = (w.feet() - place(&keys, now) - Vec3::new(0., 0., 0.7)).with_y(0.0).length();
+        // They come down the first 2 cm onto it.
+        assert!(now < 0.5 || off < 0.02 && w.rides_along(), "{off} m off at {now}: {w:?}");
+    });
+}
+
+#[test]
+fn a_board_at_rest_beside_the_ropes_of_a_bridge_stays_down_on_its_plank() {
+    // A plank that sways a little, with ropes at 0.5 and 1.45 m: the lower one was taken for a step, and from there the upper.
+    let keys = way(Vec3::new(0., 5., 0.), Vec3::new(0.1, 5.05, 0.05));
+    for wide in [0.6, 0.75, 0.87] {
+        let mut shape = block(Vec3::new(-2., -0.1, -0.9), Vec3::new(2., 0., 0.9));
+        for z in [-wide, wide] {
+            for high in [0.5, 1.45] {
+                shape.extend(block(Vec3::new(-2., high - 0.06, z - 0.03), Vec3::new(2., high, z + 0.03)));
+            }
+        }
+        let text = listed(keys[0].pos.into(), &shape);
+        for from in [0.0, 0.1, 0.2, 0.28] {
+            for yaw in [0.0, 0.4, -0.4, std::f32::consts::PI] {
+                let mut t = with(&floor(0.0), &text, &[mover(&keys)], &keys);
+                board(&mut t, Vec3::new(0., 5.45, from), yaw, rests, 21.0, |r, now| {
+                    let on_it = r.feet() - place(&keys, now);
+                    let down = on_it.y < 0.8 && on_it.z.abs() < 0.9;
+                    assert!(now < 2.0 || down, "ropes at {wide}, from {from}, yaw {yaw}: {on_it} at {now}: {r:?}");
+                });
+            }
+        }
+    }
+}
+
+#[test]
+fn a_board_in_a_narrow_cage_stays_down_between_its_low_walls() {
+    // Its sides are 0.86 m high, and 2.06 m apart. The nose of whoever begins near one reaches into it, and is pushed out.
+    // Over where a board hovers they are no higher than a step.
+    let keys = way(Vec3::new(0., 5., 0.), Vec3::new(0., 25., 0.));
+    let mut shape = block(Vec3::new(-1.16, -0.26, -1.12), Vec3::new(1.16, 0., 1.12));
+    for z in [-1.1, 1.1] {
+        shape.extend(block(Vec3::new(-1.16, 0., z - 0.07), Vec3::new(1.16, 0.86, z + 0.07)));
+    }
+    let text = listed(keys[0].pos.into(), &shape);
+    for from in [0.3, 0.45, 0.6, 0.67] {
+        for aside in [-0.6, 0.0, 0.6] {
+            for (z, yaw) in [(from, 0.0), (from, 0.3), (-from, std::f32::consts::PI)] {
+                let mut t = with(&floor(0.0), &text, &[mover(&keys)], &keys);
+                board(&mut t, Vec3::new(aside, 5.45, z), yaw, rests, 21.0, |r, now| {
+                    let on_it = r.feet() - place(&keys, now);
+                    let down = on_it.y < 0.7 && on_it.z.abs() < 0.9;
+                    assert!(now < 0.5 || down, "from {aside}, {z}, yaw {yaw}: {on_it} at {now}: {r:?}");
+                });
+            }
+        }
+    }
+}
