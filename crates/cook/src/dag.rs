@@ -59,7 +59,8 @@ const LIT_UNTIL: f32 = 2.0;
 /// Up to this one everything slim is looked after, see `Goal::near`: such a step is drawn up to 1 km.
 const NEAR: f32 = 0.5;
 /// From this step on, which is drawn from 500 m, only parts and gaps at least two pixels wide are looked after. With all of
-/// them a zone alone took up to 43 % more clusters from 1 km than release 37, and nobody could tell what they were.
+/// them a zone alone took up to 43 % more clusters from 1 km than release 37, and nobody could tell what they were. With
+/// `Options::posts` what carries something large stays with it, however slim, or a roof hangs in the air: see `Goal::carries`.
 const FAR_CARE: f32 = 0.5;
 /// The same for a model that stands once or a few times, and whether what lies side by side counts as one there. With 1.0 and
 /// `true` a hall's rings of beams stay, 26 m wide and made of faces of 0.4 m, but a fan of beams went but for its hub and
@@ -162,6 +163,9 @@ pub struct Options {
     /// would take a page more, and draw a few triangles less. Not for shapes whose copies come to many triangles. And what is
     /// gone near by isn't joined with its neighbours, see `cook::Few::NEAR`. For a zone of thousands of different small things.
     pub single: bool,
+    /// Off unless asked for. A roof's posts stay as long as the roof up to the step for 2 km, however slim they are: see
+    /// `simplify::Goal::carries`. It is off because it adds triangles far away, and nobody has counted them for each zone.
+    pub posts: bool,
 }
 /// Shapes that keep long edges where their look changes along them. The points that such a cut makes are only for the
 /// painted look, which begins far off, but they lie in the finest step, which is drawn close by. A wall that falls away
@@ -194,7 +198,7 @@ impl Calm {
 
 impl Default for Options {
     fn default() -> Self {
-        Self { source_error: 0.002, color_tolerance: 0.12, progress: false, rounded: false, open: vec![], light: None, near: None, places: false, far: false, crowded: false, lists: [0.75, 0.15], merged: [crate::cook::MERGED_TRIANGLES, crate::cook::LIGHT_COPIES], calm: vec![], cliffs: false, ring: false, pieces: None, sooner: vec![], piece: 3.0, bodies: vec![], single: false }
+        Self { source_error: 0.002, color_tolerance: 0.12, progress: false, rounded: false, open: vec![], light: None, near: None, places: false, far: false, crowded: false, lists: [0.75, 0.15], merged: [crate::cook::MERGED_TRIANGLES, crate::cook::LIGHT_COPIES], calm: vec![], cliffs: false, ring: false, pieces: None, sooner: vec![], piece: 3.0, bodies: vec![], single: false, posts: false }
     }
 }
 
@@ -3132,6 +3136,7 @@ impl Builder<'_> {
             seen: if wide > 0.0 { wide } else if far >= HALF_CARE * 0.999 { 1.0 } else { 0.5 },
             beads: if beads { BEADS } else { 0.0 },
             together: FEW_TOGETHER && wide > 0.0 && self.few,
+            carries: wide > 0.0 && self.options.posts,
             carry: !step.whole,
             rough: false,
             // The far record has only so many points for a whole zone. A post that keeps its width there takes them from the land.
