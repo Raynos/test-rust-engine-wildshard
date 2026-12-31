@@ -234,7 +234,7 @@ pub fn cook_again(bytes: &[u8], options: &Options, again: &mut dyn FnMut(&[u8]) 
     let mut ground = Ground::find(&pack_file, &src, &all, &looks);
     lap("ground");
     // What stands on ground that is painted around it stays a model: the paint asks for the foot of each.
-    let few = Few::find(&models, real, json, |s| ground.as_ref().is_some_and(|g| standing_copies(s, g, &src[s.mesh], &pack_file).is_some()));
+    let few = Few::find(&models, real, json, options.single, |s| ground.as_ref().is_some_and(|g| standing_copies(s, g, &src[s.mesh], &pack_file).is_some()));
     if options.progress && few.things > 0 {
         eprintln!("cook: {}", few.told());
     }
@@ -1318,6 +1318,10 @@ impl Few {
     /// A model ends in one group however far it has to be simplified for that, and then needs a place under one as coarse.
     /// So a block has no more triangles than such a group holds without that.
     const MOST: usize = 6_000;
+    /// What is gone this near stays alone, in metres. A block goes whole within half a metre, and so close by that is seen: a
+    /// table and its stools stood there from one step to the next. Alone, each takes the way that its author gave it. Only with
+    /// `Options::single`: without that each of them would take two pages where one does.
+    const NEAR: f32 = 33.0;
     /// Things that leave at distances no further apart than this go together, with the last.
     const STEP: f32 = 1.4;
 
@@ -1327,7 +1331,7 @@ impl Few {
         (step, (Self::STEP.powi(step) * Self::BLOCK[0]).clamp(Self::BLOCK[1], Self::BLOCK[2]))
     }
 
-    fn find(models: &[&Set], src: &[Source], json: &crate::wspack::Json, stands: impl Fn(&Set) -> bool) -> Self {
+    fn find(models: &[&Set], src: &[Source], json: &crate::wspack::Json, single: bool, stands: impl Fn(&Set) -> bool) -> Self {
         // A shader that asks where its thing stands would get another answer.
         let asks: Vec<bool> = json.materials.iter().map(|m| {
             let code = m.surface.as_ref().map(|s| json.shaders[s.shader].wgsl.as_str());
@@ -1344,7 +1348,7 @@ impl Few {
             }
             let half = (src[s.mesh].max - src[s.mesh].min).length() / 2.0;
             let wide = s.list.iter().map(|p| scales(p).max_element() * half * 2.0).fold(0.0, f32::max);
-            s.mover.is_some() || s.kind != Kind::Static || s.far != Far::None || s.leave.is_none() || s.diameter > 0.0
+            s.mover.is_some() || s.kind != Kind::Static || s.far != Far::None || s.leave.is_none_or(|l| single && l[1] <= Self::NEAR) || s.diameter > 0.0
                 || s.hidden || s.small || s.hangs || s.cards || json.meshes[s.mesh].leaves.is_some()
                 // (leaves that came as numbers bring their own steps, which a block made of several things couldn't keep)
                 || json.meshes[s.mesh].foliage.is_some()
@@ -1722,6 +1726,15 @@ fn rock_cost(b: &Built, set: &Set, surfaces: &Surfaces) -> [f64; 3] {
     [clusters, triangles, pages]
 }
 
+/// Triangles that all copies of a shape together may have, for it to do without coarser steps, see `Options::single`. (At 20,000
+/// a city drew 12 to 20 % more triangles at rest: posts and rails 200 m off, a box each, thousands of them in view.)
+const SINGLE_TRIANGLES: usize = 5_000;
+
+/// Whether these clusters take one page and no more. (An eighth is left over, for what the packing adds.)
+fn fits_a_page(clusters: &[Cluster]) -> bool {
+    clusters.iter().map(Cluster::room).sum::<usize>() <= crate::dag::PAGE_ROOM / 8 * 7
+}
+
 fn build_model(
     set: &Set,
     grid: Grid,
@@ -1760,12 +1773,16 @@ fn build_model(
     if large_rock(set, mesh.tris.len()) && !islands {
         last = BAKED_STEP;
     }
+    let single = options.single && fades(set) && leaves.is_empty() && fits_a_page(&finest) && mesh.tris.len() * set.list.len() <= SINGLE_TRIANGLES;
+    if single {
+        last = 1;
+    }
     let mut capped = false;
     let mut dag = 'fits: loop {
         if let Some(dag) = grown.take() {
             break dag;
         }
-        let dag = builder.build(finest.clone(), vec![], vec![], last, false)?;
+        let dag = builder.build(finest.clone(), vec![], vec![], if single { crate::dag::NO_STEP } else { last }, false)?;
         let left: usize = dag.top_group.map_or(0, |g| dag.groups[g].triangles());
         // Never hold a dense cloud until the shell when its own schedule
         // already makes it cheaper near the eye. A wide spray that has not

@@ -22,6 +22,8 @@ pub const PAGE_ROOM: usize = PAGE_SIZE - size_of::<format::PageHeader>();
 /// Steps at or past this one make shapes that are first seen from at least 250 m, where
 /// only the baked look is drawn. So their surfaces can be joined.
 pub const BAKED_STEP: u8 = 4;
+/// As the last step of `Builder::build`: no step at all, if what there is fits one group.
+pub const NO_STEP: u8 = u8::MAX;
 /// From here on, seen from at least 500 m, only space and light tell surfaces apart: flat
 /// and smooth, one side and two, become one.
 const JOIN_STEP: u8 = 5;
@@ -154,6 +156,10 @@ pub struct Options {
     /// of trees on them. Where less than `bodies::LEAST` of one is left in the last ordinary step it gets a plain body of a few of its
     /// own points, and a zone that loses one all the same isn't cooked. For a rock whose trees stay while it goes.
     pub bodies: Vec<[f32; 4]>,
+    /// Off unless asked for. What leaves by itself and fits one page has no coarser step, however far off it is: a step more
+    /// would take a page more, and draw a few triangles less. Not for shapes whose copies come to many triangles. And what is
+    /// gone near by isn't joined with its neighbours, see `cook::Few::NEAR`. For a zone of thousands of different small things.
+    pub single: bool,
 }
 /// Shapes that keep long edges where their look changes along them. The points that such a cut makes are only for the
 /// painted look, which begins far off, but they lie in the finest step, which is drawn close by. A wall that falls away
@@ -186,7 +192,7 @@ impl Calm {
 
 impl Default for Options {
     fn default() -> Self {
-        Self { source_error: 0.002, color_tolerance: 0.12, progress: false, rounded: false, open: vec![], light: None, near: None, places: false, crowded: false, lists: [0.75, 0.15], merged: [crate::cook::MERGED_TRIANGLES, crate::cook::LIGHT_COPIES], calm: vec![], cliffs: false, ring: false, pieces: None, sooner: vec![], piece: 3.0, bodies: vec![] }
+        Self { source_error: 0.002, color_tolerance: 0.12, progress: false, rounded: false, open: vec![], light: None, near: None, places: false, crowded: false, lists: [0.75, 0.15], merged: [crate::cook::MERGED_TRIANGLES, crate::cook::LIGHT_COPIES], calm: vec![], cliffs: false, ring: false, pieces: None, sooner: vec![], piece: 3.0, bodies: vec![], single: false }
     }
 }
 
@@ -670,7 +676,9 @@ impl Builder<'_> {
             let (from, bytes) = room(pending, open);
             from <= most && bytes <= GROUP_BYTES
         };
-        loop {
+        let whole = last_step == NO_STEP && joining.is_empty() && fits(&pending, &open);
+        let last_step = if last_step == NO_STEP { 1 } else { last_step };
+        while !whole {
             for j in joining.iter_mut().filter(|j| j.step <= step) {
                 // No shader opens the puffs of copies that merge once all is painted.
                 if step >= BAKED_STEP {
