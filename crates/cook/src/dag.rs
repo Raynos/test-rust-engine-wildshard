@@ -1008,15 +1008,6 @@ impl Builder<'_> {
                     s.pos[v as usize] = mesh.verts[v as usize].pos;
                 }
             }
-            s.tris.retain(|t| !own(t));
-            let mut seen = FxHashSet::default();
-            for (&t, ends) in piece.iter().zip(&tris) {
-                let ends = ends.map(|p| to[p as usize]);
-                let first = (0..3).min_by_key(|&k| ends[k]).unwrap_or(0);
-                if ends[0] != ends[1] && ends[1] != ends[2] && ends[2] != ends[0] && seen.insert([0, 1, 2].map(|k| ends[(first + k) % 3])) {
-                    s.tris.push(mesh.tris[t].map(|v| s.to[v as usize]));
-                }
-            }
             let far = points.iter().zip(&to).map(|(p, &q)| p.distance(points[q as usize])).fold(0.0, f64::max);
             s.error = s.error.max(far);
             news = true;
@@ -1026,13 +1017,15 @@ impl Builder<'_> {
             for v in 0..s.to.len() {
                 s.to[v] = s.to[s.to[v] as usize];
             }
-            for t in &mut s.tris {
-                *t = t.map(|v| s.to[v as usize]);
-            }
-            s.tris.retain(|t| {
-                let [a, b, c] = t.map(|v| s.pos[v as usize]);
-                a != b && b != c && c != a
-            });
+            // All triangles anew, each where its corners end. Some corner of a piece may have slid onto another piece before, and several
+            // triangles may end in the same three places: whoever slides has to find itself in the coarser form, once for each.
+            let ends = mesh.tris.iter().map(|t| t.map(|v| s.to[v as usize]));
+            s.tris = ends
+                .filter(|t| {
+                    let [a, b, c] = t.map(|v| s.pos[v as usize]);
+                    a != b && b != c && c != a
+                })
+                .collect();
         }
     }
 
@@ -1077,7 +1070,12 @@ impl Builder<'_> {
                 .map(|p| p.0);
             match near {
                 Some(i) => out.push(all.swap_remove(i)),
-                None => eprintln!("cook: no loose piece of about {long:.0} m has its middle at {x} {y} {z} in the step before the one with an error of {error} m"),
+None => {
+                    let mut near: Vec<&Loose> = all.iter().filter(|p| p.long >= long / 4.0).collect();
+                    near.sort_by(|a, b| a.middle.distance(at).total_cmp(&b.middle.distance(at)));
+                    let near: Vec<String> = near.iter().take(2).map(|p| format!("{:.2} {:.2} {:.2} {:.2}", p.middle.x, p.middle.y, p.middle.z, p.long)).collect();
+                    eprintln!("cook: no loose piece of about {long:.0} m has its middle at {x} {y} {z} in the step before the one with an error of {error} m. Next to it: {}", near.join(", and "));
+                }
             }
         }
         let first = out.len();
