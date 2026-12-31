@@ -16,6 +16,11 @@
 //! `cook life <in.lifein> <out.wslife>` writes what lives in a zone, from the chunks that `wshard life` makes, and refuses
 //! what a page couldn't draw. `cook people <file.wslife> [file.wsvoice]` looks at finished ones that come from
 //! outside. It ends with 0 if they may come, with 1 and a line for each fault if not, and with 2 if a file can't be read.
+//! `cook borrow <plain file> <rich file> <list> <out>` puts boxes that the rich file draws as copies into the plain one of the
+//! same zone: how the phones' city got its railings. `kind=0.6` behind it lets such a box go at that share of its distance.
+//! `cook holds <plain file> <rich file> <list> <out>` makes those boxes and other barriers solid that the plain file draws and that
+//! are solid in the rich one.
+//! `cook floor <floor> <file before> <file after> <out>` gives such a file the floor of the one that it was made from.
 //! `cook repack <in.wshard> <out.wshard>` packs a finished file's pages as this cook would,
 //! without cooking it again; with `alone` behind it, each page and tile by itself.
 
@@ -57,6 +62,12 @@ fn named(path: &str) -> Result<Vec<[f32; 4]>, String> {
         <[f32; 4]>::try_from(n).map_err(|_| format!("{path}: no x, y, z and metres in {l:?}"))
     });
     list.collect()
+}
+
+/// The list of boxes for `borrow` and `holds`.
+fn boxes(path: &str) -> Result<Vec<cook::borrow::Wanted>, String> {
+    let list = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
+    cook::borrow::read_list(&list).map_err(|e| format!("{path}: {e}"))
 }
 
 fn run(args: &[String]) -> Result<(), String> {
@@ -193,6 +204,8 @@ fn run(args: &[String]) -> Result<(), String> {
                 None => Err(format!("{input}: no material of it is a floor. The zone says which shaders its ground wears: zone.underfoot('...')")),
             }
         }
+        // The floor of a file, for the one that `borrow` or `holds` made from it: `floor FLOOR BEFORE AFTER OUT`, see `cook::floor::still`.
+        [cmd, floor, before, after, output] if cmd == "floor" => write(output, &cook::floor::still(&read(floor)?, &read(before)?, &read(after)?)?),
         // How the grounds of all zones look from close by, for the low graphics: `cook::grain`. `grain OUT PACK ZONE PACK ZONE ...`
         [cmd, output, zones @ ..] if cmd == "grain" && !zones.is_empty() && zones.len() % 2 == 0 => {
             let zones: Result<Vec<_>, _> = zones.chunks(2).map(|z| Ok::<_, String>((read(&z[0])?, read(&z[1])?, traits_of(&z[1])?))).collect();
@@ -203,6 +216,25 @@ fn run(args: &[String]) -> Result<(), String> {
             let list = std::fs::read_to_string(list).map_err(|e| format!("{list}: {e}"))?;
             let tiles: Result<Vec<usize>, _> = list.lines().map(str::parse).collect();
             let (new, said) = cook::renew::without_tiles(&read(input)?, &tiles.map_err(|e| format!("the list: {e}"))?)?;
+            println!("{said}");
+            write(output, &new)
+        }
+        // A plainer file with boxes that a richer one draws as copies: `borrow PLAIN RICH LIST OUT [KIND=SHARE...]`, see `cook::borrow`.
+        [cmd, input, richer, list, output, nearer @ ..] if cmd == "borrow" => {
+            let nearer = nearer.iter().map(|n| {
+                let (kind, share) = n.split_once('=')?;
+                let share = share.parse().ok().filter(|s| *s > 0.0 && *s <= 1.0)?;
+                Some(cook::borrow::Nearer { kind: kind.into(), share })
+            });
+            let nearer = nearer.collect::<Option<Vec<_>>>().ok_or("usage: cook borrow <plain file> <rich file> <list> <out> [kind=share of its distances...]")?;
+            let (new, said) = cook::borrow::put(&read(input)?, &read(richer)?, &boxes(list)?, &nearer)?;
+            println!("{said}");
+            write(output, &new)
+        }
+        // Railings and barriers that a plainer file draws hold people where they do in a richer one: `holds PLAIN RICH LIST OUT`, see
+        // `cook::holds`. The list is that of `borrow`.
+        [cmd, input, richer, list, output] if cmd == "holds" => {
+            let (new, said) = cook::holds::put(&read(input)?, &read(richer)?, &boxes(list)?)?;
             println!("{said}");
             write(output, &new)
         }

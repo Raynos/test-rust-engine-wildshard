@@ -398,6 +398,26 @@ pub fn floor(pack: &[u8], zone: &[u8], underfoot: &[&str]) -> Result<Option<Vec<
     Ok(Some(format::coder::floor::write(&of, &rows, &all)))
 }
 
+/// The picture that was made for `before`, for a file that came out of it by `cook borrow` and `cook holds`: what they add is no
+/// floor. All that the old file draws must be in the new one, under the same numbers and with the same materials.
+pub fn still(floor: &[u8], before: &[u8], after: &[u8]) -> Result<Vec<u8>> {
+    let read = format::coder::floor::read(floor).ok_or("not a floor")?;
+    let (a, b) = (crate::renew::aligned(before), crate::renew::aligned(after));
+    let a = ZoneFile::read(&bytemuck::cast_slice(&a)[..before.len()]).map_err(|e| e.to_string())?;
+    let b = ZoneFile::read(&bytemuck::cast_slice(&b)[..after.len()]).map_err(|e| e.to_string())?;
+    if read.of != a.front.head.root_hash {
+        return Err("the floor was made for another file".into());
+    }
+    let (old, new) = (a.parts().map_err(|e| e.to_string())?, b.parts().map_err(|e| e.to_string())?);
+    let mut pairs = old.groups.iter().zip(&new.groups);
+    let same = pairs.all(|(p, q)| (p.record, &p.parents, &p.base, &p.near) == (q.record, &q.parents, &q.base, &q.near));
+    let (was, now) = (a.things().map_err(|e| e.to_string())?, b.things().map_err(|e| e.to_string())?);
+    if !same || new.groups.len() < old.groups.len() || old.tiles != new.tiles || was.materials != now.materials {
+        return Err("what the old file draws isn't all in the new one, so its floor has to be made anew".into());
+    }
+    Ok(format::coder::floor::write(&b.front.head.root_hash, &read.rows, read.blocks))
+}
+
 /// The finished light that a texel's 1 stands for: the brightest there is. A few lamps and sparks don't count, for the more it
 /// is, the coarser are the steps of all the rest: so it's at most twice what all but one look in 200 stay under. Just that much,
 /// and a path in the sun lost its red: it's brighter than its meadow and small. Sorts them.

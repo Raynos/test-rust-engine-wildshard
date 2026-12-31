@@ -1444,7 +1444,7 @@ fn pack(raw: &[u8]) -> Pack {
 }
 
 /// A list of copies, with their places as whole steps if they are.
-fn place_group(b: &Batch, whole: bool) -> Result<Pack, String> {
+pub(crate) fn place_group(b: &Batch, whole: bool) -> Result<Pack, String> {
     let text = |e: format::Error| e.to_string();
     let mut line = Vec::new();
     if whole {
@@ -1453,6 +1453,13 @@ fn place_group(b: &Batch, whole: bool) -> Result<Pack, String> {
     }
     b.write_line(&mut line).map_err(text)?;
     Ok(pack(&line))
+}
+
+/// A group without a near part and with nothing coarser, ready to be written.
+pub(crate) fn pack_alone(g: &Group) -> Result<Pack, String> {
+    let mut line = Vec::new();
+    g.write_line(&mut line).map_err(|e| e.to_string())?;
+    pack_group(g, None, &line)
 }
 
 /// A group, or a near part if `base` is there, by whichever packer makes it shorter. `line` is its line form.

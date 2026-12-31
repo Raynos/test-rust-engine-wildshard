@@ -587,6 +587,13 @@ impl Out {
     }
 }
 
+/// Triangles where they stand, on as many pages as they take: each page's box and kind, and its bytes before they are packed.
+pub(crate) fn land(tris: Vec<(Tri, u8)>) -> Vec<(SolidPage, Vec<u8>)> {
+    let mut out = Out::default();
+    out.land(tris);
+    out.pages.into_iter().zip(out.raw).collect()
+}
+
 /// Leaves out loose pieces that are too small to stop anybody.
 fn large<T: Clone>(list: &[T], tri: impl Fn(&T) -> Tri) -> Vec<T> {
     let tris: Vec<Tri> = list.iter().map(&tri).collect();
