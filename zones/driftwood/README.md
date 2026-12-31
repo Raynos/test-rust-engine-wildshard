@@ -11,6 +11,7 @@ It is always mid-morning on a clear day, with the tide at its middle.
 node packages/sdk/src/cli.ts build zones/driftwood --no-cook    # from the repo's root
 node packages/sdk/src/cli.ts check zones/driftwood --no-cook
 # after `cook driftwood.ringed.wspack large.wshard rounded shut`, the balls of the trench, then of the other closed places, then renew and relink
+# and last its shade file: cargo run --release -p cook --example shade -- driftwood.ringed.wspack driftwood.wshard driftwood.shade
 python3 tools/balls/balls.py large.wshard driftwood.ringed.wspack zones/driftwood/balls-trench.txt one.wshard --missing --joint
 python3 tools/balls/balls.py one.wshard driftwood.ringed.wspack zones/driftwood/balls-deep.txt two.wshard --missing --joint
 cd zones/driftwood

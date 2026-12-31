@@ -4,6 +4,8 @@ A green valley of meadow, river and cliffs under snowy ranges. Ported from the c
 commit in `source.json`; the room's code is in `src/room`.
 
 - **Build**: `node packages/sdk/src/cli.ts build nalati --no-cook`. There is one version, and it is the room.
+- **After the cook**, `renew` and `relink`: `cook shown linked.wshard nalati.wshard far_leaf=6 rock=11`. The shaders of the far crowns and
+  walls hide those near by, and this says up to where, so nobody draws them. Without it `tables` refuses the zone.
 - **Water**: a sheet of the ground's own 2 m squares (`water` in `src/convert.ts`). At the zone's edge it turns down to its
   bed, 2 cm inside the 250 m line. Only the land lies on that line, or land and water come apart there from afar.
 - **The far ranges** are painted into one strip for the sky (`ranges` in `src/maps.ts`). Each texel at the ridge says how much of

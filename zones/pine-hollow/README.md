@@ -23,7 +23,9 @@ room's commit. What the zone changes in the room's code is marked `(ours: ...)`.
 
       COOK_ALONE=1 cook pine-hollow.ringed.wspack large.wshard rounded shut spare
       python3 tools/balls/balls.py large.wshard pine-hollow.ringed.wspack zones/pine-hollow/rooms.txt rooms.wshard --joint --most 220
-      COOK_ALONE=1 cook renew rooms.wshard small.wshard pine-hollow.ringed.wspack; cook relink small.wshard pine-hollow.wshard
+      COOK_ALONE=1 cook renew rooms.wshard small.wshard pine-hollow.ringed.wspack; cook relink small.wshard linked.wshard
+      cook shown linked.wshard pine-hollow.wshard pine_bough=3
+      cargo run --release -p cook --example shade -- pine-hollow.ringed.wspack pine-hollow.wshard pine-hollow.shade
 
 - **Nothing grows** on what is built or in the ways down (`src/bare.ts`): the plants' maps have a point
   every 2 m and would spread there.
