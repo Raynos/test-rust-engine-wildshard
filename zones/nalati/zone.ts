@@ -2,7 +2,7 @@
 import { BufferAttribute, BufferGeometry, Color, Group, Mesh } from 'three';
 import { defineZone, solid, surface, type Space, type Zone } from '@engine2/sdk';
 import source from './source.json' with { type: 'json' };
-import { bars, turnSplits } from './src/gravel.ts';
+import { turnSplits } from './src/grid.ts';
 import { horse } from './src/horse.ts';
 import { roomGrade } from './src/grade.ts';
 import { AIR, DAY } from './shaders/common.ts';
@@ -40,8 +40,6 @@ export default defineZone({ slug: 'nalati', name: 'Nalati', seed: 2026, source: 
   turnSplits(land.geometry);
   // The way into the barrow goes through the land behind its door: four squares are left out there, under the porch.
   { const g = land.geometry, p = g.getAttribute('position'), all = g.index!.array, kept: number[] = []; for (let t = 0; t < all.length; t += 3) { const x = (p.getX(all[t]) + p.getX(all[t + 1]) + p.getX(all[t + 2])) / 3, z = (p.getZ(all[t]) + p.getZ(all[t + 1]) + p.getZ(all[t + 2])) / 3; if (!(Math.abs(x - 112) < 2 && z > 58 && z < 62)) kept.push(all[t], all[t + 1], all[t + 2]); } if (all.length - kept.length !== 24) throw new Error(`nalati: ${(all.length - kept.length) / 3} triangles left out of the land at the barrow, not 8`); g.setIndex(kept); }
-  // The bars wear the very same, in low graphics too: there one sees their stones only by it.
-  { const shore = new Mesh(bars(land.geometry, maps.gravel, (x, z) => room.world.zone.waterDepthAt(x, z)), surface(ground, wears, { painted: false })); shore.name = 'river bars'; zone.add(solid(shore, { surface: 'grass' })); }
   zone.add(world);
   const report = await convert(room, zone, maps, world);
   const cave = (s: { group: number }): boolean => s.group === 16, barrow = zone.spaces.find((s) => s.name === 'barrow')!;

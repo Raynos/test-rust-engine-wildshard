@@ -18,10 +18,9 @@
     "barrow door (solid), stone": [1, 18.3],
     "barrow/gold door (solid), stone": [1, 34.3],
     "barrow/solid wood (solid), wood": [1, 11374],
-    "river bars, grass": [1, 21618],
     "solid stone (solid), stone": [1, 6915],
     "solid wood (solid), wood": [1, 47042],
-    "valley, grass": [1, 286945]
+    "valley, grass": [1, 286975]
   },
   "movers": {
     "barrow door": [1],
@@ -96,7 +95,6 @@
     "horse": [97405, 7],
     "lights over finds/light over finds": [2240, 80],
     "mist": [126, 1],
-    "river bars": [9986, 1],
     "smoke": [238, 17],
     "valley": [124992, 1],
     "world/buckthorn": [22680, 6],
@@ -118,7 +116,7 @@
     "world/leaves": [5439296, 1742],
     "world/ledge grass": [30510, 1130],
     "world/petroglyph": [1920, 5],
-    "world/props": [97934, 37],
+    "world/props": [97922, 37],
     "world/reeds": [38240, 478],
     "world/ribbon": [360, 10],
     "world/rocks": [779200, 487],

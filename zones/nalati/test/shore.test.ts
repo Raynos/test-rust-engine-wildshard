@@ -1,12 +1,12 @@
-// What lies on the ground: the finds, and the river's bars. And the mist where the fall strikes.
+// What lies on the ground: the finds. How the land is split. And the mist where the fall strikes.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import '../src/node-world.ts';
 import { BufferAttribute, BufferGeometry, PlaneGeometry, Vector3 } from 'three';
 import { finds } from '../src/finds.ts';
-import { bars, turnSplits } from '../src/gravel.ts';
+import { turnSplits } from '../src/grid.ts';
 import { fallMist } from '../src/vapours.ts';
-import { getZone, newSurface } from '../src/room/world/layout.ts';
+import { getZone } from '../src/room/world/layout.ts';
 import { buildTerrain } from '../src/room/world/terrain.ts';
 
 const land = getZone(), ground = (x: number, z: number): number => land.heightAt(x, z);
@@ -47,23 +47,6 @@ test("the land is split into the room's own triangles, square by square, and all
   const ours = new PlaneGeometry(500, 500, 250, 250).rotateX(-Math.PI / 2); turnSplits(ours); const p = ours.getAttribute('position'), n = ours.index!; let strange = 0, down = 0;
   for (let t = 0; t < n.count; t += 3) { if (!p0.has(key(ours, t))) strange++; const [a, b, c] = [0, 1, 2].map((k) => new Vector3().fromBufferAttribute(p, n.getX(t + k))); if (b!.sub(a!).cross(c!.sub(a!)).y <= 0) down++; }
   assert.deepEqual([strange, down, n.count / 3], [0, 0, 125000]);
-});
-
-test('the bars are a piece of the land: every triangle is there once, in one of the two, and no stone lies outside', () => {
-  const step = 2, n = 250, at: number[] = [], index: number[] = [], s = newSurface(), gravel = (x: number, z: number): number => { land.surfaceAt(x, z, s); return s.gravel; };
-  for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) at.push(i * step - 250, ground(i * step - 250, j * step - 250), j * step - 250);
-  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const a = j * (n + 1) + i, b = a + n + 1; index.push(a, b, a + 1, b, b + 1, a + 1); }
-  const whole = new BufferGeometry(); whole.setAttribute('position', new BufferAttribute(Float32Array.from(at), 3)); whole.setAttribute('uv', new BufferAttribute(new Float32Array(at.length / 3 * 2), 2)); whole.setIndex(index); turnSplits(whole); whole.computeVertexNormals();
-  const list = (g: BufferGeometry): string[] => { const p = g.getAttribute('position'), nr = g.getAttribute('normal'), out: string[] = []; for (let t = 0; t < g.index!.count; t += 3) out.push([0, 1, 2].map((k) => { const i = g.index!.getX(t + k); return [p.getX(i), p.getY(i), p.getZ(i), nr.getX(i), nr.getY(i), nr.getZ(i)].join(' '); }).join('|')); return out; };
-  const before = list(whole), own = bars(whole, gravel, (x, z) => land.waterDepthAt(x, z)), after = [...list(whole), ...list(own)];
-  assert.deepEqual(after.sort(), before.sort());
-  const p = own.getAttribute('position'), there = new Set<string>(); for (let t = 0; t < own.index!.count; t += 3) { const m = [0, 0]; for (let k = 0; k < 3; k++) { m[0]! += p.getX(own.index!.getX(t + k)) / 3; m[1]! += p.getZ(own.index!.getX(t + k)) / 3; } there.add(`${Math.round(m[0]! * 3)} ${Math.round(m[1]! * 3)}`); }
-  let dry = 0, lost = 0; for (let x = -243.5; x < 244; x++) for (let z = -243.5; z < 244; z++) {
-    if (gravel(x, z) < .45 || land.waterDepthAt(x, z) > .05) continue; dry++;
-    const i = Math.floor(x / 2) * 2, j = Math.floor(z / 2) * 2, turned = !(((i + j) / 2) & 1), low = turned ? z - j > x - i : (x - i) + (z - j) <= 2, mx = i + (low ? 2 / 3 : 4 / 3), mz = j + (turned === low ? 4 / 3 : 2 / 3); if (!there.has(`${Math.round(mx * 3)} ${Math.round(mz * 3)}`)) lost++;
-  }
-  console.log(`${own.index!.count / 3} of ${before.length} triangles are bars; ${lost} of ${dry} m2 of dry stones lie outside them`);
-  assert.ok(own.index!.count / 3 < 12000); assert.ok(lost < dry * .01);
 });
 
 test("the mist stands across the fall's foot, on the side the water runs to, and nowhere hangs over the ground", () => {
