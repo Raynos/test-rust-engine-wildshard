@@ -1345,3 +1345,48 @@ fn a_board_in_a_narrow_cage_stays_down_between_its_low_walls() {
         }
     }
 }
+
+#[test]
+fn a_lift_that_leaves_along_its_station_keeps_the_board_whose_nose_is_in_the_wall() {
+    // The wall stands 10 cm beside the lift on the whole way. The nose of whoever
+    // stands at these places reaches up to 0.5 m into it, their body not.
+    let mut world = floor(0.0);
+    world.extend(block(Vec3::new(-3., 0., 2.1), Vec3::new(3., 45., 2.4)));
+    // And one with ledges, which begin over the nose of whoever waits below.
+    let mut ledges = world.clone();
+    for y in [4.0, 9.0, 14.0] {
+        ledges.extend(block(Vec3::new(-3., y, 2.05), Vec3::new(3., y + 0.5, 2.2)));
+    }
+    for (what, world) in [("wall", &world), ("ledges", &ledges)] {
+        // With 2.5 and 5 m/s, and down again.
+        for high in [20.3, 40.3] {
+            let keys = way(Vec3::new(0., 0.3, 0.), Vec3::new(0., high, 0.));
+            for z in [1.3, 1.5, 1.7] {
+                for yaw in [0.0, 0.6, -0.6] {
+                    for push in [0.0, 0.2, 1.0] {
+                        let told = format!("{what}, up to {high}, from {z}, yaw {yaw}, pushes {push}");
+                        let mut t = zone(world, mover(&keys), &keys, false);
+                        let steers = |_: Vec3, now: f64| Vec3::Z * if now > 1.0 { push } else { 0.0 };
+                        let (mut last, mut stood) = (Vec3::ZERO, None);
+                        let inside = board(&mut t, Vec3::new(0., 0.75, z), yaw, steers, 40.0, |r, now| {
+                            let on_it = r.feet() - place(&keys, now);
+                            assert!(now < 0.5 || r.rides_along(), "{told}, off it at {now}: {r:?}");
+                            // Whoever pushes against a wall for long hops back by themselves, and comes down on it again.
+                            // The lift leaves after 2 s. By 1 s whoever was set down there has come to rest on it.
+                            if now > 1.0 && push == 0.0 {
+                                let was = *stood.get_or_insert(on_it);
+                                let nose = was.z + 0.6 * yaw.cos() + 0.3;
+                                assert!(z < 1.4 || nose > 2.15, "{told}: its nose isn't in the wall, {was}");
+                                assert!(on_it.distance(was) < 0.1, "{told}, from {was} to {on_it}, {now}: {r:?}");
+                            }
+                            assert!(on_it.y > 0.1, "{told}, sinks to {on_it} at {now}: {r:?}");
+                            last = on_it;
+                        });
+                        assert!(last.y < 2.5 && last.x.abs() < 2.0 && last.z.abs() < 2.0, "{told}: {last}");
+                        assert!(inside < 12, "{told}: {inside} steps on end inside");
+                    }
+                }
+            }
+        }
+    }
+}
