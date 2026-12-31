@@ -59,6 +59,11 @@ for (const [z, dir] of folders) {
     else if (existsSync(join(pc, f))) stop(`${dir} has no ${f}, and the base has one`);
     if (lean && ['wshard', 'floor'].includes(e)) { if (!existsSync(join(dir, 'lean', f))) stop(`${dir}/lean has no ${f}`); copy(join(dir, 'lean', f), join(phone, f)); }
   }
+  // What a floor's picture was made for stands in its head. Asked here, before minutes of tables.
+  for (const of of [dir, ...(lean ? [join(dir, 'lean')] : [])]) {
+    const floor = join(of, `${z}.floor`);
+    if (existsSync(floor) && !readFileSync(floor).subarray(16, 32).equals(rootOf(join(of, `${z}.wshard`)).subarray(0, 16))) stop(`${floor} was made for another file: \`cook floor\` comes after all that changes the zone's file, \`cook shown\` too`);
+  }
   if (!plainer.has(z) || lean) {
     // A file without rows says that the zone has no ground with a grain.
     const own = readFileSync(join(dir, 'world.grain')), rows = only(own, rootOf(join(phone, `${z}.wshard`)));

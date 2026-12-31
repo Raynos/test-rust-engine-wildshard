@@ -27,6 +27,8 @@ room's commit. What the zone changes in the room's code is marked `(ours: ...)`.
       cook shown linked.wshard pine-hollow.wshard pine_bough=3
       cargo run --release -p cook --example shade -- pine-hollow.ringed.wspack pine-hollow.wshard pine-hollow.shade
 
+  Floor and grain (`cook floor`, `cook grain`) come after `shown`, since it changes the file's sum.
+
 - **Nothing grows** on what is built or in the ways down (`src/bare.ts`): the plants' maps have a point
   every 2 m and would spread there.
 
