@@ -29,12 +29,13 @@
 // as GitHub Pages does it (`line.ts`), and every thread says itself what it does (`ear.js`). The report goes
 // to out/start/<time>/: waterfall.md to read, and all that was heard as JSON.
 import { execFile, execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { closeSync, mkdirSync, openSync, readSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, openSync, readSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { cpus, loadavg } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { runFolder } from '../flight/src/keep.ts';
 import { helper } from '../flight/src/native.ts';
 import { code, hand, RULES, type Said, takeTurns, timeless, told as sideBySide, WHY } from '../flight/src/pair.ts';
 import { heldByParent, takeTurn } from '../flight/src/steps.ts';
@@ -318,8 +319,7 @@ function told(v: Visit, f: Facts, whole: boolean): string {
 
 // ---- all of it -----------------------------------------------------------------------------------
 
-const out = join(root, 'out/start', new Date().toISOString().slice(0, 19).replaceAll(':', '-'));
-mkdirSync(out, { recursive: true });
+const out = runFolder(join(root, 'out/start'), join(process.env.REPO ?? root, 'out/flight/running'));
 const text: string[] = [`# The start, ${new Date().toISOString().slice(0, 16)}`, '', `Line ${mbit ?? 'without limit'}${mbit ? ' Mbit/s' : ''}, ${delay} ms delay, processor ${slower > 1 ? `${slower} times slower` : 'as it is'}.`, ''];
 const say = (part: string) => { text.push(part); console.log(part); writeFileSync(join(out, 'waterfall.md'), text.join('\n')); };
 /** With every time in it, for whoever looks for a cause. Its first line says what it isn't. */

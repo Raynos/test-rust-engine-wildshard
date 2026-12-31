@@ -13,13 +13,14 @@
 //
 // Ends with 0: numbers. 1: a visit went wrong. 3: NO NUMBER, and why.
 import { spawn } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { serve } from "../pages/line.ts";
 import { Chrome, sleep } from "./src/chrome.ts";
+import { runFolder } from "./src/keep.ts";
 import { code, judge, RULES, type Rules, type Said, type Side, takeTurns, told, type Visit } from "./src/pair.ts";
 import { watch } from "./src/others.ts";
 import { heldByParent, takeTurn } from "./src/steps.ts";
@@ -78,8 +79,7 @@ async function bench(page: string, data: string): Promise<Said> {
 }
 
 async function run(visit: (side: Side) => Promise<Said>): Promise<number> {
-  const { visits, verdict } = await takeTurns(visit, rules, { said: console.log, ...(o["no-card"] ? {} : { watch }) }), text = told(visits, verdict), folder = join(root, "out/pair", new Date().toISOString().slice(0, 19).replaceAll(":", "-"));
-  mkdirSync(folder, { recursive: true });
+  const { visits, verdict } = await takeTurns(visit, rules, { said: console.log, ...(o["no-card"] ? {} : { watch }) }), text = told(visits, verdict), folder = runFolder(join(root, "out/pair"), join(process.env.REPO ?? root, "out/flight/running"));
   writeFileSync(join(folder, "pair.md"), `${text}\n`); writeFileSync(join(folder, "pair.json"), JSON.stringify({ rules, visits, verdict }, null, 1));
   console.log(`\n${text}\n\n${folder}/pair.md`);
   return code(verdict);

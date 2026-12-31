@@ -12,7 +12,7 @@
 // when `running` isn't there or names a dead process. So while any picture runs, `running` names process 1, which
 // never dies: whoever of the pictures ends or is killed, and in whatever order, an old copy never finds the place free. It is
 // removed by the last picture, and if that one is killed, by its keeper: a small process that waits for the picture's lock.
-import { closeSync, constants, fstatSync, linkSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, constants, existsSync, fstatSync, linkSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
 
@@ -252,6 +252,16 @@ export function holds(file: string, holder: number): boolean {
     if (free !== null) closeSync(free); else if (read(path) !== null) return true;
   }
   return false;
+}
+/** Whether nobody runs but this process and the one that started it. False as well while somebody else is just deciding. */
+export function onlyOurs(file: string, alive: (pid: number) => boolean = lives): boolean {
+  const ours = [process.pid, process.ppid], strange = (pid: number) => pid > 0 && !ours.includes(pid) && alive(pid);
+  if (read(file) === null && !existsSync(folder(file)) && !existsSync(`${file}.2`)) return true;
+  return alone(file, () => {
+    const pictures = tidy(file).some((own) => !ours.includes(parseInt(own))), has = read(file);
+    // An empty one is just being written.
+    return !pictures && has !== "" && !(has !== null && !has.startsWith(KEPT) && strange(parseInt(has))) && !strange(parseInt(read(`${file}.2`) ?? ""));
+  }) ?? false;
 }
 /** Whether it has the card to itself: a timing. */
 export const hasAlone = (file: string, holder: number) => !!read(file)?.startsWith(`${holder} `);

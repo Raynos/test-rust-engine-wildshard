@@ -342,5 +342,3 @@ async function holesFlight(chrome: Chrome, o: RunOptions, seconds: number): Prom
     return { ...countHoles(seen, from, from + seconds * 1000), framesShown: results?.frames ?? 0 };
   } finally { glass.kill(); }
 }
-
-export const defaultFolder = (out: string) => join(out, new Date().toISOString().slice(0, 19).replaceAll(":", "-"));

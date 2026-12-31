@@ -17,8 +17,9 @@ node flight.ts phone http://127.0.0.1:8200/ --scenario corner-dive
 node --test 'test/*.test.ts'
 ```
 
-Reports go to `out/flight/<time>/`: `report.md` to read, `report.json` for programs.
-Each says how sharp the page drew while it flew (land, copies, size of the picture, every 2 s):
+Reports go to `out/flight/<time>/`: `report.md` to read, `report.json` for programs. Only the newest ten
+runs stay there, and as many in `out/pair` and `out/start`: each new one clears the older ones away, unless another run is active.
+To keep one, give its folder another name. Each says how sharp the page drew while it flew (land, copies, size of the picture, every 2 s):
 120 FPS at 60% detail isn't a pass.
 
 A script with a page of its own: `const { url } = await ownServer({ build, data, worlds: ["world"] })` from

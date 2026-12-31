@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { allowWindows, needWindows } from "./src/chrome.ts";
 import { EXIT, type Group } from "./src/judge.ts";
+import { clearAway, nameOf } from "./src/keep.ts";
 import { OUT } from "./src/native.ts";
 import { compare, decodePng, encodePng, findHoles } from "./src/picture.ts";
 import { loadLegs, loadScenario, scenarioNames } from "./src/scenario.ts";
@@ -158,7 +159,7 @@ async function address(i = 0, worlds?: string[]): Promise<string> {
   const { serve } = await import("./src/serve.ts");
   return (await serve(join(import.meta.dirname, "testpage"))).url + url.slice(4);
 }
-const folder = join(OUT, new Date().toISOString().slice(0, 19).replaceAll(":", "-"));
+let folder = join(OUT, nameOf(new Date()));
 
 function scenario() {
   const s = loadScenario(v.scenario ?? "corner-dive"), laps = number("laps", v.laps);
@@ -191,6 +192,9 @@ async function main(): Promise<number> {
     if (busy && v.wait) console.log(`waiting for another flight to end (process ${busy.other})`);
     while (busy && v.wait) { await new Promise((r) => setTimeout(r, 2000)); busy = takeTurn(running, undefined, kind); }
     if (busy) throw new Error(`another flight is open, and two would spoil each other (process ${busy.other})`);
+    // Named after its beginning, not after when it got in line: the oldest folders go.
+    folder = join(OUT, nameOf(new Date()));
+    clearAway(OUT, basename(folder), running);
   }
   if (command === "run" || command === "series") {
     const { fly } = await import("./src/run.ts");
