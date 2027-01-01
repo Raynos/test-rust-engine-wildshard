@@ -120,6 +120,9 @@ triangle. Each corner is worked out once into a store of our own, and each dot r
 
 - **The railings are online:** drawn and solid, in the one file that all phones load, for 0.94 MB more to download. No second file is
   needed for them. How: `zones/nine-dragon-v2/tools/phones`. Online since 62.1.
+- **Left of them:** 315 parapets and 10 railings aren't drawn, and some walls are solid that nobody sees.
+- **Open, seen on an iPhone 13 with 62.1, cause unknown:** the picture's size sometimes falls at once to about half (0.96 to 0.53 on a walk of 5 minutes).
+  62 did the same in the Village.
 
 What follows is about windows and colours: a new file for phones. The first try was held back: bare walls where there are windows today, and 209 MB at the highest against 198.
 
@@ -151,6 +154,8 @@ What follows is about windows and colours: a new file for phones. The first try 
   30 to 82 % outside their things stayed out.
 - **Open:** those 16 shapes need finer cells. The city's east edge has a slit of 4 m in one spot. Then count the 977 street places again, for what
   vanishes against what is online.
+- **A hole without a railing:** near x -7, z 105 one steps up the low ledge round the market's opening, walks off it and falls 24 m. Seen on a phone.
+  The city's source has no railing there, so computers probably have it too; not tried. The owner hasn't decided if one is to be added.
 
 ### 2.10 120 FPS at the Night Market
 
