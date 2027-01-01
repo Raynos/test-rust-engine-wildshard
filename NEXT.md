@@ -14,7 +14,7 @@ is off. What is open stands in section 5.
 
 | What | State |
 |---|---|
-| Page | release 62.1, `8ce9d28b`, the city's railings on phones |
+| Page | release 62.1, the city's railings on phones. With people `8ce9d28b`, at GitHub `3fc4d032`: only documents lie between them |
 | With people | <https://rust-engine-test.wildshard.io> |
 | Without | <https://raynos.github.io/test-rust-engine-wildshard/> |
 | Engine 2.6 | 47 of 54 rows done, [docs/engine-2.6.md](docs/engine-2.6.md) |
@@ -120,9 +120,10 @@ triangle. Each corner is worked out once into a store of our own, and each dot r
 
 - **The railings are online:** drawn and solid, in the one file that all phones load, for 0.94 MB more to download. No second file is
   needed for them. How: `zones/nine-dragon-v2/tools/phones`. Online since 62.1.
-- **Left of them:** 315 parapets and 10 railings aren't drawn, and some walls are solid that nobody sees.
+- **Open, what is left of them:** 315 parapets and 10 railings aren't drawn, 160 m of barriers hold only in part, and there are some 16 km of unseen
+  walls. **Done when** all that is drawn holds and `cook holds` names no unseen wall on a way, in the same 44,870,000 bytes.
 - **Open, seen on an iPhone 13 with 62.1, cause unknown:** the picture's size sometimes falls at once to about half (0.96 to 0.53 on a walk of 5 minutes).
-  62 did the same in the Village.
+  62 did the same in the Village. **Done when** the cause is known and five minutes on foot stay at 30 FPS or more without such a fall.
 
 What follows is about windows and colours: a new file for phones. The first try was held back: bare walls where there are windows today, and 209 MB at the highest against 198.
 
@@ -155,7 +156,8 @@ What follows is about windows and colours: a new file for phones. The first try 
 - **Open:** those 16 shapes need finer cells. The city's east edge has a slit of 4 m in one spot. Then count the 977 street places again, for what
   vanishes against what is online.
 - **A hole without a railing:** near x -7, z 105 one steps up the low ledge round the market's opening, walks off it and falls 24 m. Seen on a phone.
-  The city's source has no railing there, so computers probably have it too; not tried. The owner hasn't decided if one is to be added.
+  The city's source has no railing there, so computers probably have it too; not tried. The owner hasn't decided if one is to be added. **Done when**
+  that is decided and, if yes, one walks at the ledge from all sides and stays up, on computers and phones.
 
 ### 2.10 120 FPS at the Night Market
 
@@ -191,13 +193,16 @@ The world's files aren't in git. `get-world.ts` takes what is online out of this
 2. `node tools/pages/names.ts note <data online now> <its release> <its page's commit>` gives the names of the world's files. After a change in
    `web/loading.js` also run `cargo test --release -p client --lib`: the client's tests read that file.
 3. Write `docs/release-NN.md`. Its numbers are measured on the final files.
-4. `web/build.sh`, and the programs `cook`, `tables` and `ways` of the same commit. `node tools/world/next.ts <world online> <new world> --programs <folder>
+4. The world online as a base: `get-world.ts`, then `node tools/world/base.ts make <fetched> <base>`. Without it the zones' winds, water and lifts are missing.
+   Then `web/build.sh`, and the programs `cook`, `tables` and `ways` of the same commit. `node tools/world/next.ts <world online> <new world> --programs <folder>
    <zone>=<its folder>` lays the new world with its tables, grain and ways. Then `tools/pages/publish.sh dist <new world> world --try`. It runs its checks and uploads nothing.
 5. The same without `--try`. It fills the release `online-demo` and starts the workflow that puts the page online. The people's server goes up right
    before it: it lets in only pages with the same `crates/net` and `crates/physics` ([docs/people.md](docs/people.md)).
 6. Put what is online now into a release of its own, `online-NN`. Without that copy there is no quick way back.
+7. `node tools/world/base.ts keep <new world>`, and commit `tools/world/sides`. Players never load these files, so nobody gets them back from online.
 
-**The way back:** `tools/pages/go-back.sh online-61.2 --try`, then without `--try`. **For the smoke test from now on:** keep the text of every report whole,
+**The way back:** `GH_REPO=Raynos/test-rust-engine-wildshard tools/pages/go-back.sh online-62 --try`, then without `--try`. The people's server keeps its
+last three releases, 62.1, 62 and 61.3: point `current` at the one before and start the service again. **For the smoke test from now on:** keep the text of every report whole,
 and start our own address's page with its own world.
 
 ## 4. Rules that hold
@@ -242,3 +247,4 @@ picture drawn anew (jumps), far things painted into pictures of their own nearer
 2. The phones' city, once it is proven: section 2.7.
 3. May Sky Reach's south bridge be lifted by 12 cm, against the original?
 4. May the big voice model run on the Mac although the memory check says no? About 440 lines for the zones' residents wait for it.
+5. Should the market's opening in the city get a railing that the original doesn't have? Section 2.9.

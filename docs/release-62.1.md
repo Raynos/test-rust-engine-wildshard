@@ -17,7 +17,7 @@ The city's railings on phones. The engine is that of 62 to the byte, and so are 
 
 ## Going online
 
-- The way back is 62 with its world
+- The way back is 62 with its world: `tools/pages/go-back.sh online-62` for GitHub's address, and release 62 still lies on the people's server
 
 ## On an iPhone 13, against 62
 

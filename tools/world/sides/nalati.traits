@@ -1,0 +1,24 @@
+traits 1
+called Nalati
+hero rider Rider
+view 30 24 120 0.359 -0.039
+music 120
+steepest 54.4
+underfoot ground
+shade 1
+shadows 1
+frame 0.354 0.2
+must hides
+field 2026 grass whole 8 phone_reach 0
+field 2027 tall-grass whole 8 phone_reach 0
+field 2028 far-grass whole 48 shapes 2
+field 2029 far-tall-grass whole 48 shapes 2
+field 2030 flowers-0 whole 48 shapes 1 phone_reach 16 phone_whole 7.5
+field 2031 flowers-1 whole 48 shapes 1 phone_reach 16 phone_whole 7.5
+field 2032 flowers-2 whole 48 shapes 1 phone_reach 16 phone_whole 7.5
+field 2033 flowers-3 whole 48 shapes 1 phone_reach 16 phone_whole 7.5
+field 2034 flowers-4 whole 48 shapes 1 phone_reach 16 phone_whole 7.5
+field 2035 flowers-5 whole 48 shapes 1 phone_reach 16 phone_whole 7.5
+field 2036 seed-stalks whole 48 shapes 1 phone_reach 30 phone_whole 7.5
+field 2037 grass-for-phones whole 0.1 phone_reach 60 phone_whole 15
+field 2038 tall-grass-for-phones whole 0.1 phone_reach 60 phone_whole 15

@@ -1,0 +1,13 @@
+traits 1
+called Mossgate
+hero lamplighter Lamplighter
+view -60 22.32 110 -0.838 -0.1932
+music 115.2
+steepest 56
+underfoot ground
+shadows 1
+frame 0.037 0.3
+field 2026 grass whole 45 shapes 2 phone_whole 45 dark ed9ad4e3
+field 2027 daisies whole 45 shapes 1 phone_shapes 1 dark ff84a0ae
+field 2028 umbels whole 45 shapes 1 phone_shapes 1 dark ff84a0ae
+field 2029 spikes whole 45 shapes 1 phone_shapes 1 dark ff84a0ae

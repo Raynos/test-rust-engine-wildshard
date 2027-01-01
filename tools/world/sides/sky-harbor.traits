@@ -1,0 +1,7 @@
+traits 1
+called Sky Harbor
+view 0 10 -57 3.141592653589793 0.07006058263845542
+inside at Sky Harbor
+underfoot plot_floor
+shade 1
+shadows 1

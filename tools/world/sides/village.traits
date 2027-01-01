@@ -1,0 +1,16 @@
+traits 1
+called Village
+view -74 2.433 88 -0.785 0
+music 115.2
+inside in the village
+underfoot village_ground
+shade 2
+shadows 1
+crowns 0.8
+field 8 seed whole 30
+field 9 plume whole 25
+field 10 wheat whole 35
+field 12 poppy whole 60 shapes 1
+field 13 daisy whole 60 shapes 1
+field 14 blue whole 60 shapes 1
+field 15 butter whole 60 shapes 1

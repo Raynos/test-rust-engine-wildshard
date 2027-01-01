@@ -1,0 +1,16 @@
+traits 1
+called Pine Hollow
+hero hunter Hunter
+view -14 225.5 -10 -2.313 -0.077
+music 112.9411875
+underfoot pine_ground pine_heartwood
+back 0.75
+shadows 1
+shadows_from 250
+lamp_fade 1.6
+shafts 1.3
+trial shade 1
+trial frame 0.288 0.15
+must hides shade
+field 2026 ferns phone_shapes 2
+field 2027 grass phone_shapes 2

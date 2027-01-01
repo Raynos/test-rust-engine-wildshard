@@ -1,0 +1,7 @@
+traits 1
+called Mosslight Ruins
+view 0 50 -125 3.141592653589793 -0.41012734054149097
+inside in the Mosslight Ruins
+underfoot plot_floor
+shade 1
+shadows 1

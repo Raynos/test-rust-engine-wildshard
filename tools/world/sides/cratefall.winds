@@ -1,0 +1,25 @@
+winds 1
+door the-Training-Vault 214.5 1.02 8 4 200 -70 69 6.28 0
+door the-vault’s-landing 200 -70 74.5 3 210 1.02 8 1.57 1
+door the-examination-hall’s-lift 200 -54 -83.5 3.2 210 1.02 8 1.57 1
+door the-culvert 97 0.6 96.8 2.6 64 -60 106 3.14 0
+door the-culvert’s-foot 64 -60 103.4 2.2 97 0.6 98.8 3.14 1
+door the-dock’s-cage 86.5 -56.58 170.1 3 97 0.6 98.8 3.14 1
+door the-cliff-mouth 125.7 21 90 3.4 128 -64 95 6.28 0
+door the-winding-room’s-cage 128 -64 96.6 2.6 126.8 21 90 4.71 1
+door the-Crown’s-cage 128 -46.5 7.9 3 126.8 21 90 4.71 1
+door the-hoist 119.4 -64 78.4 2.2 119.4 -57 75.2 0 0
+door the-hoist’s-head 119.4 -57 75.2 2 119.4 -64 82 3.14 1
+door the-Titan’s-Arena 21.71 0.5 -116.06 4.5 80 -180 -72.5 6.28 0
+door the-arena’s-landing 80 -180 -67 3.2 35.45 0.42 -127.69 5.41 1
+wall hw_scramble 131 5.7 88 131 13.5 88 1 0 1.6
+ladder hw_ladder 127.64 13.5 92.3 127.64 21 92.3 1 0 0.45
+ladder hw_pit 131.14 -64 66.5 131.14 -57 66.5 1 0 0.45
+ladder dl_ladder 102.6 0.6 95.74 102.6 6.4 95.74 0 1 0.45
+ladder dl_chamber 72.14 -57 126.5 72.14 -56 126.5 1 0 0.45
+wall wallA -200.95 1.35 -50 -200.95 11 -50 1 0 2.55
+ladder ladderA -204 1 -46.86 -204 11 -46.86 0 1 0.3
+ladder ladderB -201.66 11 -76 -201.66 16.5 -76 1 0 0.3
+ladder ladderS -230 8.07 -72.06 -230 17.5 -72.06 0 1 0.3
+wall boulder -195.67 1 -66 -195.67 4.52 -66 1 0 1.9
+mount horse 1 0 0 0

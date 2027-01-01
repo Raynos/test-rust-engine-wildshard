@@ -1,0 +1,7 @@
+traits 1
+called Lantern Bayou
+view 0 20 -86 3.141592653589793 -0.11575921772081071
+inside in Lantern Bayou
+underfoot plot_floor
+shade 1
+shadows 1

@@ -1,0 +1,15 @@
+traits 1
+called Nine Dragon City
+hero ren-tao Ren Tao
+view -3.4 -22.35 117.5 -3.0045 0.0307
+menu early
+underfoot land paved street
+shadows 1
+frame 0.18 0.23
+tall 1
+glow_from 3.4320000000000004
+lens 1 0.057 0.516 1.5
+wide 1.5
+outside 0.45
+evening 0.55
+least 0.55

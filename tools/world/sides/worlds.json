@@ -1,0 +1,9 @@
+{
+ "worlds": [
+  {
+   "file": "world",
+   "name": "The world",
+   "about": "81 × 81 zones, all ten kinds"
+  }
+ ]
+}
